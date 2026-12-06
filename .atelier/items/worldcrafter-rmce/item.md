@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-rmce
 title: Wire Wikipedia-style per-page Talk backstage and quiet World Talk / attention queue
-status: in_review
+status: approved
 mission: worldcrafter-ejbb
 labels:
 - ui
