@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-htym
 title: Unify World Wiki entities, folders, and starter folders in StorageAdapter and app/src/story/
-status: building
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - architecture
@@ -59,4 +59,3 @@ The bible now holds the World Wiki: non-actor world entities, nested folders, st
 Left for others:
 - The wiki commands are left out of the agent's tools and the story CLI. A new `ToolCommandType` (every command except `WIKI_COMMAND_TYPES`) keeps both registries compiling without them; `worldcrafter-9tvf` registers them. The read tools already accept `entity` refs, and `list entity` works.
 - Docs: `docs/rebuild/story-model.md` describes the entities, folders, starter seeding and migration, and the new singleton records.
-
