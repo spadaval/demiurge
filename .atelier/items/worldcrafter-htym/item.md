@@ -30,7 +30,15 @@ Walking skeleton for Mission `worldcrafter-ux8o`: establish one canonical World 
 - [ ] Existing legacy `worldEntries` in stored worlds or imported world files migrate cleanly into unified entities preserving their `documentId` and prose without duplication, covered by migration tests.
 - [ ] Pure `entityBacklinks(story, ref)` query in `app/src/story/queries.ts` returns every `Scene` (in telling order, with link kinds) and every `Fact`, `Event`, `Drive`, and `OpenQuestion` referencing `ref`.
 - [ ] Storage contract tests (memory + IndexedDB) and `world-file.ts` JSON export/import tests pass round-trip, and existing world files (versions `1–3`, `world-file.ts:60`) and IndexedDB databases (up to version `5`, `indexeddb.ts:38`) load without data loss.
+- [ ] A test proves that two devices which each seed starter folders in an empty world hold one set of starter folders after their records merge, because the folder IDs and the marker ID are deterministic (plan review `1-pw7v.8`).
 - [ ] `cd app && bun run check` passes.
+
+## Lead notes
+
+From the plan review's deferred findings, settled by the lead on 2026-12-06:
+
+- `entityBacklinks(story, ref)` is a pure graph query over `Story`: scenes, link kinds and records. It does not read documents or match names in paragraphs (plan review `1-xc01.2`). Paragraph locations are `worldcrafter-eh1z`.
+- An older build refuses a story that holds a record kind it does not know (`storyFromRecords` in `app/src/story/store.ts`). That is accepted: see decision 6 in `.atelier/missions/worldcrafter-ux8o/decisions.md`. Do not loosen the unknown-kind check in this item.
 
 ## Scope
 

@@ -19,7 +19,7 @@ created_at: 2026-12-06T06:47:21.548891466Z
 
 ## Goal
 
-Update `DESIGN.md` to establish the IDE-for-Fiction Night Edition contract settled in `docs/shaping/demiurge-ux.md` and `.atelier/missions/worldcrafter-ejbb/design.md`, retiring the One Page Rule while preserving Night Edition's core craft rules (Two Voices, Vermilion Signature, One Job, Paint-Only 0 px reflow, Hairlines, no global unanchored chat).
+Update `DESIGN.md` to establish the IDE-for-Fiction Night Edition contract settled in `.atelier/missions/worldcrafter-ejbb/shaping-demiurge-ux.md` and `.atelier/missions/worldcrafter-ejbb/design.md`, retiring the One Page Rule while preserving Night Edition's core craft rules (Two Voices, Vermilion Signature, One Job, Paint-Only 0 px reflow, Hairlines, no global unanchored chat).
 
 ## Done when
 

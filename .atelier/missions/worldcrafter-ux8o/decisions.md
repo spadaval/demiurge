@@ -13,3 +13,9 @@ Settled with Sumeet on 2026-12-06 during the `/shape light` pass (`.atelier/miss
    - Chosen over rigid Kind-only trees so writers can organize like an IDE/Obsidian vault while still getting a clean out-of-the-box structure. The initial starter-folder set (`People`, `Organizations`, `Places`, `Cultures`, `Magic`, `Objects`, `History`) is a reversible default of ordinary editable/deletable folders, seeded once via a persisted marker.
 5. **Migrate real-world Manuscript rail & layers before/with the UX overhaul:**
    - Fixes the `?demo`-vs-real-world seam so Mission `worldcrafter-ejbb` builds on real data.
+
+Settled by the mission lead on 2026-12-06:
+
+6. **An older build may refuse a story with the new record kinds (plan review `1-pw7v.7`):**
+   - `storyFromRecords` returns `invalid_story` for a record kind it does not know. Once a device on the new build saves a `WikiFolder` or a non-actor entity and sync delivers it, a tab still running an older build cannot load that story until it reloads.
+   - Accepted. Demiurge has one user, a reload picks up the new build, and no change made now can reach a build that is already deployed. Skipping unknown kinds instead would let an old build save a story with records missing, which is worse than refusing to load.
