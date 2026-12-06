@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oo8z
 title: 'Amend DESIGN.md for IDE-for-Fiction layout: split panes, stacked sidebar, Talk backstage, inline Generate, collapsible Layers, and Settings'
-status: building
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - design
@@ -24,11 +24,33 @@ Update `DESIGN.md` to establish the IDE-for-Fiction Night Edition contract settl
 
 ## Done when
 
-- [ ] `DESIGN.md` retires the One Page Rule and specifies generic IDE split panes (multiple tab groups side-by-side on desktop/widescreen, gloss column shown strictly by pane width to preserve 0 px prose reflow when toggling layers or opening slips, single-pane fallback at `≤860px`).
-- [ ] `DESIGN.md` specifies the vertically stacked collapsible `Story` + `World` sidebar (replacing the 3-way `Manuscript / World / Topics` view switch), dedicated `Settings` page, Wikipedia-style per-page `Talk` backstage, collapsible `Layers ▾` popover, inline out-of-flow `Generate next` + `Prompt`, and zero-noise rules (no `"Nothing in the world inbox"`, no `"Context · 0 cards"`).
-- [ ] `DESIGN.md` explicitly preserves Two Voices, Vermilion Signature, One Job, Paint-Only 0 px reflow, and scoped-only Talk pages (no global chat).
-- [ ] `cd app && bun run check` passes.
+- [x] `DESIGN.md` retires the One Page Rule and specifies generic IDE split panes (multiple tab groups side-by-side on desktop/widescreen, gloss column shown strictly by pane width to preserve 0 px prose reflow when toggling layers or opening slips, single-pane fallback at `≤860px`).
+- [x] `DESIGN.md` specifies the vertically stacked collapsible `Story` + `World` sidebar (replacing the 3-way `Manuscript / World / Topics` view switch), dedicated `Settings` page, Wikipedia-style per-page `Talk` backstage, collapsible `Layers ▾` popover, inline out-of-flow `Generate next` + `Prompt`, and zero-noise rules (no `"Nothing in the world inbox"`, no `"Context · 0 cards"`).
+- [x] `DESIGN.md` explicitly preserves Two Voices, Vermilion Signature, One Job, Paint-Only 0 px reflow, and scoped-only Talk pages (no global chat).
+- [x] `cd app && bun run check` passes.
 
 ## Scope
 
 In: `DESIGN.md`. Out: app code changes (`worldcrafter-of0g` onward).
+
+## Report
+
+`DESIGN.md` now describes the IDE-for-Fiction workspace and retires the One Page Rule. Only `DESIGN.md` and this item changed; no app code.
+
+What it specifies:
+- **Split panes** (Layout › Panes, the Split Pane Rule): 1 to N tab groups side by side, any sheet in any pane, a per-pane tab strip with "Split right" (`⌘\`), a neutral active-pane mark, hairline dividers that drag, a 420px minimum pane, and `⌘`-click / "Open to the side" for references. At `≤860px` every group merges into one strip and the split comes back when the window widens.
+- **Gloss column by pane width only** (the Stable Measure Rule): a container query on the pane gives the full grid at ≥1140px, the narrowed grid at 960–1139px, and the one-column layout below 960px. The column stays reserved when empty, so layers, slips, the Layers popover and the inline actions never move prose. I dropped the shaping brief's "reclaim the gloss column when nothing is in it" and said why in the doc, because it would reflow prose on every toggle (the mission review's Finding 2). The old viewport breakpoints at 1380px for the sheet are replaced by these pane widths; the 1180px sidebar drawer and 860px single pane stay viewport-based.
+- **Sidebar**: stacked collapsible Story (Manuscript tree, Drafts, four Story lenses) and World (Cast & Drives, then the nested folder tree with starter folders, "+ Folder", "+ Article"), with Settings, World Talk and Open topics in the foot. The 3-way view switch is retired; the strip form lives on as the Segmented Switch for the slip's scope choice and Settings.
+- **Talk backstage**: "Talk" / "Talk (N)" in every document's head row and on record details, opening the subject's Talk page in the pane to the right; "Talk about selection" while text is selected; World Talk, the open-topics index and the World inbox reached from the sidebar foot.
+- **Layers ▾** popover (labeled button with "· N" and hue dots, keyboard rules, "Turn all off", no layer defaulted on without data). The scene's speaker swatch list moved into it, so the Paired Tint Rule now points there.
+- **Inline Generate next + Prompt**: text actions in the paragraph gap below the active block, `position: absolute`, fire-first, `⌘↵`, and open Settings at Models when no model is set.
+- **Settings** at `/settings` (`/model` redirects) with the four sections, keeping the slip's per-session prompt edit; **Home** with one concrete next step.
+- **Zero-Noise Rule**: no "Nothing in the world inbox", no "Context · 0 cards", no zero badges.
+- A "What the split layout keeps" paragraph names Two Voices, Vermilion Signature, One Job, Paint-Only, Hairlines and scoped Talk as unchanged.
+
+Choices a reviewer may want to question:
+- The component token `view-switch-selected` keeps its name because `.impeccable/design.json` refers to it; a YAML comment says so. The sidecar still describes the shipped view switch, which is right until `worldcrafter-of0g` ships the new shell.
+- Cast & Drives is not in the settled design's list of Story lenses, so I put it at the head of the World section rather than drop it.
+- Pixel numbers I chose that the brief left open: 420px minimum pane, 960px and 1140px pane thresholds, 600ms caret rest before the inline actions show, 220px popover.
+
+`cd app && bun run check` passes: 1789 tests, 0 fail. `bun run measure:layers` still clicks the old masthead strip; that is `worldcrafter-fhxl`'s to update, not this item's.
