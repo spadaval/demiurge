@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-fhxl
 title: Move Generate next (fire-first) + Prompt inline at the active block and collapse Layers behind a popover
-status: changes_requested
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -63,12 +63,16 @@ The masthead now holds only the tab strip, the stamp, `Layers ▾` and Split rig
 - New tests: Generate next sends at once and places the segment after the caret's block with no slip; the bar shows only after focus and rest, hides on typing and while generating; Mod+Enter fires at once; the Layers popover covers count, dots, row order, speakers, arrow keys, Turn all off, Escape, `L`, a click outside, and `L` typed in the prose.
 - I checked headless Chrome screenshots of the bar under a paragraph and of the open popover at 1440 px against DESIGN.md.
 
+**Round 1 fixes**
+- 1-uxr2.1: `stop` now cancels a `generateNext` still assembling, and a fire whose session is gone sends nothing. Two new tests hold the bible read during assembly, then Stop (or close the tab) before releasing it. They assert no request is sent and neither the editor, the notice nor the stored document changes. Both fail without the fix.
+- 1-uxr2.2: below 960 px the popover hangs from the button's left edge. `measure-layers.ts` adds a third layout, a 900 px window with the notes after the prose, and fails when the open popover or a row label lies outside the pane. That check fails on the round-1 CSS and passes now, with 0 px prose movement in all three layouts.
+
 **Not built, for the lead**
 - "none in this scene" on rows with no data: the head row sees only `layerSource`, not the bible and talk layers the sheet merges, so it would be wrong for bible scenes. It needs those layers lifted out of `Sheet`.
 - The rail's "Speaking in this scene" panel stays (`rail.tsx` is out of scope). The popover lists the speakers too.
-- The measurement runs at 1440 px and 2560 px windows. DESIGN.md's Paint-Only test also names a pane below 960 px, which `worldcrafter-c3b8`'s walkthrough covers.
 - "Talk about selection" taking the bar's place belongs to `worldcrafter-rmce`. The bar hides on a selection.
 
 ### Responses
 
 - 1-uxr2.1: fixed in 9a3c5a1086723b9b1a009e8c7ae6a8f3ae0cc16c
+- 1-uxr2.2: fixed in 86af6a606fea5db3bbdab715af431cf6be3d6150
