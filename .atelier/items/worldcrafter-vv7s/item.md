@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-vv7s
 title: Build vertically stacked Story + World Wiki sidebar with a quiet foot, and actionable cold-start Home
-status: open
+status: building
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -17,7 +17,8 @@ blocked_by:
 - worldcrafter-9tvf
 - worldcrafter-okua
 - worldcrafter-ah3e
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad18ef80a-6757-4a61-ae7f-891c4d43cb49%3Adelegate-task%3A13fdef92-5a00-4df3-aae9-21de4a966025
 ready: null
 trivial: null
 caused_by: null
