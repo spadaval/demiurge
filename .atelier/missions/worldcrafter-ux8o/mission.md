@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-ux8o
 title: Unified World Wiki, Diegetic/Narrative Split, and Bible Migration
-status: open
+status: done
 labels:
 - architecture
 - wiki
