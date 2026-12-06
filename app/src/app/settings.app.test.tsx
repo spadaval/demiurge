@@ -15,7 +15,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
-import { exportWorld } from "~/storage/world-file";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -113,7 +112,7 @@ async function render(
     saveDelayMs: 60_000,
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
-  const reloads: number[] = [];
+  const imports: number[] = [];
   const services: AppServices = await createAppServices({
     workspace,
     keyValue: settings,
@@ -124,7 +123,7 @@ async function render(
       storage: "indexeddb",
       worldName: null,
     },
-    reload: () => reloads.push(1),
+    openImport: () => imports.push(1),
   });
   const history: RouterHistory = createMemoryHistory({
     initialEntries: [path],
@@ -142,7 +141,7 @@ async function render(
     );
   });
   await until(() => query(".settings-sheet") !== null, "the Settings sheet");
-  return { services, history, reloads, storage, settings };
+  return { services, history, imports, storage, settings };
 }
 
 const query = <T extends Element = HTMLElement>(selector: string) =>
@@ -183,20 +182,6 @@ async function type(
   await act(async () => {
     setter?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-/** Picks `text` as a file in World File's hidden picker. */
-async function pick(text: string) {
-  const input =
-    section("file")?.querySelector<HTMLInputElement>("input[type=file]");
-  if (!input) throw new Error("no file picker");
-  Object.defineProperty(input, "files", {
-    configurable: true,
-    value: [new File([text], "world.json", { type: "application/json" })],
-  });
-  await act(async () => {
-    input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
 
@@ -302,48 +287,10 @@ test("with no model set up, the defaults wait for one", async () => {
   );
 });
 
-test("Import JSON… reads a world file into a new world and reloads", async () => {
-  const source = createMemoryStorage();
-  (
-    await source.documents.save({
-      id: "doc-1",
-      title: "The storm",
-      content: [{ type: "p", id: "b1", children: [{ text: "Rain." }] }],
-      updatedAt: 5,
-    })
-  )._unsafeUnwrap();
-  const file = (await exportWorld(source))._unsafeUnwrap();
-
-  const { reloads, storage } = await render("/settings");
-  await pick(file);
-  await until(() => reloads.length === 1, "the reload");
-  expect(section("file")?.textContent).toContain("Imported.");
-  expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
-});
-
-test("Import JSON… into a world with content changes nothing and points at Export", async () => {
-  const storage = createMemoryStorage();
-  (
-    await storage.documents.save({
-      id: "mine",
-      title: "Mine",
-      content: [],
-      updatedAt: 1,
-    })
-  )._unsafeUnwrap();
-  const file = (await exportWorld(createMemoryStorage()))._unsafeUnwrap();
-  const { reloads } = await render("/settings", { storage });
-  const before = (await storage.dump())._unsafeUnwrap();
-  await pick(file);
-  await until(
-    () => section("file")?.querySelector("[role=alert]") !== null,
-    "the refusal",
-  );
-  expect(section("file")?.querySelector("[role=alert]")?.textContent).toContain(
-    "Export as JSON",
-  );
-  expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-  expect(reloads).toHaveLength(0);
+test("Import JSON… leaves the live app for the import page", async () => {
+  const { imports } = await render("/settings");
+  await click(button("Import JSON…", section("file")));
+  expect(imports).toHaveLength(1);
 });
 
 test("Import JSON… is unavailable in a read-only tab", async () => {

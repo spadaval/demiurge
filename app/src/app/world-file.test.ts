@@ -5,18 +5,17 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { importWorld } from "~/storage/world-file";
-import { executeStoryCommand, saveStory, storyRecordId } from "~/story/store";
+import { saveStory, storyRecordId } from "~/story/store";
 import { newStory } from "~/story/story";
 import { prepareWiki, starterFolderId } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
-import { createLayerSource } from "./layers";
-import { createAppServices } from "./services";
 import {
   createWorldFile,
   describeExportError,
   describeImportError,
+  importIntoWorld,
   type PendingSaves,
   type WorldFile,
   worldFileName,
@@ -59,18 +58,17 @@ function service(
   readOnly = false,
   saves: PendingSaves = NOTHING_PENDING,
 ) {
-  const reloads: number[] = [];
+  const opened: number[] = [];
   const connection = createStorageConnection(adapter, () => okAsync(adapter));
   const worldFile: WorldFile = createWorldFile({
     storage: createConnectedStorage(connection, readOnly),
-    connection,
     readOnly,
     worldName: "The Lighthouse",
-    reload: () => reloads.push(reloads.length),
     saves,
+    openImport: () => opened.push(1),
     now: () => new Date(2026, 11, 6, 9, 30),
   });
-  return { worldFile, reloads };
+  return { worldFile, opened };
 }
 
 /**
@@ -148,21 +146,6 @@ async function openWorkspace(adapter: StorageAdapter) {
   return { workspace, refuse };
 }
 
-/** A record without its time, which a write stamps. */
-const strip = ({
-  id,
-  kind,
-  data,
-}: {
-  id: string;
-  kind: string;
-  data: unknown;
-}) => ({
-  id,
-  kind,
-  data,
-});
-
 describe.each(adapters)("the World File over %s storage", (_, open) => {
   test("Export as JSON names the file for the world and the day, and imports into an empty store as the same records", async () => {
     const source = await writtenWorld(open);
@@ -175,14 +158,12 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     expect(await value(empty.dump())).toEqual(await value(source.dump()));
   });
 
-  test("Import JSON… fills a new world with exactly the file's records, then reloads", async () => {
+  test("an import fills a new world with exactly the file's records", async () => {
     const source = await writtenWorld(open);
     const file = (await value(service(source).worldFile.export())).text;
 
     const target = await newWorld(open);
-    const { worldFile, reloads } = service(target);
-    await value(worldFile.import(file));
-    expect(reloads).toHaveLength(1);
+    await value(importIntoWorld(target, file));
     // The starter folder the file lacks is gone; the world is the file's.
     expect(await value(target.dump())).toEqual(await value(source.dump()));
   });
@@ -196,8 +177,7 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
         storyRecordId("folder", starterFolderId("people")),
       ),
     );
-    const { worldFile } = service(target);
-    await value(worldFile.import(file));
+    await value(importIntoWorld(target, file));
     expect(await value(target.dump())).toEqual(await value(source.dump()));
   });
 
@@ -211,19 +191,17 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     };
     const [a, b] = [await fileOf("doc-a"), await fileOf("doc-b")];
     const target = await newWorld(open);
-    const { worldFile, reloads } = service(target);
     const results = await Promise.all([
-      worldFile.import(a),
-      worldFile.import(b),
+      importIntoWorld(target, a),
+      importIntoWorld(target, b),
     ]);
     expect(results.map((r) => r.isOk())).toEqual([true, false]);
     expect(results[1]?._unsafeUnwrapErr()).toMatchObject({
-      kind: "import_busy",
+      kind: "store_not_empty",
     });
     expect((await value(target.documents.list())).map((d) => d.id)).toEqual([
       "doc-a",
     ]);
-    expect(reloads).toHaveLength(1);
   });
 
   test("Export as JSON saves the prose still waiting for its autosave", async () => {
@@ -246,82 +224,6 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     const error = await failure(worldFile.export());
     expect(error).toEqual({ kind: "unsaved_documents" });
     expect(describeExportError(error)).toStartWith("Not exported:");
-    // An import is refused too: the world has the writer's work.
-    expect(
-      (await failure(worldFile.import(JSON.stringify(exported)))).kind,
-    ).toBe("unsaved_documents");
-  });
-
-  test("a story command that overlaps an import can't write over the imported world", async () => {
-    const source = await writtenWorld(open);
-    await value(
-      executeStoryCommand(source, {
-        type: "addFolder",
-        id: "incoming-folder",
-        name: "Incoming",
-        parentId: null,
-      }),
-    );
-    const file = (await value(service(source).worldFile.export())).text;
-    const imported = await value(source.dump());
-
-    for (const order of ["import first", "command first"] as const) {
-      const adapter = await open();
-      const reloads: number[] = [];
-      const workspace = createWorkspace({
-        worldId: "w",
-        connection: createStorageConnection(adapter, () => okAsync(adapter)),
-        tabStore: { getItem: () => null, setItem: () => undefined },
-        readOnly: false,
-      });
-      await value(workspace.refreshDocuments());
-      const services = await createAppServices({
-        workspace,
-        keyValue: { getItem: () => null, setItem: () => undefined },
-        layerSource: createLayerSource(),
-        environment: {
-          role: "writer",
-          persistence: "granted",
-          storage: "indexeddb",
-          worldName: null,
-        },
-        reload: () => reloads.push(1),
-      });
-      const command = () =>
-        services.bible.execute({
-          type: "addFolder",
-          id: "writer-folder",
-          name: "Writer folder",
-          parentId: null,
-        });
-      const [importing, commanded] =
-        order === "import first"
-          ? await Promise.all([services.worldFile.import(file), command()])
-          : await (async () => {
-              const c = command();
-              const i = services.worldFile.import(file);
-              return [await i, await c] as const;
-            })();
-      const after = await value(adapter.dump());
-      if (importing.isOk()) {
-        // The world is exactly the file's; the command was refused.
-        expect(commanded.isErr()).toBe(true);
-        expect(after.storyRecords.map(strip)).toEqual(
-          imported.storyRecords.map(strip),
-        );
-        expect(after.documents).toEqual(imported.documents);
-        expect(reloads).toHaveLength(1);
-      } else {
-        // The command's folder came first: the world is the writer's.
-        expect(importing.error.kind).toBe("store_not_empty");
-        expect(commanded.isOk()).toBe(true);
-        expect(JSON.stringify(after.storyRecords)).toContain("writer-folder");
-        expect(JSON.stringify(after.storyRecords)).not.toContain(
-          "incoming-folder",
-        );
-        expect(reloads).toHaveLength(0);
-      }
-    }
   });
 
   test("a world with content changes nothing, and says why, pointing at Export", async () => {
@@ -365,48 +267,48 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     ]) {
       const target = await make();
       const before = await value(target.dump());
-      const { worldFile, reloads } = service(target);
-      const error = await failure(worldFile.import(file));
+      const error = await failure(importIntoWorld(target, file));
       expect(error.kind).toBe("store_not_empty");
       expect(describeImportError(error)).toContain("Export as JSON");
       expect(await value(target.dump())).toEqual(before);
-      expect(reloads).toHaveLength(0);
     }
   });
 
   test("a file that isn't a world file shows its error and changes nothing", async () => {
     const target = await newWorld(open);
     const before = await value(target.dump());
-    const { worldFile, reloads } = service(target);
     for (const text of ["{not json", '{"format":"something-else"}']) {
-      const error = await failure(worldFile.import(text));
+      const error = await failure(importIntoWorld(target, text));
       expect(error.kind).toBe("invalid_world_file");
       expect(describeImportError(error)).toStartWith(
         "Not imported: this isn't a world file Demiurge can read",
       );
     }
     const newer = await failure(
-      worldFile.import('{"format":"demiurge-world","version":99,"records":{}}'),
+      importIntoWorld(
+        target,
+        '{"format":"demiurge-world","version":99,"records":{}}',
+      ),
     );
     expect(describeImportError(newer)).toContain("newer version");
     expect(await value(target.dump())).toEqual(before);
-    expect(reloads).toHaveLength(0);
   });
 
-  test("a read-only tab can't import, and changes nothing", async () => {
-    const source = await writtenWorld(open);
-    const file = (await value(service(source).worldFile.export())).text;
-    const target = await newWorld(open);
-    const before = await value(target.dump());
-    const { worldFile, reloads } = service(target, true);
-    expect(worldFile.canImport).toBe(false);
-    expect(await failure(worldFile.import(file))).toEqual({
-      kind: "import_read_only",
-    });
-    expect(await value(target.dump())).toEqual(before);
-    expect(reloads).toHaveLength(0);
+  test("Import JSON… opens the import page, except in a read-only tab or the demo", async () => {
+    const adapter = await newWorld(open);
+    const writer = service(adapter);
+    expect(writer.worldFile.importBlocked).toBeNull();
+    writer.worldFile.openImport();
+    expect(writer.opened).toHaveLength(1);
+
+    const reader = service(adapter, true);
+    expect(reader.worldFile.importBlocked).toBe("read_only");
+    reader.worldFile.openImport();
+    expect(reader.opened).toHaveLength(0);
     // Export still works there.
-    expect((await value(worldFile.export())).text).toContain("demiurge-world");
+    expect((await value(reader.worldFile.export())).text).toContain(
+      "demiurge-world",
+    );
   });
 });
 

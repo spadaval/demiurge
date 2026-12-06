@@ -17,7 +17,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSection,
 } from "./settings-sections";
-import { describeExportError, describeImportError } from "./world-file";
+import { describeExportError } from "./world-file";
 
 /**
  * The Settings sheet (`DESIGN.md`, Settings): everything that configures
@@ -253,7 +253,6 @@ function download(name: string, text: string) {
 /** Export as JSON and Import JSON…, with what an import replaces. */
 function WorldFileSettings() {
   const { worldFile } = useServices();
-  const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<
     { kind: "done"; text: string } | { kind: "problem"; text: string } | null
@@ -275,35 +274,13 @@ function WorldFileSettings() {
     setOutcome({ kind: "done", text: `Exported as ${exported.value.name}.` });
   };
 
-  const importFile = async (file: File) => {
-    setBusy(true);
-    setOutcome(null);
-    let text: string;
-    try {
-      text = await file.text();
-    } catch (cause) {
-      setBusy(false);
-      setOutcome({
-        kind: "problem",
-        text: `Not imported: the file couldn't be read (${cause instanceof Error ? cause.message : String(cause)}).`,
-      });
-      return;
-    }
-    const imported = await worldFile.import(text);
-    setBusy(false);
-    setOutcome(
-      imported.isOk()
-        ? { kind: "done", text: "Imported. Opening the world…" }
-        : { kind: "problem", text: describeImportError(imported.error) },
-    );
-  };
-
   return (
     <div className="settings">
       <p className="settings-lede">
-        Export as JSON saves the whole world in one file. Import JSON… fills a
-        new world from such a file; it replaces nothing, so a world that already
-        has your work is left as it is.
+        Export as JSON saves the whole world in one file. Import JSON… leaves
+        the app for the import page, which fills a new world from such a file;
+        it replaces nothing, so a world that already has your work is left as it
+        is.
       </p>
       <div className="settings-actions settings-file-actions">
         <button
@@ -317,28 +294,21 @@ function WorldFileSettings() {
         <button
           type="button"
           className="button"
-          disabled={busy || !worldFile.canImport}
-          onClick={() => picker.current?.click()}
+          disabled={busy || worldFile.importBlocked !== null}
+          onClick={() => worldFile.openImport()}
         >
           Import JSON…
         </button>
-        <input
-          ref={picker}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            // The same file can be picked again after a refusal.
-            event.target.value = "";
-            if (file) void importFile(file);
-          }}
-        />
       </div>
-      {!worldFile.canImport && (
+      {worldFile.importBlocked === "read_only" && (
         <p className="settings-outcome">
           This tab is read-only because Demiurge is open in another tab, so it
           can&rsquo;t import.
+        </p>
+      )}
+      {worldFile.importBlocked === "demo" && (
+        <p className="settings-outcome">
+          The demo world isn&rsquo;t saved, so there is nothing to import into.
         </p>
       )}
       {outcome?.kind === "done" && (

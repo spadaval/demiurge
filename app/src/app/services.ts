@@ -11,6 +11,7 @@ import { createBible } from "./bible";
 import type { Environment } from "./environment";
 import { createGeneration } from "./generation";
 import type { AppServices } from "./hooks";
+import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createAppTalk } from "./talk";
@@ -26,8 +27,8 @@ export interface AppServicesInput {
   readonly environment: Environment;
   /** Sends generation requests. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
-  /** Opens the app again, after a world import. Defaults to reloading the page. */
-  readonly reload?: () => void;
+  /** Loads the import page. Defaults to reloading the page with `?import`. */
+  readonly openImport?: () => void;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -95,10 +96,12 @@ export async function createAppServices(
     worldFile: createWorldFile({
       storage: bible.storage,
       readOnly: workspace.readOnly,
+      demo: input.environment.storage === "memory",
       worldName: input.environment.worldName,
-      reload: input.reload ?? (() => window.location.reload()),
       saves: workspace,
-      connection: workspace.connection,
+      openImport:
+        input.openImport ??
+        (() => window.location.assign(importUrl(window.location.href, true))),
     }),
     articleDrafts: createArticleDrafts(bible, workspace),
   };

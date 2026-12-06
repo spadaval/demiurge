@@ -4,20 +4,7 @@ import type {
   StorageError,
   StorageFailure,
 } from "~/storage/types";
-import { createConnectedStorage } from "./connected-storage";
 import { createStore, type Store } from "./store";
-
-/** `storage` with every write refused as read-only; reads pass through. */
-const refusingWrites = (storage: StorageAdapter): StorageAdapter =>
-  createConnectedStorage(
-    {
-      status: createStore<ConnectionStatus>({ kind: "open" }),
-      run: (operation) => operation(storage),
-      seal: () => null,
-      close: () => undefined,
-    },
-    true,
-  );
 
 export type ConnectionStatus =
   | { readonly kind: "open" }
@@ -34,26 +21,15 @@ export type ConnectionStatus =
  */
 export interface StorageConnection {
   readonly status: Store<ConnectionStatus>;
-  /** Retries `operation` after a reopen only when it fails with a `failure`. */
+  /**
+   * Retries `operation` after a reopen only when it fails with a `failure`.
+   * An operation may fail with errors of its own besides `StorageError`, such
+   * as `restore`'s `store_not_empty`; they pass through untouched.
+   */
   run<T, E extends { readonly kind: string } = StorageError>(
     operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
   ): ResultAsync<T, E | StorageError>;
-  /**
-   * Takes the world for one writer, such as an import replacing it: until
-   * `release`, every operation run otherwise sees storage that refuses
-   * writes as read-only, so a command that read the world before can't
-   * write over what the holder wrote. Null while another holds it.
-   */
-  seal(): Seal | null;
   close(): void;
-}
-
-/** The world held by one writer (`StorageConnection.seal`). */
-export interface Seal {
-  /** Runs `operation` with writes allowed. */
-  run: StorageConnection["run"];
-  /** Lets every operation write again. */
-  release(): void;
 }
 
 export function createStorageConnection(
@@ -86,39 +62,16 @@ export function createStorageConnection(
     return reopening;
   };
 
-  let sealed: Seal | null = null;
-  /** Runs `operation` against the live adapter, reopening it once on a failure. */
-  function live<T, E extends { readonly kind: string }>(
-    operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
-  ): ResultAsync<T, E | StorageError> {
-    const used = current;
-    return operation(used).orElse((error) => {
-      if (error.kind !== "failure") return errAsync(error);
-      return reconnect(used).andThen(operation);
-    });
-  }
-
   return {
     status,
     run<T, E extends { readonly kind: string }>(
       operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
     ): ResultAsync<T, E | StorageError> {
-      // Checked on every attempt, so a retry after a reopen that comes once
-      // the world is sealed is refused too.
-      return live((storage) =>
-        operation(sealed === null ? storage : refusingWrites(storage)),
-      );
-    },
-    seal() {
-      if (sealed !== null) return null;
-      const seal: Seal = {
-        run: live,
-        release: () => {
-          if (sealed === seal) sealed = null;
-        },
-      };
-      sealed = seal;
-      return seal;
+      const used = current;
+      return operation(used).orElse((error) => {
+        if (error.kind !== "failure") return errAsync(error);
+        return reconnect(used).andThen(operation);
+      });
     },
     close: () => current.close(),
   };
