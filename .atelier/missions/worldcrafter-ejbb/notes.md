@@ -13,3 +13,9 @@ Import JSON in `worldcrafter-ah3e` fills only a world that holds nothing the wri
 ## 2026-12-06: what `worldcrafter-fhxl` left out
 
 The Layers popover has no "none in this scene" hint, because the button cannot yet see story-bible and Talk layers; that is `worldcrafter-z2a8`, outside the mission. Moving a tab between panes is `worldcrafter-5eu0`, also outside it.
+
+## 2026-12-06: `worldcrafter-ah3e` reached the review cap; ruled to fix it by importing outside the live app
+
+Round 3 asked for changes: a write retried after a storage reconnect slipped past the import's lock and saved over imported records. The finding is real and the third on one seam. The implementer's fix (`46b6d24`, the lock checked on every attempt) was already committed, but the lead read the seal and found it does not wait for a command that started before it, so a fourth finding was in plain sight.
+
+Ruling: fix it, and not with another patch to the lock. `architecture.md` §4 now says an import runs alone, in an `?import` page that starts no services. `worldcrafter-ah3e` removes the seal from `app/src/workspace/connection.ts` and the import from the live Settings sheet, keeps the one-transaction emptiness rule in the storage adapters, and submits round 4. This also takes a lock out of the path every write goes through.

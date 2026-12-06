@@ -19,6 +19,13 @@
 - `World` section reads `WikiFolder` + unified entities from Mission `worldcrafter-ux8o`'s store (assumption: `worldcrafter-ux8o` merges before `worldcrafter-vv7s` starts; verified by checking `app/src/story/story.ts` for `WikiFolder`).
 - `/settings` route (`app/src/app/router.tsx`) mounts the unified Settings page (keeping `/model` redirecting to `/settings` so existing links/tests stay valid).
 
+### 4. A World Import Runs Alone (added by the lead, 2026-12-06)
+- Import JSON never runs inside the live app. Settings' "Import JSON…" opens an import mode: the page reloads with `?import`, which `app/src/app/main.tsx` handles before it creates any service, the way it handles `?demo`.
+- That page takes the writer lock, opens storage, and shows only the file picker and the result. It runs `importWorld` against the storage adapter, whose "holds nothing the writer made" rule and write are one transaction. On success it loads the app normally on the imported world. If the tab cannot be the writer, it imports nothing and says another tab has the world open.
+- No workspace, bible, document session, story queue or agent exists in that page, so nothing else can write while the import does. The storage connection needs no lock or seal for it, and gets none.
+- Why: `worldcrafter-ah3e` first imported inside the running app. Three review rounds each found another writer that could save over the imported world (a check apart from its write, a story command that had read the empty world, a retry after a reconnect), and a seal on the connection still let a command already running write afterwards. Stopping every writer one by one does not end; starting with none does.
+- Export stays in Settings in the live app. It reads, and it saves open documents first.
+
 ## Hotspot Files
 - `app/src/workspace/tabs.ts`, `app/src/app/tab-routes.ts`, `app/src/app/shell.tsx`, `app/src/app/router.tsx` — owned sequentially by `of0g`, then extended by `vv7s`, `rmce`, `fhxl`.
 - `app/src/app/styles.css` — updated cleanly per item; `c3b8` verifies final desktop (`≥1440px`, `1280px`) and narrow (`860px`) rendering in a real browser.
