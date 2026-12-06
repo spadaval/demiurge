@@ -1,4 +1,4 @@
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import { sceneNow } from "~/story/learning";
@@ -19,6 +19,7 @@ import {
 } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Bible } from "./bible";
+import { syncSceneNames } from "./scene-names";
 
 /** A scene as the rail and header show it. */
 export interface SceneRow {
@@ -63,14 +64,18 @@ export interface Manuscript {
    */
   createScene(): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
-   * Renames a document and, when it is a bible scene's prose, the scene with
-   * it: a scene's name is its document's title. (A rename of the scene in the
-   * bible, by the inspector or the story agent, renames the document.)
+   * Renames a document; once its title is saved, the scene whose prose it is
+   * takes it (`syncSceneNames`).
    */
   renameDocument(
     documentId: string,
     title: string,
   ): ResultAsync<void, CommandError>;
+  /**
+   * Why a scene doesn't have its document's title yet, by document ID
+   * (`syncSceneNames`).
+   */
+  readonly nameProblems: Store<ReadonlyMap<string, string>>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -120,32 +125,7 @@ export function createAppManuscript(
   };
   bible.state.subscribe(show);
 
-  // A linked scene renamed in the bible renames its document, so the
-  // manuscript and the bible never name one scene two ways.
-  let named: Story | null = null;
-  bible.state.subscribe(() => {
-    const current = bible.state.get();
-    if (current.kind !== "ready") return;
-    const before = named;
-    named = current.story;
-    if (before === null || workspace.readOnly) return;
-    const was = new Map(before.scenes.map((scene) => [scene.id, scene.title]));
-    for (const scene of current.story.scenes) {
-      const previous = was.get(scene.id);
-      if (
-        scene.documentId === undefined ||
-        previous === undefined ||
-        previous === scene.title
-      ) {
-        continue;
-      }
-      const document = workspace.documents
-        .get()
-        .find((summary) => summary.id === scene.documentId);
-      if (document === undefined || document.title === scene.title) continue;
-      void workspace.commands.renameDocument(document.id, scene.title);
-    }
-  });
+  const names = syncSceneNames(workspace, bible);
 
   const refresh = async () => {
     const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
@@ -158,6 +138,7 @@ export function createAppManuscript(
       chronology = loaded.value.chronology;
     }
     show();
+    await names.sync();
   };
 
   const createScene = () => {
@@ -184,22 +165,9 @@ export function createAppManuscript(
   };
 
   const renameDocument = (documentId: string, title: string) =>
-    workspace.commands.renameDocument(documentId, title).andThen(() => {
-      const story = bible.state.get();
-      const scene =
-        story.kind === "ready"
-          ? story.story.scenes.find((s) => s.documentId === documentId)
-          : undefined;
-      // As the workspace stores it.
-      const name = title.trim() || UNTITLED;
-      if (scene === undefined || scene.title === name) {
-        return okAsync<void, CommandError>(undefined);
-      }
-      return bible
-        .execute({ type: "updateScene", id: scene.id, title: name })
-        .mapErr(describeSceneError)
-        .map(() => undefined);
-    });
+    workspace.commands
+      .renameDocument(documentId, title)
+      .andThen(() => ResultAsync.fromSafePromise(names.sync()));
 
   const segmentModels = (documentId: string) =>
     storage.annotations.listForDocument(documentId).map(
@@ -228,6 +196,7 @@ export function createAppManuscript(
     refresh,
     createScene,
     renameDocument,
+    nameProblems: names.problems,
     segmentModels,
   };
 }

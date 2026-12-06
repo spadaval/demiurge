@@ -95,6 +95,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
               />
             )}
             <SaveProblem session={session} />
+            <SceneNameProblem documentId={session.documentId} />
           </div>
         }
       />
@@ -125,6 +126,18 @@ function TitleField({ session }: { session: DocumentSession }) {
         if (event.key === "Enter") event.currentTarget.blur();
       }}
     />
+  );
+}
+
+/** A scene name the story bible hasn't taken yet. */
+function SceneNameProblem({ documentId }: { documentId: string }) {
+  const { manuscript } = useServices();
+  const problem = useStore(manuscript.nameProblems).get(documentId);
+  if (problem === undefined) return null;
+  return (
+    <p className="save-problem" role="alert">
+      {problem}
+    </p>
   );
 }
 
