@@ -11,20 +11,20 @@ import {
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { textBlocks } from "~/editor/layer-plugin";
-import {
-  ARIA_SHORTCUTS,
-  shortcutLabel,
-  shortcutOf,
-} from "~/generate/shortcuts";
+import { shortcutOf } from "~/generate/shortcuts";
 import { bibleScene } from "~/layers/bible";
-import { LAYER_LABELS, LAYERS, layersForScene, mentions } from "~/layers/model";
-import { createStore } from "~/workspace/store";
+import {
+  LAYER_LABELS,
+  type LayerId,
+  layersForScene,
+  speakerTints,
+} from "~/layers/model";
 import {
   activeTab,
   dragDivider,
@@ -40,7 +40,8 @@ import {
 } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
-import { describeCommandError, describeReadOnly } from "./environment";
+import { describeCommandError } from "./environment";
+import { useGenerateActions } from "./generation-ui";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
@@ -64,7 +65,6 @@ import {
   NextTurnAction,
   TopicPage,
 } from "./topics";
-import { entryNames } from "./world";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
 type Message =
@@ -451,15 +451,9 @@ function Pane({
         {documentId && <StoryTimeStamp active={documentId} />}
         <div className="masthead-controls">
           {topic && <NextTurnAction id={topic} className="button" />}
-          {documentId && live && <LayerToggles documentId={documentId} />}
-          {documentId && live && (
-            <>
-              <ContextButton active={documentId} onInfo={info} />
-              <GenerateNext active={documentId} onInfo={info} />
-              {focused && (
-                <GenerationShortcuts active={documentId} onInfo={info} />
-              )}
-            </>
+          {documentId && live && <LayersControl documentId={documentId} />}
+          {documentId && live && focused && (
+            <GenerationShortcuts active={documentId} onInfo={info} />
           )}
           {!merged && (
             <button
@@ -756,168 +750,197 @@ function StoryTimeStamp({ active }: { active: string | null }) {
   );
 }
 
-function LayerToggles({ documentId }: { documentId: string }) {
+/** The layers in the popover's order (DESIGN.md, Layers). */
+const LAYER_ORDER: readonly LayerId[] = [
+  "speakers",
+  "time",
+  "subtext",
+  "world",
+  "notes",
+];
+
+/**
+ * The Layers control in a document's head row: a button that says which
+ * layers are on and opens the layer legend as a popover, out of flow, so
+ * neither opening it nor toggling a layer moves the prose. `L` opens it
+ * from anywhere in the pane but the prose and its fields.
+ */
+function LayersControl({ documentId }: { documentId: string }) {
   const { layers, layerSource } = useServices();
   const state = useStore(layers);
-  const scene = {
-    documentId,
-    hasSpeakers: layerSource.scene(documentId).speakers.length > 0,
-  };
+  const { speakers } = layerSource.scene(documentId);
+  const scene = { documentId, hasSpeakers: speakers.length > 0 };
   const on = layersForScene(
     state.on,
     state.subtextScenes,
     documentId,
     scene.hasSpeakers,
   );
+  const active = LAYER_ORDER.filter((layer) => on.has(layer));
+  const tints = speakerTints(speakers);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const popoverId = useId();
+
+  const rows = () => [
+    ...(wrapRef.current?.querySelectorAll<HTMLButtonElement>(
+      ".layers-popover button",
+    ) ?? []),
+  ];
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  };
+
+  // Opened: focus goes to the first row.
+  useEffect(() => {
+    if (!open) return;
+    wrapRef.current
+      ?.querySelector<HTMLButtonElement>(".layers-popover button")
+      ?.focus();
+  }, [open]);
+
+  // A click outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !wrapRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+
+  // `L` in this pane, outside the prose and any field, opens it.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key.toLowerCase() !== "l") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const pane = wrapRef.current?.closest(".pane");
+      if (!pane || target.closest(".pane") !== pane) return;
+      if (
+        target.closest(".prose, input, textarea, select, [contenteditable]")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setOpen(true);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const toggle = (layer: LayerId) => {
+    performance.mark(`layer-toggle:${layer}`);
+    layers.toggle(layer, scene);
+  };
+
   return (
-    <fieldset className="layer-toggles">
-      <legend className="visually-hidden">Layers</legend>
-      {LAYERS.map((layer) => (
-        <button
-          key={layer}
-          type="button"
-          aria-pressed={on.has(layer)}
-          data-layer={layer}
-          title={
-            layer === "subtext"
-              ? "Subtext is turned on for this scene only"
-              : undefined
-          }
-          onClick={() => {
-            performance.mark(`layer-toggle:${layer}`);
-            layers.toggle(layer, scene);
+    <div className="layers" ref={wrapRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="layers-button"
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        aria-keyshortcuts="L"
+        onClick={() => setOpen((current) => !current)}
+      >
+        {active.length > 0 ? `Layers · ${active.length}` : "Layers"}
+        {active.map((layer) => (
+          <span
+            key={layer}
+            className="layers-dot"
+            data-layer={layer}
+            aria-hidden="true"
+          />
+        ))}
+        <span className="layers-caret" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <fieldset
+          id={popoverId}
+          className="layers-popover"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              close(true);
+              return;
+            }
+            const step =
+              event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+            if (step === 0) return;
+            event.preventDefault();
+            const all = rows();
+            const at = all.indexOf(document.activeElement as HTMLButtonElement);
+            all[(at + step + all.length) % all.length]?.focus();
+          }}
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next instanceof Node && wrapRef.current?.contains(next)) return;
+            // Focus left for somewhere else on the page.
+            if (next !== null) setOpen(false);
           }}
         >
-          {LAYER_LABELS[layer]}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
-
-const NO_STATUS = createStore<unknown>(null);
-
-/**
- * Opens the request for what comes next in the active document, or with
- * no model set up, the model settings. Re-renders as sessions load, so it
- * sees the active document's once it has.
- */
-function useOpenRequest(active: string | null) {
-  const { workspace, generation } = useServices();
-  const navigate = useNavigate();
-  useStore(workspace.loaded);
-  const session = active ? workspace.session(active) : undefined;
-  const running = useStore(generation.active(active ?? "")) !== null;
-  const [preparing, setPreparing] = useState(false);
-  const open = async () => {
-    if (!active || !session) return;
-    if (!generation.profile.get()) {
-      await generation.openRequest(active);
-      await navigate({ to: "/model" });
-      return;
-    }
-    setPreparing(true);
-    await generation.openRequest(active);
-    setPreparing(false);
-  };
-  return {
-    open,
-    /** Why it can't open now, if it can't. */
-    unavailable: !session
-      ? "Open a document to generate in it."
-      : session.readOnlyReason
-        ? describeReadOnly(session.readOnlyReason)
-        : running
-          ? "A generation is running. Stop it or let it finish first."
-          : preparing
-            ? "Assembling the request…"
-            : null,
-  };
-}
-
-/**
- * The context control: how many world entries this scene names, which is
- * what generation would draw on. Shows or puts away the request slip.
- */
-function ContextButton({
-  active,
-  onInfo,
-}: {
-  active: string | null;
-  onInfo: (text: string) => void;
-}) {
-  const { workspace, worldIndex, generation } = useServices();
-  const entries = useStore(worldIndex.entries);
-  const nameOf = useDocumentName();
-  const slip = useStore(generation.slip);
-  const { open, unavailable } = useOpenRequest(active);
-  const session = active ? workspace.session(active) : undefined;
-  const status = useStore<unknown>(session?.status ?? NO_STATUS);
-  const count = useMemo(() => {
-    void status;
-    if (!session) return 0;
-    const names = entryNames(entries, nameOf);
-    const found = new Set<string>();
-    for (const block of textBlocks(session.editor.children)) {
-      for (const mention of mentions(block.text, names)) {
-        if (mention.entryId !== active) found.add(mention.entryId);
-      }
-    }
-    return found.size;
-  }, [session, status, entries, nameOf, active]);
-  const shown = slip !== null && slip.documentId === active;
-  return (
-    <button
-      type="button"
-      className="button"
-      aria-expanded={shown}
-      aria-disabled={!shown && unavailable ? "true" : undefined}
-      title={!shown ? (unavailable ?? undefined) : undefined}
-      onClick={() => {
-        if (shown) generation.closeSlip();
-        else if (unavailable) onInfo(unavailable);
-        else void open();
-      }}
-    >
-      Context · {count} {count === 1 ? "card" : "cards"}
-    </button>
-  );
-}
-
-/** Opens the request slip for what comes next; with it open, goes to its Send. */
-function GenerateNext({
-  active,
-  onInfo,
-}: {
-  active: string | null;
-  onInfo: (text: string) => void;
-}) {
-  const { generation } = useServices();
-  const slip = useStore(generation.slip);
-  const { open, unavailable } = useOpenRequest(active);
-  return (
-    <button
-      type="button"
-      className="button button-primary"
-      aria-disabled={unavailable ? "true" : undefined}
-      aria-keyshortcuts={ARIA_SHORTCUTS.generate}
-      title={unavailable ?? shortcutLabel("generate")}
-      onClick={() => {
-        if (unavailable) return onInfo(unavailable);
-        if (slip?.documentId === active) {
-          // Assembling again would discard edits not yet sent.
-          const send = document.querySelector<HTMLElement>(
-            ".request-slip .context-viewer-send",
-          );
-          send?.scrollIntoView?.({ block: "nearest" });
-          send?.focus();
-          return;
-        }
-        void open();
-      }}
-    >
-      Generate next
-    </button>
+          <legend className="visually-hidden">Layers</legend>
+          {LAYER_ORDER.map((layer) => (
+            <div key={layer} className="layers-row">
+              <button
+                type="button"
+                aria-pressed={on.has(layer)}
+                data-layer={layer}
+                title={
+                  layer === "subtext"
+                    ? "Subtext is turned on for this scene only"
+                    : undefined
+                }
+                onClick={() => toggle(layer)}
+              >
+                {LAYER_LABELS[layer]}
+              </button>
+              {layer === "speakers" && speakers.length > 0 && (
+                <ul className="layers-speakers">
+                  {speakers.map((speaker) => (
+                    <li key={speaker.id}>
+                      <span
+                        className="speaker-swatch"
+                        data-say={tints.get(speaker.id)}
+                      />
+                      {speaker.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+          {active.length > 0 && (
+            <div className="layers-foot">
+              <button
+                type="button"
+                onClick={() => {
+                  for (const layer of active) toggle(layer);
+                  // The rows stay; focus mustn't fall to the page.
+                  rows()[0]?.focus();
+                }}
+              >
+                Turn all off
+              </button>
+            </div>
+          )}
+        </fieldset>
+      )}
+    </div>
   );
 }
 
@@ -933,10 +956,10 @@ function GenerationShortcuts({
   onInfo: (text: string) => void;
 }) {
   const { generation } = useServices();
-  const { open, unavailable } = useOpenRequest(active);
+  const { fire, unavailable } = useGenerateActions(active);
   // The listener stays; what it acts on is read when a key is pressed.
-  const latest = useRef({ open, unavailable, onInfo });
-  latest.current = { open, unavailable, onInfo };
+  const latest = useRef({ fire, unavailable, onInfo });
+  latest.current = { fire, unavailable, onInfo };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -944,7 +967,7 @@ function GenerationShortcuts({
       const sheet =
         event.target instanceof Element ? event.target.closest(".sheet") : null;
       if (!shortcut || !sheet) return;
-      const { open, unavailable, onInfo } = latest.current;
+      const { fire, unavailable, onInfo } = latest.current;
       const slip = generation.slip.get();
       const slipShown = slip?.documentId === active;
       switch (shortcut) {
@@ -962,7 +985,7 @@ function GenerationShortcuts({
             return;
           }
           if (unavailable) return onInfo(unavailable);
-          void open();
+          void fire();
           return;
         }
         case "stop": {

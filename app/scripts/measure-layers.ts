@@ -1,14 +1,18 @@
 /**
- * Measures the signature interaction in headless Chrome: each layer toggle in
- * the demo scene, timed from click to the first painted frame, with every
- * prose block and line box compared before and after (any movement is
- * reflow). Run `bun run build` first, then `bun scripts/measure-layers.ts`.
+ * Measures the signature interaction in headless Chrome: in the demo scene,
+ * opening `Layers ▾` and each layer toggle in its popover, timed from click
+ * to the first painted frame, then the inline Generate next and Prompt
+ * showing at the caret and following it to another block, and Prompt
+ * opening the request slip. Every prose block and line box is compared
+ * before and after each step (any movement is reflow). Run `bun run build`
+ * first, then `bun scripts/measure-layers.ts`.
  *
  * It measures two layouts: the scene alone in one pane (1440px window), and
  * the scene in the left of two panes with the World inbox on the right
  * (2560px window), where the scene's pane is still wide enough (960px or
  * more) to keep its gloss column. Exits non-zero if a toggle takes 200 ms or
- * more, moves the prose, or the split's scene pane lacks its gloss column.
+ * more, any step moves the prose, or the split's scene pane lacks its gloss
+ * column.
  *
  * Each Chrome gets its own profile in a fresh temporary directory, and picks
  * a free debugging port and writes it there, so two checkouts can measure at
@@ -113,8 +117,9 @@ function evaluate(socket: WebSocket, id: number, expression: string) {
 }
 
 interface Result {
-  layer: string;
-  turnedOn: boolean;
+  step: string;
+  layer: string | null;
+  turnedOn: boolean | null;
   msToPaint: number;
   maxShiftPx: number;
   notesShown: number;
@@ -159,21 +164,34 @@ async function measure(layout: Layout): Promise<boolean> {
     console.log(`\n${layout.name} (window ${layout.window}):`);
     console.table(
       results.map(
-        ({ panes: _, paneWidth: __, glossWidth: ___, ...rest }) => rest,
+        ({
+          layer: _,
+          turnedOn: __,
+          panes: ___,
+          paneWidth: ____,
+          glossWidth: _____,
+          ...rest
+        }) => rest,
       ),
     );
-    const slowest = Math.max(...results.map((r) => r.msToPaint));
+    const toggles = results.filter((r) => r.layer !== null);
+    const slowest = Math.max(...toggles.map((r) => r.msToPaint));
     const moved = Math.max(...results.map((r) => r.maxShiftPx));
     const first = results[0];
     const panes = first?.panes ?? 0;
     const paneWidth = first?.paneWidth ?? 0;
     const glossWidth = first?.glossWidth ?? 0;
     console.log(
-      `toggles: ${results.length}, slowest click-to-paint: ${slowest} ms, largest prose movement: ${moved} px, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
+      `steps: ${results.length}, toggles: ${toggles.length}, slowest toggle click-to-paint: ${slowest} ms, largest prose movement: ${moved} px, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
     );
     const problems = [
       slowest < 200 ? null : "a toggle took 200 ms or more",
-      moved === 0 ? null : "the prose moved",
+      moved === 0
+        ? null
+        : `the prose moved: ${results
+            .filter((r) => r.maxShiftPx !== 0)
+            .map((r) => r.step)
+            .join(", ")}`,
       panes === layout.panes ? null : `expected ${layout.panes} panes`,
       paneWidth >= PANE_GLOSS_MIN && glossWidth > 0
         ? null

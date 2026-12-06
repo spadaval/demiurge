@@ -712,58 +712,154 @@ a.topic-row:hover .topic-title {
   margin-left: auto;
 }
 
-.layer-toggles {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
-  overflow: hidden;
+/* Layers: one button in the head row that opens the layer legend as a
+   popover, out of flow, so neither it nor a toggle moves the prose. */
+.layers {
+  position: relative;
+  flex: none;
 }
 
-.layer-toggles button {
+.layers-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 10px;
-  border: 0;
-  border-right: 1px solid var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   background: none;
   font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.layers-button:hover,
+.layers-button[aria-expanded="true"] {
+  border-color: var(--rule-strong);
+}
+
+.layers-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+/* Speakers takes a neutral: a tint means one speaker and travels with a
+   name, in the popover's speaker list (the Paired Tint Rule). */
+.layers-dot[data-layer="speakers"] {
+  background: var(--ink-2);
+}
+
+.layers-dot[data-layer="time"] {
+  background: var(--time);
+}
+
+.layers-dot[data-layer="subtext"] {
+  background: var(--subtext);
+}
+
+.layers-caret {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.layers-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 220px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--rail);
+  animation: layers-fade var(--fade) ease-out;
+}
+
+@keyframes layers-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.layers-row > button {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
   color: var(--ink-3);
   cursor: pointer;
 }
 
-.layer-toggles button:last-of-type {
-  border-right: 0;
-}
-
-.layer-toggles button:hover {
+.layers-row > button:hover {
   color: var(--ink-2);
 }
 
-.layer-toggles button[aria-pressed="true"] {
+/* On: a raised umber fill and an underline in the layer's own hue. */
+.layers-row > button[aria-pressed="true"] {
   background: #2b261f;
   color: var(--ink);
-}
-
-/* An underline in the layer's own hue when it's on: the strip is its legend. */
-.layer-toggles button[aria-pressed="true"] {
   box-shadow: inset 0 -2px 0 var(--ink-3);
 }
 
-.layer-toggles button[data-layer="speakers"][aria-pressed="true"] {
-  box-shadow: inset 0 -2px 0 var(--say-0);
+.layers-row > button[data-layer="speakers"][aria-pressed="true"] {
+  box-shadow: inset 0 -2px 0 var(--ink-2);
 }
 
-.layer-toggles button[data-layer="time"][aria-pressed="true"] {
+.layers-row > button[data-layer="time"][aria-pressed="true"] {
   box-shadow: inset 0 -2px 0 var(--time);
 }
 
-.layer-toggles button[data-layer="subtext"][aria-pressed="true"] {
+.layers-row > button[data-layer="subtext"][aria-pressed="true"] {
   box-shadow: inset 0 -2px 0 var(--subtext);
 }
 
-.layer-toggles button:focus-visible {
+.layers-row > button:focus-visible,
+.layers-foot button:focus-visible {
   outline-offset: -3px;
+}
+
+.layers-speakers {
+  margin: 0;
+  padding: 0 12px 4px 24px;
+  list-style: none;
+}
+
+.layers-speakers li {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.layers-foot {
+  margin-top: 4px;
+  padding: 6px 12px 2px;
+  border-top: 1px solid var(--rule);
+}
+
+.layers-foot button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.layers-foot button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .button {
@@ -936,6 +1032,83 @@ a.topic-row:hover .topic-title {
 .prose blockquote {
   position: relative;
   margin: 0 0 20px;
+}
+
+/* Generate next and Prompt at the caret: a zero-height box in the prose's
+   cell, which the actions hang from in the paragraph gap below the active
+   block. Out of flow, so they never move a line. */
+.inline-generate-anchor {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  z-index: 2;
+  align-self: start;
+  height: 0;
+}
+
+.inline-generate {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-top: 1px;
+  font: 400 12.5px / 18px var(--font-apparatus);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--fade) ease-out,
+    visibility 0s linear var(--fade);
+}
+
+.inline-generate[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--fade) ease-out;
+}
+
+.inline-generate button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inline-generate button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inline-generate-next {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.inline-generate-key {
+  margin-left: 6px;
+  color: var(--ink-3);
+}
+
+.inline-generate-dot {
+  color: var(--ink-3);
+}
+
+.inline-generate-prompt {
+  color: var(--ink-2);
+}
+
+.inline-generate button[aria-disabled="true"] {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+/* No keyboard to press it with. */
+@media (pointer: coarse) {
+  .inline-generate-key {
+    display: none;
+  }
 }
 
 .prose h1,
@@ -3244,10 +3417,6 @@ a.topic-row:hover .topic-title {
     margin: 0;
   }
 
-  .layer-toggles {
-    flex: none;
-  }
-
   .tab[data-active="true"] .crumb {
     display: none;
   }
@@ -3272,6 +3441,7 @@ a.topic-row:hover .topic-title {
 
   .sheet-head,
   .prose,
+  .inline-generate-anchor,
   .mirror-prose,
   .gloss-column {
     grid-column: 1;

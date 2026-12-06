@@ -46,7 +46,7 @@ import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useShowTopic } from "./anchored-talk";
 import type { Slip } from "./generation";
-import { RequestSlip, SegmentActions } from "./generation-ui";
+import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
 import { useDocumentName } from "./names";
@@ -230,6 +230,7 @@ export function Sheet({
         <div className="sheet" ref={sheetRef} {...layerAttributes}>
           <div className="sheet-head">{head}</div>
           <Prose readOnly={session.readOnly} />
+          <InlineGenerate documentId={documentId} readOnly={session.readOnly} />
           <Gloss
             sheetRef={sheetRef}
             editor={session.editor}
