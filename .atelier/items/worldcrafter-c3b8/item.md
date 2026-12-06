@@ -90,4 +90,14 @@ Every surface the Goal lists works in a fresh real world at 1440, 1280 and 860px
 - Layers and Generate: [1440 Generate next at the caret](screenshots/1440-inline-generate.png), [1280 AI segment](screenshots/1280-generated.png), [860 Layers popover](screenshots/860-layers.png), [860 Prompt slip](screenshots/860-prompt.png).
 - Settings: [1440 wrong URL](screenshots/1440-settings-wrong-url.png).
 
-**Measured.** `cd app && bun run measure:layers`: one pane at 1440px, slowest toggle 15.8 ms; two panes at 2560px, 30.5 ms; a 900px pane, 16.1 ms. Largest prose movement 0 px in each, and the popover inside the pane in each.
+**Measured.** `cd app && bun run measure:layers`, after the round-1 fix: one pane at 1440px, slowest toggle 28.9 ms; two panes at 2560px, 15.9 ms; a 900px pane, 18.2 ms. Every one of the 42 movement samples is a finite 0, and the popover is inside the pane in each layout.
+
+My first run reported 0 px wrongly (review finding `1-xoxn.1`). In the 900px pane, notes or the request slip made the page overflow, and its scrollbar took 15px from the prose, so lines rewrapped. The page script marked that as `Infinity`, CDP returned it as `null`, and `Math.max` read `null` as 0. Now:
+- `app/src/demo/measure.ts` records `null` for a step whose boxes can't be compared, and `app/scripts/measure-verdict.ts` counts anything but a finite 0 as movement, with `measure-verdict.test.ts` covering the null case. On the unfixed CSS the harness fails on "toggle world, toggle time, open the request slip (Prompt)".
+- `.page` reserves the scrollbar's gutter (`scrollbar-gutter: stable`), so an overflowing page no longer narrows the prose.
+
+The screenshots were taken before the gutter fix. In a browser with classic scrollbars, every page is now 15px narrower on the right; nothing else in them changes.
+
+### Responses
+
+- 1-xoxn.1: fixed in ec298f7ce27052e580cdfaae0e1ea65ec66bf401
