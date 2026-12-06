@@ -39,4 +39,3 @@ The Article sheet was built in `worldcrafter-v21q`, in the closed mission `world
 The walkthrough's 21 screenshots predated its own layout fixes, so the verifier retook them at `6c0f69e` and the lead replaced them in `worldcrafter-c3b8`'s folder.
 
 Two items were filed outside the mission from the walkthrough's Report: `worldcrafter-r5p9` (a writer cannot link a scene to an article by hand, so a hand-made world has no backlinks) and `worldcrafter-dy7w` (New scene leaves focus on the page). The walkthrough's remark that the AI segment's outline looks doubled is the double-ruled plate `DESIGN.md` specifies; nothing was filed.
-
