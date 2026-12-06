@@ -62,3 +62,7 @@ Not built:
 - "Talk about selection" shows while a passage is selected, without waiting for the editor to have focus, so it can linger after focus leaves the prose while the selection stays.
 
 Tests: `app/src/workspace/panes.test.ts` (the open-to-side rule), `app/src/app/tab-routes.test.ts` (routes), `app/src/talk/talk.test.ts` (`topicsOn`, targets), and `app/src/app/anchored-talk.app.test.tsx`: Talk (1) splitting beside a scene and bringing the page forward from the right pane, `⌘`-click in the same pane, Talk about selection beside, an article's first topic, `Ctrl`-click on a reference, the empty World Talk, index and resolved list, and the index's groups. `cd app && bun run check` passes (1931 tests). In one earlier full run, `generate.app.test.tsx`'s "the inline actions show once the caret rests…" timed out under load; it passed alone and in the next full run. It waits on a 600 ms timer, so it is timing-sensitive, not affected by this change.
+
+### Responses
+
+- 1-vjt6.1: fixed in b5ae93e08c0d2aa2aac46e501ba877f9ff76eec0
