@@ -1,17 +1,50 @@
 /**
- * Which documents and sheets are open as tabs in a world, and which was last
- * active.
+ * Which documents and sheets are open as tabs in a world, in which panes,
+ * and which was last active (DESIGN.md, Panes).
  * This is workspace UI state: it lives outside the documents and outside the
  * world store, persisted per world in a key-value store (localStorage in the
- * browser). The URL decides the active tab while the app runs; `active` is
- * where the app returns when it opens without one.
+ * browser). The main area holds one or more panes side by side; each is a
+ * tab group with its own open tabs and active tab, and exactly one pane has
+ * focus. The URL names the focused pane's active tab while the app runs;
+ * `active` is where the app returns when it opens without one.
  */
+
+/** One tab group: its open tabs, in strip order, and its active tab. */
 export interface TabsState {
   readonly open: readonly string[];
   readonly active: string | null;
 }
 
+/** A pane: a tab group with an ID and its share of the main area's width. */
+export interface PaneGroup extends TabsState {
+  readonly id: string;
+  /**
+   * The pane's width as a weight: panes share the main area in proportion
+   * to their sizes. Any positive number; only the ratios matter.
+   */
+  readonly size: number;
+}
+
+/** Every pane, left to right, and the one with focus. */
+export interface PanesState {
+  readonly panes: readonly PaneGroup[];
+  readonly activePaneId: string;
+}
+
 export const NO_TABS: TabsState = { open: [], active: null };
+
+const FIRST_PANE = "p1";
+
+/** One empty pane. */
+export const NO_PANES: PanesState = {
+  panes: [{ id: FIRST_PANE, open: [], active: null, size: 1 }],
+  activePaneId: FIRST_PANE,
+};
+
+/** The narrowest a pane may be while there are two or more (DESIGN.md). */
+export const PANE_MIN_WIDTH = 420;
+/** The hairline between two panes. */
+export const PANE_DIVIDER_WIDTH = 1;
 
 /**
  * A tab that holds a sheet rather than a document (a topic, the World
@@ -29,9 +62,37 @@ export const sheetTab = (name: string) => `${SHEET_PREFIX}${name}`;
 export const sheetName = (id: string) =>
   isSheetTab(id) ? id.slice(SHEET_PREFIX.length) : null;
 
-/** Opens `id` after the active tab (or at the end) and makes it active. */
+/**
+ * The World lens tab, which every inspector view and bible record shares
+ * within a pane (DESIGN.md, Sheets): `sheet:world/<at>`.
+ */
+const WORLD_PREFIX = sheetTab("world/");
+
+export const worldTab = (at: string) => `${WORLD_PREFIX}${at}`;
+
+/** The `at` of a World lens tab, or null for any other tab. */
+export const worldTabAt = (id: string) =>
+  id.startsWith(WORLD_PREFIX) ? id.slice(WORLD_PREFIX.length) : null;
+
+/** Tabs that share one slot in a pane: a pane has one World lens tab. */
+const sameSlot = (a: string, b: string) =>
+  a === b || (worldTabAt(a) !== null && worldTabAt(b) !== null);
+
+/**
+ * Opens `id` after the active tab (or at the end) and makes it active. A
+ * World lens tab replaces the pane's lens tab where it stands.
+ */
 export function openTab(state: TabsState, id: string): TabsState {
-  if (state.open.includes(id)) return { ...state, active: id };
+  if (state.open.includes(id)) {
+    return state.active === id ? state : { ...state, active: id };
+  }
+  const slot = state.open.findIndex((tab) => sameSlot(tab, id));
+  if (slot !== -1) {
+    return {
+      open: state.open.map((tab, i) => (i === slot ? id : tab)),
+      active: id,
+    };
+  }
   const at = state.active === null ? -1 : state.open.indexOf(state.active);
   const open =
     at === -1
@@ -53,6 +114,241 @@ export function closeTab(state: TabsState, id: string): TabsState {
   return { open, active };
 }
 
+// ── Panes ────────────────────────────────────────────────────────────────
+
+/** The pane named `paneId`, or the focused pane when it is omitted. */
+export function paneOf(state: PanesState, paneId?: string): PaneGroup {
+  const id = paneId ?? state.activePaneId;
+  const pane =
+    state.panes.find((p) => p.id === id) ??
+    state.panes.find((p) => p.id === state.activePaneId) ??
+    state.panes[0];
+  // A PanesState always has a pane (`normalize` keeps one).
+  if (!pane) throw new Error("A pane state with no panes");
+  return pane;
+}
+
+/** The focused pane's active tab: what the URL shows. */
+export const activeTab = (state: PanesState): string | null =>
+  paneOf(state).active;
+
+/** Every open tab in any pane, once each, left pane first. */
+export const openTabs = (state: PanesState): readonly string[] => [
+  ...new Set(state.panes.flatMap((pane) => pane.open)),
+];
+
+/** The panes showing `id` as their active tab. */
+export const panesShowing = (state: PanesState, id: string) =>
+  state.panes.filter((pane) => pane.active === id).map((pane) => pane.id);
+
+/**
+ * Every pane's tabs as one tab group, left pane's tabs first, with the
+ * focused pane's active tab active: what a single strip shows when the
+ * panes don't fit (DESIGN.md, Panes).
+ */
+export const mergePanes = (state: PanesState): TabsState => ({
+  open: openTabs(state),
+  active: activeTab(state),
+});
+
+const replacePane = (
+  state: PanesState,
+  paneId: string,
+  update: (pane: PaneGroup) => TabsState,
+): PanesState => {
+  const pane = paneOf(state, paneId);
+  const next = update(pane);
+  if (next.open === pane.open && next.active === pane.active) return state;
+  return {
+    ...state,
+    panes: state.panes.map((p) =>
+      p.id === pane.id ? { ...p, open: next.open, active: next.active } : p,
+    ),
+  };
+};
+
+/** Gives focus to `paneId`. */
+export function focusPane(state: PanesState, paneId: string): PanesState {
+  if (state.activePaneId === paneId) return state;
+  if (!state.panes.some((pane) => pane.id === paneId)) return state;
+  return { ...state, activePaneId: paneId };
+}
+
+/**
+ * Opens `id` in a pane (the focused one by default) and makes it that
+ * pane's active tab. With `background`, a tab already open there is left as
+ * it is, and a tab that isn't is added without becoming active.
+ */
+export function openTabInPane(
+  state: PanesState,
+  id: string,
+  options: { readonly paneId?: string; readonly background?: boolean } = {},
+): PanesState {
+  return replacePane(state, paneOf(state, options.paneId).id, (pane) => {
+    if (!options.background) return openTab(pane, id);
+    if (pane.open.includes(id)) return pane;
+    const opened = openTab(pane, id);
+    return {
+      open: opened.open,
+      active: pane.active === null ? id : pane.active,
+    };
+  });
+}
+
+/**
+ * Makes `id` the active tab of the pane that holds it (the focused pane if
+ * it does, else the leftmost that does) and focuses that pane. A tab open
+ * nowhere opens in the focused pane.
+ */
+export function selectTab(state: PanesState, id: string): PanesState {
+  const holder = paneOf(state).open.includes(id)
+    ? paneOf(state)
+    : state.panes.find((pane) => pane.open.includes(id));
+  if (!holder) return openTabInPane(state, id);
+  return focusPane(openTabInPane(state, id, { paneId: holder.id }), holder.id);
+}
+
+/**
+ * Removes a pane: its width goes to its left neighbour (its right, for the
+ * leftmost), and focus moves there if it was the focused pane. The last pane
+ * is never removed.
+ */
+export function closePane(state: PanesState, paneId: string): PanesState {
+  const at = state.panes.findIndex((pane) => pane.id === paneId);
+  const closing = state.panes[at];
+  if (at === -1 || !closing || state.panes.length === 1) return state;
+  const heir = at > 0 ? at - 1 : 1;
+  const heirId = state.panes[heir]?.id ?? FIRST_PANE;
+  const panes = state.panes
+    .map((pane, i) =>
+      i === heir ? { ...pane, size: pane.size + closing.size } : pane,
+    )
+    .filter((pane) => pane.id !== paneId);
+  return {
+    panes,
+    activePaneId: state.activePaneId === paneId ? heirId : state.activePaneId,
+  };
+}
+
+/**
+ * Closes `id` in one pane, or with no pane given, in every pane that has
+ * it. A pane left with no tabs closes, unless it is the only one.
+ */
+export function closeTabInPanes(
+  state: PanesState,
+  id: string,
+  paneId?: string,
+): PanesState {
+  let next = state;
+  for (const pane of state.panes) {
+    if (paneId !== undefined && pane.id !== paneId) continue;
+    if (!pane.open.includes(id)) continue;
+    next = replacePane(next, pane.id, (p) => closeTab(p, id));
+    if (paneOf(next, pane.id).open.length === 0)
+      next = closePane(next, pane.id);
+  }
+  return next;
+}
+
+/** True if some pane other than `paneId` has `id` open. */
+export const openElsewhere = (state: PanesState, id: string, paneId: string) =>
+  state.panes.some((pane) => pane.id !== paneId && pane.open.includes(id));
+
+const newPaneId = (state: PanesState) => {
+  const taken = new Set(state.panes.map((pane) => pane.id));
+  let n = state.panes.length + 1;
+  while (taken.has(`p${n}`)) n++;
+  return `p${n}`;
+};
+
+/**
+ * Opens a pane's active tab again in a new pane to its right, which takes
+ * half the pane's width and the focus (DESIGN.md, "Split right"). A pane
+ * with no active tab doesn't split.
+ */
+export function splitRight(state: PanesState, paneId?: string): PanesState {
+  const source = paneOf(state, paneId);
+  if (source.active === null) return state;
+  const id = newPaneId(state);
+  const half = source.size / 2;
+  const panes = state.panes.flatMap((pane) =>
+    pane.id === source.id
+      ? [
+          { ...pane, size: half },
+          {
+            id,
+            open: [source.active as string],
+            active: source.active,
+            size: half,
+          },
+        ]
+      : [pane],
+  );
+  return { panes, activePaneId: id };
+}
+
+/**
+ * Sets every pane's width weight, left to right. Refuses (returns `state`)
+ * unless there is one positive, finite size per pane.
+ */
+export function resizePanes(
+  state: PanesState,
+  sizes: readonly number[],
+): PanesState {
+  if (sizes.length !== state.panes.length) return state;
+  if (!sizes.every((size) => Number.isFinite(size) && size > 0)) return state;
+  return {
+    ...state,
+    panes: state.panes.map((pane, i) => ({ ...pane, size: sizes[i] ?? 1 })),
+  };
+}
+
+/**
+ * The pixel widths of panes sized `sizes` in a main area `width` wide, after
+ * the dividers between them.
+ */
+export function paneWidths(sizes: readonly number[], width: number): number[] {
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const free = Math.max(0, width - PANE_DIVIDER_WIDTH * (sizes.length - 1));
+  return sizes.map((size) => (total > 0 ? (free * size) / total : 0));
+}
+
+/**
+ * The sizes after dragging the divider right of pane `index` by `deltaPx`
+ * in a main area `width` wide: only the two panes beside it change, and
+ * neither gets narrower than `PANE_MIN_WIDTH` (the drag stops there).
+ * Sizes come back as pixel widths, which `resizePanes` takes as weights.
+ */
+export function dragDivider(
+  sizes: readonly number[],
+  index: number,
+  deltaPx: number,
+  width: number,
+): number[] {
+  const widths = paneWidths(sizes, width);
+  const left = widths[index];
+  const right = widths[index + 1];
+  if (left === undefined || right === undefined) return widths;
+  const pair = left + right;
+  const min = Math.min(PANE_MIN_WIDTH, pair / 2);
+  const nextLeft = Math.min(pair - min, Math.max(min, left + deltaPx));
+  return widths.map((w, i) =>
+    i === index ? nextLeft : i === index + 1 ? pair - nextLeft : w,
+  );
+}
+
+/**
+ * Whether `count` panes fit side by side in a main area `width` wide, each
+ * at least `PANE_MIN_WIDTH`. One pane always fits. An unknown width (0, as
+ * before layout) counts as fitting.
+ */
+export function panesFit(count: number, width: number): boolean {
+  if (count <= 1 || width <= 0) return true;
+  return width >= count * PANE_MIN_WIDTH + (count - 1) * PANE_DIVIDER_WIDTH;
+}
+
+// ── Persistence ──────────────────────────────────────────────────────────
+
 /** The subset of `Storage` (localStorage) used to persist tabs. */
 export interface KeyValueStore {
   getItem(key: string): string | null;
@@ -62,33 +358,84 @@ export interface KeyValueStore {
 // Keeps the old product name: renaming it would strand existing data.
 const keyFor = (worldId: string) => `worldcrafter:${worldId}:tabs`;
 
-/** Reads a world's tabs. Anything unreadable counts as no tabs. */
-export function loadTabs(store: KeyValueStore, worldId: string): TabsState {
+const strings = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? [...new Set(value.filter((id): id is string => typeof id === "string"))]
+    : [];
+
+/** A tab group read from storage: unknown values dropped, IDs once each. */
+function readGroup(value: Record<string, unknown>): TabsState {
+  const open = strings(value.open);
+  const { active } = value;
+  return {
+    open,
+    active: typeof active === "string" && open.includes(active) ? active : null,
+  };
+}
+
+/** Reads a world's panes. Anything unreadable counts as one empty pane. */
+export function loadTabs(store: KeyValueStore, worldId: string): PanesState {
   let parsed: unknown;
   try {
     parsed = JSON.parse(store.getItem(keyFor(worldId)) ?? "null");
   } catch {
-    return NO_TABS;
+    return NO_PANES;
   }
-  if (typeof parsed !== "object" || parsed === null) return NO_TABS;
-  const { open, active } = parsed as Record<string, unknown>;
-  const ids = Array.isArray(open)
-    ? [...new Set(open.filter((id): id is string => typeof id === "string"))]
-    : [];
-  return {
-    open: ids,
-    active: typeof active === "string" && ids.includes(active) ? active : null,
-  };
+  if (typeof parsed !== "object" || parsed === null) return NO_PANES;
+  const record = parsed as Record<string, unknown>;
+  if (!Array.isArray(record.panes)) {
+    // Saved before panes: one tab group, which becomes the one pane.
+    const group = readGroup(record);
+    return { ...NO_PANES, panes: [{ id: FIRST_PANE, ...group, size: 1 }] };
+  }
+  const ids = new Set<string>();
+  const panes: PaneGroup[] = [];
+  for (const value of record.panes) {
+    if (typeof value !== "object" || value === null) continue;
+    const pane = value as Record<string, unknown>;
+    const group = readGroup(pane);
+    if (group.open.length === 0) continue;
+    const id =
+      typeof pane.id === "string" && pane.id && !ids.has(pane.id)
+        ? pane.id
+        : `p${panes.length + 1}-${ids.size}`;
+    ids.add(id);
+    const size =
+      typeof pane.size === "number" &&
+      Number.isFinite(pane.size) &&
+      pane.size > 0
+        ? pane.size
+        : 1;
+    panes.push({
+      id,
+      open: group.open,
+      active: group.active ?? group.open[0] ?? null,
+      size,
+    });
+  }
+  if (panes.length === 0) return NO_PANES;
+  const activePaneId =
+    typeof record.activePaneId === "string" && ids.has(record.activePaneId)
+      ? record.activePaneId
+      : (panes[0]?.id ?? FIRST_PANE);
+  return { panes, activePaneId };
 }
 
-/** Losing tab state loses no writing, so a failed write is only logged. */
+/**
+ * Losing tab state loses no writing, so a failed write is only logged. The
+ * merged tab group is written too, as `open` and `active`, so a tab still
+ * running a build from before panes reads the tabs it knows.
+ */
 export function saveTabs(
   store: KeyValueStore,
   worldId: string,
-  state: TabsState,
+  state: PanesState,
 ): void {
   try {
-    store.setItem(keyFor(worldId), JSON.stringify(state));
+    store.setItem(
+      keyFor(worldId),
+      JSON.stringify({ ...state, ...mergePanes(state) }),
+    );
   } catch (cause) {
     console.warn(`Could not save open tabs for world ${worldId}`, cause);
   }

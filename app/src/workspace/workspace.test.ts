@@ -5,11 +5,15 @@ import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "./connection";
 import { requestPersistentStorage } from "./persistence";
 import {
+  activeTab,
   closeTab,
   type KeyValueStore,
   loadTabs,
+  mergePanes,
+  NO_PANES,
   NO_TABS,
   openTab,
+  openTabs,
   sheetName,
   sheetTab,
 } from "./tabs";
@@ -78,16 +82,41 @@ describe("tabs", () => {
   test("unreadable persisted state loads as no tabs", () => {
     const store = memoryKeyValue();
     store.setItem("worldcrafter:w1:tabs", "{not json");
-    expect(loadTabs(store, "w1")).toEqual(NO_TABS);
+    expect(loadTabs(store, "w1")).toEqual(NO_PANES);
     store.setItem(
       "worldcrafter:w1:tabs",
       JSON.stringify({ open: ["a", 3, "a"], active: "z" }),
     );
-    expect(loadTabs(store, "w1")).toEqual({ open: ["a"], active: null });
+    expect(mergePanes(loadTabs(store, "w1"))).toEqual({
+      open: ["a"],
+      active: null,
+    });
   });
 });
 
 describe("workspace commands", () => {
+  test("a document open in two panes has one session, kept until its last tab closes", async () => {
+    const ws = workspace();
+    const created = (await ws.commands.createDocument())._unsafeUnwrap();
+    const id = created.documentId;
+    ws.commands.splitRight();
+    const right = ws.tabs.get().activePaneId;
+    const again = (
+      await ws.commands.openDocument(id, { paneId: right, background: true })
+    )._unsafeUnwrap();
+    expect(again).toBe(created);
+    expect(ws.loaded.get().has(id)).toBe(true);
+
+    // Closing it in one pane only removes that pane's tab.
+    (await ws.commands.closeTab(id, { paneId: right }))._unsafeUnwrap();
+    expect(ws.tabs.get().panes).toHaveLength(1);
+    expect(ws.session(id)).toBe(created);
+
+    (await ws.commands.closeTab(id))._unsafeUnwrap();
+    expect(ws.session(id)).toBeUndefined();
+    expect(ws.loaded.get().has(id)).toBe(false);
+  });
+
   test("create, open and close documents as tabs, persisted per world", async () => {
     const storage = createMemoryStorage();
     const tabStore = memoryKeyValue();
@@ -97,7 +126,7 @@ describe("workspace commands", () => {
     const second = (
       await ws.commands.createDocument({ title: "Old Mill" })
     )._unsafeUnwrap();
-    expect(ws.tabs.get()).toEqual({
+    expect(mergePanes(ws.tabs.get())).toEqual({
       open: [first.documentId, second.documentId],
       active: second.documentId,
     });
@@ -107,16 +136,16 @@ describe("workspace commands", () => {
     ]);
 
     // Another world keeps its own tabs; a new workspace restores these.
-    expect(loadTabs(tabStore, "w2")).toEqual(NO_TABS);
+    expect(loadTabs(tabStore, "w2")).toEqual(NO_PANES);
     const restored = workspace({ storage, tabStore });
     expect(restored.tabs.get()).toEqual(ws.tabs.get());
 
     (await ws.commands.openDocument(first.documentId))._unsafeUnwrap();
-    expect(ws.tabs.get().active).toBe(first.documentId);
+    expect(activeTab(ws.tabs.get())).toBe(first.documentId);
     const after = (
       await ws.commands.closeTab(first.documentId)
     )._unsafeUnwrap();
-    expect(after).toEqual({
+    expect(mergePanes(after)).toEqual({
       open: [second.documentId],
       active: second.documentId,
     });
@@ -132,7 +161,7 @@ describe("workspace commands", () => {
     expect(sheetName(doc.documentId)).toBeNull();
     ws.commands.openSheet(topic);
     ws.commands.openSheet(sheetTab("inbox"));
-    expect(ws.tabs.get()).toEqual({
+    expect(mergePanes(ws.tabs.get())).toEqual({
       open: [doc.documentId, topic, sheetTab("inbox")],
       active: sheetTab("inbox"),
     });
@@ -141,7 +170,7 @@ describe("workspace commands", () => {
     expect(() => ws.commands.openSheet(doc.documentId)).toThrow();
 
     const after = (await ws.commands.closeTab(topic))._unsafeUnwrap();
-    expect(after).toEqual({
+    expect(mergePanes(after)).toEqual({
       open: [doc.documentId, sheetTab("inbox")],
       active: sheetTab("inbox"),
     });
@@ -181,7 +210,7 @@ describe("workspace commands", () => {
       kind: "unsaved",
       status: { kind: "invalid" },
     });
-    expect(ws.tabs.get().open).toContain(session.documentId);
+    expect(openTabs(ws.tabs.get())).toContain(session.documentId);
     expect(ws.hasUnsavedChanges()).toBe(true);
   });
 
@@ -213,7 +242,7 @@ describe("workspace commands", () => {
       await ws.commands.renameDocument(session.documentId, "Later")
     )._unsafeUnwrap();
     expect(ws.session(session.documentId)).toBeUndefined();
-    expect(ws.tabs.get().open).toEqual([]);
+    expect(openTabs(ws.tabs.get())).toEqual([]);
     expect(
       (await storage.documents.load(session.documentId))._unsafeUnwrap().title,
     ).toBe("Later");
@@ -263,7 +292,7 @@ describe("workspace commands", () => {
       kind: "still_open",
       documentId: id,
     });
-    expect(ws.tabs.get().open).toEqual([id]);
+    expect(openTabs(ws.tabs.get())).toEqual([id]);
     expect(opened._unsafeUnwrap()).toBe(session);
     expect(ws.session(id)).toBe(session);
 
@@ -277,7 +306,7 @@ describe("workspace commands", () => {
     // The tab still holds exactly one reference: one close disposes it.
     (await ws.commands.closeTab(id))._unsafeUnwrap();
     expect(ws.session(id)).toBeUndefined();
-    expect(ws.tabs.get().open).toEqual([]);
+    expect(openTabs(ws.tabs.get())).toEqual([]);
   });
 
   test("closing a tab while it is loading leaves no tab and no session", async () => {
@@ -294,7 +323,7 @@ describe("workspace commands", () => {
       kind: "closed",
       documentId: created.documentId,
     });
-    expect(closed._unsafeUnwrap()).toEqual(NO_TABS);
+    expect(mergePanes(closed._unsafeUnwrap())).toEqual(NO_TABS);
     expect(ws.session(created.documentId)).toBeUndefined();
 
     // Opening again works, and one close releases it.
@@ -460,7 +489,7 @@ describe("workspace commands", () => {
           k,
           held: false,
         });
-        expect(ws.tabs.get().open).toEqual([]);
+        expect(openTabs(ws.tabs.get())).toEqual([]);
         expect((await storage.documents.load(id))._unsafeUnwrap().title).toBe(
           "Later",
         );
@@ -507,7 +536,7 @@ describe("workspace commands", () => {
       kind: "still_open",
       documentId: id,
     });
-    expect(ws.tabs.get().open).toEqual([id]);
+    expect(openTabs(ws.tabs.get())).toEqual([id]);
     expect(ws.session(id)).toBe(session);
     // The tab still holds exactly one lease.
     (await ws.commands.closeTab(id))._unsafeUnwrap();
@@ -526,7 +555,7 @@ describe("workspace commands", () => {
     const reader = workspace({ storage, tabStore, readOnly: true });
     (await reader.commands.closeTab(a.documentId))._unsafeUnwrap();
     (await reader.commands.openDocument(b.documentId))._unsafeUnwrap();
-    expect(reader.tabs.get()).toEqual({
+    expect(mergePanes(reader.tabs.get())).toEqual({
       open: [b.documentId],
       active: b.documentId,
     });
@@ -542,7 +571,7 @@ describe("workspace commands", () => {
     const ws = workspace({ tabStore });
     const error = (await ws.commands.openDocument("gone"))._unsafeUnwrapErr();
     expect(error).toMatchObject({ kind: "not_found", id: "gone" });
-    expect(ws.tabs.get()).toEqual(NO_TABS);
+    expect(mergePanes(ws.tabs.get())).toEqual(NO_TABS);
   });
 
   test("a document that couldn't be snapshotted on open refuses a rename", async () => {

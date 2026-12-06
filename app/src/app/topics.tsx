@@ -6,7 +6,7 @@
  * the foot of an open topic's sheet.
  */
 
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useEffect,
@@ -38,7 +38,7 @@ import { useShowTopic } from "./anchored-talk";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
 import { contradictionKind } from "./inspector-model";
-import { CLOSED_TOPICS_TAB, INBOX_TAB, topicTab } from "./tab-routes";
+import { topicTab } from "./tab-routes";
 import type { NextTurn, RunningTurn } from "./talk";
 
 // ------------------------------------------------------------------ shared
@@ -86,14 +86,6 @@ function useNewTopic() {
   const { talk } = useServices();
   const show = useShowTopic();
   return () => show(talk.draft({ kind: "world" }));
-}
-
-/** Keeps a sheet's tab open and in front while its route shows. */
-function useSheetTab(tab: string) {
-  const { workspace } = useServices();
-  useEffect(() => {
-    workspace.commands.openSheet(tab);
-  }, [workspace, tab]);
 }
 
 // -------------------------------------------------------------------- rail
@@ -301,7 +293,6 @@ function TopicRef({ topic }: { topic: Topic }) {
 
 /** Everything waiting on the writer (DESIGN.md, World inbox sheet). */
 export function InboxPage() {
-  useSheetTab(INBOX_TAB);
   const { story, inbox } = useTalk();
   const topics = inbox.filter((item) => item.kind === "topic").length;
   const kept = inbox.length - topics;
@@ -358,7 +349,6 @@ export function InboxPage() {
 
 /** Topics no longer open, grouped by status. */
 export function ClosedTopicsPage() {
-  useSheetTab(CLOSED_TOPICS_TAB);
   const { story, topics } = useTalk();
   const resolved = topics.filter((topic) => topic.status === "resolved");
   const archived = topics.filter((topic) => topic.status === "archived");
@@ -401,9 +391,7 @@ export function ClosedTopicsPage() {
 // ------------------------------------------------------------- topic sheet
 
 /** A talk page: a stored topic, or one drafted with "New topic". */
-export function TopicPage() {
-  const { topicId } = useParams({ from: "/topic/$topicId" });
-  useSheetTab(topicTab(topicId));
+export function TopicPage({ topicId }: { topicId: string }) {
   const { talk } = useServices();
   const views = useStore(talk.views);
   const drafts = useStore(talk.drafts);

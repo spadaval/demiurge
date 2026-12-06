@@ -11,14 +11,31 @@ import {
 } from "./document-session";
 import { createStore, type Store } from "./store";
 import {
-  closeTab,
+  closeTabInPanes,
+  dragDivider,
+  focusPane,
   isSheetTab,
   type KeyValueStore,
   loadTabs,
-  openTab,
+  openElsewhere,
+  openTabInPane,
+  type PanesState,
+  resizePanes,
   saveTabs,
-  type TabsState,
+  selectTab,
+  splitRight,
 } from "./tabs";
+
+/** Where a command opens or closes a tab. */
+export interface PaneOptions {
+  /** The pane; the focused pane when omitted. */
+  readonly paneId?: string;
+  /**
+   * Open without making it the pane's active tab if the pane has an active
+   * tab already (a pane loading what it shows passes this).
+   */
+  readonly background?: boolean;
+}
 
 export interface DocumentSummary {
   readonly id: string;
@@ -62,20 +79,54 @@ export interface WorkspaceCommands {
   createDocument(input?: {
     readonly title?: string;
   }): ResultAsync<DocumentSession, CommandError>;
-  /** Opens a document as the active tab, loading it if needed. */
-  openDocument(documentId: string): ResultAsync<DocumentSession, CommandError>;
   /**
-   * Opens a sheet (`sheetTab`) as the active tab. A sheet has no session:
-   * what it shows is its own service's.
+   * Opens a document as the active tab of a pane (the focused one by
+   * default), loading it if needed. A document open in two panes has one
+   * session.
    */
-  openSheet(tab: string): void;
+  openDocument(
+    documentId: string,
+    options?: PaneOptions,
+  ): ResultAsync<DocumentSession, CommandError>;
   /**
-   * Saves and closes a tab. Refuses with `unsaved` if the save fails, so
-   * closing never discards writing, and reports `still_open` if the tab was
-   * reopened (or kept by an earlier failed close) meanwhile. A sheet's tab
-   * just closes. Returns the tabs after closing.
+   * Opens a sheet (`sheetTab`) as the active tab of a pane. A sheet has no
+   * session: what it shows is its own service's.
    */
-  closeTab(documentId: string): ResultAsync<TabsState, CommandError>;
+  openSheet(tab: string, options?: PaneOptions): void;
+  /**
+   * Shows any tab in the focused pane at once, before a document loads:
+   * what following the URL does. The pane showing a document loads it.
+   */
+  showTab(tab: string): void;
+  /**
+   * Makes a tab active in the pane that holds it and focuses that pane
+   * (`selectTab`).
+   */
+  selectTab(tab: string): void;
+  /**
+   * Closes a tab in one pane, or with no pane given, in every pane. While
+   * another pane still has a document open, closing it here just removes
+   * the tab. Otherwise the document is saved first: the close refuses with
+   * `unsaved` if the save fails, so closing never discards writing, and
+   * reports `still_open` if the tab was reopened (or kept by an earlier
+   * failed close) meanwhile. A sheet's tab just closes. Returns the panes
+   * after closing.
+   */
+  closeTab(
+    documentId: string,
+    options?: { readonly paneId?: string },
+  ): ResultAsync<PanesState, CommandError>;
+  /** Gives a pane focus. */
+  focusPane(paneId: string): void;
+  /** Opens a pane's active tab again in a new pane to its right. */
+  splitRight(paneId?: string): void;
+  /** Sets every pane's width weight, left to right (`resizePanes`). */
+  resizePanes(sizes: readonly number[]): void;
+  /**
+   * Drags the divider right of pane `index` by `deltaPx` in a main area
+   * `width` wide (`dragDivider`).
+   */
+  dragDivider(index: number, deltaPx: number, width: number): void;
   renameDocument(
     documentId: string,
     title: string,
@@ -86,10 +137,16 @@ export interface Workspace {
   readonly worldId: string;
   readonly readOnly: boolean;
   readonly connection: StorageConnection;
-  readonly tabs: Store<TabsState>;
+  /** The panes and their tabs (`workspace/tabs.ts`). */
+  readonly tabs: Store<PanesState>;
   /** Every document in the world, most recently changed first. */
   readonly documents: Store<readonly DocumentSummary[]>;
   readonly commands: WorkspaceCommands;
+  /**
+   * The documents whose sessions are loaded, which `session` returns. Views
+   * that show a session subscribe to this to see it arrive and go.
+   */
+  readonly loaded: Store<ReadonlySet<string>>;
   /** The loaded session of an open tab, if it has finished loading. */
   session(documentId: string): DocumentSession | undefined;
   refreshDocuments(): ResultAsync<void, StorageError>;
@@ -130,9 +187,12 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const tabs = createStore(loadTabs(tabStore, worldId));
   const documents = createStore<readonly DocumentSummary[]>([]);
   const sessions = new Map<string, DocumentSession>();
+  const loaded = createStore<ReadonlySet<string>>(new Set());
+  const syncLoaded = () => loaded.set(new Set(sessions.keys()));
   const loading = new Map<string, ResultAsync<DocumentSession, StorageError>>();
 
-  const setTabs = (next: TabsState) => {
+  const setTabs = (next: PanesState) => {
+    if (next === tabs.get()) return;
     tabs.set(next);
     // The tab list in storage is the writer tab's; a read-only tab keeps its
     // own in memory only.
@@ -166,6 +226,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     const load = openDocumentSession(documentId, sessionOptions).map(
       (session) => {
         sessions.set(documentId, session);
+        syncLoaded();
         options.onSessionLoaded?.(session);
         return session;
       },
@@ -212,6 +273,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         holds.delete(documentId);
         sessions.get(documentId)?.dispose();
         sessions.delete(documentId);
+        syncLoaded();
       },
     };
   };
@@ -255,7 +317,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         });
     },
 
-    openDocument(documentId) {
+    openDocument(documentId, paneOptions = {}) {
       const existing = tabLeases.get(documentId);
       const acquired = existing ? null : acquire(documentId);
       const lease = existing ?? acquired?.lease;
@@ -266,7 +328,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (acquired && current()) tabLeases.delete(documentId);
           // A tab whose document is gone is dropped rather than kept broken.
           if (error.kind === "not_found") {
-            setTabs(closeTab(tabs.get(), documentId));
+            setTabs(closeTabInPanes(tabs.get(), documentId));
           }
           return error;
         })
@@ -275,19 +337,49 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (!current()) {
             return errAsync({ kind: "closed" as const, documentId });
           }
-          setTabs(openTab(tabs.get(), documentId));
+          setTabs(openTabInPane(tabs.get(), documentId, paneOptions));
           return okAsync(session);
         });
     },
 
-    openSheet(tab) {
+    openSheet(tab, paneOptions = {}) {
       if (!isSheetTab(tab)) throw new Error(`${tab} is not a sheet tab`);
-      setTabs(openTab(tabs.get(), tab));
+      setTabs(openTabInPane(tabs.get(), tab, paneOptions));
     },
 
-    closeTab(documentId) {
-      if (isSheetTab(documentId)) {
-        setTabs(closeTab(tabs.get(), documentId));
+    showTab(tab) {
+      setTabs(openTabInPane(tabs.get(), tab));
+    },
+
+    selectTab(tab) {
+      setTabs(selectTab(tabs.get(), tab));
+    },
+
+    focusPane(paneId) {
+      setTabs(focusPane(tabs.get(), paneId));
+    },
+
+    splitRight(paneId) {
+      setTabs(splitRight(tabs.get(), paneId));
+    },
+
+    resizePanes(sizes) {
+      setTabs(resizePanes(tabs.get(), sizes));
+    },
+
+    dragDivider(index, deltaPx, width) {
+      const state = tabs.get();
+      const sizes = state.panes.map((pane) => pane.size);
+      setTabs(resizePanes(state, dragDivider(sizes, index, deltaPx, width)));
+    },
+
+    closeTab(documentId, closeOptions = {}) {
+      const { paneId } = closeOptions;
+      if (
+        isSheetTab(documentId) ||
+        (paneId !== undefined && openElsewhere(tabs.get(), documentId, paneId))
+      ) {
+        setTabs(closeTabInPanes(tabs.get(), documentId, paneId));
         return okAsync(tabs.get());
       }
       const lease = tabLeases.get(documentId);
@@ -306,7 +398,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (tabLeases.has(documentId)) {
             return errAsync({ kind: "still_open" as const, documentId });
           }
-          setTabs(closeTab(tabs.get(), documentId));
+          setTabs(closeTabInPanes(tabs.get(), documentId));
           return okAsync(tabs.get());
         })
         .mapErr((error) => {
@@ -363,6 +455,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     tabs,
     documents,
     commands,
+    loaded,
     session: (documentId) => sessions.get(documentId),
     refreshDocuments: () =>
       connection
