@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-9tvf
 title: Expose World Wiki folder, article, and backlink commands/queries as typed Story Agent tools
-status: open
+status: building
 mission: worldcrafter-ux8o
 labels:
 - agent
@@ -11,7 +11,8 @@ labels:
 priority: medium
 blocked_by:
 - worldcrafter-htym
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A476d4498-9042-45e7-9162-0fe269ee893a%3Adelegate-task%3A2d90974b-0065-478d-87cc-36d0084ceff1
 ready: null
 trivial: null
 caused_by: null
