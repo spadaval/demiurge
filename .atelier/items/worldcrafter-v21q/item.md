@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-v21q
 title: Build Wiki Article sheet with Plate prose, structured Infobox, and bidirectional Manuscript backlinks
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - ui
@@ -70,6 +70,20 @@ What was built, by Done-when line:
 Things to weigh in review:
 
 - An actor's sheet no longer shows the **Touches / Touched by** aside. The Infobox and backlinks replace it; most of what it listed is still there.
-- An article's document opened in a document tab still shows the document's stored title, and renames the loose document. `useDocumentName` and `Manuscript.rename` resolve scenes only. Extending them to articles is a follow-up, the same as making the rail's tab labels follow §5 for articles.
+- (Round 2) An article's document opened in its own tab now shows and renames its record, through `linkedName` in `app/src/app/names.ts` and `Manuscript.rename`. Its title field shares the Article sheet's draft (`useTitleKey`). The agent's prose listing (`stored-prose.ts`) still lists only scenes' prose, as before.
 - I didn't check the layout in a browser: the repo forbids a dev server here. The CSS follows the existing record-sheet grid (prose column, gloss column), and narrow panes fall back to one column.
-- In one full run, `generate.app.test.tsx` "the inline actions show once the caret rests…" timed out. It passed alone twice and in the next full run, so it looks load-sensitive. I didn't change that code.
+- In some full runs, `generate.app.test.tsx` "the inline actions show once the caret rests…" timed out. It passes alone, alongside the article tests, and in three later full `src/app` runs; master's `src/app` passed twice. It looks timing-sensitive under load. I didn't change that code.
+
+### Round 2
+
+- **First write (1-u8qi.1).** The first write now belongs to `createArticleDrafts` in the new `app/src/app/article-drafts.ts`, not to the mounted sheet. Once the batch lands, the service holds the document's session, copies in what was typed during the write, saves it and releases it, whether or not a sheet is open. From the moment of that copy, the draft takes no more typing. A new `Workspace.track` counts the draft and the write in flight in `hasUnsavedChanges`, and `flushAll` waits for them and retries a failed write. Regression test: hold the batch, type more, leave, land it, flush, reload. Every word is kept.
+- **Document tab name (1-u8qi.2).** See the bullet above: the tab label, title field and rename all resolve to the record, and the document's stored title is never written. Regression test: the document tab shows the record's renamed name, renaming there renames the entity, and the document's stored title stays as it was.
+- **Gloss actors (1-u8qi.3).** Irony and viewpoint notes now link the viewpoint actor, the records in what it believes, and the knowledge turns' records and events. Version notes link their tellers and event. The sentences read as before. A linked run outside full ink keeps the note's ink. Tests: refs on the Irony and Version runs (`bible.test.ts`), and an app test that follows a teller's name from the gloss to that actor's article.
+
+`bun run check` passes: 1915 pass, 0 fail.
+
+### Responses
+
+- 1-u8qi.1: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
+- 1-u8qi.2: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
+- 1-u8qi.3: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
