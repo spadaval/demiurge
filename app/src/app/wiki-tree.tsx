@@ -1,6 +1,6 @@
 /**
- * The World Wiki's folder tree in the rail's World tab (DESIGN.md, Sidebar,
- * "World"): folders in their order, each with its articles, and articles in
+ * The World Wiki's folder tree in the sidebar's World section (DESIGN.md,
+ * Sidebar, "World"): folders in their order, each with its articles, and articles in
  * no folder at the top, as `wikiTree` gives them. The writer adds, renames,
  * moves and deletes folders and articles here.
  *
@@ -22,7 +22,9 @@ import {
   type CSSProperties,
   type FormEvent,
   type ReactNode,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { StoryCommand } from "~/story/commands";
@@ -99,8 +101,17 @@ function describeError(error: StoryStoreError): string {
   }
 }
 
-export function WikiTree() {
-  const { bible, workspace } = useServices();
+/**
+ * The tree, given to `children` in two parts so the sidebar can set them in
+ * its World section: the heading's "+ Folder" and "+ Article" (null when
+ * the world can't be written), and the body under it.
+ */
+export function WikiTree({
+  children,
+}: {
+  children: (parts: { actions: ReactNode; body: ReactNode }) => ReactNode;
+}) {
+  const { bible, workspace, sidebar } = useServices();
   const state = useStore(bible.state);
   const story = state.kind === "ready" ? state.story : null;
   const tree = useMemo(() => (story ? wikiTree(story) : null), [story]);
@@ -111,6 +122,16 @@ export function WikiTree() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [pending, setPending] = useState(false);
   const writable = !workspace.readOnly && story !== null;
+
+  // Home's "New article" opens the form here.
+  const { newArticle } = useStore(sidebar);
+  const seen = useRef(newArticle);
+  useEffect(() => {
+    if (newArticle === seen.current) return;
+    seen.current = newArticle;
+    setOutcome(null);
+    setMode({ kind: "newArticle" });
+  }, [newArticle]);
 
   // A selected folder that was removed selects nothing.
   const selectedFolder =
@@ -215,29 +236,27 @@ export function WikiTree() {
     }
   };
 
-  return (
-    <section className="rail-section wiki" aria-labelledby="rail-wiki">
-      <div className="rail-label">
-        <h2 id="rail-wiki">Articles</h2>
-        {writable && (
-          <span className="wiki-actions">
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => context.setMode({ kind: "newFolder" })}
-            >
-              + Folder
-            </button>
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => context.setMode({ kind: "newArticle" })}
-            >
-              + Article
-            </button>
-          </span>
-        )}
-      </div>
+  const actions = writable ? (
+    <>
+      <button
+        type="button"
+        className="rail-action"
+        onClick={() => context.setMode({ kind: "newFolder" })}
+      >
+        + Folder
+      </button>
+      <button
+        type="button"
+        className="rail-action"
+        onClick={() => context.setMode({ kind: "newArticle" })}
+      >
+        + Article
+      </button>
+    </>
+  ) : null;
+
+  const body = (
+    <div className="wiki">
       <div aria-live="polite">
         {outcome && (
           <div
@@ -300,8 +319,10 @@ export function WikiTree() {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
+
+  return children({ actions, body });
 }
 
 type TreeContext = {

@@ -14,6 +14,7 @@ import type { Environment } from "./environment";
 import type { Generation } from "./generation";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
+import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { LegacyAliases } from "./world";
@@ -28,6 +29,8 @@ export interface AppServices {
   readonly legacyAliases: LegacyAliases;
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
+  /** The sidebar's folds and collapse, per world. */
+  readonly sidebar: SidebarStore;
   readonly layerSource: LayerSource;
   readonly environment: Environment;
   readonly generation: Generation;

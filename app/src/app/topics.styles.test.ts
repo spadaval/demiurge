@@ -1,8 +1,9 @@
 /**
  * The Topics styles as the stylesheet sets them. Component tests render
  * without `styles.css`, so this loads it into happy-dom and checks the rules
- * the topic surfaces depend on: the active topic's bar in the rail, inset
- * rail actions, and turns set as a record rather than a numbered list.
+ * the sidebar and topic surfaces depend on: sections that scroll on their
+ * own, the collapsed sidebar, and turns set as a record rather than a
+ * numbered list.
  */
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -37,24 +38,63 @@ function element(tag: string, className: string, parent = document.body) {
   return node;
 }
 
-test("the active topic in the rail carries the 3px bar", () => {
-  const bar = rule('.topic-row[aria-current="page"]::before');
-  expect(bar?.getPropertyValue("width")).toBe("3px");
-  expect(bar?.getPropertyValue("background")).toContain("var(--ink)");
-  expect(bar?.getPropertyValue("position")).toBe("absolute");
-  expect(rule(".topic-row")?.getPropertyValue("position")).toBe("relative");
+test("each open sidebar section scrolls on its own, sharing the height by content", () => {
+  const body = rule(".sidebar-body");
+  expect(body?.getPropertyValue("overflow-y")).toBe("auto");
+  expect(body?.getPropertyValue("min-height")).toBe("0");
+  // Open sections shrink in proportion to their content and never grow past
+  // it; a folded one is its heading row.
+  expect(
+    rule('.sidebar-section[data-open="true"]')?.getPropertyValue("flex"),
+  ).toBe("0 1 auto");
+  expect(rule(".sidebar-section")?.getPropertyValue("flex")).toBe("0 0 auto");
+  expect(
+    rule(".sidebar-section + .sidebar-section")?.getPropertyValue("border-top"),
+  ).toContain("var(--rule)");
+  expect(rule(".rail")?.getPropertyValue("overflow")).toBe("hidden");
 });
 
-test("the rail's topic rows, counts and actions keep their settings", () => {
-  const more = element("p", "rail-more");
-  expect(getComputedStyle(more).paddingLeft).toBe("20px");
-  expect(getComputedStyle(more).marginTop).toBe("6px");
-  expect(rule(".rail-count")?.getPropertyValue("font-variant-numeric")).toBe(
+/** The declarations of `selector` inside the media rule matching `condition`. */
+function mediaRule(
+  condition: string,
+  selector: string,
+): CSSStyleDeclaration | undefined {
+  for (const r of [...(style.sheet?.cssRules ?? [])]) {
+    if (!(r instanceof CSSMediaRule) || !r.conditionText.includes(condition)) {
+      continue;
+    }
+    for (const inner of [...r.cssRules]) {
+      if (inner instanceof CSSStyleRule && inner.selectorText === selector) {
+        return inner.style;
+      }
+    }
+  }
+  return undefined;
+}
+
+test("a collapsed sidebar gives the panes its width on a wide screen, and leaves the drawer alone", () => {
+  const wide = "min-width: 1181px";
+  expect(
+    mediaRule(wide, ".workspace[data-rail-collapsed]")?.getPropertyValue(
+      "grid-template-columns",
+    ),
+  ).toBe("minmax(0, 1fr)");
+  expect(
+    mediaRule(wide, ".workspace[data-rail-collapsed] .rail")?.getPropertyValue(
+      "display",
+    ),
+  ).toBe("none");
+  expect(
+    mediaRule(
+      wide,
+      ".workspace[data-rail-collapsed] .rail-toggle",
+    )?.getPropertyValue("display"),
+  ).toBe("grid");
+  // Outside the wide query, collapse hides nothing: the drawer still opens.
+  expect(rule(".workspace[data-rail-collapsed] .rail")).toBeUndefined();
+  expect(rule(".foot-count")?.getPropertyValue("font-variant-numeric")).toBe(
     "tabular-nums",
   );
-  expect(rule(".rail-foot-link")).toBeDefined();
-  expect(rule(".topic-title")?.getPropertyValue("font-size")).toBe("14px");
-  more.remove();
 });
 
 test("turns are a record: no numbers and no indent", () => {

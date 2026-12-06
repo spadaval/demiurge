@@ -692,7 +692,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
     model: "stub-model",
     sampler: { temperature: 0.5 },
   });
-  expect(query(".rail-model")?.textContent).toContain("Stub");
+  expect(services.generation.profile.get()?.label).toBe("Stub");
 
   // Renaming keeps the profile's identifier.
   const { name } = JSON.parse(
@@ -700,7 +700,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
   );
   await type(field("Name") as HTMLInputElement, "Renamed");
   await click(button("Save", ".settings"));
-  expect(query(".rail-model")?.textContent).toContain("Renamed");
+  expect(services.generation.profile.get()?.label).toBe("Renamed");
   expect(
     JSON.parse(keyValue.data.get("worldcrafter:w1:backend-profile") ?? ""),
   ).toMatchObject({ name, label: "Renamed" });
@@ -779,11 +779,11 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
   await until(() => plates()[0]?.dataset.status === "ready", "the output");
 
   // Rename it and move it: the same stub under another address.
+  // Settings opens from the sidebar foot.
   await click(
     [
-      ...(container?.querySelectorAll<HTMLAnchorElement>(".rail-model a") ??
-        []),
-    ][0] ?? null,
+      ...(container?.querySelectorAll<HTMLAnchorElement>(".rail-foot a") ?? []),
+    ].find((link) => link.textContent === "Settings") ?? null,
   );
   await until(() => query(".settings") !== null, "the model settings");
   // Each Settings sheet prefixes its own IDs.

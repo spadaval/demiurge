@@ -1,6 +1,6 @@
 /**
- * The Topics view in the running app, against a stub OpenAI-compatible
- * server: the rail's World inbox and open topics, starting a topic from
+ * Talk in the running app, against a stub OpenAI-compatible
+ * server: the sidebar foot's World inbox count, starting a topic from
  * "New topic", multi-turn agent turns with tool calls signed by the model,
  * resolving, archiving and reopening, the World inbox and resolved-and-
  * archived sheets, and a failed turn tried again.
@@ -215,45 +215,44 @@ async function raise(title: string) {
   )._unsafeUnwrap();
 }
 
-test("the rail's Topics view lists the World inbox, then open topics by scope", async () => {
+/**
+ * Opens World Talk from the sidebar foot, unless it is showing, and starts
+ * a world topic with its "New topic".
+ */
+async function startWorldTopic() {
+  if (text(".tab[data-active='true'] .tab-title") !== "World Talk") {
+    await click(control("World Talk", ".rail-foot"));
+    await until(
+      () => text(".tab[data-active='true'] .tab-title") === "World Talk",
+      "World Talk",
+    );
+  }
+  await click(control("New topic", ".ledger"));
+  await until(() => query(".topic-sheet") !== null, "the topic sheet");
+}
+
+test("the sidebar foot's World Talk carries the World inbox's count, a reference to its sheet", async () => {
   await raise("The log and the storm disagree");
-  await render("/inbox");
-  await click(query("#rail-tab-topics"));
+  const router = await render("/topics");
 
   const contradictions = storyContradictions(fixture);
-  const inbox = query('[aria-labelledby="rail-inbox"]');
-  expect(inbox?.querySelector(".rail-count")?.textContent).toBe(
-    String(1 + contradictions.length),
-  );
-  const rows = [...(inbox?.querySelectorAll(".topic-row") ?? [])].map((row) => [
-    row.querySelector(".topic-title")?.textContent,
-    row.querySelector(".topic-about")?.textContent,
-  ]);
-  expect(rows[0]).toEqual([
-    "The log and the storm disagree",
-    "Scene · 2 The night the light failed · raised by model",
-  ]);
-  expect(rows[1]?.[1]).toStartWith("Contradiction · ");
-  expect(rows.length).toBeLessThanOrEqual(3);
-  expect(control("Open the inbox")).not.toBeNull();
-
-  // Open topics by scope: the raised one under Scenes.
-  expect(text("#rail-topics-scene")).toBe("Scenes");
-  expect(
-    query('[aria-labelledby="rail-topics-scene"] .topic-about')?.textContent,
-  ).toBe("Scene · 2 The night the light failed · raised by model");
-  expect(control("New topic", ".rail")).not.toBeNull();
-  expect(control("Resolved and archived")).not.toBeNull();
-  // The rail foot's inbox line is a reference to the inbox sheet.
-  expect(text(".rail-foot")).toContain(
-    `${1 + contradictions.length} items in the world inbox`,
-  );
+  const count = query<HTMLAnchorElement>(".rail-foot .foot-count");
+  expect(count?.textContent).toBe(`· ${1 + contradictions.length}`);
+  expect(text(".rail-foot")).not.toContain("Nothing");
+  await click(count);
+  await until(() => router.state.location.pathname === "/inbox", "the inbox");
+  // The foot's other rows open their sheets.
+  await click(control("Open topics", ".rail-foot"));
+  await until(() => router.state.location.pathname === "/topics", "topics");
+  await click(control("World Talk", ".rail-foot"));
+  await until(() => router.state.location.pathname === "/talk", "World Talk");
+  await click(control("Settings", ".rail-foot"));
+  await until(() => router.state.location.pathname === "/settings", "Settings");
 });
 
 test("new topic: name it, send, and the model's turn runs with tool calls, signed", async () => {
   const router = await render("/inbox");
-  await click(query("#rail-tab-topics"));
-  await click(control("New topic", ".rail"));
+  await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
 
   // A new topic: the scope, an empty title in focus, no turns, and Send waiting.
@@ -337,25 +336,24 @@ test("new topic: name it, send, and the model's turn runs with tool calls, signe
     ),
   ).toHaveLength(2);
 
-  // The topic is listed in the rail under World, in the active tab.
-  const row = query('[aria-labelledby="rail-topics-world"] .topic-row');
-  expect(row?.querySelector(".topic-title")?.textContent).toBe(
-    "Who lit the lamp?",
+  // The topic is listed on World Talk.
+  await click(control("World Talk", ".rail-foot"));
+  await until(
+    () => text(".ledger").includes("Who lit the lamp?"),
+    "the topic on World Talk",
   );
-  expect(row?.getAttribute("aria-current")).toBe("page");
 });
 
 test("closing a new topic's tab before Send discards it", async () => {
-  const router = await render("/inbox");
-  await click(query("#rail-tab-topics"));
-  await click(control("New topic", ".rail"));
+  const router = await render("/talk");
+  await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   await type(query<HTMLInputElement>(".topic-title-field"), "Never sent");
   const tabs = () => openTabs(workspace.tabs.get());
   expect(tabs()).toHaveLength(2);
   await click(query(".tab[data-active='true'] .tab-close"));
   await until(() => tabs().length === 1, "the tab to close");
-  expect(router.state.location.pathname).toBe("/inbox");
+  expect(router.state.location.pathname).toBe("/talk");
   expect(services.talk.drafts.get().size).toBe(0);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
 });
@@ -375,10 +373,9 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   // A resolved topic leaves the inbox and is listed with the rest.
   const contradictions = storyContradictions(fixture).length;
   expect(services.talk.topics.get()[0]?.status).toBe("resolved");
-  await click(query("#rail-tab-topics"));
-  expect(text('[aria-labelledby="rail-inbox"] .rail-count')).toBe(
-    String(contradictions),
-  );
+  expect(text(".rail-foot .foot-count")).toBe(`· ${contradictions}`);
+  await click(control("Open topics", ".rail-foot"));
+  await until(() => query(".ledger-sheet") !== null, "the open topics");
   await click(control("Resolved and archived"));
   await until(() => query(".ledger-sheet") !== null, "the closed sheet");
   expect(text(".ledger-label")).toBe("Resolved1");
@@ -473,8 +470,7 @@ test("without a model, Send says so and keeps what the writer wrote", async () =
 
 test("unsent writing survives moving to another tab and back", async () => {
   const router = await render("/inbox");
-  await click(query("#rail-tab-topics"));
-  await click(control("New topic", ".rail"));
+  await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   const path = router.state.location.pathname;
   await type(query<HTMLInputElement>(".topic-title-field"), "My unsent title");
@@ -566,8 +562,7 @@ function heldReply(text: string) {
 
 test("text typed during a new topic's first turn stays in the composer", async () => {
   await render("/inbox");
-  await click(query("#rail-tab-topics"));
-  await click(control("New topic", ".rail"));
+  await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   await type(query<HTMLInputElement>(".topic-title-field"), "Lamp");
   await type(
@@ -656,8 +651,7 @@ test("an edit the model makes in a topic shows in the bible at once", async () =
 
 /** Starts a world topic from "New topic", sends `message`, and waits. */
 async function newTopic(title: string, message: string) {
-  await click(control("New topic", ".rail"));
-  await until(() => query(".topic-title-field") !== null, "the new topic");
+  await startWorldTopic();
   await type(query<HTMLInputElement>(".topic-title-field"), title);
   await type(query<HTMLTextAreaElement>(".composer textarea"), message);
   const before = turns().length;
@@ -691,7 +685,6 @@ const lastRequest = () => stub.received.length - 1;
 
 test("a model turn's Request opens its agent slip beside the turn", async () => {
   await render("/inbox");
-  await click(query("#rail-tab-topics"));
   stub.script(
     streamedToolCalls({ name: "show", args: { ref: "scene:storm-night" } }),
     streamed(["Mara lit it."]),
@@ -749,7 +742,6 @@ test("a model turn's Request opens its agent slip beside the turn", async () => 
 test("Context opens the next turn's slip; the composer's Send sends its edits", async () => {
   const keyValue = withProfile();
   await render("/inbox", keyValue);
-  await click(query("#rail-tab-topics"));
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
 
@@ -828,7 +820,6 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
 test("a profile-default prompt edit reaches the next new topic", async () => {
   const keyValue = withProfile();
   await render("/inbox", keyValue);
-  await click(query("#rail-tab-topics"));
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
 
@@ -857,7 +848,7 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
   );
 
   // A new topic starts from the default, with its own part and not this one's.
-  await click(control("New topic", ".rail"));
+  await startWorldTopic();
   await until(
     () => query<HTMLInputElement>(".topic-title-field")?.value === "",
     "a new topic",
@@ -891,7 +882,6 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
 
 test("following a reference in a turn's slip opens its record, and the slip stays open", async () => {
   const router = await render("/inbox");
-  await click(query("#rail-tab-topics"));
   stub.script(
     streamedToolCalls({ name: "show", args: { ref: "actor:mara" } }),
     streamed(["Mara is the keeper's daughter."]),
@@ -951,7 +941,6 @@ async function editAsDefault(prompt: string, context: string) {
 test("an instruction added after the topic's part is kept in the profile default", async () => {
   const keyValue = withProfile();
   await render("/inbox", keyValue);
-  await click(query("#rail-tab-topics"));
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
   await click(control("Context", ".composer"));
@@ -1007,7 +996,6 @@ test("an instruction added after the topic's part is kept in the profile default
 
 test("an instruction added on the next line can be saved as the default again and again", async () => {
   await render("/inbox");
-  await click(query("#rail-tab-topics"));
   stub.script(streamed(["Mara lit it."]));
   await newTopic("Who lit the lamp?", "Who lit the lamp on the storm night?");
   await click(control("Context", ".composer"));
@@ -1055,10 +1043,9 @@ test("an instruction added on the next line can be saved as the default again an
 test("a refused profile default sends nothing, and the message and edits can be sent again", async () => {
   const { keyValue, refuse } = refusingDefaults();
   await render("/inbox", keyValue);
-  await click(query("#rail-tab-topics"));
 
   // A new topic's first Send.
-  await click(control("New topic", ".rail"));
+  await startWorldTopic();
   await until(() => query(".topic-title-field") !== null, "the new topic");
   await type(
     query<HTMLInputElement>(".topic-title-field"),

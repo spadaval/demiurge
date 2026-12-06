@@ -94,19 +94,38 @@ type SetMessage = Dispatch<SetStateAction<Message | null>>;
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
+  const { sidebar } = useServices();
+  const { collapsed, newArticle } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
+  const narrow = useMediaQuery(DRAWER_QUERY);
   const active = useActiveDocumentId();
   // Any navigation (a document, an inspector view or record) closes it.
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
   useEffect(() => setRailOpen(false), [href]);
+  // Home's "New article" opens the drawer at the Wiki's form.
+  const firstRequest = useRef(newArticle);
+  useEffect(() => {
+    if (newArticle !== firstRequest.current) setRailOpen(true);
+  }, [newArticle]);
   useUrlSync();
   useSplitShortcut();
+  /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
+  const toggleSidebar = () => {
+    if (narrow) setRailOpen((open) => !open);
+    else sidebar.setCollapsed(!sidebar.get().collapsed);
+  };
+  useSidebarShortcut(toggleSidebar);
+  const shown = narrow ? railOpen : !collapsed;
   const onError = (error: CommandError) => setMessage({ kind: "error", error });
   return (
-    <div className="workspace" data-rail-open={railOpen ? "" : undefined}>
-      <Rail active={active} onError={onError} />
+    <div
+      className="workspace"
+      data-rail-open={railOpen ? "" : undefined}
+      data-rail-collapsed={collapsed ? "" : undefined}
+    >
+      <Rail active={active} onError={onError} onCollapse={toggleSidebar} />
       <Panes
         message={message}
         setMessage={setMessage}
@@ -114,9 +133,11 @@ export function Shell() {
           <button
             type="button"
             className="rail-toggle"
-            aria-expanded={railOpen}
-            aria-label="Manuscript and world"
-            onClick={() => setRailOpen((open) => !open)}
+            aria-expanded={shown}
+            aria-controls="sidebar"
+            aria-label="Story and world"
+            title="Show the sidebar (⌘B)"
+            onClick={toggleSidebar}
           >
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <path
@@ -130,6 +151,26 @@ export function Shell() {
       />
     </div>
   );
+}
+
+/** The sidebar leaves the grid for a drawer at this width (DESIGN.md). */
+const DRAWER_QUERY = "(max-width: 1180px)";
+
+/** `⌘B` or `Ctrl+B` collapses or shows the sidebar, from anywhere. */
+function useSidebarShortcut(toggle: () => void) {
+  const latest = useRef(toggle);
+  latest.current = toggle;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key.toLowerCase() !== "b") return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
+        return;
+      event.preventDefault();
+      latest.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 }
 
 const useActiveDocumentId = () =>

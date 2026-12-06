@@ -105,7 +105,7 @@ const sceneRows = (view: HTMLElement) =>
 
 async function newScene(view: HTMLElement) {
   const before = sceneRows(view).length;
-  await act(async () => button(view, "New scene").click());
+  await act(async () => button(view, "+ Scene").click());
   await until(
     () =>
       sceneRows(view).length > before && view.querySelector(".prose") !== null,
@@ -114,7 +114,8 @@ async function newScene(view: HTMLElement) {
 
 test("New scene in a fresh world makes a bible scene with its prose, first in reading order", async () => {
   const { view, services, router, storage } = await renderWorld();
-  expect(view.querySelector(".rail")?.textContent).toContain("No scenes yet.");
+  // An empty manuscript prints no empty sentence in the sidebar.
+  expect(view.querySelector(".rail")?.textContent).not.toContain("No scenes");
 
   await newScene(view);
   const story = (await loadStory(storage))._unsafeUnwrap();
@@ -124,7 +125,6 @@ test("New scene in a fresh world makes a bible scene with its prose, first in re
   expect((await storage.documents.load(documentId)).isOk()).toBe(true);
   expect(router.state.location.pathname).toBe(`/doc/${documentId}`);
   expect(sceneRows(view)).toEqual(["1 Untitled"]);
-  expect(view.querySelector("h2")?.textContent).toBe("Reading order");
 
   await newScene(view);
   expect(sceneRows(view)).toEqual(["1 Untitled", "2 Untitled"]);
@@ -148,10 +148,8 @@ test("documents that are no scene's prose are listed apart from the reading orde
   )._unsafeUnwrap();
   const { view } = await renderWorld(storage);
   await newScene(view);
-  const drafts = view.querySelector('[aria-labelledby="rail-drafts"]');
-  expect(drafts?.querySelector("h2")?.textContent).toBe(
-    "Not in the manuscript",
-  );
+  const drafts = view.querySelector("#sidebar-drafts")?.parentElement;
+  expect(drafts?.querySelector("h3")?.textContent).toBe("Drafts");
   expect(drafts?.textContent).toContain("Loose draft");
   expect(sceneRows(view)).toEqual(["1 Untitled"]);
 });
@@ -172,7 +170,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
     close: () => {},
   };
   const { view } = await renderWorld(failing);
-  await act(async () => button(view, "New scene").click());
+  await act(async () => button(view, "+ Scene").click());
   await until(() => view.querySelector(".notice-error") !== null);
   expect(view.querySelector(".notice-error")?.textContent).toContain(
     "The disk is full",
@@ -198,7 +196,6 @@ test("a scene with no speakers starts with no layer on; the bible's apparatus is
   expect(
     view.querySelector(".sheet")?.hasAttribute("data-layer-speakers"),
   ).toBe(false);
-  expect(view.querySelector(".rail-speakers")).toBeNull();
 
   // Placing the scene in time through the bible reaches the stamp, the
   // chronology spark and the Time layer's notes.
@@ -235,8 +232,8 @@ test("the demo's rail reads its bible: Book One, chapters numbered", async () =>
   const { seedDemoWorld } = await import("~/demo/ninefold");
   const demo = await seedDemoWorld("w", { allLayers: false });
   const { view } = await renderWorld(demo.storage);
-  expect(view.querySelector(".rail h2")?.textContent).toBe(
-    "Book One · reading order",
+  expect(view.querySelector(".rail .sidebar-group-label")?.textContent).toBe(
+    "Book One",
   );
   expect(sceneRows(view)).toEqual([
     "1.1 The Drowned Archive",
@@ -459,7 +456,8 @@ test("removing a scene leaves its prose as a draft", async () => {
   });
   await until(() => sceneRows(view).length === 0);
   expect(
-    view.querySelector('[aria-labelledby="rail-drafts"] li')?.textContent,
+    view.querySelector("#sidebar-drafts")?.parentElement?.querySelector("li")
+      ?.textContent,
   ).toBe("Untitled");
 });
 

@@ -4,120 +4,215 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { labelOf } from "~/generate/profile";
-import { speakerTints } from "~/layers/model";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { storyContradictions } from "~/story/contradictions";
+import { worldInbox } from "~/talk/inbox";
 import type { CommandError } from "~/workspace/workspace";
 import { useServices, useStore } from "./hooks";
-import { INSPECTOR_VIEWS, inspectorCounts, parseAt } from "./inspector-model";
+import {
+  INSPECTOR_VIEWS,
+  type InspectorView,
+  inspectorCounts,
+  parseAt,
+} from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
 import { useDocumentName } from "./names";
-import { useActiveTab } from "./tab-routes";
-import { InboxFoot, TopicsPanel } from "./topics";
+import type { SidebarSectionId } from "./sidebar";
 import { WikiTree } from "./wiki-tree";
-
-type RailView = "manuscript" | "world" | "topics";
-
-const VIEWS: { id: RailView; label: string }[] = [
-  { id: "manuscript", label: "Manuscript" },
-  { id: "world", label: "World" },
-  { id: "topics", label: "Topics" },
-];
 
 /** Rows of the reading-order list, and of the chronology spark beside it. */
 const ROW = 32;
 
+/**
+ * The sidebar (DESIGN.md, Sidebar): an IDE's file tree for the book, with
+ * the Story and the World stacked, both visible at once, each folding from
+ * its heading, and a quiet foot. `onCollapse` hides it: collapsed on a wide
+ * screen, the drawer closed on a narrow one.
+ */
 export function Rail({
   active,
   onError,
+  onCollapse,
 }: {
   active: string | null;
   onError: (error: CommandError) => void;
+  onCollapse: () => void;
 }) {
-  const { environment, generation } = useServices();
-  const profile = useStore(generation.profile);
-  const activeTab = useActiveTab();
-  const onWorld = useRouterState({
-    select: (router) => router.location.pathname === "/world",
-  });
-  // Opened on the World tab, the rail opens on the World view; on a topic
-  // or the inbox, on the Topics view.
-  const [view, setView] = useState<RailView>(
-    onWorld
-      ? "world"
-      : activeTab?.startsWith("sheet:")
-        ? "topics"
-        : "manuscript",
-  );
+  const { environment } = useServices();
   return (
-    <nav className="rail" aria-label="Manuscript and world">
+    <nav className="rail" id="sidebar" aria-label="Story and world">
       <div className="rail-brand">
-        <span className="wordmark">Demiurge</span>
-        {environment.worldName && (
-          <span className="world-name">{environment.worldName}</span>
-        )}
+        <div className="rail-brand-text">
+          <span className="wordmark">Demiurge</span>
+          {environment.worldName && (
+            <span className="world-name">{environment.worldName}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="sidebar-collapse"
+          aria-label="Hide the sidebar"
+          title="Hide the sidebar (⌘B)"
+          aria-keyshortcuts="Meta+B Control+B"
+          onClick={onCollapse}
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path
+              d="M1.5 1.5h11v11h-11zM5 1.5v11"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+            />
+          </svg>
+        </button>
       </div>
-      <div className="rail-views" role="tablist" aria-label="Rail">
-        {VIEWS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`rail-tab-${id}`}
-            aria-selected={view === id}
-            aria-controls="rail-panel"
-            onClick={() => setView(id)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="sidebar-sections">
+        <StorySection active={active} onError={onError} />
+        <WorldSection />
       </div>
-      <div
-        className="rail-panel"
-        id="rail-panel"
-        role="tabpanel"
-        aria-labelledby={`rail-tab-${view}`}
-      >
-        {view === "manuscript" && (
-          <ManuscriptPanel active={active} onError={onError} />
-        )}
-        {view === "world" && <WorldPanel />}
-        {view === "topics" && <TopicsPanel active={activeTab} />}
-      </div>
-      <footer className="rail-foot">
-        <InboxFoot />
-        <p className="rail-model">
-          <span>
-            {profile ? (
-              <>
-                Model · <b>{labelOf(profile)}</b>
-              </>
-            ) : (
-              "No model set up"
-            )}
-          </span>
-          <Link to="/model" className="rail-action">
-            {profile ? "Change" : "Set up"}
-          </Link>
-        </p>
-        {environment.storage === "memory" && (
-          <p className="rail-demo">
-            Synthetic demo world, held in memory. Nothing is saved.
-          </p>
-        )}
-      </footer>
+      <SidebarFoot />
     </nav>
   );
 }
 
-function ManuscriptPanel({
+/**
+ * One of the sidebar's two sections: its heading folds it (a button, so a
+ * click, Enter or Space), and its body scrolls on its own. The heading's
+ * actions unfold it, so what they open shows.
+ */
+function SidebarSection({
+  id,
+  title,
+  actions,
+  children,
+}: {
+  id: SidebarSectionId;
+  title: string;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  const { sidebar } = useServices();
+  const open = !useStore(sidebar).folded.has(id);
+  const bodyId = `sidebar-${id}`;
+  return (
+    <section
+      className="sidebar-section"
+      data-open={open}
+      aria-labelledby={`${bodyId}-heading`}
+    >
+      <div className="rail-label sidebar-heading">
+        <h2>
+          <button
+            type="button"
+            id={`${bodyId}-heading`}
+            className="sidebar-fold"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => sidebar.toggleSection(id)}
+          >
+            <Chevron />
+            {title}
+          </button>
+        </h2>
+        {actions && (
+          <span
+            className="sidebar-actions"
+            onClickCapture={() => sidebar.unfold(id)}
+          >
+            {actions}
+          </span>
+        )}
+      </div>
+      {open && (
+        <div className="sidebar-body" id={bodyId}>
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Chevron() {
+  return (
+    <svg
+      className="sidebar-chevron"
+      width="10"
+      height="10"
+      viewBox="0 0 10 10"
+      aria-hidden="true"
+    >
+      <path
+        d="M3 2l3.5 3L3 8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+      />
+    </svg>
+  );
+}
+
+/**
+ * The Story: the Manuscript in reading order with its chronology spark,
+ * Drafts when there are any, then the four Story lenses.
+ */
+function StorySection({
   active,
   onError,
 }: {
   active: string | null;
   onError: (error: CommandError) => void;
 }) {
+  const { manuscript, workspace } = useServices();
+  const state = useStore(manuscript.state);
+  const view = state.kind === "ready" ? state.view : null;
+  const newScene = useNewScene(onError);
+  return (
+    <SidebarSection
+      id="story"
+      title="Story"
+      actions={
+        workspace.readOnly ? null : (
+          <button
+            type="button"
+            className="rail-action"
+            onClick={() => void newScene()}
+            disabled={view === null}
+          >
+            + Scene
+          </button>
+        )
+      }
+    >
+      {state.kind === "error" && (
+        <p className="rail-empty" role="alert">
+          {state.message}
+        </p>
+      )}
+      {view?.books.map((book) => (
+        <BookSection key={book.id} book={book} active={active} />
+      ))}
+      <Drafts active={active} />
+      <Lenses ids={STORY_LENSES} label="Story lenses" />
+    </SidebarSection>
+  );
+}
+
+/** Makes a scene at the end of the manuscript and opens it. */
+export function useNewScene(onError: (error: CommandError) => void) {
+  const { manuscript } = useServices();
+  const navigate = useNavigate();
+  return async () => {
+    const created = await manuscript.createScene();
+    if (created.isErr()) return onError(created.error);
+    await navigate({
+      to: "/doc/$documentId",
+      params: { documentId: created.value.documentId },
+    });
+  };
+}
+
+/** Documents that are no scene's prose and no Wiki article's. */
+function Drafts({ active }: { active: string | null }) {
   const { manuscript, workspace, bible } = useServices();
   const state = useStore(manuscript.state);
   const documents = useStore(workspace.documents);
@@ -135,104 +230,62 @@ function ManuscriptPanel({
       ),
     [story],
   );
-  const navigate = useNavigate();
-  const nameOf = useDocumentName();
-  const titleOf = (id: string) => nameOf(id) ?? "Untitled";
-
-  const create = async () => {
-    const created = await manuscript.createScene();
-    if (created.isErr()) return onError(created.error);
-    await navigate({
-      to: "/doc/$documentId",
-      params: { documentId: created.value.documentId },
-    });
-  };
-
   const view = state.kind === "ready" ? state.view : null;
-  // Documents that are no scene's prose and no Wiki article's: drafts.
   const loose = documents.filter(
     (document) => !view?.scenes.has(document.id) && !articles.has(document.id),
   );
+  if (loose.length === 0) return null;
   return (
-    <>
-      {state.kind === "error" && (
-        <p className="rail-empty" role="alert">
-          {state.message}
-        </p>
+    <div className="sidebar-group">
+      <h3 className="sidebar-group-label" id="sidebar-drafts">
+        Drafts
+      </h3>
+      <ul className="document-list">
+        {loose.map((document) => (
+          <li key={document.id}>
+            <Link
+              to="/doc/$documentId"
+              params={{ documentId: document.id }}
+              aria-current={document.id === active ? "page" : undefined}
+            >
+              {document.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The World: Cast & Drives, then the Wiki's folder tree. */
+function WorldSection() {
+  return (
+    <WikiTree>
+      {({ actions, body }) => (
+        <SidebarSection id="world" title="World" actions={actions}>
+          <Lenses ids={WORLD_LENSES} label="World lenses" />
+          {body}
+        </SidebarSection>
       )}
-      {view?.books.map((book) => (
-        <BookSection
-          key={book.id}
-          book={book}
-          active={active}
-          titleOf={titleOf}
-        />
-      ))}
-      {view && view.books.length === 0 && (
-        <section className="rail-section" aria-labelledby="rail-reading">
-          <div className="rail-label">
-            <h2 id="rail-reading">Reading order</h2>
-          </div>
-          <p className="rail-empty">No scenes yet.</p>
-        </section>
-      )}
-      <p className="rail-more">
-        <button
-          type="button"
-          className="rail-action"
-          onClick={create}
-          disabled={workspace.readOnly || view === null}
-        >
-          New scene
-        </button>
-      </p>
-      {active && view?.scenes.has(active) && <SpeakersPanel scene={active} />}
-      {loose.length > 0 && (
-        <section className="rail-section" aria-labelledby="rail-drafts">
-          <div className="rail-label">
-            <h2 id="rail-drafts">Not in the manuscript</h2>
-          </div>
-          <ul className="document-list">
-            {loose.map((document) => (
-              <li key={document.id}>
-                <Link
-                  to="/doc/$documentId"
-                  params={{ documentId: document.id }}
-                  aria-current={document.id === active ? "page" : undefined}
-                >
-                  {document.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
+    </WikiTree>
   );
 }
 
 function BookSection({
   book,
   active,
-  titleOf,
 }: {
   book: ManuscriptBook;
   active: string | null;
-  titleOf: (id: string) => string;
 }) {
-  const labelId = `rail-book-${book.id}`;
+  const nameOf = useDocumentName();
   return (
-    <section className="rail-section" aria-labelledby={labelId}>
-      <div className="rail-label">
-        <h2 id={labelId}>
-          {book.title === null
-            ? "Reading order"
-            : `${book.title} · reading order`}
-        </h2>
-        <span aria-hidden="true">Time</span>
-      </div>
+    <div className="sidebar-group">
+      {book.title !== null && (
+        <h3 className="sidebar-group-label">{book.title}</h3>
+      )}
       <div className="reading-order">
-        <ol className="scene-list">
+        <ol className="scene-list" aria-label="Scenes in reading order">
           {book.scenes.map((scene) => (
             <li key={scene.documentId}>
               <Link
@@ -242,7 +295,9 @@ function BookSection({
                 className="scene-row"
               >
                 <span className="scene-position">{scene.position}</span>
-                <span className="scene-title">{titleOf(scene.documentId)}</span>
+                <span className="scene-title">
+                  {nameOf(scene.documentId) ?? "Untitled"}
+                </span>
                 {scene.flashback && scene.time && (
                   <span className="scene-year">
                     <span className="visually-hidden">, flashback to </span>
@@ -256,7 +311,7 @@ function BookSection({
         <ChronologySpark scenes={book.scenes} active={active} />
       </div>
       <SparkAxis scenes={book.scenes} />
-    </section>
+    </div>
   );
 }
 
@@ -365,55 +420,26 @@ function SparkAxis({ scenes }: { scenes: readonly SceneRow[] }) {
   );
 }
 
-function SpeakersPanel({ scene }: { scene: string }) {
-  const { layerSource, workspace } = useServices();
-  const documents = useStore(workspace.documents);
-  const { speakers } = layerSource.scene(scene);
-  const tints = speakerTints(speakers);
-  // Nothing marks speakers yet but the demo's fixtures.
-  if (speakers.length === 0) return null;
-  return (
-    <section
-      className="rail-section rail-speakers"
-      aria-labelledby="rail-speakers"
-    >
-      <div className="rail-label">
-        <h2 id="rail-speakers">Speaking in this scene</h2>
-      </div>
-      <ul className="speaker-list">
-        {speakers.map((speaker) => {
-          const swatch = (
-            <span className="speaker-swatch" data-say={tints.get(speaker.id)} />
-          );
-          const entry = speaker.entryId;
-          return (
-            <li key={speaker.id}>
-              {entry && documents.some((d) => d.id === entry) ? (
-                <Link to="/doc/$documentId" params={{ documentId: entry }}>
-                  {swatch}
-                  {speaker.name}
-                </Link>
-              ) : (
-                <span>
-                  {swatch}
-                  {speaker.name}
-                  <span className="speaker-new"> · not in the world yet</span>
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
+const STORY_LENSES = [
+  "reader-order",
+  "questions",
+  "timeline",
+  "contradictions",
+] as const satisfies readonly InspectorView[];
+const WORLD_LENSES = ["cast"] as const satisfies readonly InspectorView[];
 
 /**
- * The inspector's five views (DESIGN.md, World Inspector), each with its
- * count: actors, undecided questions, events placed in time, scenes, and
- * contradictions kept. The view showing in the World tab is current.
+ * Lens rows (DESIGN.md, World Inspector), each opening its sheet, with its
+ * count only when it is not zero (the Zero-Noise Rule). The lens showing in
+ * the active tab is current.
  */
-function InspectSection() {
+function Lenses({
+  ids,
+  label,
+}: {
+  ids: readonly InspectorView[];
+  label: string;
+}) {
   const { bible } = useServices();
   const state = useStore(bible.state);
   const onWorld = useRouterState({
@@ -421,7 +447,7 @@ function InspectSection() {
   });
   const { at } = useSearch({ strict: false });
   const showing = onWorld ? parseAt(at) : null;
-  // The rail's counts follow the bible as it is now.
+  // The counts follow the bible as it is now.
   useEffect(() => {
     void bible.refresh();
   }, [bible]);
@@ -431,12 +457,10 @@ function InspectSection() {
     [story],
   );
   return (
-    <section className="rail-section" aria-labelledby="rail-inspect">
-      <div className="rail-label">
-        <h2 id="rail-inspect">Inspect</h2>
-      </div>
-      <ul className="inspect-list">
-        {INSPECTOR_VIEWS.map(({ id, title }) => (
+    <ul className="inspect-list" aria-label={label}>
+      {ids.map((id) => {
+        const count = counts?.[id] ?? 0;
+        return (
           <li key={id}>
             <Link
               to="/world"
@@ -448,21 +472,67 @@ function InspectSection() {
                   : undefined
               }
             >
-              <span>{title}</span>
-              {counts && <span className="inspect-count">{counts[id]}</span>}
+              <span>{lensTitle(id)}</span>
+              {count > 0 && <span className="inspect-count">{count}</span>}
             </Link>
           </li>
-        ))}
-      </ul>
-    </section>
+        );
+      })}
+    </ul>
   );
 }
 
-function WorldPanel() {
+const lensTitle = (id: InspectorView) =>
+  INSPECTOR_VIEWS.find((view) => view.id === id)?.title ?? id;
+
+/**
+ * The foot: Settings, World Talk and the open topics, three quiet rows.
+ * World Talk carries the World inbox's count, a reference to its sheet,
+ * only while something there needs the writer.
+ */
+function SidebarFoot() {
+  const { talk, environment } = useServices();
+  const topics = useStore(talk.topics);
+  const story = useStore(talk.story);
+  const waiting = useMemo(
+    () =>
+      worldInbox(topics, story === null ? [] : storyContradictions(story))
+        .length,
+    [topics, story],
+  );
   return (
-    <>
-      <InspectSection />
-      <WikiTree />
-    </>
+    <footer className="rail-foot">
+      <ul className="foot-list">
+        <li>
+          <Link to="/settings" className="foot-row">
+            Settings
+          </Link>
+        </li>
+        <li className="foot-row-line">
+          <Link to="/talk" className="foot-row">
+            World Talk
+          </Link>
+          {waiting > 0 && (
+            <Link
+              to="/inbox"
+              className="foot-count"
+              aria-label={`World inbox, ${waiting} waiting`}
+            >
+              · {waiting}
+            </Link>
+          )}
+        </li>
+        <li>
+          <Link to="/topics" className="foot-row">
+            Open topics
+          </Link>
+        </li>
+      </ul>
+      {environment.storage === "memory" && (
+        <p className="rail-demo">
+          Synthetic demo world, held in memory. Nothing is saved.
+        </p>
+      )}
+    </footer>
   );
 }
