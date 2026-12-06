@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-ejbb
 title: IDE-for-Fiction Workspace Overhaul
-status: open
+status: done
 labels:
 - ui
 - night-edition
@@ -74,3 +74,32 @@ Sumeet settled every fork in `.atelier/missions/worldcrafter-ejbb/shaping-demiur
 - 1-ldep.3: fixed in 3060311eba40ee42591f12dd71ea0ff100d215a5
 
 ## Result
+
+Closed on 2026-12-06. A fresh GPT-6.1 Sol thread that wrote none of the changes verified `master` at `6c0f69e` against each criterion, in Chromium at 1440px, 1280px and 860px, on the production build served over HTTP, in fresh real worlds (never `?demo`), with a scripted local model endpoint. It found one defect, fixed since as `worldcrafter-tgoi`; the lead then ran that item's check and `measure:layers` on `master` at `27d5355`. What was seen, by criterion:
+
+- **`DESIGN.md` amended: delivered.** The Split Pane Rule retires the One Page Rule, and the document specifies the stacked sidebar, scoped Talk, inline Generate and Prompt, Layers, Settings and the zero states, keeping Paint-Only, Two Voices and Vermilion Signature. In the running app, prose computes to Old Standard TT and apparatus to Source Sans 3.
+- **Generic split panes: delivered.** Scene with article, scene with Talk, scene with scene, and a lens with a record each opened side by side with their own tabs. Focus moved the active pane, closing a pane's last tab removed it, and a resize (569.5/569.5 to 593.5/545.5) came back exactly after a reload. At 860px the panes merge into one tab strip and widening restores them. A pane of 570px or less puts notes below the prose; a pane of 980px or more keeps the side column.
+- **Stacked sidebar, Settings, cold start: delivered, after `worldcrafter-tgoi`.** Story and World show together and fold separately, and a book and a chapter fold. Folders and articles were created, renamed and moved at all three widths. Home showed its three states and each action went where it said. `/settings` holds Models, prompt defaults and the World file: Test connection fails with a useful message on a wrong URL and passes on the local endpoint, edited prompt defaults reached the request, and an export imported through `?import` in a second fresh profile. The verifier found that typing into a new article's empty prose lost characters (70 of 128 kept at 1280px, 135 of 199 at 1440px). `worldcrafter-tgoi` removed the cause, the editor being replaced during the first save. At `27d5355`, `bun run check:first-prose` types 288 characters and a paragraph break into a new article at both widths and finds all 288 in the editor and in the stored document; on `6c0f69e` the same script lost 1 to 4.
+- **Talk backstage and quiet inbox: delivered.** Scene and article heads open their own Talk page beside the source, or as a tab at 860px, and read "Talk (1)" after a topic is sent. A text selection offers "Talk about selection" and the topic quotes it. "Nothing in the world inbox" is gone.
+- **Inline Generate and collapsible Layers: delivered.** The masthead has Talk, Layers and Split right, with no Generate next and no Context count. `Ctrl+Enter` and the inline bar stream an AI segment after the active block, Prompt opens the request slip, and with no model `Ctrl+Enter` opens Settings at Models. `bun run measure:layers` at `27d5355`: 0 px of prose movement in the wide, split and 900px layouts, slowest toggle 31.9 ms.
+- **Real-browser walkthrough: delivered.** `worldcrafter-c3b8` walked every surface at the three widths and fixed four layout defects and one 15px prose movement that the measurement had hidden. Its 21 screenshots, retaken by the verifier at `6c0f69e`, are in `.atelier/items/worldcrafter-c3b8/screenshots/`. Whether it looks right is Sumeet's to say; nobody has signed that off.
+
+`cd app && bun run check` passed in the merge of `worldcrafter-tgoi`, with 2,022 tests.
+
+The verification did not cover a real model provider, real agent tool calls, dragging a divider with the pointer (it used the keyboard), every article kind, touch or IME input, or widths under 860px.
+
+**Changes to the plan.** `worldcrafter-vv7s` was split: Settings became `worldcrafter-ah3e`, with the Test connection action Sumeet asked for, and the sidebar's foot moved from `worldcrafter-rmce` to `worldcrafter-vv7s`. `architecture.md` §4 (a world import runs alone, in the `?import` page) was written after three review rounds on import concurrency. `worldcrafter-tgoi` was added at the close. Editor width and token probabilities were left out of Settings on Sumeet's instruction.
+
+**Not done, and why.**
+
+- **Sumeet's sign-off on the look** is the one part of the last criterion no agent can give.
+- **Import JSON replaces a world that already has content** without a decision on whether it may: `worldcrafter-58ir`, waiting on Sumeet.
+- **Settings has no Sync & Storage section.** Sync is not wired into the app (`worldcrafter-zvj0`) and the storage panel waits on `worldcrafter-ey04`.
+- **No context menus, and no moving a tab between panes** (`worldcrafter-5eu0`). `DESIGN.md` describes them; no criterion asked for them.
+- **A writer cannot link a scene to an article by hand** (`worldcrafter-r5p9`). Only the story agent can, so a world made without a model shows no "In the Manuscript" backlinks.
+- **Smaller defects filed from the walkthrough and reviews:** the Prompt slip says "Not a scene" for scenes made with New scene (`worldcrafter-t4nh`); an unsent New topic tab is dead after a reload (`worldcrafter-598n`); backlinks number scenes 1 and 2 where the sidebar says 1.1 and 2.1 (`worldcrafter-zqqn`); two books with one title fold together (`worldcrafter-4uym`); the sidebar trees have no arrow-key movement (`worldcrafter-xoxn`); New scene leaves focus on the page (`worldcrafter-dy7w`); the Layers popover has no "none in this scene" hint (`worldcrafter-z2a8`); and words typed into an article reopened in the instant before the bible re-reads its first save are stranded in a draft (`worldcrafter-m0mw`, older than this mission's fix and not made worse by it).
+- **An actor's article has no Touches / Touched by list.** The Infobox and "In the Manuscript" replaced it in `worldcrafter-v21q`; the walkthrough's Report asks Sumeet to check nothing he relies on is missed.
+
+**Departures recorded with `ATELIER_SKIP`.** A path-only correction to this file's cited brief, and the replacement of `worldcrafter-c3b8`'s stale screenshots after it was done. Early in the mission the `worldcrafter-oo8z` implementer pushed `b851618` (the `DESIGN.md` amendment and records, no app code) to `origin/master` against the Authority; nothing was deployed, every later task line forbade pushing, and nothing has been pushed since.
+
+**Review pace.** 17 rounds for 8 items, 2.1 each. A reviewer took 3 minutes a round at the median and 7 at most; from one verdict to the next took 8 minutes at the median and 13 at most. Rounds after the first found 1 new finding, 0 to fix now. `worldcrafter-ah3e` took five rounds and was ruled on in `notes.md`.

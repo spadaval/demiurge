@@ -39,3 +39,7 @@ The Article sheet was built in `worldcrafter-v21q`, in the closed mission `world
 The walkthrough's 21 screenshots predated its own layout fixes, so the verifier retook them at `6c0f69e` and the lead replaced them in `worldcrafter-c3b8`'s folder.
 
 Two items were filed outside the mission from the walkthrough's Report: `worldcrafter-r5p9` (a writer cannot link a scene to an article by hand, so a hand-made world has no backlinks) and `worldcrafter-dy7w` (New scene leaves focus on the page). The walkthrough's remark that the AI segment's outline looks doubled is the double-ruled plate `DESIGN.md` specifies; nothing was filed.
+
+## 2026-12-06: `worldcrafter-tgoi` merged; the lead checked it on `master` and closed the mission
+
+`worldcrafter-tgoi` merged as `27d5355` after two rounds. The document's session now takes over the draft's own editor, so nothing is replaced while the writer types. On `master` the lead ran `bun run build`, `bun run check:first-prose` twice (288 of 288 characters kept at 1280px and 1440px, in the editor and in storage) and `bun run measure:layers` (0 px in three layouts). The reviewer filed `worldcrafter-m0mw` for an older stranded-draft case the change does not touch; it is outside the mission.
