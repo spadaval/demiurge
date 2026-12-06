@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-xwae
 title: Migrate Manuscript rail, scene creation, and default layers onto the unified story store
-status: in_review
+status: approved
 mission: worldcrafter-ux8o
 labels:
 - architecture
