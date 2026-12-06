@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import type { ResultAsync } from "neverthrow";
+import { errAsync, type ResultAsync } from "neverthrow";
 import { validateDocument } from "../content/schema";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
@@ -8,6 +8,7 @@ import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import documentsFile from "./fixtures/lighthouse.documents.json";
 import {
+  addSceneWithDocument,
   executeStoryCommand,
   loadStory,
   STORY_RECORD_KINDS,
@@ -449,5 +450,70 @@ describe("scene documents and chapters", () => {
     expect(text).toContain('"documentId": "doc-a"');
     sameStory(parseStory(text)._unsafeUnwrap(), grouped);
     expect(serializeStory(base)).not.toContain("documentId");
+  });
+});
+
+describe("addSceneWithDocument", () => {
+  const document = (id: string): StoredDocument => ({
+    id,
+    title: "Untitled",
+    content: [{ type: "p", id: `${id}-p`, children: [{ text: "" }] }],
+    updatedAt: 5,
+  });
+
+  test("stores the document and a scene whose prose it is, at the end", async () => {
+    const storage = createMemoryStorage();
+    await value(addSceneWithDocument(storage, document("d1"), 5));
+    await value(addSceneWithDocument(storage, document("d2"), 6));
+    const story = await value(loadStory(storage));
+    expect(
+      story.scenes.map(({ id, title, documentId }) => [id, title, documentId]),
+    ).toEqual([
+      ["d1", "Untitled", "d1"],
+      ["d2", "Untitled", "d2"],
+    ]);
+    expect((await value(storage.documents.load("d2"))).title).toBe("Untitled");
+  });
+
+  test("continues the last scene's book and chapter", async () => {
+    const storage = createMemoryStorage();
+    await value(addSceneWithDocument(storage, document("d1"), 5));
+    await value(
+      executeStoryCommand(storage, {
+        type: "setSceneChapter",
+        id: "d1",
+        book: "Book One",
+        chapter: "Chapter I",
+      }),
+    );
+    await value(addSceneWithDocument(storage, document("d2"), 6));
+    const [, added] = (await value(loadStory(storage))).scenes;
+    expect([added?.book, added?.chapter]).toEqual(["Book One", "Chapter I"]);
+  });
+
+  test("writes neither the document nor the scene when the batch fails", async () => {
+    const storage = createMemoryStorage();
+    const failing: StorageAdapter = {
+      ...storage,
+      batch: () =>
+        errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "disk full",
+          cause: null,
+        }),
+    };
+    const added = await addSceneWithDocument(failing, document("d1"), 5);
+    expect(added._unsafeUnwrapErr().kind).toBe("failure");
+    expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+    expect((await value(loadStory(storage))).scenes).toEqual([]);
+  });
+
+  test("refuses a document that is already a scene's prose", async () => {
+    const storage = createMemoryStorage();
+    await value(addSceneWithDocument(storage, document("d1"), 5));
+    const again = await addSceneWithDocument(storage, document("d1"), 6);
+    expect(again._unsafeUnwrapErr().kind).toBe("duplicate_id");
+    expect((await value(loadStory(storage))).scenes).toHaveLength(1);
   });
 });

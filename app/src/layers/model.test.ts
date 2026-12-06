@@ -86,16 +86,42 @@ test("keys and tints", () => {
 test("Speakers only by default; Subtext is per scene and persisted", () => {
   const keyValue = memoryKeyValue();
   const store = createLayerStore(keyValue, "w");
-  expect([...store.get().on]).toEqual(["speakers"]);
-  store.toggle("subtext", "s1");
-  store.toggle("time", "s1");
+  expect(store.get().on).toBeNull();
+  const s1 = { documentId: "s1", hasSpeakers: true };
+  store.toggle("subtext", s1);
+  store.toggle("time", s1);
   const reloaded = loadLayerState(keyValue, "w");
   expect(
-    [...layersForScene(reloaded.on, reloaded.subtextScenes, "s1")].sort(),
+    [...layersForScene(reloaded.on, reloaded.subtextScenes, "s1", true)].sort(),
   ).toEqual(["speakers", "subtext", "time"]);
   expect(
-    [...layersForScene(reloaded.on, reloaded.subtextScenes, "s2")].sort(),
+    [...layersForScene(reloaded.on, reloaded.subtextScenes, "s2", true)].sort(),
   ).toEqual(["speakers", "time"]);
+});
+
+test("a scene with no speakers marked starts with no layer on", () => {
+  const keyValue = memoryKeyValue();
+  const store = createLayerStore(keyValue, "w");
+  const { on, subtextScenes } = store.get();
+  expect([...layersForScene(on, subtextScenes, "quiet", false)]).toEqual([]);
+  expect([...layersForScene(on, subtextScenes, "talky", true)]).toEqual([
+    "speakers",
+  ]);
+  // Subtext alone is no choice of the global layers: defaults still hold.
+  store.toggle("subtext", { documentId: "quiet", hasSpeakers: false });
+  expect(loadLayerState(keyValue, "w").on).toBeNull();
+  // Turning World on where Speakers shows off keeps Speakers off everywhere.
+  store.toggle("world", { documentId: "quiet", hasSpeakers: false });
+  const chosen = loadLayerState(keyValue, "w");
+  expect([...(chosen.on ?? [])]).toEqual(["world"]);
+  expect([
+    ...layersForScene(chosen.on, chosen.subtextScenes, "talky", true),
+  ]).toEqual(["world"]);
+  // Speakers turned on is kept on, even in a scene with none marked.
+  store.toggle("speakers", { documentId: "quiet", hasSpeakers: false });
+  expect(
+    [...layersForScene(store.get().on, new Set(), "quiet", false)].sort(),
+  ).toEqual(["speakers", "world"]);
 });
 
 test("the story-time stamp puts the year after the day", () => {

@@ -1,23 +1,37 @@
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
-import { DEFAULT_LAYERS, LAYERS, type LayerId } from "./model";
+import { defaultLayers, LAYERS, type LayerId } from "./model";
 
 /**
  * Which layers are on. Workspace UI state, like the open tabs: persisted per
  * world in a key-value store, never in the world.
  *
- * Every layer but Subtext is on or off for the whole workspace. Subtext is
- * opted into per scene, until its inference has proved accurate, so turning
- * it on in one scene leaves it off in the others.
+ * Every layer but Subtext is on or off for the whole workspace, once the
+ * writer has turned one on or off; until then each scene shows its defaults
+ * (`defaultLayers`: Speakers where speakers are marked). Subtext is opted
+ * into per scene, until its inference has proved accurate, so turning it on
+ * in one scene leaves it off in the others.
  */
 export interface LayerState {
-  readonly on: ReadonlySet<LayerId>;
+  /** The global layers the writer has chosen, or null before they choose. */
+  readonly on: ReadonlySet<LayerId> | null;
   readonly subtextScenes: ReadonlySet<string>;
 }
 
+/** The scene a toggle is made in. */
+export interface ToggledIn {
+  readonly documentId: string;
+  /** Whether the scene has speakers marked, which sets its defaults. */
+  readonly hasSpeakers: boolean;
+}
+
 export interface LayerStore extends Store<LayerState> {
-  /** Toggles `layer`; for Subtext, only in `documentId`. */
-  toggle(layer: LayerId, documentId: string): void;
+  /**
+   * Toggles `layer` as the scene shows it; for Subtext, only in that scene.
+   * The first toggle of a global layer turns the scene's defaults into the
+   * writer's choice for every scene.
+   */
+  toggle(layer: LayerId, scene: ToggledIn): void;
 }
 
 // Keeps the old product name: renaming it would strand existing data.
@@ -30,7 +44,7 @@ export function loadLayerState(
   store: KeyValueStore,
   worldId: string,
 ): LayerState {
-  const fallback: LayerState = { on: DEFAULT_LAYERS, subtextScenes: new Set() };
+  const fallback: LayerState = { on: null, subtextScenes: new Set() };
   let parsed: unknown;
   try {
     parsed = JSON.parse(store.getItem(keyFor(worldId)) ?? "null");
@@ -42,7 +56,7 @@ export function loadLayerState(
   return {
     on: Array.isArray(on)
       ? new Set(on.filter(isLayer).filter((layer) => layer !== "subtext"))
-      : DEFAULT_LAYERS,
+      : null,
     subtextScenes: new Set(
       Array.isArray(subtextScenes)
         ? subtextScenes.filter((id): id is string => typeof id === "string")
@@ -61,7 +75,7 @@ export function createLayerStore(
       keyValue.setItem(
         keyFor(worldId),
         JSON.stringify({
-          on: [...state.on],
+          ...(state.on === null ? {} : { on: [...state.on] }),
           subtextScenes: [...state.subtextScenes],
         }),
       );
@@ -72,7 +86,7 @@ export function createLayerStore(
   };
   return {
     ...store,
-    toggle(layer, documentId) {
+    toggle(layer, { documentId, hasSpeakers }) {
       const { on, subtextScenes } = store.get();
       const flip = <T>(set: ReadonlySet<T>, item: T) => {
         const next = new Set(set);
@@ -82,7 +96,10 @@ export function createLayerStore(
       const next: LayerState =
         layer === "subtext"
           ? { on, subtextScenes: flip(subtextScenes, documentId) }
-          : { on: flip(on, layer), subtextScenes };
+          : {
+              on: flip(on ?? defaultLayers(hasSpeakers), layer),
+              subtextScenes,
+            };
       store.set(next);
       save(next);
     },

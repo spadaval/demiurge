@@ -104,7 +104,6 @@ export function Sheet({
   const storyState = useStore(bible.state);
   const topics = useStore(talk.topics);
   const documentId = session.documentId;
-  const on = layersForScene(state.on, state.subtextScenes, documentId);
 
   // The bible's notes change when the bible does; where they sit (on words
   // that name their record, or after the scene's last line) when the text
@@ -148,6 +147,12 @@ export function Sheet({
   const sceneLayers = useMemo(
     () => mergeLayers(mergeLayers(fromSource, fromBible), fromTalk),
     [fromSource, fromBible, fromTalk],
+  );
+  const on = layersForScene(
+    state.on,
+    state.subtextScenes,
+    documentId,
+    sceneLayers.speakers.length > 0,
   );
 
   const names = useMemo(

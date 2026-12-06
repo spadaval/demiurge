@@ -304,7 +304,7 @@ Plain and printed.
 ### Layer Toggles
 A segmented strip, the layer legend itself.
 - **Style:** 5px-rounded strip, 1px `rule` outline and dividers, 13px Source Sans 500 in `ink-3`.
-- **On:** a slightly raised umber fill (#2b261f), `ink` text and an inset 2px underline in the layer's own hue (Speakers in `say-0`, Time in `time`, Subtext in `subtext`, World and Notes in `ink-3`). Default state is Speakers only.
+- **On:** a slightly raised umber fill (#2b261f), `ink` text and an inset 2px underline in the layer's own hue (Speakers in `say-0`, Time in `time`, Subtext in `subtext`, World and Notes in `ink-3`). Until the writer turns a layer on or off, a scene with speakers marked shows Speakers only and a scene without shows no layer; after that the writer's choice holds for every scene.
 
 ### View Switch
 The rail's Manuscript / World / Topics switch: same strip form; the selected view inverts to bone fill with ground text. Manuscript lists scenes in reading order and the speakers in this scene. World starts with the inspector's five views, then world entries by kind ([World Inspector](#world-inspector)). Topics starts with the World inbox, then open topics by scope ([Topics](#topics-talk-pages)). The rail foot's inbox count is a reference to the World inbox sheet in every view.

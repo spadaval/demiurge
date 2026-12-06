@@ -354,9 +354,18 @@ function StoryTimeStamp({ active }: { active: string | null }) {
 }
 
 function LayerToggles({ documentId }: { documentId: string }) {
-  const { layers } = useServices();
+  const { layers, layerSource } = useServices();
   const state = useStore(layers);
-  const on = layersForScene(state.on, state.subtextScenes, documentId);
+  const scene = {
+    documentId,
+    hasSpeakers: layerSource.scene(documentId).speakers.length > 0,
+  };
+  const on = layersForScene(
+    state.on,
+    state.subtextScenes,
+    documentId,
+    scene.hasSpeakers,
+  );
   return (
     <fieldset className="layer-toggles">
       <legend className="visually-hidden">Layers</legend>
@@ -373,7 +382,7 @@ function LayerToggles({ documentId }: { documentId: string }) {
           }
           onClick={() => {
             performance.mark(`layer-toggle:${layer}`);
-            layers.toggle(layer, documentId);
+            layers.toggle(layer, scene);
           }}
         >
           {LAYER_LABELS[layer]}

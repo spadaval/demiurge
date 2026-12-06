@@ -47,6 +47,11 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     storage: storage.value,
     reopen: open,
     keyValue: window.localStorage,
+    // The story bible's apparatus needs no source here: every scene whose
+    // prose a bible scene holds (New scene makes one) reads it live from
+    // `bible.state` (`gloss.tsx`, `~/layers/bible.ts`). What a source adds,
+    // speakers, time expressions and subtext, is the bookkeeping pass's
+    // output (worldcrafter-8agg), not built yet, so a real world has none.
     layerSource: createLayerSource(),
     environment: { role, persistence, storage: "indexeddb", worldName: null },
   };

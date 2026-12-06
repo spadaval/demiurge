@@ -1,22 +1,29 @@
-import { ResultAsync } from "neverthrow";
-import { formatScenePosition, readingOrder } from "~/outline/outline";
-import { loadOutline } from "~/outline/store";
-import type { StorageError } from "~/storage/types";
+import { errAsync, ResultAsync } from "neverthrow";
+import { nanoid } from "platejs";
+import type { StorageError, StoredDocument } from "~/storage/types";
+import { sceneNow } from "~/story/learning";
+import { addSceneWithDocument, type StoryStoreError } from "~/story/store";
+import type { Story } from "~/story/story";
+import type { Chronology } from "~/time/chronology";
 import {
   createTimelineStore,
   type TimelineStore,
   type TimelineStoreError,
 } from "~/time/store";
 import { type Position, sceneEventId, WORLD_FRAME } from "~/time/timeline";
-import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createStore, type Store } from "~/workspace/store";
-import type { Workspace } from "~/workspace/workspace";
+import {
+  type CommandError,
+  UNTITLED,
+  type Workspace,
+} from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import type { Bible } from "./bible";
 
 /** A scene as the rail and header show it. */
 export interface SceneRow {
   readonly documentId: string;
-  /** "4.2" */
+  /** "4.2", or "3" in a book without chapters. */
   readonly position: string;
   readonly bookTitle: string;
   readonly chapterTitle: string;
@@ -28,12 +35,14 @@ export interface SceneRow {
 
 export interface ManuscriptBook {
   readonly id: string;
-  readonly title: string;
+  /** Null for scenes no book is named for. */
+  readonly title: string | null;
   readonly scenes: readonly SceneRow[];
 }
 
 export interface ManuscriptView {
   readonly books: readonly ManuscriptBook[];
+  /** The scenes with prose, by document ID. */
   readonly scenes: ReadonlyMap<string, SceneRow>;
 }
 
@@ -45,8 +54,14 @@ export type ManuscriptState =
 export interface Manuscript {
   readonly timeline: TimelineStore;
   readonly state: Store<ManuscriptState>;
-  /** Reloads the outline and timeline. */
+  /** Reloads the story bible and the timeline. */
   refresh(): Promise<void>;
+  /**
+   * Creates an empty document and a scene of the bible whose prose it is, at
+   * the end of the reading order, and opens it as the active tab. Both are
+   * written in one step: if either can't be, neither is.
+   */
+  createScene(): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -57,69 +72,79 @@ export interface Manuscript {
 }
 
 /**
- * The outline and timeline as the app uses them. Storage goes through the
- * workspace's connection (`createConnectedStorage`), so they follow
- * reconnects and their writes are refused in a read-only tab. The connected
- * storage shares the connection with document sessions, so it is never
- * closed here.
+ * The manuscript as the app shows it: the story bible's scenes in telling
+ * order (`Story.scenes`), packaged into books and chapters by the names the
+ * scenes carry, each placed in world time. It follows the bible as it
+ * changes, so a scene added or moved by a command, the inspector or the
+ * story agent shows at once. Documents no scene holds the prose of are not
+ * in the view; the rail lists them on their own.
+ *
+ * A scene's time is the bible's (its latest placed event); a scene the bible
+ * doesn't place falls back to the older timeline's scene event, which is
+ * also what generation reads (`timeline`). Storage goes through the bible's
+ * adapter, the workspace's connection (`createConnectedStorage`), so it
+ * follows reconnects and its writes are refused in a read-only tab.
  */
 export function createAppManuscript(
   workspace: Workspace,
   world: WorldStore,
+  bible: Bible,
 ): Manuscript {
-  const storage = createConnectedStorage(
-    workspace.connection,
-    workspace.readOnly,
-  );
+  const storage = bible.storage;
   const timeline = createTimelineStore(storage, world);
   const state = createStore<ManuscriptState>({ kind: "loading" });
+  let chronology: Chronology | null = null;
+  let timelineError: string | null = null;
+
+  const show = () => {
+    const story = bible.state.get();
+    if (timelineError !== null) {
+      state.set({ kind: "error", message: timelineError });
+    } else if (story.kind === "error") {
+      state.set(story);
+    } else if (story.kind === "ready" && chronology !== null) {
+      state.set({
+        kind: "ready",
+        view: manuscriptView(story.story, chronology),
+      });
+    }
+  };
+  bible.state.subscribe(show);
 
   const refresh = async () => {
-    const loaded = await ResultAsync.combine([
-      loadOutline(storage),
-      timeline.load().mapErr(describeTimelineError),
-    ]);
+    const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
     if (loaded.isErr()) {
-      const error = loaded.error;
-      state.set({
-        kind: "error",
-        message: typeof error === "string" ? error : describeStorage(error),
-      });
-      return;
+      const error = describeTimelineError(loaded.error);
+      timelineError =
+        typeof error === "string" ? error : describeStorage(error);
+    } else {
+      timelineError = null;
+      chronology = loaded.value.chronology;
     }
-    const [{ outline }, { chronology }] = loaded.value;
-    const refs = readingOrder(outline);
-    const scenes = new Map<string, SceneRow>();
-    let previous: Position | null = null;
-    for (const ref of refs) {
-      const book = outline.books[ref.position.book - 1];
-      const chapter = book?.chapters[ref.position.chapter - 1];
-      const time =
-        chronology.position(sceneEventId(ref.documentId), WORLD_FRAME) ?? null;
-      scenes.set(ref.documentId, {
-        documentId: ref.documentId,
-        position: formatScenePosition(ref.position),
-        bookTitle: book?.title ?? "",
-        chapterTitle: chapter?.title ?? "",
-        time,
-        flashback:
-          time !== null && previous !== null && time.end <= previous.start,
+    show();
+  };
+
+  const createScene = () => {
+    if (workspace.readOnly) {
+      return errAsync<{ documentId: string }, CommandError>({
+        kind: "read_only",
       });
-      if (time !== null) previous = time;
     }
-    state.set({
-      kind: "ready",
-      view: {
-        books: outline.books.map((book) => ({
-          id: book.id,
-          title: book.title,
-          scenes: book.chapters.flatMap((chapter) =>
-            chapter.scenes.flatMap((id) => scenes.get(id) ?? []),
-          ),
-        })),
-        scenes,
-      },
-    });
+    const document: StoredDocument = {
+      id: nanoid(),
+      title: UNTITLED,
+      content: [{ type: "p", id: nanoid(), children: [{ text: "" }] }],
+      updatedAt: Date.now(),
+    };
+    return addSceneWithDocument(storage, document, document.updatedAt)
+      .mapErr(describeSceneError)
+      .andThen(() =>
+        ResultAsync.fromSafePromise(bible.refresh()).andThen(() =>
+          workspace.refreshDocuments(),
+        ),
+      )
+      .andThen(() => workspace.commands.openDocument(document.id))
+      .map(() => ({ documentId: document.id }));
   };
 
   const segmentModels = (documentId: string) =>
@@ -143,7 +168,117 @@ export function createAppManuscript(
         ),
     );
 
-  return { timeline, state, refresh, segmentModels };
+  return { timeline, state, refresh, createScene, segmentModels };
+}
+
+/**
+ * The bible's scenes with prose, in telling order, as books of chapters. A
+ * run of scenes naming the same book is one book, and within it a run naming
+ * the same chapter is one chapter: a scene is numbered "chapter.scene" within
+ * its book, or just by its place in the book when the book has no chapters.
+ * A scene with no prose yet has no row: there is nothing to open.
+ */
+export function manuscriptView(
+  story: Story,
+  chronology: Pick<Chronology, "position">,
+): ManuscriptView {
+  const withProse = story.scenes.flatMap((scene) =>
+    scene.documentId === undefined
+      ? []
+      : [{ scene, documentId: scene.documentId }],
+  );
+  const books: { title: string | null; scenes: SceneRow[] }[] = [];
+  const scenes = new Map<string, SceneRow>();
+  let previous: Position | null = null;
+  let chapterRun = 0;
+  let inChapter = 0;
+  let lastChapter: string | undefined;
+  for (const { scene, documentId } of withProse) {
+    const title = scene.book ?? null;
+    let book = books.at(-1);
+    if (book === undefined || book.title !== title) {
+      book = { title, scenes: [] };
+      books.push(book);
+      chapterRun = 0;
+      lastChapter = undefined;
+    }
+    if (chapterRun === 0 || scene.chapter !== lastChapter) {
+      chapterRun += 1;
+      inChapter = 0;
+      lastChapter = scene.chapter;
+    }
+    inChapter += 1;
+    const time = sceneTime(story, scene, chronology);
+    const row: SceneRow = {
+      documentId,
+      // Filled in below, once the book's chapters are known.
+      position: `${chapterRun}.${inChapter}`,
+      bookTitle: scene.book ?? "",
+      chapterTitle: scene.chapter ?? "",
+      time,
+      flashback:
+        time !== null && previous !== null && time.end <= previous.start,
+    };
+    if (time !== null) previous = time;
+    book.scenes.push(row);
+  }
+  const view = books.map((book, b) => {
+    const chaptered = book.scenes.some((row) => row.chapterTitle !== "");
+    return {
+      id: `book-${b + 1}`,
+      title: book.title,
+      scenes: book.scenes.map((row, s) =>
+        chaptered ? row : { ...row, position: String(s + 1) },
+      ),
+    };
+  });
+  for (const book of view) {
+    for (const row of book.scenes) {
+      // A document is the prose of one scene at most.
+      if (!scenes.has(row.documentId)) scenes.set(row.documentId, row);
+    }
+  }
+  return { books: view, scenes };
+}
+
+/**
+ * When the scene is: the bible's latest placed event it shows, else the
+ * older timeline's event for its document.
+ */
+function sceneTime(
+  story: Story,
+  scene: Story["scenes"][number],
+  chronology: Pick<Chronology, "position">,
+): Position | null {
+  const now = sceneNow(story, scene);
+  const placed =
+    now === undefined
+      ? undefined
+      : story.timeline.positions.find(
+          (p) => p.event === now && p.frame === WORLD_FRAME,
+        );
+  if (placed !== undefined) return placed;
+  return scene.documentId === undefined
+    ? null
+    : (chronology.position(sceneEventId(scene.documentId), WORLD_FRAME) ??
+        null);
+}
+
+function describeSceneError(error: StoryStoreError): CommandError {
+  switch (error.kind) {
+    case "failure":
+    case "not_found":
+    case "read_only":
+      return error;
+    default:
+      return {
+        kind: "failure",
+        operation: "save",
+        collection: "storyRecords",
+        message: `The scene could not be added: ${error.message}`,
+        cause: error,
+      };
+  }
 }
 
 function describeStorage(error: StorageError): string {

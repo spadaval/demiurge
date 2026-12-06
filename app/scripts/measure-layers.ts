@@ -4,11 +4,18 @@
  * prose block and line box compared before and after (any movement is
  * reflow). Run `bun run build` first, then `bun scripts/measure-layers.ts`.
  * Exits non-zero if a toggle takes 200 ms or more, or moves the prose.
+ *
+ * Each run gets its own Chrome profile in a fresh temporary directory, and
+ * Chrome picks a free debugging port and writes it there, so two checkouts
+ * can measure at once.
  */
 import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PORT = 9333;
+const profile = mkdtempSync(join(tmpdir(), "demiurge-measure-"));
 const page = fileURLToPath(new URL("../dist/index.html", import.meta.url));
 const url = `file://${page}?demo&measure#/`;
 
@@ -19,8 +26,8 @@ const chrome = spawn(
     "--disable-gpu",
     "--allow-file-access-from-files",
     "--window-size=1440,900",
-    `--remote-debugging-port=${PORT}`,
-    "--user-data-dir=/tmp/demiurge-measure",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profile}`,
     url,
   ],
   { stdio: "ignore" },
@@ -34,11 +41,26 @@ interface Target {
   webSocketDebuggerUrl: string;
 }
 
+/** The port Chrome chose, from the file it writes into the profile. */
+function debuggingPort(): number | null {
+  try {
+    const [line] = readFileSync(join(profile, "DevToolsActivePort"), "utf8")
+      .split("\n")
+      .filter(Boolean);
+    const port = Number(line);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 async function pageTarget(): Promise<Target> {
   for (let i = 0; i < 100; i++) {
     try {
+      const port = debuggingPort();
+      if (port === null) throw new Error("Chrome has not opened its port yet");
       const targets = (await (
-        await fetch(`http://127.0.0.1:${PORT}/json`)
+        await fetch(`http://127.0.0.1:${port}/json`)
       ).json()) as Target[];
       const found = targets.find(
         (t) => t.type === "page" && t.url.includes("index.html"),
@@ -103,6 +125,11 @@ try {
   exitCode = slowest < 200 && moved === 0 ? 0 : 1;
   socket.close();
 } finally {
-  chrome.kill();
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = new Promise((resolve) => chrome.once("exit", resolve));
+    chrome.kill();
+    await exited;
+  }
+  rmSync(profile, { recursive: true, force: true });
 }
 process.exit(exitCode);
