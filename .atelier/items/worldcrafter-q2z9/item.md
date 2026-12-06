@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-q2z9
 title: Migrate ?demo seed and docs (PRODUCT.md, story-model.md) to the unified World/Story model
-status: open
+status: building
 mission: worldcrafter-ux8o
 labels:
 - docs
@@ -14,7 +14,8 @@ blocked_by:
 - worldcrafter-xwae
 - worldcrafter-v21q
 - worldcrafter-okua
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aeae8fa7f-1645-4a6b-9aee-0a7f334d7bc8%3Adelegate-task%3A678423ef-35f4-45d6-b2ef-da659473b913
 ready: null
 trivial: null
 caused_by: null
