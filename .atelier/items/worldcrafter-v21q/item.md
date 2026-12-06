@@ -32,6 +32,10 @@ Owed to the Outcome: humans can immediately create, organize, and edit Wiki fold
 - [ ] Clicking an entity or atomic `Fact` reference in Manuscript apparatus navigates to its Wiki Article / record.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: World rail Wiki tree (replacing `WorldEntries`), Wiki Article sheet, Infobox component with direct edits, scene-level backlink navigation, and tests. Out: IDE split-pane shell and stacked Story+World sidebar (`worldcrafter-ejbb`), paragraph-level prose mention scanning (`worldcrafter-eh1z`).

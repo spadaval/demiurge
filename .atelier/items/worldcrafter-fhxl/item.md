@@ -34,6 +34,11 @@ Owed to the Outcome: writers generate and inspect prompts right beside their pro
 - [ ] A single labeled, keyboard-accessible `Layers ▾` popover controls `Speakers`, `Time`, `Subtext`, `World`, and `Notes` (preserving scene-specific Subtext and active count), and `app/scripts/measure-layers.ts` is updated to drive `Layers ▾` and confirm **0 px prose reflow** across layer toggles, inline `Generate next`/`Prompt` bar appearance/movement, and Request slip opening.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- `DESIGN.md` (amended by `worldcrafter-oo8z`) makes the Speakers dot on the Layers button and the Speakers toggle underline neutral (`ink-2`), not the first speaker's colour (`say-0`), which the shipped app still uses. Change it here.
+
 ## Scope
 
 In: `app/src/app/shell.tsx`, `app/src/app/gloss.tsx`, `app/src/app/generation.ts`, `app/src/app/generation-ui.tsx`, `app/src/app/styles.css`, and tests. Out: mid-sentence insertion semantics (continues after active block as today).
