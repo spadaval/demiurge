@@ -10,6 +10,6 @@ Settled with Sumeet on 2026-12-06 during the `/shape light` pass (`docs/shaping/
 3. **One canonical identity per entity:**
    - A Character/Organization article *is* its `Actor` record; an Object article *is* its `StoryObject` record; non-actor kinds are first-class `Ref` targets. Optional `documentId` keeps quick graph sketches lightweight.
 4. **Arbitrary nested folders with pre-created starter folders:**
-   - Chosen over rigid Kind-only trees so writers can organize like an IDE/Obsidian vault while still getting a clean out-of-the-box structure (`People`, `Organizations`, `Places`, `Cultures`, `Magic`, `Objects`, `History`).
+   - Chosen over rigid Kind-only trees so writers can organize like an IDE/Obsidian vault while still getting a clean out-of-the-box structure. The initial starter-folder set (`People`, `Organizations`, `Places`, `Cultures`, `Magic`, `Objects`, `History`) is a reversible default of ordinary editable/deletable folders, seeded once via a persisted marker.
 5. **Migrate real-world Manuscript rail & layers before/with the UX overhaul:**
-   - Fixes the `?demo`-vs-real-world seam surfaced during `/shape` (`docs/shaping/demiurge-ux.md`) so Mission `worldcrafter-ejbb` builds on real data.
+   - Fixes the `?demo`-vs-real-world seam so Mission `worldcrafter-ejbb` builds on real data.

@@ -21,16 +21,17 @@ created_at: 2026-12-06T06:47:21.406785199Z
 
 ## Goal
 
-Deliver the Wikipedia Article + Infobox experience for every World entity (characters, organizations, places, cultures, magic systems, technology, natural laws, species, objects, notes): freeform Plate prose body (creating/linking its `documentId` on demand) paired with a compact structured Infobox of its diegetic facets (`Drives`, `Memberships`, `Knowledge`, atomic `Fact`s, `Events`, `Counts`, with direct edits via `commands.ts`) and clickable **"In the Manuscript"** backlinks jumping directly to every scene (and paragraph/block when matched) where the entity or its facts appear. Wire reverse jumps from Manuscript entity/fact margin notes to the Wiki article.
+Deliver the human-usable World Wiki in the current workspace shell (ready for Mission `worldcrafter-ejbb` to restyle into the stacked IDE sidebar): replace the legacy `WorldEntries` rail section (`rail.tsx:454-500`) with a live Wiki folder tree supporting human creation, renaming, moving, and deleting of folders and articles (across all entity kinds), and render any World entity as a Wikipedia-style Article sheet with freeform Plate prose (creating/linking `documentId` on demand), a compact structured Infobox of its diegetic facets with direct edits via `app/src/story/commands.ts`, and clickable scene-level **"In the Manuscript"** backlinks. Wire reverse jumps from Manuscript entity/fact margin notes to the Wiki article.
 
-Owed to the Outcome: writers author rich lore in prose without rigid forms while seeing and jumping directly between Wiki facts and Manuscript scenes. Detailed checklist to be refined by the mission lead once `worldcrafter-htym` and `worldcrafter-xwae` land.
+Owed to the Outcome: humans can immediately create, organize, and edit Wiki folders and articles in a real world and jump bidirectionally between Wiki facts/articles and Manuscript scenes. Detailed checklist to be refined by the mission lead once `worldcrafter-htym` and `worldcrafter-xwae` land.
 
 ## Done when
 
-- [ ] Any World entity opens as a Wiki Article sheet with editable Plate prose (created on demand when `documentId` is absent), a compact Infobox showing its structured facets, and clickable **"In the Manuscript"** backlinks to scenes/blocks.
+- [ ] The World rail replaces legacy `WorldEntries` (`rail.tsx:454-500`) with the unified Wiki folder tree letting a writer browse, create, rename, move, and delete folders and World articles of any kind (`person`, `organization`, `place`, `culture`, `magic_system`, `technology`, `natural_law`, `species`, `object`, `note`) in a real (non-demo) world.
+- [ ] Any World entity opens as a Wiki Article sheet with editable Plate prose (created on demand when `documentId` is absent), a compact Infobox showing its structured facets (`Drives`, `Memberships`, `Knowledge`, atomic `Fact`s, `Events`, `Counts`) with direct edits wired through `app/src/story/commands.ts`, and clickable scene-level **"In the Manuscript"** backlinks.
 - [ ] Clicking an entity or atomic `Fact` reference in Manuscript apparatus navigates to its Wiki Article / record.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
 
-In: Wiki Article sheet, Infobox component, backlink navigation, and tests. Out: IDE split-pane shell and stacked sidebar (`worldcrafter-ejbb`), alias-based prose recognition (`worldcrafter-eh1z`).
+In: World rail Wiki tree (replacing `WorldEntries`), Wiki Article sheet, Infobox component with direct edits, scene-level backlink navigation, and tests. Out: IDE split-pane shell and stacked Story+World sidebar (`worldcrafter-ejbb`), paragraph-level prose mention scanning (`worldcrafter-eh1z`).
