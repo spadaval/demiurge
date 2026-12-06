@@ -179,8 +179,12 @@ export function createGeneration(options: GenerationOptions): Generation {
   let assemblies = 0;
   /** Each document's send or regenerate in progress. */
   const running = new Map<string, Promise<void>>();
-  /** Documents whose `generateNext` is assembling its request. */
-  const firing = new Set<string>();
+  /**
+   * Each document's `generateNext` still assembling its request. `stop`
+   * cancels it, so it never sends once the writer has stopped it or closed
+   * the document.
+   */
+  const firing = new Map<string, { cancelled: boolean }>();
 
   const generatorOf = (documentId: string): Generator | undefined => {
     const session = workspace.session(documentId);
@@ -411,14 +415,18 @@ export function createGeneration(options: GenerationOptions): Generation {
       ) {
         return;
       }
-      firing.add(documentId);
+      const fire = { cancelled: false };
+      firing.set(documentId, fire);
       const selection = sectionsOf(documentId);
       let prepared: Awaited<ReturnType<typeof assemble>>;
       try {
         prepared = await assemble(session, generator, current.name, undefined);
       } finally {
-        firing.delete(documentId);
+        if (firing.get(documentId) === fire) firing.delete(documentId);
       }
+      // Stopped, or the document closed (or reopened as a new session),
+      // while it was assembling: nothing is sent.
+      if (fire.cancelled || workspace.session(documentId) !== session) return;
       if (prepared.isErr()) return fail(prepared.error);
       // Something else started while it was assembling: that one goes.
       if (running.has(documentId) || generator.active.get() !== null) return;
@@ -532,6 +540,11 @@ export function createGeneration(options: GenerationOptions): Generation {
     },
 
     async stop(documentId) {
+      const fire = firing.get(documentId);
+      if (fire) {
+        fire.cancelled = true;
+        firing.delete(documentId);
+      }
       generatorOf(documentId)?.cancel();
       await running.get(documentId);
     },

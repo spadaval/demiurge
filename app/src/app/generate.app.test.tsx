@@ -485,6 +485,61 @@ test("Generate next at the caret sends at once, placing the AI text after the ca
   expect(plateText(plates()[0])).toBe("The flats went on.");
 });
 
+/**
+ * Holds the story bible's read, which assembling a request makes, until
+ * the returned release is called.
+ */
+function holdBibleRead() {
+  const records = storage.storyRecords;
+  const list = records.list.bind(records);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  records.list = () => {
+    started = true;
+    return ResultAsync.fromSafePromise(released).andThen(() => list());
+  };
+  return {
+    started: () => started,
+    release: async () => {
+      records.list = list;
+      release();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    },
+  };
+}
+
+test("Stop while Generate next is assembling sends nothing", async () => {
+  await render(withProfile());
+  await caretInP2();
+  const held = holdBibleRead();
+  scripts.push(stream("Late output."));
+  await click(query(".inline-generate-next"));
+  await until(held.started, "the bible read");
+  await act(() => services.generation.stop("doc1"));
+  await held.release();
+  expect(received).toHaveLength(0);
+  expect(plates()).toHaveLength(0);
+});
+
+test("closing the tab while Generate next is assembling sends nothing and changes nothing", async () => {
+  await render(withProfile());
+  const editor = await caretInP2();
+  const held = holdBibleRead();
+  scripts.push(stream("Late output."));
+  await click(query(".inline-generate-next"));
+  await until(held.started, "the bible read");
+  await click(query('[aria-label="Close The Mill"]'));
+  await until(() => workspace.session("doc1") === undefined, "the close");
+  await held.release();
+  expect(received).toHaveLength(0);
+  expect(JSON.stringify(editor.children)).not.toContain("Late output.");
+  expect(query(".notices")?.textContent ?? "").not.toContain("AI text");
+  expect(JSON.stringify(await storedContent())).not.toContain("Late output.");
+});
+
 test("the inline actions show once the caret rests in the focused text, and hide while it generates", async () => {
   await render(withProfile());
   const editor = await caretInP2();
