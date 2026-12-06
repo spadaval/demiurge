@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6xqh
 title: A scene's title draft survives moving the editor between panes, and the read-only copy shows the scene's name
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - enabler
@@ -58,3 +58,7 @@ A title draft now belongs to the document, not to the mounted field, so moving t
 Tests: `manuscript.app.test.tsx` gains six two-pane tests: the mirror shows the scene's name (and a loose document's own title); the `Lost on moving` reproduction (the moved field shows the text and the failure, and Enter saves it); a refusal already shown survives a move and blur retries it; a queued rename's text shows in the moved field until it lands; blur then move renames once; newer typing in the moved field survives an earlier rename landing. The first four fail against the previous `pages.tsx`. The existing single-pane tests for the story queue, renaming back while queued, retrying unchanged and overlapping renames still pass unchanged. A seventh, for round 1's finding, saves a rename and then fails every story read, in one pane and after moving the editor: the field keeps `Saved title` with no problem shown, and once reads work it follows the bible, including a later rename to `Landfall`; it fails against the round-1 code. `title-drafts.test.ts` covers the store alone, including when a saved draft gives way. `bun run check` passes (1847 tests); the one act() warning it prints comes from the generate tests (`worldcrafter-d93c`).
 
 Drafts are never removed from the map; each is a short string per document opened this session.
+
+### Responses
+
+- 1-33st.1: fixed in c02a91043c110b3002fa07aa1d048340a4e323c9
