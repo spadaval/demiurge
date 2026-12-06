@@ -29,6 +29,10 @@ Owed to the Outcome: headless Story Agent sessions can organize World Wiki folde
 - [ ] Pure commands and typed Story Agent tools cover Wiki folder CRUD/move, non-actor entity CRUD, article `documentId` linkage, and `entityBacklinks` queries with validation and headless runner tests.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: `app/src/story/commands.ts`, `app/src/story/tools.ts`, and tool/agent tests. Out: Wiki UI (`worldcrafter-v21q`) and sidebar tree (`worldcrafter-ejbb`).

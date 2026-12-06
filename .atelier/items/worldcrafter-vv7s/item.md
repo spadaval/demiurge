@@ -35,6 +35,10 @@ Owed to the Outcome: writers see Manuscript and World together like an IDE file 
 - [ ] Dedicated **Settings** page (`/settings`, with `/model` redirect) is reachable from a single named Settings entry in the sidebar footer and exposes Models & Samplers, Agent/Prompt defaults, and World JSON export/import without swallowing the slip's per-session vs. profile-default overrides.
 - [ ] Cold-start `HomePage` shows concrete next actions for the current world state; `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: `app/src/app/rail.tsx`, `app/src/app/model-settings.tsx` (or new `settings.tsx`), `app/src/app/pages.tsx`, `app/src/app/router.tsx`, `app/src/app/styles.css`, and tests. Out: Talk backstage (`worldcrafter-rmce`) and inline Generate/Layers (`worldcrafter-fhxl`).
