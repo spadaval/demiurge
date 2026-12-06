@@ -8,7 +8,7 @@ labels:
 - architecture
 - wiki
 - story-model
-lead: null
+lead: mcp:launch:63dce6f2ddc443f4b8a9990c45cc3465bc092a829b375e73ac37e42be158f814
 planners:
 - b09f3b90-2ab7-4616-b602-fea7c1ca6604
 created_at: 2026-12-06T06:46:31.795633009Z
