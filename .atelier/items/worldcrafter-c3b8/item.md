@@ -37,6 +37,8 @@ Run an end-to-end real-browser walkthrough of the built app (on a fresh real wor
 - Fix layout defects in this item. File anything that needs a behaviour change as a new item, so the verification can finish (plan review `1-ldep.6`).
 - Check one defect `worldcrafter-of0g` reported: in a narrow split pane, "Split right" wraps onto its own row.
 - Moving a tab between panes is `worldcrafter-5eu0`, outside this mission; do not verify it here.
+- `worldcrafter-v21q`'s Article sheet has not been seen in a browser. Check its layout at all three widths: the title, the prose column, the Infobox and "In the Manuscript". Screenshot an actor's article for Sumeet, and say in the Report that it no longer has the record sheet's Touches / Touched by list (the Infobox and backlinks replace it), so he can judge whether anything is missed.
+- Also walk Settings (`worldcrafter-ah3e`): Test connection against a wrong URL, and Export then Import into a fresh browser profile.
 
 ## Scope
 
