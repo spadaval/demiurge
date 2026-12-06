@@ -33,6 +33,9 @@ Run an end-to-end real-browser walkthrough of the built app (on a fresh real wor
 ## Lead notes
 
 - Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- Fix layout defects in this item. File anything that needs a behaviour change as a new item, so the verification can finish (plan review `1-ldep.6`).
+- Check one defect `worldcrafter-of0g` reported: in a narrow split pane, "Split right" wraps onto its own row.
+- Moving a tab between panes is `worldcrafter-5eu0`, outside this mission; do not verify it here.
 
 ## Scope
 

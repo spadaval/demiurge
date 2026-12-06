@@ -38,6 +38,7 @@ Owed to the Outcome: writers generate and inspect prompts right beside their pro
 
 - Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
 - `DESIGN.md` (amended by `worldcrafter-oo8z`) makes the Speakers dot on the Layers button and the Speakers toggle underline neutral (`ink-2`), not the first speaker's colour (`say-0`), which the shipped app still uses. Change it here.
+- `app/scripts/measure-layers.ts` now measures one pane and a two-pane split (`worldcrafter-of0g`), on a free port (`worldcrafter-xwae`). Keep both measurements when you change it to drive `Layers ▾`.
 
 ## Scope
 
