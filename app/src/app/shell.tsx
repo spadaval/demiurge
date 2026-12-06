@@ -156,20 +156,25 @@ export function Shell() {
 /** The sidebar leaves the grid for a drawer at this width (DESIGN.md). */
 const DRAWER_QUERY = "(max-width: 1180px)";
 
-/** `⌘B` or `Ctrl+B` collapses or shows the sidebar, from anywhere. */
+/**
+ * `⌘B` or `Ctrl+B` collapses or shows the sidebar, from anywhere. It is
+ * heard in the capture phase, before the prose editor or a field sees it,
+ * and the editor binds nothing to it (`documentPlugins`).
+ */
 function useSidebarShortcut(toggle: () => void) {
   const latest = useRef(toggle);
   latest.current = toggle;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key.toLowerCase() !== "b") return;
+      if (event.key.toLowerCase() !== "b") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
         return;
       event.preventDefault();
       latest.current();
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    return () =>
+      document.removeEventListener("keydown", onKeyDown, { capture: true });
   }, []);
 }
 

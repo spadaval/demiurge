@@ -239,7 +239,7 @@ test("each section folds from its heading and keeps its fold for the world", asy
   expect(sectionOpen(again.view, "world")).toBe(true);
   expect(
     JSON.parse(keyValue.data.get("worldcrafter:real:sidebar") ?? "{}"),
-  ).toEqual({ folded: ["story"], collapsed: false });
+  ).toEqual({ folded: ["story"], tree: [], collapsed: false });
 });
 
 test("the foot: Settings, World Talk and Open topics, with no count at zero", async () => {
@@ -340,6 +340,123 @@ test("at 1180px and below, ⌘B opens and closes the drawer instead", async () =
     view.querySelector<HTMLButtonElement>(".sidebar-collapse") as HTMLElement,
   );
   expect(workspace()?.hasAttribute("data-rail-open")).toBe(false);
+});
+
+test("⌘B from the prose editor collapses the sidebar and bolds nothing", async () => {
+  viewport(1400);
+  const { view, services, router } = await renderWorld();
+  await click(control(view, "+ Scene", ".rail"));
+  await until(
+    () => view.querySelector("[data-slate-editor]") !== null,
+    "prose",
+  );
+  const documentId = router.state.location.pathname.replace("/doc/", "");
+  const editor = services.workspace.session(documentId)?.editor;
+  if (!editor) throw new Error("expected the scene's editor");
+  await act(async () => {
+    editor.tf.insertText("Night fell.");
+    editor.tf.select([]);
+  });
+  const editable = view.querySelector<HTMLElement>("[data-slate-editor]");
+  if (!editable) throw new Error("no editable");
+  editable.focus();
+  for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+    const event = new KeyboardEvent("keydown", {
+      key: "b",
+      code: "KeyB",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    await act(async () => editable.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+  }
+  // Collapsed, then shown again: the chord reached the shell both times.
+  expect(services.sidebar.get().collapsed).toBe(false);
+  const ctrl = new KeyboardEvent("keydown", {
+    key: "b",
+    code: "KeyB",
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+  });
+  await act(async () => editable.dispatchEvent(ctrl));
+  expect(services.sidebar.get().collapsed).toBe(true);
+  expect(
+    view.querySelector(".workspace")?.hasAttribute("data-rail-collapsed"),
+  ).toBe(true);
+  expect(JSON.stringify(editor.children)).not.toContain('"bold"');
+});
+
+test("a fresh world's Story groups its scenes by book and chapter, each folding", async () => {
+  const { view, services, storage } = await renderWorld();
+  for (let i = 0; i < 3; i++) {
+    await click(control(view, "+ Scene", ".rail"));
+    await until(
+      () => view.querySelectorAll(".scene-row").length === i + 1,
+      "the scene",
+    );
+  }
+  const scenes = (await loadStory(storage))._unsafeUnwrap().scenes;
+  const placing: [string, string][] = [
+    ["Book One", "Arrival"],
+    ["Book One", "Harbour"],
+    ["Book Two", "Departure"],
+  ];
+  await act(async () => {
+    for (const [i, [book, chapter]] of placing.entries()) {
+      (
+        await services.bible.execute({
+          type: "setSceneChapter",
+          id: scenes[i]?.id ?? "",
+          book,
+          chapter,
+        })
+      )._unsafeUnwrap();
+    }
+    await services.bible.refresh();
+  });
+  const tree = () =>
+    [...view.querySelectorAll<HTMLElement>(".scene-list > li > *")].map(
+      (row) =>
+        `${"  ".repeat((Number.parseInt(row.style.paddingLeft, 10) - 20) / 14)}${
+          row.classList.contains("tree-fold")
+            ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
+            : row.querySelector(".scene-position")?.textContent
+        }`,
+    );
+  await until(() => tree().length === 8, "the tree");
+  expect(tree()).toEqual([
+    "Book One",
+    "  Arrival",
+    "    1.1",
+    "  Harbour",
+    "    2.1",
+    "Book Two",
+    "  Departure",
+    "    1.1",
+  ]);
+  const row = (title: string) => {
+    const found = [
+      ...view.querySelectorAll<HTMLButtonElement>(".tree-fold"),
+    ].find((b) => b.textContent === title);
+    if (!found) throw new Error(`No ${title} row`);
+    return found;
+  };
+  await click(row("Arrival"));
+  await click(row("Book Two"));
+  expect(tree()).toEqual([
+    "Book One",
+    "  Arrival +",
+    "  Harbour",
+    "    2.1",
+    "Book Two +",
+  ]);
+  // Kept for the world, like the sections' folds.
+  expect([...services.sidebar.get().foldedTree].sort()).toEqual([
+    "book:Book Two",
+    "chapter:Book One:1:Arrival",
+  ]);
 });
 
 const homeState = (view: HTMLElement) => ({

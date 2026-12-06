@@ -3,7 +3,8 @@ import type { KeyValueStore } from "~/workspace/tabs";
 
 /**
  * The sidebar's own UI state (DESIGN.md, Sidebar): which of its two
- * sections are folded and whether the whole sidebar is collapsed. Per-world
+ * sections and which of the manuscript's books and chapters are folded, and
+ * whether the whole sidebar is collapsed. Per-world
  * workspace UI state, like the open tabs and the layers: kept in a
  * key-value store, never in the world.
  */
@@ -11,6 +12,8 @@ export type SidebarSectionId = "story" | "world";
 
 export interface SidebarState {
   readonly folded: ReadonlySet<SidebarSectionId>;
+  /** Folded books and chapters, by `treeKey`. */
+  readonly foldedTree: ReadonlySet<string>;
   readonly collapsed: boolean;
   /**
    * Counts the requests to open the Wiki's new-article form from outside
@@ -23,6 +26,8 @@ export interface SidebarState {
 export interface SidebarStore extends Store<SidebarState> {
   toggleSection(section: SidebarSectionId): void;
   unfold(section: SidebarSectionId): void;
+  /** Folds or unfolds a book or chapter of the manuscript. */
+  toggleTree(key: string): void;
   setCollapsed(collapsed: boolean): void;
   /** Shows the sidebar's World section with its new-article form open. */
   requestNewArticle(): void;
@@ -40,6 +45,7 @@ export function loadSidebarState(
 ): SidebarState {
   const fallback: SidebarState = {
     folded: new Set(),
+    foldedTree: new Set(),
     collapsed: false,
     newArticle: 0,
   };
@@ -50,9 +56,14 @@ export function loadSidebarState(
     return fallback;
   }
   if (typeof parsed !== "object" || parsed === null) return fallback;
-  const { folded, collapsed } = parsed as Record<string, unknown>;
+  const { folded, tree, collapsed } = parsed as Record<string, unknown>;
   return {
     folded: new Set(Array.isArray(folded) ? folded.filter(isSection) : []),
+    foldedTree: new Set(
+      Array.isArray(tree)
+        ? tree.filter((key): key is string => typeof key === "string")
+        : [],
+    ),
     collapsed: collapsed === true,
     newArticle: 0,
   };
@@ -68,7 +79,11 @@ export function createSidebarStore(
     try {
       keyValue.setItem(
         keyFor(worldId),
-        JSON.stringify({ folded: [...next.folded], collapsed: next.collapsed }),
+        JSON.stringify({
+          folded: [...next.folded],
+          tree: [...next.foldedTree],
+          collapsed: next.collapsed,
+        }),
       );
     } catch (cause) {
       // Losing the fold state loses no writing.
@@ -91,6 +106,11 @@ export function createSidebarStore(
     unfold(section) {
       const next = withFold(section, false);
       if (next !== store.get()) set(next);
+    },
+    toggleTree(key) {
+      const foldedTree = new Set(store.get().foldedTree);
+      if (!foldedTree.delete(key)) foldedTree.add(key);
+      set({ ...store.get(), foldedTree });
     },
     setCollapsed(collapsed) {
       if (store.get().collapsed !== collapsed) {

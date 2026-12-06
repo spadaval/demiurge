@@ -228,23 +228,80 @@ test("a scene with no speakers starts with no layer on; the bible's apparatus is
   expect(toggle("speakers")?.getAttribute("aria-pressed")).toBe("false");
 });
 
-test("the demo's rail reads its bible: Book One, chapters numbered", async () => {
+const DEMO_TREE = [
+  "Book One",
+  "  Chapter I",
+  "    1.1 The Drowned Archive",
+  "  Chapter II",
+  "    2.1 Ardelia",
+  "  Chapter III",
+  "    3.1 What the Tide Kept",
+  "    3.2 The Winter Seal",
+  "  Chapter IV",
+  "    4.1 Night Market",
+  "    4.2 The Sealed Door",
+  "    4.3 Aldric's Answer",
+  "  Chapter V",
+  "    5.1 Undertow",
+];
+const DEMO_CHAPTER = "Chapter III";
+const DEMO_FOLDED = [
+  ...DEMO_TREE.slice(0, 5),
+  "  Chapter III +",
+  ...DEMO_TREE.slice(8),
+];
+const DEMO_AFTER_FOLD = "Night Market";
+
+/** The Story's tree as lines, two spaces a level; a folded row ends in "+". */
+const storyTree = (view: HTMLElement) =>
+  [...view.querySelectorAll<HTMLElement>(".scene-list > li > *")].map((row) => {
+    const level = (Number.parseInt(row.style.paddingLeft, 10) - 20) / 14;
+    const text = row.classList.contains("tree-fold")
+      ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
+      : `${row.querySelector(".scene-position")?.textContent} ${row.querySelector(".scene-title")?.textContent}`;
+    return `${"  ".repeat(level)}${text}`;
+  });
+
+const fold = (view: HTMLElement, title: string) => {
+  const row = [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].find(
+    (b) => b.textContent === title,
+  );
+  if (!row) throw new Error(`No ${title} row`);
+  return row;
+};
+
+test("the demo's Story reads its bible as Book › Chapter › Scene, and books and chapters fold", async () => {
   const { seedDemoWorld } = await import("~/demo/ninefold");
   const demo = await seedDemoWorld("w", { allLayers: false });
-  const { view } = await renderWorld(demo.storage);
-  expect(view.querySelector(".rail .sidebar-group-label")?.textContent).toBe(
-    "Book One",
+  const { view, services } = await renderWorld(demo.storage);
+  expect(storyTree(view)).toEqual(DEMO_TREE);
+  const points = () => view.querySelectorAll(".spark-point").length;
+  const before = points();
+
+  // A chapter folds from its row, a native button (so Enter and Space too).
+  const chapter = fold(view, DEMO_CHAPTER);
+  expect(chapter.tagName).toBe("BUTTON");
+  await act(async () => chapter.click());
+  expect(storyTree(view)).toEqual(DEMO_FOLDED);
+  // Its scenes leave the spark too, and the rest stay on their rows.
+  expect(points()).toBeLessThan(before);
+  const rows = [...view.querySelectorAll(".scene-list > li")];
+  const after = rows.findIndex((li) =>
+    li.textContent?.includes(DEMO_AFTER_FOLD),
   );
-  expect(sceneRows(view)).toEqual([
-    "1.1 The Drowned Archive",
-    "2.1 Ardelia",
-    "3.1 What the Tide Kept",
-    "3.2 The Winter Seal",
-    "4.1 Night Market",
-    "4.2 The Sealed Door",
-    "4.3 Aldric's Answer",
-    "5.1 Undertow",
-  ]);
+  const point = [...view.querySelectorAll(".spark-point")].find(
+    (circle) => Number(circle.getAttribute("cy")) === after * 32 + 16,
+  );
+  expect(point).toBeDefined();
+  expect([...services.sidebar.get().foldedTree]).toHaveLength(1);
+
+  // The book folds to its one row.
+  await act(async () => fold(view, "Book One").click());
+  expect(storyTree(view)).toEqual(["Book One +"]);
+  expect(view.querySelector(".spark")).toBeNull();
+  await act(async () => fold(view, "Book One").click());
+  await act(async () => fold(view, DEMO_CHAPTER).click());
+  expect(storyTree(view)).toEqual(DEMO_TREE);
 });
 
 const story = async (storage: StorageAdapter) =>

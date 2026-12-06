@@ -472,6 +472,41 @@ a {
   color: var(--ink);
 }
 
+/* A book's or chapter's row: it folds the rows under it. 32px like a scene
+   row, so the chronology spark keeps its points on their scenes. */
+.tree-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 92px 0 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-fold:hover {
+  color: var(--ink);
+}
+
+.tree-fold:focus-visible {
+  outline-offset: -3px;
+}
+
+.tree-fold .sidebar-chevron {
+  color: var(--ink-3);
+}
+
+.tree-fold[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
+}
+
 .scene-row:focus-visible {
   outline-offset: -3px;
 }

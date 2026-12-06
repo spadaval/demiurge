@@ -271,6 +271,72 @@ function WorldSection() {
   );
 }
 
+/** A row of a book's tree: its title, a chapter's title, or a scene. */
+type TreeRow =
+  | {
+      readonly kind: "fold";
+      readonly key: string;
+      readonly title: string;
+      readonly depth: number;
+      readonly open: boolean;
+    }
+  | {
+      readonly kind: "scene";
+      readonly scene: SceneRow;
+      readonly depth: number;
+    };
+
+/** The fold key of a book, or of a chapter within it, kept per world. */
+export const treeKey = (book: string | null, chapter?: string) =>
+  chapter === undefined
+    ? `book:${book ?? ""}`
+    : `chapter:${book ?? ""}:${chapter}`;
+
+/**
+ * The rows a book shows, in reading order: the book's title when it has one,
+ * then each chapter's title when the book has chapters, then its scenes.
+ * Books and chapters fold; a folded one hides what is under it.
+ */
+export function treeRows(
+  book: ManuscriptBook,
+  folded: ReadonlySet<string>,
+): TreeRow[] {
+  const rows: TreeRow[] = [];
+  const titled = book.title !== null;
+  if (titled) {
+    const key = treeKey(book.title);
+    const open = !folded.has(key);
+    rows.push({ kind: "fold", key, title: book.title, depth: 0, open });
+    if (!open) return rows;
+  }
+  const base = titled ? 1 : 0;
+  const chaptered = book.scenes.some((scene) => scene.chapterTitle !== "");
+  if (!chaptered) {
+    for (const scene of book.scenes) {
+      rows.push({ kind: "scene", scene, depth: base });
+    }
+    return rows;
+  }
+  let chapter: string | null = null;
+  let open = true;
+  for (const scene of book.scenes) {
+    // A scene's position is "chapter.scene" in a book with chapters.
+    const number = scene.position.split(".")[0] ?? "";
+    if (number !== chapter) {
+      chapter = number;
+      const title = scene.chapterTitle || `Chapter ${number}`;
+      const key = treeKey(book.title, `${number}:${title}`);
+      open = !folded.has(key);
+      rows.push({ kind: "fold", key, title, depth: base, open });
+    }
+    if (open) rows.push({ kind: "scene", scene, depth: base + 1 });
+  }
+  return rows;
+}
+
+/** Indents a nested row 14px a level (DESIGN.md, Sidebar, Rows). */
+const indent = (depth: number) => ({ paddingLeft: 20 + depth * 14 });
+
 function BookSection({
   book,
   active,
@@ -278,39 +344,68 @@ function BookSection({
   book: ManuscriptBook;
   active: string | null;
 }) {
+  const { sidebar } = useServices();
+  const { foldedTree } = useStore(sidebar);
   const nameOf = useDocumentName();
+  const rows = treeRows(book, foldedTree);
   return (
     <div className="sidebar-group">
-      {book.title !== null && (
-        <h3 className="sidebar-group-label">{book.title}</h3>
-      )}
       <div className="reading-order">
-        <ol className="scene-list" aria-label="Scenes in reading order">
-          {book.scenes.map((scene) => (
-            <li key={scene.documentId}>
-              <Link
-                to="/doc/$documentId"
-                params={{ documentId: scene.documentId }}
-                aria-current={scene.documentId === active ? "page" : undefined}
-                className="scene-row"
-              >
-                <span className="scene-position">{scene.position}</span>
-                <span className="scene-title">
-                  {nameOf(scene.documentId) ?? "Untitled"}
-                </span>
-                {scene.flashback && scene.time && (
-                  <span className="scene-year">
-                    <span className="visually-hidden">, flashback to </span>
-                    {Math.floor(scene.time.start)}
+        <ul
+          className="scene-list"
+          aria-label={
+            book.title === null
+              ? "Scenes in reading order"
+              : `${book.title}, in reading order`
+          }
+        >
+          {rows.map((row) =>
+            row.kind === "fold" ? (
+              <li key={row.key}>
+                <button
+                  type="button"
+                  className="tree-fold"
+                  style={indent(row.depth)}
+                  aria-expanded={row.open}
+                  onClick={() => sidebar.toggleTree(row.key)}
+                >
+                  <Chevron />
+                  <span className="scene-title">{row.title}</span>
+                </button>
+              </li>
+            ) : (
+              <li key={row.scene.documentId}>
+                <Link
+                  to="/doc/$documentId"
+                  params={{ documentId: row.scene.documentId }}
+                  aria-current={
+                    row.scene.documentId === active ? "page" : undefined
+                  }
+                  className="scene-row"
+                  style={indent(row.depth)}
+                >
+                  <span className="scene-position">{row.scene.position}</span>
+                  <span className="scene-title">
+                    {nameOf(row.scene.documentId) ?? "Untitled"}
                   </span>
-                )}
-              </Link>
-            </li>
-          ))}
-        </ol>
-        <ChronologySpark scenes={book.scenes} active={active} />
+                  {row.scene.flashback && row.scene.time && (
+                    <span className="scene-year">
+                      <span className="visually-hidden">, flashback to </span>
+                      {Math.floor(row.scene.time.start)}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ),
+          )}
+        </ul>
+        {rows.some((row) => row.kind === "scene") && (
+          <ChronologySpark rows={rows} scenes={book.scenes} active={active} />
+        )}
       </div>
-      <SparkAxis scenes={book.scenes} />
+      {rows.some((row) => row.kind === "scene") && (
+        <SparkAxis scenes={book.scenes} />
+      )}
     </div>
   );
 }
@@ -329,31 +424,39 @@ const SPARK_INSET = 6;
 
 /**
  * Where each scene lies in world time, beside the scenes in reading order:
- * one row per scene, world time left to right. A flashback reads as a jump
- * to the left. Scenes the timeline doesn't place break the line.
+ * each point on its scene's row, world time left to right, scaled to the
+ * whole book so folding never rescales it. A flashback reads as a jump to
+ * the left. Scenes the timeline doesn't place break the line; book and
+ * chapter rows do not, and folded scenes are not drawn.
  */
 function ChronologySpark({
+  rows,
   scenes,
   active,
 }: {
+  rows: readonly TreeRow[];
   scenes: readonly SceneRow[];
   active: string | null;
 }) {
   const span = range(scenes);
-  if (span === null) return null;
+  if (span === null || rows.length === 0) return null;
   const width = SPARK_WIDTH - SPARK_INSET * 2;
   const x = (start: number) =>
     span.max === span.min
       ? SPARK_WIDTH / 2
       : SPARK_INSET + ((start - span.min) / (span.max - span.min)) * width;
-  const height = scenes.length * ROW;
+  const height = rows.length * ROW;
   const runs: string[][] = [[]];
-  scenes.forEach((scene, i) => {
-    if (!scene.time) {
+  const points: { scene: SceneRow; y: number }[] = [];
+  rows.forEach((row, i) => {
+    if (row.kind !== "scene") return;
+    if (!row.scene.time) {
       runs.push([]);
       return;
     }
-    runs.at(-1)?.push(`${x(scene.time.start)},${i * ROW + ROW / 2}`);
+    const y = i * ROW + ROW / 2;
+    runs.at(-1)?.push(`${x(row.scene.time.start)},${y}`);
+    points.push({ scene: row.scene, y });
   });
   return (
     <svg
@@ -387,7 +490,7 @@ function ChronologySpark({
             points={run.join(" ")}
           />
         ))}
-      {scenes.map((scene, i) =>
+      {points.map(({ scene, y }) =>
         scene.time ? (
           <circle
             key={scene.documentId}
@@ -399,7 +502,7 @@ function ChronologySpark({
                   : "spark-point"
             }
             cx={x(scene.time.start)}
-            cy={i * ROW + ROW / 2}
+            cy={y}
             r={scene.documentId === active ? 4.5 : scene.flashback ? 3.5 : 2.5}
           />
         ) : null,
