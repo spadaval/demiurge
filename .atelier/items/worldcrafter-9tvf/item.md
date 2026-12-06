@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-9tvf
 title: Expose World Wiki folder, article, and backlink commands/queries as typed Story Agent tools
-status: in_review
+status: approved
 mission: worldcrafter-ux8o
 labels:
 - agent
