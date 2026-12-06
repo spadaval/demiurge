@@ -59,6 +59,23 @@ const closedTopicsRoute = createRoute({
   path: "/topics/closed",
 });
 
+/** The open-topics index. */
+const openTopicsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/topics",
+});
+
+/**
+ * A subject's Talk page, named by `about` (a scene's or record's ref);
+ * with none, World Talk.
+ */
+const talkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/talk",
+  validateSearch: (search: Record<string, unknown>): { about?: string } =>
+    typeof search.about === "string" ? { about: search.about } : {},
+});
+
 /** The world's model settings. */
 const modelRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -82,6 +99,8 @@ const routeTree = rootRoute.addChildren([
   topicRoute,
   inboxRoute,
   closedTopicsRoute,
+  openTopicsRoute,
+  talkRoute,
   modelRoute,
   worldRoute,
 ]);

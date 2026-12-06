@@ -262,6 +262,25 @@ const newPaneId = (state: PanesState) => {
 };
 
 /**
+ * A new pane to the right of `paneId` holding `tab`, taking half that
+ * pane's width and the focus.
+ */
+function paneRightOf(state: PanesState, paneId: string, tab: string) {
+  const source = paneOf(state, paneId);
+  const id = newPaneId(state);
+  const half = source.size / 2;
+  const panes = state.panes.flatMap((pane) =>
+    pane.id === source.id
+      ? [
+          { ...pane, size: half },
+          { id, open: [tab], active: tab, size: half },
+        ]
+      : [pane],
+  );
+  return { panes, activePaneId: id };
+}
+
+/**
  * Opens a pane's active tab again in a new pane to its right, which takes
  * half the pane's width and the focus (DESIGN.md, "Split right"). A pane
  * with no active tab doesn't split.
@@ -269,22 +288,38 @@ const newPaneId = (state: PanesState) => {
 export function splitRight(state: PanesState, paneId?: string): PanesState {
   const source = paneOf(state, paneId);
   if (source.active === null) return state;
-  const id = newPaneId(state);
-  const half = source.size / 2;
-  const panes = state.panes.flatMap((pane) =>
-    pane.id === source.id
-      ? [
-          { ...pane, size: half },
-          {
-            id,
-            open: [source.active as string],
-            active: source.active,
-            size: half,
-          },
-        ]
-      : [pane],
-  );
-  return { panes, activePaneId: id };
+  return paneRightOf(state, source.id, source.active);
+}
+
+/**
+ * The pane "Open to the side" opens into from `paneId` (DESIGN.md, Sheets,
+ * "Following references"): the pane to its right, or, from the rightmost
+ * pane, the pane to its left. Null when there is only one pane.
+ */
+export function paneBeside(state: PanesState, paneId?: string): string | null {
+  const at = state.panes.indexOf(paneOf(state, paneId));
+  return (state.panes[at + 1] ?? state.panes[at - 1])?.id ?? null;
+}
+
+/**
+ * Opens `tab` beside pane `paneId` (the focused pane by default) and
+ * focuses it there: in the pane to the right, or from the rightmost pane
+ * the pane to the left; with one pane, in a new pane to its right when
+ * `canSplit` (there is room for two), and otherwise in the same pane. A
+ * pane already holding `tab` brings it forward.
+ */
+export function openToSide(
+  state: PanesState,
+  tab: string,
+  options: { readonly paneId?: string; readonly canSplit: boolean },
+): PanesState {
+  const source = paneOf(state, options.paneId).id;
+  const beside = paneBeside(state, source);
+  if (beside === null && options.canSplit) {
+    return paneRightOf(state, source, tab);
+  }
+  const target = beside ?? source;
+  return focusPane(openTabInPane(state, tab, { paneId: target }), target);
 }
 
 /**

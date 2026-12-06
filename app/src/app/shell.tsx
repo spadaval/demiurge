@@ -7,6 +7,7 @@ import {
 import {
   type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
@@ -41,7 +42,9 @@ import {
 } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
+import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
+import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { describeCommandError } from "./environment";
 import { useGenerateActions } from "./generation-ui";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
@@ -55,8 +58,11 @@ import { Rail } from "./rail";
 import {
   CLOSED_TOPICS_TAB,
   INBOX_TAB,
+  OPEN_TOPICS_TAB,
   SETTINGS_TAB,
+  tabOfPath,
   tabRoute,
+  talkSubjectOfTab,
   topicOfTab,
   useActiveTab,
   worldTabAt,
@@ -65,7 +71,10 @@ import {
   ClosedTopicsPage,
   InboxPage,
   NextTurnAction,
+  OpenTopicsPage,
+  TalkPage,
   TopicPage,
+  talkPageTitle,
 } from "./topics";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -248,40 +257,96 @@ function Panes({
   // The saved weights stay as they are, for when the window widens again.
   const sizes = state.panes.map((pane) => pane.size);
   const widths = width > 0 ? fitPaneWidths(sizes, width) : sizes;
-  /** Splits a pane, and saves sizes that give every pane its minimum. */
-  const split = (paneId: string) => {
-    workspace.commands.splitRight(paneId);
+  /** Saves sizes that give every pane its minimum, after a new pane. */
+  const fit = () => {
     if (width <= 0) return;
     const next = workspace.tabs.get().panes.map((pane) => pane.size);
     workspace.commands.resizePanes(fitPaneWidths(next, width));
   };
+  const split = (paneId: string) => {
+    workspace.commands.splitRight(paneId);
+    fit();
+  };
+  const beside: Beside = {
+    open(tab, { paneId, same = false }) {
+      // One strip (merged, or a narrow window): a tab in that strip.
+      if (same || merged || paneId === undefined) {
+        if (paneId !== undefined && !merged) {
+          workspace.commands.focusPane(paneId);
+        }
+        workspace.commands.showTab(tab);
+        return;
+      }
+      const before = workspace.tabs.get().panes.length;
+      workspace.commands.openToSide(tab, { paneId, canSplit });
+      if (workspace.tabs.get().panes.length !== before) fit();
+    },
+  };
+  /**
+   * `⌘`-click or `Ctrl`-click on a reference in a pane opens it beside
+   * (DESIGN.md, "Following references"). The tab strips' own links are
+   * left alone.
+   */
+  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]");
+    if (link === null || link.closest(".tab-strip") !== null) return;
+    const tab = tabOfHref(link.getAttribute("href") ?? "");
+    if (tab === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pane = link.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
+    beside.open(tab, merged || pane === undefined ? {} : { paneId: pane });
+  };
   return (
-    <div
-      className="panes"
-      ref={main}
-      data-panes={shown.length}
-      data-merged={merged ? "" : undefined}
-    >
-      {shown.map(({ pane, group }, index) => (
-        <PaneFrame
-          key={pane.id}
-          pane={pane}
-          group={group}
-          state={state}
-          index={index}
-          single={shown.length === 1}
-          merged={merged}
-          canSplit={canSplit}
-          message={message}
-          setMessage={setMessage}
-          railToggle={index === 0 ? railToggle : null}
-          width={width}
-          widths={widths}
-          onSplit={split}
-        />
-      ))}
-    </div>
+    <BesideContext value={beside}>
+      <div
+        className="panes"
+        ref={main}
+        data-panes={shown.length}
+        data-merged={merged ? "" : undefined}
+        onClickCapture={onClickCapture}
+      >
+        {shown.map(({ pane, group }, index) => (
+          <PaneFrame
+            key={pane.id}
+            pane={pane}
+            group={group}
+            state={state}
+            index={index}
+            single={shown.length === 1}
+            merged={merged}
+            canSplit={canSplit}
+            message={message}
+            setMessage={setMessage}
+            railToggle={index === 0 ? railToggle : null}
+            width={width}
+            widths={widths}
+            onSplit={split}
+          />
+        ))}
+      </div>
+    </BesideContext>
   );
+}
+
+/**
+ * The tab a link's `href` names: a hash route (`#/doc/a`, `/#/talk?about=…`)
+ * or a plain path. Null for a link to anything that isn't a tab.
+ */
+export function tabOfHref(href: string): string | null {
+  const hash = href.indexOf("#");
+  const route = hash === -1 ? href : href.slice(hash + 1);
+  const query = route.indexOf("?");
+  const path = query === -1 ? route : route.slice(0, query);
+  const params = new URLSearchParams(query === -1 ? "" : route.slice(query));
+  const search: { at?: string; about?: string } = {};
+  const at = params.get("at");
+  const about = params.get("about");
+  if (at !== null) search.at = at;
+  if (about !== null) search.about = about;
+  return path.startsWith("/") ? tabOfPath(path, search) : null;
 }
 
 const paneOfState = (state: PanesState): PaneGroup =>
@@ -463,84 +528,87 @@ function Pane({
     if (!merged) workspace.commands.focusPane(pane.id);
   };
   return (
-    <section
-      className="pane"
-      aria-label={single ? "Sheets" : `Pane ${state.panes.indexOf(pane) + 1}`}
-      data-pane-id={pane.id}
-      data-focused={focused}
-      style={{ flex }}
-      onPointerDownCapture={focus}
-      onFocusCapture={focus}
-    >
-      <header className="masthead">
-        {railToggle}
-        <TabStrip
-          paneId={merged ? undefined : pane.id}
-          group={group}
-          focused={focused}
-          onMessage={setMessage}
-        />
-        {documentId && <StoryTimeStamp active={documentId} />}
-        <div className="masthead-controls">
-          {topic && <NextTurnAction id={topic} className="button" />}
-          {documentId && live && <LayersControl documentId={documentId} />}
-          {documentId && live && focused && (
-            <GenerationShortcuts active={documentId} onInfo={info} />
-          )}
-          {!merged && (
-            <button
-              type="button"
-              className="split-right"
-              aria-keyshortcuts="Meta+\ Control+\"
-              title={
-                tab === null
-                  ? "Open a sheet to split it"
-                  : canSplit
-                    ? "Open this sheet again in a new pane to the right (⌘\\)"
-                    : "There isn't room for another pane"
-              }
-              disabled={tab === null || !canSplit}
-              onClick={() => onSplit(pane.id)}
-            >
-              Split right
-            </button>
-          )}
-        </div>
-      </header>
-      {focused && (
-        <div className="notices" aria-live="polite">
-          <Notices />
-          <BibleNotice />
-          <GenerationNotice />
-          {message && (
-            <p
-              className={
-                message.kind === "error" ? "notice notice-error" : "notice"
-              }
-              role={message.kind === "error" ? "alert" : "status"}
-            >
-              {message.kind === "error"
-                ? describeCommandError(message.error)
-                : message.text}{" "}
+    <PaneIdContext value={merged ? undefined : pane.id}>
+      <section
+        className="pane"
+        aria-label={single ? "Sheets" : `Pane ${state.panes.indexOf(pane) + 1}`}
+        data-pane-id={pane.id}
+        data-focused={focused}
+        style={{ flex }}
+        onPointerDownCapture={focus}
+        onFocusCapture={focus}
+      >
+        <header className="masthead">
+          {railToggle}
+          <TabStrip
+            paneId={merged ? undefined : pane.id}
+            group={group}
+            focused={focused}
+            onMessage={setMessage}
+          />
+          {documentId && <StoryTimeStamp active={documentId} />}
+          <div className="masthead-controls">
+            {topic && <NextTurnAction id={topic} className="button" />}
+            <TalkAction tab={tab} />
+            {documentId && live && <LayersControl documentId={documentId} />}
+            {documentId && live && focused && (
+              <GenerationShortcuts active={documentId} onInfo={info} />
+            )}
+            {!merged && (
               <button
                 type="button"
-                className="notice-dismiss"
-                onClick={() => setMessage(null)}
+                className="split-right"
+                aria-keyshortcuts="Meta+\ Control+\"
+                title={
+                  tab === null
+                    ? "Open a sheet to split it"
+                    : canSplit
+                      ? "Open this sheet again in a new pane to the right (⌘\\)"
+                      : "There isn't room for another pane"
+                }
+                disabled={tab === null || !canSplit}
+                onClick={() => onSplit(pane.id)}
               >
-                Dismiss
+                Split right
               </button>
-            </p>
-          )}
+            )}
+          </div>
+        </header>
+        {focused && (
+          <div className="notices" aria-live="polite">
+            <Notices />
+            <BibleNotice />
+            <GenerationNotice />
+            {message && (
+              <p
+                className={
+                  message.kind === "error" ? "notice notice-error" : "notice"
+                }
+                role={message.kind === "error" ? "alert" : "status"}
+              >
+                {message.kind === "error"
+                  ? describeCommandError(message.error)
+                  : message.text}{" "}
+                <button
+                  type="button"
+                  className="notice-dismiss"
+                  onClick={() => setMessage(null)}
+                >
+                  Dismiss
+                </button>
+              </p>
+            )}
+          </div>
+        )}
+        <div className="page">
+          <SheetView
+            tab={tab}
+            paneId={merged ? undefined : pane.id}
+            live={live}
+          />
         </div>
-      )}
-      <div className="page">
-        <SheetView
-          tab={tab}
-          paneId={merged ? undefined : pane.id}
-          live={live}
-        />
-      </div>
-    </section>
+      </section>
+    </PaneIdContext>
   );
 }
 
@@ -561,6 +629,9 @@ function SheetView({
   if (at !== null) return <WorldPage at={at} live={live} />;
   if (tab === INBOX_TAB) return <InboxPage />;
   if (tab === CLOSED_TOPICS_TAB) return <ClosedTopicsPage />;
+  if (tab === OPEN_TOPICS_TAB) return <OpenTopicsPage />;
+  const about = talkSubjectOfTab(tab);
+  if (about !== null) return <TalkPage key={about} subject={about} />;
   if (tab === SETTINGS_TAB) return <ModelSettingsPage />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
@@ -614,6 +685,11 @@ function TabStrip({
   const titleOf = (id: string) => {
     if (id === INBOX_TAB) return "World inbox";
     if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";
+    if (id === OPEN_TOPICS_TAB) return "Open topics";
+    const about = talkSubjectOfTab(id);
+    if (about !== null) {
+      return talkPageTitle(story.kind === "ready" ? story.story : null, about);
+    }
     if (id === SETTINGS_TAB) return "Model settings";
     const topic = topicOfTab(id);
     if (topic !== null) {
@@ -690,10 +766,10 @@ function TabStrip({
         const crumb =
           worldTabAt(id) !== null
             ? "World"
-            : id === SETTINGS_TAB
+            : id === SETTINGS_TAB || talkSubjectOfTab(id) !== null
               ? ""
               : isSheetTab(id)
-                ? "Topics"
+                ? "Talk"
                 : scene
                   ? scene.chapterTitle
                   : kind

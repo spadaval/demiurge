@@ -32,9 +32,18 @@ import type {
   TopicScopeKind,
   TurnCall,
 } from "~/talk/records";
-import { currentRef, SCOPE_GROUPS, scopeLine, scopeName } from "~/talk/scope";
+import {
+  currentRef,
+  parseTarget,
+  SCOPE_GROUPS,
+  scopeLine,
+  scopeName,
+  targetScope,
+  topicsOn,
+} from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
 import { useShowTopic } from "./anchored-talk";
+import { isArticleSubject } from "./article-drafts";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
 import { contradictionKind } from "./inspector-model";
@@ -303,10 +312,7 @@ export function InboxPage() {
       </SheetHead>
       <div className="ledger">
         {inbox.length === 0 ? (
-          <Empty>
-            Nothing is waiting on you. Topics the model raises and
-            contradictions the story keeps gather here.
-          </Empty>
+          <Empty>Nothing is waiting on you.</Empty>
         ) : (
           <LedgerGroup label="Waiting" count={inbox.length}>
             {inbox.map((item) =>
@@ -363,10 +369,7 @@ export function ClosedTopicsPage() {
       </SheetHead>
       <div className="ledger">
         {resolved.length + archived.length === 0 ? (
-          <Empty>
-            No topics are resolved or archived yet. Topics you settle are kept
-            here.
-          </Empty>
+          <Empty>No topics are resolved or archived yet.</Empty>
         ) : (
           groups.map(({ label, topics: listed }) =>
             listed.length === 0 ? null : (
@@ -383,6 +386,227 @@ export function ClosedTopicsPage() {
             ),
           )
         )}
+      </div>
+    </article>
+  );
+}
+
+/** A topic's about line: its scope, and who raised it if the model did. */
+const aboutTopic = (story: Story | null, topic: Topic) =>
+  `${aboutLine(story, topic.scope)}${
+    topic.startedBy.kind === "model" ? " · raised by model" : ""
+  }`;
+
+/** An open topic as a ledger row: its title, then its about line. */
+function OpenTopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
+  return (
+    <LedgerRow
+      lead={<TopicRef topic={topic} />}
+      lines={[aboutTopic(story, topic)]}
+      meta={startedLine(topic)}
+    />
+  );
+}
+
+/** A ledger group whose Label row carries an action at its right. */
+function ActionGroup({
+  label,
+  action,
+  children,
+}: {
+  label: string;
+  action: ReactNode;
+  children: ReactNode;
+}) {
+  const id = `ledger-${label.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
+  return (
+    <section className="ledger-group" aria-labelledby={id}>
+      <div className="ledger-label">
+        <h2 id={id}>{label}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A Talk page's tab title: "World Talk", or "Talk: 4 The Ferry". */
+export function talkPageTitle(story: Story | null, subject: string): string {
+  const target = parseTarget(subject);
+  if (target === null) return "Talk";
+  if (target.kind === "world") return "World Talk";
+  if (story === null) return "Talk";
+  return `Talk: ${scopeName(story, targetScope(target)).name}`;
+}
+
+/**
+ * A subject's Talk page (DESIGN.md, Talk pages): the subject as a reference
+ * in the head, its open topics under a Label whose action is "New topic",
+ * then its resolved and archived ones. `world` is World Talk, the village
+ * pump. A subject with no topics says so in one sentence.
+ */
+export function TalkPage({ subject }: { subject: string }) {
+  const { talk, topics, story } = useTalk();
+  const show = useShowTopic();
+  const target = parseTarget(subject);
+  if (target === null) {
+    return (
+      <div className="page-empty" role="alert">
+        <p>“{subject}” names nothing that has a Talk page.</p>
+      </div>
+    );
+  }
+  const scope = targetScope(target);
+  const on = topicsOn(topics, target, story ?? undefined);
+  const open = on.filter((topic) => topic.status === "open");
+  const closed = on.filter((topic) => topic.status !== "open");
+  const world = target.kind === "world";
+  const name = story === null ? null : scopeName(story, scope);
+  const title = world ? "World Talk" : "Talk";
+  return (
+    <article className="sheet ledger-sheet talk-page" aria-label={title}>
+      <header className="sheet-head inspector-head">
+        <h1 className="sheet-title">
+          {world ? (
+            "World Talk"
+          ) : (
+            <>
+              {"Talk · "}
+              {name?.kind ?? SCOPE_GROUPS[scope.kind]}
+              {story !== null && name !== null && name.name !== "" && (
+                <>
+                  {" "}
+                  <ScopeRef story={story} scope={scope} />
+                </>
+              )}
+            </>
+          )}
+        </h1>
+        <p className="inspector-lede">
+          {world
+            ? "Topics about the whole world: the village pump."
+            : `${plural(open.length, "open topic")}, ${closed.length} resolved or archived.`}
+        </p>
+      </header>
+      <div className="ledger">
+        <ActionGroup
+          label="Open"
+          action={
+            talk.readOnly ? null : (
+              <button
+                type="button"
+                className="text-action ledger-action"
+                onClick={() => void show(talk.draft(scope))}
+              >
+                New topic
+              </button>
+            )
+          }
+        >
+          {on.length === 0 ? (
+            <Empty>
+              {world
+                ? "No one has started a world topic yet."
+                : "No one has started a topic about this yet."}
+            </Empty>
+          ) : open.length === 0 ? (
+            <Empty>No topic here is open.</Empty>
+          ) : (
+            <ol className="ledger-rows">
+              {open.map((topic) => (
+                <OpenTopicRow key={topic.id} topic={topic} story={story} />
+              ))}
+            </ol>
+          )}
+        </ActionGroup>
+        {closed.length > 0 && (
+          <LedgerGroup label="Resolved and archived" count={closed.length}>
+            {closed.map((topic) => (
+              <LedgerRow
+                key={topic.id}
+                lead={<TopicRef topic={topic} />}
+                lines={[aboutTopic(story, topic)]}
+                meta={`${topic.status === "resolved" ? "Resolved" : "Archived"} ${formatDate(topic.closedAt ?? topic.updatedAt)}`}
+              />
+            ))}
+          </LedgerGroup>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/** The groups of the open-topics index, in order (DESIGN.md, Talk pages). */
+const OPEN_GROUPS = [
+  "World",
+  "Scenes",
+  "Passages",
+  "Articles",
+  "Records",
+] as const;
+
+/** The open-topics index group a topic is listed under. */
+function openGroupOf(topic: Topic): (typeof OPEN_GROUPS)[number] {
+  const { scope } = topic;
+  switch (scope.kind) {
+    case "world":
+      return "World";
+    case "scene":
+      return "Scenes";
+    case "passage":
+      return "Passages";
+    case "record": {
+      const ref = parseRef(scope.ref);
+      return ref.isOk() && isArticleSubject(ref.value) ? "Articles" : "Records";
+    }
+  }
+}
+
+/**
+ * The cross-story index of open topics (DESIGN.md, Talk pages): every open
+ * topic, grouped by what it is about, with the World inbox reached from its
+ * head while anything waits there, and the resolved and archived ones last.
+ */
+export function OpenTopicsPage() {
+  const { topics, story, inbox } = useTalk();
+  const open = topics.filter((topic) => topic.status === "open");
+  return (
+    <article className="sheet ledger-sheet" aria-label="Open topics">
+      <header className="sheet-head inspector-head">
+        <h1 className="sheet-title">Open topics</h1>
+        <p className="inspector-lede">
+          {`${plural(open.length, "open topic")}.`}
+          {inbox.length > 0 && (
+            <>
+              {" "}
+              <Link to="/inbox" className="ref">
+                World inbox
+              </Link>{" "}
+              <span className="num">· {inbox.length}</span>
+            </>
+          )}
+        </p>
+      </header>
+      <div className="ledger">
+        {open.length === 0 ? (
+          <Empty>No topic is open.</Empty>
+        ) : (
+          OPEN_GROUPS.map((group) => {
+            const listed = open.filter((topic) => openGroupOf(topic) === group);
+            return listed.length === 0 ? null : (
+              <LedgerGroup key={group} label={group} count={listed.length}>
+                {listed.map((topic) => (
+                  <OpenTopicRow key={topic.id} topic={topic} story={story} />
+                ))}
+              </LedgerGroup>
+            );
+          })
+        )}
+        <p className="ledger-more">
+          <Link to="/topics/closed" className="ref">
+            Resolved and archived
+          </Link>
+        </p>
       </div>
     </article>
   );
@@ -430,45 +654,59 @@ function ScopeLine({ scope }: { scope: TopicScope }) {
   if (story === null) {
     return <p className="topic-scope">{aboutLine(null, scope)}</p>;
   }
-  const { kind, name, removed } = scopeName(story, scope);
-  const scene =
-    scope.kind === "scene" || scope.kind === "passage"
-      ? story.scenes.find((s) => s.id === scope.scene)
-      : undefined;
+  const { kind, name } = scopeName(story, scope);
   return (
     <p className="topic-scope">
       {kind}
       {name !== "" && (
         <>
           {" · "}
-          {removed ? (
-            <span className="ref-removed">{name} (removed)</span>
-          ) : scene?.documentId !== undefined ? (
-            <Link
-              to="/doc/$documentId"
-              params={{ documentId: scene.documentId }}
-              className="ref"
-            >
-              {name}
-            </Link>
-          ) : (
-            <Link
-              to="/world"
-              search={{
-                // A folded record's topic opens the record it went to.
-                at:
-                  scope.kind === "record"
-                    ? currentRef(story, scope.ref)
-                    : `scene:${scene?.id ?? ""}`,
-              }}
-              className="ref"
-            >
-              {name}
-            </Link>
-          )}
+          <ScopeRef story={story} scope={scope} />
         </>
       )}
     </p>
+  );
+}
+
+/**
+ * A scope's scene or record as a reference (DESIGN.md, References): a scene
+ * with prose opens its document, anything else its detail in the World tab,
+ * and one the bible no longer has is plain text marked "(removed)". Nothing
+ * for the world.
+ */
+function ScopeRef({ story, scope }: { story: Story; scope: TopicScope }) {
+  const { name, removed } = scopeName(story, scope);
+  if (name === "") return null;
+  const scene =
+    scope.kind === "scene" || scope.kind === "passage"
+      ? story.scenes.find((s) => s.id === scope.scene)
+      : undefined;
+  if (removed) return <span className="ref-removed">{name} (removed)</span>;
+  if (scene?.documentId !== undefined) {
+    return (
+      <Link
+        to="/doc/$documentId"
+        params={{ documentId: scene.documentId }}
+        className="ref"
+      >
+        {name}
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to="/world"
+      search={{
+        // A folded record's topic opens the record it went to.
+        at:
+          scope.kind === "record"
+            ? currentRef(story, scope.ref)
+            : `scene:${scene?.id ?? ""}`,
+      }}
+      className="ref"
+    >
+      {name}
+    </Link>
   );
 }
 

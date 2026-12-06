@@ -1,7 +1,7 @@
 /**
  * Talk anchored where the writer is, in the running app against a stub
- * OpenAI-compatible server: "Talk about this scene" and "Talk about this
- * passage" on a scene sheet, "Talk about this record" on a record's detail,
+ * OpenAI-compatible server: "Talk" in a scene's head row and "Talk about
+ * selection" in its prose, "Talk about this record" on a record's detail,
  * each opening a topic in that scope whose turns carry the target's context
  * packet; and the open topics shown back on the scene (Talk notes on the
  * Notes layer) and on the record.
@@ -188,7 +188,7 @@ async function startTopic(title: string, message: string) {
   await until(
     () =>
       queryAll(".turns > .turn-entry > .turn").length === 2 &&
-      !query("[aria-busy]"),
+      !query(".turn[aria-busy]"),
     "the model's turn",
   );
 }
@@ -211,13 +211,13 @@ async function storedScopes(): Promise<TopicScope[]> {
 /** Opens the scene's prose and waits for its talk action. */
 async function openScene(documentId = "doc-storm-night") {
   const router = await render(`/doc/${documentId}`);
-  await until(() => query(".scene-talk") !== null, "the scene's talk action");
+  await until(() => query(".talk-action") !== null, "the scene's Talk action");
   return router;
 }
 
 test("a scene sheet talks about its scene, and its topic carries the scene's packet", async () => {
   const router = await openScene();
-  await click(control("Talk about this scene", ".scene-talk"));
+  await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(router.state.location.pathname).toStartWith("/topic/");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
@@ -231,8 +231,8 @@ test("a scene sheet talks about its scene, and its topic carries the scene's pac
       params: { documentId: "doc-storm-night" },
     }),
   );
-  await until(() => query(".scene-talk") !== null, "the scene again");
-  await click(control("Talk about this scene", ".scene-talk"));
+  await until(() => query(".talk-action") !== null, "the scene again");
+  await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet again");
   expect(router.state.location.pathname).toBe(drafted);
   expect(services.talk.drafts.get().size).toBe(1);
@@ -293,10 +293,10 @@ test("selected words talk about their passage, quoted, and the note sits on them
     });
   });
   await until(
-    () => control("Talk about this passage", ".scene-talk") !== null,
+    () => control("Talk about selection", ".talk-selection") !== null,
     "the passage action",
   );
-  await click(control("Talk about this passage", ".scene-talk"));
+  await click(control("Talk about selection", ".talk-selection"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-scope")).toBe("Passage · 2 The night the light failed");
   expect(text(".topic-head .excerpt")).toBe("took the shutters");
@@ -362,7 +362,7 @@ async function select(
     session.editor.tf.select({ anchor, focus });
   });
   await until(
-    () => control("Talk about this passage", ".scene-talk") !== null,
+    () => control("Talk about selection", ".talk-selection") !== null,
     "the passage action",
   );
 }
@@ -371,7 +371,7 @@ test("repeated words: the topic is about the occurrence selected", async () => {
   await echoScene();
   const router = await openScene();
   await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
-  await click(control("Talk about this passage", ".scene-talk"));
+  await click(control("Talk about selection", ".talk-selection"));
   await until(() => query(".topic-sheet") !== null, "the first topic");
   const first = router.state.location.pathname;
 
@@ -381,9 +381,9 @@ test("repeated words: the topic is about the occurrence selected", async () => {
       params: { documentId: "doc-storm-night" },
     }),
   );
-  await until(() => query(".scene-talk") !== null, "the scene again");
+  await until(() => query(".talk-action") !== null, "the scene again");
   await select({ path: [0, 0], offset: 6 }, { path: [0, 0], offset: 10 });
-  await click(control("Talk about this passage", ".scene-talk"));
+  await click(control("Talk about selection", ".talk-selection"));
   await until(
     () => router.state.location.pathname !== first,
     "a second topic, not the first one's draft",
@@ -422,7 +422,7 @@ test("words selected over paragraphs are one passage, quoted whole", async () =>
   await echoScene();
   await openScene();
   await select({ path: [0, 0], offset: 6 }, { path: [1, 0], offset: 7 });
-  await click(control("Talk about this passage", ".scene-talk"));
+  await click(control("Talk about selection", ".talk-selection"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(text(".topic-head .excerpt")).toBe("Echo.\n\nNext it");
 
@@ -530,10 +530,205 @@ test("a topic the model raised about a record shows on it and in the World inbox
 test("a read-only tab offers no talk actions", async () => {
   await render("/doc/doc-storm-night", true);
   await until(() => query(".sheet") !== null, "the scene");
-  expect(query(".scene-talk")).toBeNull();
+  // Talk still opens the page, to read; nothing starts a topic.
+  expect(text(".talk-action")).toBe("Talk");
+  expect(query(".talk-selection")).toBeNull();
   act(() => root?.unmount());
   container?.remove();
   await render("/world?at=drive:keep-light", true);
   await until(() => query(".record-fields") !== null, "the record");
   expect(query(".record-talk")).toBeNull();
+});
+
+/** A topic the model raised about `scope`, stored before the app opens. */
+async function raised(title: string, scope: TopicScope) {
+  const talk = createTalk({ storage, model: () => null });
+  (
+    await talk.raise({
+      title,
+      scope,
+      body: "Worth a look.",
+      author: {
+        kind: "model",
+        profile: "Planner",
+        model: "reasoner",
+        session: null,
+        requestId: null,
+        trace: [],
+      },
+    })
+  )._unsafeUnwrap();
+}
+
+/** Each pane's open tabs and active tab, left to right, and the focused pane. */
+const panes = () => {
+  const state = workspace.tabs.get();
+  return {
+    panes: state.panes.map((pane) => [pane.open, pane.active]),
+    focused: state.panes.findIndex((pane) => pane.id === state.activePaneId),
+  };
+};
+
+test("Talk (N) on a scene opens its Talk page beside it, listing its topics", async () => {
+  await raised("Too early for the storm?", {
+    kind: "scene",
+    scene: "storm-night",
+  });
+  const router = await openScene();
+  await until(() => text(".talk-action") === "Talk (1)", "the count");
+  await click(query(".talk-action"));
+  await until(() => query(".talk-page") !== null, "the Talk page");
+  // Beside the scene: one pane split in two, the Talk page focused.
+  expect(panes()).toEqual({
+    panes: [
+      [["doc-storm-night"], "doc-storm-night"],
+      [["sheet:talk/scene:storm-night"], "sheet:talk/scene:storm-night"],
+    ],
+    focused: 1,
+  });
+  expect(router.state.location.pathname).toBe("/talk");
+  expect(router.state.location.search).toEqual({ about: "scene:storm-night" });
+  expect(text(".talk-page .sheet-title")).toBe(
+    "Talk · Scene 2 The night the light failed",
+  );
+  expect(text(".talk-page .ledger-lead")).toBe("Too early for the storm?");
+  expect(text(".talk-page .ledger-line")).toBe(
+    "Scene · 2 The night the light failed · raised by model",
+  );
+  expect(text(".tab[data-current] .tab-title")).toBe(
+    "Talk: 2 The night the light failed",
+  );
+
+  // From the rightmost pane, Talk opens in the pane to its left; a pane
+  // already showing the page brings it forward.
+  await click(query(".talk-action"));
+  expect(panes().panes).toHaveLength(2);
+  expect(panes().focused).toBe(1);
+
+  // "New topic" starts one about the scene, in the Talk page's pane.
+  await click(control("New topic", ".talk-page"));
+  await until(() => query(".topic-sheet") !== null, "the new topic");
+  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(panes().focused).toBe(1);
+});
+
+test("⌘-click on Talk opens the Talk page in the same pane", async () => {
+  await raised("Too early for the storm?", {
+    kind: "scene",
+    scene: "storm-night",
+  });
+  await openScene();
+  await until(() => text(".talk-action") === "Talk (1)", "the count");
+  const talk = query(".talk-action");
+  await act(async () =>
+    talk?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, metaKey: true }),
+    ),
+  );
+  await until(() => query(".talk-page") !== null, "the Talk page");
+  expect(panes()).toEqual({
+    panes: [
+      [
+        ["doc-storm-night", "sheet:talk/scene:storm-night"],
+        "sheet:talk/scene:storm-night",
+      ],
+    ],
+    focused: 0,
+  });
+});
+
+test("Talk about selection opens its passage topic beside the scene", async () => {
+  await openScene();
+  await select({ path: [0, 0], offset: 9 }, { path: [0, 0], offset: 26 });
+  await click(control("Talk about selection", ".talk-selection"));
+  await until(() => query(".topic-sheet") !== null, "the topic sheet");
+  const { panes: shown, focused } = panes();
+  expect(shown).toHaveLength(2);
+  expect(shown[0]).toEqual([["doc-storm-night"], "doc-storm-night"]);
+  expect(focused).toBe(1);
+  expect(text(".topic-head .excerpt")).toBe("took the shutters");
+});
+
+test("a Wiki article's Talk starts its first topic beside it", async () => {
+  await render("/world?at=actor:mara");
+  await until(() => query(".talk-action") !== null, "the article's Talk");
+  expect(text(".talk-action")).toBe("Talk");
+  await click(query(".talk-action"));
+  await until(() => query(".topic-sheet") !== null, "a new topic");
+  expect(text(".topic-scope")).toStartWith("Actor · ");
+  expect(panes().panes).toHaveLength(2);
+  expect(panes().focused).toBe(1);
+  // A lens that is not an article has no Talk in its head row.
+  await act(async () => workspace.commands.focusPane("p1"));
+  await act(async () => workspace.commands.showTab("sheet:world/cast"));
+  await settle();
+  expect(query('.pane[data-pane-id="p1"] .talk-action')).toBeNull();
+});
+
+test("⌘-click on a reference opens it beside", async () => {
+  await raised("Too early for the storm?", {
+    kind: "scene",
+    scene: "storm-night",
+  });
+  await render("/topics");
+  await until(() => query(".ledger-lead a") !== null, "the index");
+  const link = query(".ledger-lead a");
+  await act(async () =>
+    link?.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+    ),
+  );
+  await settle();
+  const { panes: shown, focused } = panes();
+  expect(shown).toHaveLength(2);
+  expect(shown[0]).toEqual([["sheet:topics"], "sheet:topics"]);
+  expect(shown[1]?.[1]).toStartWith("sheet:topic/");
+  expect(focused).toBe(1);
+});
+
+test("World Talk and the open-topics index say when they are empty", async () => {
+  const router = await render("/talk");
+  await until(() => query(".talk-page") !== null, "World Talk");
+  expect(text(".talk-page .sheet-title")).toBe("World Talk");
+  expect(text(".ledger-empty")).toBe("No one has started a world topic yet.");
+  expect(text(".tab[data-current] .tab-title")).toBe("World Talk");
+  // "New topic" starts a world topic.
+  await click(control("New topic", ".talk-page"));
+  await until(() => query(".topic-sheet") !== null, "a world topic");
+  expect(text(".topic-scope")).toBe("World");
+
+  await act(() => router.navigate({ to: "/topics" }));
+  await until(() => text(".sheet-title") === "Open topics", "the index");
+  expect(text(".ledger-empty")).toBe("No topic is open.");
+
+  await act(() => router.navigate({ to: "/topics/closed" }));
+  await until(
+    () => text(".sheet-title") === "Resolved and archived",
+    "the closed topics",
+  );
+  expect(text(".ledger-empty")).toBe("No topics are resolved or archived yet.");
+});
+
+test("the open-topics index groups open topics by what they are about", async () => {
+  await raised("Who is Mara?", { kind: "record", ref: "actor:mara" });
+  await raised("Why keep it?", { kind: "record", ref: "drive:keep-light" });
+  await raised("The pump", { kind: "world" });
+  await render("/topics");
+  await until(() => query(".ledger-group") !== null, "the index");
+  const groups = queryAll(".ledger-group").map((group) => [
+    group.querySelector("h2")?.textContent,
+    [...group.querySelectorAll(".ledger-lead")].map((lead) => lead.textContent),
+  ]);
+  expect(groups).toEqual([
+    ["World", ["The pump"]],
+    ["Articles", ["Who is Mara?"]],
+    ["Records", ["Why keep it?"]],
+  ]);
+  // The World inbox is reached from the head while anything waits there.
+  expect(control("World inbox", ".ledger-sheet")).not.toBeNull();
+  expect(control("Resolved and archived", ".ledger-sheet")).not.toBeNull();
 });
