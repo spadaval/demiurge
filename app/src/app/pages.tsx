@@ -1,5 +1,5 @@
 import { Plate } from "platejs/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
@@ -179,17 +179,28 @@ function DocumentView({ session }: { session: DocumentSession }) {
   );
 }
 
-/** Commits the title on Enter or when focus leaves. */
+/**
+ * Commits the title on Enter, when focus leaves, or when the field goes
+ * away before either (focusing another pane moves the editor there, which
+ * unmounts this field before the browser blurs it).
+ */
 function TitleField({ session }: { session: DocumentSession }) {
   const workspace = useWorkspace();
   const title = useStore(session.title);
   const [draft, setDraft] = useState(title);
   useEffect(() => setDraft(title), [title]);
+  // What an unmount must commit: the latest draft, unless already sent.
+  const pending = useRef({ draft, title, sent: title });
+  pending.current = { ...pending.current, draft, title };
   const commit = () => {
-    if (draft !== title) {
-      void workspace.commands.renameDocument(session.documentId, draft);
-    }
+    const { draft, title, sent } = pending.current;
+    if (draft === title || draft === sent) return;
+    pending.current.sent = draft;
+    void workspace.commands.renameDocument(session.documentId, draft);
   };
+  const latestCommit = useRef(commit);
+  latestCommit.current = commit;
+  useEffect(() => () => latestCommit.current(), []);
   return (
     <input
       className="title-field"

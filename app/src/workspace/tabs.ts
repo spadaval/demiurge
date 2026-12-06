@@ -314,6 +314,39 @@ export function paneWidths(sizes: readonly number[], width: number): number[] {
 }
 
 /**
+ * The pixel widths panes sized `sizes` take in a main area `width` wide,
+ * none narrower than `PANE_MIN_WIDTH`: a pane its weight would make
+ * narrower is held at the minimum, and the others share what is left by
+ * weight. When the panes can't all have the minimum (they show merged
+ * then), or the width is unknown, the widths are by weight alone.
+ */
+export function fitPaneWidths(
+  sizes: readonly number[],
+  width: number,
+): number[] {
+  const free = width - PANE_DIVIDER_WIDTH * (sizes.length - 1);
+  if (sizes.length <= 1 || width <= 0 || free < sizes.length * PANE_MIN_WIDTH) {
+    return paneWidths(sizes, width);
+  }
+  const held = new Set<number>();
+  for (;;) {
+    const rest = free - held.size * PANE_MIN_WIDTH;
+    const weight = sizes.reduce(
+      (sum, size, i) => (held.has(i) ? sum : sum + size),
+      0,
+    );
+    const widths = sizes.map((size, i) =>
+      held.has(i) ? PANE_MIN_WIDTH : (rest * size) / weight,
+    );
+    const under = widths
+      .map((w, i) => (!held.has(i) && w < PANE_MIN_WIDTH ? i : -1))
+      .filter((i) => i !== -1);
+    if (under.length === 0) return widths;
+    for (const i of under) held.add(i);
+  }
+}
+
+/**
  * The sizes after dragging the divider right of pane `index` by `deltaPx`
  * in a main area `width` wide: only the two panes beside it change, and
  * neither gets narrower than `PANE_MIN_WIDTH` (the drag stops there).

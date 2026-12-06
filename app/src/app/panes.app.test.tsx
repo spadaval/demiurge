@@ -106,10 +106,14 @@ async function until(condition: () => boolean, what = "condition") {
   if (!condition()) throw new Error(`timed out waiting for ${what}`);
 }
 
-async function render(workspace: Workspace, path: string) {
+async function render(
+  workspace: Workspace,
+  path: string,
+  settings: KeyValueStore = keyValue(),
+) {
   const services = await createAppServices({
     workspace,
-    keyValue: keyValue(),
+    keyValue: settings,
     layerSource: createLayerSource(),
     environment: {
       role: "writer",
@@ -135,8 +139,10 @@ async function render(workspace: Workspace, path: string) {
       </AppProviders>,
     );
   });
-  await until(() => container?.querySelector(".prose") !== null, "the prose");
-  return { view: container, router };
+  if (path.startsWith("/doc/")) {
+    await until(() => container?.querySelector(".prose") !== null, "the prose");
+  }
+  return { view: container, router, services };
 }
 
 const panes = (view: HTMLElement) => [
@@ -146,6 +152,19 @@ const tabsOf = (pane: HTMLElement | undefined) =>
   [...(pane?.querySelectorAll(".tab-title") ?? [])].map((t) => t.textContent);
 const splitButton = (pane: HTMLElement | undefined) =>
   pane?.querySelector<HTMLButtonElement>(".split-right") ?? null;
+/** Sets a field's value the way React notices, without blurring it. */
+async function type(field: HTMLInputElement | null | undefined, value: string) {
+  if (!field) throw new Error("no field");
+  const setter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(field),
+    "value",
+  )?.set;
+  await act(async () => {
+    setter?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 const pointerDown = (element: Element) =>
   act(async () => {
     element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
@@ -283,4 +302,110 @@ test("Split right is disabled when another pane wouldn't fit", async () => {
   await act(async () => split?.click());
   await until(() => panes(view).length === 2, "two panes");
   expect(splitButton(panes(view)[1])?.disabled).toBe(true);
+});
+
+test("a title typed in one pane survives focusing the other, which moves the editor", async () => {
+  const storage = await storageWithDocuments();
+  const workspace = await open(storage, keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(
+    () => panes(view)[1]?.querySelector(".prose") !== null,
+    "right edits",
+  );
+  const [left, right] = panes(view);
+  await type(
+    right?.querySelector<HTMLInputElement>(".title-field"),
+    "The New Mill",
+  );
+
+  // No Enter, no blur: the click on the left pane moves the editor first.
+  if (left) await pointerDown(left);
+  await until(
+    () =>
+      left?.querySelector<HTMLInputElement>("input.title-field")?.value ===
+      "The New Mill",
+    "the draft kept",
+  );
+  await until(
+    () => workspace.session("doc1")?.title.get() === "The New Mill",
+    "renamed",
+  );
+  await act(async () => {
+    await workspace.flushAll();
+  });
+  expect((await storage.documents.load("doc1"))._unsafeUnwrap().title).toBe(
+    "The New Mill",
+  );
+});
+
+const SAVED_PROFILE = {
+  name: "Demo model",
+  kind: "generic",
+  baseUrl: "http://localhost:9/v1",
+  apiKey: "key",
+  model: "demo",
+  sampler: { temperature: 0.8 },
+};
+
+test("Settings open in two panes: each form has its own IDs, and saves never undo each other", async () => {
+  const settings = keyValue();
+  settings.setItem(
+    "worldcrafter:w1:backend-profile",
+    JSON.stringify(SAVED_PROFILE),
+  );
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, services } = await render(workspace, "/model", settings);
+  await until(() => view.querySelector("form.settings") !== null, "settings");
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(
+    () => view.querySelectorAll("form.settings").length === 2,
+    "two forms",
+  );
+  const [left, right] = panes(view);
+  const field = (pane: HTMLElement | undefined, label: string) => {
+    const labelled = [
+      ...(pane?.querySelectorAll<HTMLLabelElement>("label[for]") ?? []),
+    ].find((l) => l.textContent === label);
+    const id = labelled?.htmlFor ?? "";
+    // The label's field is in the same pane, and its ID is used once.
+    expect(view.querySelectorAll(`[id="${id}"]`)).toHaveLength(1);
+    return pane?.querySelector<HTMLInputElement>(`[id="${id}"]`);
+  };
+  const save = async (pane: HTMLElement | undefined) => {
+    const submit = pane?.querySelector<HTMLButtonElement>(
+      "form.settings button[type=submit]",
+    );
+    await act(async () => submit?.click());
+  };
+
+  await type(field(right, "Name"), "Renamed on right");
+  await save(right);
+  // The form's Name is the profile's label.
+  expect(services.generation.profile.get()?.label).toBe("Renamed on right");
+  // The other form follows the save.
+  expect(field(left, "Name")?.value).toBe("Renamed on right");
+
+  await type(field(left, "Model"), "changed-on-left");
+  await save(left);
+  expect(services.generation.profile.get()).toMatchObject({
+    label: "Renamed on right",
+    model: "changed-on-left",
+  });
+  expect(field(right, "Model")?.value).toBe("changed-on-left");
+});
+
+test("Split right saves sizes that keep every pane at 420px or more", async () => {
+  mainWidth = 2000;
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  for (let i = 0; i < 3; i++) {
+    const last = panes(view).at(-1);
+    await act(async () => splitButton(last)?.click());
+  }
+  await until(() => panes(view).length === 4, "four panes");
+  const sizes = workspace.tabs.get().panes.map((pane) => pane.size);
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(420);
+  // A fifth wouldn't fit.
+  expect(splitButton(panes(view)[3])?.disabled).toBe(true);
 });

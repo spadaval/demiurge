@@ -3,6 +3,7 @@ import {
   activeTab,
   closeTabInPanes,
   dragDivider,
+  fitPaneWidths,
   focusPane,
   type KeyValueStore,
   loadTabs,
@@ -129,6 +130,20 @@ describe("panes", () => {
       PANE_MIN_WIDTH,
       1200 - PANE_MIN_WIDTH,
     ]);
+  });
+
+  test("panes are shown at 420px or more whatever their saved weights", () => {
+    // Split twice from the right: weights halve to an eighth.
+    const widths = fitPaneWidths([0.5, 0.25, 0.125, 0.125], 2259);
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(PANE_MIN_WIDTH);
+    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(2256);
+    expect(widths[0]).toBeGreaterThan(widths[1] ?? 0);
+    // Dragged to the minimum at 2260px, then the window narrows.
+    expect(fitPaneWidths([1839, 420], 1300)).toEqual([879, PANE_MIN_WIDTH]);
+    // Weights that already fit are kept.
+    expect(fitPaneWidths([1, 1], 1201)).toEqual([600, 600]);
+    // Too narrow for all (shown merged): by weight alone.
+    expect(fitPaneWidths([1, 1], 801)).toEqual([400, 400]);
   });
 
   test("panes fit when each can be 420px; one pane always fits", () => {

@@ -28,6 +28,7 @@ import { createStore } from "~/workspace/store";
 import {
   activeTab,
   dragDivider,
+  fitPaneWidths,
   isSheetTab,
   mergePanes,
   openElsewhere,
@@ -240,6 +241,17 @@ function Panes({
     ? [{ pane: paneOfState(state), group: mergePanes(state) }]
     : state.panes.map((pane) => ({ pane, group: pane }));
   const canSplit = !onePane && panesFit(state.panes.length + 1, width);
+  // What each pane is shown at: its saved weight, held at 420px or more.
+  // The saved weights stay as they are, for when the window widens again.
+  const sizes = state.panes.map((pane) => pane.size);
+  const widths = width > 0 ? fitPaneWidths(sizes, width) : sizes;
+  /** Splits a pane, and saves sizes that give every pane its minimum. */
+  const split = (paneId: string) => {
+    workspace.commands.splitRight(paneId);
+    if (width <= 0) return;
+    const next = workspace.tabs.get().panes.map((pane) => pane.size);
+    workspace.commands.resizePanes(fitPaneWidths(next, width));
+  };
   return (
     <div
       className="panes"
@@ -261,6 +273,8 @@ function Panes({
           setMessage={setMessage}
           railToggle={index === 0 ? railToggle : null}
           width={width}
+          widths={widths}
+          onSplit={split}
         />
       ))}
     </div>
@@ -290,12 +304,15 @@ function PaneFrame(props: {
   setMessage: SetMessage;
   railToggle: ReactNode;
   width: number;
+  widths: readonly number[];
+  onSplit: (paneId: string) => void;
 }) {
-  const { pane, index, single, state, width } = props;
+  const { pane, index, single, width, widths } = props;
+  const weight = widths[index] ?? pane.size;
   return (
     <>
-      {index > 0 && <Divider index={index - 1} state={state} width={width} />}
-      <Pane {...props} flex={single ? "1 1 0px" : `${pane.size} 1 0px`} />
+      {index > 0 && <Divider index={index - 1} widths={widths} width={width} />}
+      <Pane {...props} flex={single ? "1 1 0px" : `${weight} 1 0px`} />
     </>
   );
 }
@@ -309,20 +326,22 @@ const DIVIDER_STEP_PX = 24;
  */
 function Divider({
   index,
-  state,
+  widths,
   width,
 }: {
   index: number;
-  state: PanesState;
+  /** The panes' widths as shown, which a drag starts from. */
+  widths: readonly number[];
   width: number;
 }) {
   const workspace = useWorkspace();
   const drag = useRef<{ x: number; sizes: number[] } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const sizes = state.panes.map((pane) => pane.size);
+  const sizes = [...widths];
   const total = sizes.reduce((sum, size) => sum + size, 0);
-  const left = state.panes[index];
-  const share = left && total > 0 ? Math.round((left.size / total) * 100) : 50;
+  const left = sizes[index];
+  const share =
+    left !== undefined && total > 0 ? Math.round((left / total) * 100) : 50;
   const move = (fromSizes: number[], deltaPx: number) =>
     workspace.commands.resizePanes(
       dragDivider(fromSizes, index, deltaPx, width),
@@ -385,6 +404,7 @@ function Pane({
   setMessage,
   railToggle,
   flex,
+  onSplit,
 }: {
   pane: PaneGroup;
   group: TabsState;
@@ -396,6 +416,7 @@ function Pane({
   setMessage: SetMessage;
   railToggle: ReactNode;
   flex: string;
+  onSplit: (paneId: string) => void;
 }) {
   const workspace = useWorkspace();
   const focused = merged || pane.id === state.activePaneId;
@@ -452,7 +473,7 @@ function Pane({
                     : "There isn't room for another pane"
               }
               disabled={tab === null || !canSplit}
-              onClick={() => workspace.commands.splitRight(pane.id)}
+              onClick={() => onSplit(pane.id)}
             >
               Split right
             </button>

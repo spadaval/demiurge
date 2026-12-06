@@ -3267,6 +3267,7 @@ a.topic-row:hover .topic-title {
 
   .sheet-head,
   .prose,
+  .mirror-prose,
   .gloss-column {
     grid-column: 1;
   }
