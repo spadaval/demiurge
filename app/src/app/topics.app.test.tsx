@@ -909,7 +909,10 @@ test("following a reference in a turn's slip opens its record, and the slip stay
     "the World tab",
   );
   expect(router.state.location.search).toEqual({ at: "actor:mara" });
-  await until(() => text(".sheet-title") === "Mara", "Mara's detail");
+  await until(
+    () => query<HTMLInputElement>(".sheet-title")?.value === "Mara",
+    "Mara's article",
+  );
 
   // Back on the topic, its slip is still open on the same turn.
   await act(() => router.navigate({ to: topicPath }));

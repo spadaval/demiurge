@@ -559,7 +559,12 @@ test("the inline actions show once the caret rests in the focused text, and hide
   // Hidden while a generation runs.
   scripts.push(stream("Half of a sentence that never ends", { hold: true }));
   await pressKey("Enter", { ctrlKey: true });
-  await until(() => plates()[0] !== undefined, "the plate");
+  // Wait for the text, not just the plate: a generation stopped before any
+  // text arrives discards its empty plate, and no plate ever reads "ready".
+  await until(
+    () => plateText(plates()[0]) === "Half of a sentence that never ends",
+    "the streamed text",
+  );
   expect(bar()?.dataset.visible).toBe("false");
   await pressKey("Escape");
   await until(() => plates()[0]?.dataset.status === "ready", "the stop");

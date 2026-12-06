@@ -7,6 +7,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
+import { nanoid } from "platejs";
 import {
   createContext,
   type ReactNode,
@@ -23,19 +24,23 @@ import {
 import { countSeries, seriesTexts } from "~/story/counts";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
 import { membershipsInStoryOrder } from "~/story/order";
+import { entityBacklinks, type SceneBacklinkKind } from "~/story/queries";
 import { formatRef, parseRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
+import { articleDocument } from "~/story/store";
 import type { ProseNotRead } from "~/story/stored-prose";
 import {
   type Actor,
   type Candidate,
   type Count,
   type Drive,
+  type Fact,
   isAnswered,
   type Membership,
   type OpenQuestion,
   type Ref,
   refExists,
+  resolveRef,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
   type Story,
@@ -45,6 +50,12 @@ import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel, type Touch } from "~/story/touches";
 import type { Position } from "~/time/timeline";
 import { RecordTalk } from "./anchored-talk";
+import {
+  ArticleProse,
+  type ArticleSubject,
+  ArticleTitle,
+  isArticleSubject,
+} from "./article";
 import { BibleEditsProvider, useBibleEdits } from "./bible-edit";
 import { useServices, useStore } from "./hooks";
 import {
@@ -72,10 +83,20 @@ import {
 // ── The World tab ────────────────────────────────────────────────────────
 
 /** The World tab's sheet: the view or record its `at` names. */
-export function WorldPage({ at: text }: { at: string }) {
+export function WorldPage({
+  at: text,
+  live = true,
+}: {
+  at: string;
+  /**
+   * False in a pane that shows prose another pane is editing (the split
+   * shell's one-editor rule): an article's prose then reads as a mirror.
+   */
+  live?: boolean;
+}) {
   const { bible } = useServices();
   const state = useStore(bible.state);
-  const at = parseAt(text);
+  const parsed = parseAt(text);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each visit reads the bible again
   useEffect(() => {
     void bible.refresh();
@@ -83,16 +104,24 @@ export function WorldPage({ at: text }: { at: string }) {
   // A failed read is a Notice under the masthead (`BibleNotice`), not
   // the sheet's to say.
   if (state.kind !== "ready") return null;
-  return <Inspector story={state.story} at={at} />;
+  // A link to a folded record opens the record it was folded into.
+  const at = resolveAt(state.story, parsed);
+  return <Inspector story={state.story} at={at} live={live} />;
+}
+
+/** `at`, with a record ref that names a folded record followed to its heir. */
+function resolveAt(story: Story, at: InspectorAt): InspectorAt {
+  return at.kind === "record"
+    ? { kind: "record", ref: resolveRef(story, at.ref) }
+    : at;
 }
 
 /** The World tab's title: the view's or the record's name. */
 export function worldTabTitle(story: Story | null, at: InspectorAt): string {
   if (at.kind === "view") return viewTitle(at.view);
   if (at.kind === "unknown" || story === null) return "World";
-  return refExists(story, at.ref)
-    ? recordName(story, at.ref)
-    : "Removed record";
+  const ref = resolveRef(story, at.ref);
+  return refExists(story, ref) ? recordName(story, ref) : "Removed record";
 }
 
 type InspectorData = {
@@ -108,7 +137,15 @@ function useInspector(): InspectorData {
   return data;
 }
 
-function Inspector({ story, at }: { story: Story; at: InspectorAt }) {
+function Inspector({
+  story,
+  at,
+  live,
+}: {
+  story: Story;
+  at: InspectorAt;
+  live: boolean;
+}) {
   const data = useMemo(
     () => ({ story, contradictions: storyContradictions(story) }),
     [story],
@@ -118,7 +155,12 @@ function Inspector({ story, at }: { story: Story; at: InspectorAt }) {
       <BibleEditsProvider sheet={atText(at)}>
         <article className="sheet inspector-sheet" aria-label="World inspector">
           {at.kind === "view" && <ViewSheet view={at.view} />}
-          {at.kind === "record" && <RecordSheet subject={at.ref} />}
+          {at.kind === "record" &&
+            (isArticleSubject(at.ref) && refExists(story, at.ref) ? (
+              <ArticleSheet subject={at.ref} live={live} />
+            ) : (
+              <RecordSheet subject={at.ref} />
+            ))}
           {at.kind === "unknown" && (
             <SheetHead title="Not in the bible">
               “{at.text}” names no view or record of the story bible.
@@ -208,6 +250,15 @@ function RecordRef({
   const { workspace } = useServices();
   const documents = useStore(workspace.documents);
   if (!refExists(story, subject)) {
+    // A folded record's ref reads as the record it went to.
+    const heir = resolveRef(story, subject);
+    if (refExists(story, heir)) {
+      return (
+        <RecordRef subject={heir} record={record}>
+          {children}
+        </RecordRef>
+      );
+    }
     return (
       <span className="ref-removed">{children ?? subject.id} (removed)</span>
     );
@@ -890,6 +941,7 @@ function ReasonForm({
   command,
   done,
   onClose,
+  initial = "",
 }: {
   label: string;
   placeholder: string;
@@ -897,9 +949,11 @@ function ReasonForm({
   command: (reason: string) => StoryCommand;
   done: (reason: string) => string;
   onClose: () => void;
+  /** What the field starts with: the text an edit rewrites. */
+  initial?: string;
 }) {
   const { pending, edit } = useBibleEdits();
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(initial);
   const trimmed = reason.trim();
   return (
     <form
@@ -1746,7 +1800,363 @@ function RecordSheet({ subject }: { subject: Ref }) {
   );
 }
 
+// ── Article sheet ────────────────────────────────────────────────────────
+
+/**
+ * An actor, object or entity as a World Wiki article: its name, which
+ * renames the record, its prose, an Infobox of what the bible holds about
+ * it, and where the manuscript names it.
+ */
+function ArticleSheet({
+  subject,
+  live,
+}: {
+  subject: ArticleSubject;
+  live: boolean;
+}) {
+  const { story } = useInspector();
+  return (
+    <>
+      <header className="sheet-head inspector-head article-head">
+        <p className="inspector-kind">
+          <span>{kindLabel(story, subject)}</span>
+        </p>
+        <ArticleTitle subject={subject} />
+        <EditReport />
+      </header>
+      <div className="article-body">
+        <ArticleProse subject={subject} live={live} />
+        {/* Keyed, so a form half written doesn't carry to the next article. */}
+        <Infobox key={formatRef(subject)} subject={subject} />
+      </div>
+      <InManuscript subject={subject} />
+      <div className="record-fields">
+        <RecordEdits key={formatRef(subject)} subject={subject} />
+        <RecordActions subject={subject} />
+        <RecordTalk subject={subject} />
+      </div>
+    </>
+  );
+}
+
+/** One row of the Infobox: a label and what the bible holds under it. */
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="infobox-row">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * What the bible holds about an article, compactly, where its kind has it:
+ * drives and memberships (an actor's), knowledge, facts, the events it takes
+ * part in, and counts stated with it. Facts and counts are edited here, with
+ * the inspector's edit controls.
+ */
+function Infobox({ subject }: { subject: ArticleSubject }) {
+  const { story } = useInspector();
+  const { writable } = useBibleEdits();
+  const same = (ref: Ref) => sameRef(ref, subject);
+  const entity =
+    subject.kind === "entity"
+      ? story.entities.find((e) => e.id === subject.id)
+      : undefined;
+  const notes =
+    subject.kind === "actor"
+      ? story.actors.find((a) => a.id === subject.id)?.notes
+      : subject.kind === "object"
+        ? story.objects.find((o) => o.id === subject.id)?.notes
+        : entity?.notes;
+  const ordered =
+    subject.kind === "actor" ? membershipsInStoryOrder(story) : [];
+  const memberOf = ordered.filter((m) => m.member === subject.id);
+  const members = ordered.filter((m) => m.group === subject.id);
+  const drives =
+    subject.kind === "actor"
+      ? story.drives.filter((d) => d.actorId === subject.id)
+      : [];
+  const holds =
+    subject.kind === "actor"
+      ? story.knowledge.filter((k) => k.actor === subject.id)
+      : [];
+  const knownTo = story.knowledge.filter((k) => same(k.what));
+  const facts = story.facts.filter((f) => f.about.some(same));
+  const events = story.participants.filter((p) => same(p.who));
+  // A count is the article's when a fact states the two together.
+  const counts = story.counts.filter((c) =>
+    facts.some((f) => f.about.some((r) => r.kind === "count" && r.id === c.id)),
+  );
+  return (
+    <aside className="infobox" aria-label="Infobox">
+      <dl className="infobox-rows">
+        {entity && (
+          <InfoRow label="Kind">{WORLD_ENTITY_KIND_WORDS[entity.kind]}</InfoRow>
+        )}
+        {notes !== undefined && notes.trim() !== "" && (
+          <InfoRow label="Notes">{notes}</InfoRow>
+        )}
+        {subject.kind === "actor" && (
+          <InfoRow label="Drives">
+            {refList(drives.map((d) => drive(d.id)))}
+          </InfoRow>
+        )}
+        {memberOf.length > 0 && (
+          <InfoRow label="Belongs to">
+            <MembershipList memberships={memberOf} other={(m) => m.group} />
+          </InfoRow>
+        )}
+        {members.length > 0 && (
+          <InfoRow label="Members">
+            <MembershipList memberships={members} other={(m) => m.member} />
+          </InfoRow>
+        )}
+        {holds.length > 0 && (
+          <InfoRow label="Knowledge">
+            <ul className="record-list">
+              {holds.map((k) => (
+                <li key={k.id}>
+                  {k.how === "knows" ? "knows" : "believes"}{" "}
+                  <RecordRef subject={k.what} />
+                </li>
+              ))}
+            </ul>
+          </InfoRow>
+        )}
+        {knownTo.length > 0 && (
+          <InfoRow label="Known to">
+            <ul className="record-list">
+              {knownTo.map((k) => (
+                <li key={k.id}>
+                  <RecordRef subject={actor(k.actor)} />{" "}
+                  {k.how === "knows" ? "knows it" : "believes it"}
+                </li>
+              ))}
+            </ul>
+          </InfoRow>
+        )}
+        <InfoRow label="Facts">
+          <FactList subject={subject} facts={facts} writable={writable} />
+        </InfoRow>
+        {events.length > 0 && (
+          <InfoRow label="Events">
+            <ul className="record-list">
+              {events.map((p) => (
+                <li key={p.event}>
+                  <RecordRef subject={event(p.event)} />
+                  {p.role.trim() !== "" && (
+                    <span className="touch-how">{p.role}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </InfoRow>
+        )}
+        {counts.length > 0 && (
+          <InfoRow label="Counts">
+            <ul className="record-list">
+              {counts.map((c) => (
+                <CountItem key={c.id} count={c} writable={writable} />
+              ))}
+            </ul>
+          </InfoRow>
+        )}
+      </dl>
+    </aside>
+  );
+}
+
+/** The atomic facts about an article, each rewritable, and a new one. */
+function FactList({
+  subject,
+  facts,
+  writable,
+}: {
+  subject: ArticleSubject;
+  facts: readonly Fact[];
+  writable: boolean;
+}) {
+  const { story } = useInspector();
+  // The fact being rewritten, or "new" for one being added.
+  const [editing, setEditing] = useState<string | null>(null);
+  const name = quoted(story, subject);
+  return (
+    <>
+      {facts.length === 0 && editing !== "new" && (
+        <span className="gap">none</span>
+      )}
+      <ul className="record-list">
+        {facts.map((f) => (
+          <li key={f.id}>
+            {editing === f.id ? (
+              <ReasonForm
+                label={`Rewrite the fact ${quoted(story, { kind: "fact", id: f.id })}`}
+                placeholder="What is true"
+                submit="Save"
+                initial={f.text}
+                command={(text) => ({ type: "updateFact", id: f.id, text })}
+                done={(text) => `Rewrote the fact: ${text}`}
+                onClose={() => setEditing(null)}
+              />
+            ) : (
+              <>
+                <RecordRef subject={{ kind: "fact", id: f.id }} />
+                {writable && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="edit-action"
+                      aria-label={`Edit the fact ${quoted(story, { kind: "fact", id: f.id })}`}
+                      onClick={() => setEditing(f.id)}
+                    >
+                      Edit
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {writable &&
+        (editing === "new" ? (
+          <ReasonForm
+            label={`A new fact about ${name}`}
+            placeholder="What is true"
+            submit="Add"
+            command={(text) => ({
+              type: "addFact",
+              id: `fact-${nanoid(8)}`,
+              text,
+              about: [subject],
+            })}
+            done={(text) => `Added a fact about ${name}: ${text}`}
+            onClose={() => setEditing(null)}
+          />
+        ) : (
+          <button
+            type="button"
+            className="edit-action"
+            onClick={() => setEditing("new")}
+          >
+            Add a fact
+          </button>
+        ))}
+    </>
+  );
+}
+
+/** A count stated with the article: its latest value, and a new one. */
+function CountItem({
+  count: c,
+  writable,
+}: {
+  count: Count;
+  writable: boolean;
+}) {
+  const { story } = useInspector();
+  const [setting, setSetting] = useState(false);
+  const series = countSeries(story, c);
+  const texts = seriesTexts(c, series);
+  const latest = texts.at(-1);
+  return (
+    <li>
+      <RecordRef subject={{ kind: "count", id: c.id }} />
+      {latest !== undefined && (
+        <>
+          {" "}
+          <span className="num">{latest}</span>
+        </>
+      )}
+      {writable && !setting && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="edit-action"
+            onClick={() => setSetting(true)}
+          >
+            Set a value
+          </button>
+        </>
+      )}
+      {writable && setting && <CountValueForm count={c} />}
+    </li>
+  );
+}
+
+/** How a scene names a record, as the backlinks say it. */
+const SCENE_BACKLINK_WORDS: Record<SceneBacklinkKind, string> = {
+  actor: "in the scene",
+  viewpoint: "told through",
+  depicts: "depicts",
+  pressures: "pressures",
+  ...SCENE_LINK_WORDS,
+};
+
+/**
+ * Where the manuscript names the article: each scene that links it, in
+ * telling order and opening its prose, then the facts, events, drives and
+ * open questions that name it.
+ */
+function InManuscript({ subject }: { subject: ArticleSubject }) {
+  const { story } = useInspector();
+  const found = entityBacklinks(story, subject);
+  const records = [
+    { title: "Facts", kind: "fact" as const, items: found.facts },
+    { title: "Events", kind: "event" as const, items: found.events },
+    { title: "Drives", kind: "drive" as const, items: found.drives },
+    {
+      title: "Open questions",
+      kind: "openQuestion" as const,
+      items: found.openQuestions,
+    },
+  ].filter((group) => group.items.length > 0);
+  return (
+    <section className="article-backlinks" aria-labelledby="in-the-manuscript">
+      <h2 id="in-the-manuscript" className="touch-title">
+        In the Manuscript
+      </h2>
+      {found.scenes.length === 0 ? (
+        <p className="ledger-empty">No scene links it yet.</p>
+      ) : (
+        <ol className="article-scenes">
+          {found.scenes.map((scene) => (
+            <li key={scene.id}>
+              <RecordRef subject={{ kind: "scene", id: scene.id }} />
+              <span className="touch-how">
+                {scene.links.map((how) => SCENE_BACKLINK_WORDS[how]).join("; ")}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {records.map(({ title, kind, items }) => (
+        <div key={kind} className="touch-group">
+          <h3 className="touch-kind">
+            {title} <span className="num">{items.length}</span>
+          </h3>
+          <ul>
+            {items.map((item) => (
+              <li key={item.id}>
+                <RecordRef subject={{ kind, id: item.id }} />
+                <span className="touch-how">{item.how.join("; ")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function kindLabel(story: Story, ref: Ref): string {
+  if (ref.kind === "entity") {
+    const entity = story.entities.find((e) => e.id === ref.id);
+    return entity ? WORLD_ENTITY_KIND_WORDS[entity.kind] : KIND_LABELS.entity;
+  }
   if (ref.kind !== "actor") return KIND_LABELS[ref.kind];
   return story.actors.find((a) => a.id === ref.id)?.kind === "organization"
     ? "Organisation"
@@ -1788,29 +2198,19 @@ function TouchSection({
   );
 }
 
-/** Links out of the bible: an actor's entry, a scene's prose. */
+/** Links out of the bible: an article's document, a scene's prose. */
 function RecordActions({ subject }: { subject: Ref }) {
   const { story } = useInspector();
-  const { workspace, worldIndex } = useServices();
+  const { workspace } = useServices();
   const documents = useStore(workspace.documents);
-  const entries = useStore(worldIndex.entries);
-  if (subject.kind === "actor") {
-    const name = refLabel(story, subject).trim().toLowerCase();
-    // Actors stay entries: the entry whose title is the actor's name.
-    const entry = documents.find(
-      (d) =>
-        entries.get(d.id)?.kind !== undefined &&
-        entries.get(d.id)?.kind !== "scene" &&
-        d.title.trim().toLowerCase() === name,
-    );
-    return entry ? (
+  if (isArticleSubject(subject)) {
+    // The article's document, by the record's own link to it.
+    const documentId = articleDocument(story, subject);
+    return documentId !== undefined &&
+      documents.some((d) => d.id === documentId) ? (
       <p className="record-actions">
-        <Link
-          to="/doc/$documentId"
-          params={{ documentId: entry.id }}
-          className="ref"
-        >
-          Open entry
+        <Link to="/doc/$documentId" params={{ documentId }} className="ref">
+          Open the article in its own tab
         </Link>
       </p>
     ) : null;

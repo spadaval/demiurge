@@ -1,9 +1,14 @@
 import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
+import type { ArticleRef, StoryCommand } from "~/story/commands";
 import { sceneNow } from "~/story/learning";
 import { sceneOfDocument } from "~/story/scenes";
-import { addSceneWithDocument, type StoryStoreError } from "~/story/store";
+import {
+  addSceneWithDocument,
+  articleOfDocument,
+  type StoryStoreError,
+} from "~/story/store";
 import type { Story } from "~/story/story";
 import type { Chronology } from "~/time/chronology";
 import {
@@ -72,6 +77,14 @@ export interface Manuscript {
    * that worked).
    */
   rename(documentId: string, title: string): ResultAsync<Renamed, CommandError>;
+  /**
+   * Renames a World Wiki article: its actor, object or entity, with the
+   * bible command, as `rename` does for a document that is its article.
+   */
+  renameArticle(
+    subject: ArticleRef,
+    title: string,
+  ): ResultAsync<Renamed, CommandError>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -157,32 +170,19 @@ export function createAppManuscript(
       .map(() => ({ documentId: document.id }));
   };
 
-  const rename = (
-    documentId: string,
-    title: string,
+  /**
+   * Runs a rename's bible command. Every rename goes through the story
+   * queue, even one to the name the bible shows now: an earlier rename may
+   * still be queued ahead of it.
+   */
+  const renameRecord = (
+    command: StoryCommand,
   ): ResultAsync<Renamed, CommandError> => {
-    const story = bible.state.get();
-    const scene =
-      story.kind === "ready"
-        ? sceneOfDocument(story.story, documentId)
-        : undefined;
-    if (scene === undefined) {
-      // The session takes the name at once.
-      return workspace.commands
-        .renameDocument(documentId, title)
-        .map(() => ({ seen: true, reading: bible.state.get() }));
-    }
     if (workspace.readOnly) return errAsync({ kind: "read_only" });
-    // Every rename goes through the story queue, even one to the name the
-    // bible shows now: an earlier rename may still be queued ahead of it.
     return (
       bible
-        .execute({
-          type: "updateScene",
-          id: scene.id,
-          title: title.trim() || UNTITLED,
-        })
-        .mapErr(describeSceneError)
+        .execute(command)
+        .mapErr(describeRenameError)
         // A refresh now waits for a read that starts after the write; the
         // name every view shows is the stored one if that read worked.
         .andThen(() => ResultAsync.fromSafePromise(bible.refresh()))
@@ -191,6 +191,39 @@ export function createAppManuscript(
           reading: bible.state.get(),
         }))
     );
+  };
+
+  const renameArticle = (subject: ArticleRef, title: string) => {
+    const name = title.trim() || UNTITLED;
+    return renameRecord(
+      subject.kind === "actor"
+        ? { type: "updateActor", id: subject.id, name }
+        : subject.kind === "object"
+          ? { type: "updateObject", id: subject.id, name }
+          : { type: "updateEntity", id: subject.id, name },
+    );
+  };
+
+  const rename = (
+    documentId: string,
+    title: string,
+  ): ResultAsync<Renamed, CommandError> => {
+    const story = bible.state.get();
+    const ready = story.kind === "ready" ? story.story : undefined;
+    const scene = ready && sceneOfDocument(ready, documentId);
+    if (scene) {
+      return renameRecord({
+        type: "updateScene",
+        id: scene.id,
+        title: title.trim() || UNTITLED,
+      });
+    }
+    const article = ready && articleOfDocument(ready, documentId);
+    if (article) return renameArticle(article.ref, title);
+    // A loose document: the session takes the name at once.
+    return workspace.commands
+      .renameDocument(documentId, title)
+      .map(() => ({ seen: true, reading: bible.state.get() }));
   };
 
   const segmentModels = (documentId: string) =>
@@ -220,6 +253,7 @@ export function createAppManuscript(
     refresh,
     createScene,
     rename,
+    renameArticle,
     segmentModels,
   };
 }
@@ -315,6 +349,23 @@ function sceneTime(
     ? null
     : (chronology.position(sceneEventId(scene.documentId), WORLD_FRAME) ??
         null);
+}
+
+function describeRenameError(error: StoryStoreError): CommandError {
+  switch (error.kind) {
+    case "failure":
+    case "not_found":
+    case "read_only":
+      return error;
+    default:
+      return {
+        kind: "failure",
+        operation: "save",
+        collection: "storyRecords",
+        message: `The name was refused: ${error.message}`,
+        cause: error,
+      };
+  }
 }
 
 function describeSceneError(error: StoryStoreError): CommandError {

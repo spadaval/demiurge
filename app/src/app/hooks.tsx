@@ -8,6 +8,7 @@ import type { LayerStore } from "~/layers/state";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import type { ArticleDrafts } from "./article-drafts";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import type { Generation } from "./generation";
@@ -40,6 +41,8 @@ export interface AppServices {
   readonly titleDrafts: TitleDrafts;
   /** Settings' World File: export and import of the whole world. */
   readonly worldFile: WorldFile;
+  /** The prose of articles not written yet, per article, across panes. */
+  readonly articleDrafts: ArticleDrafts;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);

@@ -8,6 +8,7 @@ import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import documentsFile from "./fixtures/lighthouse.documents.json";
 import {
+  addArticleDocument,
   addSceneWithDocument,
   executeStoryCommand,
   loadStory,
@@ -515,6 +516,77 @@ describe("addSceneWithDocument", () => {
     const again = await addSceneWithDocument(storage, document("d1"), 6);
     expect(again._unsafeUnwrapErr().kind).toBe("duplicate_id");
     expect((await value(loadStory(storage))).scenes).toHaveLength(1);
+  });
+});
+
+describe("addArticleDocument", () => {
+  const document = (id: string): StoredDocument => ({
+    id,
+    title: "Saltcombe",
+    content: [{ type: "p", id: `${id}-p`, children: [{ text: "Grey" }] }],
+    updatedAt: 5,
+  });
+  const place = { kind: "entity", id: "saltcombe" } as const;
+  async function withPlace() {
+    const storage = createMemoryStorage();
+    await value(
+      executeStoryCommand(storage, {
+        type: "addEntity",
+        id: "saltcombe",
+        name: "Saltcombe",
+        kind: "place",
+        notes: "",
+      }),
+    );
+    return storage;
+  }
+
+  test("stores the document and links it as the article's prose", async () => {
+    const storage = await withPlace();
+    await value(addArticleDocument(storage, place, document("a1"), 6));
+    const story = await value(loadStory(storage));
+    expect(story.entities[0]?.documentId).toBe("a1");
+    expect((await value(storage.documents.load("a1"))).content).toEqual(
+      document("a1").content,
+    );
+  });
+
+  test("writes neither the document nor the link when the batch fails", async () => {
+    const storage = await withPlace();
+    const failing: StorageAdapter = {
+      ...storage,
+      batch: () =>
+        errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "disk full",
+          cause: null,
+        }),
+    };
+    const added = await addArticleDocument(failing, place, document("a1"), 6);
+    expect(added._unsafeUnwrapErr().kind).toBe("failure");
+    expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+    expect((await value(loadStory(storage))).entities[0]?.documentId).toBe(
+      undefined,
+    );
+  });
+
+  test("refuses an article that already links a document, and a missing one", async () => {
+    const storage = await withPlace();
+    await value(addArticleDocument(storage, place, document("a1"), 6));
+    const again = await addArticleDocument(storage, place, document("a2"), 7);
+    expect(again._unsafeUnwrapErr().kind).toBe("invalid_command");
+    expect((await storage.documents.load("a2")).isErr()).toBe(true);
+    const missing = await addArticleDocument(
+      storage,
+      { kind: "entity", id: "nowhere" },
+      document("a3"),
+      8,
+    );
+    expect(missing._unsafeUnwrapErr().kind).toBe("unknown_id");
+    expect((await value(loadStory(storage))).entities[0]?.documentId).toBe(
+      "a1",
+    );
   });
 });
 

@@ -117,6 +117,32 @@ describe("workspace commands", () => {
     expect(ws.loaded.get().has(id)).toBe(false);
   });
 
+  test("a held document has one session with its tab, and release saves it and lets it go", async () => {
+    const storage = createMemoryStorage();
+    const ws = workspace({ storage });
+    const created = (await ws.commands.createDocument())._unsafeUnwrap();
+    const id = created.documentId;
+    const held = ws.hold(id);
+    expect((await held.session)._unsafeUnwrap()).toBe(created);
+    (await ws.commands.closeTab(id))._unsafeUnwrap();
+    expect(ws.session(id)).toBe(created);
+
+    created.editor.tf.insertText("Held", { at: { path: [0, 0], offset: 0 } });
+    await tick();
+    expect(ws.hasUnsavedChanges()).toBe(true);
+    held.release();
+    held.release();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(ws.session(id)).toBeUndefined();
+    const saved = (await storage.documents.load(id))._unsafeUnwrap();
+    expect(JSON.stringify(saved.content)).toContain("Held");
+    // A hold opens no tab.
+    const again = ws.hold(id);
+    (await again.session)._unsafeUnwrap();
+    expect(ws.tabs.get().panes.flatMap((p) => p.open)).toEqual([]);
+    again.release();
+  });
+
   test("create, open and close documents as tabs, persisted per world", async () => {
     const storage = createMemoryStorage();
     const tabStore = memoryKeyValue();

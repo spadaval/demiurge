@@ -149,10 +149,38 @@ export interface Workspace {
   readonly loaded: Store<ReadonlySet<string>>;
   /** The loaded session of an open tab, if it has finished loading. */
   session(documentId: string): DocumentSession | undefined;
+  /**
+   * Keeps a document's session alive without a tab: what a sheet that edits
+   * a document in place holds (a World Wiki article's prose). A document held
+   * and open in a tab has one session. `release` saves it and lets it go;
+   * when the save fails, the session stays (counted by `hasUnsavedChanges`,
+   * and retrying) until a save stores what was written.
+   */
+  hold(documentId: string): DocumentHold;
   refreshDocuments(): ResultAsync<void, StorageError>;
+  /** Whether any open document, or any tracked work, has unsaved changes. */
   hasUnsavedChanges(): boolean;
-  /** Saves every open document now. */
+  /** Saves every open document, and every tracked work, now. */
   flushAll(): Promise<void>;
+  /**
+   * Counts writing that isn't yet in a document session (an article's first
+   * prose, before its document is stored) in `hasUnsavedChanges` and
+   * `flushAll`, until the returned function is called.
+   */
+  track(work: UnsavedWork): () => void;
+}
+
+/** Writing the workspace saves with its documents (`Workspace.track`). */
+export interface UnsavedWork {
+  hasUnsavedChanges(): boolean;
+  /** Saves what it can now; resolves once that is settled. */
+  flush(): Promise<void>;
+}
+
+export interface DocumentHold {
+  readonly session: ResultAsync<DocumentSession, CommandError>;
+  /** Releasing twice has no effect. */
+  release(): void;
 }
 
 export interface WorkspaceOptions {
@@ -288,6 +316,41 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     return { lease, session };
   };
 
+  /**
+   * Releases `lease` once `session` has nothing unsaved: at once, or after
+   * the save that stores the rest.
+   */
+  const releaseOnceSaved = (session: DocumentSession, lease: Lease) => {
+    const done = () => {
+      if (session.hasUnsavedChanges()) return false;
+      lease.release();
+      return true;
+    };
+    if (!done()) {
+      const stop = session.status.subscribe(() => {
+        if (done()) stop();
+      });
+    }
+  };
+
+  const hold = (documentId: string): DocumentHold => {
+    const { lease, session } = acquire(documentId);
+    let released = false;
+    return {
+      session,
+      release() {
+        if (released) return;
+        released = true;
+        void session.then((loaded) => {
+          if (loaded.isErr()) return;
+          void loaded.value.flush().then(() => {
+            releaseOnceSaved(loaded.value, lease);
+          });
+        });
+      },
+    };
+  };
+
   /** Saves now; fails with `unsaved` if changes remain. */
   const flushed = (session: DocumentSession): ResultAsync<void, CommandError> =>
     ResultAsync.fromSafePromise(session.flush()).andThen(() =>
@@ -299,6 +362,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           })
         : okAsync(undefined),
     );
+
+  const tracked = new Set<UnsavedWork>();
 
   const commands: WorkspaceCommands = {
     createDocument(input = {}) {
@@ -432,16 +497,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
             // Keep the session alive (retrying, and counted by
             // hasUnsavedChanges) until a save stores the new title. Another
             // save may already have done so.
-            const releaseOnceSaved = () => {
-              if (session.hasUnsavedChanges()) return false;
-              lease.release();
-              return true;
-            };
-            if (!releaseOnceSaved()) {
-              const stop = session.status.subscribe(() => {
-                if (releaseOnceSaved()) stop();
-              });
-            }
+            releaseOnceSaved(session, lease);
             return error;
           });
       });
@@ -457,16 +513,26 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     commands,
     loaded,
     session: (documentId) => sessions.get(documentId),
+    hold,
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())
         .map((all) => documents.set(all.map(summarize).sort(byRecent))),
     hasUnsavedChanges: () =>
-      [...sessions.values()].some((session) => session.hasUnsavedChanges()),
+      [...sessions.values()].some((session) => session.hasUnsavedChanges()) ||
+      [...tracked].some((work) => work.hasUnsavedChanges()),
     flushAll: async () => {
+      // Tracked work first: it may hand its writing to a session.
+      await Promise.all([...tracked].map((work) => work.flush()));
       await Promise.all(
         [...sessions.values()].map((session) => session.flush()),
       );
+    },
+    track(work) {
+      tracked.add(work);
+      return () => {
+        tracked.delete(work);
+      };
     },
   };
 }

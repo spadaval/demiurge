@@ -6,6 +6,7 @@ import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
+import { createArticleDrafts } from "./article-drafts";
 import { createBible } from "./bible";
 import type { Environment } from "./environment";
 import { createGeneration } from "./generation";
@@ -99,5 +100,6 @@ export async function createAppServices(
       saves: workspace,
       connection: workspace.connection,
     }),
+    articleDrafts: createArticleDrafts(bible, workspace),
   };
 }
