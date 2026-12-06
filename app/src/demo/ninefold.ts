@@ -1,19 +1,22 @@
 /**
  * The Ninefold: a synthetic demo world for looking at the workspace without
  * a real one (open the app with `?demo`). It lives in memory and nothing is
- * saved. Seeding goes through the real stores (documents, outline, world
- * facts, timeline, story bible), so the rail, stamp, chronology and the
- * bible's apparatus are computed exactly as for a real world. Layers with no
- * data source yet (speakers, time expressions, subtext, entry suggestions)
- * come from the fixtures
- * below. Only `main.tsx` imports this, and only when the flag is set.
+ * saved. Seeding goes through the same steps a real world takes: the story
+ * bible (`ninefold-story.ts`) holds the scenes in telling order and the
+ * World Wiki's records, `prepareWiki` gives it the starter folders, and each
+ * article's prose is written with `addArticleDocument`, as the Article sheet
+ * does. Nothing is written to the legacy outline, timeline or world entries,
+ * so the rail, Wiki tree, stamp, chronology and the bible's apparatus are
+ * computed exactly as for a real world. Layers with no data source yet
+ * (speakers, time expressions, subtext, entry suggestions) come from the
+ * fixtures below. Only `main.tsx` imports this, and only when the flag is set.
  */
 import type { ResultAsync } from "neverthrow";
 import { REQUEST_BUDGET } from "~/app/generation";
 import type { LayerSource } from "~/app/layers";
 import { createLayerSource } from "~/app/layers";
-import { buildContext } from "~/context/builder";
-import { gatherWorldContext } from "~/context/gather";
+import { buildContext, NO_SELECTION } from "~/context/builder";
+import { gatherBibleContext, gatherWorldContext } from "~/context/gather";
 import { createRequestStore } from "~/context/requests";
 import { labelOf } from "~/generate/profile";
 import {
@@ -24,10 +27,16 @@ import {
 import type { LayerMark, SceneLayers } from "~/layers/model";
 import { LAYERS } from "~/layers/model";
 import type { Fetch } from "~/llm/types";
-import { runOutlineCommand } from "~/outline/store";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
-import { saveStory } from "~/story/store";
+import { formatRef } from "~/story/refs";
+import {
+  addArticleDocument,
+  executeStoryCommand,
+  saveStory,
+} from "~/story/store";
+import type { Ref } from "~/story/story";
+import { prepareWiki, starterFolderId } from "~/story/wiki";
 import {
   type ModelAuthor,
   messageRecordId,
@@ -38,8 +47,7 @@ import {
   type Topic,
 } from "~/talk/records";
 import { createTimelineStore } from "~/time/store";
-import { sceneEventId } from "~/time/timeline";
-import type { KeyValueStore } from "~/workspace/tabs";
+import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorldStore, directRenameDocument } from "~/world/store";
 import { DEMO_PROFILE, demoFetch } from "./model";
 import { ninefoldStory } from "./ninefold-story";
@@ -62,16 +70,14 @@ interface SceneSeed {
   readonly id: string;
   readonly title: string;
   readonly content: JsonValue[];
-  /** Year, and day of Frost (the eleventh month) when it matters. */
-  readonly when: { year: number; day?: number; label: string };
 }
 
+/** The scenes' prose, by chapter; their time is the bible's. */
 const SCENES: readonly SceneSeed[][] = [
   [
     {
       id: "scene-1-1",
       title: "The Drowned Archive",
-      when: { year: 1196, day: 3, label: "Frost 3" },
       content: [
         p(
           "a1",
@@ -84,7 +90,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-2-1",
       title: "Ardelia",
-      when: { year: 1198, label: "spring" },
       content: [
         p(
           "b1",
@@ -97,7 +102,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-3-1",
       title: "What the Tide Kept",
-      when: { year: 1201, label: "autumn" },
       content: [
         p(
           "c1",
@@ -108,7 +112,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-3-2",
       title: "The Winter Seal",
-      when: { year: 902, day: 30, label: "Frost 30 · night" },
       content: [
         p(
           "d1",
@@ -121,7 +124,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-4-1",
       title: "Night Market",
-      when: { year: 1203, day: 9, label: "Frost 9 · evening" },
       content: [
         p(
           "e1",
@@ -132,7 +134,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: DEMO_SCENE,
       title: "The Sealed Door",
-      when: { year: 1203, day: 12, label: "Frost 12 · night" },
       content: [
         p(
           "p-lamps",
@@ -155,7 +156,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-4-3",
       title: "Aldric's Answer",
-      when: { year: 1203, day: 14, label: "Frost 14" },
       content: [
         p(
           "f1",
@@ -168,7 +168,6 @@ const SCENES: readonly SceneSeed[][] = [
     {
       id: "scene-5-1",
       title: "Undertow",
-      when: { year: 1204, label: "year" },
       content: [
         p(
           "g1",
@@ -179,12 +178,21 @@ const SCENES: readonly SceneSeed[][] = [
   ],
 ];
 
-const ENTRIES = [
+/**
+ * The World Wiki's articles with prose. Ardelia and Aldric are bible actors
+ * (`ninefold-story.ts`); the Salt Gate is a place added here, as the rail's
+ * + Article would add it. Each document ID is the article's prose.
+ */
+const ARTICLES: readonly {
+  ref: Ref;
+  documentId: string;
+  title: string;
+  content: JsonValue[];
+}[] = [
   {
-    id: "entry-ardelia",
+    ref: { kind: "actor", id: "ardelia" },
+    documentId: "entry-ardelia",
     title: "Ardelia Vane",
-    kind: "person" as const,
-    aliases: ["Ardelia"],
     content: [
       p(
         "h1",
@@ -193,32 +201,23 @@ const ENTRIES = [
     ],
   },
   {
-    id: "entry-aldric",
+    ref: { kind: "actor", id: "aldric" },
+    documentId: "entry-aldric",
     title: "Aldric II",
-    kind: "person" as const,
-    aliases: ["Aldric"],
     content: [p("i1", "King of the Ninefold, crowned in the winter of 903.")],
   },
   {
-    id: "entry-salt-gate",
+    ref: { kind: "entity", id: "salt-gate" },
+    documentId: "entry-salt-gate",
     title: "The Salt Gate",
-    kind: "place" as const,
-    aliases: [],
     content: [
       p("j1", "The sea gate of the old city, sealed in 902. It does not open."),
     ],
   },
 ];
 
-const FROST = 10; // months before Frost, of twelve thirty-day months
-
-function position({ year, day, label }: SceneSeed["when"]) {
-  if (day === undefined) {
-    return { start: year, end: year + 1, precision: label };
-  }
-  const start = year + (FROST * 30 + day - 1) / 360;
-  return { start, end: start + 1 / 360, precision: label };
-}
+/** The demo opens on 4.2, with Ardelia's article beside it. */
+const ARDELIA_TAB = worldTab(formatRef({ kind: "actor", id: "ardelia" }));
 
 /** The fixture layers of 4.2 The Sealed Door. */
 function sealedDoorLayers(): SceneLayers {
@@ -322,11 +321,11 @@ function sealedDoorLayers(): SceneLayers {
       {
         id: "n-kesh",
         layer: "world",
-        heading: "New entry",
+        heading: "New article",
         authority: "suggested",
         body: [
           { text: "Kesh", strong: true },
-          { text: " speaks here but isn't in the world yet." },
+          { text: " speaks here but has no article yet." },
         ],
         actions: [
           {
@@ -435,116 +434,83 @@ export async function seedDemoWorld(
     return settled.value;
   };
 
-  const documents = [
-    ...SCENES.flat().map((scene) => ({
-      id: scene.id,
-      title: scene.title,
-      content: scene.content,
-    })),
-    ...ENTRIES,
-  ];
-  for (const [i, document] of documents.entries()) {
+  for (const [i, scene] of SCENES.flat().entries()) {
     await unwrap(
       storage.documents.save({
-        id: document.id,
-        title: document.title,
-        content: document.content,
+        id: scene.id,
+        title: scene.title,
+        content: scene.content,
         updatedAt: now - i * 60_000,
       }),
-      `document ${document.id}`,
+      `document ${scene.id}`,
     );
   }
 
   await unwrap(saveStory(storage, ninefoldStory(), now), "story bible");
-
-  const roman = ["I", "II", "III", "IV", "V"];
+  // The starter folders, as every world gets them when it first opens.
+  await unwrap(prepareWiki(storage, now), "starter folders");
+  // The Salt Gate is added without a folder, so it is filed in Places.
   await unwrap(
-    runOutlineCommand(storage, {
-      type: "addBook",
-      bookId: "book-1",
-      title: "Book One",
-    }),
-    "book",
+    executeStoryCommand(
+      storage,
+      {
+        type: "addEntity",
+        id: "salt-gate",
+        name: "The Salt Gate",
+        kind: "place",
+        notes: "",
+      },
+      now,
+    ),
+    "the Salt Gate",
   );
-  for (const [c, chapter] of SCENES.entries()) {
-    const chapterId = `chapter-${c + 1}`;
+  // The bible's actors and objects were there before the folders were, so
+  // they are filed by hand, as the Wiki tree's Move would.
+  for (const ref of [
+    { kind: "actor", id: "ardelia" },
+    { kind: "actor", id: "kesh" },
+    { kind: "actor", id: "aldric" },
+    { kind: "object", id: "sealed-door" },
+    { kind: "object", id: "door-key" },
+  ] satisfies Ref[]) {
     await unwrap(
-      runOutlineCommand(storage, {
-        type: "addChapter",
-        bookId: "book-1",
-        chapterId,
-        title: `Chapter ${roman[c]}`,
-      }),
-      chapterId,
+      executeStoryCommand(
+        storage,
+        {
+          type: "fileArticle",
+          ref,
+          folderId: starterFolderId(
+            ref.kind === "actor" ? "people" : "objects",
+          ),
+        },
+        now,
+      ),
+      `filing ${ref.id}`,
     );
-    for (const scene of chapter) {
-      await unwrap(
-        runOutlineCommand(storage, {
-          type: "addScene",
-          documentId: scene.id,
-          chapterId,
-        }),
-        scene.id,
-      );
-    }
+  }
+  for (const article of ARTICLES) {
+    await unwrap(
+      addArticleDocument(
+        storage,
+        article.ref,
+        {
+          id: article.documentId,
+          title: article.title,
+          content: article.content,
+          updatedAt: now,
+        },
+        now,
+      ),
+      `article ${article.documentId}`,
+    );
   }
 
+  // Read as generation reads them: the legacy world and timeline stores
+  // hold nothing here, as in any world made since the bible took over.
   const world = createWorldStore(storage, {
     renameDocument: directRenameDocument(storage),
   });
-  for (const entry of ENTRIES) {
-    await unwrap(
-      world.execute({
-        name: "attachEntry",
-        payload: {
-          documentId: entry.id,
-          kind: entry.kind,
-          aliases: entry.aliases,
-        },
-      }),
-      entry.id,
-    );
-  }
-
   const timeline = createTimelineStore(storage, world);
-  const run = (command: Parameters<typeof timeline.execute>[0]) =>
-    unwrap(timeline.execute(command), command.type);
-  await run({
-    type: "addEvent",
-    id: "seal",
-    label: "The sealing of the Salt Gate",
-  });
-  await run({
-    type: "addEvent",
-    id: "coronation",
-    label: "Coronation of Aldric II",
-  });
-  await run({
-    type: "setPosition",
-    event: "seal",
-    frame: "world",
-    position: { start: 902, end: 903, precision: "winter" },
-  });
-  await run({
-    type: "setPosition",
-    event: "coronation",
-    frame: "world",
-    position: { start: 903, end: 904, precision: "winter" },
-  });
-  // The flashback is placed explicitly, so the main line resumes after it.
-  await run({
-    type: "placeScene",
-    scene: "scene-3-2",
-    placement: [{ relation: "during", event: "seal" }],
-  });
-  for (const scene of SCENES.flat()) {
-    await run({
-      type: "setPosition",
-      event: sceneEventId(scene.id),
-      frame: "world",
-      position: position(scene.when),
-    });
-  }
 
   // The segment already in 4.2 was made by the demo model, from a request
   // assembled as Generate next would have, so its Request and Regenerate
@@ -552,6 +518,10 @@ export async function seedDemoWorld(
   const context = await unwrap(
     gatherWorldContext(world, timeline, DEMO_SCENE),
     "world context",
+  );
+  const packet = await unwrap(
+    gatherBibleContext(storage, DEMO_SCENE),
+    "bible context",
   );
   const scene = SCENES.flat().find((s) => s.id === DEMO_SCENE);
   const before = "p-ardelia";
@@ -562,6 +532,7 @@ export async function seedDemoWorld(
     entries: context.entries,
     position: context.position,
     pins: [],
+    bible: packet === null ? null : { packet, selection: NO_SELECTION },
     instruction: null,
     profile: DEMO_PROFILE,
     layout: "chat",
@@ -616,7 +587,7 @@ export async function seedDemoWorld(
   const tabStore = memoryKeyValue({
     [`worldcrafter:${worldId}:backend-profile`]: JSON.stringify(DEMO_PROFILE),
     [`worldcrafter:${worldId}:tabs`]: JSON.stringify({
-      open: [DEMO_SCENE, "entry-ardelia"],
+      open: [DEMO_SCENE, ARDELIA_TAB],
       active: DEMO_SCENE,
     }),
     ...(options.allLayers

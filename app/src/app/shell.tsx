@@ -27,6 +27,7 @@ import {
   speakerTints,
 } from "~/layers/model";
 import { parseRef } from "~/story/refs";
+import { articleOfDocument } from "~/story/store";
 import { resolveRef, type Story } from "~/story/story";
 import {
   activeTab,
@@ -41,14 +42,13 @@ import {
   type TabsState,
 } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
-import { KIND_DEFINITIONS } from "~/world/kinds";
 import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { describeCommandError } from "./environment";
 import { useGenerateActions } from "./generation-ui";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
-import { WorldPage, worldTabTitle } from "./inspector";
+import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
 import { ModelSettingsPage } from "./model-settings";
@@ -673,9 +673,7 @@ function TabStrip({
   focused: boolean;
   onMessage: SetMessage;
 }) {
-  const { workspace, manuscript, worldIndex, generation, talk, bible } =
-    useServices();
-  const entries = useStore(worldIndex.entries);
+  const { workspace, manuscript, generation, talk, bible } = useServices();
   const topics = useStore(talk.topics);
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
@@ -762,7 +760,10 @@ function TabStrip({
       {group.open.map((id) => {
         const scene = sceneOf(id);
         const isActive = id === group.active;
-        const kind = entries.get(id)?.kind;
+        const article =
+          story.kind === "ready"
+            ? articleOfDocument(story.story, id)
+            : undefined;
         const crumb =
           worldTabAt(id) !== null
             ? "World"
@@ -772,8 +773,8 @@ function TabStrip({
                 ? "Talk"
                 : scene
                   ? scene.chapterTitle
-                  : kind
-                    ? `World › ${KIND_DEFINITIONS[kind].label}`
+                  : article && story.kind === "ready"
+                    ? `World › ${articleKindLabel(story.story, article.ref)}`
                     : "";
         const current = isActive && focused;
         return (
