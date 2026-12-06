@@ -1,6 +1,5 @@
 /**
- * Talk pages in the Night Edition (DESIGN.md, Topics): the rail's Topics
- * view, the World inbox and the resolved-and-archived ledger sheets, and the
+ * Talk pages in the Night Edition (DESIGN.md, Topics): the World inbox and the resolved-and-archived ledger sheets, and the
  * topic sheet with its turns and composer. Every topic is about one thing;
  * there is no conversation without a topic, and no composer anywhere but at
  * the foot of an open topic's sheet.
@@ -22,14 +21,13 @@ import { storyContradictions } from "~/story/contradictions";
 import { parseRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
-import { type InboxItem, worldInbox } from "~/talk/inbox";
+import { worldInbox } from "~/talk/inbox";
 import type {
   ModelAuthor,
   TalkAuthor,
   TalkMessage,
   Topic,
   TopicScope,
-  TopicScopeKind,
   TurnCall,
 } from "~/talk/records";
 import {
@@ -47,7 +45,6 @@ import { isArticleSubject } from "./article-drafts";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
 import { contradictionKind } from "./inspector-model";
-import { topicTab } from "./tab-routes";
 import type { NextTurn, RunningTurn } from "./talk";
 
 // ------------------------------------------------------------------ shared
@@ -91,182 +88,10 @@ const aboutLine = (story: Story | null, scope: TopicScope) =>
     : scopeLine(story, scope);
 
 /** Opens a new world topic in a tab of its own. */
-function useNewTopic() {
+export function useNewTopic() {
   const { talk } = useServices();
   const show = useShowTopic();
   return () => show(talk.draft({ kind: "world" }));
-}
-
-// -------------------------------------------------------------------- rail
-
-/** The open-topic row: a title, then the about line. */
-function TopicRow({
-  title,
-  about,
-  to,
-  active,
-}: {
-  title: string;
-  about: string;
-  to: string | null;
-  active: boolean;
-}) {
-  const body = (
-    <>
-      <span className="topic-title">{title}</span>
-      <span className="topic-about">{about}</span>
-    </>
-  );
-  return (
-    <li>
-      {to === null ? (
-        <span className="topic-row">{body}</span>
-      ) : (
-        <Link
-          to="/topic/$topicId"
-          params={{ topicId: to }}
-          className="topic-row"
-          aria-current={active ? "page" : undefined}
-        >
-          {body}
-        </Link>
-      )}
-    </li>
-  );
-}
-
-function inboxRow(item: InboxItem, story: Story | null, active: string | null) {
-  if (item.kind === "topic") {
-    const { topic } = item;
-    return (
-      <TopicRow
-        key={item.key}
-        title={topic.title}
-        about={`${aboutLine(story, topic.scope)} · raised by model`}
-        to={topic.id}
-        active={active === topicTab(topic.id)}
-      />
-    );
-  }
-  return (
-    <TopicRow
-      key={item.key}
-      title={item.contradiction.message}
-      about={`Contradiction · ${contradictionKind(item.contradiction)}`}
-      to={null}
-      active={false}
-    />
-  );
-}
-
-/** The rail's Topics view: the World inbox, then open topics by scope. */
-export function TopicsPanel({ active }: { active: string | null }) {
-  const { talk, topics, story, inbox } = useTalk();
-  const problem = useStore(talk.problem);
-  const newTopic = useNewTopic();
-  const open = topics.filter((topic) => topic.status === "open");
-  const groups = (Object.keys(SCOPE_GROUPS) as TopicScopeKind[]).map(
-    (kind) => ({
-      kind,
-      topics: open.filter((topic) => topic.scope.kind === kind),
-    }),
-  );
-  return (
-    <>
-      {problem && (
-        <p className="rail-empty" role="alert">
-          {problem}
-        </p>
-      )}
-      <section className="rail-section" aria-labelledby="rail-inbox">
-        <div className="rail-label">
-          <h2 id="rail-inbox">World inbox</h2>
-          <span className="rail-count">{inbox.length}</span>
-        </div>
-        {inbox.length === 0 ? (
-          <p className="rail-empty">Nothing is waiting on you.</p>
-        ) : (
-          <ul className="topic-list">
-            {inbox.slice(0, 3).map((item) => inboxRow(item, story, active))}
-          </ul>
-        )}
-        <p className="rail-more">
-          <Link to="/inbox" className="rail-action">
-            Open the inbox
-          </Link>
-        </p>
-      </section>
-      {groups.map(({ kind, topics: listed }) =>
-        kind !== "world" && listed.length === 0 ? null : (
-          <section
-            key={kind}
-            className="rail-section"
-            aria-labelledby={`rail-topics-${kind}`}
-          >
-            <div className="rail-label">
-              <h2 id={`rail-topics-${kind}`}>{SCOPE_GROUPS[kind]}</h2>
-              {kind === "world" && (
-                <button
-                  type="button"
-                  className="rail-action"
-                  onClick={() => void newTopic()}
-                  disabled={talk.readOnly}
-                >
-                  New topic
-                </button>
-              )}
-            </div>
-            {listed.length === 0 ? (
-              <p className="rail-empty">No open topics.</p>
-            ) : (
-              <ul className="topic-list">
-                {listed.map((topic) => (
-                  <TopicRow
-                    key={topic.id}
-                    title={topic.title}
-                    about={`${aboutLine(story, topic.scope)}${
-                      topic.startedBy.kind === "model"
-                        ? " · raised by model"
-                        : ""
-                    }`}
-                    to={topic.id}
-                    active={active === topicTab(topic.id)}
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-        ),
-      )}
-      <p className="rail-more">
-        <Link to="/topics/closed" className="rail-action">
-          Resolved and archived
-        </Link>
-      </p>
-    </>
-  );
-}
-
-/** The rail foot's line about the inbox, a reference to its sheet. */
-export function InboxFoot() {
-  const { inbox } = useTalk();
-  const count = inbox.length;
-  return (
-    <p>
-      {count === 0 ? (
-        <Link to="/inbox" className="rail-foot-link">
-          Nothing in the world inbox
-        </Link>
-      ) : (
-        <Link to="/inbox" className="rail-foot-link">
-          <b>
-            {count} {count === 1 ? "item" : "items"}
-          </b>{" "}
-          in the world inbox
-        </Link>
-      )}
-    </p>
-  );
 }
 
 // ----------------------------------------------------------------- ledgers

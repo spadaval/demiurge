@@ -192,7 +192,9 @@ export const documentPlugins = [
   MinorHeadingPastePlugin,
   BlockquotePlugin,
   HorizontalRulePlugin.withComponent(HrElement),
-  BoldPlugin,
+  // ⌘B belongs to the workspace: it collapses the sidebar (DESIGN.md,
+  // Layout). Bold stays a mark, reached with Markdown's `**`.
+  BoldPlugin.configure({ shortcuts: { toggle: null } }),
   ItalicPlugin,
   StrikethroughPlugin,
   CodePlugin,

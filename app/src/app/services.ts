@@ -14,6 +14,7 @@ import type { AppServices } from "./hooks";
 import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
+import { createSidebarStore } from "./sidebar";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
@@ -79,6 +80,7 @@ export async function createAppServices(
     legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
+    sidebar: createSidebarStore(keyValue, workspace.worldId),
     layerSource: input.layerSource,
     environment: input.environment,
     bible,

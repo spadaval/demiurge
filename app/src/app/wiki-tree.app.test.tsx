@@ -1,5 +1,5 @@
 /**
- * The World tab's Wiki tree in a real world, not the demo: the starter
+ * The sidebar's Wiki tree in a real world, not the demo: the starter
  * folders a fresh world is given, and the writer's folders and articles,
  * made, filed, renamed and moved through the bible and kept across a reload.
  */
@@ -154,9 +154,8 @@ async function submit(view: HTMLElement, text: string) {
   await settle();
 }
 
+/** Waits for the tree, which the sidebar's World section shows at once. */
 async function openWorldTab(view: HTMLElement) {
-  const tab = view.querySelector<HTMLButtonElement>("#rail-tab-world");
-  await act(async () => tab?.click());
   await until(() => view.querySelector(".wiki-tree") !== null);
 }
 

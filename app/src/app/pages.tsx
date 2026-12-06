@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
@@ -5,20 +6,122 @@ import type { CommandError } from "~/workspace/workspace";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
-import { useSessionName, useTitleKey } from "./names";
+import { useDocumentName, useSessionName, useTitleKey } from "./names";
+import { useNewScene } from "./rail";
+import { useNewTopic } from "./topics";
 
+/**
+ * The sheet a world opens on while no tab is open (DESIGN.md, Home): the
+ * world's name, one line of state, and the one next step for that state as
+ * the primary button, with the other ways in beneath as text actions.
+ */
 export function HomePage() {
-  const workspace = useWorkspace();
+  const { environment, generation, manuscript, workspace, sidebar } =
+    useServices();
+  const profile = useStore(generation.profile);
+  const state = useStore(manuscript.state);
+  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
+  const navigate = useNavigate();
+  const [problem, setProblem] = useState<CommandError | null>(null);
+  const newScene = useNewScene(setProblem);
+  const newTopic = useNewTopic();
+  const view = state.kind === "ready" ? state.view : null;
+  const scenes = view?.scenes.size ?? 0;
+  // The documents are newest first, so the first scene is the last edited.
+  const last = documents.find((document) => view?.scenes.has(document.id));
+  const lastRow = last ? view?.scenes.get(last.id) : undefined;
+  const writable = !workspace.readOnly;
+
+  const next: { line: string; label: string; act: () => void } | null =
+    profile === null
+      ? {
+          line:
+            scenes === 0
+              ? "No model is set up, and the manuscript is empty."
+              : `No model is set up. ${plural(scenes, "scene")} in the manuscript.`,
+          label: "Set up a model",
+          act: () =>
+            void navigate({ to: "/settings", search: { section: "models" } }),
+        }
+      : last && lastRow
+        ? {
+            line: `${plural(scenes, "scene")} in the manuscript.`,
+            label: `Continue ${lastRow.position} ${nameOf(last.id) ?? "Untitled"}`,
+            act: () =>
+              void navigate({
+                to: "/doc/$documentId",
+                params: { documentId: last.id },
+              }),
+          }
+        : writable && view !== null
+          ? {
+              line: "A model is set up, and the manuscript is empty.",
+              label: "Start the first scene",
+              act: () => void newScene(),
+            }
+          : null;
+
   return (
-    <div className="page-empty">
-      <p>
-        {workspace.readOnly
-          ? "Pick a scene or document from the rail to read it."
-          : "Pick a scene or document from the rail, or start a new document."}
-      </p>
-    </div>
+    <article className="sheet home" aria-label="Home">
+      <header className="home-head">
+        <h1 className="home-title">
+          {environment.worldName ?? "Untitled world"}
+        </h1>
+        {next && <p className="home-state">{next.line}</p>}
+        {state.kind === "error" && (
+          <p className="home-state" role="alert">
+            {state.message}
+          </p>
+        )}
+        {next && (
+          <p className="home-next">
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={next.act}
+            >
+              {next.label}
+            </button>
+          </p>
+        )}
+        {writable && (
+          <p className="home-ways">
+            <button
+              type="button"
+              className="rail-action"
+              onClick={() => void newScene()}
+              disabled={view === null}
+            >
+              New scene
+            </button>
+            <button
+              type="button"
+              className="rail-action"
+              onClick={() => sidebar.requestNewArticle()}
+            >
+              New article
+            </button>
+            <button
+              type="button"
+              className="rail-action"
+              onClick={() => void newTopic()}
+            >
+              Start World Talk
+            </button>
+          </p>
+        )}
+        {problem && (
+          <p className="save-problem" role="alert">
+            {describeCommandError(problem)}
+          </p>
+        )}
+      </header>
+    </article>
   );
 }
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 type Loaded =
   | { readonly kind: "loading" }

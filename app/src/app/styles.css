@@ -234,15 +234,158 @@ a {
   padding-top: 18px;
   background: var(--rail);
   border-right: 1px solid var(--rule);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
+}
+
+/* Collapsed with ⌘B or the toggle at its head: the panes take its width,
+   and the first pane's toggle brings it back (DESIGN.md, Layout). Only
+   while the sidebar sits in the grid; at 1180px and below it is a drawer,
+   opened and closed on its own. */
+@media (min-width: 1181px) {
+  .workspace[data-rail-collapsed] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "panes";
+  }
+
+  .workspace[data-rail-collapsed] .rail {
+    display: none;
+  }
+
+  .workspace[data-rail-collapsed] .rail-toggle {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    background: none;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
 }
 
 .rail-brand {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px 14px 20px;
+}
+
+.rail-brand-text {
+  display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0 20px 14px;
+  min-width: 0;
+}
+
+.sidebar-collapse {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.sidebar-collapse:hover {
+  color: var(--ink);
+}
+
+/* ── Sidebar sections ─────────────────────────────────────────────────── */
+/* DESIGN.md, Sidebar: Story above World, each folding from its heading.
+   Open sections share the height in proportion to their content and each
+   scrolls on its own; a folded one is its heading row. */
+
+.sidebar-sections {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-section[data-open="true"] {
+  flex: 0 1 auto;
+}
+
+.sidebar-section + .sidebar-section {
+  border-top: 1px solid var(--rule);
+}
+
+.sidebar-heading {
+  align-items: center;
+  min-height: 40px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.sidebar-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sidebar-fold:hover {
+  color: var(--ink-2);
+}
+
+.sidebar-chevron {
+  flex: none;
+  transform: rotate(90deg);
+  transition: transform var(--fade) var(--ease-out);
+}
+
+.sidebar-fold[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
+}
+
+.sidebar-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.sidebar-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding-bottom: 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.sidebar-group-label {
+  margin: 0;
+  padding: 0 20px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
 }
 
 .wordmark {
@@ -252,45 +395,6 @@ a {
 .world-name {
   font-size: 13px;
   color: var(--ink-2);
-}
-
-.rail-views {
-  display: flex;
-  margin: 0 16px 18px;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
-  overflow: hidden;
-}
-
-.rail-views button {
-  flex: 1;
-  padding: 6px 8px;
-  border: 0;
-  background: none;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.rail-views button:hover {
-  color: var(--ink);
-}
-
-.rail-views button[aria-selected="true"] {
-  background: var(--ink);
-  color: var(--ground);
-}
-
-.rail-views button:focus-visible {
-  outline-offset: -3px;
-}
-
-.rail-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding-bottom: 24px;
 }
 
 .rail-label {
@@ -334,11 +438,6 @@ a {
   cursor: default;
 }
 
-.rail-more {
-  margin: 0;
-  padding: 0 20px 16px;
-}
-
 .rail-empty {
   margin: 0;
   padding: 0 20px;
@@ -371,6 +470,41 @@ a {
 
 .scene-row:hover {
   color: var(--ink);
+}
+
+/* A book's or chapter's row: it folds the rows under it. 32px like a scene
+   row, so the chronology spark keeps its points on their scenes. */
+.tree-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 92px 0 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-fold:hover {
+  color: var(--ink);
+}
+
+.tree-fold:focus-visible {
+  outline-offset: -3px;
+}
+
+.tree-fold .sidebar-chevron {
+  color: var(--ink-3);
+}
+
+.tree-fold[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
 }
 
 .scene-row:focus-visible {
@@ -452,16 +586,13 @@ a {
   color: var(--ink-3);
 }
 
-.document-list,
-.speaker-list,
-.topic-list {
+.document-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.document-list a,
-.speaker-list li > * {
+.document-list a {
   display: flex;
   align-items: center;
   padding: 4px 20px;
@@ -470,8 +601,7 @@ a {
   text-decoration: none;
 }
 
-.document-list a:hover,
-.speaker-list a:hover {
+.document-list a:hover {
   color: var(--ink);
 }
 
@@ -483,11 +613,6 @@ a {
 /* DESIGN.md, Sidebar, "World": folders and articles as a file tree, 32px
    rows in ink-2, nested rows indented 14px a level (set inline), row
    actions shown on hover or focus. */
-
-.wiki-actions {
-  display: flex;
-  gap: 12px;
-}
 
 .wiki-tree,
 .wiki-tree ul {
@@ -651,72 +776,12 @@ a {
   background: var(--say-3);
 }
 
-.speaker-new {
-  color: var(--ink-3);
-  white-space: pre;
-}
-
-.topic-row {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 5px 20px;
-  text-decoration: none;
-}
-
-a.topic-row:hover .topic-title {
-  text-decoration: underline;
-  text-decoration-color: var(--ink-3);
-  text-underline-offset: 3px;
-}
-
-.topic-row[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--ink);
-}
-
-.rail-count {
-  font-variant-numeric: tabular-nums;
-}
-
-.rail-more {
-  margin: 6px 0 0;
-  padding: 0 20px;
-}
-
-.rail-foot-link {
-  color: inherit;
-  text-decoration: none;
-}
-
-.rail-foot-link:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--ink-3);
-  text-underline-offset: 3px;
-}
-
-.topic-title {
-  font-size: 14px;
-  color: var(--ink);
-}
-
-.topic-about {
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
-
 .rail-foot {
+  flex: none;
   margin-top: auto;
-  padding: 14px 20px;
+  padding: 8px 0 12px;
   border-top: 1px solid var(--rule);
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--ink-2);
 }
 
@@ -724,13 +789,46 @@ a.topic-row:hover .topic-title {
   margin: 0;
 }
 
-.rail-foot b {
-  font-weight: 600;
+.foot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.foot-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 20px;
+}
+
+.foot-row,
+.foot-count {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.foot-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.foot-row:hover,
+.foot-count:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+}
+
+.foot-row[aria-current="page"] {
   color: var(--ink);
 }
 
 .rail-foot .rail-demo {
   margin-top: 6px;
+  padding: 0 20px;
   font-size: 12.5px;
   color: var(--ink-3);
 }
@@ -1100,6 +1198,44 @@ a.topic-row:hover .topic-title {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* DESIGN.md, Home: the world's name, one line of state, the one next step,
+   and the other ways in as text actions. */
+.home {
+  grid-template-rows: auto;
+}
+
+.home-head {
+  grid-column: 2;
+}
+
+.home-title {
+  margin: 0;
+  font: 400 32px / 1.25 var(--font-prose);
+  color: var(--ink);
+}
+
+.home-state {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.home-next {
+  margin: 24px 0 0;
+}
+
+.home-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 20px 0 0;
+}
+
+.home-ways .rail-action {
+  font-size: 13.5px;
 }
 
 .page-empty {
@@ -2577,14 +2713,6 @@ a.topic-row:hover .topic-title {
   color: var(--ink-3);
 }
 
-.rail-foot .rail-model {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   :root {
     --fade: 0ms;
@@ -3791,6 +3919,7 @@ a.topic-row:hover .topic-title {
   }
 
   .sheet-head,
+  .home-head,
   .prose,
   .inline-generate-anchor,
   .mirror-prose,

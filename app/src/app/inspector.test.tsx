@@ -190,21 +190,22 @@ const touchList = (view: HTMLElement, heading: string) => {
 };
 
 describe("the World inspector", () => {
-  test("the rail lists the five views with their counts", async () => {
+  test("the sidebar lists the five lenses, with counts only when not zero", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
     const inspect = [...view.querySelectorAll(".inspect-row")].map((row) => [
       row.firstChild?.textContent,
       row.querySelector(".inspect-count")?.textContent,
     ]);
-    // 3 actors; no undecided question (one answered, one left open); the
-    // storm is the one event placed on the world clock; 3 scenes; and the
-    // fixture's placement of a scene with no event, kept.
+    // The four Story lenses, then Cast & Drives under World: 3 scenes; no
+    // undecided question (one answered, one left open), so no count; the
+    // storm is the one event placed on the world clock; the fixture's
+    // placement of a scene with no event, kept; and 3 actors.
     expect(inspect).toEqual([
-      ["Cast & Drives", "3"],
-      ["Open Questions", "0"],
-      ["Timeline & Counts", "1"],
       ["Reader-Order", "3"],
+      ["Open Questions", undefined],
+      ["Timeline & Counts", "1"],
       ["Contradictions", "1"],
+      ["Cast & Drives", "3"],
     ]);
     expect(
       view.querySelector(".inspect-row[aria-current='page']")?.textContent,
@@ -521,7 +522,7 @@ describe("the World inspector, in review", () => {
       view.querySelector<HTMLButtonElement>(".rail-toggle")?.click(),
     );
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(true);
-    await follow(view, "Open Questions0", ".rail");
+    await follow(view, "Open Questions", ".rail");
     expect(title(view)).toBe("Open Questions");
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(false);
   });
@@ -694,7 +695,7 @@ describe("direct edits in the World inspector", () => {
 
   test("rejecting asks why; reopening puts it back, or reopens the question", async () => {
     const { view } = await render(await setup(), "/world?at=questions");
-    expect(rail(view, "Open Questions")).toBe("0");
+    expect(rail(view, "Open Questions")).toBeUndefined();
     await act(async () =>
       button(view, "Reject “He wanted adventure.”").click(),
     );
