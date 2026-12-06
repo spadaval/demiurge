@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6xqh
 title: A scene's title draft survives moving the editor between panes, and the read-only copy shows the scene's name
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - enabler
@@ -62,3 +62,4 @@ Drafts are never removed from the map; each is a short string per document opene
 ### Responses
 
 - 1-33st.1: fixed in c02a91043c110b3002fa07aa1d048340a4e323c9
+- 2-pqgo.2: fixed in d2fa6745ed3474caae2d5c85fd2c6c93655ff9da
