@@ -5,11 +5,14 @@
  * pane, or leaving it while the first write is stored, loses nothing.
  *
  * The first change with text stores a document and links it to the article
- * in one batch (`addArticleDocument`). Once stored, the draft is handed to
- * that document's session: whatever was typed meanwhile is put into the
- * session's editor and saved, whether or not a sheet shows the article. Until
- * then the draft counts as unsaved writing in the workspace
- * (`Workspace.track`), so closing the tab warns and `flushAll` waits for it.
+ * in one batch (`addArticleDocument`). Before that write the draft's editor
+ * is offered to the document's session (`Workspace.provideEditor`), and
+ * whoever loads the session (this service, or the Article sheet) gets the
+ * draft's own editor: the writer goes on typing in the same editor, with the
+ * same caret, and whatever was typed meanwhile is saved, whether or not a
+ * sheet shows the article. Until then the draft counts as unsaved writing in
+ * the workspace (`Workspace.track`), so closing the tab warns and `flushAll`
+ * waits for it.
  */
 
 import { nanoid, type Value } from "platejs";
@@ -55,15 +58,18 @@ export interface ArticleDrafts {
   /** Why the article's first write failed, until one succeeds. */
   problem(subject: ArticleSubject): Store<string | null>;
   /**
-   * True once the draft has been put into its document's session: from then
-   * on the writer writes there, and the draft takes no more typing.
+   * The draft editor of an article whose first writing its document's
+   * session hasn't taken yet, or undefined: what a sheet opening on an
+   * article that has a document shows until that session loads.
    */
-  handed(subject: ArticleSubject): Store<boolean>;
+  pending(subject: ArticleSubject): DocumentEditor | undefined;
   /**
-   * Whether `documentId` was just made from a draft, once: the sheet that
-   * shows it then puts the writer's caret back in it.
+   * Marks a draft's editor as shown by a sheet until the returned function
+   * is called. While it is shown, the session that took it is kept open, so
+   * the writer's keys there are saved even before the sheet holds that
+   * session itself (or if the sheet couldn't).
    */
-  takeFocus(documentId: string): boolean;
+  show(editor: DocumentEditor): () => void;
 }
 
 interface Draft {
@@ -71,7 +77,8 @@ interface Draft {
   readonly subject: ArticleSubject;
   readonly editor: DocumentEditor;
   readonly problem: WritableStore<string | null>;
-  readonly handed: WritableStore<boolean>;
+  /** True once the document's session has taken the draft's editor. */
+  handed: boolean;
   /**
    * The document the first write stored, once it is stored: the draft
    * belongs to it from then on, and waits for a session that can take it.
@@ -79,6 +86,10 @@ interface Draft {
   documentId: string | null;
   /** The first write or a hand-off, while it runs. */
   writing: Promise<void> | null;
+  /** How many sheets show the draft's editor (`show`). */
+  viewers: number;
+  /** Releases the session that took the editor, once no sheet shows it. */
+  keep: (() => void) | null;
 }
 
 const emptyProse = (): Value => [
@@ -87,17 +98,14 @@ const emptyProse = (): Value => [
 
 const hasText = (editor: DocumentEditor) => editor.api.string([]).trim() !== "";
 
-const sameContent = (a: DocumentEditor, b: DocumentEditor) =>
-  JSON.stringify(canonicalize(a.children)) ===
-  JSON.stringify(canonicalize(b.children));
-
 export function createArticleDrafts(
   bible: Bible,
   workspace: Workspace,
 ): ArticleDrafts {
   const drafts = new Map<string, Draft>();
+  /** Every draft by its editor, including those a session has taken. */
+  const byEditor = new WeakMap<DocumentEditor, Draft>();
   const problems = new Map<string, WritableStore<string | null>>();
-  const focus = new Set<string>();
 
   const problemOf = (key: string) => {
     let problem = problems.get(key);
@@ -111,33 +119,31 @@ export function createArticleDrafts(
   /** The draft waiting for `documentId`'s session, if any. */
   const pendingFor = (documentId: string) =>
     [...drafts.values()].find(
-      (draft) => draft.documentId === documentId && !draft.handed.get(),
+      (draft) => draft.documentId === documentId && !draft.handed,
     );
 
   /**
-   * Puts the draft into its document's session, if that session is loaded
-   * and can save: what was typed since the write was taken goes in, and the
-   * session saves it from then on. A read-only session can't, so the draft
-   * keeps it, as unsaved writing, until one can.
+   * Whether the document's loaded session took the draft's editor, which a
+   * session that can save always does (`Workspace.provideEditor`): the
+   * session saves the writing from then on. A read-only session can't, so
+   * the draft keeps it, as unsaved writing, and stays on offer to the next
+   * session.
    */
   const adopt = (draft: Draft, session: DocumentSession): boolean => {
-    if (draft.handed.get()) return true;
-    if (session.readOnlyReason !== null) {
+    if (draft.handed) return true;
+    if (session.editor !== draft.editor) {
+      if (session.readOnlyReason === null) {
+        throw new Error(
+          `${session.documentId} loaded without the draft offered to it`,
+        );
+      }
       draft.problem.set(
         `What was typed while the article was first saved is not in it yet. ${describeReadOnly(session.readOnlyReason)}`,
       );
       return false;
     }
-    // Taken in the same step as the copy, so no typing falls between.
-    draft.handed.set(true);
-    if (!sameContent(draft.editor, session.editor)) {
-      session.editor.tf.setValue(structuredClone(draft.editor.children));
-    }
-    if (draft.editor.selection) {
-      session.editor.tf.select(draft.editor.selection);
-    }
+    draft.handed = true;
     draft.problem.set(null);
-    focus.add(session.documentId);
     // The session holds the writing now; a new draft for the article starts
     // empty, should it ever lose its document again.
     if (drafts.get(draft.key) === draft) drafts.delete(draft.key);
@@ -145,7 +151,7 @@ export function createArticleDrafts(
   };
 
   // Whoever loads the document's session first (this service, the Article
-  // sheet, a document tab), the draft goes in before anyone can type there.
+  // sheet, a document tab), it takes the draft's editor as it loads.
   workspace.loaded.subscribe(() => {
     for (const documentId of workspace.loaded.get()) {
       const draft = pendingFor(documentId);
@@ -166,7 +172,7 @@ export function createArticleDrafts(
   /** Stores the first writing, or hands a stored draft to its session. */
   const write = (draft: Draft): Promise<void> => {
     if (draft.writing !== null) return draft.writing;
-    if (draft.handed.get() || workspace.readOnly) return Promise.resolve();
+    if (draft.handed || workspace.readOnly) return Promise.resolve();
     const { documentId } = draft;
     if (documentId !== null)
       return run(draft, () => handOff(draft, documentId));
@@ -188,6 +194,9 @@ export function createArticleDrafts(
       updatedAt: Date.now(),
     };
     return run(draft, async () => {
+      // Offered before the document exists, so no session of it can load
+      // without the draft's editor.
+      const withdraw = workspace.provideEditor(document.id, draft.editor);
       // The bible reads itself again after the write (`Bible.storage`), and
       // a sheet showing the article then holds the document's session.
       const added = await addArticleDocument(
@@ -197,6 +206,7 @@ export function createArticleDrafts(
         document.updatedAt,
       );
       if (added.isErr()) {
+        withdraw();
         draft.problem.set(
           `The article was not saved. ${describeCommandError(storyError(added.error))}`,
         );
@@ -225,7 +235,14 @@ export function createArticleDrafts(
       return;
     }
     // Loaded earlier by someone else: adopt it now.
-    if (adopt(draft, loaded.value)) await loaded.value.flush();
+    if (adopt(draft, loaded.value)) {
+      await loaded.value.flush();
+      // A sheet showing the editor may not hold the session yet.
+      if (draft.viewers > 0) {
+        draft.keep = hold.release;
+        return;
+      }
+    }
     // Release saves again, and keeps the session until a save stores it.
     hold.release();
   };
@@ -244,12 +261,15 @@ export function createArticleDrafts(
           },
         }),
         problem: problemOf(key),
-        handed: createStore(false),
+        handed: false,
         documentId: null,
         writing: null,
+        viewers: 0,
+        keep: null,
       };
       draft = created;
       drafts.set(key, draft);
+      byEditor.set(created.editor, created);
     }
     return draft;
   };
@@ -259,7 +279,7 @@ export function createArticleDrafts(
       [...drafts.values()].some(
         (draft) =>
           draft.writing !== null ||
-          (!draft.handed.get() &&
+          (!draft.handed &&
             (draft.documentId !== null || hasText(draft.editor))),
       ),
     flush: async () => {
@@ -272,9 +292,26 @@ export function createArticleDrafts(
   return {
     editor: (subject) => draftOf(subject).editor,
     problem: (subject) => problemOf(articleDraftKey(subject)),
-    handed: (subject) => draftOf(subject).handed,
-    takeFocus(documentId) {
-      return focus.delete(documentId);
+    pending(subject) {
+      const draft = drafts.get(articleDraftKey(subject));
+      return draft !== undefined && draft.documentId !== null
+        ? draft.editor
+        : undefined;
+    },
+    show(editor) {
+      const draft = byEditor.get(editor);
+      if (draft === undefined) return () => {};
+      draft.viewers++;
+      let shown = true;
+      return () => {
+        if (!shown) return;
+        shown = false;
+        draft.viewers--;
+        if (draft.viewers === 0 && draft.keep !== null) {
+          draft.keep();
+          draft.keep = null;
+        }
+      };
     },
   };
 }

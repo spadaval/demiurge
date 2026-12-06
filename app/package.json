@@ -9,7 +9,8 @@
     "test": "bun test",
     "build": "tsc --noEmit && vite build",
     "bench:block-ids": "bun scripts/bench-block-ids.ts",
-    "measure:layers": "bun scripts/measure-layers.ts"
+    "measure:layers": "bun scripts/measure-layers.ts",
+    "check:first-prose": "bun scripts/first-prose.ts"
   },
   "dependencies": {
     "@fontsource/old-standard-tt": "^5.3.0",

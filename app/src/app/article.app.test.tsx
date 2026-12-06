@@ -427,6 +427,262 @@ test("writing during the first save is kept when the writer leaves before it lan
   );
 });
 
+/**
+ * Storage whose first document write (the article's first save) and whose
+ * loads of documents wait until the test lets them through, so a test can
+ * type at each step of the first save.
+ */
+function slowStorage(memory: StorageAdapter) {
+  let landWrite = () => {};
+  let wrote = false;
+  let loads: Promise<void> | null = null;
+  let finishLoads = () => {};
+  const storage: StorageAdapter = {
+    ...memory,
+    documents: {
+      ...memory.documents,
+      load: (id) =>
+        loads === null
+          ? memory.documents.load(id)
+          : ResultAsync.fromSafePromise(loads).andThen(() =>
+              memory.documents.load(id),
+            ),
+    },
+    batch: (writes) => {
+      if (wrote || !writes.some((w) => w.kind === "saveDocument")) {
+        return memory.batch(writes);
+      }
+      wrote = true;
+      const landed = new Promise<void>((resolve) => {
+        landWrite = resolve;
+      });
+      return ResultAsync.fromSafePromise(landed).andThen(() =>
+        memory.batch(writes),
+      );
+    },
+  };
+  return {
+    storage,
+    /** Lets the first document write through. */
+    landWrite: () => landWrite(),
+    /** Holds every document load until `finishLoads`. */
+    holdLoads() {
+      loads = new Promise<void>((resolve) => {
+        finishLoads = resolve;
+      });
+    },
+    finishLoads() {
+      loads = null;
+      finishLoads();
+    },
+  };
+}
+
+test("typing at every step of an article's first save keeps every key in one focused editor", async () => {
+  const memory = createMemoryStorage();
+  const slow = slowStorage(memory);
+  const { view, services, router, workspace } = await renderWorld(slow.storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  const field = view.querySelector<HTMLElement>(".article-prose .prose");
+  if (!field) throw new Error("no prose to write in");
+  await act(async () => field.focus());
+  const editor = services.articleDrafts.editor(PLACE);
+  await act(async () => editor.tf.select({ path: [0, 0], offset: 0 }));
+  /** Types at the caret, as the writer does. */
+  const typeHere = (text: string) =>
+    act(async () => {
+      for (const char of text) {
+        if (char === "\n") editor.tf.insertBreak();
+        else editor.tf.insertText(char);
+      }
+    });
+  /** One writable editor, the same element, with the writer's focus. */
+  const oneFocusedEditor = (step: string) => {
+    const fields = view.querySelectorAll(".article-prose .prose");
+    expect(fields, step).toHaveLength(1);
+    expect(fields[0], step).toBe(field);
+    expect(field.getAttribute("contenteditable"), step).toBe("true");
+    expect(document.activeElement, step).toBe(field);
+  };
+  const documentOf = () => {
+    const state = services.bible.state.get();
+    return state.kind === "ready"
+      ? state.story.entities.find((e) => e.id === "saltcombe")?.documentId
+      : undefined;
+  };
+
+  // Before the write: the first key starts it.
+  await typeHere("Grey");
+  oneFocusedEditor("before the write");
+  // During the write.
+  await typeHere(" stone");
+  oneFocusedEditor("during the write");
+  expect(documentOf()).toBeUndefined();
+
+  // The write lands and the bible shows the document; its session waits.
+  slow.holdLoads();
+  await act(async () => slow.landWrite());
+  await until(() => documentOf() !== undefined, "the bible's document");
+  await typeHere(".");
+  oneFocusedEditor("after the bible shows the document");
+  // While the session loads.
+  await settle();
+  expect(workspace.loaded.get().size).toBe(0);
+  await typeHere("\nGulls");
+  oneFocusedEditor("while the session loads");
+
+  // The session loads, taking the editor the writer is typing in.
+  await act(async () => slow.finishLoads());
+  await until(() => workspace.loaded.get().size === 1, "the session");
+  await typeHere(" wheel.");
+  oneFocusedEditor("once the session is open");
+  const session = workspace.session(documentOf() ?? "");
+  expect(session?.editor).toBe(editor);
+  expect(editor.selection?.focus).toEqual({ path: [1, 0], offset: 12 });
+  expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+
+  await act(() => workspace.flushAll());
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  const stored = (
+    await memory.documents.load(documentOf() ?? "")
+  )._unsafeUnwrap();
+  expect(
+    (stored.content as { children: { text: string }[] }[]).map((block) =>
+      block.children.map((leaf) => leaf.text).join(""),
+    ),
+  ).toEqual(["Grey stone.", "Gulls wheel."]);
+});
+
+test("moving an article to another pane during its first save loses nothing", async () => {
+  const memory = createMemoryStorage();
+  const slow = slowStorage(memory);
+  const { view, services, router, workspace } = await renderWorld(slow.storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  const draft = services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  // Split while the first write is held: the right pane edits the prose.
+  await act(async () =>
+    view.querySelector<HTMLButtonElement>(".split-right")?.click(),
+  );
+  await until(() => view.querySelectorAll(".pane").length === 2, "two panes");
+  const right = () => [...view.querySelectorAll<HTMLElement>(".pane")][1];
+  await until(
+    () => right()?.querySelector(".article-prose .prose") !== null,
+    "the prose in the right pane",
+  );
+  await act(async () =>
+    draft.tf.insertText(" Gulls.", {
+      at: { path: [0, 0], offset: "Grey stone.".length },
+    }),
+  );
+  expect(right()?.querySelector(".article-prose .prose")?.textContent).toBe(
+    "Grey stone. Gulls.",
+  );
+  await act(async () => {
+    slow.landWrite();
+    await workspace.flushAll();
+  });
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
+  expect(right()?.querySelector(".article-prose .prose")?.textContent).toBe(
+    "Grey stone. Gulls.",
+  );
+
+  const again = await renderWorld(memory);
+  await openArticle(again.view, again.router);
+  await until(
+    () => prose(again.view) === "Grey stone. Gulls.",
+    "every word typed",
+  );
+});
+
+test("an article sheet left open while its first document can't load keeps writing, and saves it once storage recovers", async () => {
+  const memory = createMemoryStorage();
+  let failing = false;
+  const storage: StorageAdapter = {
+    ...memory,
+    close: () => {},
+    documents: {
+      ...memory.documents,
+      load: (id) =>
+        failing
+          ? errAsync({
+              kind: "failure" as const,
+              operation: "load" as const,
+              message: "disk busy",
+              cause: null,
+            })
+          : memory.documents.load(id),
+    },
+  };
+  const { view, services, router, workspace } = await renderWorld(storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  const field = view.querySelector<HTMLElement>(".article-prose .prose");
+  const draft = services.articleDrafts.editor(PLACE);
+  failing = true;
+  await act(async () =>
+    draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await until(
+    () => services.articleDrafts.problem(PLACE).get() !== null,
+    "the hand-off to fail",
+  );
+  // The sheet keeps the writer's editor, still writable.
+  expect(view.querySelector(".article-prose .prose")).toBe(field);
+  expect(field?.getAttribute("contenteditable")).toBe("true");
+  await act(async () =>
+    draft.tf.insertText(" Gulls.", {
+      at: { path: [0, 0], offset: "Grey stone.".length },
+    }),
+  );
+  expect(workspace.hasUnsavedChanges()).toBe(true);
+
+  // Storage recovers: the flush's session takes the editor the sheet shows,
+  // and stays open while the sheet shows it, so later keys are saved too.
+  failing = false;
+  await act(() => workspace.flushAll());
+  expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+  await settle();
+  await act(async () =>
+    draft.tf.insertText(" Rain.", {
+      at: { path: [0, 0], offset: "Grey stone. Gulls.".length },
+    }),
+  );
+  expect(workspace.hasUnsavedChanges()).toBe(true);
+  await act(() => workspace.flushAll());
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+
+  const again = await renderWorld(memory);
+  await openArticle(again.view, again.router);
+  await until(
+    () => prose(again.view) === "Grey stone. Gulls. Rain.",
+    "every word typed",
+  );
+});
+
 test("an article's document tab shows and renames the article's record", async () => {
   const storage = createMemoryStorage();
   const { view, services, router } = await renderWorld(storage);

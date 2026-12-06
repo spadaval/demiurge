@@ -9,11 +9,14 @@
  * the writer writes, stored and linked in one batch (`addArticleDocument`),
  * and the sheet then edits it as any document is edited: through a session
  * the sheet holds (`Workspace.hold`), which is the same session a tab of
- * that document has.
+ * that document has. The session takes over the editor the first writing
+ * went into (`ArticleDrafts`), so the sheet shows one editor throughout and
+ * the writer's typing never lands between two.
  */
 
 import { Plate, PlateContent } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { DocumentEditor } from "~/editor/document-editor";
 import { articleDocument } from "~/story/store";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
@@ -100,33 +103,47 @@ export function ArticleProse({
   const state = useStore(bible.state);
   if (state.kind !== "ready") return null;
   const documentId = articleDocument(state.story, subject);
+  if (live && !workspace.readOnly) {
+    // Keyed by the article, not its document, so the editor stays mounted
+    // as the first writing becomes a document.
+    return (
+      <WritableProse
+        key={articleDraftKey(subject)}
+        subject={subject}
+        documentId={documentId}
+      />
+    );
+  }
   if (documentId !== undefined) {
     return (
       <div className="article-prose">
         <HeldProse key={documentId} documentId={documentId} live={live} />
-        <DraftProblem subject={subject} />
       </div>
     );
   }
-  if (workspace.readOnly || !live) {
-    return (
-      <div className="article-prose">
-        <p className="ledger-empty">No article written yet.</p>
-      </div>
-    );
-  }
-  return <FirstProse key={articleDraftKey(subject)} subject={subject} />;
+  return (
+    <div className="article-prose">
+      <p className="ledger-empty">No article written yet.</p>
+    </div>
+  );
 }
 
 type Held =
+  | { readonly kind: "none" }
   | { readonly kind: "loading" }
   | { readonly kind: "open"; readonly session: DocumentSession }
   | { readonly kind: "error"; readonly error: CommandError };
 
 /** A document's session, held while the sheet shows it. */
-function useHeld(workspace: Workspace, documentId: string): Held {
-  const [held, setHeld] = useState<Held>({ kind: "loading" });
+function useHeld(workspace: Workspace, documentId: string | undefined): Held {
+  const [held, setHeld] = useState<Held>(
+    documentId === undefined ? { kind: "none" } : { kind: "loading" },
+  );
   useEffect(() => {
+    if (documentId === undefined) {
+      setHeld({ kind: "none" });
+      return;
+    }
     let current = true;
     setHeld({ kind: "loading" });
     const hold = workspace.hold(documentId);
@@ -146,6 +163,7 @@ function useHeld(workspace: Workspace, documentId: string): Held {
   return held;
 }
 
+/** An article document's prose in a read-only tab, or in a pane that isn't live. */
 function HeldProse({
   documentId,
   live,
@@ -155,43 +173,104 @@ function HeldProse({
 }) {
   const { workspace } = useServices();
   const held = useHeld(workspace, documentId);
-  if (held.kind === "loading") return null;
-  if (held.kind === "error") {
-    return (
-      <div role="alert">
-        <p className="save-problem">{describeCommandError(held.error)}</p>
-      </div>
-    );
-  }
+  if (held.kind === "none" || held.kind === "loading") return null;
+  if (held.kind === "error") return <HoldProblem error={held.error} />;
   return live ? (
-    <ProseEditor session={held.session} />
+    <>
+      <p className="article-status">
+        <SaveStatusLine session={held.session} />
+      </p>
+      <ProseEditor editor={held.session.editor} readOnly />
+    </>
   ) : (
     <ProseMirror session={held.session} />
   );
 }
 
-function ProseEditor({ session }: { session: DocumentSession }) {
-  const { articleDrafts } = useServices();
-  // Just made from the first draft, which put its writing and caret here:
-  // the writer carries on where they left off.
-  useEffect(() => {
-    if (articleDrafts.takeFocus(session.documentId)) session.editor.tf.focus();
-  }, [articleDrafts, session]);
+function HoldProblem({ error }: { error: CommandError }) {
   return (
-    <div>
-      <p className="article-status">
-        <SaveStatusLine session={session} />
-      </p>
-      <Plate editor={session.editor} readOnly={session.readOnly}>
-        <PlateContent
-          className="prose"
-          aria-label="Article text"
-          readOnly={session.readOnly}
-          placeholder="Write the article…"
-        />
-      </Plate>
-      <SaveProblem session={session} />
+    <div role="alert">
+      <p className="save-problem">{describeCommandError(error)}</p>
     </div>
+  );
+}
+
+/**
+ * The prose the writer edits, from the first keystroke of an article with
+ * no document on. Its first writing goes into the article's draft
+ * (`ArticleDrafts`), which stores the document; the document's session then
+ * takes over that same editor, so the editor here never changes and keeps
+ * the caret and every key typed while the document was stored and its
+ * session loaded. An article with a document and no draft shows its
+ * session's editor once it loads.
+ *
+ * The session shows a different editor only when it couldn't take the
+ * draft's (it opened read-only): the draft keeps what was typed, unsaved,
+ * and its problem says why.
+ */
+function WritableProse({
+  subject,
+  documentId,
+}: {
+  subject: ArticleSubject;
+  documentId: string | undefined;
+}) {
+  const { articleDrafts, workspace } = useServices();
+  // The editor this sheet opened on: the draft, while the article has no
+  // document or its session hasn't taken the draft yet.
+  const [draft] = useState(() =>
+    documentId === undefined
+      ? articleDrafts.editor(subject)
+      : articleDrafts.pending(subject),
+  );
+  useEffect(
+    () => (draft === undefined ? undefined : articleDrafts.show(draft)),
+    [articleDrafts, draft],
+  );
+  const problem = useStore(articleDrafts.problem(subject));
+  const held = useHeld(workspace, documentId);
+  const session = held.kind === "open" ? held.session : null;
+  const editor = session?.editor ?? draft;
+  return (
+    <div className="article-prose">
+      {session !== null && (
+        <p className="article-status">
+          <SaveStatusLine session={session} />
+        </p>
+      )}
+      {editor !== undefined && (
+        <ProseEditor editor={editor} readOnly={session?.readOnly ?? false} />
+      )}
+      {session !== null && <SaveProblem session={session} />}
+      {/* With a draft, its problem says why its session isn't open. */}
+      {held.kind === "error" && draft === undefined && (
+        <HoldProblem error={held.error} />
+      )}
+      {problem !== null && (
+        <p className="save-problem article-draft-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ProseEditor({
+  editor,
+  readOnly,
+}: {
+  editor: DocumentEditor;
+  readOnly: boolean;
+}) {
+  return (
+    <Plate editor={editor} readOnly={readOnly}>
+      <PlateContent
+        className="prose"
+        aria-label="Article text"
+        readOnly={readOnly}
+        placeholder="Write the article…"
+      />
+    </Plate>
   );
 }
 
@@ -214,52 +293,5 @@ function ProseMirror({ session }: { session: DocumentSession }) {
         ))}
       </div>
     </section>
-  );
-}
-
-/**
- * Why writing done while the article was first saved isn't in its document
- * yet (its session couldn't be opened, or opened read-only). It is kept, and
- * goes in once the document can be saved.
- */
-function DraftProblem({ subject }: { subject: ArticleSubject }) {
-  const { articleDrafts } = useServices();
-  const problem = useStore(articleDrafts.problem(subject));
-  return problem === null ? null : (
-    <p className="save-problem article-draft-problem" role="alert">
-      {problem}
-    </p>
-  );
-}
-
-/**
- * An article with no document yet: its draft (`ArticleDrafts`), whose first
- * writing stores the document and links it. Once the draft is handed to the
- * document it takes no more typing, and the sheet edits the document.
- */
-function FirstProse({ subject }: { subject: ArticleSubject }) {
-  const { articleDrafts } = useServices();
-  // This draft, as the sheet opened on it: once it is handed to its
-  // document, the next one the service would make is not this sheet's.
-  const [editor] = useState(() => articleDrafts.editor(subject));
-  const [handedStore] = useState(() => articleDrafts.handed(subject));
-  const problem = useStore(articleDrafts.problem(subject));
-  const handed = useStore(handedStore);
-  return (
-    <div className="article-prose">
-      <Plate editor={editor} readOnly={handed}>
-        <PlateContent
-          className="prose"
-          aria-label="Article text"
-          readOnly={handed}
-          placeholder="Write the article…"
-        />
-      </Plate>
-      {problem !== null && (
-        <p className="save-problem" role="alert">
-          {problem}
-        </p>
-      )}
-    </div>
   );
 }
