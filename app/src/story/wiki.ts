@@ -105,14 +105,32 @@ const LEGACY_KINDS: readonly LegacyKind[] = [
   ...WORLD_ENTITY_KINDS,
 ];
 
-/** The starter folder each legacy kind is filed in, while that folder exists. */
-const KIND_FOLDERS: Partial<Record<LegacyKind, string>> = {
+/** The starter folder each kind of record is filed in, while that folder exists. */
+const KIND_FOLDERS: Partial<Record<ArticleKind, string>> = {
   person: starterFolderId("people"),
   organization: starterFolderId("organizations"),
   place: starterFolderId("places"),
   culture: starterFolderId("cultures"),
   magic_system: starterFolderId("magic"),
+  object: starterFolderId("objects"),
 };
+
+/** The kinds a World Wiki article has: an actor's, an entity's, or `object`. */
+export type ArticleKind = ActorKind | WorldEntityKind | "object";
+
+/**
+ * The folder a new record of `kind` is filed in when nobody names one: its
+ * starter folder (a person in People, a place in Places, an object in
+ * Objects), or null, the top level, for a kind with no starter folder
+ * (technology, natural law, species, note) or when that folder was removed.
+ * The story agent's add commands and the human's new article both use it.
+ */
+export function defaultFolder(story: Story, kind: ArticleKind): string | null {
+  const folder = KIND_FOLDERS[kind];
+  return folder !== undefined && story.folders.some((f) => f.id === folder)
+    ? folder
+    : null;
+}
 
 const sameName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -162,11 +180,8 @@ function migrateEntry(story: Story, entry: LegacyEntry): Story {
   ) {
     return story;
   }
-  const folder = KIND_FOLDERS[kind];
-  const filed =
-    folder !== undefined && story.folders.some((f) => f.id === folder)
-      ? { folderId: folder }
-      : {};
+  const folder = defaultFolder(story, kind);
+  const filed = folder === null ? {} : { folderId: folder };
   const base = migratedId(documentId);
   if (kind === "person" || kind === "organization") {
     const match = story.actors.find(

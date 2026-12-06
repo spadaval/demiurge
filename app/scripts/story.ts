@@ -28,8 +28,8 @@ import { err, ok, Result } from "neverthrow";
 import { parseSpan, parseWhen, type Span } from "../src/story/calendar";
 import {
   applyStoryCommand,
+  type CliCommandType,
   type StoryCommand,
-  type ToolCommandType,
 } from "../src/story/commands";
 import {
   allRefs,
@@ -291,7 +291,7 @@ type EditSpec<C extends StoryCommand> = Spec & {
 };
 
 type EditSpecs = {
-  [T in ToolCommandType]: EditSpec<Extract<StoryCommand, { type: T }>>;
+  [T in CliCommandType]: EditSpec<Extract<StoryCommand, { type: T }>>;
 };
 
 const ACTOR_KINDS = ["person", "organization"] as const;
@@ -1670,7 +1670,7 @@ export const EDITS: EditSpecs = {
 const kebab = (type: string) =>
   type.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-const isEditType = (type: string): type is ToolCommandType => type in EDITS;
+const isEditType = (type: string): type is CliCommandType => type in EDITS;
 
 const EDIT_BY_NAME = new Map(
   Object.keys(EDITS)

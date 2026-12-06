@@ -38,6 +38,7 @@ import {
   serializeStory,
 } from "./story";
 import {
+  defaultFolder,
   migrateWorldEntries,
   prepareWiki,
   reconcileArticles,
@@ -569,6 +570,74 @@ describe("starter folders", () => {
         "wikiSeeded",
       ].sort(),
     );
+  });
+});
+
+describe("defaultFolder", () => {
+  const seeded = seedStarterFolders(newStory(""));
+
+  test("files each kind in its starter folder, and the rest at the top", () => {
+    expect(
+      (
+        [
+          "person",
+          "organization",
+          "place",
+          "culture",
+          "magic_system",
+          "object",
+          "technology",
+          "natural_law",
+          "species",
+          "note",
+        ] as const
+      ).map((kind) => [kind, defaultFolder(seeded, kind)]),
+    ).toEqual([
+      ["person", "starter-people"],
+      ["organization", "starter-organizations"],
+      ["place", "starter-places"],
+      ["culture", "starter-cultures"],
+      ["magic_system", "starter-magic"],
+      ["object", "starter-objects"],
+      ["technology", null],
+      ["natural_law", null],
+      ["species", null],
+      ["note", null],
+    ]);
+  });
+
+  test("gives the top once the starter folder is removed", () => {
+    const without = run(seeded, { type: "removeFolder", id: "starter-places" });
+    expect(defaultFolder(without, "place")).toBeNull();
+  });
+
+  test("is where an add command files a record no folder was named for", () => {
+    const story = run(
+      seeded,
+      { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+      { type: "addObject", id: "lamp", name: "Lamp", notes: "" },
+      {
+        type: "addEntity",
+        id: "law",
+        name: "Tides",
+        kind: "natural_law",
+        notes: "",
+      },
+      {
+        type: "addEntity",
+        id: "cove",
+        name: "Cove",
+        kind: "place",
+        notes: "",
+        folderId: null,
+      },
+    );
+    expect(story.actors[0]?.folderId).toBe("starter-people");
+    expect(story.objects[0]?.folderId).toBe("starter-objects");
+    expect(story.entities.map((e) => e.folderId)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 });
 

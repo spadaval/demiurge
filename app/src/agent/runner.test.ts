@@ -446,6 +446,77 @@ describe("tools", () => {
     ).toBe('{"id": "q", "name": ');
   });
 
+  test("organizes the World Wiki: a nested folder, a place filed in it, moved, linked and looked up", async () => {
+    const r = await started({ id: "s", role: "plan", scope: world });
+    stub.script(
+      toolCalls(
+        {
+          name: "addFolder",
+          args: { id: "coast", name: "Coast", parentId: "starter-places" },
+        },
+        {
+          name: "addFolder",
+          args: { id: "coves", name: "Coves", parentId: "coast" },
+        },
+        {
+          name: "addEntity",
+          args: {
+            id: "smugglers-cove",
+            name: "Smugglers' Cove",
+            kind: "place",
+            notes: "",
+            folderId: "coves",
+          },
+        },
+      ),
+      toolCalls(
+        { name: "moveFolder", args: { id: "coves", parentId: null } },
+        {
+          name: "setArticleDocument",
+          args: { ref: "entity:smugglers-cove", documentId: "doc-cove" },
+        },
+        {
+          name: "setSceneLinks",
+          args: {
+            id: "arrival",
+            how: "plants",
+            refs: ["entity:smugglers-cove"],
+          },
+        },
+      ),
+      toolCalls(
+        { name: "backlinks", args: { ref: "entity:smugglers-cove" } },
+        { name: "show", args: { ref: "entity:smugglers-cove" } },
+      ),
+      reply("Filed the cove and found where it appears."),
+    );
+    const outcome = await value(r.send("s", "Organize the coast."));
+    expect(outcome).toMatchObject({ status: "done" });
+    expect(stub.received.every(wellFormed)).toBe(true);
+    // Each request carries every tool result so far: eight, all succeeded.
+    const results = toolResults(stub.received[3]);
+    expect(results.map((result) => result.ok)).toEqual(Array(8).fill(true));
+    const [backlinks, show] = results.slice(-2);
+    expect(backlinks.data.scenes).toEqual([
+      {
+        id: "arrival",
+        title: "Arrival",
+        index: 0,
+        documentId: "doc-arrival",
+        links: ["plants"],
+      },
+    ]);
+    expect(show.lines).toContain("folder: Coves (coves)");
+    expect(show.lines).toContain("article document: doc-cove");
+    const story = await value(loadStory(storage));
+    expect(story.folders.find((f) => f.id === "coves")).toMatchObject({
+      parentId: null,
+    });
+    expect(story.entities.find((e) => e.id === "smugglers-cove")).toMatchObject(
+      { folderId: "coves", documentId: "doc-cove" },
+    );
+  });
+
   test("reports each step and call as it is saved", async () => {
     const r = await started({ id: "s", role: "plan", scope: world });
     stub.script(toolCalls(addActor("e")), reply("Ok."));
