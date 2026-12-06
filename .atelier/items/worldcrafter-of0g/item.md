@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-of0g
 title: Build generic IDE split-pane workspace shell and tab-group model
-status: changes_requested
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -49,7 +49,7 @@ Any sheet can now open in split panes side by side, each pane with its own tab s
 
 **Workspace.** The commands take an optional pane (`openDocument`, `openSheet`, `closeTab`). New commands: `showTab`, `selectTab`, `focusPane`, `splitRight` and `resizePanes`. Closing a document in one pane while another pane still has it open only removes that tab. Closing its last tab saves first, as before. A new `loaded` store reports sessions as they load. Views used to re-render on the tabs store to notice a session arriving, which no longer changes when a pane loads a document it already shows.
 
-**Shell and router.** The routes render nothing themselves. `Shell` renders every pane from the state, and `useUrlSync` keeps the URL on the focused pane's active tab. A link, Back or a deep link opens its tab in the focused pane. Focusing another pane or closing a tab updates the URL with `replace`. Each pane head has its tab strip, the scene's stamp and controls, and "Split right" (`⌘\`/`Ctrl+\`). "Split right" is disabled when the new pane would be narrower than 420px. Clicking or focusing inside a pane focuses it. Notices show in the focused pane. Dividers drag, or move 24px per arrow key (`role="separator"`). At 860px or less, or when the saved panes can't each get 420px, the panes show merged as one strip. The saved arrangement is left alone and comes back when the panes fit again.
+**Shell and router.** The routes render nothing themselves. `Shell` renders every pane from the state, and `useUrlSync` keeps the URL on the focused pane's active tab. A link, Back or a deep link opens its tab in the focused pane. Focusing another pane or closing a tab updates the URL with `replace`. Each pane head has its tab strip, the scene's stamp and controls, and "Split right" (`⌘\`/`Ctrl+\`). "Split right" is disabled when the main area can't hold one more pane at 420px. Panes are shown at widths that keep each at 420px or more, whatever their saved weights, and a split saves such widths. Clicking or focusing inside a pane focuses it. Notices show in the focused pane. Dividers drag, or move 24px per arrow key (`role="separator"`). At 860px or less, or when the saved panes can't each get 420px, the panes show merged as one strip. The saved arrangement is left alone and comes back when the panes fit again.
 
 **One session per document.** A document open in two panes has one `DocumentSession` and one editor. Slate keeps one DOM per editor, so only one pane mounts it: the focused pane, else the leftmost pane showing the document. The other pane shows a read-only mirror of the text as of the last save or status change, and focusing that pane moves the editor there. DESIGN.md says "both edit the one document". Both can, but one at a time, and the mirror lags by up to a save delay. A live second editor would need its own Slate instance kept in sync with the first, which is out of this item's scope.
 
@@ -71,3 +71,11 @@ The script also fails if the scene's pane is under 960px or has no gloss column 
 `workspace.test.ts` checks that a document in two panes keeps one session until its last tab closes. `cd app && bun run check` passes: 1808 tests, 0 failures.
 
 **Not done, by design or scope.** Dragging tabs between panes and the "Move to the right/left pane" menu (DESIGN.md, "Moving tabs") are not built: the Done-when lines don't ask for them, so they are left for a follow-up. `⌘`-click "Open to the side" is also not built. It belongs to the reference-following work that the Talk backstage item (`worldcrafter-rmce`) needs. The `⌘B` sidebar collapse is the stacked-sidebar item's (`worldcrafter-vv7s`). In a narrow split pane the wrapped head puts "Split right" on its own row; `worldcrafter-c3b8` should look at that in a browser.
+
+### Responses
+
+- 1-kxyp.1: fixed in 6c13ac3e8ccfc4c7022d74b6eaea2d06cc5619de
+- 1-kxyp.2: fixed in 6c13ac3e8ccfc4c7022d74b6eaea2d06cc5619de
+- 1-kxyp.3: fixed in 6c13ac3e8ccfc4c7022d74b6eaea2d06cc5619de
+- 1-kxyp.4: fixed in 6c13ac3e8ccfc4c7022d74b6eaea2d06cc5619de
+- 1-kxyp.5: fixed in 6c13ac3e8ccfc4c7022d74b6eaea2d06cc5619de
