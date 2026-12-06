@@ -13,6 +13,7 @@ import { KIND_DEFINITIONS } from "~/world/kinds";
 import { useServices, useStore } from "./hooks";
 import { INSPECTOR_VIEWS, inspectorCounts, parseAt } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
+import { useDocumentName } from "./names";
 import { useActiveTab } from "./tab-routes";
 import { InboxFoot, TopicsPanel } from "./topics";
 
@@ -122,11 +123,11 @@ function ManuscriptPanel({
   const documents = useStore(workspace.documents);
   const entries = useStore(worldIndex.entries);
   const navigate = useNavigate();
-  const titleOf = (id: string) =>
-    documents.find((document) => document.id === id)?.title ?? "Untitled";
+  const nameOf = useDocumentName();
+  const titleOf = (id: string) => nameOf(id) ?? "Untitled";
 
   const create = async () => {
-    const created = await workspace.commands.createDocument();
+    const created = await manuscript.createScene();
     if (created.isErr()) return onError(created.error);
     await navigate({
       to: "/doc/$documentId",
@@ -135,6 +136,7 @@ function ManuscriptPanel({
   };
 
   const view = state.kind === "ready" ? state.view : null;
+  // Documents that are no scene's prose and no world entry: drafts.
   const loose = documents.filter(
     (document) => !view?.scenes.has(document.id) && !entries.has(document.id),
   );
@@ -153,28 +155,30 @@ function ManuscriptPanel({
           titleOf={titleOf}
         />
       ))}
+      {view && view.books.length === 0 && (
+        <section className="rail-section" aria-labelledby="rail-reading">
+          <div className="rail-label">
+            <h2 id="rail-reading">Reading order</h2>
+          </div>
+          <p className="rail-empty">No scenes yet.</p>
+        </section>
+      )}
+      <p className="rail-more">
+        <button
+          type="button"
+          className="rail-action"
+          onClick={create}
+          disabled={workspace.readOnly || view === null}
+        >
+          New scene
+        </button>
+      </p>
       {active && view?.scenes.has(active) && <SpeakersPanel scene={active} />}
-      <section className="rail-section" aria-labelledby="rail-drafts">
-        <div className="rail-label">
-          <h2 id="rail-drafts">
-            {view && view.books.length > 0
-              ? "Not in the manuscript"
-              : "Documents"}
-          </h2>
-          <button
-            type="button"
-            className="rail-action"
-            onClick={create}
-            disabled={workspace.readOnly}
-          >
-            New document
-          </button>
-        </div>
-        {loose.length === 0 ? (
-          documents.length === 0 && (
-            <p className="rail-empty">No documents yet.</p>
-          )
-        ) : (
+      {loose.length > 0 && (
+        <section className="rail-section" aria-labelledby="rail-drafts">
+          <div className="rail-label">
+            <h2 id="rail-drafts">Not in the manuscript</h2>
+          </div>
           <ul className="document-list">
             {loose.map((document) => (
               <li key={document.id}>
@@ -188,8 +192,8 @@ function ManuscriptPanel({
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
     </>
   );
 }
@@ -207,7 +211,11 @@ function BookSection({
   return (
     <section className="rail-section" aria-labelledby={labelId}>
       <div className="rail-label">
-        <h2 id={labelId}>{book.title} · reading order</h2>
+        <h2 id={labelId}>
+          {book.title === null
+            ? "Reading order"
+            : `${book.title} · reading order`}
+        </h2>
         <span aria-hidden="true">Time</span>
       </div>
       <div className="reading-order">
@@ -349,6 +357,8 @@ function SpeakersPanel({ scene }: { scene: string }) {
   const documents = useStore(workspace.documents);
   const { speakers } = layerSource.scene(scene);
   const tints = speakerTints(speakers);
+  // Nothing marks speakers yet but the demo's fixtures.
+  if (speakers.length === 0) return null;
   return (
     <section
       className="rail-section rail-speakers"
@@ -357,37 +367,30 @@ function SpeakersPanel({ scene }: { scene: string }) {
       <div className="rail-label">
         <h2 id="rail-speakers">Speaking in this scene</h2>
       </div>
-      {speakers.length === 0 ? (
-        <p className="rail-empty">No speakers marked yet.</p>
-      ) : (
-        <ul className="speaker-list">
-          {speakers.map((speaker) => {
-            const swatch = (
-              <span
-                className="speaker-swatch"
-                data-say={tints.get(speaker.id)}
-              />
-            );
-            const entry = speaker.entryId;
-            return (
-              <li key={speaker.id}>
-                {entry && documents.some((d) => d.id === entry) ? (
-                  <Link to="/doc/$documentId" params={{ documentId: entry }}>
-                    {swatch}
-                    {speaker.name}
-                  </Link>
-                ) : (
-                  <span>
-                    {swatch}
-                    {speaker.name}
-                    <span className="speaker-new"> · not in the world yet</span>
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className="speaker-list">
+        {speakers.map((speaker) => {
+          const swatch = (
+            <span className="speaker-swatch" data-say={tints.get(speaker.id)} />
+          );
+          const entry = speaker.entryId;
+          return (
+            <li key={speaker.id}>
+              {entry && documents.some((d) => d.id === entry) ? (
+                <Link to="/doc/$documentId" params={{ documentId: entry }}>
+                  {swatch}
+                  {speaker.name}
+                </Link>
+              ) : (
+                <span>
+                  {swatch}
+                  {speaker.name}
+                  <span className="speaker-new"> · not in the world yet</span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

@@ -46,6 +46,7 @@ import { WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
 import { ModelSettingsPage } from "./model-settings";
+import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import {
@@ -579,7 +580,7 @@ function TabStrip({
     useServices();
   const entries = useStore(worldIndex.entries);
   const topics = useStore(talk.topics);
-  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const story = useStore(bible.state);
   // Documents whose last close failed with unsaved changes.
@@ -599,7 +600,7 @@ function TabStrip({
         parseAt(at),
       );
     }
-    return documents.find((document) => document.id === id)?.title ?? "…";
+    return nameOf(id) ?? "…";
   };
   const sceneOf = (id: string) =>
     state.kind === "ready" ? state.view.scenes.get(id) : undefined;
@@ -756,9 +757,18 @@ function StoryTimeStamp({ active }: { active: string | null }) {
 }
 
 function LayerToggles({ documentId }: { documentId: string }) {
-  const { layers } = useServices();
+  const { layers, layerSource } = useServices();
   const state = useStore(layers);
-  const on = layersForScene(state.on, state.subtextScenes, documentId);
+  const scene = {
+    documentId,
+    hasSpeakers: layerSource.scene(documentId).speakers.length > 0,
+  };
+  const on = layersForScene(
+    state.on,
+    state.subtextScenes,
+    documentId,
+    scene.hasSpeakers,
+  );
   return (
     <fieldset className="layer-toggles">
       <legend className="visually-hidden">Layers</legend>
@@ -775,7 +785,7 @@ function LayerToggles({ documentId }: { documentId: string }) {
           }
           onClick={() => {
             performance.mark(`layer-toggle:${layer}`);
-            layers.toggle(layer, documentId);
+            layers.toggle(layer, scene);
           }}
         >
           {LAYER_LABELS[layer]}
@@ -838,7 +848,7 @@ function ContextButton({
 }) {
   const { workspace, worldIndex, generation } = useServices();
   const entries = useStore(worldIndex.entries);
-  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const slip = useStore(generation.slip);
   const { open, unavailable } = useOpenRequest(active);
   const session = active ? workspace.session(active) : undefined;
@@ -846,10 +856,7 @@ function ContextButton({
   const count = useMemo(() => {
     void status;
     if (!session) return 0;
-    const names = entryNames(
-      entries,
-      (id) => documents.find((d) => d.id === id)?.title,
-    );
+    const names = entryNames(entries, nameOf);
     const found = new Set<string>();
     for (const block of textBlocks(session.editor.children)) {
       for (const mention of mentions(block.text, names)) {
@@ -857,7 +864,7 @@ function ContextButton({
       }
     }
     return found.size;
-  }, [session, status, entries, documents, active]);
+  }, [session, status, entries, nameOf, active]);
   const shown = slip !== null && slip.documentId === active;
   return (
     <button

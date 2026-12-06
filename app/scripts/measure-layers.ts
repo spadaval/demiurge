@@ -9,8 +9,15 @@
  * (2560px window), where the scene's pane is still wide enough (960px or
  * more) to keep its gloss column. Exits non-zero if a toggle takes 200 ms or
  * more, moves the prose, or the split's scene pane lacks its gloss column.
+ *
+ * Each Chrome gets its own profile in a fresh temporary directory, and picks
+ * a free debugging port and writes it there, so two checkouts can measure at
+ * once.
  */
 import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const page = fileURLToPath(new URL("../dist/index.html", import.meta.url));
@@ -22,7 +29,6 @@ interface Layout {
   readonly name: string;
   readonly query: string;
   readonly window: string;
-  readonly port: number;
   readonly panes: number;
 }
 
@@ -31,14 +37,12 @@ const LAYOUTS: readonly Layout[] = [
     name: "one pane",
     query: "?demo&measure",
     window: "1440,900",
-    port: 9333,
     panes: 1,
   },
   {
     name: "two panes",
     query: "?demo&measure&split",
     window: "2560,1000",
-    port: 9334,
     panes: 2,
   },
 ];
@@ -51,9 +55,24 @@ interface Target {
   webSocketDebuggerUrl: string;
 }
 
-async function pageTarget(port: number): Promise<Target> {
+/** The port Chrome chose, from the file it writes into its profile. */
+function debuggingPort(profile: string): number | null {
+  try {
+    const [line] = readFileSync(join(profile, "DevToolsActivePort"), "utf8")
+      .split("\n")
+      .filter(Boolean);
+    const port = Number(line);
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pageTarget(profile: string): Promise<Target> {
   for (let i = 0; i < 100; i++) {
     try {
+      const port = debuggingPort(profile);
+      if (port === null) throw new Error("Chrome has not opened its port yet");
       const targets = (await (
         await fetch(`http://127.0.0.1:${port}/json`)
       ).json()) as Target[];
@@ -107,6 +126,7 @@ interface Result {
 
 /** Runs one layout in its own Chrome; true if it passes. */
 async function measure(layout: Layout): Promise<boolean> {
+  const profile = mkdtempSync(join(tmpdir(), "demiurge-measure-"));
   const chrome = spawn(
     "google-chrome",
     [
@@ -114,14 +134,14 @@ async function measure(layout: Layout): Promise<boolean> {
       "--disable-gpu",
       "--allow-file-access-from-files",
       `--window-size=${layout.window}`,
-      `--remote-debugging-port=${layout.port}`,
-      `--user-data-dir=/tmp/demiurge-measure-${layout.port}`,
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
       `file://${page}${layout.query}#/`,
     ],
     { stdio: "ignore" },
   );
   try {
-    const target = await pageTarget(layout.port);
+    const target = await pageTarget(profile);
     const socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve) => socket.addEventListener("open", resolve));
     let ready = false;
@@ -162,7 +182,12 @@ async function measure(layout: Layout): Promise<boolean> {
     for (const problem of problems) console.log(`FAIL: ${problem}`);
     return problems.length === 0;
   } finally {
-    chrome.kill();
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      const exited = new Promise((resolve) => chrome.once("exit", resolve));
+      chrome.kill();
+      await exited;
+    }
+    rmSync(profile, { recursive: true, force: true });
   }
 }
 

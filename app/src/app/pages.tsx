@@ -1,8 +1,9 @@
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
+import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
-import type { CommandError } from "~/workspace/workspace";
+import { type CommandError, UNTITLED } from "~/workspace/workspace";
 import { SceneTalkAction } from "./anchored-talk";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
@@ -180,39 +181,83 @@ function DocumentView({ session }: { session: DocumentSession }) {
 }
 
 /**
- * Commits the title on Enter, when focus leaves, or when the field goes
- * away before either (focusing another pane moves the editor there, which
- * unmounts this field before the browser blurs it).
+ * The document's name, committed on Enter, when focus leaves, or when the
+ * field goes away before either (focusing another pane moves the editor
+ * there, which unmounts this field before the browser blurs it). A scene's
+ * prose shows and renames the scene (its name is stored once, on the
+ * scene); a loose document, itself. A rename that fails is shown under it.
  */
 function TitleField({ session }: { session: DocumentSession }) {
-  const workspace = useWorkspace();
-  const title = useStore(session.title);
+  const { manuscript, bible } = useServices();
+  const story = useStore(bible.state);
+  const own = useStore(session.title);
+  const scene =
+    story.kind === "ready"
+      ? sceneOfDocument(story.story, session.documentId)
+      : undefined;
+  const title = scene?.title ?? own;
   const [draft, setDraft] = useState(title);
-  useEffect(() => setDraft(title), [title]);
-  // What an unmount must commit: the latest draft, unless already sent.
-  const pending = useRef({ draft, title, sent: title });
-  pending.current = { ...pending.current, draft, title };
+  const [problem, setProblem] = useState<string | null>(null);
+  // Whether the writer has typed since the last commit, the name last
+  // committed, and how many renames are still on their way.
+  const edited = useRef(false);
+  const submitted = useRef<string | null>(null);
+  const pending = useRef(0);
+  const latest = useRef(0);
+  // Take the stored name unless it would replace newer typing, or it is an
+  // earlier rename landing while a later one is still on its way.
+  useEffect(() => {
+    if (edited.current) return;
+    if (pending.current > 0 && title !== submitted.current) return;
+    setDraft(title);
+  }, [title]);
   const commit = () => {
-    const { draft, title, sent } = pending.current;
-    if (draft === title || draft === sent) return;
-    pending.current.sent = draft;
-    void workspace.commands.renameDocument(session.documentId, draft);
+    if (!edited.current) return;
+    edited.current = false;
+    submitted.current = draft.trim() || UNTITLED;
+    pending.current += 1;
+    const attempt = ++latest.current;
+    void manuscript.rename(session.documentId, draft).then((renamed) => {
+      pending.current -= 1;
+      // Only the latest commit speaks for the field.
+      if (attempt !== latest.current) return;
+      if (renamed.isErr()) {
+        // The rejected name is still in the box: Enter or leaving the field
+        // tries it again, unless the writer has typed since.
+        edited.current = true;
+        setProblem(
+          `The name was not saved. ${describeCommandError(renamed.error)}`,
+        );
+      } else {
+        setProblem(null);
+      }
+    });
   };
   const latestCommit = useRef(commit);
   latestCommit.current = commit;
   useEffect(() => () => latestCommit.current(), []);
   return (
-    <input
-      className="title-field"
-      aria-label="Title"
-      value={draft}
-      readOnly={session.readOnly}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
+    <>
+      <input
+        className="title-field"
+        aria-label="Title"
+        value={draft}
+        readOnly={session.readOnly}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+      {problem !== null && (
+        <p className="save-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
   );
 }
 
