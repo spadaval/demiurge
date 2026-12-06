@@ -1,4 +1,4 @@
-import { errAsync, ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import { sceneNow } from "~/story/learning";
@@ -63,6 +63,15 @@ export interface Manuscript {
    */
   createScene(): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
+   * Renames a document and, when it is a bible scene's prose, the scene with
+   * it: a scene's name is its document's title. (A rename of the scene in the
+   * bible, by the inspector or the story agent, renames the document.)
+   */
+  renameDocument(
+    documentId: string,
+    title: string,
+  ): ResultAsync<void, CommandError>;
+  /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
    */
@@ -111,6 +120,33 @@ export function createAppManuscript(
   };
   bible.state.subscribe(show);
 
+  // A linked scene renamed in the bible renames its document, so the
+  // manuscript and the bible never name one scene two ways.
+  let named: Story | null = null;
+  bible.state.subscribe(() => {
+    const current = bible.state.get();
+    if (current.kind !== "ready") return;
+    const before = named;
+    named = current.story;
+    if (before === null || workspace.readOnly) return;
+    const was = new Map(before.scenes.map((scene) => [scene.id, scene.title]));
+    for (const scene of current.story.scenes) {
+      const previous = was.get(scene.id);
+      if (
+        scene.documentId === undefined ||
+        previous === undefined ||
+        previous === scene.title
+      ) {
+        continue;
+      }
+      const document = workspace.documents
+        .get()
+        .find((summary) => summary.id === scene.documentId);
+      if (document === undefined || document.title === scene.title) continue;
+      void workspace.commands.renameDocument(document.id, scene.title);
+    }
+  });
+
   const refresh = async () => {
     const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
     if (loaded.isErr()) {
@@ -147,6 +183,24 @@ export function createAppManuscript(
       .map(() => ({ documentId: document.id }));
   };
 
+  const renameDocument = (documentId: string, title: string) =>
+    workspace.commands.renameDocument(documentId, title).andThen(() => {
+      const story = bible.state.get();
+      const scene =
+        story.kind === "ready"
+          ? story.story.scenes.find((s) => s.documentId === documentId)
+          : undefined;
+      // As the workspace stores it.
+      const name = title.trim() || UNTITLED;
+      if (scene === undefined || scene.title === name) {
+        return okAsync<void, CommandError>(undefined);
+      }
+      return bible
+        .execute({ type: "updateScene", id: scene.id, title: name })
+        .mapErr(describeSceneError)
+        .map(() => undefined);
+    });
+
   const segmentModels = (documentId: string) =>
     storage.annotations.listForDocument(documentId).map(
       (records) =>
@@ -168,7 +222,14 @@ export function createAppManuscript(
         ),
     );
 
-  return { timeline, state, refresh, createScene, segmentModels };
+  return {
+    timeline,
+    state,
+    refresh,
+    createScene,
+    renameDocument,
+    segmentModels,
+  };
 }
 
 /**

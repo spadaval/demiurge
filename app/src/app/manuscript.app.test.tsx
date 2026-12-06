@@ -11,6 +11,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { loadStory } from "~/story/store";
+import { refLabel } from "~/story/touches";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -228,7 +229,7 @@ test("a scene with no speakers starts with no layer on; the bible's apparatus is
 
 test("the demo's rail reads its bible: Book One, chapters numbered", async () => {
   const { seedDemoWorld } = await import("~/demo/ninefold");
-  const demo = await seedDemoWorld("w", {});
+  const demo = await seedDemoWorld("w", { allLayers: false });
   const { view } = await renderWorld(demo.storage);
   expect(view.querySelector(".rail h2")?.textContent).toBe(
     "Book One · reading order",
@@ -244,3 +245,54 @@ test("the demo's rail reads its bible: Book One, chapters numbered", async () =>
     "5.1 Undertow",
   ]);
 });
+
+test("naming a scene in its title field names its bible scene; renaming the scene names its document", async () => {
+  const { view, services, storage } = await renderWorld();
+  await newScene(view);
+  const field = view.querySelector<HTMLInputElement>(".title-field");
+  if (!field) throw new Error("No title field");
+  await act(async () => field.focus());
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setValue?.call(field, "The storm");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => field.blur());
+  const named = async () => (await loadStory(storage))._unsafeUnwrap().scenes;
+  for (let i = 0; i < 40 && (await named())[0]?.title !== "The storm"; i++) {
+    await settle();
+  }
+  const [scene] = await named();
+  expect(scene?.title).toBe("The storm");
+  const id = scene?.id ?? "";
+  const documentId = scene?.documentId ?? "";
+  expect(refLabel(await story(storage), { kind: "scene", id })).toBe(
+    "The storm",
+  );
+  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
+    "The storm",
+  );
+
+  // The inspector or the agent renames the scene: the manuscript follows.
+  await act(async () => {
+    (
+      await services.bible.execute({
+        type: "updateScene",
+        id,
+        title: "Landfall",
+      })
+    )._unsafeUnwrap();
+    await services.bible.refresh();
+  });
+  await until(() => sceneRows(view).includes("1 Landfall"));
+  expect(sceneRows(view)).toEqual(["1 Landfall"]);
+  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
+    "Landfall",
+  );
+});
+
+const story = async (storage: StorageAdapter) =>
+  (await loadStory(storage))._unsafeUnwrap();

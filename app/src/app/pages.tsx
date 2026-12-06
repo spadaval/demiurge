@@ -104,13 +104,13 @@ function DocumentView({ session }: { session: DocumentSession }) {
 
 /** Commits the title on Enter or when focus leaves. */
 function TitleField({ session }: { session: DocumentSession }) {
-  const workspace = useWorkspace();
+  const { manuscript } = useServices();
   const title = useStore(session.title);
   const [draft, setDraft] = useState(title);
   useEffect(() => setDraft(title), [title]);
   const commit = () => {
     if (draft !== title) {
-      void workspace.commands.renameDocument(session.documentId, draft);
+      void manuscript.renameDocument(session.documentId, draft);
     }
   };
   return (
