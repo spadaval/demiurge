@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-fhxl
 title: Move Generate next (fire-first) + Prompt inline at the active block and collapse Layers behind a popover
-status: in_review
+status: changes_requested
 mission: worldcrafter-ejbb
 labels:
 - ui
