@@ -23,3 +23,9 @@ Ruling: fix it, and not with another patch to the lock. `architecture.md` §4 no
 ## 2026-12-06: `worldcrafter-rmce` landed without a context menu
 
 The lead's note asked for an "Open to the side" entry in a reference's context menu. The app has no context menu anywhere and `DESIGN.md` describes none in detail, so the implementer left it out; `⌘`/`Ctrl`-click opens a reference beside. Accepted: the entry is now part of `worldcrafter-5eu0`, with the tab menu, outside the mission.
+
+## 2026-12-06: `worldcrafter-vv7s` merged; its leftovers filed, and `worldcrafter-c3b8` told what to look at
+
+`worldcrafter-vv7s` merged after two rounds. Round 2 left one finding it recommended deferring: two books with the same title share a fold. It is `worldcrafter-4uym`, outside the mission. Arrow-key movement through the trees, which `DESIGN.md` describes and no Done when line asked for, is `worldcrafter-xoxn`, also outside.
+
+The implementer could not screenshot a fresh world, because headless Chrome has no IndexedDB on a `file://` page. `worldcrafter-c3b8` now says to serve the build over HTTP, to check Home's three states and the stacked sidebar in a real world, and to keep its screenshots in the item's folder so they last until Sumeet reads the Report.

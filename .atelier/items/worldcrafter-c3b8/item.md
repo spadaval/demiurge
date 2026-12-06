@@ -39,6 +39,11 @@ Run an end-to-end real-browser walkthrough of the built app (on a fresh real wor
 - Moving a tab between panes is `worldcrafter-5eu0`, outside this mission; do not verify it here.
 - `worldcrafter-v21q`'s Article sheet has not been seen in a browser. Check its layout at all three widths: the title, the prose column, the Infobox and "In the Manuscript". Screenshot an actor's article for Sumeet, and say in the Report that it no longer has the record sheet's Touches / Touched by list (the Infobox and backlinks replace it), so he can judge whether anything is missed.
 - Also walk Settings (`worldcrafter-ah3e`): Test connection against a wrong URL, and Export, then Import into a fresh browser profile through the `?import` page.
+- Headless Chrome has no IndexedDB on a `file://` page, which is why `worldcrafter-vv7s` has no screenshot of a fresh world. Serve `app/dist/` over HTTP after `bun run build`: start a static server as a background process, on a port of its own, and stop it before you finish. That is not the dev server `AGENTS.md` forbids, but do not use `vite` or any watch command for it.
+- Check what `worldcrafter-vv7s` landed and nobody has seen in a real world: Home in its three states (no model set, no scenes, a scene to continue) with each action, the stacked Story and World sections with a folded book and chapter, the foot's three rows and its "World Talk · N" count, `⌘B` from inside the prose editor, and the drawer at 860px. Screenshot Home and the sidebar at each width.
+- Known and filed, so do not fix them here: two books with one title fold together (`worldcrafter-4uym`), no arrow-key movement in the trees (`worldcrafter-xoxn`), no context menus (`worldcrafter-5eu0`), no hint in the Layers popover (`worldcrafter-z2a8`), and Import may replace a world that has content (`worldcrafter-58ir`).
+- Save the screenshots for Sumeet in `.atelier/items/worldcrafter-c3b8/screenshots/`, named by width and surface (`1440-home-no-model.png`), and link each from the Report. Keep to about twenty and compress them; a temporary folder does not last until he reads the Report.
+- For inline `Generate next` use a scripted local endpoint that speaks the completions API, as the tests' fake model does. Do not call an outside provider.
 
 ## Scope
 
