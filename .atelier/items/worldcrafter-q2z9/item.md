@@ -1,0 +1,37 @@
+---
+schema: atelier.item
+schema_version: 3
+id: worldcrafter-q2z9
+title: Migrate ?demo seed and docs (PRODUCT.md, story-model.md) to the unified World/Story model
+status: open
+mission: worldcrafter-ux8o
+labels:
+- docs
+- demo
+priority: medium
+blocked_by:
+- worldcrafter-htym
+- worldcrafter-xwae
+- worldcrafter-v21q
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-06T06:47:21.457174648Z
+---
+
+## Goal
+
+Bring `?demo` (`app/src/demo/ninefold.ts`) and the product/model documentation (`PRODUCT.md`, `docs/rebuild/story-model.md`) onto the unified World Wiki + Story model so `?demo` exercises the exact same real-world code paths (starter folders, Wiki articles + Infoboxes, unified `Story.scenes` without legacy `runOutlineCommand` / `worldEntries`).
+
+Owed to the Outcome: zero divergence between `?demo` and real worlds, and accurate docs reflecting the Diegetic (World) vs. Narrative (Story) split.
+
+## Done when
+
+- [ ] `app/src/demo/ninefold.ts` seeds starter folders, Wiki articles, and unified bible scenes without calling legacy `runOutlineCommand` or creating legacy `worldEntries`.
+- [ ] `PRODUCT.md` and `docs/rebuild/story-model.md` document the World (Diegetic Wiki + Infobox) vs. Story (Narrative telling) boundary and retire the undecided note at `PRODUCT.md:68`.
+- [ ] `cd app && bun run check` passes.
+
+## Scope
+
+In: `app/src/demo/ninefold.ts`, `PRODUCT.md`, `docs/rebuild/story-model.md`, and demo tests. Out: deleting unused legacy storage migration readers (kept for backward-compatible loading of old backups).
