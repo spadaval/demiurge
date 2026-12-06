@@ -13,7 +13,7 @@ blocked_by: []
 implementers:
 - mcp:launch:63dce6f2ddc443f4b8a9990c45cc3465bc092a829b375e73ac37e42be158f814
 ready: null
-trivial: null
+trivial: 'One wait condition in one test, no app code: it now waits for the streamed text before pressing Escape, as the test below it does. Reproduced the timeout under load (4 of 6 failed) and the fix (6 of 6 pass).'
 caused_by: worldcrafter-fhxl
 created_at: 2026-12-06T19:23:46.727757638Z
 ---
