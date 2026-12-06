@@ -3,7 +3,7 @@ import { errAsync, type ResultAsync } from "neverthrow";
 import type { ToolCall } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
-import type { ToolCommandType } from "./commands";
+import type { StoryCommandType } from "./commands";
 import documentsFile from "./fixtures/lighthouse.documents.json";
 import { loadStory, saveStory } from "./store";
 import { parseStory, type Story } from "./story";
@@ -68,7 +68,7 @@ const writeTimes = async () =>
   (await value(storage.storyRecords.list())).map((r) => r.updatedAt);
 
 describe("the registry", () => {
-  const COMMANDS: Record<ToolCommandType, true> = {
+  const COMMANDS: Record<StoryCommandType, true> = {
     setPremise: true,
     addActor: true,
     updateActor: true,
@@ -124,6 +124,15 @@ describe("the registry", () => {
     addObject: true,
     updateObject: true,
     removeObject: true,
+    addEntity: true,
+    updateEntity: true,
+    removeEntity: true,
+    setArticleDocument: true,
+    fileArticle: true,
+    addFolder: true,
+    renameFolder: true,
+    moveFolder: true,
+    removeFolder: true,
     addCount: true,
     updateCount: true,
     removeCount: true,
@@ -151,6 +160,8 @@ describe("the registry", () => {
       "list",
       "touches",
       "scenes",
+      "backlinks",
+      "wiki",
       "readerOrder",
       "span",
       "trace",
@@ -734,5 +745,233 @@ describe("runStoryCommand", () => {
     );
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error.kind).toBe("refused");
+  });
+});
+
+describe("the World Wiki tools", () => {
+  const story = () => value(loadStory(storage));
+
+  test("adds, renames, moves and removes folders", async () => {
+    await succeeded("mutation", "addFolder", {
+      id: "coast",
+      name: "Coast",
+      parentId: "starter-places",
+    });
+    await succeeded("mutation", "addFolder", {
+      id: "reefs",
+      name: "Reef",
+      parentId: "coast",
+    });
+    await succeeded("mutation", "renameFolder", { id: "reefs", name: "Reefs" });
+    await succeeded("mutation", "moveFolder", { id: "reefs", parentId: null });
+    expect((await story()).folders.find((f) => f.id === "reefs")).toEqual({
+      id: "reefs",
+      name: "Reefs",
+      parentId: null,
+      order: 3,
+    });
+    await succeeded("mutation", "fileArticle", {
+      ref: "entity:skerry-point",
+      folderId: "coast",
+    });
+    await succeeded("mutation", "removeFolder", { id: "coast" });
+    const after = await story();
+    expect(after.folders.some((f) => f.id === "coast")).toBe(false);
+    // What was in it moves up into its parent.
+    expect(after.entities.find((e) => e.id === "skerry-point")?.folderId).toBe(
+      "starter-places",
+    );
+  });
+
+  test("files a new record in its kind's starter folder, or where it is told", async () => {
+    await succeeded("mutation", "addEntity", {
+      id: "harbour",
+      name: "The harbour",
+      kind: "place",
+      notes: "",
+    });
+    await succeeded("mutation", "addEntity", {
+      id: "tides",
+      name: "Tides",
+      kind: "natural_law",
+      notes: "",
+    });
+    await succeeded("mutation", "addEntity", {
+      id: "quay",
+      name: "The quay",
+      kind: "place",
+      notes: "",
+      folderId: null,
+    });
+    await succeeded("mutation", "addActor", {
+      id: "harbourmaster",
+      name: "The harbourmaster",
+      kind: "person",
+      notes: "",
+      folderId: "keepers",
+    });
+    // The fixture has no Objects folder, so a new object goes at the top.
+    await succeeded("mutation", "addObject", {
+      id: "rope",
+      name: "The tow rope",
+      notes: "",
+    });
+    const after = await story();
+    const folderOf = (id: string) =>
+      [...after.entities, ...after.actors, ...after.objects].find(
+        (r) => r.id === id,
+      )?.folderId;
+    expect(folderOf("harbour")).toBe("starter-places");
+    expect(folderOf("tides")).toBeUndefined();
+    expect(folderOf("quay")).toBeUndefined();
+    expect(folderOf("harbourmaster")).toBe("keepers");
+    expect(folderOf("rope")).toBeUndefined();
+  });
+
+  test("updates and removes an entity", async () => {
+    await succeeded("mutation", "updateEntity", {
+      id: "skerry-point",
+      name: "Skerry Reef",
+    });
+    expect((await story()).entities[0]).toMatchObject({
+      name: "Skerry Reef",
+      kind: "place",
+      folderId: "starter-places",
+    });
+    await succeeded("mutation", "removeEntity", { id: "skerry-point" });
+    expect((await story()).entities).toEqual([]);
+  });
+
+  test("links and unlinks an article's document, and show says so", async () => {
+    await succeeded("mutation", "setArticleDocument", {
+      ref: "entity:skerry-point",
+      documentId: "doc-skerry-point",
+    });
+    const linked = await succeeded("query", "show", {
+      ref: "entity:skerry-point",
+    });
+    expect(linked.lines).toContain("folder: Places (starter-places)");
+    expect(linked.lines).toContain("article document: doc-skerry-point");
+    await succeeded("mutation", "setArticleDocument", {
+      ref: "entity:skerry-point",
+      documentId: null,
+    });
+    await succeeded("mutation", "fileArticle", {
+      ref: "entity:skerry-point",
+      folderId: null,
+    });
+    const unlinked = await succeeded("query", "show", {
+      ref: "entity:skerry-point",
+    });
+    expect(unlinked.lines).toContain("folder: none (top level)");
+    expect(unlinked.lines).toContain("article document: none");
+    const lamp = await succeeded("query", "show", { ref: "object:lamp" });
+    expect(lamp.lines).toContain("article document: doc-lamp");
+  });
+
+  test("backlinks lists the scenes in telling order and the records naming it", async () => {
+    await succeeded("mutation", "setSceneLinks", {
+      id: "confession",
+      how: "reveals",
+      refs: ["entity:skerry-point"],
+    });
+    await succeeded("mutation", "setSceneLinks", {
+      id: "arrival",
+      how: "plants",
+      refs: ["entity:skerry-point"],
+    });
+    await succeeded("mutation", "addFact", {
+      id: "reef-shallow",
+      text: "The reef is shallow at low tide.",
+      about: ["entity:skerry-point"],
+    });
+    const result = await succeeded("query", "backlinks", {
+      ref: "entity:skerry-point",
+    });
+    expect(result.data).toMatchObject({
+      scenes: [
+        { id: "arrival", index: 0, links: ["plants"] },
+        { id: "confession", links: ["reveals"] },
+      ],
+      facts: [
+        { id: "oil-runs-out", how: ["about"] },
+        { id: "reef-shallow", how: ["about"] },
+      ],
+    });
+    expect(result.lines[0]).toBe("scenes, in telling order:");
+  });
+
+  test("wiki lists the folders with their IDs and the articles in each", async () => {
+    const result = await succeeded("query", "wiki", {});
+    expect(result.lines).toContain("folder starter-places: Places");
+    expect(result.lines).toContain("  entity:skerry-point Skerry Point");
+    expect(result.data).toMatchObject({
+      folders: [
+        { id: "starter-people", folders: [{ id: "keepers" }] },
+        { id: "starter-places", articles: ["entity:skerry-point"] },
+      ],
+    });
+  });
+
+  test("refuses an unknown folder, without writing", async () => {
+    const before = await writeTimes();
+    for (const [name, args] of [
+      ["fileArticle", { ref: "entity:skerry-point", folderId: "nowhere" }],
+      ["addFolder", { id: "x", name: "X", parentId: "nowhere" }],
+      ["moveFolder", { id: "keepers", parentId: "nowhere" }],
+      [
+        "addEntity",
+        { id: "x", name: "X", kind: "place", notes: "", folderId: "nowhere" },
+      ],
+    ] as const) {
+      expect(await refused(name, args)).toEqual({
+        kind: "refused",
+        code: "unknown_id",
+        message: "folder nowhere does not exist",
+      });
+    }
+    expect(await writeTimes()).toEqual(before);
+  });
+
+  test("refuses a folder moved inside itself or a folder inside it", async () => {
+    expect(
+      await refused("moveFolder", {
+        id: "starter-people",
+        parentId: "keepers",
+      }),
+    ).toEqual({
+      kind: "refused",
+      code: "self_relation",
+      message:
+        "folder starter-people can't go inside folder keepers, which is inside it",
+    });
+    expect(
+      await refused("moveFolder", { id: "keepers", parentId: "keepers" }),
+    ).toMatchObject({ code: "self_relation" });
+  });
+
+  test("refuses a document another article or a scene links", async () => {
+    expect(
+      await refused("setArticleDocument", {
+        ref: "entity:skerry-point",
+        documentId: "doc-lamp",
+      }),
+    ).toEqual({
+      kind: "refused",
+      code: "invalid_command",
+      message: "document doc-lamp is already linked by object lamp",
+    });
+    expect(
+      await refused("setArticleDocument", {
+        ref: "entity:skerry-point",
+        documentId: "doc-arrival",
+      }),
+    ).toMatchObject({ code: "invalid_command" });
+  });
+
+  test("refuses filing a record that isn't an article", async () => {
+    expect(
+      await refused("fileArticle", { ref: "scene:arrival", folderId: null }),
+    ).toMatchObject({ kind: "refused", code: "invalid_command" });
   });
 });

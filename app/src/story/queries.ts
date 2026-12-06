@@ -1,7 +1,7 @@
 /**
  * The story's read queries (`show`, `list`, `touches`, `scenes`,
  * `reader-order`, `span`, `trace`, `mentions`, `gaps`, `contradictions`,
- * `render`), as pure functions of a story. Each returns the lines the CLI
+ * `render`, and the story tools' `backlinks` and `wiki`), as pure functions of a story. Each returns the lines the CLI
  * prints and, beside them, the same answer as data, with refs written as
  * text (`drive:shut`) so a tool result can hold it as JSON. Two hold the
  * story's own shapes: `show` gives the record as stored, and `trace` the
@@ -57,6 +57,7 @@ import {
 } from "./render";
 import { scenesTouching } from "./scenes";
 import {
+  type Article,
   type Candidate,
   type GapKind,
   type Knowledge,
@@ -74,6 +75,7 @@ import {
 } from "./story";
 import { TOUCH_KINDS, type TouchGroups, whatThisTouches } from "./touches";
 import { type Prose, type Suspect, traceDependents } from "./trace";
+import { type WikiArticle, type WikiTreeFolder, wikiTree } from "./wiki";
 
 /**
  * Where a story's scene prose is and how to name it: files beside the story
@@ -135,6 +137,28 @@ export type ListKind = (typeof LIST_KINDS)[number];
 export const GAPS_ADVISORY =
   "Optional prompts, not problems: places you could add a link or a record. None is a reason to cut or merge anything true; a record can stay unlinked.";
 
+/**
+ * Where an actor, object or entity sits in the World Wiki: its folder, and
+ * the document holding its article, if one is linked.
+ */
+function articleLines(story: Story, article: Article): string[] {
+  const { folderId, documentId } = article;
+  const folder =
+    folderId === undefined
+      ? undefined
+      : story.folders.find((f) => f.id === folderId);
+  return [
+    folderId === undefined
+      ? "folder: none (top level)"
+      : folder === undefined
+        ? `folder: ${folderId} (missing, so shown at the top level)`
+        : `folder: ${folder.name} (${folder.id})`,
+    documentId === undefined
+      ? "article document: none"
+      : `article document: ${documentId}`,
+  ];
+}
+
 function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
   const field = (name: string, value: string) =>
     value.trim() === "" ? [] : [`${name}: ${value}`];
@@ -158,6 +182,7 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         `name: ${actor.name}`,
         `kind: ${actor.kind}`,
         ...field("notes", actor.notes),
+        ...articleLines(story, actor),
         ...ids(
           "drives",
           "drive",
@@ -376,6 +401,7 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         ...head,
         `name: ${object.name}`,
         ...field("notes", object.notes),
+        ...articleLines(story, object),
         ...ids("planted in", "scene", scenesWith("plants")),
         ...ids("paid off in", "scene", scenesWith("paysOff")),
         ...participations(story, ref),
@@ -389,6 +415,7 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         `name: ${entity.name}`,
         `kind: ${entity.kind}`,
         ...field("notes", entity.notes),
+        ...articleLines(story, entity),
         ...participations(story, ref),
       ];
     }
@@ -1430,5 +1457,96 @@ export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
     events: byId(events),
     drives: byId(drives),
     openQuestions: byId(openQuestions),
+  };
+}
+
+/** `backlinks <ref>`: everything in the bible that names a record, and how. */
+export function backlinksQuery(
+  story: Story,
+  ref: Ref,
+): Result<QueryResult<EntityBacklinks>, QueryError> {
+  if (!refExists(story, ref)) return err(missing(ref));
+  const found = entityBacklinks(story, ref);
+  const records = (name: string, kind: RefKind, items: RecordBacklink[]) =>
+    items.length === 0
+      ? []
+      : [
+          `${name}:`,
+          ...items.map(
+            (item) =>
+              `  ${describe(story, { kind, id: item.id })}: ${item.how.join(", ")}`,
+          ),
+        ];
+  const lines = [
+    ...(found.scenes.length === 0
+      ? []
+      : [
+          "scenes, in telling order:",
+          ...found.scenes.map(
+            (scene) =>
+              `  ${scene.index + 1}. ${describe(story, { kind: "scene", id: scene.id })}: ${scene.links.join(", ")}`,
+          ),
+        ]),
+    ...records("facts", "fact", found.facts),
+    ...records("events", "event", found.events),
+    ...records("drives", "drive", found.drives),
+    ...records("open questions", "openQuestion", found.openQuestions),
+  ];
+  return ok({
+    lines:
+      lines.length === 0
+        ? [`nothing in the bible names ${formatRef(ref)}`]
+        : lines,
+    data: found,
+  });
+}
+
+/** A folder of the Wiki as `wikiQuery` gives it as data. */
+export type WikiFolderData = {
+  id: string;
+  name: string;
+  folders: WikiFolderData[];
+  /** Refs of the articles in it, as text (`entity:harbour`). */
+  articles: string[];
+};
+
+const articleRef = ({ kind, record }: WikiArticle) =>
+  formatRef({ kind, id: record.id });
+
+/**
+ * `wiki`: the World Wiki's folders as a tree, with their IDs and the
+ * articles in each; the articles in no folder come last.
+ */
+export function wikiQuery(story: Story): QueryResult<{
+  folders: WikiFolderData[];
+  articles: string[];
+}> {
+  const tree = wikiTree(story);
+  const data = (node: WikiTreeFolder): WikiFolderData => ({
+    id: node.folder.id,
+    name: node.folder.name,
+    folders: node.folders.map(data),
+    articles: node.articles.map(articleRef),
+  });
+  const articleLine = (indent: string) => (article: WikiArticle) =>
+    `${indent}${articleRef(article)} ${article.record.name}${article.record.documentId === undefined ? "" : " (has an article document)"}`;
+  const folderLines =
+    (indent: string) =>
+    (node: WikiTreeFolder): string[] => [
+      `${indent}folder ${node.folder.id}: ${node.folder.name}`,
+      ...node.folders.flatMap(folderLines(`${indent}  `)),
+      ...node.articles.map(articleLine(`${indent}  `)),
+    ];
+  const lines = [
+    ...tree.folders.flatMap(folderLines("")),
+    ...(tree.articles.length === 0 ? [] : ["at the top level:"]),
+    ...tree.articles.map(articleLine("  ")),
+  ];
+  return {
+    lines: lines.length === 0 ? ["the Wiki has no folders or articles"] : lines,
+    data: {
+      folders: tree.folders.map(data),
+      articles: tree.articles.map(articleRef),
+    },
   };
 }

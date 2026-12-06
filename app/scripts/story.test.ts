@@ -700,7 +700,7 @@ describe("story CLI", () => {
     ok("set-scene-links", "dock", "plants", "object:hook");
     ok("set-scene-links", "barn", "pays-off", "object:hook");
     expect(ok("show", "object:hook")).toBe(
-      'object:hook\nname: The sack hook\nplanted in: scene:dock ("The dock")\npaid off in: scene:barn ("The barn")\n',
+      'object:hook\nname: The sack hook\nfolder: none (top level)\narticle document: none\nplanted in: scene:dock ("The dock")\npaid off in: scene:barn ("The barn")\n',
     );
 
     ok("set-participant", "death", "object:hook", "--role", "the weapon");

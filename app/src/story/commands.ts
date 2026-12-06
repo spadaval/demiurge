@@ -43,15 +43,22 @@ import {
   type StoryError,
   type WorldEntityKind,
 } from "./story";
+import { type ArticleKind, defaultFolder } from "./wiki";
 
 export type StoryCommand =
   | { type: "setPremise"; premise: string }
+  /**
+   * `folderId` files the new actor in a World Wiki folder, null at the top;
+   * left out, it goes in its kind's starter folder (`defaultFolder`), as do
+   * a new object and entity.
+   */
   | {
       type: "addActor";
       id: string;
       name: string;
       kind: ActorKind;
       notes: string;
+      folderId?: string | null;
     }
   | {
       type: "updateActor";
@@ -266,7 +273,13 @@ export type StoryCommand =
       until?: EventId | null;
     }
   | { type: "removeKnowledge"; id: string }
-  | { type: "addObject"; id: string; name: string; notes: string }
+  | {
+      type: "addObject";
+      id: string;
+      name: string;
+      notes: string;
+      folderId?: string | null;
+    }
   | { type: "updateObject"; id: string; name?: string; notes?: string }
   /** Also removes it as a participant, knowledge of it, and links to it. */
   | { type: "removeObject"; id: string }
@@ -277,6 +290,7 @@ export type StoryCommand =
       name: string;
       kind: WorldEntityKind;
       notes: string;
+      folderId?: string | null;
     }
   | {
       type: "updateEntity";
@@ -466,6 +480,22 @@ export function applyStoryCommand(
       ? refuse("unknown_id", `${what} ${id} does not exist`)
       : ok(found);
   };
+  /**
+   * Where a new article goes: the folder named, which must exist, the top
+   * for null, or its kind's default folder when none is named.
+   */
+  const filing = (
+    kind: ArticleKind,
+    folderId: string | null | undefined,
+  ): Checked<{ folderId?: string }> => {
+    const folder =
+      folderId === undefined ? defaultFolder(story, kind) : folderId;
+    return folder === null
+      ? ok({})
+      : resolve("folder", [folder], (id) => has(story.folders, id)).map(() => ({
+          folderId: folder,
+        }));
+  };
   const question = (id: string) =>
     existing("open question", story.openQuestions, id);
   const withQuestion = (
@@ -498,13 +528,15 @@ export function applyStoryCommand(
       return kept({ ...story, premise: command.premise });
 
     case "addActor": {
-      const { id, name, kind, notes } = command;
-      return fresh("actor", story.actors, id).andThen(() =>
-        kept({
-          ...story,
-          actors: [...story.actors, { id, name, kind, notes }],
-        }),
-      );
+      const { id, name, kind, notes, folderId } = command;
+      return fresh("actor", story.actors, id)
+        .andThen(() => filing(kind, folderId))
+        .andThen((filed) =>
+          kept({
+            ...story,
+            actors: [...story.actors, { id, name, kind, notes, ...filed }],
+          }),
+        );
     }
 
     case "updateActor":
@@ -1428,10 +1460,15 @@ export function applyStoryCommand(
     }
 
     case "addObject": {
-      const { id, name, notes } = command;
-      return fresh("object", story.objects, id).andThen(() =>
-        kept({ ...story, objects: [...story.objects, { id, name, notes }] }),
-      );
+      const { id, name, notes, folderId } = command;
+      return fresh("object", story.objects, id)
+        .andThen(() => filing("object", folderId))
+        .andThen((filed) =>
+          kept({
+            ...story,
+            objects: [...story.objects, { id, name, notes, ...filed }],
+          }),
+        );
     }
 
     case "updateObject":
@@ -1459,13 +1496,15 @@ export function applyStoryCommand(
     }
 
     case "addEntity": {
-      const { id, name, kind, notes } = command;
-      return fresh("entity", story.entities, id).andThen(() =>
-        kept({
-          ...story,
-          entities: [...story.entities, { id, name, kind, notes }],
-        }),
-      );
+      const { id, name, kind, notes, folderId } = command;
+      return fresh("entity", story.entities, id)
+        .andThen(() => filing(kind, folderId))
+        .andThen((filed) =>
+          kept({
+            ...story,
+            entities: [...story.entities, { id, name, kind, notes, ...filed }],
+          }),
+        );
     }
 
     case "updateEntity":
@@ -1922,10 +1961,10 @@ export const WIKI_COMMAND_TYPES = [
 export type WikiCommandType = (typeof WIKI_COMMAND_TYPES)[number];
 
 /**
- * The commands the story agent's tools and the story CLI offer: every one
- * but the World Wiki's, which get tools in `worldcrafter-9tvf`.
+ * The commands the story CLI offers: every one but the World Wiki's. The
+ * story agent's tools offer every command.
  */
-export type ToolCommandType = Exclude<StoryCommandType, WikiCommandType>;
+export type CliCommandType = Exclude<StoryCommandType, WikiCommandType>;
 
 /** A ref to a record that is a World Wiki article. */
 export type ArticleRef = { kind: "actor" | "object" | "entity"; id: string };

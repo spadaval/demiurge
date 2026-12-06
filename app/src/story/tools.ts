@@ -45,13 +45,10 @@ import type {
 import type { StorageAdapter } from "../storage/types";
 import { WORLD_FRAME } from "../time/timeline";
 import { parseSpan, parseWhen } from "./calendar";
-import type {
-  StoryCommand,
-  StoryCommandType,
-  ToolCommandType,
-} from "./commands";
+import type { StoryCommand, StoryCommandType } from "./commands";
 import { type EditReport, editReport, editReportLines } from "./edit-report";
 import {
+  backlinksQuery,
   contradictionsQuery,
   gapsQuery,
   LIST_KINDS,
@@ -66,6 +63,7 @@ import {
   spanQuery,
   touchesQuery,
   traceQuery,
+  wikiQuery,
 } from "./queries";
 import { formatRef } from "./refs";
 import { RENDER_SECTION_NAMES } from "./render";
@@ -89,6 +87,7 @@ import {
   SCENE_LINK_KINDS,
   type Story,
   type StoryError,
+  WORLD_ENTITY_KINDS,
 } from "./story";
 import {
   array,
@@ -332,6 +331,14 @@ const refs = (what: string) => array(ref(), what);
 const noArgs = object({});
 
 const ACTOR_KINDS = ["person", "organization"] as const;
+
+/** Where an add tool files the new article in the World Wiki. */
+const filedIn = (kind: string) =>
+  nullable(
+    string(
+      `The World Wiki folder's ID (the wiki tool lists them); null files it at the top. Left out, it goes in the starter folder for its kind (${kind}) if that folder still exists, else at the top.`,
+    ),
+  );
 const DRIVE_RELATIONS = ["opposes", "allies", "competes"] as const;
 const TIME_RELATIONS = ["before", "after", "during", "simultaneous"] as const;
 
@@ -445,7 +452,7 @@ const fromOne = (what: string) =>
   );
 
 /** Every command, by type: the mapped type makes leaving one out an error. */
-const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
+const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   setPremise: mutation(
     "setPremise",
     "Replace the story's premise.",
@@ -454,12 +461,15 @@ const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
   addActor: mutation(
     "addActor",
     "Add a person or group (organization).",
-    object({
-      id: id("actor"),
-      name: string(),
-      kind: oneOf(ACTOR_KINDS),
-      notes: string(),
-    }),
+    object(
+      {
+        id: id("actor"),
+        name: string(),
+        kind: oneOf(ACTOR_KINDS),
+        notes: string(),
+      },
+      { folderId: filedIn("People or Organizations") },
+    ),
   ),
   updateActor: mutation(
     "updateActor",
@@ -822,7 +832,10 @@ const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
   addObject: mutation(
     "addObject",
     "Add a thing that matters: a knife, a letter.",
-    object({ id: id("object"), name: string(), notes: string() }),
+    object(
+      { id: id("object"), name: string(), notes: string() },
+      { folderId: filedIn("Objects") },
+    ),
   ),
   updateObject: mutation(
     "updateObject",
@@ -833,6 +846,83 @@ const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
     "removeObject",
     "Remove an object, its parts in events, knowledge of it, and links to it; the result lists what went.",
     object({ id: id("object") }),
+  ),
+  addEntity: mutation(
+    "addEntity",
+    "Add a world entity that isn't a person, group or object: a place, culture, magic system, technology, natural law, species, or a note.",
+    object(
+      {
+        id: id("entity"),
+        name: string(),
+        kind: oneOf(WORLD_ENTITY_KINDS),
+        notes: string(),
+      },
+      {
+        folderId: filedIn(
+          "Places, Cultures or Magic; technology, natural_law, species and note have none",
+        ),
+      },
+    ),
+  ),
+  updateEntity: mutation(
+    "updateEntity",
+    "Change an entity's name, kind or notes; fields left out are kept. Its folder stays: move it with fileArticle.",
+    object(
+      { id: id("entity") },
+      { name: string(), kind: oneOf(WORLD_ENTITY_KINDS), notes: string() },
+    ),
+  ),
+  removeEntity: mutation(
+    "removeEntity",
+    "Remove an entity, its parts in events, knowledge of it, and links to it; the result lists what went. Its article document is kept.",
+    object({ id: id("entity") }),
+  ),
+  fileArticle: mutation(
+    "fileArticle",
+    "Put an actor, object or entity's article in a World Wiki folder; folderId null puts it at the top.",
+    object({
+      ref: ref("The actor, object or entity"),
+      folderId: nullable(string("The folder's ID (the wiki tool lists them).")),
+    }),
+  ),
+  setArticleDocument: mutation(
+    "setArticleDocument",
+    "Link an actor, object or entity to the existing document holding its World Wiki article; null unlinks it. One document is one article: a document another article or a scene links is refused. This makes no document and writes no prose.",
+    object({
+      ref: ref("The actor, object or entity"),
+      documentId: nullable(string("The document's ID.")),
+    }),
+  ),
+  addFolder: mutation(
+    "addFolder",
+    "Add a World Wiki folder after its siblings; parentId null puts it at the top.",
+    object({
+      id: id("folder"),
+      name: string(),
+      parentId: nullable(string("The parent folder's ID.")),
+    }),
+  ),
+  renameFolder: mutation(
+    "renameFolder",
+    "Rename a World Wiki folder.",
+    object({ id: id("folder"), name: string() }),
+  ),
+  moveFolder: mutation(
+    "moveFolder",
+    "Move a World Wiki folder into another (parentId null: the top), after its new siblings or at order. A folder can't go inside itself or a folder inside it.",
+    object(
+      { id: id("folder"), parentId: nullable(string("The new parent's ID.")) },
+      {
+        order: number(
+          "Its place among its siblings, which are shown by order, lowest first.",
+        ),
+      },
+    ),
+  ),
+  removeFolder: mutation(
+    "removeFolder",
+    "Remove a World Wiki folder but nothing in it: its folders and articles move up into its parent, or to the top.",
+    object({ id: id("folder") }),
   ),
   addCount: mutation(
     "addCount",
@@ -946,7 +1036,7 @@ const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
 const QUERIES: readonly StoryTool[] = [
   query(
     "show",
-    "One record with its IDs and links, and the record as stored.",
+    "One record with its IDs and links, and the record as stored. For an actor, object or entity, also its World Wiki folder and whether it has an article document.",
     object({ ref: ref() }),
     ({ story, prose }, { ref: r }) => showQuery(story, r, prose),
     true,
@@ -968,6 +1058,18 @@ const QUERIES: readonly StoryTool[] = [
     "The scenes that touch a record, in telling order, and how.",
     object({ ref: ref() }),
     ({ story }, { ref: r }) => scenesQuery(story, r),
+  ),
+  query(
+    "backlinks",
+    "Everything in the bible that names a record (an article, say): the scenes in telling order with how each links it, and the facts, events, drives and open questions that name it. Links only: mentions and trace read text.",
+    object({ ref: ref() }),
+    ({ story }, { ref: r }) => backlinksQuery(story, r),
+  ),
+  query(
+    "wiki",
+    "The World Wiki: its folders as a tree with their IDs, and the articles (actors, objects, entities) in each, then those at the top level.",
+    noArgs,
+    ({ story }) => ok(wikiQuery(story)),
   ),
   query(
     "readerOrder",
