@@ -1,0 +1,37 @@
+---
+schema: atelier.item
+schema_version: 3
+id: worldcrafter-rmce
+title: Wire Wikipedia-style per-page Talk backstage and quiet World Talk / attention queue
+status: open
+mission: worldcrafter-ejbb
+labels:
+- ui
+- talk
+priority: high
+blocked_by:
+- worldcrafter-oo8z
+- worldcrafter-of0g
+- worldcrafter-v21q
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-06T06:47:21.698663956Z
+---
+
+## Goal
+
+Restore the Wikipedia Talk-page "backstage" mental model: give every Scene and Wiki Article a prominent **`Talk`** header action (showing open topic count) that opens or splits its Talk page right beside the page, offer **`Talk about selection`** when prose is selected, remove the ambient `"Nothing in the world inbox"` line from the sidebar footer (showing an attention indicator only when count > 0), and keep World Talk (*Village Pump*) and the cross-story open-topics index quietly accessible.
+
+Owed to the Outcome: Talk feels like the backstage of any page rather than a peer folder, and zero-count inbox noise disappears. Detailed checklist to be refined by the mission lead once `worldcrafter-of0g` lands.
+
+## Done when
+
+- [ ] Every Scene and Wiki Article header displays a clear `Talk` backstage action (with open topic count) that opens or split-opens its scoped Talk page beside the page; text selection offers `Talk about selection`.
+- [ ] `"Nothing in the world inbox"` is never shown when count is 0; an attention indicator appears only when open contradictions or model-raised topics > 0, and World Talk + open topics remain quietly reachable.
+- [ ] `cd app && bun run check` passes.
+
+## Scope
+
+In: `app/src/app/anchored-talk.tsx`, `app/src/app/topics.tsx`, `app/src/app/pages.tsx`, `app/src/app/rail.tsx`, `app/src/app/styles.css`, and tests. Out: agent tool to raise a topic (`worldcrafter-8jrq`) and "Record as fact" proposals (`worldcrafter-gobh`).
