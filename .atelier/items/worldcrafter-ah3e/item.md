@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ah3e
 title: 'Build the Settings sheet at /settings: Models with Test connection, prompt defaults, and World file export and import'
-status: changes_requested
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -75,3 +75,4 @@ Not built, as the lead notes say: Sync & Storage, profile management, replacing 
 - 1-ui9u.1: fixed in 267f3d341533be63a2e34061963a7b89052fc3f5
 - 1-ui9u.2: fixed in 267f3d341533be63a2e34061963a7b89052fc3f5
 - 2-1uyf.1: fixed in 153dda7bf9c6e1018c48c776ba075843c1d07c3c
+- 3-1bpy.1: fixed in 7c3310dc02d84a05961856072ab7f23a83ad4110
