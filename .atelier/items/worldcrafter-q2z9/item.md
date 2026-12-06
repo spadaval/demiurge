@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-q2z9
 title: Migrate ?demo seed and docs (PRODUCT.md, story-model.md) to the unified World/Story model
-status: in_review
+status: approved
 mission: worldcrafter-ux8o
 labels:
 - docs
