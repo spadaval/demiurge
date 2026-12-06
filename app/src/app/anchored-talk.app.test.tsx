@@ -732,3 +732,45 @@ test("the open-topics index groups open topics by what they are about", async ()
   expect(control("World inbox", ".ledger-sheet")).not.toBeNull();
   expect(control("Resolved and archived", ".ledger-sheet")).not.toBeNull();
 });
+
+test("Talk about selection follows its block when the sheet resizes", async () => {
+  // Records each observer, so the test can say the sheet resized.
+  const observers: (() => void)[] = [];
+  const Original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe() {
+      observers.push(() => this.callback([], this as never));
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  try {
+    await openScene();
+    const block = query(".prose p");
+    if (!block) throw new Error("no paragraph");
+    let bottom = 100;
+    block.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: bottom,
+      }) as DOMRect;
+    await select({ path: [0, 0], offset: 9 }, { path: [0, 0], offset: 26 });
+    await until(
+      () => query<HTMLElement>(".talk-selection")?.style.top === "100px",
+      "the action below the block",
+    );
+    // The pane narrows and the paragraph rewraps; the selection stays.
+    bottom = 260;
+    await act(async () => {
+      for (const notify of observers) notify();
+    });
+    expect(query<HTMLElement>(".talk-selection")?.style.top).toBe("260px");
+  } finally {
+    globalThis.ResizeObserver = Original;
+  }
+});

@@ -11,7 +11,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type Point, RangeApi } from "platejs";
 import { useEditorRef, useEditorSelector } from "platejs/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import { bibleScene } from "~/layers/bible";
@@ -205,8 +205,8 @@ export function TalkAboutSelection({
   const [top, setTop] = useState<number | null>(null);
   const shown =
     !readOnly && !talk.readOnly && scene !== undefined && passage !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the selection's last block and the passage are what move it
-  useLayoutEffect(() => {
+  const measure = useRef(() => {});
+  measure.current = () => {
     const anchor = anchorRef.current;
     const node = last === undefined ? undefined : editor.children[last];
     if (!shown || !anchor || !node) return setTop(null);
@@ -224,7 +224,20 @@ export function TalkAboutSelection({
           )
         : null,
     );
-  }, [shown, last, passage, editor]);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the selection's last block and the passage are what move it
+  useLayoutEffect(() => measure.current(), [shown, last, passage, editor]);
+  // A resized sheet (a window, a split, a divider) rewraps the prose. The
+  // anchor mounts once the bible has the scene.
+  const anchored = scene !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the anchor mounts with `anchored`
+  useEffect(() => {
+    const sheet = anchorRef.current?.parentElement;
+    if (!sheet || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure.current());
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [anchored]);
   if (scene === undefined) return null;
   return (
     <div className="inline-generate-anchor" ref={anchorRef}>
