@@ -29,3 +29,14 @@ The lead's note asked for an "Open to the side" entry in a reference's context m
 `worldcrafter-vv7s` merged after two rounds. Round 2 left one finding it recommended deferring: two books with the same title share a fold. It is `worldcrafter-4uym`, outside the mission. Arrow-key movement through the trees, which `DESIGN.md` describes and no Done when line asked for, is `worldcrafter-xoxn`, also outside.
 
 The implementer could not screenshot a fresh world, because headless Chrome has no IndexedDB on a `file://` page. `worldcrafter-c3b8` now says to serve the build over HTTP, to check Home's three states and the stacked sidebar in a real world, and to keep its screenshots in the item's folder so they last until Sumeet reads the Report.
+
+## 2026-12-06: close verification found prose lost in a new article; `worldcrafter-tgoi` added, and the mission waits for it
+
+A fresh GPT-6.1 Sol thread verified `master` at `6c0f69e` against every success criterion. Five lines verified. Two were qualified by one defect: typing continuously into a new article's empty prose loses characters while the first document is made (70 of 128 kept at 1280px, 135 of 199 at 1440px, the loss in the exported JSON too). The lead read the code and agrees with the verifier's candidate: `ArticleProse` drops the draft's editor when the bible shows a `documentId`, and nothing has the caret until the session loads and an effect focuses it.
+
+The Article sheet was built in `worldcrafter-v21q`, in the closed mission `worldcrafter-ux8o`, whose close verification typed a short sentence and did not hit it. It is fixed here because this mission's third criterion says articles can be made in a real world, and its walkthrough claimed every surface works. `worldcrafter-tgoi` is in the mission at high priority, and the mission does not close until it merges. Its lead notes ask for no editor replacement at all, not a shorter gap.
+
+The walkthrough's 21 screenshots predated its own layout fixes, so the verifier retook them at `6c0f69e` and the lead replaced them in `worldcrafter-c3b8`'s folder.
+
+Two items were filed outside the mission from the walkthrough's Report: `worldcrafter-r5p9` (a writer cannot link a scene to an article by hand, so a hand-made world has no backlinks) and `worldcrafter-dy7w` (New scene leaves focus on the page). The walkthrough's remark that the AI segment's outline looks doubled is the double-ruled plate `DESIGN.md` specifies; nothing was filed.
+

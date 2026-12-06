@@ -98,6 +98,8 @@ My first run reported 0 px wrongly (review finding `1-xoxn.1`). In the 900px pan
 
 The screenshots were taken before the gutter fix. In a browser with classic scrollbars, every page is now 15px narrower on the right; nothing else in them changes.
 
+**Lead, 2026-12-06: the screenshots were retaken.** The 21 files in `screenshots/` are now the mission's close verifier's, taken at `6c0f69e` after every fix above, under the same names. The first set showed the three-row pane head this item removed. The world in them is the verifier's (scenes "The Letter" and "The Bridge"), so the captions above still say what each shows, but the words on the page differ.
+
 ### Responses
 
 - 1-xoxn.1: fixed in ec298f7ce27052e580cdfaae0e1ea65ec66bf401
