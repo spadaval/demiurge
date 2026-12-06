@@ -28,3 +28,9 @@ What changed with the ruling: the item's Done when line on migration now says wh
 ## 2026-12-06: the `xwae`/`of0g` conflict resolution was reviewed on its own; two defects filed as `worldcrafter-6xqh`
 
 `worldcrafter-xwae` merged master in after `worldcrafter-of0g` landed and resolved conflicts in `pages.tsx`, `shell.tsx` and `measure-layers.ts` that no reviewer had seen. The lead had GPT-6.1 Sol review that resolution alone. It found nothing in `shell.tsx` or the measurement script, and two defects in `pages.tsx`: a title draft lost when the editor moves between panes, and the read-only copy showing a stale title. Both are `worldcrafter-6xqh`, which blocks `worldcrafter-v21q` because the Wiki article's title field reuses the same state.
+
+## 2026-12-06: split `worldcrafter-v21q`, and refined `worldcrafter-9tvf`
+
+`worldcrafter-xwae` and `worldcrafter-htym` each took three to five review rounds on a large diff. `worldcrafter-v21q` asked for the World rail's folder tree with all its actions and for the Article sheet with prose, Infobox and backlinks in one change. The lead split it: `worldcrafter-okua` is the tree in the rail, `worldcrafter-v21q` keeps the Article sheet. Neither waits on the other. `worldcrafter-vv7s` and `worldcrafter-q2z9` now also wait on `worldcrafter-okua`.
+
+`worldcrafter-9tvf` was refined against what `worldcrafter-htym` landed: the pure commands exist, so it wraps them as tools, adds the backlinks query and one default-folder rule that `worldcrafter-okua` reuses. Agent tools link a document but create none; that is `worldcrafter-h0zg`.
