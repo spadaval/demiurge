@@ -12,7 +12,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { exportWorld } from "~/storage/world-file";
 import { prepareWiki } from "~/story/wiki";
-import type { WriterRole } from "~/workspace/writer-lock";
+import { acquireWriterLock, type WriterRole } from "~/workspace/writer-lock";
 import { importUrl, startImport } from "./import-mode";
 
 declare global {
@@ -190,6 +190,35 @@ describe.each(adapters)("the import page over %s storage", (_, open) => {
     expect((await target.dump())._unsafeUnwrap()).toEqual(before);
     target.close();
   });
+});
+
+describe.each(
+  adapters,
+)("the import page without a writer lock, over %s storage", (_, open) => {
+  for (const [why, locks] of [
+    ["no Web Locks", undefined],
+    [
+      "a lock request that fails",
+      { request: () => Promise.reject(new Error("refused")) },
+    ],
+  ] as const) {
+    test(`with ${why}, it imports nothing and says it couldn't get sole access`, async () => {
+      const target = await open();
+      (await prepareWiki(target, 1))._unsafeUnwrap();
+      const before = (await target.dump())._unsafeUnwrap();
+      // The role the real lock gives in that browser.
+      const role = await acquireWriterLock(locks, "default");
+      expect(role).toBe("unguarded");
+      const { calls, opens, left } = await page(target, role);
+      expect(alert()).toContain("couldn’t give Demiurge sole access");
+      expect(container?.querySelector("input[type=file]")).toBeNull();
+      expect(opens()).toBe(0);
+      expect(calls).toEqual([]);
+      expect(left).toHaveLength(0);
+      expect((await target.dump())._unsafeUnwrap()).toEqual(before);
+      target.close();
+    });
+  }
 });
 
 test("the import page's address, and the app's after it", () => {

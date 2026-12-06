@@ -30,6 +30,11 @@ type Opened =
   | { readonly kind: "ready"; readonly storage: StorageAdapter }
   /** Another tab holds the writer lock. */
   | { readonly kind: "reader" }
+  /**
+   * The browser gave no lock (no Web Locks, or the request failed), so no
+   * other tab is known to be shut out, and import can't run alone.
+   */
+  | { readonly kind: "unguarded" }
   | { readonly kind: "unavailable"; readonly error: StorageError };
 
 /** Starts the import page in `root`, resolving with the React root it renders in. */
@@ -39,8 +44,10 @@ export async function startImport(
 ): Promise<Root> {
   const role = await options.acquireRole();
   let opened: Opened;
-  if (role === "reader") {
-    opened = { kind: "reader" };
+  // Only a held writer lock shuts out every other tab. Ordinary editing
+  // goes on unguarded; an import, which must run alone, doesn't.
+  if (role === "reader" || role === "unguarded") {
+    opened = { kind: role };
   } else {
     const storage = await options.openStorage();
     opened = storage.isOk()
@@ -104,6 +111,14 @@ function ImportPage({ opened, leave }: { opened: Opened; leave: () => void }) {
           <p className="settings-outcome settings-problem" role="alert">
             Not imported: another tab has this world open. Close it, then try
             again.
+          </p>
+        )}
+        {opened.kind === "unguarded" && (
+          <p className="settings-outcome settings-problem" role="alert">
+            Not imported: this browser couldn&rsquo;t give Demiurge sole access
+            to the world, so another tab could still change it during the
+            import. Close any other Demiurge tabs, or use a browser that
+            supports Web Locks.
           </p>
         )}
         {opened.kind === "unavailable" && (
