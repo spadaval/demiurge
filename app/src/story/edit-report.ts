@@ -97,6 +97,8 @@ export function changedRef(
         return { kind: "knowledge", id: command.id };
       case "updateObject":
         return { kind: "object", id: command.id };
+      case "updateEntity":
+        return { kind: "entity", id: command.id };
       case "updateCount":
       case "setCount":
         return { kind: "count", id: command.id };

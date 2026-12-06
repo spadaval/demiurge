@@ -842,6 +842,50 @@ describe("the World Wiki tools", () => {
     expect((await story()).entities).toEqual([]);
   });
 
+  /** Stores doc-arrival, arrival's scene document, as one paragraph. */
+  const arrivalSays = (text: string) =>
+    value(
+      storage.documents.save({
+        id: "doc-arrival",
+        title: "Arrival",
+        content: [{ type: "p", id: "b_a1", children: [{ text }] }],
+        updatedAt: 1,
+      }),
+    );
+
+  test("reports scene text that names an entity's old name", async () => {
+    await arrivalSays("They rounded Skerry Point beneath the beacon.");
+    const result = await succeeded("mutation", "updateEntity", {
+      id: "skerry-point",
+      name: "Eastern Reef",
+    });
+    const { stale } = result.warnings;
+    if (stale?.kind !== "suspects") throw new Error("no suspects");
+    expect(stale.ref).toBe("entity:skerry-point");
+    expect(stale.suspects.map((s) => s.target)).toContainEqual({
+      kind: "prose",
+      scene: "arrival",
+      documentId: "doc-arrival",
+      blockId: "b_a1",
+      text: "They rounded Skerry Point beneath the beacon.",
+    });
+  });
+
+  test("an entity update that changes nothing, or leaves no stale text, is quiet", async () => {
+    await arrivalSays("They rounded Skerry Point beneath the beacon.");
+    const unchanged = await succeeded("mutation", "updateEntity", {
+      id: "skerry-point",
+      name: "Skerry Point",
+    });
+    expect(unchanged.warnings.stale).toBeNull();
+    await arrivalSays("They rounded the headland beneath the beacon.");
+    const renamed = await succeeded("mutation", "updateEntity", {
+      id: "skerry-point",
+      name: "Eastern Reef",
+    });
+    expect(renamed.warnings.stale).toBeNull();
+  });
+
   test("links and unlinks an article's document, and show says so", async () => {
     await succeeded("mutation", "setArticleDocument", {
       ref: "entity:skerry-point",
