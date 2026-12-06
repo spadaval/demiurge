@@ -1212,6 +1212,10 @@ a {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  /* Room for the scrollbar always: otherwise notes or the request slip
+     that make the page overflow take a classic scrollbar's width from the
+     prose, and its lines rewrap. */
+  scrollbar-gutter: stable;
 }
 
 /* DESIGN.md, Home: the world's name, one line of state, the one next step,
