@@ -28,6 +28,7 @@ Eliminate the `?demo`-vs-real-world seam so real worlds (without `?demo`) render
 - [ ] Creating a new scene from the workspace creates both a Plate `StoredDocument` and a linked `Scene` record in `Story.scenes` (rolling back cleanly if either write fails), immediately appearing in reading order in a fresh real world.
 - [ ] `app/src/app/main.tsx` wires real worlds to live bible-backed layers (`app/src/layers/bible.ts`) rather than an empty `layerSource`.
 - [ ] `app/src/layers/state.ts` (and `shell.tsx` / `gloss.tsx`) does not default `Speakers` on for scenes that have zero speaker annotations, while preserving Paint-Only 0 px prose reflow (`bun run measure:layers`).
+- [ ] `app/scripts/measure-layers.ts` picks a free debugging port and a per-run Chrome profile directory instead of the fixed port `9333` and `/tmp/demiurge-measure`, so two checkouts can measure at the same time.
 - [ ] Unit and app tests cover real-world (non-demo) scene creation, reading order, and layer defaults; `cd app && bun run check` passes.
 
 ## Scope
