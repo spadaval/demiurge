@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-of0g
 title: Build generic IDE split-pane workspace shell and tab-group model
-status: in_review
+status: approved
 mission: worldcrafter-ejbb
 labels:
 - ui
