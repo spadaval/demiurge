@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-q2z9
 title: Migrate ?demo seed and docs (PRODUCT.md, story-model.md) to the unified World/Story model
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - docs
@@ -56,3 +56,16 @@ Things to weigh in review:
 - **Mentions lost their short names.** The bible keeps no aliases, so a bare "Ardelia" or "Aldric" isn't marked any more. Kesh, a bible actor with no legacy entry, now is. This applies to real worlds too, which since worldcrafter-okua and worldcrafter-v21q have had no mentions at all for new articles. Aliases on articles belong to recognition (`worldcrafter-eh1z`).
 - **Demo fixture note.** The demo's "New entry: Kesh isn't in the world yet" suggestion contradicted the bible, which has him. It now reads "New article: Kesh speaks here but has no article yet."
 - I didn't look at the demo in a browser, because the repo forbids a dev server here.
+
+### Round 2
+
+- **Aliases (1-0lnp.1).** The finding holds: a migrated entry's stored alias stopped marking its article. Mentions now take each article's name plus the legacy aliases of the document it links. `loadLegacyAliases` in `app/src/app/world.ts` reads them once when a world opens and exposes them as `services.legacyAliases`; nothing writes legacy entries any more. This is a stopgap until bible articles carry aliases (`worldcrafter-eh1z`). A new regression in `world.test.ts` attaches a legacy person with alias "Ardelia", runs `prepareWiki`, and checks that "Ardelia" and "Ardelia Vane" both mark the migrated article. The demo has no legacy entries, so its mentions are unchanged from round 1.
+- **PRODUCT.md (1-0lnp.2).** The finding holds: no outline migration exists. The sentence now says that only world entries are migrated, that the legacy outline and timeline are still read by chronology and generation for older worlds, and that nothing new is written to either. `story-model.md` mentions the alias read.
+- 1-0lnp.3 (Kesh's labels) is deferred as recommended and left unchanged.
+
+`cd app && bun run check`: 1926 pass, 0 fail.
+
+### Responses
+
+- 1-0lnp.1: fixed in 8ebe132ae56e1a5fd74a0d6100c1eb05cc38cdd0
+- 1-0lnp.2: fixed in 8ebe132ae56e1a5fd74a0d6100c1eb05cc38cdd0
