@@ -534,3 +534,64 @@ test("renaming back to the shown name while a rename is held is kept", async () 
     "Untitled",
   );
 });
+
+test("a failed title can be retried unchanged", async () => {
+  for (const retry of ["Enter", "blur"] as const) {
+    const storage = createMemoryStorage();
+    const { adapter, story: bibleWrites } = faulty(storage);
+    const { view } = await renderWorld(adapter);
+    await newScene(view);
+    bibleWrites.refuse = true;
+    await typeTitle(view, "The storm");
+    await until(() => view.querySelector(".save-problem") !== null);
+    expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
+
+    // Writes work again; the same text is committed again.
+    bibleWrites.refuse = false;
+    const field = view.querySelector<HTMLInputElement>(".title-field");
+    if (!field) throw new Error("No title field");
+    await act(async () => field.focus());
+    if (retry === "Enter") {
+      await act(async () =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        ),
+      );
+    } else {
+      await act(async () => field.blur());
+    }
+    await until(
+      () =>
+        sceneRows(view).includes("1 The storm") &&
+        view.querySelector(".save-problem") === null,
+    );
+    expect(await shownNames(view, storage)).toEqual({
+      rail: ["1 The storm"],
+      tab: "1 The storm",
+      field: "The storm",
+      bible: "The storm",
+    });
+    expect(view.querySelector(".save-problem")).toBeNull();
+
+    // Reloaded.
+    const [scene] = (await story(storage)).scenes;
+    act(() => root?.unmount());
+    container?.remove();
+    const again = await renderWorld(storage);
+    await act(async () => {
+      await again.router.navigate({
+        to: "/doc/$documentId",
+        params: { documentId: scene?.documentId ?? "" },
+      });
+    });
+    await until(() => again.view.querySelector(".title-field") !== null);
+    expect(await shownNames(again.view, storage)).toEqual({
+      rail: ["1 The storm"],
+      tab: "1 The storm",
+      field: "The storm",
+      bible: "The storm",
+    });
+    act(() => root?.unmount());
+    container?.remove();
+  }
+});

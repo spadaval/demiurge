@@ -124,6 +124,7 @@ function TitleField({ session }: { session: DocumentSession }) {
   const edited = useRef(false);
   const submitted = useRef<string | null>(null);
   const pending = useRef(0);
+  const latest = useRef(0);
   // Take the stored name unless it would replace newer typing, or it is an
   // earlier rename landing while a later one is still on its way.
   useEffect(() => {
@@ -136,13 +137,21 @@ function TitleField({ session }: { session: DocumentSession }) {
     edited.current = false;
     submitted.current = draft.trim() || UNTITLED;
     pending.current += 1;
+    const attempt = ++latest.current;
     void manuscript.rename(session.documentId, draft).then((renamed) => {
       pending.current -= 1;
-      setProblem(
-        renamed.isErr()
-          ? `The name was not saved. ${describeCommandError(renamed.error)}`
-          : null,
-      );
+      // Only the latest commit speaks for the field.
+      if (attempt !== latest.current) return;
+      if (renamed.isErr()) {
+        // The rejected name is still in the box: Enter or leaving the field
+        // tries it again, unless the writer has typed since.
+        edited.current = true;
+        setProblem(
+          `The name was not saved. ${describeCommandError(renamed.error)}`,
+        );
+      } else {
+        setProblem(null);
+      }
     });
   };
   return (
