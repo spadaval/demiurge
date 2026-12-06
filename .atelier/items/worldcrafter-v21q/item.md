@@ -32,6 +32,12 @@ Owed to the Outcome: humans can immediately create, organize, and edit Wiki fold
 - [ ] Clicking an entity or atomic `Fact` reference in Manuscript apparatus navigates to its Wiki Article / record.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- An article's name is its entity's `name`, stored once: follow `.atelier/missions/worldcrafter-ux8o/architecture.md` §5. Do not store a second copy in the document's title and sync the two.
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- A World link resolves its ref through `resolveRef` before opening, so a link to a record that was folded into another opens the surviving article, not "Removed record" (`worldcrafter-htym` review finding `3-wpul.4`; today `ScopeLine` in `app/src/app/topics.tsx` links the original ref).
+
 ## Scope
 
 In: World rail Wiki tree (replacing `WorldEntries`), Wiki Article sheet, Infobox component with direct edits, scene-level backlink navigation, and tests. Out: IDE split-pane shell and stacked Story+World sidebar (`worldcrafter-ejbb`), paragraph-level prose mention scanning (`worldcrafter-eh1z`).

@@ -31,8 +31,14 @@ export const LAYER_LABELS: Record<LayerId, string> = {
   notes: "Notes",
 };
 
-/** Speakers only: the default for every scene. */
-export const DEFAULT_LAYERS: ReadonlySet<LayerId> = new Set(["speakers"]);
+/**
+ * The layers a scene shows until the writer turns one on or off: Speakers,
+ * in a scene with speakers marked, and nothing in one without, where Speakers
+ * would paint nothing and only claim to be on.
+ */
+export function defaultLayers(hasSpeakers: boolean): ReadonlySet<LayerId> {
+  return new Set<LayerId>(hasSpeakers ? ["speakers"] : []);
+}
 
 /** How many speaker tints there are; speakers past this share the last. */
 export const SPEAKER_TINTS = 5;
@@ -290,14 +296,21 @@ export function stackNotes(
   return tops;
 }
 
-/** The layer state of one scene: global layers, with Subtext opted in per scene. */
+/**
+ * The layer state of one scene: global layers, with Subtext opted in per
+ * scene. `on` is null until the writer first turns a global layer on or off;
+ * until then the scene shows its defaults (`defaultLayers`).
+ */
 export function layersForScene(
-  on: ReadonlySet<LayerId>,
+  on: ReadonlySet<LayerId> | null,
   subtextScenes: ReadonlySet<string>,
   documentId: string,
+  hasSpeakers: boolean,
 ): Set<LayerId> {
   const layers = new Set<LayerId>(
-    [...on].filter((layer) => layer !== "subtext"),
+    [...(on ?? defaultLayers(hasSpeakers))].filter(
+      (layer) => layer !== "subtext",
+    ),
   );
   if (subtextScenes.has(documentId)) layers.add("subtext");
   return layers;

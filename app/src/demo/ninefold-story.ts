@@ -27,17 +27,24 @@ function at(event: string, when: string, precision?: string): Position {
   };
 }
 
+const CHAPTERS = ["I", "II", "III", "IV", "V"];
+
+/** A scene of Book One, whose ID `scene-C-S` names its chapter. */
 function scene(
   id: string,
   title: string,
   fields: Partial<Omit<Scene, "id" | "title">> = {},
 ): Scene {
+  const chapter = CHAPTERS[Number(id.split("-")[1]) - 1];
+  if (chapter === undefined) throw new Error(`No chapter for scene ${id}`);
   return {
     id,
     title,
     summary: "",
     actors: [],
     documentId: id,
+    book: "Book One",
+    chapter: `Chapter ${chapter}`,
     depicts: [],
     pressures: [],
     reveals: [],

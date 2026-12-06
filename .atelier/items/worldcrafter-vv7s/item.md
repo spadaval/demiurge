@@ -33,7 +33,15 @@ Owed to the Outcome: writers see Manuscript and World together like an IDE file 
 
 - [ ] Left sidebar stacks collapsible **Story** and **World** (arbitrary nested Wiki folder tree with folder/article creation, rename, and move) vertically, with no 3-way `Manuscript / World / Topics` tab switcher.
 - [ ] Dedicated **Settings** page (`/settings`, with `/model` redirect) is reachable from a single named Settings entry in the sidebar footer and exposes Models & Samplers, Agent/Prompt defaults, and World JSON export/import without swallowing the slip's per-session vs. profile-default overrides.
+- [ ] **Settings → Models & Samplers** has a **Test connection** action for the selected profile (Sumeet's planner note, 2026-12-06). It sends through the same path generation uses (direct or the Worker proxy), so it fails where generation would, and it reports in plain words which of these it hit: a mistyped or unreachable URL or a CORS/network error, an auth failure, a missing or unloaded model, or success. Tests cover each outcome against a fake server.
 - [ ] Cold-start `HomePage` shows concrete next actions for the current world state; `cd app && bun run check` passes.
+
+## Lead notes
+
+- Settings ships no **Sync & Storage** section in this item (plan review `1-ldep.4`). The app has no sync or storage UI today, and the storage panel is `worldcrafter-ey04`, which waits on Sumeet. The Goal's "Sync/Storage readiness" means only that the page's sections leave room for one.
+- Sumeet ruled out two additions to Settings on 2026-12-06: no editor-width setting (pane splits handle width), and no token-probabilities UI (deferred until logprobs in views are designed).
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- Build the sidebar's collapse: `⌘B` and the toggle at its head, as `DESIGN.md` specifies. `worldcrafter-of0g` left it to this item.
 
 ## Scope
 

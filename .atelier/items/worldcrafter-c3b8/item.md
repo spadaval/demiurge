@@ -30,6 +30,13 @@ Run an end-to-end real-browser walkthrough of the built app (on a fresh real wor
 - [ ] `cd app && bun run measure:layers` reports 0 px prose reflow and `cd app && bun run check` passes.
 - [ ] Any visual or responsive issues found are fixed and screenshots are recorded in the Report for Sumeet's sign-off.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- Fix layout defects in this item. File anything that needs a behaviour change as a new item, so the verification can finish (plan review `1-ldep.6`).
+- Check one defect `worldcrafter-of0g` reported: in a narrow split pane, "Split right" wraps onto its own row.
+- Moving a tab between panes is `worldcrafter-5eu0`, outside this mission; do not verify it here.
+
 ## Scope
 
 In: real-browser verification, targeted CSS/UI polish fixes, and verification report. Out: new features outside Mission `worldcrafter-ejbb`.

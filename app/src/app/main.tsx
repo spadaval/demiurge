@@ -7,14 +7,15 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
-import type { KeyValueStore } from "~/workspace/tabs";
-import { createWorkspace } from "~/workspace/workspace";
+import { activeTab, type KeyValueStore } from "~/workspace/tabs";
+import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { acquireWriterLock } from "~/workspace/writer-lock";
 import type { Environment } from "./environment";
 import { AppProviders } from "./hooks";
 import { createLayerSource, type LayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { INBOX_TAB } from "./tab-routes";
 import "./fonts";
 import "./styles.css";
 
@@ -47,6 +48,11 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     storage: storage.value,
     reopen: open,
     keyValue: window.localStorage,
+    // The story bible's apparatus needs no source here: every scene whose
+    // prose a bible scene holds (New scene makes one) reads it live from
+    // `bible.state` (`gloss.tsx`, `~/layers/bible.ts`). What a source adds,
+    // speakers, time expressions and subtext, is the bookkeeping pass's
+    // output (worldcrafter-8agg), not built yet, so a real world has none.
     layerSource: createLayerSource(),
     environment: { role, persistence, storage: "indexeddb", worldName: null },
   };
@@ -55,7 +61,8 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
 /**
  * `?demo` opens the synthetic demo world in memory instead of the real one
  * (`?demo&layers=all` with every layer on, `&measure` to time the layer
- * toggles, `&generate=request|send` to press Generate next (and Send) with
+ * toggles, `&split` to open the World inbox in a second pane beside the
+ * scene, `&generate=request|send` to press Generate next (and Send) with
  * the demo's canned model, `&stall` to stop that model half-way). Its code
  * is loaded only then.
  */
@@ -94,6 +101,7 @@ async function start(root: HTMLElement) {
     readOnly: environment.role === "reader",
   });
   await workspace.refreshDocuments();
+  if (params.has("demo") && params.has("split")) await splitDemo(workspace);
   const services = await createAppServices({
     workspace,
     keyValue: opened.keyValue,
@@ -133,6 +141,21 @@ async function start(root: HTMLElement) {
     const { measureLayerToggles } = await import("~/demo/measure");
     void measureLayerToggles(document);
   }
+}
+
+/**
+ * The demo split in two: the scene in the left pane, which keeps focus, and
+ * the World inbox alone in a new pane to its right.
+ */
+async function splitDemo(workspace: Workspace) {
+  const left = workspace.tabs.get().activePaneId;
+  const scene = activeTab(workspace.tabs.get());
+  if (scene === null) return;
+  workspace.commands.splitRight(left);
+  const right = workspace.tabs.get().activePaneId;
+  workspace.commands.openSheet(INBOX_TAB, { paneId: right });
+  await workspace.commands.closeTab(scene, { paneId: right });
+  workspace.commands.focusPane(left);
 }
 
 const root = document.getElementById("root");

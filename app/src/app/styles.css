@@ -91,13 +91,117 @@ a {
 .workspace {
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
-  grid-template-rows: var(--header-height) auto minmax(0, 1fr);
-  grid-template-areas:
-    "rail masthead"
-    "rail notices"
-    "rail page";
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "rail panes";
   height: 100vh;
   overflow: hidden;
+}
+
+/* ── Panes ────────────────────────────────────────────────────────────── */
+
+/* The main area: one or more panes side by side (DESIGN.md, Panes). */
+.panes {
+  grid-area: panes;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A tab group: its head, its notices, its page. Its own width decides its
+   sheet's columns, through the container queries below. */
+.pane {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  container: pane / inline-size;
+}
+
+/* A 1px hairline with a 6px hit area; it strengthens while hovered or
+   dragged. */
+.pane-divider {
+  position: relative;
+  flex: none;
+  width: 1px;
+  background: var(--rule);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+
+.pane-divider:hover,
+.pane-divider[data-dragging] {
+  background: var(--rule-strong);
+}
+
+.pane-divider:focus-visible {
+  outline-offset: 0;
+}
+
+/* The pane's last control: a bare text action. */
+.split-right {
+  flex: none;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.split-right:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.split-right:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* With two or more panes, only the focused pane's active tab is set as
+   current: 600 ink with a 2px ink line at its foot. Another pane's active
+   tab is 500 ink-2. Neutral only. */
+.panes:not([data-panes="1"]) .tab[data-current] {
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+
+.panes:not([data-panes="1"])
+  .pane[data-focused="false"]
+  .tab[data-active="true"]
+  .tab-title {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* A second view of a document edited in another pane. */
+.mirror-prose {
+  grid-column: 2;
+  grid-row: 2;
+  font: 400 19px / 1.62 var(--font-prose);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+.mirror-prose p {
+  margin: 0 0 20px;
+}
+
+.mirror-title {
+  margin: 0;
+}
+
+.mirror-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 
 /* ── Rail ─────────────────────────────────────────────────────────────── */
@@ -208,6 +312,11 @@ a {
 .rail-action:disabled {
   color: var(--ink-3);
   cursor: default;
+}
+
+.rail-more {
+  margin: 0;
+  padding: 0 20px 16px;
 }
 
 .rail-empty {
@@ -459,11 +568,11 @@ a.topic-row:hover .topic-title {
 /* ── Header ───────────────────────────────────────────────────────────── */
 
 .masthead {
-  grid-area: masthead;
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  min-height: var(--header-height);
   padding: 0 20px 0 28px;
   border-bottom: 1px solid var(--rule);
 }
@@ -688,7 +797,7 @@ a.topic-row:hover .topic-title {
 /* ── Notices ──────────────────────────────────────────────────────────── */
 
 .notices {
-  grid-area: notices;
+  min-width: 0;
 }
 
 .notice {
@@ -722,7 +831,7 @@ a.topic-row:hover .topic-title {
 /* ── Page ─────────────────────────────────────────────────────────────── */
 
 .page {
-  grid-area: page;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
@@ -3053,8 +3162,11 @@ a.topic-row:hover .topic-title {
 
 /* ── Narrower screens ─────────────────────────────────────────────────── */
 
-@media (max-width: 1380px) {
-  :root {
+/* A pane below 1140px (pane-full-min) narrows the margin, gutter and
+   gloss column; below 960px (pane-gloss-min) its sheet is one column. Only
+   the pane's width decides, never what is open in it. */
+@container pane (max-width: 1139px) {
+  .page {
     --margin-width: 80px;
     --gutter-width: 32px;
     --gloss-width: minmax(220px, 300px);
@@ -3068,10 +3180,7 @@ a.topic-row:hover .topic-title {
 @media (max-width: 1180px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "masthead"
-      "notices"
-      "page";
+    grid-template-areas: "panes";
   }
 
   .rail {
@@ -3108,11 +3217,7 @@ a.topic-row:hover .topic-title {
   }
 }
 
-@media (max-width: 860px) {
-  .workspace {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
-
+@container pane (max-width: 959px) {
   .masthead {
     flex-wrap: wrap;
     gap: 8px 12px;
@@ -3167,6 +3272,7 @@ a.topic-row:hover .topic-title {
 
   .sheet-head,
   .prose,
+  .mirror-prose,
   .gloss-column {
     grid-column: 1;
   }

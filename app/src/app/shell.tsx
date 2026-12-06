@@ -1,17 +1,20 @@
 import {
   Link,
-  Outlet,
   useNavigate,
   useParams,
   useRouterState,
 } from "@tanstack/react-router";
 import {
   type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { textBlocks } from "~/editor/layer-plugin";
 import {
@@ -22,23 +25,45 @@ import {
 import { bibleScene } from "~/layers/bible";
 import { LAYER_LABELS, LAYERS, layersForScene, mentions } from "~/layers/model";
 import { createStore } from "~/workspace/store";
-import { isSheetTab } from "~/workspace/tabs";
+import {
+  activeTab,
+  dragDivider,
+  fitPaneWidths,
+  isSheetTab,
+  mergePanes,
+  openElsewhere,
+  type PaneGroup,
+  type PanesState,
+  panesFit,
+  panesShowing,
+  type TabsState,
+} from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
 import { describeCommandError, describeReadOnly } from "./environment";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
-import { worldTabTitle } from "./inspector";
+import { WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
+import { ModelSettingsPage } from "./model-settings";
+import { useDocumentName } from "./names";
+import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import {
   CLOSED_TOPICS_TAB,
   INBOX_TAB,
+  SETTINGS_TAB,
   tabRoute,
   topicOfTab,
   useActiveTab,
+  worldTabAt,
 } from "./tab-routes";
-import { NextTurnAction } from "./topics";
+import {
+  ClosedTopicsPage,
+  InboxPage,
+  NextTurnAction,
+  TopicPage,
+} from "./topics";
 import { entryNames } from "./world";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -46,91 +71,481 @@ type Message =
   | { readonly kind: "error"; readonly error: CommandError }
   | { readonly kind: "info"; readonly text: string };
 
+type SetMessage = Dispatch<SetStateAction<Message | null>>;
+
 /**
  * The workspace frame, to the Night Edition direction
- * (.impeccable/surfaces/writing-workspace.md): a 300px left rail, a 56px
- * header with the tab strip, story-time stamp, layer toggles and generation
- * controls, and the page (prose column plus gloss column).
+ * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
+ * 300px left rail beside the main area, which holds one or more panes side
+ * by side. Each pane is a tab group: a 56px head with its tab strip, the
+ * active sheet's controls and "Split right", the notices (in the focused
+ * pane), and its page.
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
   const active = useActiveDocumentId();
-  // A topic sheet's masthead has Context, for the next turn's slip.
-  const topic = useParams({ strict: false }).topicId ?? null;
   // Any navigation (a document, an inspector view or record) closes it.
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
   useEffect(() => setRailOpen(false), [href]);
+  useUrlSync();
+  useSplitShortcut();
   const onError = (error: CommandError) => setMessage({ kind: "error", error });
-  const info = (text: string) => setMessage({ kind: "info", text });
   return (
     <div className="workspace" data-rail-open={railOpen ? "" : undefined}>
       <Rail active={active} onError={onError} />
-      <header className="masthead">
-        <button
-          type="button"
-          className="rail-toggle"
-          aria-expanded={railOpen}
-          aria-label="Manuscript and world"
-          onClick={() => setRailOpen((open) => !open)}
-        >
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-            <path
-              d="M1 3h12M1 7h12M1 11h7"
-              stroke="currentColor"
-              strokeWidth="1.25"
-            />
-          </svg>
-        </button>
-        <TabStrip onMessage={setMessage} />
-        <StoryTimeStamp active={active} />
-        <div className="masthead-controls">
-          {topic && <NextTurnAction id={topic} className="button" />}
-          {active && <LayerToggles documentId={active} />}
-          {active && (
-            <>
-              <ContextButton active={active} onInfo={info} />
-              <GenerateNext active={active} onInfo={info} />
-              <GenerationShortcuts active={active} onInfo={info} />
-            </>
-          )}
-        </div>
-      </header>
-      <div className="notices" aria-live="polite">
-        <Notices />
-        <BibleNotice />
-        <GenerationNotice />
-        {message && (
-          <p
-            className={
-              message.kind === "error" ? "notice notice-error" : "notice"
-            }
-            role={message.kind === "error" ? "alert" : "status"}
+      <Panes
+        message={message}
+        setMessage={setMessage}
+        railToggle={
+          <button
+            type="button"
+            className="rail-toggle"
+            aria-expanded={railOpen}
+            aria-label="Manuscript and world"
+            onClick={() => setRailOpen((open) => !open)}
           >
-            {message.kind === "error"
-              ? describeCommandError(message.error)
-              : message.text}{" "}
-            <button
-              type="button"
-              className="notice-dismiss"
-              onClick={() => setMessage(null)}
-            >
-              Dismiss
-            </button>
-          </p>
-        )}
-      </div>
-      <main className="page">
-        <Outlet />
-      </main>
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <path
+                d="M1 3h12M1 7h12M1 11h7"
+                stroke="currentColor"
+                strokeWidth="1.25"
+              />
+            </svg>
+          </button>
+        }
+      />
     </div>
   );
 }
 
 const useActiveDocumentId = () =>
   useParams({ strict: false }).documentId ?? null;
+
+/**
+ * Keeps the URL and the focused pane's active tab in step. A new URL (a
+ * link, Back, a deep link) opens its tab in the focused pane; a change of
+ * focus or a closed tab moves the URL to what the focused pane now shows,
+ * replacing the history entry rather than adding one.
+ */
+function useUrlSync() {
+  const workspace = useWorkspace();
+  const urlTab = useActiveTab();
+  const stateTab = activeTab(useStore(workspace.tabs));
+  const navigate = useNavigate();
+  // What each side said when they last agreed; undefined until the first.
+  const last = useRef<{ url?: string | null; state?: string | null }>({});
+  useEffect(() => {
+    if (urlTab !== last.current.url) {
+      last.current.url = urlTab;
+      if (urlTab !== null && urlTab !== stateTab) {
+        workspace.commands.showTab(urlTab);
+      }
+      last.current.state = urlTab ?? stateTab;
+      return;
+    }
+    if (stateTab === last.current.state) return;
+    last.current.state = stateTab;
+    if (stateTab === urlTab) return;
+    void navigate(
+      stateTab
+        ? { ...tabRoute(stateTab), replace: true }
+        : { to: "/", replace: true },
+    );
+  }, [urlTab, stateTab, workspace, navigate]);
+}
+
+/** `⌘\` or `Ctrl+\` splits the focused pane to the right. */
+function useSplitShortcut() {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== "\\") return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const split = document.querySelector<HTMLButtonElement>(
+        '.pane[data-focused="true"] .split-right',
+      );
+      if (!split || split.disabled) return;
+      event.preventDefault();
+      split.click();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
+const subscribeNothing = () => () => {};
+
+/** Whether `query` matches, following changes. False where unsupported. */
+function useMediaQuery(query: string): boolean {
+  const list = useMemo(
+    () =>
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia(query)
+        : null,
+    [query],
+  );
+  return useSyncExternalStore(
+    list
+      ? (listener) => {
+          list.addEventListener("change", listener);
+          return () => list.removeEventListener("change", listener);
+        }
+      : subscribeNothing,
+    () => list?.matches ?? false,
+  );
+}
+
+/** An element's width, following resizes; 0 before layout or unsupported. */
+function useWidth(ref: { readonly current: HTMLElement | null }): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() =>
+      setWidth(element.getBoundingClientRect().width),
+    );
+    observer.observe(element);
+    setWidth(element.getBoundingClientRect().width);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
+/** One pane, at or below 860px, whatever the saved panes (DESIGN.md). */
+const ONE_PANE_QUERY = "(max-width: 860px)";
+
+/**
+ * The main area. It shows the saved panes side by side when they fit, each
+ * at least 420px; when they don't (or at 860px and below) it shows them
+ * merged into one tab group, keeping the saved arrangement for when they
+ * fit again (DESIGN.md, "When the saved panes don't fit").
+ */
+function Panes({
+  message,
+  setMessage,
+  railToggle,
+}: {
+  message: Message | null;
+  setMessage: SetMessage;
+  railToggle: ReactNode;
+}) {
+  const workspace = useWorkspace();
+  const state = useStore(workspace.tabs);
+  const main = useRef<HTMLDivElement>(null);
+  const width = useWidth(main);
+  const onePane = useMediaQuery(ONE_PANE_QUERY);
+  const merged =
+    state.panes.length > 1 && (onePane || !panesFit(state.panes.length, width));
+  const shown: readonly { pane: PaneGroup; group: TabsState }[] = merged
+    ? [{ pane: paneOfState(state), group: mergePanes(state) }]
+    : state.panes.map((pane) => ({ pane, group: pane }));
+  const canSplit = !onePane && panesFit(state.panes.length + 1, width);
+  // What each pane is shown at: its saved weight, held at 420px or more.
+  // The saved weights stay as they are, for when the window widens again.
+  const sizes = state.panes.map((pane) => pane.size);
+  const widths = width > 0 ? fitPaneWidths(sizes, width) : sizes;
+  /** Splits a pane, and saves sizes that give every pane its minimum. */
+  const split = (paneId: string) => {
+    workspace.commands.splitRight(paneId);
+    if (width <= 0) return;
+    const next = workspace.tabs.get().panes.map((pane) => pane.size);
+    workspace.commands.resizePanes(fitPaneWidths(next, width));
+  };
+  return (
+    <div
+      className="panes"
+      ref={main}
+      data-panes={shown.length}
+      data-merged={merged ? "" : undefined}
+    >
+      {shown.map(({ pane, group }, index) => (
+        <PaneFrame
+          key={pane.id}
+          pane={pane}
+          group={group}
+          state={state}
+          index={index}
+          single={shown.length === 1}
+          merged={merged}
+          canSplit={canSplit}
+          message={message}
+          setMessage={setMessage}
+          railToggle={index === 0 ? railToggle : null}
+          width={width}
+          widths={widths}
+          onSplit={split}
+        />
+      ))}
+    </div>
+  );
+}
+
+const paneOfState = (state: PanesState): PaneGroup =>
+  state.panes.find((pane) => pane.id === state.activePaneId) ??
+  (state.panes[0] as PaneGroup);
+
+/** The pane that edits a document open in several: focused, else leftmost. */
+function livePane(state: PanesState, documentId: string): string | undefined {
+  const showing = panesShowing(state, documentId);
+  return showing.includes(state.activePaneId) ? state.activePaneId : showing[0];
+}
+
+/** A pane and, before every pane but the first, the divider on its left. */
+function PaneFrame(props: {
+  pane: PaneGroup;
+  group: TabsState;
+  state: PanesState;
+  index: number;
+  single: boolean;
+  merged: boolean;
+  canSplit: boolean;
+  message: Message | null;
+  setMessage: SetMessage;
+  railToggle: ReactNode;
+  width: number;
+  widths: readonly number[];
+  onSplit: (paneId: string) => void;
+}) {
+  const { pane, index, single, width, widths } = props;
+  const weight = widths[index] ?? pane.size;
+  return (
+    <>
+      {index > 0 && <Divider index={index - 1} widths={widths} width={width} />}
+      <Pane {...props} flex={single ? "1 1 0px" : `${weight} 1 0px`} />
+    </>
+  );
+}
+
+/** How far one arrow key moves a divider. */
+const DIVIDER_STEP_PX = 24;
+
+/**
+ * The hairline between two panes. Dragging it, or its arrow keys, resizes
+ * the panes on either side; neither goes below 420px.
+ */
+function Divider({
+  index,
+  widths,
+  width,
+}: {
+  index: number;
+  /** The panes' widths as shown, which a drag starts from. */
+  widths: readonly number[];
+  width: number;
+}) {
+  const workspace = useWorkspace();
+  const drag = useRef<{ x: number; sizes: number[] } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const sizes = [...widths];
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  const left = sizes[index];
+  const share =
+    left !== undefined && total > 0 ? Math.round((left / total) * 100) : 50;
+  const move = (fromSizes: number[], deltaPx: number) =>
+    workspace.commands.resizePanes(
+      dragDivider(fromSizes, index, deltaPx, width),
+    );
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern for a pane divider; <hr> can't take focus or keys
+    <div
+      className="pane-divider"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize panes"
+      aria-valuenow={share}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      tabIndex={0}
+      data-dragging={dragging ? "" : undefined}
+      onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        drag.current = { x: event.clientX, sizes };
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        if (!drag.current) return;
+        move(drag.current.sizes, event.clientX - drag.current.x);
+      }}
+      onPointerUp={() => {
+        drag.current = null;
+        setDragging(false);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        setDragging(false);
+      }}
+      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+        const step =
+          event.key === "ArrowLeft"
+            ? -DIVIDER_STEP_PX
+            : event.key === "ArrowRight"
+              ? DIVIDER_STEP_PX
+              : 0;
+        if (step === 0) return;
+        event.preventDefault();
+        move(sizes, step);
+      }}
+    />
+  );
+}
+
+/** One tab group: its head, the notices when focused, and its sheet. */
+function Pane({
+  pane,
+  group,
+  state,
+  single,
+  merged,
+  canSplit,
+  message,
+  setMessage,
+  railToggle,
+  flex,
+  onSplit,
+}: {
+  pane: PaneGroup;
+  group: TabsState;
+  state: PanesState;
+  single: boolean;
+  merged: boolean;
+  canSplit: boolean;
+  message: Message | null;
+  setMessage: SetMessage;
+  railToggle: ReactNode;
+  flex: string;
+  onSplit: (paneId: string) => void;
+}) {
+  const workspace = useWorkspace();
+  const focused = merged || pane.id === state.activePaneId;
+  const tab = group.active;
+  const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
+  const topic = tab !== null ? topicOfTab(tab) : null;
+  const live =
+    documentId === null || merged || livePane(state, documentId) === pane.id;
+  const info = (text: string) => setMessage({ kind: "info", text });
+  const focus = () => {
+    if (!merged) workspace.commands.focusPane(pane.id);
+  };
+  return (
+    <section
+      className="pane"
+      aria-label={single ? "Sheets" : `Pane ${state.panes.indexOf(pane) + 1}`}
+      data-pane-id={pane.id}
+      data-focused={focused}
+      style={{ flex }}
+      onPointerDownCapture={focus}
+      onFocusCapture={focus}
+    >
+      <header className="masthead">
+        {railToggle}
+        <TabStrip
+          paneId={merged ? undefined : pane.id}
+          group={group}
+          focused={focused}
+          onMessage={setMessage}
+        />
+        {documentId && <StoryTimeStamp active={documentId} />}
+        <div className="masthead-controls">
+          {topic && <NextTurnAction id={topic} className="button" />}
+          {documentId && live && <LayerToggles documentId={documentId} />}
+          {documentId && live && (
+            <>
+              <ContextButton active={documentId} onInfo={info} />
+              <GenerateNext active={documentId} onInfo={info} />
+              {focused && (
+                <GenerationShortcuts active={documentId} onInfo={info} />
+              )}
+            </>
+          )}
+          {!merged && (
+            <button
+              type="button"
+              className="split-right"
+              aria-keyshortcuts="Meta+\ Control+\"
+              title={
+                tab === null
+                  ? "Open a sheet to split it"
+                  : canSplit
+                    ? "Open this sheet again in a new pane to the right (⌘\\)"
+                    : "There isn't room for another pane"
+              }
+              disabled={tab === null || !canSplit}
+              onClick={() => onSplit(pane.id)}
+            >
+              Split right
+            </button>
+          )}
+        </div>
+      </header>
+      {focused && (
+        <div className="notices" aria-live="polite">
+          <Notices />
+          <BibleNotice />
+          <GenerationNotice />
+          {message && (
+            <p
+              className={
+                message.kind === "error" ? "notice notice-error" : "notice"
+              }
+              role={message.kind === "error" ? "alert" : "status"}
+            >
+              {message.kind === "error"
+                ? describeCommandError(message.error)
+                : message.text}{" "}
+              <button
+                type="button"
+                className="notice-dismiss"
+                onClick={() => setMessage(null)}
+              >
+                Dismiss
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+      <div className="page">
+        <SheetView
+          tab={tab}
+          paneId={merged ? undefined : pane.id}
+          live={live}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** The sheet a tab holds, as a pane shows it. */
+function SheetView({
+  tab,
+  paneId,
+  live,
+}: {
+  tab: string | null;
+  paneId: string | undefined;
+  live: boolean;
+}) {
+  if (tab === null) return <HomePage />;
+  const topic = topicOfTab(tab);
+  if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
+  const at = worldTabAt(tab);
+  if (at !== null) return <WorldPage at={at} />;
+  if (tab === INBOX_TAB) return <InboxPage />;
+  if (tab === CLOSED_TOPICS_TAB) return <ClosedTopicsPage />;
+  if (tab === SETTINGS_TAB) return <ModelSettingsPage />;
+  if (isSheetTab(tab)) return <HomePage />;
+  return (
+    <DocumentPage
+      key={tab}
+      documentId={tab}
+      {...(paneId !== undefined ? { paneId } : {})}
+      live={live}
+    />
+  );
+}
 
 function CloseIcon() {
   return (
@@ -146,53 +561,78 @@ const isFailedClose = (message: Message | null, id: string) =>
   message.error.kind === "unsaved" &&
   message.error.documentId === id;
 
+/**
+ * A pane's tab strip. `paneId` is the pane whose tabs these are; with none
+ * (the merged strip), closing a tab closes it in every pane.
+ */
 function TabStrip({
+  paneId,
+  group,
+  focused,
   onMessage,
 }: {
-  onMessage: Dispatch<SetStateAction<Message | null>>;
+  paneId: string | undefined;
+  group: TabsState;
+  focused: boolean;
+  onMessage: SetMessage;
 }) {
-  const { workspace, manuscript, worldIndex, generation, talk } = useServices();
-  const active = useActiveTab();
+  const { workspace, manuscript, worldIndex, generation, talk, bible } =
+    useServices();
   const entries = useStore(worldIndex.entries);
   const topics = useStore(talk.topics);
-  const tabs = useStore(workspace.tabs);
-  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
-  const navigate = useNavigate();
+  const story = useStore(bible.state);
   // Documents whose last close failed with unsaved changes.
   const failedCloses = useRef(new Set<string>());
   const titleOf = (id: string) => {
     if (id === INBOX_TAB) return "World inbox";
     if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";
+    if (id === SETTINGS_TAB) return "Model settings";
     const topic = topicOfTab(id);
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
     }
-    return documents.find((document) => document.id === id)?.title ?? "…";
+    const at = worldTabAt(id);
+    if (at !== null) {
+      return worldTabTitle(
+        story.kind === "ready" ? story.story : null,
+        parseAt(at),
+      );
+    }
+    return nameOf(id) ?? "…";
   };
   const sceneOf = (id: string) =>
     state.kind === "ready" ? state.view.scenes.get(id) : undefined;
+  const scope = paneId !== undefined ? { paneId } : {};
 
   const closeSheet = async (id: string) => {
     const topic = topicOfTab(id);
-    if (topic !== null) {
+    const elsewhere =
+      paneId !== undefined && openElsewhere(workspace.tabs.get(), id, paneId);
+    if (topic !== null && !elsewhere) {
       // A topic never sent is discarded with its tab; a running turn stops.
       talk.stop(topic);
       talk.discardDraft(topic);
     }
-    const closed = await workspace.commands.closeTab(id);
-    if (closed.isErr() || id !== active) return;
-    const next = closed.value.active;
-    await (next ? navigate(tabRoute(next)) : navigate({ to: "/" }));
+    await workspace.commands.closeTab(id, scope);
   };
 
   const close = async (id: string, retried = false): Promise<void> => {
     if (isSheetTab(id)) return closeSheet(id);
+    if (
+      paneId !== undefined &&
+      openElsewhere(workspace.tabs.get(), id, paneId)
+    ) {
+      // Still open in another pane: only this pane's tab goes.
+      await workspace.commands.closeTab(id, scope);
+      return;
+    }
     // A generation writes into the document until it ends: end it first,
     // keeping what arrived, so closing saves all of it.
     await generation.stop(id);
     if (generation.slip.get()?.documentId === id) generation.closeSlip();
-    const closed = await workspace.commands.closeTab(id);
+    const closed = await workspace.commands.closeTab(id, scope);
     if (closed.isErr() && closed.error.kind === "still_open") {
       // Saved, but an earlier failed close gave the tab its lease back: its
       // error is stale now, and this close can finish. Reopened by the
@@ -213,29 +653,38 @@ function TabStrip({
     }
     failedCloses.current.delete(id);
     onMessage((current) => (isFailedClose(current, id) ? null : current));
-    if (id !== active) return;
-    const next = closed.value.active;
-    await (next ? navigate(tabRoute(next)) : navigate({ to: "/" }));
   };
 
   return (
     <nav className="tab-strip" aria-label="Open tabs">
-      {tabs.open.map((id) => {
+      {group.open.map((id) => {
         const scene = sceneOf(id);
-        const isActive = id === active;
+        const isActive = id === group.active;
         const kind = entries.get(id)?.kind;
-        const crumb = isSheetTab(id)
-          ? "Topics"
-          : scene
-            ? scene.chapterTitle
-            : kind
-              ? `World › ${KIND_DEFINITIONS[kind].label}`
-              : "";
+        const crumb =
+          worldTabAt(id) !== null
+            ? "World"
+            : id === SETTINGS_TAB
+              ? ""
+              : isSheetTab(id)
+                ? "Topics"
+                : scene
+                  ? scene.chapterTitle
+                  : kind
+                    ? `World › ${KIND_DEFINITIONS[kind].label}`
+                    : "";
+        const current = isActive && focused;
         return (
-          <div key={id} className="tab" data-active={isActive}>
+          <div
+            key={id}
+            className="tab"
+            data-active={isActive}
+            data-current={current ? "" : undefined}
+          >
             <Link
               {...tabRoute(id)}
-              aria-current={isActive ? "page" : undefined}
+              aria-current={current ? "page" : undefined}
+              onClick={() => workspace.commands.selectTab(id)}
             >
               {isActive && crumb && <span className="crumb">{crumb} › </span>}
               <span className="tab-title">
@@ -254,53 +703,7 @@ function TabStrip({
           </div>
         );
       })}
-      <WorldTabItem />
     </nav>
-  );
-}
-
-/**
- * The World tab (DESIGN.md, Sheets): every inspector view and bible record
- * shows in this one tab, after the document tabs. It opens when a view or
- * record is shown and stays until closed.
- */
-function WorldTabItem() {
-  const { worldTab, bible } = useServices();
-  const tab = useStore(worldTab);
-  const state = useStore(bible.state);
-  const onWorld = useRouterState({
-    select: (router) => router.location.pathname === "/world",
-  });
-  const navigate = useNavigate();
-  if (!tab.open) return null;
-  const title = worldTabTitle(
-    state.kind === "ready" ? state.story : null,
-    parseAt(tab.at),
-  );
-  const close = async () => {
-    // Home returns to the last active document, if any.
-    if (onWorld) await navigate({ to: "/" });
-    worldTab.set({ ...worldTab.get(), open: false });
-  };
-  return (
-    <div className="tab" data-active={onWorld}>
-      <Link
-        to="/world"
-        search={{ at: tab.at }}
-        aria-current={onWorld ? "page" : undefined}
-      >
-        {onWorld && <span className="crumb">World › </span>}
-        <span className="tab-title">{title}</span>
-      </Link>
-      <button
-        type="button"
-        className="tab-close"
-        aria-label={`Close ${title}`}
-        onClick={() => void close()}
-      >
-        <CloseIcon />
-      </button>
-    </div>
   );
 }
 
@@ -354,9 +757,18 @@ function StoryTimeStamp({ active }: { active: string | null }) {
 }
 
 function LayerToggles({ documentId }: { documentId: string }) {
-  const { layers } = useServices();
+  const { layers, layerSource } = useServices();
   const state = useStore(layers);
-  const on = layersForScene(state.on, state.subtextScenes, documentId);
+  const scene = {
+    documentId,
+    hasSpeakers: layerSource.scene(documentId).speakers.length > 0,
+  };
+  const on = layersForScene(
+    state.on,
+    state.subtextScenes,
+    documentId,
+    scene.hasSpeakers,
+  );
   return (
     <fieldset className="layer-toggles">
       <legend className="visually-hidden">Layers</legend>
@@ -373,7 +785,7 @@ function LayerToggles({ documentId }: { documentId: string }) {
           }
           onClick={() => {
             performance.mark(`layer-toggle:${layer}`);
-            layers.toggle(layer, documentId);
+            layers.toggle(layer, scene);
           }}
         >
           {LAYER_LABELS[layer]}
@@ -387,13 +799,13 @@ const NO_STATUS = createStore<unknown>(null);
 
 /**
  * Opens the request for what comes next in the active document, or with
- * no model set up, the model settings. Re-renders with the tabs, so it sees
- * a session once it has loaded.
+ * no model set up, the model settings. Re-renders as sessions load, so it
+ * sees the active document's once it has.
  */
 function useOpenRequest(active: string | null) {
   const { workspace, generation } = useServices();
   const navigate = useNavigate();
-  useStore(workspace.tabs);
+  useStore(workspace.loaded);
   const session = active ? workspace.session(active) : undefined;
   const running = useStore(generation.active(active ?? "")) !== null;
   const [preparing, setPreparing] = useState(false);
@@ -436,7 +848,7 @@ function ContextButton({
 }) {
   const { workspace, worldIndex, generation } = useServices();
   const entries = useStore(worldIndex.entries);
-  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const slip = useStore(generation.slip);
   const { open, unavailable } = useOpenRequest(active);
   const session = active ? workspace.session(active) : undefined;
@@ -444,10 +856,7 @@ function ContextButton({
   const count = useMemo(() => {
     void status;
     if (!session) return 0;
-    const names = entryNames(
-      entries,
-      (id) => documents.find((d) => d.id === id)?.title,
-    );
+    const names = entryNames(entries, nameOf);
     const found = new Set<string>();
     for (const block of textBlocks(session.editor.children)) {
       for (const mention of mentions(block.text, names)) {
@@ -455,7 +864,7 @@ function ContextButton({
       }
     }
     return found.size;
-  }, [session, status, entries, documents, active]);
+  }, [session, status, entries, nameOf, active]);
   const shown = slip !== null && slip.documentId === active;
   return (
     <button

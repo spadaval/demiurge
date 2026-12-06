@@ -19,3 +19,9 @@ Settled by the mission lead on 2026-12-06:
 6. **An older build may refuse a story with the new record kinds (plan review `1-pw7v.7`):**
    - `storyFromRecords` returns `invalid_story` for a record kind it does not know. Once a device on the new build saves a `WikiFolder` or a non-actor entity and sync delivers it, a tab still running an older build cannot load that story until it reloads.
    - Accepted. Demiurge has one user, a reload picks up the new build, and no change made now can reach a build that is already deployed. Skipping unknown kinds instead would let an old build save a story with records missing, which is worse than refusing to load.
+
+7. **Legacy-entry migration is settled per device; its cross-device ordering waits for app sync (`worldcrafter-htym` review finding `3-wpul.1`):**
+   - Migration makes one record per legacy entry (`entry-<documentId>`), and links the entry to an existing unlinked record of the same kind and name when the migrating device holds one. Two records linked to one document fold into one, leaving an alias.
+   - If a device receives another device's migration before it migrates, it skips the entry and never links its own same-named record, so both records stay. The finding is real for the functions as written.
+   - It cannot happen in the app today: nothing calls `syncWorld` (`worldcrafter-zvj0` is open, and `docs/rebuild/sync.md` says the backend is left uncalled), so no device ever receives another device's records. Name matching is a guess made from the records a device holds, so no one-time step makes it independent of sync order; the proposed per-device step had the same hole when the entries arrive after it has run.
+   - Accepted for this mission. `worldcrafter-zvj0` owns it: it decides when `prepareWiki` runs relative to a device's first sync, and what happens when two devices' separate worlds first meet.

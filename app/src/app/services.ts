@@ -4,7 +4,6 @@ import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
-import { createStore } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { createBible } from "./bible";
@@ -33,7 +32,6 @@ export async function createAppServices(
   const { workspace, keyValue } = input;
   const world = createAppWorldStore(workspace);
   const worldIndex = createWorldIndex(world);
-  const manuscript = createAppManuscript(workspace, world);
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
@@ -53,6 +51,7 @@ export async function createAppServices(
       );
     }
   }
+  const manuscript = createAppManuscript(workspace, world, bible);
   const profile = createProfileStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
@@ -65,8 +64,8 @@ export async function createAppServices(
   });
   await Promise.all([
     worldIndex.refresh(),
+    // Reads the bible too.
     manuscript.refresh(),
-    bible.refresh(),
     talk.refresh(),
   ]);
   return {
@@ -78,7 +77,6 @@ export async function createAppServices(
     layerSource: input.layerSource,
     environment: input.environment,
     bible,
-    worldTab: createStore({ open: false, at: "cast" }),
     generation: createGeneration({
       workspace,
       storage: bible.storage,

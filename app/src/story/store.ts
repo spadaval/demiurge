@@ -405,7 +405,13 @@ function loadNow(storage: StorageAdapter) {
     .andThen((records) => storyFromRecords(records));
 }
 
-function saveNow(storage: StorageAdapter, story: Story, now: number) {
+/** Saves `story`, with `alongside` written first in the same batch. */
+function saveNow(
+  storage: StorageAdapter,
+  story: Story,
+  now: number,
+  alongside: readonly BatchWrite[] = [],
+) {
   return storyToRecords(story)
     .asyncAndThen((next) =>
       storage.storyRecords
@@ -439,9 +445,10 @@ function saveNow(storage: StorageAdapter, story: Story, now: number) {
         return [];
       });
       const done: StorySaved = { saved, deleted, changes };
-      return writes.length === 0
+      const all = [...alongside, ...writes];
+      return all.length === 0
         ? okAsync(done)
-        : storage.batch(writes).map(() => done);
+        : storage.batch(all).map(() => done);
     });
 }
 
@@ -529,6 +536,57 @@ function saveAfter(
       before: story,
       changes,
     }),
+  );
+}
+
+/**
+ * Adds a scene at the end of the telling order whose prose is `document`, a
+ * new document: the scene takes the document's ID and title, and continues
+ * the last scene's book and chapter. The document and the scene's records are
+ * written in one batch, so either both are stored or neither is.
+ */
+export function addSceneWithDocument(
+  storage: StorageAdapter,
+  document: StoredDocument,
+  now: number = Date.now(),
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((story) => {
+        const id = document.id;
+        const last = story.scenes.at(-1);
+        const book = last?.book ?? null;
+        const chapter = last?.chapter ?? null;
+        const commands: StoryCommand[] = [
+          { type: "addScene", id, title: document.title, summary: "" },
+          { type: "setSceneDocument", id, documentId: id },
+          ...(book === null && chapter === null
+            ? []
+            : [{ type: "setSceneChapter" as const, id, book, chapter }]),
+        ];
+        let change: Result<StoryChange, StoryError> = ok({
+          story,
+          problems: [],
+        });
+        for (const command of commands) {
+          change = change.andThen((c) => applyStoryCommand(c.story, command));
+        }
+        if (change.isErr()) {
+          return errAsync<StoryExecuted, StoryStoreError>(change.error);
+        }
+        const { value } = change;
+        return saveNow(storage, value.story, now, [
+          { kind: "saveDocument", record: document },
+        ]).map(
+          ({ changes }): StoryExecuted => ({
+            ...value,
+            before: story,
+            changes,
+          }),
+        );
+      }),
+    onThrow,
   );
 }
 
