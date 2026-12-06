@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-c3b8
 title: Verify real-world cold start, split panes, Wiki/Manuscript jumps, and inline Generate in browser (widescreen and 860px)
-status: building
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -91,4 +91,3 @@ Every surface the Goal lists works in a fresh real world at 1440, 1280 and 860px
 - Settings: [1440 wrong URL](screenshots/1440-settings-wrong-url.png).
 
 **Measured.** `cd app && bun run measure:layers`: one pane at 1440px, slowest toggle 15.8 ms; two panes at 2560px, 30.5 ms; a 900px pane, 16.1 ms. Largest prose movement 0 px in each, and the popover inside the pane in each.
-
