@@ -24,3 +24,7 @@ Round 3 confirmed findings 2 and 3 fixed and kept finding 1 (critical): a device
 Ruling: merge without it. The finding is real, but it needs two devices to exchange records, and the app does not sync yet (`worldcrafter-zvj0`). See decision 7 in `decisions.md` for the reasoning. The implementer's proposed fix (a one-time per-device merge step with a local done mark) was not taken: it adds a second heuristic with its own ordering hole, for a path no user can reach.
 
 What changed with the ruling: the item's Done when line on migration now says what is delivered (one record per entry on a device; cross-device ordering is `worldcrafter-zvj0`), `worldcrafter-zvj0` carries a Done when line for it, and the deferred finding `3-wpul.4` (a World link to a folded record opens "Removed record") is a lead note on `worldcrafter-v21q`.
+
+## 2026-12-06: the `xwae`/`of0g` conflict resolution was reviewed on its own; two defects filed as `worldcrafter-6xqh`
+
+`worldcrafter-xwae` merged master in after `worldcrafter-of0g` landed and resolved conflicts in `pages.tsx`, `shell.tsx` and `measure-layers.ts` that no reviewer had seen. The lead had GPT-6.1 Sol review that resolution alone. It found nothing in `shell.tsx` or the measurement script, and two defects in `pages.tsx`: a title draft lost when the editor moves between panes, and the read-only copy showing a stale title. Both are `worldcrafter-6xqh`, which blocks `worldcrafter-v21q` because the Wiki article's title field reuses the same state.

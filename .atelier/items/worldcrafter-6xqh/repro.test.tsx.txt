@@ -1,0 +1,345 @@
+/**
+ * A real world, not the demo: an empty store, no layer fixtures. Scenes are
+ * made with New scene, read from the story bible, and carry its apparatus.
+ */
+import { afterEach, expect, test } from "bun:test";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
+import type { StoryCommand } from "~/story/commands";
+import { loadStory } from "~/story/store";
+import { refLabel } from "~/story/touches";
+import { createStorageConnection } from "~/workspace/connection";
+import type { KeyValueStore } from "~/workspace/tabs";
+import { createWorkspace } from "~/workspace/workspace";
+import { AppProviders, type AppServices } from "/home/supadava/projects/demiurge/app/src/app/hooks";
+import { createLayerSource } from "/home/supadava/projects/demiurge/app/src/app/layers";
+import { createAppRouter } from "/home/supadava/projects/demiurge/app/src/app/router";
+import { createAppServices } from "/home/supadava/projects/demiurge/app/src/app/services";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | undefined;
+let container: HTMLElement | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+});
+
+const settle = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+async function until(done: () => boolean) {
+  for (let i = 0; i < 40 && !done(); i++) await settle();
+}
+
+const keyValue = (): KeyValueStore => {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+  };
+};
+
+async function renderWorld(storage: StorageAdapter = createMemoryStorage()) {
+  const workspace = createWorkspace({
+    worldId: "real",
+    connection: createStorageConnection(storage, () => okAsync(storage)),
+    tabStore: keyValue(),
+    readOnly: false,
+    saveDelayMs: 60_000,
+  });
+  (await workspace.refreshDocuments())._unsafeUnwrap();
+  const services: AppServices = await createAppServices({
+    workspace,
+    keyValue: keyValue(),
+    // What a real world gets: no bookkeeping fixtures.
+    layerSource: createLayerSource(),
+    environment: {
+      role: "writer",
+      persistence: "granted",
+      storage: "indexeddb",
+      worldName: null,
+    },
+  });
+  const router = createAppRouter(
+    workspace,
+    createMemoryHistory({ initialEntries: ["/"] }),
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  const target = createRoot(container);
+  root = target;
+  await act(async () => {
+    target.render(
+      <AppProviders services={services}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    );
+  });
+  await settle();
+  return { view: container, services, router, storage, workspace };
+}
+
+const button = (view: HTMLElement, text: string) => {
+  const found = [...view.querySelectorAll("button")].find(
+    (b) => b.textContent === text,
+  );
+  if (!found) throw new Error(`No ${text} button`);
+  return found;
+};
+
+const sceneRows = (view: HTMLElement) =>
+  [...view.querySelectorAll(".scene-list .scene-row")].map((row) =>
+    [
+      row.querySelector(".scene-position")?.textContent,
+      row.querySelector(".scene-title")?.textContent,
+    ].join(" "),
+  );
+
+async function newScene(view: HTMLElement) {
+  const before = sceneRows(view).length;
+  await act(async () => button(view, "New scene").click());
+  await until(
+    () =>
+      sceneRows(view).length > before && view.querySelector(".prose") !== null,
+  );
+}
+
+
+const story = async (storage: StorageAdapter) =>
+  (await loadStory(storage))._unsafeUnwrap();
+
+const sceneIds = (services: AppServices) => {
+  const state = services.manuscript.state.get();
+  return state.kind === "ready" ? [...state.view.scenes.keys()] : [];
+};
+
+/** `storage`, holding or refusing writes to the story bible while told to. */
+function faulty(storage: StorageAdapter) {
+  const story = {
+    refuse: false,
+    hold: null as Promise<void> | null,
+    held: false,
+  };
+  const adapter: StorageAdapter = {
+    ...storage,
+    batch: (writes) => {
+      if (!writes.some((w) => w.kind === "saveStoryRecord")) {
+        return storage.batch(writes);
+      }
+      if (story.refuse) {
+        return errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "The bible can't be saved",
+          cause: null,
+        });
+      }
+      const hold = story.hold;
+      if (hold === null) return storage.batch(writes);
+      story.hold = null;
+      story.held = true;
+      return ResultAsync.fromSafePromise(hold).andThen(() =>
+        storage.batch(writes),
+      );
+    },
+    close: () => {},
+  };
+  return { adapter, story };
+}
+
+/** Types `title` into the title field and leaves it, as the writer does. */
+async function typeTitle(
+  view: HTMLElement,
+  title: string,
+  { leave = true }: { leave?: boolean } = {},
+) {
+  const field = view.querySelector<HTMLInputElement>(".title-field");
+  if (!field) throw new Error("No title field");
+  await act(async () => field.focus());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, title);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  if (leave) await act(async () => field.blur());
+}
+
+/** The names the scene shows by: rail, tab, title field, bible label. */
+async function shownNames(view: HTMLElement, storage: StorageAdapter) {
+  const [scene] = (await story(storage)).scenes;
+  return {
+    rail: sceneRows(view),
+    tab: view.querySelector(".tab[data-active=true] .tab-title")?.textContent,
+    field: view.querySelector<HTMLInputElement>(".title-field")?.value,
+    bible: refLabel(await story(storage), {
+      kind: "scene",
+      id: scene?.id ?? "",
+    }),
+  };
+}
+
+
+import { beforeEach, spyOn } from "bun:test";
+const originalRect = HTMLElement.prototype.getBoundingClientRect;
+beforeEach(() => {
+  HTMLElement.prototype.getBoundingClientRect = function(this: HTMLElement) {
+    const rect = originalRect.call(this);
+    return this.classList.contains("panes")
+      ? { ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect
+      : rect;
+  };
+});
+afterEach(() => { HTMLElement.prototype.getBoundingClientRect = originalRect; });
+const paneElements = (view: HTMLElement) => [...view.querySelectorAll<HTMLElement>(".panes > .pane")];
+async function splitScene(view: HTMLElement) {
+  await act(async () => button(view, "Split right").click());
+  await until(() => view.querySelectorAll(".pane").length === 2 && paneElements(view)[1]?.querySelector("input.title-field") !== null);
+  const [left, right] = paneElements(view);
+  if (!left || !right) throw new Error("no split");
+  expect(right.querySelector("input.title-field")).not.toBeNull();
+  return { left, right };
+}
+async function moveTo(pane: HTMLElement) {
+  await act(async () => pane.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  await until(() => pane.querySelector("input.title-field") !== null);
+  expect(pane.querySelector("input.title-field")).not.toBeNull();
+}
+
+test("linked scene mirror should show the bible name in both panes", async () => {
+  const storage = createMemoryStorage();
+  const { view } = await renderWorld(storage);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  await typeTitle(right, "The storm");
+  await until(() => sceneRows(view).includes("1 The storm"));
+  expect([...view.querySelectorAll(".tab-title")].map(e => e.textContent)).toEqual(["1 The storm", "1 The storm"]);
+  expect(right.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("The storm");
+  console.log("mirror observation", JSON.stringify({ mirror: left.querySelector(".mirror-title")?.textContent, tabs: [...view.querySelectorAll(".tab-title")].map(e => e.textContent), field: right.querySelector<HTMLInputElement>("input.title-field")?.value }));
+  expect(left.querySelector(".mirror-title")?.textContent).toBe("The storm");
+});
+
+test("a draft should survive moving the editor while its rename is queued", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: writes } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  let release = () => {};
+  writes.hold = new Promise(resolve => { release = () => resolve(); });
+  try {
+    await typeTitle(right, "Queued title", { leave: false });
+    await moveTo(left);
+    await until(() => writes.held);
+    expect(writes.held).toBe(true);
+    console.log("queued move observation", JSON.stringify({ field: left.querySelector<HTMLInputElement>("input.title-field")?.value, stored: (await story(storage)).scenes[0]?.title }));
+    expect(left.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("Queued title");
+  } finally {
+    await act(async () => release());
+    await settle();
+  }
+});
+
+test("a failed draft should stay retryable after moving the editor", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: writes } = faulty(storage);
+  const { view, services } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  writes.refuse = true;
+  await typeTitle(right, "Rejected title");
+  await until(() => right.querySelector(".save-problem") !== null);
+  expect(right.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("Rejected title");
+  expect(right.querySelector(".save-problem")).not.toBeNull();
+  await moveTo(left);
+  await settle();
+  console.log("failed move observation", JSON.stringify({ field: left.querySelector<HTMLInputElement>("input.title-field")?.value, errors: [...view.querySelectorAll('[role="alert"]')].map(e => e.textContent), stored: (await story(storage)).scenes[0]?.title, unsaved: services.workspace.hasUnsavedChanges() }));
+  expect(left.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("Rejected title");
+});
+
+test("blur followed by unmount submits only once", async () => {
+  const storage = createMemoryStorage();
+  const { view, services } = await renderWorld(storage);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  const rename = spyOn(services.manuscript, "rename");
+  try {
+    await typeTitle(right, "One submission");
+    await moveTo(left);
+    await settle();
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect((await story(storage)).scenes[0]?.title).toBe("One submission");
+  } finally { rename.mockRestore(); }
+});
+
+test("newer typing in a moved field survives an older queued rename", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: writes } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  let release = () => {};
+  writes.hold = new Promise(resolve => { release = () => resolve(); });
+  try {
+    await typeTitle(right, "First title");
+    await until(() => writes.held);
+    await moveTo(left);
+    await typeTitle(left, "Second title", { leave: false });
+    await act(async () => release());
+    await until(() => sceneRows(view).includes("1 First title"));
+    expect(left.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("Second title");
+    await act(async () => left.querySelector<HTMLInputElement>("input.title-field")?.blur());
+    await until(() => sceneRows(view).includes("1 Second title"));
+    expect((await story(storage)).scenes[0]?.title).toBe("Second title");
+  } finally { await act(async () => release()); }
+});
+
+test("a rename failing after unmount loses the draft and Enter cannot retry it", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: writes } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  writes.refuse = true;
+  await typeTitle(right, "Lost on moving", { leave: false });
+  await moveTo(left);
+  await settle();
+  writes.refuse = false;
+  const field = left.querySelector<HTMLInputElement>("input.title-field");
+  await act(async () => field?.focus());
+  await act(async () => field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await settle();
+  expect([...view.querySelectorAll('[role="alert"]')]).toHaveLength(0);
+  console.log("unmount failure followed by Enter", JSON.stringify({ field: field?.value, stored: (await story(storage)).scenes[0]?.title }));
+  expect((await story(storage)).scenes[0]?.title).toBe("Lost on moving");
+});
+
+test("World record and linked-document tabs keep their names independently per pane", async () => {
+  const storage = createMemoryStorage();
+  const { view, services, router } = await renderWorld(storage);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  const scene = (await story(storage)).scenes[0];
+  if (!scene?.documentId) throw new Error("no scene");
+  await act(async () => router.navigate({ to: "/world", search: { at: `scene:${scene.id}` } }));
+  await until(() => right.querySelector(".inspector-sheet") !== null);
+  await act(async () => { (await services.manuscript.rename(scene.documentId!, "Landfall"))._unsafeUnwrap(); });
+  await until(() => sceneRows(view).includes("1 Landfall"));
+  expect([...left.querySelectorAll(".tab-title")].map(e => e.textContent)).toEqual(["1 Landfall"]);
+  expect([...right.querySelectorAll(".tab-title")].map(e => e.textContent).sort()).toEqual(["1 Landfall", "Landfall"].sort());
+  expect(left.querySelector<HTMLInputElement>("input.title-field")?.value).toBe("Landfall");
+  await act(async () => left.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  await act(async () => router.navigate({ to: "/world", search: { at: "cast" } }));
+  await until(() => left.querySelector(".inspector-sheet") !== null);
+  expect([...left.querySelectorAll(".tab-title")].map(e => e.textContent).sort()).toEqual(["Landfall", "Cast & Drives"].sort());
+  expect([...right.querySelectorAll(".tab-title")].map(e => e.textContent).sort()).toEqual(["1 Landfall", "Landfall"].sort());
+});
