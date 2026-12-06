@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-hhu0
 title: Report stale manuscript text after a World Wiki entity changes
-status: open
+status: building
 mission: worldcrafter-ux8o
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A042a70a4-a90f-4b9e-94a4-1a8359b1b7ef%3Adelegate-task%3Aab192cb9-7ca1-42d7-8fdc-fcca569af2d8
 ready: null
 trivial: null
 caused_by: null
