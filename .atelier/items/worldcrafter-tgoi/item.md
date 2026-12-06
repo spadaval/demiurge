@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tgoi
 title: Keep every keystroke when a new article's first prose becomes a document
-status: in_review
+status: approved
 mission: worldcrafter-ejbb
 labels: []
 priority: high
