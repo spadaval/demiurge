@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-v21q
 title: Build Wiki Article sheet with Plate prose, structured Infobox, and bidirectional Manuscript backlinks
-status: open
+status: building
 mission: worldcrafter-ux8o
 labels:
 - ui
@@ -13,7 +13,8 @@ blocked_by:
 - worldcrafter-htym
 - worldcrafter-xwae
 - worldcrafter-6xqh
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abf82e0b1-fa72-42a6-8833-0abcddcc28b3%3Adelegate-task%3A6b1bff0a-4604-4f9d-a8a6-95c4e9f59e1a
 ready: null
 trivial: null
 caused_by: null
