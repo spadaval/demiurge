@@ -66,4 +66,11 @@ An IDE-for-fiction Night Edition workspace that keeps the warm lamplight craft (
 
 Sumeet settled every fork in `docs/shaping/demiurge-ux.md` on 2026-12-06. Implementers and the mission lead may choose CSS layout mechanics, split-pane state serialization, and popover/overlay implementation details within the amended `DESIGN.md`. Violating Paint-Only 0 px reflow, re-introducing global unanchored chat, pushing to remotes, or deploying waits for Sumeet.
 
+## Plan responses
+
+- 1-g2gh.1: fixed in 3060311eba40ee42591f12dd71ea0ff100d215a5
+- 1-ldep.1: fixed in 3060311eba40ee42591f12dd71ea0ff100d215a5
+- 1-ldep.2: fixed in 3060311eba40ee42591f12dd71ea0ff100d215a5
+- 1-ldep.3: fixed in 3060311eba40ee42591f12dd71ea0ff100d215a5
+
 ## Result
