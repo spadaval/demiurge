@@ -2,9 +2,9 @@
  * Generation's keyboard shortcuts, in the open document (prose and request
  * slip):
  *
- * - Mod+Enter generates: it opens the request for what comes next, and with
- *   that request open, sends it (edits included). So pressing it twice
- *   generates.
+ * - Mod+Enter generates what comes next at once, as the inline Generate
+ *   next does; with the request slip open (Prompt), it sends that request,
+ *   edits included.
  * - Escape stops the running generation, keeping what arrived.
  * - Mod+Shift+Enter accepts the AI text holding the caret.
  *
