@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-okua
 title: Replace the World rail's legacy entries with the Wiki folder tree, with folder and article creation, rename, move and delete
-status: in_review
+status: approved
 mission: worldcrafter-ux8o
 labels:
 - ui
