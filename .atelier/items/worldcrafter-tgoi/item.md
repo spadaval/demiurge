@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tgoi
 title: Keep every keystroke when a new article's first prose becomes a document
-status: building
+status: in_review
 mission: worldcrafter-ejbb
 labels: []
 priority: high
@@ -125,4 +125,3 @@ A composition in progress survives the first save. The editor's element is never
 
 - If a sheet opens on the article in the instant after the session has taken the draft but before the bible re-reads, `articleDrafts.editor` makes a fresh empty draft, and typing there would store a second document. This was true before the change too, and the window is one storage read. It is not filed yet.
 - If a session opens read-only (`no_snapshot`) while the sheet is open, the sheet shows that session's read-only editor, and the draft keeps the newer writing with its problem shown, as before. That is the one place the editor is still replaced, and only on a failure path where typing could not be saved anyway.
-
