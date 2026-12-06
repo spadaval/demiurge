@@ -101,7 +101,12 @@ export function ArticleProse({
   if (state.kind !== "ready") return null;
   const documentId = articleDocument(state.story, subject);
   if (documentId !== undefined) {
-    return <HeldProse key={documentId} documentId={documentId} live={live} />;
+    return (
+      <div className="article-prose">
+        <HeldProse key={documentId} documentId={documentId} live={live} />
+        <DraftProblem subject={subject} />
+      </div>
+    );
   }
   if (workspace.readOnly || !live) {
     return (
@@ -153,7 +158,7 @@ function HeldProse({
   if (held.kind === "loading") return null;
   if (held.kind === "error") {
     return (
-      <div className="article-prose" role="alert">
+      <div role="alert">
         <p className="save-problem">{describeCommandError(held.error)}</p>
       </div>
     );
@@ -173,7 +178,7 @@ function ProseEditor({ session }: { session: DocumentSession }) {
     if (articleDrafts.takeFocus(session.documentId)) session.editor.tf.focus();
   }, [articleDrafts, session]);
   return (
-    <div className="article-prose">
+    <div>
       <p className="article-status">
         <SaveStatusLine session={session} />
       </p>
@@ -199,10 +204,7 @@ function ProseMirror({ session }: { session: DocumentSession }) {
     [session, status],
   );
   return (
-    <section
-      className="article-prose document-mirror"
-      aria-label="Article mirror"
-    >
+    <section className="document-mirror" aria-label="Article mirror">
       <p className="mirror-note">
         Open in another pane too. Click here to edit it in this pane.
       </p>
@@ -216,15 +218,33 @@ function ProseMirror({ session }: { session: DocumentSession }) {
 }
 
 /**
+ * Why writing done while the article was first saved isn't in its document
+ * yet (its session couldn't be opened, or opened read-only). It is kept, and
+ * goes in once the document can be saved.
+ */
+function DraftProblem({ subject }: { subject: ArticleSubject }) {
+  const { articleDrafts } = useServices();
+  const problem = useStore(articleDrafts.problem(subject));
+  return problem === null ? null : (
+    <p className="save-problem article-draft-problem" role="alert">
+      {problem}
+    </p>
+  );
+}
+
+/**
  * An article with no document yet: its draft (`ArticleDrafts`), whose first
  * writing stores the document and links it. Once the draft is handed to the
  * document it takes no more typing, and the sheet edits the document.
  */
 function FirstProse({ subject }: { subject: ArticleSubject }) {
   const { articleDrafts } = useServices();
-  const editor = articleDrafts.editor(subject);
+  // This draft, as the sheet opened on it: once it is handed to its
+  // document, the next one the service would make is not this sheet's.
+  const [editor] = useState(() => articleDrafts.editor(subject));
+  const [handedStore] = useState(() => articleDrafts.handed(subject));
   const problem = useStore(articleDrafts.problem(subject));
-  const handed = useStore(articleDrafts.handed(subject));
+  const handed = useStore(handedStore);
   return (
     <div className="article-prose">
       <Plate editor={editor} readOnly={handed}>

@@ -25,10 +25,15 @@ import { formatRef } from "~/story/refs";
 import { addArticleDocument, type StoryStoreError } from "~/story/store";
 import type { Ref } from "~/story/story";
 import { refLabel } from "~/story/touches";
+import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store, type WritableStore } from "~/workspace/store";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import { describeCommandError, describeSaveStatus } from "./environment";
+import {
+  describeCommandError,
+  describeReadOnly,
+  describeSaveStatus,
+} from "./environment";
 
 /** An actor, object or entity: a record that is a World Wiki article. */
 export type ArticleSubject = ArticleRef;
@@ -62,11 +67,17 @@ export interface ArticleDrafts {
 }
 
 interface Draft {
+  readonly key: string;
   readonly subject: ArticleSubject;
   readonly editor: DocumentEditor;
   readonly problem: WritableStore<string | null>;
   readonly handed: WritableStore<boolean>;
-  /** The first write and its hand-off, while they run. */
+  /**
+   * The document the first write stored, once it is stored: the draft
+   * belongs to it from then on, and waits for a session that can take it.
+   */
+  documentId: string | null;
+  /** The first write or a hand-off, while it runs. */
   writing: Promise<void> | null;
 }
 
@@ -85,13 +96,81 @@ export function createArticleDrafts(
   workspace: Workspace,
 ): ArticleDrafts {
   const drafts = new Map<string, Draft>();
+  const problems = new Map<string, WritableStore<string | null>>();
   const focus = new Set<string>();
 
+  const problemOf = (key: string) => {
+    let problem = problems.get(key);
+    if (problem === undefined) {
+      problem = createStore<string | null>(null);
+      problems.set(key, problem);
+    }
+    return problem;
+  };
+
+  /** The draft waiting for `documentId`'s session, if any. */
+  const pendingFor = (documentId: string) =>
+    [...drafts.values()].find(
+      (draft) => draft.documentId === documentId && !draft.handed.get(),
+    );
+
+  /**
+   * Puts the draft into its document's session, if that session is loaded
+   * and can save: what was typed since the write was taken goes in, and the
+   * session saves it from then on. A read-only session can't, so the draft
+   * keeps it, as unsaved writing, until one can.
+   */
+  const adopt = (draft: Draft, session: DocumentSession): boolean => {
+    if (draft.handed.get()) return true;
+    if (session.readOnlyReason !== null) {
+      draft.problem.set(
+        `What was typed while the article was first saved is not in it yet. ${describeReadOnly(session.readOnlyReason)}`,
+      );
+      return false;
+    }
+    // Taken in the same step as the copy, so no typing falls between.
+    draft.handed.set(true);
+    if (!sameContent(draft.editor, session.editor)) {
+      session.editor.tf.setValue(structuredClone(draft.editor.children));
+    }
+    if (draft.editor.selection) {
+      session.editor.tf.select(draft.editor.selection);
+    }
+    draft.problem.set(null);
+    focus.add(session.documentId);
+    // The session holds the writing now; a new draft for the article starts
+    // empty, should it ever lose its document again.
+    if (drafts.get(draft.key) === draft) drafts.delete(draft.key);
+    return true;
+  };
+
+  // Whoever loads the document's session first (this service, the Article
+  // sheet, a document tab), the draft goes in before anyone can type there.
+  workspace.loaded.subscribe(() => {
+    for (const documentId of workspace.loaded.get()) {
+      const draft = pendingFor(documentId);
+      const session = workspace.session(documentId);
+      if (draft && session) adopt(draft, session);
+    }
+  });
+
+  const run = (draft: Draft, work: () => Promise<void>): Promise<void> => {
+    if (draft.writing !== null) return draft.writing;
+    const writing = work().finally(() => {
+      draft.writing = null;
+    });
+    draft.writing = writing;
+    return writing;
+  };
+
+  /** Stores the first writing, or hands a stored draft to its session. */
   const write = (draft: Draft): Promise<void> => {
     if (draft.writing !== null) return draft.writing;
-    if (draft.handed.get() || workspace.readOnly || !hasText(draft.editor)) {
-      return Promise.resolve();
-    }
+    if (draft.handed.get() || workspace.readOnly) return Promise.resolve();
+    const { documentId } = draft;
+    if (documentId !== null)
+      return run(draft, () => handOff(draft, documentId));
+    if (!hasText(draft.editor)) return Promise.resolve();
     const content = validateDocument(canonicalize(draft.editor.children));
     if (content.isErr()) {
       draft.problem.set(
@@ -108,8 +187,7 @@ export function createArticleDrafts(
       content: content.value as JsonValue,
       updatedAt: Date.now(),
     };
-    const key = articleDraftKey(draft.subject);
-    const writing = (async () => {
+    return run(draft, async () => {
       // The bible reads itself again after the write (`Bible.storage`), and
       // a sheet showing the article then holds the document's session.
       const added = await addArticleDocument(
@@ -125,41 +203,29 @@ export function createArticleDrafts(
         return;
       }
       draft.problem.set(null);
+      draft.documentId = document.id;
       void workspace.refreshDocuments();
       await handOff(draft, document.id);
-      // A new draft for the article starts empty, should it ever lose its
-      // document again.
-      if (drafts.get(key) === draft) drafts.delete(key);
-    })().finally(() => {
-      draft.writing = null;
     });
-    draft.writing = writing;
-    return writing;
   };
 
   /**
-   * Puts what was typed since the write was taken into the document's
-   * session, and saves it.
+   * Opens the document's session (which adopts the draft as it loads) and
+   * saves it. If the session can't be opened or can't save, the draft stays
+   * with its document, unsaved, and `flushAll` tries again.
    */
   const handOff = async (draft: Draft, documentId: string) => {
-    focus.add(documentId);
     const hold = workspace.hold(documentId);
     const loaded = await hold.session;
     if (loaded.isErr()) {
-      // The document is stored; only typing during the write is lost, and
-      // the sheet that opens it will say why.
+      draft.problem.set(
+        `What was typed while the article was first saved is not in it yet. ${describeCommandError(loaded.error)}`,
+      );
       hold.release();
       return;
     }
-    const session = loaded.value;
-    // Taken in the same step as the copy below, so no typing falls between.
-    draft.handed.set(true);
-    if (!sameContent(draft.editor, session.editor)) {
-      session.editor.tf.setValue(structuredClone(draft.editor.children));
-    }
-    if (draft.editor.selection)
-      session.editor.tf.select(draft.editor.selection);
-    await session.flush();
+    // Loaded earlier by someone else: adopt it now.
+    if (adopt(draft, loaded.value)) await loaded.value.flush();
     // Release saves again, and keeps the session until a save stores it.
     hold.release();
   };
@@ -169,12 +235,17 @@ export function createArticleDrafts(
     let draft = drafts.get(key);
     if (draft === undefined) {
       const created: Draft = {
+        key,
         subject,
         editor: createDocumentEditor(emptyProse(), {
-          onChange: () => void write(created),
+          onChange: () => {
+            // Once stored, the draft waits for its session to take it.
+            if (created.documentId === null) void write(created);
+          },
         }),
-        problem: createStore<string | null>(null),
+        problem: problemOf(key),
         handed: createStore(false),
+        documentId: null,
         writing: null,
       };
       draft = created;
@@ -186,20 +257,21 @@ export function createArticleDrafts(
   workspace.track({
     hasUnsavedChanges: () =>
       [...drafts.values()].some(
-        // A write runs until its hand-off has saved the session.
         (draft) =>
           draft.writing !== null ||
-          (!draft.handed.get() && hasText(draft.editor)),
+          (!draft.handed.get() &&
+            (draft.documentId !== null || hasText(draft.editor))),
       ),
     flush: async () => {
-      // A write in flight finishes and hands off; a failed one is tried again.
+      // A write in flight finishes and hands off; a failed write or
+      // hand-off is tried again.
       await Promise.all([...drafts.values()].map((draft) => write(draft)));
     },
   });
 
   return {
     editor: (subject) => draftOf(subject).editor,
-    problem: (subject) => draftOf(subject).problem,
+    problem: (subject) => problemOf(articleDraftKey(subject)),
     handed: (subject) => draftOf(subject).handed,
     takeFocus(documentId) {
       return focus.delete(documentId);

@@ -10,7 +10,7 @@ import {
   createMemoryHistory,
   RouterProvider,
 } from "@tanstack/react-router";
-import { okAsync, ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
@@ -535,3 +535,93 @@ test("a character named in a scene's gloss opens the character's article", async
   await until(() => titleField(view)?.value === "Aldric", "Aldric's article");
   expect(router.state.location.search).toEqual({ at: "actor:aldric" });
 });
+
+for (const failure of ["load", "snapshot"] as const) {
+  test(`writing during the first save survives a hand-off whose ${failure} fails, once storage recovers`, async () => {
+    const memory = createMemoryStorage();
+    let land = () => {};
+    let held = false;
+    let failing = false;
+    const broken = () =>
+      errAsync({
+        kind: "failure" as const,
+        operation: "load" as const,
+        message: "disk busy",
+        cause: null,
+      });
+    const storage: StorageAdapter = {
+      ...memory,
+      // A failure makes the connection reopen storage; in the browser that
+      // opens the database again, so this store outlives it.
+      close: () => {},
+      documents: {
+        ...memory.documents,
+        load: (id) =>
+          failing && failure === "load" ? broken() : memory.documents.load(id),
+      },
+      snapshots: {
+        ...memory.snapshots,
+        list: (id) =>
+          failing && failure === "snapshot"
+            ? broken()
+            : memory.snapshots.list(id),
+      },
+      batch: (writes) => {
+        if (held || !writes.some((w) => w.kind === "saveDocument")) {
+          return memory.batch(writes);
+        }
+        held = true;
+        const landed = new Promise<void>((resolve) => {
+          land = resolve;
+        });
+        return ResultAsync.fromSafePromise(landed).andThen(() =>
+          memory.batch(writes),
+        );
+      },
+    };
+    const first = await renderWorld(storage);
+    await run(first.services, {
+      type: "addEntity",
+      id: "saltcombe",
+      name: "Saltcombe",
+      kind: "place",
+      notes: "",
+    });
+    await openArticle(first.view, first.router);
+    const draft = first.services.articleDrafts.editor(PLACE);
+    await act(async () =>
+      draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
+    );
+    await act(async () =>
+      draft.tf.insertText(" Gulls.", {
+        at: { path: [0, 0], offset: "Grey stone.".length },
+      }),
+    );
+    await act(() =>
+      first.router.navigate({ to: "/world", search: { at: "timeline" } }),
+    );
+    await settle();
+
+    // The first save lands, but its document's session can't take the rest.
+    failing = true;
+    await act(async () => {
+      land();
+      await first.workspace.flushAll();
+    });
+    expect(first.workspace.hasUnsavedChanges()).toBe(true);
+    expect(first.services.articleDrafts.problem(PLACE).get()).not.toBeNull();
+
+    // Storage recovers: a flush, with no sheet open, saves every word.
+    failing = false;
+    await act(() => first.workspace.flushAll());
+    expect(first.workspace.hasUnsavedChanges()).toBe(false);
+    expect(first.services.articleDrafts.problem(PLACE).get()).toBeNull();
+
+    const again = await renderWorld(memory);
+    await openArticle(again.view, again.router);
+    await until(
+      () => prose(again.view) === "Grey stone. Gulls.",
+      "every word typed",
+    );
+  });
+}
