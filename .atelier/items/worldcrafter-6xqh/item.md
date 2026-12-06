@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6xqh
 title: A scene's title draft survives moving the editor between panes, and the read-only copy shows the scene's name
-status: in_review
+status: changes_requested
 mission: worldcrafter-ux8o
 labels:
 - enabler
