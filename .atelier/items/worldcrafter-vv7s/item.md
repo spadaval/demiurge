@@ -1,0 +1,37 @@
+---
+schema: atelier.item
+schema_version: 3
+id: worldcrafter-vv7s
+title: Build vertically stacked Story + World Wiki sidebar, dedicated Settings page, and actionable cold-start Home
+status: open
+mission: worldcrafter-ejbb
+labels:
+- ui
+- wiki
+- settings
+priority: high
+blocked_by:
+- worldcrafter-oo8z
+- worldcrafter-of0g
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-06T06:47:21.645966458Z
+---
+
+## Goal
+
+Replace the mutually exclusive 3-way `Manuscript / World / Topics` rail switch with a vertically stacked IDE sidebar showing **Story** (Manuscript `Book › Chapter › Scene` + Drafts + Story Mechanics lenses) and **World** (arbitrary nested Wiki folder tree with starter folders, `+ Folder`, `+ Article`, rename, and move) simultaneously; add a dedicated **Settings** page (`/settings` with Models & Samplers, Agent/Prompt defaults, World JSON export/import, and Sync/Storage readiness, keeping `/model` redirecting cleanly); and upgrade `HomePage` so a cold start presents concrete next steps.
+
+Owed to the Outcome: writers see Manuscript and World together like an IDE file tree, manage real Wiki folders/articles, and have one predictable Settings home. Expects `worldcrafter-ux8o` on `master`; detailed checklist to be refined by the mission lead once `worldcrafter-of0g` lands.
+
+## Done when
+
+- [ ] Left sidebar stacks collapsible **Story** and **World** (arbitrary nested Wiki folder tree with folder/article creation, rename, and move) vertically, with no 3-way `Manuscript / World / Topics` tab switcher.
+- [ ] Dedicated **Settings** page (`/settings`, with `/model` redirect) is reachable from a single named Settings entry in the sidebar footer and exposes Models & Samplers, Agent/Prompt defaults, and World JSON export/import without swallowing the slip's per-session vs. profile-default overrides.
+- [ ] Cold-start `HomePage` shows concrete next actions for the current world state; `cd app && bun run check` passes.
+
+## Scope
+
+In: `app/src/app/rail.tsx`, `app/src/app/model-settings.tsx` (or new `settings.tsx`), `app/src/app/pages.tsx`, `app/src/app/router.tsx`, `app/src/app/styles.css`, and tests. Out: Talk backstage (`worldcrafter-rmce`) and inline Generate/Layers (`worldcrafter-fhxl`).
