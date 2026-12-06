@@ -59,3 +59,9 @@ The bible now holds the World Wiki: non-actor world entities, nested folders, st
 Left for others:
 - The wiki commands are left out of the agent's tools and the story CLI. A new `ToolCommandType` (every command except `WIKI_COMMAND_TYPES`) keeps both registries compiling without them; `worldcrafter-9tvf` registers them. The read tools already accept `entity` refs, and `list entity` works.
 - Docs: `docs/rebuild/story-model.md` describes the entities, folders, starter seeding and migration, and the new singleton records.
+
+Round 2 fix for 1-eu54.1: `reconcileMigratedArticles` in `app/src/story/wiki.ts` runs on every open after migration. It folds a record migration made (`entry-<documentId>`) into the other record for the same document, or an unlinked record of the same kind and name. The survivor is a record migration didn't make, then the lowest ID, so every device picks the same one. `redirectArticle` in `app/src/story/commands.ts` re-points every reference: refs, scene actors and viewpoint, drive owners, memberships, knowledge and version tellers. A reference to `entry-<documentId>` that arrives after the fold, written by a device that hadn't folded yet, is pointed at the record now linking that document. The regression test runs both devices through `syncWorld` and the in-process Worker, over memory and IndexedDB, and both end with one actor, both facts on it, identical records, and a further `prepareWiki` that writes nothing. One trade-off: an unlinked actor or entity the writer later adds with the same kind and name as a migrated one is folded into it on the next open. A talk topic scoped to a folded record (`actor:entry-…`) is not rewritten, since talk records sit outside the bible; it reads as removed.
+
+### Responses
+
+- 1-eu54.1: fixed in 2a0c8d224e5a5fc46fc5b867803e7a91b9b1414f
