@@ -4,7 +4,7 @@ schema_version: 3
 id: worldcrafter-ao75
 title: 'Story CLI: add the World Wiki commands (folders, entities, fileArticle, setArticleDocument) and backlinks/wiki queries'
 status: open
-mission: worldcrafter-ux8o
+mission: null
 labels: []
 priority: medium
 blocked_by: []
