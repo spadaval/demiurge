@@ -68,3 +68,7 @@ The rail's World tab now shows the World Wiki tree instead of the legacy entry l
 - Arrow-key tree navigation and each folder row's own "+" are not built. Every action is reachable with Tab, and `+ Folder`/`+ Article` with a selected folder cover the per-folder "+".
 - I did not look at the tree in a browser. Layout has only been checked through the DOM in tests.
 - Behaviour change: a document with a legacy entry that never became an article (a `scene`-kind entry with no bible scene, or an entry of unknown kind) now shows under "Not in the manuscript". Before, it was hidden.
+
+### Responses
+
+- 1-dx5f.1: fixed in 760c9015dc636a97c088cf839ceb661274b681fb
