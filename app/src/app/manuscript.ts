@@ -20,6 +20,7 @@ import {
 } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Bible } from "./bible";
+import type { Renamed } from "./title-drafts";
 
 /** A scene as the rail and header show it. */
 export interface SceneRow {
@@ -66,9 +67,11 @@ export interface Manuscript {
   /**
    * Renames what the document holds: the scene whose prose it is, with
    * `updateScene` (a linked document's name is its scene's title, stored
-   * once), or else the loose document itself.
+   * once), or else the loose document itself. Once saved, it says whether
+   * the views have read the bible back since (a read can fail after a save
+   * that worked).
    */
-  rename(documentId: string, title: string): ResultAsync<void, CommandError>;
+  rename(documentId: string, title: string): ResultAsync<Renamed, CommandError>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -157,26 +160,37 @@ export function createAppManuscript(
   const rename = (
     documentId: string,
     title: string,
-  ): ResultAsync<void, CommandError> => {
+  ): ResultAsync<Renamed, CommandError> => {
     const story = bible.state.get();
     const scene =
       story.kind === "ready"
         ? sceneOfDocument(story.story, documentId)
         : undefined;
     if (scene === undefined) {
-      return workspace.commands.renameDocument(documentId, title);
+      // The session takes the name at once.
+      return workspace.commands
+        .renameDocument(documentId, title)
+        .map(() => ({ seen: true, reading: bible.state.get() }));
     }
     if (workspace.readOnly) return errAsync({ kind: "read_only" });
     // Every rename goes through the story queue, even one to the name the
     // bible shows now: an earlier rename may still be queued ahead of it.
-    return bible
-      .execute({
-        type: "updateScene",
-        id: scene.id,
-        title: title.trim() || UNTITLED,
-      })
-      .mapErr(describeSceneError)
-      .map(() => undefined);
+    return (
+      bible
+        .execute({
+          type: "updateScene",
+          id: scene.id,
+          title: title.trim() || UNTITLED,
+        })
+        .mapErr(describeSceneError)
+        // A refresh now waits for a read that starts after the write; the
+        // name every view shows is the stored one if that read worked.
+        .andThen(() => ResultAsync.fromSafePromise(bible.refresh()))
+        .map(() => ({
+          seen: bible.error.get() === null,
+          reading: bible.state.get(),
+        }))
+    );
   };
 
   const segmentModels = (documentId: string) =>

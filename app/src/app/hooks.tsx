@@ -14,6 +14,7 @@ import type { Generation } from "./generation";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { AppTalk } from "./talk";
+import type { TitleDrafts } from "./title-drafts";
 import type { WorldIndex } from "./world";
 
 /** Everything the app's views use, created once at startup. */
@@ -34,6 +35,8 @@ export interface AppServices {
   readonly bible: Bible;
   /** Talk pages: topics, the World inbox, and their turns. */
   readonly talk: AppTalk;
+  /** What each title field has typed, per document, across panes. */
+  readonly titleDrafts: TitleDrafts;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);
