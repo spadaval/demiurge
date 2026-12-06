@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ah3e
 title: 'Build the Settings sheet at /settings: Models with Test connection, prompt defaults, and World file export and import'
-status: in_review
+status: changes_requested
 mission: worldcrafter-ejbb
 labels:
 - ui
