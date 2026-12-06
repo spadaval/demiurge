@@ -13,6 +13,7 @@ blocked_by:
 - worldcrafter-htym
 - worldcrafter-xwae
 - worldcrafter-v21q
+- worldcrafter-okua
 implementers: []
 ready: null
 trivial: null
@@ -35,6 +36,7 @@ Owed to the Outcome: zero divergence between `?demo` and real worlds, and accura
 ## Lead notes
 
 - Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- Once `worldcrafter-okua` and `worldcrafter-v21q` have landed, nothing in the app should read the legacy `worldIndex` service (`app/src/app/services.ts`, `app/src/app/hooks.tsx`). Remove it here if so; keep the storage readers the migration uses.
 
 ## Scope
 
