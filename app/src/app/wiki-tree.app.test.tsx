@@ -201,7 +201,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   await act(async () =>
     labelled<HTMLButtonElement>(view, "Move Saltcombe").click(),
   );
-  await choose(labelled(view, "Move Saltcombe to"), coast?.id ?? "");
+  await choose(labelled(view, "Move Saltcombe to"), `folder:${coast?.id}`);
   await submit(view, "Move");
   await until(() => treeLines(view).includes("    Saltcombe"));
   await act(async () =>
@@ -215,7 +215,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   await act(async () =>
     labelled<HTMLButtonElement>(view, "Move Places").click(),
   );
-  await choose(labelled(view, "Move Places to"), coast?.id ?? "");
+  await choose(labelled(view, "Move Places to"), `folder:${coast?.id}`);
   await submit(view, "Move");
   await until(() => view.querySelector(".wiki-outcome[data-error]") !== null);
   expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
@@ -343,4 +343,38 @@ test("a failed write is shown and the tree stays as stored", async () => {
   expect(treeLines(view)).toEqual(before);
   storage.batch = batch;
   storage.storyRecords.save = save;
+});
+
+test("a folder whose ID reads like a choice is still that folder", async () => {
+  const { view, services, storage } = await renderWorld();
+  await act(async () => {
+    for (const id of ["default", "*default", "top"]) {
+      const added = await services.bible.execute({
+        type: "addFolder",
+        id,
+        name: `Folder ${JSON.stringify(id)}`,
+        parentId: null,
+      });
+      expect(added.isOk()).toBe(true);
+    }
+  });
+  await openWorldTab(view);
+  for (const id of ["default", "*default", "top"]) {
+    await act(async () => button(view, "+ Article").click());
+    await type(labelled(view, "Article name"), `In ${JSON.stringify(id)}`);
+    await choose(labelled(view, "Article kind"), "place");
+    await choose(labelled(view, "New article in"), `folder:${id}`);
+    await submit(view, "Add article");
+    await until(() => view.querySelector(".wiki-form") === null);
+  }
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  expect(
+    story.entities.map((e) => [e.name, e.folderId ?? null]).sort(),
+  ).toEqual(
+    [
+      ['In "default"', "default"],
+      ['In "*default"', "*default"],
+      ['In "top"', "top"],
+    ].sort(),
+  );
 });

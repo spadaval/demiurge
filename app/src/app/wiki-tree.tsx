@@ -191,7 +191,10 @@ export function WikiTree() {
     folder: FolderChoice,
   ) => {
     const id = nanoid(10);
-    const filed = folder === "default" ? {} : { folderId: folder };
+    const filed =
+      folder.kind === "default"
+        ? {}
+        : { folderId: folder.kind === "top" ? null : folder.id };
     const command: StoryCommand =
       kind === "person" || kind === "organization"
         ? { type: "addActor", id, name, kind, notes: "", ...filed }
@@ -564,7 +567,16 @@ function RenameForm({
   );
 }
 
-const TOP = "";
+/**
+ * A folder select's values. A folder's option is `folder:<id>`, so no
+ * folder ID, whatever it is, reads as "Top level" or "Its kind's folder".
+ */
+const TOP = "top";
+const DEFAULT = "default";
+const folderValue = (id: string | null) => (id === null ? TOP : `folder:${id}`);
+/** The folder a select's value names: null for the top level. */
+const chosenFolder = (value: string): string | null =>
+  value.startsWith("folder:") ? value.slice("folder:".length) : null;
 
 function FolderOptions({
   folders,
@@ -572,7 +584,7 @@ function FolderOptions({
   folders: { folder: WikiFolder; depth: number }[];
 }) {
   return folders.map(({ folder, depth }) => (
-    <option key={folder.id} value={folder.id}>
+    <option key={folder.id} value={folderValue(folder.id)}>
       {" ".repeat(depth)}
       {folder.name}
     </option>
@@ -596,11 +608,11 @@ function MoveForm({
       : context.story === null
         ? null
         : articleFolder(context.story, target.ref);
-  const [to, setTo] = useState<string>(at ?? TOP);
+  const [to, setTo] = useState<string>(folderValue(at));
   const name = target.kind === "folder" ? target.folder.name : target.name;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const folderId = to === TOP ? null : to;
+    const folderId = chosenFolder(to);
     const where =
       folderId === null
         ? "the top level"
@@ -710,11 +722,11 @@ function NewFolderForm({
   onSubmit(name: string, parentId: string | null): Promise<boolean>;
 }) {
   const [name, setName] = useState("");
-  const [parent, setParent] = useState<string>(context.selected ?? TOP);
+  const [parent, setParent] = useState<string>(folderValue(context.selected));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() === "") return;
-    void onSubmit(name.trim(), parent === TOP ? null : parent);
+    void onSubmit(name.trim(), chosenFolder(parent));
   };
   const cancel = () => context.setMode(null);
   return (
@@ -748,9 +760,10 @@ function NewFolderForm({
 }
 
 /** Where a new article is filed: its kind's folder, the top, or a folder. */
-type FolderChoice = "default" | string | null;
-
-const DEFAULT = "*default";
+type FolderChoice =
+  | { kind: "default" }
+  | { kind: "top" }
+  | { kind: "folder"; id: string };
 
 function NewArticleForm({
   context,
@@ -765,14 +778,21 @@ function NewArticleForm({
 }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ArticleKind>("person");
-  const [folder, setFolder] = useState<string>(context.selected ?? DEFAULT);
+  const [folder, setFolder] = useState<string>(
+    context.selected === null ? DEFAULT : folderValue(context.selected),
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() === "") return;
+    const chosen = chosenFolder(folder);
     void onSubmit(
       name.trim(),
       kind,
-      folder === DEFAULT ? "default" : folder === TOP ? null : folder,
+      folder === DEFAULT
+        ? { kind: "default" }
+        : chosen === null
+          ? { kind: "top" }
+          : { kind: "folder", id: chosen },
     );
   };
   const cancel = () => context.setMode(null);
