@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-v21q
 title: Build Wiki Article sheet with Plate prose, structured Infobox, and bidirectional Manuscript backlinks
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - ui
@@ -82,8 +82,13 @@ Things to weigh in review:
 
 `bun run check` passes: 1915 pass, 0 fail.
 
+### Round 3
+
+- **Failed hand-off (2-t4t4.1).** A draft whose first write is stored keeps its document ID and stays pending until a writable session takes it. If the session fails to load or opens read-only (`no_snapshot`), the draft keeps its writing, counts as unsaved in `Workspace.track`, and shows why under the article (`DraftProblem`). `flushAll` hands it to that same document again and doesn't call `addArticleDocument` twice. Whoever loads the document's session first (the service, the Article sheet or a document tab), the draft goes in as the session loads, before anyone can type there, through a subscription to `workspace.loaded`. New regressions in `article.app.test.tsx` cover a failed document load and a failed snapshot listing: hold the first batch, type more, leave, land it with storage failing, check the work is still unsaved and its problem shown, recover, flush with no sheet open, reload, and every word is kept. `bun run check` passes: 1917 pass, 0 fail.
+
 ### Responses
 
 - 1-u8qi.1: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
 - 1-u8qi.2: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
 - 1-u8qi.3: fixed in e5ab07e372bb0e6ffac2494a267931ca1a9fc71f
+- 2-t4t4.1: fixed in 11e7c8a532e4799aea8a199e12e86afcd4fdd378
