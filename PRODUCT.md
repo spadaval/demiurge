@@ -50,7 +50,7 @@ As planned for the web app.
 - Sessions mix outlining, building the world, arranging scenes, drafting and reviewing what the AI inferred or proposed. The agent works on the same typed bible as the writer, through the same commands.
 - Mainly used on desktop Chromium, on a laptop or desktop screen, and also on a phone.
 - Models are local (llama.cpp) or hosted (OpenRouter, featherless), and the user supplies their own keys. The writer controls samplers, system prompts and prompt format, which coding harnesses and chat frontends decide for you.
-- Scenes and entries are documents, but a scene is a structural unit first, and its prose is a set of passages anchored to its beats. There is no global chat; discussion is planned as talk pages attached to what they discuss.
+- A world has two sides. The **World** is the diegetic side, what is true inside the fiction: a Wiki of articles (people, organisations, places, cultures, magic, objects and the like) in folders, each a bible record with an Infobox of structured facts and, once written, a prose document. The **Story** is the narrative side, how it is told: scenes in telling order, packaged into books and chapters, each a bible record whose prose is a document. Both live in one typed bible, so a scene names the articles it depicts, and an article lists the scenes that name it. There is no global chat; discussion happens on talk pages attached to what they discuss.
 
 ## Capabilities and Constraints
 
@@ -59,13 +59,14 @@ As planned for the web app.
 - **AI presence in the app: a quiet colleague.** AI work is always visible and attributed, and its interface stays in the background: margins, underlines, an inbox, talk-page topics. It never crowds the story being worked on.
 - **Power controls on demand:** the assembled request can be viewed and edited, and sampler settings and logprobs are available, but none of these is in the way by default.
 - **Terminology:**
-  - *entry*: a world document such as a character, place or faction
+  - *article*: a World Wiki record, such as a character, place, faction or object, with its Infobox and optional prose document. Older docs call it an *entry*.
+  - *scene*: a unit of the Story's telling, with its prose document, placed in story time by the events it depicts
   - *topic*: a talk-page discussion
   - *arc*: an actor's drives and state traced across scenes (a lens; see `docs/rebuild/story-model.md`)
   - *timeline*, *frame*, *event*
   - *holds* and *revealed*
   - *inferred* and *asserted*: AI-inferred versus writer-confirmed data
-- **Undecided:** whether non-actor world kinds (places, cultures, magic systems and the like) need their own entry documents beside the bible, to be settled when the UI moves onto the bible in missions worldcrafter-mtkn and worldcrafter-3z9j. Scenes and entries are documents (decision worldcrafter-9zj1, amended by worldcrafter-ok5a); each scene record will link to its prose document.
+- **World and Story** (mission worldcrafter-ux8o, settling what decisions worldcrafter-9zj1 and worldcrafter-ok5a left open): every kind of world thing, actor or not, is an article in the bible, and an article and a scene each link at most one prose document. One document is the prose of one article or one scene, never both. Folders only organise the Wiki; telling order and books and chapters only organise the Story. The legacy world entries and outline are read once, to move an older world into the bible, and nothing new is written to them. The `?demo` world is seeded through the same bible commands as a real world (`app/src/demo/ninefold.ts`).
 
 ## Brand Commitments
 

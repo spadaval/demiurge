@@ -1,9 +1,9 @@
 import { errAsync } from "neverthrow";
 import type { EntryName } from "~/layers/model";
+import { formatRef } from "~/story/refs";
+import type { Story } from "~/story/story";
 import { createConnectedStorage } from "~/workspace/connected-storage";
-import { createStore, type Store } from "~/workspace/store";
 import type { CommandError, Workspace } from "~/workspace/workspace";
-import type { Kind } from "~/world/kinds";
 import {
   createWorldStore,
   type WorldError,
@@ -65,50 +65,23 @@ function toWorldError(documentId: string, error: CommandError): WorldError {
   }
 }
 
-/** What the workspace shows of an entry. */
-export interface EntrySummary {
-  readonly documentId: string;
-  readonly kind: Kind;
-  readonly aliases: readonly string[];
-}
-
-export interface WorldIndex {
-  readonly entries: Store<ReadonlyMap<string, EntrySummary>>;
-  /** Re-reads the world's facts. Unreadable records are skipped, as in `facts`. */
-  refresh(): Promise<void>;
-}
-
-export function createWorldIndex(world: WorldStore): WorldIndex {
-  const entries = createStore<ReadonlyMap<string, EntrySummary>>(new Map());
-  return {
-    entries,
-    async refresh() {
-      const facts = await world.facts();
-      if (facts.isErr()) return;
-      entries.set(
-        new Map(
-          facts.value.map(({ documentId, facts }) => [
-            documentId,
-            { documentId, kind: facts.kind, aliases: facts.aliases },
-          ]),
-        ),
-      );
-    },
-  };
-}
-
-/** Names the prose may use for entries: titles and aliases, scenes excluded. */
-export function entryNames(
-  entries: ReadonlyMap<string, EntrySummary>,
-  titleOf: (documentId: string) => string | undefined,
-): EntryName[] {
-  return [...entries.values()]
-    .filter((entry) => entry.kind !== "scene")
-    .flatMap((entry) => {
-      const title = titleOf(entry.documentId);
-      return [...(title ? [title] : []), ...entry.aliases].map((name) => ({
-        entryId: entry.documentId,
-        name,
-      }));
-    });
+/**
+ * Names the prose may use for the World Wiki's articles: each actor's,
+ * object's and entity's name. A mention is keyed by the article's document,
+ * or by its ref while it has none, so a document doesn't mention itself.
+ */
+export function entryNames(story: Story): EntryName[] {
+  const named = (
+    kind: "actor" | "object" | "entity",
+    records: readonly { id: string; name: string; documentId?: string }[],
+  ) =>
+    records.map((record) => ({
+      entryId: record.documentId ?? formatRef({ kind, id: record.id }),
+      name: record.name,
+    }));
+  return [
+    ...named("actor", story.actors),
+    ...named("object", story.objects),
+    ...named("entity", story.entities),
+  ];
 }

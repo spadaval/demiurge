@@ -110,21 +110,23 @@ test("the demo scene renders its marks, cues and keyed notes", async () => {
   const { view } = await renderDemo();
   const prose = view.querySelector(".prose");
   expect(prose?.querySelectorAll(".lm-say").length).toBeGreaterThan(0);
-  // A key on a mention's last letter splits its leaf: read runs of leaves.
+  // Mentions are of the bible's articles by name (the bible keeps no
+  // aliases, so a bare "Ardelia" isn't one). A key on a mention's last
+  // letter splits its leaf: read runs of leaves.
   expect(runs(prose, ".lm-entity")).toEqual([
     "the Salt Gate",
-    "Ardelia",
-    "Ardelia",
-    "Aldric",
+    "the sealed door",
+    "Kesh",
+    "Kesh",
+    "Kesh",
   ]);
   expect([...view.querySelectorAll(".cue")].map((c) => c.textContent)).toEqual([
     "Kesh",
     "Ardelia",
   ]);
   // The writer's note stays in the prose, brackets and all, painted as a note.
-  expect(
-    [...(prose?.querySelectorAll(".lm-note") ?? [])].map((n) => n.textContent),
-  ).toEqual(["[[ does Kesh already ", "know? ]]"]);
+  // A mention and a key inside it split its leaves.
+  expect(runs(prose, ".lm-note")).toEqual(["[[ does Kesh already know? ]]"]);
   // Notes on words are lettered in the order of their words, the bible's
   // among the fixture's; the bible's notes about the whole scene follow.
   const keys = [...view.querySelectorAll(".lm-key")].map((k) =>

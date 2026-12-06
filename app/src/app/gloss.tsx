@@ -50,7 +50,6 @@ import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
-import { useDocumentName } from "./names";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -88,20 +87,11 @@ export function Sheet({
   session: DocumentSession;
   head: ReactNode;
 }) {
-  const {
-    layers,
-    layerSource,
-    worldIndex,
-    manuscript,
-    bible,
-    generation,
-    talk,
-  } = useServices();
+  const { layers, layerSource, manuscript, bible, generation, talk } =
+    useServices();
   const editor = useEditorRef();
   const state = useStore(layers);
   const resolutions = useStore(layerSource.resolutions);
-  const entries = useStore(worldIndex.entries);
-  const nameOf = useDocumentName();
   const storyState = useStore(bible.state);
   const topics = useStore(talk.topics);
   const documentId = session.documentId;
@@ -158,10 +148,10 @@ export function Sheet({
 
   const names = useMemo(
     () =>
-      entryNames(entries, nameOf)
+      (storyState.kind === "ready" ? entryNames(storyState.story) : [])
         // A document doesn't mention itself.
         .filter((name) => name.entryId !== documentId),
-    [entries, nameOf, documentId],
+    [storyState, documentId],
   );
   const dismissed = useMemo(
     () =>

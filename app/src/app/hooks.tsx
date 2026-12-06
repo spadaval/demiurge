@@ -16,14 +16,12 @@ import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
-import type { WorldIndex } from "./world";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
   readonly workspace: Workspace;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
-  readonly worldIndex: WorldIndex;
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
   readonly layerSource: LayerSource;
