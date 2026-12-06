@@ -26,7 +26,7 @@ Walking skeleton for Mission `worldcrafter-ejbb`: replace the single-sheet tab m
 
 - [ ] `app/src/workspace/tabs.ts` models pane groups (`panes` + `activePaneId`), migrates legacy single-group stored tab state cleanly, and persists across reloads.
 - [ ] `app/src/app/shell.tsx` and `app/src/app/router.tsx` render split panes side-by-side on desktop/widescreen with independent tab strips, active-pane focus, `Split Right`, and clean pane close; opening the same document in two panes shares its single `DocumentSession` safely.
-- [ ] Document/Article sheets reclaim their 340px gloss column width when no gloss notes and no Request/Agent slip are open; viewports `≤860px` collapse cleanly to a single pane.
+- [ ] Document/Article sheets show the gloss column strictly by pane width (wide panes reserve the gloss column so toggling layers/slips moves prose 0 px; narrow split panes and viewports `≤860px` use the single-column below-prose layout).
 - [ ] Unit and app tests cover split, focus, close, reload persistence, and legacy tab migration; `cd app && bun run check` passes.
 
 ## Scope

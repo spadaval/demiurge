@@ -13,6 +13,7 @@ priority: high
 blocked_by:
 - worldcrafter-oo8z
 - worldcrafter-of0g
+- worldcrafter-xwae
 implementers: []
 ready: null
 trivial: null
@@ -30,7 +31,7 @@ Owed to the Outcome: writers generate and inspect prompts right beside their pro
 
 - [ ] `Generate next`, `Context · 0 cards`, and the 5 always-visible layer toggles are removed from the masthead.
 - [ ] An out-of-flow inline bar anchored to the active block/caret in Plate fires `Generate next` immediately (`⌘↵`, or opens Settings if no model is set) and provides a distinct `Prompt` button to inspect/edit the Request slip before sending.
-- [ ] A single labeled, keyboard-accessible `Layers ▾` popover controls `Speakers`, `Time`, `Subtext`, `World`, and `Notes` (preserving scene-specific Subtext and active count), and `cd app && bun run measure:layers` confirms **0 px prose reflow**.
+- [ ] A single labeled, keyboard-accessible `Layers ▾` popover controls `Speakers`, `Time`, `Subtext`, `World`, and `Notes` (preserving scene-specific Subtext and active count), and `app/scripts/measure-layers.ts` is updated to drive `Layers ▾` and confirm **0 px prose reflow** across layer toggles, inline `Generate next`/`Prompt` bar appearance/movement, and Request slip opening.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope

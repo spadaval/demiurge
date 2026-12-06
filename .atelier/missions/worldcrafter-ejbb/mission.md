@@ -16,7 +16,7 @@ created_at: 2026-12-06T06:46:37.390064354Z
 
 ## Why
 
-Started from Sumeet's direction on 2026-12-06 after testing the deployed app and completing a full cross-model `/shape` pass (`docs/shaping/demiurge-ux.md`) and World ontology shaping pass (`docs/shaping/world-ontology.md`).
+Started from Sumeet's direction on 2026-12-06 after testing the deployed app and completing a full cross-model `/shape` pass (`.atelier/missions/worldcrafter-ejbb/shaping-demiurge-ux.md`) and World ontology shaping pass (`.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md`).
 
 Night Edition's minimalism overshot into opaque navigation and awkward ergonomics:
 - `Manuscript`, `World`, and `Topics` were crammed into a mutually exclusive 3-way rail tab switch as if they were the same kind of thing.
@@ -25,7 +25,7 @@ Night Edition's minimalism overshot into opaque navigation and awkward ergonomic
 - `Generate next` lived in the top-right corner ("seven zip codes away from the text") and duplicated `Context · 0 cards`.
 - The One Page Rule prevented viewing a scene beside a character/wiki article, another scene, or an anchored agent Talk page on widescreen monitors.
 
-**Sequencing:** This mission builds on the unified World Wiki + Story data model from Mission `worldcrafter-ux8o`. `worldcrafter-oo8z` (`DESIGN.md` amendment) can start immediately; execution of `worldcrafter-vv7s` and `worldcrafter-c3b8` expects `worldcrafter-ux8o` to have landed on `master`.
+**Sequencing:** This mission builds on the unified World Wiki + Story data model in Mission `worldcrafter-ux8o` (agreed on `master`). `worldcrafter-oo8z` (`DESIGN.md` amendment) and `worldcrafter-of0g` (generic split-pane shell) can start first, while downstream items carry explicit `blocked_by` dependencies on their `worldcrafter-ux8o` prerequisites (`vv7s` waits on `htym`, `9tvf`, `v21q`; `rmce` waits on `v21q`; `fhxl` waits on `xwae`).
 
 ## Outcome
 
@@ -38,10 +38,10 @@ An IDE-for-fiction Night Edition workspace that keeps the warm lamplight craft (
 ## Success criteria
 
 - **`DESIGN.md` amended (`worldcrafter-oo8z`):** Retires the One Page Rule in favor of generic IDE split panes and specifies the stacked Story/World sidebar, Talk backstage, inline out-of-flow Generate + Prompt, collapsible `Layers ▾`, Settings page, and zero-state rules while preserving Paint-Only 0 px reflow, Two Voices, and Vermilion Signature rules.
-- **Generic IDE split panes (`worldcrafter-of0g`):** Any two sheets (scene + Wiki article, scene + Talk, scene + scene, lens + record) can be opened side-by-side in independent tab groups, focused, resized/closed, and restored; document panes reclaim gloss column width when no layers/slip are active; `≤860px` collapses cleanly to single-pane tabs. `cd app && bun run check` passes.
+- **Generic IDE split panes (`worldcrafter-of0g`):** Any two sheets (scene + Wiki article, scene + Talk, scene + scene, lens + record) can be opened side-by-side in independent tab groups, focused, resized/closed, and restored; the gloss column is shown strictly by pane width (reserved on wide panes so toggling layers/slip moves prose 0 px, and using the single-column below-prose layout on narrow panes and `≤860px`). `cd app && bun run check` passes.
 - **Stacked sidebar, Settings, cold start (`worldcrafter-vv7s`):** Story and World trees are visible simultaneously in collapsible vertical sections; Wiki folders and articles can be created, renamed, and moved in a real (non-demo) world; Settings has a dedicated named home (`/settings`) housing Models, Prompt defaults, and World JSON export/import; cold-start Home names concrete next steps.
 - **Talk backstage & zero-noise inbox (`worldcrafter-rmce`):** Every scene and Wiki article shows a clear `Talk` backstage action (with open count) that opens or splits its Talk page beside the page; selecting text offers `Talk about selection`; `"Nothing in the world inbox"` is gone when count is 0.
-- **Inline Generate + collapsible Layers (`worldcrafter-fhxl`):** `Generate next` and `Context · 0 cards` are removed from the masthead; an out-of-flow inline bar at the active block fires `Generate next` immediately (`⌘↵`) with `Prompt` beside it to inspect/edit the Request slip; `Layers ▾` replaces the permanent toggle strip; `bun run measure:layers` verifies **0 px prose reflow**.
+- **Inline Generate + collapsible Layers (`worldcrafter-fhxl`):** `Generate next` and `Context · 0 cards` are removed from the masthead; an out-of-flow inline bar at the active block fires `Generate next` immediately (`⌘↵`) with `Prompt` beside it to inspect/edit the Request slip; `Layers ▾` replaces the permanent toggle strip; `app/scripts/measure-layers.ts` is updated to drive the new `Layers ▾` popover and verify **0 px prose reflow** across layer toggles, inline Generate/Prompt appearance/movement, and Request slip opening.
 - **Real-browser walkthrough (`worldcrafter-c3b8`):** Verified in Chromium at widescreen (`≥1440px`), laptop (`1280px`), and narrow (`860px`) on a fresh real world (no `?demo`), with screenshots for Sumeet's subjective sign-off.
 - **Not proven by this mission:** Automated entity mention highlighting across arbitrary prose (`worldcrafter-eh1z`), agent-raised topics (`worldcrafter-8jrq`), and snapshot thinning (`worldcrafter-ey04`).
 

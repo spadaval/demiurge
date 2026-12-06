@@ -23,7 +23,7 @@ Update `DESIGN.md` to establish the IDE-for-Fiction Night Edition contract settl
 
 ## Done when
 
-- [ ] `DESIGN.md` retires the One Page Rule and specifies generic IDE split panes (multiple tab groups side-by-side on desktop/widescreen, collapsing gloss column when unused, single-pane fallback at `≤860px`).
+- [ ] `DESIGN.md` retires the One Page Rule and specifies generic IDE split panes (multiple tab groups side-by-side on desktop/widescreen, gloss column shown strictly by pane width to preserve 0 px prose reflow when toggling layers or opening slips, single-pane fallback at `≤860px`).
 - [ ] `DESIGN.md` specifies the vertically stacked collapsible `Story` + `World` sidebar (replacing the 3-way `Manuscript / World / Topics` view switch), dedicated `Settings` page, Wikipedia-style per-page `Talk` backstage, collapsible `Layers ▾` popover, inline out-of-flow `Generate next` + `Prompt`, and zero-noise rules (no `"Nothing in the world inbox"`, no `"Context · 0 cards"`).
 - [ ] `DESIGN.md` explicitly preserves Two Voices, Vermilion Signature, One Job, Paint-Only 0 px reflow, and scoped-only Talk pages (no global chat).
 - [ ] `cd app && bun run check` passes.

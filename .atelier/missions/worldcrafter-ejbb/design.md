@@ -1,6 +1,6 @@
 # Design Contract: IDE-for-Fiction Workspace (`worldcrafter-ejbb`)
 
-Summarizes the settled UX flows from `docs/shaping/demiurge-ux.md` and `docs/shaping/world-ontology.md` that `worldcrafter-oo8z` will codify into `DESIGN.md`:
+Summarizes the settled UX flows from `.atelier/missions/worldcrafter-ejbb/shaping-demiurge-ux.md` and `.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md` that `worldcrafter-oo8z` will codify into `DESIGN.md`:
 
 ## 1. Visual Craft Kept Intact
 - Warm lamplight ground (`#14120f`), rail black (`#110f0d`), bone ink in 3 steps, 1px hairline rules (`rule`, `rule-strong`).
@@ -16,7 +16,7 @@ Summarizes the settled UX flows from `docs/shaping/demiurge-ux.md` and `docs/sha
 - **Main Area — Generic Split Panes:**
   - Supports 1 to N side-by-side tab groups on desktop/widescreen (start with clean 2-pane or horizontal split groups, each with its own tab strip, active-pane indicator, `Split Right` action, and close-pane when empty).
   - Any sheet (Scene, Wiki Article, Story Lens, Talk Page, Settings) can open in any pane.
-  - On Document/Article sheets, the 340px gloss column collapses/reclaims space when no gloss notes and no Request/Agent slip are visible, so two side-by-side prose/article panes stay comfortable on desktop and widescreen monitors.
+  - On Document/Article sheets, the gloss column is shown strictly by **pane width** (container-query / width threshold): wide panes keep the gloss column reserved so toggling layers or opening `Prompt` never moves prose (0 px reflow); narrow panes (such as a split pane below the wide threshold, or `≤860px` viewports) use the existing single-column layout where notes and the Request slip follow the prose.
   - At `≤860px`, panes collapse cleanly into a single tab group.
 
 ## 3. Wikipedia-Style `Talk` Backstage
