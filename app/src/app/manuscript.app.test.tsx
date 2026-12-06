@@ -185,11 +185,15 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
 test("a scene with no speakers starts with no layer on; the bible's apparatus is live", async () => {
   const { view, services, storage } = await renderWorld();
   await newScene(view);
+  expect(view.querySelector(".layers-button")?.textContent).toBe("Layers▾");
+  await act(async () =>
+    view.querySelector<HTMLButtonElement>(".layers-button")?.click(),
+  );
   const toggle = (layer: string) =>
-    view.querySelector(`.layer-toggles [data-layer="${layer}"]`);
+    view.querySelector(`.layers-popover [data-layer="${layer}"]`);
   expect(toggle("speakers")?.getAttribute("aria-pressed")).toBe("false");
   expect(
-    [...view.querySelectorAll(".layer-toggles [aria-pressed=true]")].length,
+    [...view.querySelectorAll(".layers-popover [aria-pressed=true]")].length,
   ).toBe(0);
   expect(
     view.querySelector(".sheet")?.hasAttribute("data-layer-speakers"),

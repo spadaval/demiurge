@@ -204,9 +204,9 @@ describe("the World inspector", () => {
     const { view } = await render(await setup(), "/world?at=cast");
     const tab = view.querySelector(".tab[data-active='true']");
     expect(tab?.textContent).toBe("World › Cast & Drives");
-    expect(view.querySelector(".layer-toggles")).toBeNull();
+    expect(view.querySelector(".layers-button")).toBeNull();
     expect(view.querySelector(".stamp")).toBeNull();
-    expect(view.querySelector(".button-primary")).toBeNull();
+    expect(view.querySelector(".inline-generate")).toBeNull();
   });
 
   test("Cast & Drives groups actors with their drives and gaps", async () => {

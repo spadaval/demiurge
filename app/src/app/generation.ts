@@ -6,6 +6,7 @@ import {
 } from "~/context/builder";
 import { gatherBibleContext, gatherWorldContext } from "~/context/gather";
 import {
+  type AssembledRecord,
   type ContextRequest,
   createRequestStore,
   type RequestStore,
@@ -92,6 +93,13 @@ export interface Generation {
    */
   openRequest(documentId: string, after?: string | null): Promise<void>;
   /**
+   * Generates what comes next at once: assembles the request that continues
+   * from the block holding the caret (the end without one) and sends it as
+   * assembled, with no slip. Does nothing while the document is generating
+   * or another fire is still assembling.
+   */
+  generateNext(documentId: string): Promise<void>;
+  /**
    * The story bible sections the writer pinned or excluded in a document,
    * kept for this visit and used by each request assembled there.
    */
@@ -171,6 +179,12 @@ export function createGeneration(options: GenerationOptions): Generation {
   let assemblies = 0;
   /** Each document's send or regenerate in progress. */
   const running = new Map<string, Promise<void>>();
+  /**
+   * Each document's `generateNext` still assembling its request. `stop`
+   * cancels it, so it never sends once the writer has stopped it or closed
+   * the document.
+   */
+  const firing = new Map<string, { cancelled: boolean }>();
 
   const generatorOf = (documentId: string): Generator | undefined => {
     const session = workspace.session(documentId);
@@ -295,6 +309,58 @@ export function createGeneration(options: GenerationOptions): Generation {
    * shown when it started is the one it replaces, so a late result never
    * reopens a slip, overwrites another, or undoes a newer request.
    */
+  const noModel = () =>
+    notice.set({
+      kind: "info",
+      text: "Set up the model this world generates with first.",
+    });
+
+  /** Assembles the request that continues from `after` in a document. */
+  const assemble = (
+    session: DocumentSession,
+    generator: Generator,
+    profileName: string,
+    after: string | null | undefined,
+  ) =>
+    generator.prepare({
+      after: after === undefined ? caretBlock(session) : after,
+      profile: profileName,
+      instruction: null,
+      pins: [],
+      sections: sectionsOf(session.documentId),
+      layout: "chat",
+      budget: REQUEST_BUDGET,
+    });
+
+  /**
+   * A pin or exclusion of a section the bible no longer has is cleared; the
+   * breakdown names it. With no scene linked to the document now, every one
+   * is, and the notice says so.
+   */
+  const clearGoneSections = (
+    documentId: string,
+    selection: SectionSelection,
+    record: AssembledRecord,
+  ) => {
+    const { bible } = record.breakdown;
+    const chosen = selection.pinned.length + selection.excluded.length;
+    if (selections.get(documentId) !== selection || chosen === 0) return;
+    if (bible === undefined) {
+      selections.delete(documentId);
+      notice.set({
+        kind: "info",
+        text: "No scene in the story bible holds this document now, so its pinned and left-out bible sections were cleared.",
+      });
+    } else if (bible.cleared.length > 0) {
+      const kept = (titles: readonly string[]) =>
+        titles.filter((t) => !bible.cleared.includes(t));
+      selections.set(documentId, {
+        pinned: kept(selection.pinned),
+        excluded: kept(selection.excluded),
+      });
+    }
+  };
+
   const openRequest = async (documentId: string, after?: string | null) => {
     const ticket = ++assemblies;
     const startedOver = slip.get();
@@ -302,24 +368,10 @@ export function createGeneration(options: GenerationOptions): Generation {
     const generator = generatorOf(documentId);
     const current = profile.get();
     if (!session || !generator) return;
-    if (!current) {
-      notice.set({
-        kind: "info",
-        text: "Set up the model this world generates with first.",
-      });
-      return;
-    }
+    if (!current) return noModel();
     const assembledOver = session.editor.children;
     const selection = sectionsOf(documentId);
-    const prepared = await generator.prepare({
-      after: after === undefined ? caretBlock(session) : after,
-      profile: current.name,
-      instruction: null,
-      pins: [],
-      sections: selection,
-      layout: "chat",
-      budget: REQUEST_BUDGET,
-    });
+    const prepared = await assemble(session, generator, current.name, after);
     if (ticket !== assemblies || slip.get() !== startedOver) return;
     if (prepared.isErr()) {
       if (startedOver?.assembling) {
@@ -328,27 +380,7 @@ export function createGeneration(options: GenerationOptions): Generation {
       return fail(prepared.error);
     }
     const record = prepared.value;
-    // A pin or exclusion of a section the bible no longer has is cleared;
-    // the breakdown names it. With no scene linked to the document now,
-    // every one is, and the notice says so.
-    const { bible } = record.breakdown;
-    const chosen = selection.pinned.length + selection.excluded.length;
-    if (selections.get(documentId) === selection && chosen > 0) {
-      if (bible === undefined) {
-        selections.delete(documentId);
-        notice.set({
-          kind: "info",
-          text: "No scene in the story bible holds this document now, so its pinned and left-out bible sections were cleared.",
-        });
-      } else if (bible.cleared.length > 0) {
-        const kept = (titles: readonly string[]) =>
-          titles.filter((t) => !bible.cleared.includes(t));
-        selections.set(documentId, {
-          pinned: kept(selection.pinned),
-          excluded: kept(selection.excluded),
-        });
-      }
-    }
+    clearGoneSections(documentId, selection, record);
     slip.set({
       documentId,
       record,
@@ -369,6 +401,39 @@ export function createGeneration(options: GenerationOptions): Generation {
     active: (documentId) => generatorOf(documentId)?.active ?? IDLE,
 
     openRequest,
+
+    async generateNext(documentId) {
+      const session = workspace.session(documentId);
+      const generator = generatorOf(documentId);
+      const current = profile.get();
+      if (!session || !generator) return;
+      if (!current) return noModel();
+      if (
+        firing.has(documentId) ||
+        running.has(documentId) ||
+        generator.active.get() !== null
+      ) {
+        return;
+      }
+      const fire = { cancelled: false };
+      firing.set(documentId, fire);
+      const selection = sectionsOf(documentId);
+      let prepared: Awaited<ReturnType<typeof assemble>>;
+      try {
+        prepared = await assemble(session, generator, current.name, undefined);
+      } finally {
+        if (firing.get(documentId) === fire) firing.delete(documentId);
+      }
+      // Stopped, or the document closed (or reopened as a new session),
+      // while it was assembling: nothing is sent.
+      if (fire.cancelled || workspace.session(documentId) !== session) return;
+      if (prepared.isErr()) return fail(prepared.error);
+      // Something else started while it was assembling: that one goes.
+      if (running.has(documentId) || generator.active.get() !== null) return;
+      clearGoneSections(documentId, selection, prepared.value);
+      const id = prepared.value.id;
+      await run(documentId, generator, () => generator.send(id), null);
+    },
 
     sections: sectionsOf,
 
@@ -475,6 +540,11 @@ export function createGeneration(options: GenerationOptions): Generation {
     },
 
     async stop(documentId) {
+      const fire = firing.get(documentId);
+      if (fire) {
+        fire.cancelled = true;
+        firing.delete(documentId);
+      }
       generatorOf(documentId)?.cancel();
       await running.get(documentId);
     },

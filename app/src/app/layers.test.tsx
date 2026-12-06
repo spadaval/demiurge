@@ -144,13 +144,108 @@ test("the demo scene renders its marks, cues and keyed notes", async () => {
   expect(view.querySelector(".gloss-hint")).not.toBeNull();
 });
 
+/** Opens the Layers popover, if it isn't open. */
+async function openLayers(view: HTMLElement) {
+  const button = view.querySelector<HTMLButtonElement>(".layers-button");
+  if (button?.getAttribute("aria-expanded") !== "true") {
+    await act(async () => button?.click());
+  }
+}
+
+const pressOn = (target: Element | null, key: string) =>
+  act(async () => {
+    target?.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+  });
+
+test("Layers ▾ says which layers are on and opens their toggles in a popover", async () => {
+  const { view, services } = await renderDemo();
+  const button = view.querySelector<HTMLButtonElement>(".layers-button");
+  // The demo scene has speakers: Speakers is on by default, as a neutral dot.
+  expect(button?.textContent).toBe("Layers · 1▾");
+  expect(button?.getAttribute("aria-haspopup")).toBe("true");
+  expect(button?.getAttribute("aria-expanded")).toBe("false");
+  expect(
+    [...view.querySelectorAll(".layers-button .layers-dot")].map((dot) =>
+      dot.getAttribute("data-layer"),
+    ),
+  ).toEqual(["speakers"]);
+  expect(view.querySelector(".layers-popover")).toBeNull();
+
+  await openLayers(view);
+  const popover = view.querySelector(".layers-popover");
+  expect(button?.getAttribute("aria-expanded")).toBe("true");
+  expect(
+    [...(popover?.querySelectorAll(".layers-row > button") ?? [])].map(
+      (row) => row.textContent,
+    ),
+  ).toEqual(["Speakers", "Time", "Subtext", "World", "Notes"]);
+  // The scene's speakers, each named beside their tint.
+  expect(
+    [...(popover?.querySelectorAll(".layers-speakers li") ?? [])].map(
+      (li) => li.textContent,
+    ),
+  ).toEqual(["Kesh", "Ardelia Vane"]);
+  // Focus starts on the first row; arrow keys move between rows.
+  expect(document.activeElement?.textContent).toBe("Speakers");
+  await pressOn(document.activeElement, "ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Time");
+  await pressOn(document.activeElement, "ArrowUp");
+  await pressOn(document.activeElement, "ArrowUp");
+  expect(document.activeElement?.textContent).toBe("Turn all off");
+
+  // Toggling never closes it, and the button keeps count in popover order.
+  const row = (layer: string) =>
+    view.querySelector<HTMLButtonElement>(
+      `.layers-popover [data-layer="${layer}"]`,
+    );
+  await act(async () => row("world")?.click());
+  await act(async () => row("time")?.click());
+  expect(view.querySelector(".layers-popover")).not.toBeNull();
+  expect(button?.textContent).toBe("Layers · 3▾");
+  expect(
+    [...view.querySelectorAll(".layers-button .layers-dot")].map((dot) =>
+      dot.getAttribute("data-layer"),
+    ),
+  ).toEqual(["speakers", "time", "world"]);
+
+  // Turn all off, and the foot goes with the last layer.
+  const off = [
+    ...view.querySelectorAll<HTMLButtonElement>(".layers-foot button"),
+  ];
+  await act(async () => off[0]?.click());
+  expect(button?.textContent).toBe("Layers▾");
+  expect(services.layers.get().on).toEqual(new Set());
+  expect(view.querySelector(".layers-foot")).toBeNull();
+
+  // Escape closes it and gives focus back to the button.
+  await pressOn(row("speakers"), "Escape");
+  expect(view.querySelector(".layers-popover")).toBeNull();
+  expect(document.activeElement).toBe(button);
+
+  // L opens it from the pane, outside the prose; a click outside closes it.
+  await pressOn(button, "l");
+  expect(view.querySelector(".layers-popover")).not.toBeNull();
+  await act(async () => {
+    view
+      .querySelector(".stamp")
+      ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  });
+  expect(view.querySelector(".layers-popover")).toBeNull();
+  // In the prose, L is a letter.
+  await pressOn(view.querySelector(".prose"), "l");
+  expect(view.querySelector(".layers-popover")).toBeNull();
+});
+
 test("toggling a layer changes paint only: the prose DOM is untouched", async () => {
   const { view } = await renderDemo();
   const prose = view.querySelector(".prose");
   const before = prose?.innerHTML;
+  await openLayers(view);
   for (const layer of ["world", "subtext", "time", "notes", "speakers"]) {
     const button = view.querySelector<HTMLButtonElement>(
-      `.layer-toggles [data-layer="${layer}"]`,
+      `.layers-popover [data-layer="${layer}"]`,
     );
     await act(async () => button?.click());
     expect(prose?.innerHTML).toBe(before);
@@ -182,8 +277,9 @@ test("toggling a layer changes paint only: the prose DOM is untouched", async ()
 
 test("Subtext is opted into per scene", async () => {
   const { view, services } = await renderDemo();
+  await openLayers(view);
   const subtext = () =>
-    view.querySelector('.layer-toggles [data-layer="subtext"]');
+    view.querySelector('.layers-popover [data-layer="subtext"]');
   expect(subtext()?.getAttribute("aria-pressed")).toBe("false");
   await act(async () => (subtext() as HTMLButtonElement | null)?.click());
   expect(subtext()?.getAttribute("aria-pressed")).toBe("true");

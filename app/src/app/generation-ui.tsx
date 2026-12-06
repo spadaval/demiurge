@@ -1,13 +1,238 @@
-import { ElementApi, NodeApi } from "platejs";
-import { useEditorSelector } from "platejs/react";
-import type { CSSProperties, Ref } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { ElementApi, NodeApi, RangeApi } from "platejs";
+import {
+  useEditorRef,
+  useEditorSelector,
+  useEditorVersion,
+} from "platejs/react";
+import {
+  type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
+  type Ref,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { AiSegmentStatus } from "~/content/schema";
 import type { SectionSelection } from "~/context/builder";
 import { ContextViewer } from "~/generate/context-viewer";
 import { labelOf } from "~/generate/profile";
 import { SegmentControls } from "~/generate/segment-controls";
+import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
+import { describeReadOnly } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
+
+/**
+ * What the writer can do to generate in a document, and why not, if they
+ * can't now. Re-renders as sessions load, so it sees the document's once
+ * it has.
+ *
+ * - `fire` generates what comes next at once (Generate next, `Mod+Enter`).
+ * - `prompt` puts the request together and shows it in the slip, to read
+ *   and edit before Send (Prompt).
+ *
+ * With no model set up, either opens the model settings instead, and the
+ * notice says why.
+ */
+export function useGenerateActions(documentId: string | null) {
+  const { workspace, generation } = useServices();
+  const navigate = useNavigate();
+  useStore(workspace.loaded);
+  const session = documentId ? workspace.session(documentId) : undefined;
+  const running = useStore(generation.active(documentId ?? "")) !== null;
+  const [preparing, setPreparing] = useState(false);
+  const toSettings = async () => {
+    if (!documentId || generation.profile.get()) return false;
+    // Says why in the notice.
+    await generation.openRequest(documentId);
+    await navigate({ to: "/model" });
+    return true;
+  };
+  return {
+    async fire() {
+      if (!documentId || !session || (await toSettings())) return;
+      await generation.generateNext(documentId);
+    },
+    async prompt() {
+      if (!documentId || !session || (await toSettings())) return;
+      setPreparing(true);
+      await generation.openRequest(documentId);
+      setPreparing(false);
+    },
+    /** Why it can't generate now, if it can't. */
+    unavailable: !session
+      ? "Open a document to generate in it."
+      : session.readOnlyReason
+        ? describeReadOnly(session.readOnlyReason)
+        : running
+          ? "A generation is running. Stop it or let it finish first."
+          : preparing
+            ? "Assembling the request…"
+            : null,
+  };
+}
+
+/** How long the caret rests before the inline actions show. */
+export const CARET_REST_MS = 600;
+
+/**
+ * Generate next and Prompt, at the caret (DESIGN.md, Inline Generate and
+ * Prompt): right-aligned in the paragraph gap below the block holding the
+ * caret, out of flow, so showing or moving them never moves the prose. They
+ * show once the caret has rested in the focused editor, and not while the
+ * writer types or selects, while a generation runs, while the request slip
+ * is open here, or in a read-only tab.
+ *
+ * Rendered in the sheet's grid, in the prose's cell, as a zero-height box
+ * the actions hang from.
+ */
+export function InlineGenerate({
+  documentId,
+  readOnly,
+}: {
+  documentId: string;
+  readOnly: boolean;
+}) {
+  const { generation } = useServices();
+  const editor = useEditorRef();
+  const [editorFocused, setEditorFocused] = useState(false);
+  const version = useEditorVersion();
+  const { fire, prompt, unavailable } = useGenerateActions(documentId);
+  const running = useStore(generation.active(documentId)) !== null;
+  const slip = useStore(generation.slip);
+  const slipHere = slip !== null && slip.documentId === documentId;
+  const selection = useEditorSelector((current) => current.selection, []);
+  // The top-level block holding a collapsed caret.
+  const index =
+    selection && RangeApi.isCollapsed(selection)
+      ? selection.focus.path[0]
+      : undefined;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState<number | null>(null);
+  const [rested, setRested] = useState(false);
+  const [within, setWithin] = useState(false);
+
+  // Typing or moving the caret hides them until it rests again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an edit or a caret move restarts the rest
+  useEffect(() => {
+    setRested(false);
+    const timer = setTimeout(() => setRested(true), CARET_REST_MS);
+    return () => clearTimeout(timer);
+  }, [version, selection]);
+
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const anchor = anchorRef.current;
+    const node = index === undefined ? undefined : editor.children[index];
+    if (!anchor || !node) return setTop(null);
+    let block: HTMLElement | undefined;
+    try {
+      block = editor.api.toDOMNode(node) ?? undefined;
+    } catch {
+      // Not rendered (yet).
+    }
+    if (!block) return setTop(null);
+    setTop(
+      Math.round(
+        block.getBoundingClientRect().bottom -
+          anchor.getBoundingClientRect().top,
+      ),
+    );
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what move the block
+  useLayoutEffect(() => measure.current(), [index, version, rested]);
+  useEffect(() => {
+    const sheet = anchorRef.current?.parentElement;
+    if (!sheet) return;
+    const observer = new ResizeObserver(() => measure.current());
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, []);
+
+  // Whether focus is in this sheet's prose.
+  useEffect(() => {
+    const prose = () =>
+      anchorRef.current?.parentElement?.querySelector(".prose") ?? null;
+    const into = (target: EventTarget | null) =>
+      target instanceof Node && prose()?.contains(target) === true;
+    const onIn = (event: FocusEvent) => setEditorFocused(into(event.target));
+    const onOut = (event: FocusEvent) =>
+      setEditorFocused(into(event.relatedTarget));
+    setEditorFocused(into(document.activeElement));
+    document.addEventListener("focusin", onIn);
+    document.addEventListener("focusout", onOut);
+    return () => {
+      document.removeEventListener("focusin", onIn);
+      document.removeEventListener("focusout", onOut);
+    };
+  }, []);
+
+  const shown =
+    !readOnly &&
+    !running &&
+    !slipHere &&
+    index !== undefined &&
+    top !== null &&
+    (within || (editorFocused && rested));
+  const hint = shortcutLabel("generate").replace("Enter", "↵");
+  // Pressing keeps the caret where it is: the request continues from it.
+  const keepCaret = (event: { preventDefault(): void }) =>
+    event.preventDefault();
+  // Focus on an action keeps them shown, though the editor has lost it.
+  const onFocus = () => setWithin(true);
+  const onBlur = (event: ReactFocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    const bar = event.currentTarget.parentElement;
+    if (!(next instanceof Node && bar?.contains(next))) setWithin(false);
+  };
+  return (
+    <div className="inline-generate-anchor" ref={anchorRef}>
+      {top !== null && (
+        <div className="inline-generate" data-visible={shown} style={{ top }}>
+          <button
+            type="button"
+            className="inline-generate-next"
+            aria-keyshortcuts={ARIA_SHORTCUTS.generate}
+            aria-disabled={unavailable ? "true" : undefined}
+            title={unavailable ?? undefined}
+            tabIndex={shown ? undefined : -1}
+            onMouseDown={keepCaret}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onClick={() => {
+              if (!unavailable) void fire();
+            }}
+          >
+            Generate next
+            <span className="inline-generate-key" aria-hidden="true">
+              {hint}
+            </span>
+          </button>
+          <span className="inline-generate-dot" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            className="inline-generate-prompt"
+            aria-disabled={unavailable ? "true" : undefined}
+            title={unavailable ?? undefined}
+            tabIndex={shown ? undefined : -1}
+            onMouseDown={keepCaret}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onClick={() => {
+              if (!unavailable) void prompt();
+            }}
+          >
+            Prompt
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** An AI segment's actions, in its caption. */
 export function SegmentActions({

@@ -62,7 +62,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
  * `?demo` opens the synthetic demo world in memory instead of the real one
  * (`?demo&layers=all` with every layer on, `&measure` to time the layer
  * toggles, `&split` to open the World inbox in a second pane beside the
- * scene, `&generate=request|send` to press Generate next (and Send) with
+ * scene, `&generate=request|send` to press Prompt (and Send) with
  * the demo's canned model, `&stall` to stop that model half-way). Its code
  * is loaded only then.
  */

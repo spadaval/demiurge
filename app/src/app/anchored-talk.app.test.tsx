@@ -267,7 +267,8 @@ test("a scene sheet talks about its scene, and its topic carries the scene's pac
   );
   // Paint only: it shows when Notes is on.
   expect(note?.getAttribute("data-visible")).toBe("false");
-  await click(query('.layer-toggles [data-layer="notes"]'));
+  await click(query(".layers-button"));
+  await click(query('.layers-popover [data-layer="notes"]'));
   await until(
     () => note?.getAttribute("data-visible") === "true",
     "the note to show",

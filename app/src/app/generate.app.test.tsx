@@ -1,7 +1,7 @@
 /**
  * The core loop in the workspace (worldcrafter-2tz9), against a stub
- * OpenAI-compatible server: Generate next shows the request; an edit is
- * what gets sent; streamed text appears in the plate; Accept leaves plain
+ * OpenAI-compatible server: Generate next at the caret sends at once, and
+ * Prompt shows the request first, where an edit is what gets sent; streamed text appears in the plate; Accept leaves plain
  * content and the plate disappears; Regenerate replaces it; Stop keeps the
  * partial text. Plus the model settings, and the key staying out of
  * everything stored.
@@ -245,14 +245,21 @@ const withProfile = () =>
     "worldcrafter:w1:backend-profile": JSON.stringify(PROFILE),
   });
 
-/** Puts the caret at the end of `p2` and presses Generate next. */
-async function generateNext() {
+/** Puts the caret at the end of `p2`. */
+async function caretInP2() {
   const editor = workspace.session("doc1")?.editor;
   if (!editor) throw new Error("expected the session");
   await act(async () =>
     editor.tf.select({ path: [2, 0], offset: "Night fell.".length }),
   );
-  await click(button("Generate next", ".masthead"));
+  await until(() => query(".inline-generate") !== null, "the inline actions");
+  return editor;
+}
+
+/** Puts the caret at the end of `p2` and presses Prompt beside it. */
+async function generateNext() {
+  await caretInP2();
+  await click(query(".inline-generate-prompt"));
   await until(() => query(".request-slip") !== null, "the request slip");
 }
 
@@ -459,28 +466,117 @@ const pressKey = async (
   });
 };
 
-test("shortcuts: Mod+Enter twice generates, Escape stops, Mod+Shift+Enter accepts at the caret", async () => {
+test("Generate next at the caret sends at once, placing the AI text after the caret's block", async () => {
   await render(withProfile());
-  const editor = workspace.session("doc1")?.editor;
-  if (!editor) throw new Error("expected the session");
-  await act(async () =>
-    editor.tf.select({ path: [2, 0], offset: "Night fell.".length }),
-  );
+  const editor = await caretInP2();
+  await act(async () => editor.tf.select({ path: [1, 0], offset: 4 }));
+  scripts.push(stream("The flats went on."));
+  await click(query(".inline-generate-next"));
+  await until(() => plates()[0]?.dataset.status === "ready", "the output");
+  // No slip in between: the request went as assembled.
+  expect(query(".request-slip")).toBeNull();
+  expect(received).toHaveLength(1);
   expect(
-    button("Generate next", ".masthead")?.getAttribute("aria-keyshortcuts"),
-  ).toBe("Control+Enter Meta+Enter");
+    (received[0]?.body as { messages: { content: string }[] }).messages[1]
+      ?.content,
+  ).toContain("Mara crossed the flats.");
+  const prose = [...(query(".prose")?.children ?? [])];
+  expect(prose.indexOf(plates()[0] as HTMLElement)).toBe(2);
+  expect(plateText(plates()[0])).toBe("The flats went on.");
+});
 
-  // Mod+Enter in the text opens the request; again (focus in the slip
-  // now) sends it.
-  await pressKey("Enter", { ctrlKey: true });
-  await until(() => query(".request-slip") !== null, "the request slip");
+/**
+ * Holds the story bible's read, which assembling a request makes, until
+ * the returned release is called.
+ */
+function holdBibleRead() {
+  const records = storage.storyRecords;
+  const list = records.list.bind(records);
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  records.list = () => {
+    started = true;
+    return ResultAsync.fromSafePromise(released).andThen(() => list());
+  };
+  return {
+    started: () => started,
+    release: async () => {
+      records.list = list;
+      release();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    },
+  };
+}
+
+test("Stop while Generate next is assembling sends nothing", async () => {
+  await render(withProfile());
+  await caretInP2();
+  const held = holdBibleRead();
+  scripts.push(stream("Late output."));
+  await click(query(".inline-generate-next"));
+  await until(held.started, "the bible read");
+  await act(() => services.generation.stop("doc1"));
+  await held.release();
   expect(received).toHaveLength(0);
+  expect(plates()).toHaveLength(0);
+});
+
+test("closing the tab while Generate next is assembling sends nothing and changes nothing", async () => {
+  await render(withProfile());
+  const editor = await caretInP2();
+  const held = holdBibleRead();
+  scripts.push(stream("Late output."));
+  await click(query(".inline-generate-next"));
+  await until(held.started, "the bible read");
+  await click(query('[aria-label="Close The Mill"]'));
+  await until(() => workspace.session("doc1") === undefined, "the close");
+  await held.release();
+  expect(received).toHaveLength(0);
+  expect(JSON.stringify(editor.children)).not.toContain("Late output.");
+  expect(query(".notices")?.textContent ?? "").not.toContain("AI text");
+  expect(JSON.stringify(await storedContent())).not.toContain("Late output.");
+});
+
+test("the inline actions show once the caret rests in the focused text, and hide while it generates", async () => {
+  await render(withProfile());
+  const editor = await caretInP2();
+  const bar = () => query(".inline-generate");
+  // The editor doesn't have focus yet.
+  expect(bar()?.dataset.visible).toBe("false");
+  await act(async () => editor.tf.focus());
+  expect(bar()?.dataset.visible).toBe("false");
+  await until(() => bar()?.dataset.visible === "true", "the caret to rest");
+  expect(
+    query(".inline-generate-next")?.getAttribute("aria-keyshortcuts"),
+  ).toBe("Control+Enter Meta+Enter");
+  // Typing hides them until the caret rests again.
+  await act(async () => editor.tf.insertText(" Late."));
+  expect(bar()?.dataset.visible).toBe("false");
+  await until(() => bar()?.dataset.visible === "true", "the caret to rest");
+  // Hidden while a generation runs.
   scripts.push(stream("Half of a sentence that never ends", { hold: true }));
-  await pressKey("Enter", { metaKey: true }, query(".request-slip"));
+  await pressKey("Enter", { ctrlKey: true });
+  await until(() => plates()[0] !== undefined, "the plate");
+  expect(bar()?.dataset.visible).toBe("false");
+  await pressKey("Escape");
+  await until(() => plates()[0]?.dataset.status === "ready", "the stop");
+});
+
+test("shortcuts: Mod+Enter generates at once, Escape stops, Mod+Shift+Enter accepts at the caret", async () => {
+  await render(withProfile());
+  const editor = await caretInP2();
+
+  // Mod+Enter in the text sends the request as assembled.
+  scripts.push(stream("Half of a sentence that never ends", { hold: true }));
+  await pressKey("Enter", { ctrlKey: true });
   await until(
     () => plateText(plates()[0]) === "Half of a sentence that never ends",
     "the streamed text",
   );
+  expect(query(".request-slip")).toBeNull();
   expect(received).toHaveLength(1);
 
   // Escape stops it, keeping the text.
@@ -551,7 +647,8 @@ test("stop keeps the partial text", async () => {
 test("with no model set up, Generate next leads to the model settings, which store it per world", async () => {
   const keyValue = keyValueStore();
   await render(keyValue);
-  await click(button("Generate next", ".masthead"));
+  await caretInP2();
+  await click(query(".inline-generate-next"));
   await until(() => query(".settings") !== null, "the model settings");
   expect(query(".notices")?.textContent).toContain(
     "Set up the model this world generates with first.",
