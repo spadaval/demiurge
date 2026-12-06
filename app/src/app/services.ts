@@ -97,6 +97,7 @@ export async function createAppServices(
       worldName: input.environment.worldName,
       reload: input.reload ?? (() => window.location.reload()),
       saves: workspace,
+      connection: workspace.connection,
     }),
   };
 }

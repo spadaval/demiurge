@@ -22,6 +22,7 @@ import {
   type WorldImportError,
 } from "~/storage/world-file";
 import { holdsOnlyStarterRecords } from "~/story/wiki";
+import type { StorageConnection } from "~/workspace/connection";
 import { describeStorageError } from "./environment";
 
 export interface WorldFile {
@@ -44,7 +45,9 @@ export type WorldFileImportError =
   /** This tab is read-only: another tab holds the world. */
   | { readonly kind: "import_read_only" }
   /** An open document couldn't be saved: the world has unsaved work. */
-  | { readonly kind: "unsaved_documents" };
+  | { readonly kind: "unsaved_documents" }
+  /** Another import is running. */
+  | { readonly kind: "import_busy" };
 
 export type WorldFileExportError =
   | StorageError
@@ -59,8 +62,14 @@ export interface PendingSaves {
 }
 
 export interface WorldFileOptions {
-  /** The world's storage; in the app, the bible's, so its view follows. */
+  /** The world's storage, for export; in the app, the bible's. */
   readonly storage: StorageAdapter;
+  /**
+   * The workspace's connection, which an import seals while it writes and
+   * until the reload, so no command that read the world before it can
+   * write over it.
+   */
+  readonly connection: Pick<StorageConnection, "seal">;
   readonly readOnly: boolean;
   /** The world's name, when it has one (`Environment.worldName`). */
   readonly worldName: string | null;
@@ -72,7 +81,7 @@ export interface WorldFileOptions {
 }
 
 export function createWorldFile(options: WorldFileOptions): WorldFile {
-  const { storage, readOnly, worldName, reload, saves } = options;
+  const { storage, connection, readOnly, worldName, reload, saves } = options;
   const now = options.now ?? (() => new Date());
   /** Saves every open document; Err if one still has unsaved changes. */
   const saveAll = () =>
@@ -90,13 +99,25 @@ export function createWorldFile(options: WorldFileOptions): WorldFile {
     import: (text) =>
       readOnly
         ? errAsync({ kind: "import_read_only" as const })
-        : saveAll()
-            .andThen(() =>
-              importWorld(storage, text, {
-                replaceableStory: holdsOnlyStarterRecords,
-              }),
-            )
-            .map(() => reload()),
+        : saveAll().andThen(() => {
+            const seal = connection.seal();
+            if (seal === null)
+              return errAsync({ kind: "import_busy" as const });
+            // From here every other writer is refused until the reload, or
+            // until the import fails. A write that landed before the seal
+            // makes the import refuse: `restore` checks in its own step.
+            return seal
+              .run((sealed) =>
+                importWorld(sealed, text, {
+                  replaceableStory: holdsOnlyStarterRecords,
+                }),
+              )
+              .map(() => reload())
+              .orElse((error) => {
+                seal.release();
+                return errAsync(error);
+              });
+          }),
   };
 }
 
@@ -130,6 +151,8 @@ export function describeImportError(error: WorldFileImportError): string {
   switch (error.kind) {
     case "import_read_only":
       return "This tab is read-only because Demiurge is open in another tab, so it can't import.";
+    case "import_busy":
+      return "Not imported: another import is still running.";
     case "unsaved_documents":
       return "Not imported: an open document has changes that couldn't be saved, so this world already has your work.";
     case "store_not_empty":
