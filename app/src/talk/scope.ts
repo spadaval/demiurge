@@ -6,7 +6,7 @@
 import type { AgentScope } from "../agent/context";
 import type { JsonValue } from "../storage/types";
 import { formatRef, parseRef } from "../story/refs";
-import { type Ref, refExists, type Story } from "../story/story";
+import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 import { refLabel } from "../story/touches";
 import { contentBlocks, passageSpans } from "./passage";
 import type {
@@ -53,6 +53,7 @@ const RECORD_KINDS: Record<Ref["kind"], string> = {
   version: "Version",
   knowledge: "Knowledge",
   object: "Object",
+  entity: "World entity",
   count: "Count",
 };
 
@@ -74,6 +75,16 @@ function sceneName(story: Story, scene: string): Omit<ScopeName, "kind"> {
     : { name: `${at + 1} ${found.title}`, removed: false };
 }
 
+/**
+ * A record scope's ref as the story now names the record: a record folded
+ * into another (`reconcileArticles` in `src/story/wiki.ts`) reads as the one
+ * it went to. A ref that doesn't parse is returned as it is.
+ */
+export function currentRef(story: Story, text: string): string {
+  const ref = parseRef(text);
+  return ref.isOk() ? formatRef(resolveRef(story, ref.value)) : text;
+}
+
 export function scopeName(story: Story, scope: TopicScope): ScopeName {
   switch (scope.kind) {
     case "world":
@@ -83,7 +94,7 @@ export function scopeName(story: Story, scope: TopicScope): ScopeName {
     case "passage":
       return { kind: "Passage", ...sceneName(story, scope.scene) };
     case "record": {
-      const ref = parseRef(scope.ref);
+      const ref = parseRef(currentRef(story, scope.ref));
       if (ref.isErr())
         return { kind: "Record", name: scope.ref, removed: true };
       const exists = refExists(story, ref.value);
@@ -123,7 +134,7 @@ export function topicScopeProblem(
         ? undefined
         : `The story has no scene ${scope.scene}`;
     case "record": {
-      const ref = parseRef(scope.ref);
+      const ref = parseRef(currentRef(story, scope.ref));
       if (ref.isErr()) return ref.error;
       return refExists(story, ref.value)
         ? undefined
@@ -240,16 +251,22 @@ export type TopicTarget =
 
 /**
  * The open topics on `target`, in the order given: a scene's own and its
- * passages', or a record's.
+ * passages', or a record's. With `story`, a topic on a record since folded
+ * into `target` is listed too.
  */
 export function openTopicsOn(
   topics: readonly Topic[],
   target: TopicTarget,
+  story?: Story,
 ): Topic[] {
+  const current = (ref: string) =>
+    story === undefined ? ref : currentRef(story, ref);
   return topics.filter(({ status, scope }) => {
     if (status !== "open") return false;
     if (target.kind === "record") {
-      return scope.kind === "record" && scope.ref === target.ref;
+      return (
+        scope.kind === "record" && current(scope.ref) === current(target.ref)
+      );
     }
     return (
       (scope.kind === "scene" || scope.kind === "passage") &&

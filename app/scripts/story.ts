@@ -29,7 +29,7 @@ import { parseSpan, parseWhen, type Span } from "../src/story/calendar";
 import {
   applyStoryCommand,
   type StoryCommand,
-  type StoryCommandType,
+  type ToolCommandType,
 } from "../src/story/commands";
 import {
   allRefs,
@@ -291,7 +291,7 @@ type EditSpec<C extends StoryCommand> = Spec & {
 };
 
 type EditSpecs = {
-  [T in StoryCommandType]: EditSpec<Extract<StoryCommand, { type: T }>>;
+  [T in ToolCommandType]: EditSpec<Extract<StoryCommand, { type: T }>>;
 };
 
 const ACTOR_KINDS = ["person", "organization"] as const;
@@ -735,7 +735,7 @@ export const EDITS: EditSpecs = {
       },
     },
     summary:
-      "Say an actor or object takes part in an event. Setting it again replaces the role.",
+      "Say an actor, object or entity takes part in an event. Setting it again replaces the role.",
     example: ["set-participant", "wreck", "actor:ivo", "--role", "at the helm"],
     build: (a) => ({
       type: "setParticipant",
@@ -747,7 +747,8 @@ export const EDITS: EditSpecs = {
   removeParticipant: {
     group: "Events: what happens in story time",
     args: ["event-id", "ref"],
-    summary: "Say an actor or object takes no part in an event after all.",
+    summary:
+      "Say an actor, object or entity takes no part in an event after all.",
     example: ["remove-participant", "wreck", "actor:ivo"],
     build: (a) => ({
       type: "removeParticipant",
@@ -1669,7 +1670,7 @@ export const EDITS: EditSpecs = {
 const kebab = (type: string) =>
   type.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-const isEditType = (type: string): type is StoryCommandType => type in EDITS;
+const isEditType = (type: string): type is ToolCommandType => type in EDITS;
 
 const EDIT_BY_NAME = new Map(
   Object.keys(EDITS)

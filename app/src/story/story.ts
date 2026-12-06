@@ -33,12 +33,26 @@ export const STORY_VERSION = 1;
 
 export type ActorKind = "person" | "organization";
 
+/**
+ * Where a World Wiki article sits and what holds its prose, shared by every
+ * record that is an article: actors, objects and world entities. A record
+ * can be sketched before it has prose, so `documentId` (the Plate document,
+ * `StoredDocument.id`) is created on demand, as a scene's is. A record with
+ * no `folderId` sits at the top of the Wiki. Both are absent from the file
+ * when unset, so older files read the same.
+ */
+export type Article = {
+  documentId?: string;
+  folderId?: string;
+};
+
+/** A person or organization, and its World Wiki article. */
 export type Actor = {
   id: string;
   name: string;
   kind: ActorKind;
   notes: string;
-};
+} & Article;
 
 export type DriveRelationType = "opposes" | "allies" | "competes";
 
@@ -91,7 +105,72 @@ export type Drive = {
  * A thing that matters to the story: a knife, a letter, a hook. Scenes plant
  * it and pay it off; events can have it as a participant.
  */
-export type StoryObject = { id: string; name: string; notes: string };
+export type StoryObject = { id: string; name: string; notes: string } & Article;
+
+/**
+ * The kinds of world entity that are neither actors nor objects: what the
+ * World Wiki holds besides people, organizations and things.
+ */
+export const WORLD_ENTITY_KINDS = [
+  "place",
+  "culture",
+  "magic_system",
+  "technology",
+  "natural_law",
+  "species",
+  "note",
+] as const;
+
+export type WorldEntityKind = (typeof WORLD_ENTITY_KINDS)[number];
+
+/** Each world entity kind as a reader names it. */
+export const WORLD_ENTITY_KIND_WORDS: Record<WorldEntityKind, string> = {
+  place: "Place",
+  culture: "Culture",
+  magic_system: "Magic system",
+  technology: "Technology",
+  natural_law: "Natural law",
+  species: "Species",
+  note: "Note",
+};
+
+/**
+ * A place, culture, magic system, technology, natural law, species or note:
+ * a record any fact, event, question, scene, knowledge or talk topic can
+ * name with an `entity` ref, and its World Wiki article.
+ */
+export type WorldEntity = {
+  id: string;
+  name: string;
+  kind: WorldEntityKind;
+  notes: string;
+} & Article;
+
+/**
+ * A record folded into another (`reconcileArticles` in `./wiki.ts`): refs to
+ * `from` that a talk topic, an agent session or another device still holds
+ * resolve to `to` (`resolveRef`). `kind` is the kind of both.
+ */
+export type ArticleAlias = {
+  kind: "actor" | "object" | "entity";
+  from: string;
+  to: string;
+};
+
+/**
+ * A folder of the World Wiki. Folders nest: `parentId` is the folder it sits
+ * in, or null at the top. `order` places it among its siblings, lowest
+ * first; ties fall back to the ID. The commands never put a folder inside
+ * itself, but two devices' moves can merge into a loop, or leave a parent
+ * that was deleted, so a story holding either still loads: `wikiTree`
+ * (`./wiki.ts`) shows such a folder at the top.
+ */
+export type WikiFolder = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  order: number;
+};
 
 /** A count's value from an event on, with a note on why it is that. */
 export type CountValue = { at: EventId; value: number; note: string };
@@ -121,7 +200,7 @@ export type Count = {
 };
 
 /**
- * An actor or object taking part in an event, with its part in it in words:
+ * An actor, object or entity taking part in an event, with its part in it in words:
  * "did it", "witness", "the weapon". One per event and participant.
  */
 export type Participant = { event: EventId; who: Ref; role: string };
@@ -390,6 +469,7 @@ export type RefKind =
   | "version"
   | "knowledge"
   | "object"
+  | "entity"
   | "count";
 
 export const REF_KINDS: readonly RefKind[] = [
@@ -403,6 +483,7 @@ export const REF_KINDS: readonly RefKind[] = [
   "version",
   "knowledge",
   "object",
+  "entity",
   "count",
 ];
 
@@ -436,6 +517,23 @@ export type Story = {
   counts: Count[];
   /** Left out of the file when empty, as `causes` is. */
   memberships: Membership[];
+  /** Left out of the file when empty, as `causes` is. */
+  entities: WorldEntity[];
+  /** Left out of the file when empty, as `causes` is. */
+  folders: WikiFolder[];
+  /**
+   * Whether the starter folders were ever created (`./wiki.ts`), so deleting
+   * them doesn't bring them back. Left out of the file when false.
+   */
+  wikiSeeded: boolean;
+  /**
+   * The documents whose legacy world entry (`WorldEntry`) has been made a
+   * record here, so a record the writer later removes isn't made again.
+   * Left out of the file when empty.
+   */
+  migratedEntries: string[];
+  /** Left out of the file when empty, as `causes` is. */
+  aliases: ArticleAlias[];
   timeline: Timeline;
 };
 
@@ -465,6 +563,8 @@ export function refExists(story: Story, ref: Ref): boolean {
       return has(story.knowledge, ref.id);
     case "object":
       return has(story.objects, ref.id);
+    case "entity":
+      return has(story.entities, ref.id);
     case "count":
       return has(story.counts, ref.id);
     case "candidate": {
@@ -473,6 +573,24 @@ export function refExists(story: Story, ref: Ref): boolean {
       return question !== undefined && has(question.candidates, id);
     }
   }
+}
+
+/**
+ * The record `ref` names, following aliases of folded records while the
+ * record it names is gone. A ref that names a record, or no alias, is
+ * returned as it is.
+ */
+export function resolveRef(story: Story, ref: Ref): Ref {
+  let at = ref;
+  const seen = new Set<string>();
+  while (!refExists(story, at) && at.kind !== "candidate") {
+    const { kind, id } = at;
+    const alias = story.aliases.find((a) => a.kind === kind && a.from === id);
+    if (alias === undefined || seen.has(id)) return at;
+    seen.add(id);
+    at = { kind, id: alias.to };
+  }
+  return at;
 }
 
 /** Whether the question has a chosen candidate that still exists. */
@@ -505,6 +623,11 @@ export function newStory(premise: string): Story {
     participants: [],
     memberships: [],
     counts: [],
+    entities: [],
+    folders: [],
+    wikiSeeded: false,
+    migratedEntries: [],
+    aliases: [],
     timeline: emptyTimeline,
   };
 }
@@ -629,15 +752,114 @@ function checkRefFields(v: JsonRecord, at: string): Check<Ref> {
   });
 }
 
+const ARTICLE_KEYS = ["documentId", "folderId"] as const;
+
+function checkArticle(v: JsonRecord, at: string): Check<Article> {
+  return Result.combine([
+    checkOptionalString(v.documentId, `${at}.documentId`),
+    checkOptionalString(v.folderId, `${at}.folderId`),
+  ]).map(([documentId, folderId]) => ({
+    ...(documentId === undefined ? {} : { documentId }),
+    ...(folderId === undefined ? {} : { folderId }),
+  }));
+}
+
 function checkActor(v: JsonRecord, at: string): Check<Actor> {
-  const known = checkKeys(v, at, ["id", "name", "kind", "notes"]);
+  const known = checkKeys(v, at, [
+    "id",
+    "name",
+    "kind",
+    "notes",
+    ...ARTICLE_KEYS,
+  ]);
   if (known.isErr()) return err(known.error);
   return Result.combine([
     checkString(v.id, `${at}.id`),
     checkString(v.name, `${at}.name`),
     checkOneOf(v.kind, ["person", "organization"] as const, `${at}.kind`),
     checkString(v.notes, `${at}.notes`),
-  ]).map(([id, name, kind, notes]) => ({ id, name, kind, notes }));
+    checkArticle(v, at),
+  ]).map(([id, name, kind, notes, article]) => ({
+    id,
+    name,
+    kind,
+    notes,
+    ...article,
+  }));
+}
+
+function checkEntity(v: JsonRecord, at: string): Check<WorldEntity> {
+  const known = checkKeys(v, at, [
+    "id",
+    "name",
+    "kind",
+    "notes",
+    ...ARTICLE_KEYS,
+  ]);
+  if (known.isErr()) return err(known.error);
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.name, `${at}.name`),
+    checkOneOf(v.kind, WORLD_ENTITY_KINDS, `${at}.kind`),
+    checkString(v.notes, `${at}.notes`),
+    checkArticle(v, at),
+  ]).map(([id, name, kind, notes, article]) => ({
+    id,
+    name,
+    kind,
+    notes,
+    ...article,
+  }));
+}
+
+function checkFolder(v: JsonRecord, at: string): Check<WikiFolder> {
+  const known = checkKeys(v, at, ["id", "name", "parentId", "order"]);
+  if (known.isErr()) return err(known.error);
+  const parentId: Check<string | null> =
+    v.parentId === null ? ok(null) : checkString(v.parentId, `${at}.parentId`);
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.name, `${at}.name`),
+    parentId,
+    checkNumber(v.order, `${at}.order`),
+  ]).map(([id, name, parentId, order]) => ({ id, name, parentId, order }));
+}
+
+const ALIAS_KINDS = ["actor", "object", "entity"] as const;
+
+function checkAlias(v: JsonRecord, at: string): Check<ArticleAlias> {
+  const known = checkKeys(v, at, ["kind", "from", "to"]);
+  if (known.isErr()) return err(known.error);
+  return Result.combine([
+    checkOneOf(v.kind, ALIAS_KINDS, `${at}.kind`),
+    checkString(v.from, `${at}.from`),
+    checkString(v.to, `${at}.to`),
+  ]).map(([kind, from, to]) => ({ kind, from, to }));
+}
+
+const ALIAS_KEY = ({ kind, from }: ArticleAlias) => [kind, from];
+
+/** One alias per record folded away. */
+function checkAliases(value: unknown): Check<ArticleAlias[]> {
+  if (value === undefined) return ok([]);
+  return checkRecords(value, "aliases", checkAlias).andThen((aliases) => {
+    const seen = new Set<string>();
+    for (const alias of aliases) {
+      const key = JSON.stringify(ALIAS_KEY(alias));
+      if (seen.has(key)) return err(`aliases has duplicate ${key}`);
+      seen.add(key);
+    }
+    return ok(aliases);
+  });
+}
+
+function checkMigratedEntries(value: unknown): Check<string[]> {
+  if (value === undefined) return ok([]);
+  return checkStrings(value, "migratedEntries").andThen((ids) =>
+    new Set(ids).size === ids.length
+      ? ok(ids)
+      : err("migratedEntries has a duplicate document ID"),
+  );
 }
 
 function checkDriveRelation(v: JsonRecord, at: string): Check<DriveRelation> {
@@ -707,13 +929,14 @@ function checkDriveTurn(v: JsonRecord, at: string): Check<DriveTurn> {
 }
 
 function checkObject(v: JsonRecord, at: string): Check<StoryObject> {
-  const known = checkKeys(v, at, ["id", "name", "notes"]);
+  const known = checkKeys(v, at, ["id", "name", "notes", ...ARTICLE_KEYS]);
   if (known.isErr()) return err(known.error);
   return Result.combine([
     checkString(v.id, `${at}.id`),
     checkString(v.name, `${at}.name`),
     checkString(v.notes, `${at}.notes`),
-  ]).map(([id, name, notes]) => ({ id, name, notes }));
+    checkArticle(v, at),
+  ]).map(([id, name, notes, article]) => ({ id, name, notes, ...article }));
 }
 
 function checkParticipant(v: JsonRecord, at: string): Check<Participant> {
@@ -1232,6 +1455,11 @@ function checkStory(value: JsonValue): Check<Story> {
     "participants",
     "counts",
     "memberships",
+    "entities",
+    "folders",
+    "wikiSeeded",
+    "migratedEntries",
+    "aliases",
     "timeline",
   ]);
   if (known.isErr()) return err(known.error);
@@ -1270,6 +1498,17 @@ function checkStory(value: JsonValue): Check<Story> {
     value.memberships === undefined
       ? ok([])
       : checkIdentified(value.memberships, "memberships", checkMembership),
+    value.entities === undefined
+      ? ok([])
+      : checkIdentified(value.entities, "entities", checkEntity),
+    value.folders === undefined
+      ? ok([])
+      : checkIdentified(value.folders, "folders", checkFolder),
+    value.wikiSeeded === undefined || typeof value.wikiSeeded === "boolean"
+      ? ok(value.wikiSeeded === true)
+      : err("wikiSeeded must be true or false"),
+    checkMigratedEntries(value.migratedEntries),
+    checkAliases(value.aliases),
     parseTimeline(value.timeline ?? null)
       .mapErr((message) => `timeline: ${message}`)
       .andThen(checkTimelineKeys),
@@ -1290,6 +1529,11 @@ function checkStory(value: JsonValue): Check<Story> {
       participants,
       counts,
       memberships,
+      entities,
+      folders,
+      wikiSeeded,
+      migratedEntries,
+      aliases,
       timeline,
     ]): Story => ({
       version: STORY_VERSION,
@@ -1308,6 +1552,11 @@ function checkStory(value: JsonValue): Check<Story> {
       participants,
       counts,
       memberships,
+      entities,
+      folders,
+      wikiSeeded,
+      migratedEntries,
+      aliases,
       timeline,
     }),
   );
@@ -1405,6 +1654,10 @@ function normalized(story: Story): Story {
       })),
     ),
     memberships: byId(story.memberships),
+    entities: byId(story.entities),
+    folders: byId(story.folders),
+    migratedEntries: sortedStrings(story.migratedEntries),
+    aliases: sortedBy(story.aliases, ALIAS_KEY),
     timeline: {
       ...timeline,
       events: byId(timeline.events),
@@ -1450,6 +1703,11 @@ const KEY_ORDER = [
   "participants",
   "counts",
   "memberships",
+  "entities",
+  "folders",
+  "wikiSeeded",
+  "migratedEntries",
+  "aliases",
   "timeline",
   "id",
   "kind",
@@ -1463,6 +1721,9 @@ const KEY_ORDER = [
   "relations",
   "title",
   "documentId",
+  "folderId",
+  "parentId",
+  "order",
   "book",
   "chapter",
   "text",
@@ -1521,6 +1782,11 @@ export function serializeStory(story: Story): string {
     participants,
     counts,
     memberships,
+    entities,
+    folders,
+    wikiSeeded,
+    migratedEntries,
+    aliases,
     scenes,
     drives,
     ...rest
@@ -1549,6 +1815,11 @@ export function serializeStory(story: Story): string {
     ...(participants.length === 0 ? {} : { participants }),
     ...(counts.length === 0 ? {} : { counts }),
     ...(memberships.length === 0 ? {} : { memberships }),
+    ...(entities.length === 0 ? {} : { entities }),
+    ...(folders.length === 0 ? {} : { folders }),
+    ...(wikiSeeded ? { wikiSeeded } : {}),
+    ...(migratedEntries.length === 0 ? {} : { migratedEntries }),
+    ...(aliases.length === 0 ? {} : { aliases }),
   };
   return `${JSON.stringify(withOrderedKeys(written), null, 2)}\n`;
 }

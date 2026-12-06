@@ -69,6 +69,7 @@ import {
   refExists,
   SCENE_LINK_KINDS,
   type Scene,
+  type SceneLinkKind,
   type Story,
 } from "./story";
 import { TOUCH_KINDS, type TouchGroups, whatThisTouches } from "./touches";
@@ -124,6 +125,7 @@ export const LIST_KINDS = [
   "version",
   "knowledge",
   "object",
+  "entity",
   "count",
 ] as const;
 
@@ -379,6 +381,17 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         ...participations(story, ref),
       ];
     }
+    case "entity": {
+      const entity = story.entities.find((e) => e.id === ref.id);
+      if (entity === undefined) return head;
+      return [
+        ...head,
+        `name: ${entity.name}`,
+        `kind: ${entity.kind}`,
+        ...field("notes", entity.notes),
+        ...participations(story, ref),
+      ];
+    }
     case "version": {
       const version = story.versions.find((v) => v.id === ref.id);
       if (version === undefined) return head;
@@ -582,6 +595,10 @@ function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
       return story.knowledge.map((k) => line({ kind: "knowledge", id: k.id }));
     case "object":
       return story.objects.map((o) => line({ kind: "object", id: o.id }));
+    case "entity":
+      return story.entities.map(
+        (e) => `${line({ kind: "entity", id: e.id })} ${e.kind}`,
+      );
     case "count":
       return story.counts.map(
         (c) =>
@@ -962,6 +979,8 @@ export function storyRecord(story: Story, ref: Ref): unknown {
       return find(story.knowledge);
     case "object":
       return find(story.objects);
+    case "entity":
+      return find(story.entities);
     case "count":
       return find(story.counts);
     case "candidate":
@@ -1287,4 +1306,129 @@ export function renderQuery(
     lines: [renderStory(story, sections).trimEnd()],
     data: null,
   });
+}
+
+/** How a scene names a record: as a link of one of these kinds. */
+export type SceneBacklinkKind =
+  | "actor"
+  | "viewpoint"
+  | "depicts"
+  | "pressures"
+  | SceneLinkKind;
+
+/** A scene that names a record, with each way it does. */
+export type SceneBacklink = {
+  id: string;
+  title: string;
+  /** Its place in the telling order, from 0. */
+  index: number;
+  /** The Plate document of its prose, when it has one, to jump to. */
+  documentId?: string;
+  links: SceneBacklinkKind[];
+};
+
+/** A record that names another, with each way it does. */
+export type RecordBacklink = { id: string; how: string[] };
+
+/** Everything in the bible that names one record. */
+export type EntityBacklinks = {
+  /** In telling order. */
+  scenes: SceneBacklink[];
+  /** Each by ID, as the lists below are. */
+  facts: RecordBacklink[];
+  events: RecordBacklink[];
+  drives: RecordBacklink[];
+  openQuestions: RecordBacklink[];
+};
+
+/**
+ * Every scene, fact, event, drive and open question that names `ref`, and
+ * how: the backlinks of a World Wiki article, or of any record. Only the
+ * bible's links are read: a scene whose prose mentions the record by name
+ * without linking it is not found here (`./mentions.ts` reads prose).
+ */
+export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
+  const same = (other: Ref) =>
+    other.kind === ref.kind &&
+    other.id === ref.id &&
+    (other.kind !== "candidate" ||
+      (ref.kind === "candidate" && other.questionId === ref.questionId));
+  const is = (kind: Ref["kind"], id: string | null | undefined) =>
+    ref.kind === kind && ref.id === id;
+  const byId = (items: RecordBacklink[]) =>
+    items
+      .filter((item) => item.how.length > 0)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const scenes = story.scenes.flatMap((scene, index): SceneBacklink[] => {
+    const links: SceneBacklinkKind[] = [
+      ...(scene.actors.some((id) => is("actor", id)) ? ["actor" as const] : []),
+      ...(is("actor", scene.viewpoint) ? ["viewpoint" as const] : []),
+      ...(scene.depicts.some((id) => is("event", id))
+        ? ["depicts" as const]
+        : []),
+      ...(scene.pressures.some((id) => is("drive", id))
+        ? ["pressures" as const]
+        : []),
+      ...SCENE_LINK_KINDS.filter((how) => scene[how].some(same)),
+    ];
+    return links.length === 0
+      ? []
+      : [
+          {
+            id: scene.id,
+            title: scene.title,
+            index,
+            ...(scene.documentId === undefined
+              ? {}
+              : { documentId: scene.documentId }),
+            links,
+          },
+        ];
+  });
+
+  const facts = story.facts.map((fact) => ({
+    id: fact.id,
+    how: fact.about.some(same) ? ["about"] : [],
+  }));
+
+  const events = story.timeline.events.map((event) => ({
+    id: event.id,
+    how: story.participants
+      .filter((p) => p.event === event.id && same(p.who))
+      .map((p) =>
+        p.role.trim() === "" ? "participant" : `participant (${p.role})`,
+      ),
+  }));
+
+  const drives = story.drives.map((drive) => ({
+    id: drive.id,
+    how: [
+      ...(is("actor", drive.actorId) ? ["actor"] : []),
+      ...(drive.origins.some((id) => is("event", id)) ? ["origin"] : []),
+      ...drive.relations.filter((r) => is("drive", r.to)).map((r) => r.type),
+      ...drive.turns.flatMap((turn) => [
+        ...(is("event", turn.at) ? [`${turn.how} at`] : []),
+        ...(is("drive", turn.into) ? [`${turn.how} into`] : []),
+      ]),
+    ],
+  }));
+
+  const openQuestions = story.openQuestions.map((q) => ({
+    id: q.id,
+    how: [
+      ...(q.about.some(same) ? ["about"] : []),
+      ...q.candidates
+        .filter((c) => c.touches.some(same))
+        .map((c) => `candidate ${c.id} touches`),
+    ],
+  }));
+
+  return {
+    scenes,
+    facts: byId(facts),
+    events: byId(events),
+    drives: byId(drives),
+    openQuestions: byId(openQuestions),
+  };
 }

@@ -29,7 +29,7 @@ import {
 import { formatRef, parseRef } from "../story/refs";
 import { loadStory, type StoryStoreError } from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
-import { type Ref, refExists, type Story } from "../story/story";
+import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 
 /** What a session works on: the whole story, one scene, or one record. */
 export type AgentScope =
@@ -114,7 +114,7 @@ export function scopeProblem(
       : invalid(`The story has no scene ${scope.scene}`);
   }
   if (scope.kind === "record") {
-    const ref = parseRef(scope.ref);
+    const ref = parseRef(scope.ref).map((r) => resolveRef(story, r));
     if (ref.isErr()) return invalid(ref.error);
     return refExists(story, ref.value)
       ? undefined
@@ -250,7 +250,8 @@ function recordSections(
 ): ContextSection[] {
   const parsed = parseRef(text);
   if (parsed.isErr()) return [];
-  const ref = parsed.value;
+  // A record folded into another is read as the one it went to.
+  const ref = resolveRef(story, parsed.value);
   return [
     { title: formatRef(ref), lines: linesOf(showQuery(story, ref, prose)) },
     { title: TOUCHES_SECTION, lines: linesOf(touchesQuery(story, ref)) },

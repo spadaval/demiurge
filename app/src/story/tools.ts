@@ -45,7 +45,11 @@ import type {
 import type { StorageAdapter } from "../storage/types";
 import { WORLD_FRAME } from "../time/timeline";
 import { parseSpan, parseWhen } from "./calendar";
-import type { StoryCommand, StoryCommandType } from "./commands";
+import type {
+  StoryCommand,
+  StoryCommandType,
+  ToolCommandType,
+} from "./commands";
 import { type EditReport, editReport, editReportLines } from "./edit-report";
 import {
   contradictionsQuery,
@@ -441,7 +445,7 @@ const fromOne = (what: string) =>
   );
 
 /** Every command, by type: the mapped type makes leaving one out an error. */
-const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
+const MUTATIONS: { [K in ToolCommandType]: MutationTool<K> } = {
   setPremise: mutation(
     "setPremise",
     "Replace the story's premise.",
@@ -877,17 +881,17 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   setParticipant: mutation(
     "setParticipant",
-    "Say an actor or object takes part in an event, with its part in words. Setting it again replaces the role.",
+    "Say an actor, object or entity (a place, say) takes part in an event, with its part in words. Setting it again replaces the role.",
     object({
       event: id("event"),
-      who: ref("The actor or object"),
+      who: ref("The actor, object or entity"),
       role: string(),
     }),
   ),
   removeParticipant: mutation(
     "removeParticipant",
-    "Say an actor or object takes no part in an event after all.",
-    object({ event: id("event"), who: ref("The actor or object") }),
+    "Say an actor, object or entity takes no part in an event after all.",
+    object({ event: id("event"), who: ref("The actor, object or entity") }),
   ),
   addDriveTurn: mutation(
     "addDriveTurn",

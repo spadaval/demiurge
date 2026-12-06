@@ -23,6 +23,7 @@ import {
 import type { EventId } from "../time/timeline";
 import {
   type ActorKind,
+  type Article,
   type Count,
   type CountDirection,
   type DriveRelationType,
@@ -40,6 +41,7 @@ import {
   type SceneLinkKind,
   type Story,
   type StoryError,
+  type WorldEntityKind,
 } from "./story";
 
 export type StoryCommand =
@@ -268,6 +270,54 @@ export type StoryCommand =
   | { type: "updateObject"; id: string; name?: string; notes?: string }
   /** Also removes it as a participant, knowledge of it, and links to it. */
   | { type: "removeObject"; id: string }
+  /** A place, culture, magic system, technology, natural law, species or note. */
+  | {
+      type: "addEntity";
+      id: string;
+      name: string;
+      kind: WorldEntityKind;
+      notes: string;
+    }
+  | {
+      type: "updateEntity";
+      id: string;
+      name?: string;
+      kind?: WorldEntityKind;
+      notes?: string;
+    }
+  /**
+   * Also removes it as a participant, knowledge of it, and links to it. Its
+   * prose document is kept: the bible doesn't hold documents.
+   */
+  | { type: "removeEntity"; id: string }
+  /**
+   * Links an actor, object or entity to the Plate document holding its World
+   * Wiki article; `null` unlinks it. The document isn't checked here, as
+   * with `setSceneDocument`. One document is one article, so a document
+   * another article or a scene links is refused.
+   */
+  | { type: "setArticleDocument"; ref: Ref; documentId: string | null }
+  /** Puts an actor, object or entity in a folder; `null` puts it at the top. */
+  | { type: "fileArticle"; ref: Ref; folderId: string | null }
+  /** Added after its siblings. `parentId` null puts it at the top. */
+  | { type: "addFolder"; id: string; name: string; parentId: string | null }
+  | { type: "renameFolder"; id: string; name: string }
+  /**
+   * Moves the folder into `parentId` (null: the top), after its new siblings,
+   * or at `order` if given. A folder can't go inside itself or a folder
+   * inside it.
+   */
+  | {
+      type: "moveFolder";
+      id: string;
+      parentId: string | null;
+      order?: number;
+    }
+  /**
+   * Removes the folder and nothing in it: its folders and articles move up
+   * into its parent (or to the top), so no article or document is lost.
+   */
+  | { type: "removeFolder"; id: string }
   /**
    * A number that changes at events (`Count`). `total` and `of` are
    * alternatives; `of` names another count, not this one.
@@ -307,7 +357,8 @@ export type StoryCommand =
       note?: string;
     }
   /**
-   * An actor or object takes part in an event, with its part in words.
+   * An actor, object or entity (a place, say) takes part in an event, with
+   * its part in words.
    * Setting it again replaces the role.
    */
   | { type: "setParticipant"; event: EventId; who: Ref; role: string }
@@ -1407,6 +1458,160 @@ export function applyStoryCommand(
       );
     }
 
+    case "addEntity": {
+      const { id, name, kind, notes } = command;
+      return fresh("entity", story.entities, id).andThen(() =>
+        kept({
+          ...story,
+          entities: [...story.entities, { id, name, kind, notes }],
+        }),
+      );
+    }
+
+    case "updateEntity":
+      return existing("entity", story.entities, command.id).andThen((entity) =>
+        kept({
+          ...story,
+          entities: replace(story.entities, entity.id, () => ({
+            ...entity,
+            name: command.name ?? entity.name,
+            kind: command.kind ?? entity.kind,
+            notes: command.notes ?? entity.notes,
+          })),
+        }),
+      );
+
+    case "removeEntity": {
+      const { id } = command;
+      return existing("entity", story.entities, id).andThen(() =>
+        kept(
+          withoutRefs(
+            { ...story, entities: story.entities.filter((e) => e.id !== id) },
+            (ref) => ref.kind === "entity" && ref.id === id,
+          ),
+        ),
+      );
+    }
+
+    case "setArticleDocument":
+    case "fileArticle": {
+      const { ref } = command;
+      if (!isArticleRef(ref)) {
+        return refuse(
+          "invalid_command",
+          `${describeRef(ref)} is not an actor, object or entity`,
+        );
+      }
+      const [key, value] =
+        command.type === "setArticleDocument"
+          ? (["documentId", command.documentId] as const)
+          : (["folderId", command.folderId] as const);
+      const set = <T extends Article>(article: T): T =>
+        withArticle(article, key, value);
+      const folder = command.type === "fileArticle" ? command.folderId : null;
+      const document =
+        command.type === "setArticleDocument" ? command.documentId : null;
+      const holder =
+        document === null ? undefined : documentHolder(story, document, ref);
+      if (holder !== undefined) {
+        return refuse(
+          "invalid_command",
+          `document ${document} is already linked by ${describeRef(holder)}`,
+        );
+      }
+      return resolveRefs([ref])
+        .andThen(() =>
+          folder === null
+            ? ok(null)
+            : resolve("folder", [folder], (id) => has(story.folders, id)),
+        )
+        .andThen(() => kept(withArticleChange(story, ref, set)));
+    }
+
+    case "addFolder": {
+      const { id, name, parentId } = command;
+      return fresh("folder", story.folders, id)
+        .andThen(() =>
+          parentId === null
+            ? ok(null)
+            : resolve("folder", [parentId], (x) => has(story.folders, x)),
+        )
+        .andThen(() =>
+          kept({
+            ...story,
+            folders: [
+              ...story.folders,
+              { id, name, parentId, order: nextOrder(story, parentId) },
+            ],
+          }),
+        );
+    }
+
+    case "renameFolder":
+      return existing("folder", story.folders, command.id).andThen((folder) =>
+        kept({
+          ...story,
+          folders: replace(story.folders, folder.id, () => ({
+            ...folder,
+            name: command.name,
+          })),
+        }),
+      );
+
+    case "moveFolder": {
+      const { id, parentId, order } = command;
+      return existing("folder", story.folders, id)
+        .andThen((folder) =>
+          parentId === null
+            ? ok(folder)
+            : resolve("folder", [parentId], (x) => has(story.folders, x)).map(
+                () => folder,
+              ),
+        )
+        .andThen((folder) =>
+          parentId !== null && folderWithin(story, parentId, id)
+            ? refuse(
+                "self_relation",
+                `folder ${id} can't go inside ${parentId === id ? "itself" : `folder ${parentId}, which is inside it`}`,
+              )
+            : order !== undefined && !Number.isFinite(order)
+              ? refuse("invalid_command", "order must be a finite number")
+              : kept({
+                  ...story,
+                  folders: replace(story.folders, folder.id, () => ({
+                    ...folder,
+                    parentId,
+                    order:
+                      order ??
+                      (folder.parentId === parentId
+                        ? folder.order
+                        : nextOrder(story, parentId)),
+                  })),
+                }),
+        );
+    }
+
+    case "removeFolder": {
+      const { id } = command;
+      return existing("folder", story.folders, id).andThen((folder) => {
+        const up = <T extends Article>(article: T): T =>
+          article.folderId === id
+            ? withArticle(article, "folderId", folder.parentId)
+            : article;
+        return kept({
+          ...story,
+          folders: story.folders
+            .filter((f) => f.id !== id)
+            .map((f) =>
+              f.parentId === id ? { ...f, parentId: folder.parentId } : f,
+            ),
+          actors: story.actors.map(up),
+          objects: story.objects.map(up),
+          entities: story.entities.map(up),
+        });
+      });
+    }
+
     case "addCount":
     case "updateCount": {
       const { id } = command;
@@ -1502,11 +1707,11 @@ export function applyStoryCommand(
       const { event, who, role } = command;
       return resolve("event", [event], isEvent)
         .andThen(() =>
-          who.kind === "actor" || who.kind === "object"
+          isArticleRef(who)
             ? resolveRefs([who])
             : refuse(
                 "invalid_command",
-                "a participant is an actor or an object",
+                "a participant is an actor, an object or an entity",
               ),
         )
         .andThen(() => {
@@ -1701,6 +1906,112 @@ export function applyStoryCommand(
 const has = (items: readonly { id: string }[], id: string) =>
   items.some((item) => item.id === id);
 
+/** The commands that edit the World Wiki: entities, articles and folders. */
+export const WIKI_COMMAND_TYPES = [
+  "addEntity",
+  "updateEntity",
+  "removeEntity",
+  "setArticleDocument",
+  "fileArticle",
+  "addFolder",
+  "renameFolder",
+  "moveFolder",
+  "removeFolder",
+] as const satisfies readonly StoryCommandType[];
+
+export type WikiCommandType = (typeof WIKI_COMMAND_TYPES)[number];
+
+/**
+ * The commands the story agent's tools and the story CLI offer: every one
+ * but the World Wiki's, which get tools in `worldcrafter-9tvf`.
+ */
+export type ToolCommandType = Exclude<StoryCommandType, WikiCommandType>;
+
+/** A ref to a record that is a World Wiki article. */
+export type ArticleRef = { kind: "actor" | "object" | "entity"; id: string };
+
+export const isArticleRef = (ref: Ref): ref is ArticleRef =>
+  ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity";
+
+/** The article with `key` set, or left out when `value` is null. */
+function withArticle<T extends Article>(
+  article: T,
+  key: keyof Article,
+  value: string | null,
+): T {
+  const { [key]: _, ...rest } = article;
+  return (value === null ? rest : { ...rest, [key]: value }) as T;
+}
+
+/** The story with `change` made to the article `ref` names. */
+function withArticleChange(
+  story: Story,
+  ref: ArticleRef,
+  change: <T extends Article>(article: T) => T,
+): Story {
+  const edit = <T extends Article & { id: string }>(items: readonly T[]) =>
+    items.map((item) => (item.id === ref.id ? change(item) : item));
+  switch (ref.kind) {
+    case "actor":
+      return { ...story, actors: edit(story.actors) };
+    case "object":
+      return { ...story, objects: edit(story.objects) };
+    case "entity":
+      return { ...story, entities: edit(story.entities) };
+  }
+}
+
+/** The article or scene other than `self` that links `documentId`, if any. */
+function documentHolder(
+  story: Story,
+  documentId: string,
+  self: ArticleRef,
+): Ref | undefined {
+  const holders: Ref[] = [
+    ...story.actors
+      .filter((a) => a.documentId === documentId)
+      .map((a): Ref => ({ kind: "actor", id: a.id })),
+    ...story.objects
+      .filter((o) => o.documentId === documentId)
+      .map((o): Ref => ({ kind: "object", id: o.id })),
+    ...story.entities
+      .filter((e) => e.documentId === documentId)
+      .map((e): Ref => ({ kind: "entity", id: e.id })),
+    ...story.scenes
+      .filter((s) => s.documentId === documentId)
+      .map((s): Ref => ({ kind: "scene", id: s.id })),
+  ];
+  return holders.find((h) => !(h.kind === self.kind && h.id === self.id));
+}
+
+/** An order after every folder now in `parentId`. */
+function nextOrder(story: Story, parentId: string | null): number {
+  const siblings = story.folders.filter((f) => f.parentId === parentId);
+  return siblings.length === 0
+    ? 0
+    : Math.max(...siblings.map((f) => f.order)) + 1;
+}
+
+/**
+ * Whether `folderId` is `ancestor` or sits somewhere inside it. A loop that
+ * a merge made ends the walk rather than running forever.
+ */
+export function folderWithin(
+  story: Story,
+  folderId: string,
+  ancestor: string,
+): boolean {
+  const parents = new Map(story.folders.map((f) => [f.id, f.parentId]));
+  const seen = new Set<string>();
+  let at: string | null = folderId;
+  while (at !== null && !seen.has(at)) {
+    if (at === ancestor) return true;
+    seen.add(at);
+    at = parents.get(at) ?? null;
+  }
+  return false;
+}
+
 const refKey = (ref: Ref) => [
   ref.kind,
   ref.kind === "candidate" ? ref.questionId : "",
@@ -1888,5 +2199,77 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
         ...(of === undefined || gone({ kind: "count", id: of }) ? {} : { of }),
         values: c.values.filter((v) => !gone({ kind: "event", id: v.at })),
       })),
+  };
+}
+
+/**
+ * The story with every reference to the actor, object or entity `from` pointing at
+ * `to` instead, and `from` itself left in place for the caller to remove.
+ * A reference that becomes a repeat (a participant `to` already is, an actor
+ * listed twice in a scene) is kept once, and a membership of `to` in itself
+ * goes.
+ */
+export function redirectArticle(
+  story: Story,
+  kind: "actor" | "object" | "entity",
+  from: string,
+  to: string,
+): Story {
+  const ref = (r: Ref): Ref =>
+    r.kind === kind && r.id === from ? { kind, id: to } : r;
+  const refs = (list: readonly Ref[]): Ref[] => {
+    const seen = new Set<string>();
+    return list.map(ref).filter((r) => {
+      const key = JSON.stringify(refKey(r));
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const id = (x: string) => (kind === "actor" && x === from ? to : x);
+  const ids = (list: readonly string[]) => unique(list.map(id));
+  const participants = new Set<string>();
+  return {
+    ...story,
+    facts: story.facts.map((f) => ({ ...f, about: refs(f.about) })),
+    deliberateGaps: story.deliberateGaps
+      .map((g) => ({ ...g, ref: g.ref === null ? null : ref(g.ref) }))
+      .filter((g, i, all) => all.findIndex((h) => sameMark(g, h)) === i),
+    scenes: story.scenes.map(({ viewpoint, ...s }) => ({
+      ...s,
+      ...(viewpoint === undefined ? {} : { viewpoint: id(viewpoint) }),
+      actors: ids(s.actors),
+      reveals: refs(s.reveals),
+      implies: refs(s.implies),
+      withholds: refs(s.withholds),
+      plants: refs(s.plants),
+      paysOff: refs(s.paysOff),
+    })),
+    participants: story.participants
+      .map((p) => ({ ...p, who: ref(p.who) }))
+      .filter((p) => {
+        const key = JSON.stringify(PARTICIPANT_KEY(p));
+        if (participants.has(key)) return false;
+        participants.add(key);
+        return true;
+      }),
+    openQuestions: story.openQuestions.map((q) => ({
+      ...q,
+      about: refs(q.about),
+      candidates: q.candidates.map((c) => ({ ...c, touches: refs(c.touches) })),
+    })),
+    drives: story.drives.map((d) => ({
+      ...d,
+      actorId: d.actorId === null ? null : id(d.actorId),
+    })),
+    versions: story.versions.map((v) => ({ ...v, by: ids(v.by) })),
+    knowledge: story.knowledge.map((k) => ({
+      ...k,
+      actor: id(k.actor),
+      what: ref(k.what),
+    })),
+    memberships: story.memberships
+      .map((m) => ({ ...m, member: id(m.member), group: id(m.group) }))
+      .filter((m) => m.member !== m.group),
   };
 }

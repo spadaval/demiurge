@@ -129,7 +129,7 @@ describe("event participants", () => {
         who: { kind: "event", id: "bus" },
         role: "",
       }).message,
-    ).toBe("a participant is an actor or an object");
+    ).toBe("a participant is an actor, an object or an entity");
     expect(
       refusal(base, {
         type: "removeParticipant",

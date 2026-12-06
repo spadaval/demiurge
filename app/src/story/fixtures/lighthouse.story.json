@@ -18,6 +18,7 @@
       "id": "mara",
       "kind": "person",
       "name": "Mara",
+      "folderId": "keepers",
       "notes": "Keeper of the Salt Light."
     }
   ],
@@ -82,6 +83,10 @@
         {
           "id": "oil",
           "kind": "count"
+        },
+        {
+          "id": "skerry-point",
+          "kind": "entity"
         },
         {
           "id": "lamp",
@@ -283,6 +288,7 @@
     {
       "id": "lamp",
       "name": "The lamp",
+      "documentId": "doc-lamp",
       "notes": "Brass, older than the tower."
     }
   ],
@@ -359,6 +365,44 @@
       "group": "guild",
       "since": "storm",
       "until": "wreck"
+    }
+  ],
+  "entities": [
+    {
+      "id": "skerry-point",
+      "kind": "place",
+      "name": "Skerry Point",
+      "folderId": "starter-places",
+      "notes": "The reef off the headland where the tow rope parted."
+    }
+  ],
+  "folders": [
+    {
+      "id": "keepers",
+      "name": "Keepers",
+      "parentId": "starter-people",
+      "order": 0
+    },
+    {
+      "id": "starter-people",
+      "name": "People",
+      "parentId": null,
+      "order": 0
+    },
+    {
+      "id": "starter-places",
+      "name": "Places",
+      "parentId": null,
+      "order": 2
+    }
+  ],
+  "wikiSeeded": true,
+  "migratedEntries": ["doc-skerry-point"],
+  "aliases": [
+    {
+      "kind": "actor",
+      "from": "entry-doc-mara",
+      "to": "mara"
     }
   ],
   "timeline": {

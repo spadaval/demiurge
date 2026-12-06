@@ -2,6 +2,7 @@ import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProfileStore } from "~/generate/profile";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
@@ -34,6 +35,22 @@ export async function createAppServices(
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  if (!workspace.readOnly) {
+    // Starter folders and legacy world entries become bible records once,
+    // before the first read. A failure leaves the bible as it was: a story
+    // that won't load is reported by the read below, so only a failed
+    // write is worth a warning here.
+    const prepared = await prepareWiki(bible.storage);
+    if (
+      prepared.isErr() &&
+      (prepared.error.kind === "failure" || prepared.error.kind === "read_only")
+    ) {
+      console.warn(
+        `Could not prepare the World Wiki for world ${workspace.worldId}`,
+        prepared.error,
+      );
+    }
+  }
   const manuscript = createAppManuscript(workspace, world, bible);
   const profile = createProfileStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
