@@ -131,8 +131,19 @@ async function until(done: () => boolean) {
   if (!done()) throw new Error("timed out waiting for the view");
 }
 
-const title = (view: HTMLElement) =>
-  view.querySelector(".sheet-title")?.textContent;
+/** The sheet's title: a heading, or an article's title field. */
+const title = (view: HTMLElement) => {
+  const found = view.querySelector(".sheet-title");
+  return found instanceof HTMLInputElement ? found.value : found?.textContent;
+};
+
+/** The lines of an Infobox row. */
+const infobox = (view: HTMLElement, label: string) =>
+  [
+    ...([...view.querySelectorAll(".infobox-row")]
+      .find((row) => row.querySelector("dt")?.textContent === label)
+      ?.querySelectorAll("li") ?? []),
+  ].map((li) => li.textContent);
 
 /** Clicks the first link under `scope` whose text is `text`, and waits. */
 async function follow(view: HTMLElement, text: string, scope = ".page") {
@@ -278,16 +289,16 @@ describe("the World inspector", () => {
     expect(router.state.location.search).toEqual({ at: "event:wreck" });
   });
 
-  test("an actor's detail links to its entry, and to the groups it joins", async () => {
+  test("an actor's article links to its document, and to the groups it joins", async () => {
     const { view, router } = await render(await setup(), "/world?at=actor:ivo");
     expect(title(view)).toBe("Ivo");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
       "Character",
     );
-    expect(touchList(view, "Touches")).toEqual([
-      { kind: "Actors", refs: ["Kestrel Guild"] },
+    expect(infobox(view, "Belongs to")).toEqual([
+      "Kestrel Guild · from The storm · until The wreck",
     ]);
-    await follow(view, "Kestrel Guild", ".record-fields");
+    await follow(view, "Kestrel Guild", ".infobox");
     expect(title(view)).toBe("Kestrel Guild");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
       "Organisation",
@@ -296,7 +307,10 @@ describe("the World inspector", () => {
       router.navigate({ to: "/world", search: { at: "actor:mara" } }),
     );
     await until(() => title(view) === "Mara");
-    await follow(view, "Open entry");
+    // Mara's legacy entry became her article's document: her prose shows,
+    // and the link to it is by her record's documentId, not her name.
+    await until(() => view.textContent?.includes("Keeper.") ?? false);
+    await follow(view, "Open the article in its own tab");
     expect(router.state.location.pathname).toBe("/doc/entry-mara");
   });
 
@@ -484,24 +498,17 @@ describe("the World inspector, in review", () => {
       ],
     };
     const { view } = await render(await setup(story), "/world?at=actor:ivo");
-    const field = (label: string) =>
-      [...view.querySelectorAll(".record-field")]
-        .find((f) => f.querySelector("dt")?.textContent === label)
-        ?.querySelectorAll("li");
-    expect(
-      [...(field("Belongs to") ?? [])].map((li) => li.textContent),
-    ).toEqual(["Kestrel Guild · from The storm · until The wreck"]);
-    await follow(view, "The storm", ".record-fields");
+    expect(infobox(view, "Belongs to")).toEqual([
+      "Kestrel Guild · from The storm · until The wreck",
+    ]);
+    await follow(view, "The storm", ".infobox");
     expect(title(view)).toBe("The storm");
     act(() => root?.unmount());
     container?.remove();
 
     const guild = await render(await setup(story), "/world?at=actor:guild");
-    const members = [...guild.view.querySelectorAll(".record-field")]
-      .find((f) => f.querySelector("dt")?.textContent === "Members")
-      ?.querySelectorAll("li");
     // In story order: from the start first.
-    expect([...(members ?? [])].map((li) => li.textContent)).toEqual([
+    expect(infobox(guild.view, "Members")).toEqual([
       "Mara · from the start · still",
       "Ivo · from The storm · until The wreck",
     ]);

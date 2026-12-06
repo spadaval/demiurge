@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { ElementApi } from "platejs";
 import {
   PlateContent,
@@ -629,7 +630,19 @@ function Note({
       </header>
       <p className="gloss-body">
         {note.body.map((run, i) =>
-          run.strong ? (
+          run.ref !== undefined ? (
+            // A record's name opens it: an article's sheet, else its detail.
+            <Link
+              // biome-ignore lint/suspicious/noArrayIndexKey: runs are static text
+              key={i}
+              to="/world"
+              search={{ at: run.ref }}
+              className={run.strong ? "gloss-strong gloss-ref" : "gloss-ref"}
+              tabIndex={visible ? undefined : -1}
+            >
+              {run.text}
+            </Link>
+          ) : run.strong ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: runs are static text
             <span key={i} className="gloss-strong">
               {run.text}

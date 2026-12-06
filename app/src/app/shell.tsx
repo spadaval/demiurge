@@ -25,6 +25,8 @@ import {
   layersForScene,
   speakerTints,
 } from "~/layers/model";
+import { parseRef } from "~/story/refs";
+import { resolveRef, type Story } from "~/story/story";
 import {
   activeTab,
   dragDivider,
@@ -35,11 +37,11 @@ import {
   type PaneGroup,
   type PanesState,
   panesFit,
-  panesShowing,
   type TabsState,
 } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
+import { editorKeyOf } from "./article";
 import { describeCommandError } from "./environment";
 import { useGenerateActions } from "./generation-ui";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
@@ -286,9 +288,33 @@ const paneOfState = (state: PanesState): PaneGroup =>
   state.panes.find((pane) => pane.id === state.activePaneId) ??
   (state.panes[0] as PaneGroup);
 
-/** The pane that edits a document open in several: focused, else leftmost. */
-function livePane(state: PanesState, documentId: string): string | undefined {
-  const showing = panesShowing(state, documentId);
+/**
+ * What a tab edits in place, for the one-editor rule (`editorKeyOf`): a
+ * document's tab its document, and a World tab on an article that
+ * article's prose.
+ */
+function tabEditorKey(story: Story | null, tab: string | null): string | null {
+  if (tab === null) return null;
+  const at = worldTabAt(tab);
+  if (at === null) return isSheetTab(tab) ? null : tab;
+  const ref = parseRef(at);
+  if (ref.isErr()) return null;
+  const record = story === null ? ref.value : resolveRef(story, ref.value);
+  return editorKeyOf(story, { record });
+}
+
+/**
+ * The pane that edits prose shown in several (a document's, or an
+ * article's, in either kind of tab): focused, else leftmost.
+ */
+function livePane(
+  state: PanesState,
+  story: Story | null,
+  key: string,
+): string | undefined {
+  const showing = state.panes
+    .filter((pane) => tabEditorKey(story, pane.active) === key)
+    .map((pane) => pane.id);
   return showing.includes(state.activePaneId) ? state.activePaneId : showing[0];
 }
 
@@ -420,12 +446,18 @@ function Pane({
   onSplit: (paneId: string) => void;
 }) {
   const workspace = useWorkspace();
+  const { bible } = useServices();
+  const bibleState = useStore(bible.state);
+  const story = bibleState.kind === "ready" ? bibleState.story : null;
   const focused = merged || pane.id === state.activePaneId;
   const tab = group.active;
   const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
   const topic = tab !== null ? topicOfTab(tab) : null;
+  const editorKey = tabEditorKey(story, tab);
   const live =
-    documentId === null || merged || livePane(state, documentId) === pane.id;
+    editorKey === null ||
+    merged ||
+    livePane(state, story, editorKey) === pane.id;
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = () => {
     if (!merged) workspace.commands.focusPane(pane.id);
@@ -526,7 +558,7 @@ function SheetView({
   const topic = topicOfTab(tab);
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
-  if (at !== null) return <WorldPage at={at} />;
+  if (at !== null) return <WorldPage at={at} live={live} />;
   if (tab === INBOX_TAB) return <InboxPage />;
   if (tab === CLOSED_TOPICS_TAB) return <ClosedTopicsPage />;
   if (tab === SETTINGS_TAB) return <ModelSettingsPage />;

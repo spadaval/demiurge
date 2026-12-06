@@ -53,7 +53,24 @@ describe("bibleScene", () => {
       irony?.note.body.filter((run) => run.strong).map((run) => run.text),
     ).toEqual([
       "Kesh sold the secret of the seal to the king's man",
-      "Ardelia Vane doesn't know it yet",
+      "Ardelia Vane",
+      " doesn't know it yet",
+    ]);
+    // Each record a note names opens it: the fact, the viewpoint who doesn't
+    // know it, and a version's teller and event.
+    const refs = (heading: string) =>
+      sealed.notes
+        .find((n) => n.note.heading === heading)
+        ?.note.body.flatMap((run) =>
+          run.ref === undefined ? [] : [[run.text, run.ref]],
+        );
+    expect(refs("Irony")).toEqual([
+      ["Kesh sold the secret of the seal to the king's man", "fact:kesh-sold"],
+      ["Ardelia Vane", "actor:ardelia"],
+    ]);
+    expect(refs("Version")).toEqual([
+      ["Aldric II", "actor:aldric"],
+      ["The sealing of the Salt Gate", "event:sealing"],
     ]);
     for (const { note, atScene } of sealed.notes) {
       expect(note.authority).toBe("story bible");
