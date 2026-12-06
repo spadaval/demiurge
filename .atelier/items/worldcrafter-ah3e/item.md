@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ah3e
 title: 'Build the Settings sheet at /settings: Models with Test connection, prompt defaults, and World file export and import'
-status: open
+status: building
 mission: worldcrafter-ejbb
 labels:
 - ui
 - settings
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0db7f277-e584-4f4a-9094-53394c35a721%3Adelegate-task%3A9d99bcb4-07f5-45fe-a072-67b058b09534
 ready: null
 trivial: null
 caused_by: null
