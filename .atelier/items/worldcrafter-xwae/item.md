@@ -72,3 +72,4 @@ Ran 1811 tests across 90 files. [55.50s]
 - 4-ya3w.2: fixed in 926574dbca447cff198a7b0b4a9dbb0f789d8871
 - 4-ya3w.3: fixed in 926574dbca447cff198a7b0b4a9dbb0f789d8871
 - 4-ya3w.4: fixed in 926574dbca447cff198a7b0b4a9dbb0f789d8871
+- 5-kde9.4: fixed in 33291c2866dfc4e8ec25d2db34b2cb155bb9404a
