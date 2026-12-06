@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oo8z
 title: 'Amend DESIGN.md for IDE-for-Fiction layout: split panes, stacked sidebar, Talk backstage, inline Generate, collapsible Layers, and Settings'
-status: open
+status: building
 mission: worldcrafter-ejbb
 labels:
 - design
 - ui
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A411c46af-f76b-43f5-a7a7-a2527583970a%3Adelegate-task%3A842cba93-1975-4ca1-bba4-695bad6cdcbd
 ready: null
 trivial: null
 caused_by: null
