@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-of0g
 title: Build generic IDE split-pane workspace shell and tab-group model
-status: open
+status: building
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -11,7 +11,8 @@ labels:
 priority: high
 blocked_by:
 - worldcrafter-oo8z
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa526ae4c-06dd-45e7-8599-33b09399465f%3Adelegate-task%3A882b867c-1c72-4224-8ec8-9b4e5777f1f8
 ready: null
 trivial: null
 caused_by: null
