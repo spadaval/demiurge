@@ -56,3 +56,7 @@ Choices a reviewer may want to question:
 `cd app && bun run check` passes: 1789 tests, 0 fail. `bun run measure:layers` still clicks the old masthead strip; that is `worldcrafter-fhxl`'s to update, not this item's.
 
 Review round 1 (`1-h4jl`): fixed all three findings in `DESIGN.md`. The 420px minimum now applies only with two or more panes, and a single pane shrinks to a phone's width. Saved panes that no longer fit (resize, sidebar opening, reload on a smaller screen) merge into one group in the ≤860px order and come back when they fit again, and ≤860px is always one pane. "Open to the side" and Talk go to the left pane from the rightmost pane, and stay in the same pane when a split won't fit. The Speakers dot and toggle underline are now `ink-2` instead of `say-0`, so a speaker tint never appears without a name. The toggle underline was `say-0` in the shipped app, so `worldcrafter-fhxl` should follow the new rule.
+
+### Responses
+
+- 1-h4jl.1: fixed in b7753cdd66ba1bad8d32177a1a10b4e91515d4ab
