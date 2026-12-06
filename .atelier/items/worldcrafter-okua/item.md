@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-okua
 title: Replace the World rail's legacy entries with the Wiki folder tree, with folder and article creation, rename, move and delete
-status: open
+status: building
 mission: worldcrafter-ux8o
 labels:
 - ui
@@ -11,7 +11,8 @@ labels:
 priority: high
 blocked_by:
 - worldcrafter-9tvf
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A042a70a4-a90f-4b9e-94a4-1a8359b1b7ef%3Adelegate-task%3A90f38dba-9650-4c55-b0ed-44cffc20142e
 ready: null
 trivial: null
 caused_by: null
