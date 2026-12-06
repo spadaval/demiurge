@@ -120,7 +120,7 @@ const refParts = (ref: Ref): string[] =>
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
 
 /** JSON with object keys sorted, so equal values give equal text. */
-function canonical(value: JsonValue): string {
+export function canonical(value: JsonValue): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   const keys = Object.keys(value).sort();

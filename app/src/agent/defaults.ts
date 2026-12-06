@@ -1,8 +1,9 @@
 /**
  * What a new story agent session starts with, per backend profile and role:
  * a system prompt, a model and a sampler the writer saved as that profile's
- * default from the agent slip ("Profile default"). An edit scoped to "This session"
- * goes on the session record instead (`AgentRunner.configure`).
+ * default from the agent slip ("Profile default"), and the step limit, set
+ * in Settings. An edit scoped to "This session" goes on the session record
+ * instead (`AgentRunner.configure`).
  *
  * Like the profile itself (`generate/profile.ts`), this is configuration of
  * this browser, kept per world in a key-value store (localStorage), keyed by
@@ -20,6 +21,8 @@ export type RoleDefaults = {
   systemPrompt?: string;
   model?: string;
   sampler?: Sampler;
+  /** How many model calls one run may make (`SessionSpec.maxSteps`). */
+  maxSteps?: number;
 };
 
 /** Changes to a role's defaults; `model: null` goes back to the profile's. */
@@ -27,6 +30,7 @@ export type DefaultChanges = {
   systemPrompt?: string;
   model?: string | null;
   sampler?: Sampler;
+  maxSteps?: number;
 };
 
 /** What a new session of `role` with a profile starts with. */
@@ -36,7 +40,18 @@ export type SessionDefaults = {
   model?: string;
   /** Laid over the role binding's sampler; none when nothing was saved. */
   sampler?: Sampler;
+  /** The runner's `DEFAULT_MAX_STEPS` when nothing was saved. */
+  maxSteps?: number;
 };
+
+/** The step limits Settings accepts for a run. */
+export const MAX_STEPS_RANGE = { min: 1, max: 100 } as const;
+
+export const isMaxSteps = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= MAX_STEPS_RANGE.min &&
+  value <= MAX_STEPS_RANGE.max;
 
 export interface AgentDefaultsStore {
   /** The saved defaults, with the built-in system prompt for what isn't. */
@@ -63,12 +78,13 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** One role's stored defaults, keeping only the fields in the right shape. */
 function roleDefaults(value: unknown): RoleDefaults {
   if (!isObject(value)) return {};
-  const { systemPrompt, model, sampler } = value;
+  const { systemPrompt, model, sampler, maxSteps } = value;
   return {
     ...(typeof systemPrompt === "string" ? { systemPrompt } : {}),
     ...(typeof model === "string" ? { model } : {}),
     // Read back from JSON, so every value is a JSON value.
     ...(isObject(sampler) ? { sampler: sampler as Sampler } : {}),
+    ...(isMaxSteps(maxSteps) ? { maxSteps } : {}),
   };
 }
 
@@ -105,9 +121,15 @@ export function createAgentDefaultsStore(
         systemPrompt: saved.systemPrompt ?? defaultSystemPrompt(role),
         ...(saved.model === undefined ? {} : { model: saved.model }),
         ...(saved.sampler === undefined ? {} : { sampler: saved.sampler }),
+        ...(saved.maxSteps === undefined ? {} : { maxSteps: saved.maxSteps }),
       };
     },
     save(profile, role, changes) {
+      if (changes.maxSteps !== undefined && !isMaxSteps(changes.maxSteps)) {
+        return err(
+          `The step limit must be a whole number from ${MAX_STEPS_RANGE.min} to ${MAX_STEPS_RANGE.max}.`,
+        );
+      }
       const saved = parse(keyValue.getItem(key));
       const roles = saved[profile] ?? {};
       const { model, ...rest } = changes;

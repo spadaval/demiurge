@@ -46,6 +46,16 @@ describe("agent defaults", () => {
     ).toBe("Plan briefly.");
   });
 
+  test("keep a step limit, and refuse one out of range", () => {
+    const store = createAgentDefaultsStore(memory(), "w");
+    store.save("p", "plan", { maxSteps: 30 })._unsafeUnwrap();
+    expect(store.get("p", "plan").maxSteps).toBe(30);
+    for (const maxSteps of [0, 101, 2.5]) {
+      expect(store.save("p", "plan", { maxSteps }).isErr()).toBe(true);
+    }
+    expect(store.get("p", "plan").maxSteps).toBe(30);
+  });
+
   test("read past what isn't in the right shape", () => {
     const kv = memory();
     kv.setItem(

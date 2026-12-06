@@ -153,11 +153,11 @@ export function createConnectedStorage(
       );
     },
     dump: () => run((storage) => storage.dump()),
-    restore: (records) => {
+    restore: (records, options) => {
       const { collection = "documents" } = restoreContext(records);
       return write(
         { kind: "read_only", operation: "save", collection },
-        (storage) => storage.restore(records),
+        (storage) => storage.restore(records, options),
       );
     },
     close: () => connection.close(),

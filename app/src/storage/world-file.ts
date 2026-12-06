@@ -76,7 +76,10 @@ export type WorldFileError =
 
 export type WorldImportError =
   | WorldFileError
-  /** Import only fills an empty store; this collection already has records. */
+  /**
+   * Import only fills a store that holds nothing the writer made; this
+   * collection holds something.
+   */
   | { readonly kind: "store_not_empty"; collection: CollectionName }
   | StorageError;
 
@@ -96,25 +99,55 @@ export function serializeWorldFile(records: WorldRecords): string {
   });
 }
 
+export interface ImportOptions {
+  /**
+   * Whether the story records `storage` already holds may be replaced: true
+   * for records the writer didn't make, such as a new world's starter
+   * folders (`holdsOnlyStarterRecords` in `story/wiki.ts`). By default none
+   * may. Every other collection must be empty either way.
+   */
+  readonly replaceableStory?: (
+    records: readonly StoredStoryRecord[],
+  ) => boolean;
+}
+
 /**
- * Writes the world in `text` into `storage`, which must be empty, as one
- * atomic step. Resolves with the records written.
+ * Writes the world in `text` into `storage`, which must hold nothing but
+ * story records `options.replaceableStory` accepts, as one atomic step: the
+ * story records the file lacks are removed in the same step, so the world
+ * afterwards is exactly the file's. Resolves with the records written.
  */
 export function importWorld(
   storage: StorageAdapter,
   text: string,
+  options: ImportOptions = {},
 ): ResultAsync<WorldRecords, WorldImportError> {
   const parsed = parseWorldFile(text);
   if (parsed.isErr()) return errAsync(parsed.error);
   const records = parsed.value;
+  const replaceable = options.replaceableStory ?? (() => false);
   return storage
     .dump()
     .mapErr((error): WorldImportError => error)
     .andThen((existing) => {
-      const filled = COLLECTION_NAMES.find((name) => existing[name].length > 0);
-      return filled === undefined
-        ? storage.restore(records).map(() => records)
-        : errAsync({ kind: "store_not_empty" as const, collection: filled });
+      const filled = COLLECTION_NAMES.find(
+        (name) =>
+          existing[name].length > 0 &&
+          !(name === "storyRecords" && replaceable(existing.storyRecords)),
+      );
+      if (filled !== undefined) {
+        return errAsync({
+          kind: "store_not_empty" as const,
+          collection: filled,
+        });
+      }
+      const kept = new Set(records.storyRecords.map((record) => record.id));
+      const removeStoryRecords = existing.storyRecords
+        .map((record) => record.id)
+        .filter((id) => !kept.has(id));
+      return storage
+        .restore(records, { removeStoryRecords })
+        .map(() => records);
     });
 }
 

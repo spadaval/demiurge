@@ -28,6 +28,7 @@ import {
   saveStory,
   storyFromRecords,
   storyRecordId,
+  storyToRecords,
 } from "./store";
 import {
   newStory,
@@ -39,6 +40,7 @@ import {
 } from "./story";
 import {
   defaultFolder,
+  holdsOnlyStarterRecords,
   migrateWorldEntries,
   prepareWiki,
   reconcileArticles,
@@ -570,6 +572,47 @@ describe("starter folders", () => {
         "wikiSeeded",
       ].sort(),
     );
+  });
+});
+
+describe("holdsOnlyStarterRecords", () => {
+  const records = (story: Story) => storyToRecords(story)._unsafeUnwrap();
+  const seeded = seedStarterFolders(newStory(""));
+
+  test("a new world's bible, seeded or not, holds nothing the writer made", () => {
+    expect(holdsOnlyStarterRecords([])).toBe(true);
+    expect(holdsOnlyStarterRecords(records(seeded))).toBe(true);
+    expect(holdsOnlyStarterRecords(records(newStory("")))).toBe(true);
+  });
+
+  test("deleting starter folders makes nothing", () => {
+    const fewer = { ...seeded, folders: seeded.folders.slice(2) };
+    expect(holdsOnlyStarterRecords(records(fewer))).toBe(true);
+  });
+
+  test("a renamed starter folder, a premise or any record is the writer's", () => {
+    const [first, ...rest] = seeded.folders;
+    if (first === undefined) throw new Error("no starter folders");
+    for (const story of [
+      { ...seeded, folders: [{ ...first, name: "Folk" }, ...rest] },
+      { ...seeded, premise: "A keeper lies." },
+      {
+        ...seeded,
+        folders: [
+          ...seeded.folders,
+          { id: "mine", name: "Mine", parentId: null, order: 9 },
+        ],
+      },
+      run(seeded, {
+        type: "addActor",
+        id: "mara",
+        name: "Mara",
+        kind: "person",
+        notes: "",
+      }),
+    ]) {
+      expect(holdsOnlyStarterRecords(records(story))).toBe(false);
+    }
   });
 });
 

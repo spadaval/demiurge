@@ -23,7 +23,8 @@ import {
   type Generator,
 } from "~/generate/generator";
 import type { ProfileStore } from "~/generate/profile";
-import type { Fetch, LlmRequest } from "~/llm/types";
+import { type ConnectionResult, testConnection } from "~/llm/connection";
+import type { BackendProfile, Fetch, LlmRequest } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
@@ -81,6 +82,11 @@ export interface Slip {
  */
 export interface Generation {
   readonly profile: ProfileStore;
+  /**
+   * Sends one short request with `profile` the way generation sends, for
+   * Settings' Test connection (`llm/connection.ts`).
+   */
+  testConnection(profile: BackendProfile): Promise<ConnectionResult>;
   readonly slip: Store<Slip | null>;
   readonly notice: Store<GenerationNotice | null>;
   dismissNotice(): void;
@@ -395,6 +401,10 @@ export function createGeneration(options: GenerationOptions): Generation {
 
   return {
     profile,
+    testConnection: (candidate) =>
+      testConnection(candidate, {
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      }),
     slip,
     notice,
     dismissNotice: () => notice.set(null),

@@ -47,7 +47,7 @@ export function useGenerateActions(documentId: string | null) {
     if (!documentId || generation.profile.get()) return false;
     // Says why in the notice.
     await generation.openRequest(documentId);
-    await navigate({ to: "/model" });
+    await navigate({ to: "/settings", search: { section: "models" } });
     return true;
   };
   return {

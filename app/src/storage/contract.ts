@@ -951,6 +951,51 @@ export function describeStorageContract(
         expect(await value(storage.snapshots.list("doc-a"))).toEqual([]);
       });
 
+      test("a restore removes the story records it is told to, leaving tombstones", async () => {
+        const starter = {
+          id: "folder/starter",
+          kind: "folder",
+          data: { id: "starter" },
+          updatedAt: 1,
+        };
+        await value(storage.storyRecords.save(starter));
+        await value(
+          storage.restore(world, {
+            removeStoryRecords: ["folder/starter", "story"],
+          }),
+        );
+        // Removed first, so a record the restore writes is kept.
+        expect(await value(storage.dump())).toEqual(world);
+        expect(
+          (await value(storage.storyRecords.listTombstones())).map(
+            (t) => t.key,
+          ),
+        ).toEqual(["folder/starter"]);
+      });
+
+      test("a restore that fails removes nothing", async () => {
+        const starter = {
+          id: "folder/starter",
+          kind: "folder",
+          data: { id: "starter" },
+          updatedAt: 1,
+        };
+        await value(storage.storyRecords.save(starter));
+        const unstorable = [() => undefined] as unknown as JsonValue;
+        await error(
+          storage.restore(
+            {
+              ...emptyWorld,
+              storyRecords: [
+                { id: "story", kind: "story", data: unstorable, updatedAt: 1 },
+              ],
+            },
+            { removeStoryRecords: ["folder/starter"] },
+          ),
+        );
+        expect(await value(storage.storyRecords.list())).toEqual([starter]);
+      });
+
       test("a restore removes the tombstones of the keys it writes", async () => {
         await value(storage.documents.delete("doc-a"));
         await value(storage.documents.delete("doc-other"));

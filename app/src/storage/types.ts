@@ -331,6 +331,11 @@ export type BatchWrite =
   | { readonly kind: "saveAgentRecord"; readonly record: StoredAgentRecord }
   | { readonly kind: "saveTalkRecord"; readonly record: StoredTalkRecord };
 
+export interface RestoreOptions {
+  /** Story record IDs to delete in the same step (`StorageAdapter.restore`). */
+  readonly removeStoryRecords?: readonly string[];
+}
+
 /** The record type each collection holds; snapshots with their content. */
 export interface CollectionRecords {
   readonly documents: StoredDocument;
@@ -406,8 +411,15 @@ export interface StorageAdapter {
    * snapshot saves get IDs above every restored one. Restoring a dump into an
    * empty store makes `dump` return it unchanged. A failure names the first
    * collection that has a record.
+   *
+   * `removeStoryRecords` are deleted in the same step, each leaving a
+   * tombstone, before `records` are written: a world file imported over
+   * the starter records a new world holds removes the ones the file lacks.
    */
-  restore(records: WorldRecords): ResultAsync<void, StorageError>;
+  restore(
+    records: WorldRecords,
+    options?: RestoreOptions,
+  ): ResultAsync<void, StorageError>;
   /** Releases the store. Later operations fail with a `StorageFailure`. */
   close(): void;
 }

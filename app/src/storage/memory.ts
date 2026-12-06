@@ -286,11 +286,15 @@ export function createMemoryStorage(): StorageAdapter {
           talkRecords: sorted(talkRecordMap),
         } satisfies WorldRecords),
       ),
-    restore: (records) =>
+    restore: (records, options = {}) =>
       run(restoreContext(records), () => {
         // Copy everything first, so a value that can't be stored fails the
         // restore with nothing written.
         const copy = structuredClone(records);
+        const now = Date.now();
+        for (const id of options.removeStoryRecords ?? []) {
+          remove("storyRecords", storyRecords, id, now);
+        }
         const putAll = <T>(
           collection: SyncedCollectionName,
           target: Map<string, T>,

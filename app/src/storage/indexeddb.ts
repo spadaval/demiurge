@@ -599,12 +599,16 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         }
         return okAsync<WorldRecords>({ ...records, snapshots });
       }),
-    restore: (records) =>
+    restore: (records, options = {}) =>
       runIn(
         restoreContext(records),
         [...COLLECTION_NAMES, SNAPSHOT_CONTENT, TOMBSTONES],
         "readwrite",
         (tx) => {
+          const now = Date.now();
+          for (const id of options.removeStoryRecords ?? []) {
+            putTombstone(tx, "storyRecords", id, now);
+          }
           const putAll = <T>(
             collection: SyncedCollectionName,
             list: readonly T[],

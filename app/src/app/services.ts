@@ -15,6 +15,7 @@ import { createAppManuscript } from "./manuscript";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, createWorldIndex } from "./world";
+import { createWorldFile } from "./world-file";
 
 export interface AppServicesInput {
   readonly workspace: Workspace;
@@ -24,6 +25,8 @@ export interface AppServicesInput {
   readonly environment: Environment;
   /** Sends generation requests. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
+  /** Opens the app again, after a world import. Defaults to reloading the page. */
+  readonly reload?: () => void;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -88,5 +91,11 @@ export async function createAppServices(
     }),
     talk,
     titleDrafts: createTitleDrafts(),
+    worldFile: createWorldFile({
+      storage: bible.storage,
+      readOnly: workspace.readOnly,
+      worldName: input.environment.worldName,
+      reload: input.reload ?? (() => window.location.reload()),
+    }),
   };
 }
