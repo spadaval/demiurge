@@ -12,6 +12,7 @@ import type { AppServices } from "./hooks";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createAppTalk } from "./talk";
+import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, createWorldIndex } from "./world";
 
 export interface AppServicesInput {
@@ -69,5 +70,6 @@ export async function createAppServices(
       ...(input.fetch ? { fetch: input.fetch } : {}),
     }),
     talk,
+    titleDrafts: createTitleDrafts(),
   };
 }

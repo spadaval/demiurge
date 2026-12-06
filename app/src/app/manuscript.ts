@@ -66,7 +66,8 @@ export interface Manuscript {
   /**
    * Renames what the document holds: the scene whose prose it is, with
    * `updateScene` (a linked document's name is its scene's title, stored
-   * once), or else the loose document itself.
+   * once), or else the loose document itself. Resolves once every view
+   * reads the new name.
    */
   rename(documentId: string, title: string): ResultAsync<void, CommandError>;
   /**
@@ -169,14 +170,18 @@ export function createAppManuscript(
     if (workspace.readOnly) return errAsync({ kind: "read_only" });
     // Every rename goes through the story queue, even one to the name the
     // bible shows now: an earlier rename may still be queued ahead of it.
-    return bible
-      .execute({
-        type: "updateScene",
-        id: scene.id,
-        title: title.trim() || UNTITLED,
-      })
-      .mapErr(describeSceneError)
-      .map(() => undefined);
+    return (
+      bible
+        .execute({
+          type: "updateScene",
+          id: scene.id,
+          title: title.trim() || UNTITLED,
+        })
+        .mapErr(describeSceneError)
+        // Resolves once the bible shows the new name, so a title field that
+        // stops showing its draft shows the name it saved.
+        .andThen(() => ResultAsync.fromSafePromise(bible.refresh()))
+    );
   };
 
   const segmentModels = (documentId: string) =>

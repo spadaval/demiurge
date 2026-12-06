@@ -32,10 +32,10 @@ The cause of the first is where the state lives: a rename's draft and outcome be
 
 ## Done when
 
-- [ ] A linked scene's title draft, its pending rename, a failed rename and its error are kept per document outside the `TitleField` component, so they survive the editor moving between panes: after the reproduction above, the new field shows `Lost on moving`, shows the failure, and Enter retries it.
-- [ ] `DocumentMirror` shows a linked scene's name from its record, by the same resolution the title field and tab labels use, in its heading and its accessible label. A loose document still shows its own title.
-- [ ] The behaviours `worldcrafter-xwae`'s reviews established still hold, each with its test: every rename goes through the story queue; newer typing survives an earlier rename landing; renaming back to the current name while a rename is queued is not dropped; a failed rename can be retried unchanged; leaving the field and unmounting it submit once.
-- [ ] Rendered tests cover both reproductions in a two-pane split; `cd app && bun run check` passes.
+- [x] A linked scene's title draft, its pending rename, a failed rename and its error are kept per document outside the `TitleField` component, so they survive the editor moving between panes: after the reproduction above, the new field shows `Lost on moving`, shows the failure, and Enter retries it.
+- [x] `DocumentMirror` shows a linked scene's name from its record, by the same resolution the title field and tab labels use, in its heading and its accessible label. A loose document still shows its own title.
+- [x] The behaviours `worldcrafter-xwae`'s reviews established still hold, each with its test: every rename goes through the story queue; newer typing survives an earlier rename landing; renaming back to the current name while a rename is queued is not dropped; a failed rename can be retried unchanged; leaving the field and unmounting it submit once.
+- [x] Rendered tests cover both reproductions in a two-pane split; `cd app && bun run check` passes.
 
 ## Lead notes
 
@@ -45,3 +45,16 @@ The cause of the first is where the state lives: a rename's draft and outcome be
 ## Scope
 
 In: `app/src/app/pages.tsx`, `app/src/app/manuscript.ts` (or a small store beside it), and tests. Out: Wiki article title fields (`worldcrafter-v21q`), and naming a draft left by a removed scene (`worldcrafter-mxoa`).
+
+## Report
+
+A title draft now belongs to the document, not to the mounted field, so moving the editor between panes keeps it, and the read-only mirror shows a scene by its name.
+
+- `app/src/app/title-drafts.ts` (new): `createTitleDrafts()` keeps one `TitleDraft` per key (a document ID): the typed text, whether there is something to send, which commit is the latest, and the last refusal (`CommandError`). `commit(rename)` takes the rename at commit time, so a Wiki article's field (`worldcrafter-v21q`) can use the same store with `updateActor` and the like. It is in `AppServices` as `titleDrafts`.
+- `pages.tsx`, `TitleField`: shows `draft.text ?? name`, sends commits through `draft.commit(...)`, and still commits on blur, Enter and unmount. A second commit with nothing new does nothing, so leaving and then unmounting renames once. A refused name stays with its problem and the next commit sends it unchanged. Typing after a commit stays shown when that commit lands; only the latest commit clears the draft or shows a problem.
+- `manuscript.rename` for a scene now resolves after `bible.refresh()`, so when a draft clears, the field reads the saved name rather than flashing the old one. This costs one extra story read per scene rename when the watched-write refresh is already running.
+- `names.ts`: `useSessionName(session)` resolves the scene's title from the bible, else the session's own title. `TitleField` and `DocumentMirror` both use it; the mirror's heading and `aria-label` follow a rename.
+
+Tests: `manuscript.app.test.tsx` gains six two-pane tests: the mirror shows the scene's name (and a loose document's own title); the `Lost on moving` reproduction (the moved field shows the text and the failure, and Enter saves it); a refusal already shown survives a move and blur retries it; a queued rename's text shows in the moved field until it lands; blur then move renames once; newer typing in the moved field survives an earlier rename landing. The first four fail against the previous `pages.tsx`. The existing single-pane tests for the story queue, renaming back while queued, retrying unchanged and overlapping renames still pass unchanged. `title-drafts.test.ts` covers the store alone. `bun run check` passes (1845 tests); the one act() warning it prints comes from the generate tests (`worldcrafter-d93c`).
+
+Drafts are never removed from the map; each is a short string per document opened this session.

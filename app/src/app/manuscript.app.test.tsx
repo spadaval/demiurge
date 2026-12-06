@@ -2,7 +2,7 @@
  * A real world, not the demo: an empty store, no layer fixtures. Scenes are
  * made with New scene, read from the story bible, and carry its apparatus.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
@@ -594,4 +594,206 @@ test("a failed title can be retried unchanged", async () => {
     act(() => root?.unmount());
     container?.remove();
   }
+});
+
+// Two panes, as `panes.app.test.tsx` lays them out: the main area is wide
+// enough to split.
+const realRect = HTMLElement.prototype.getBoundingClientRect;
+beforeEach(() => {
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const rect = realRect.call(this);
+    if (!this.classList.contains("panes")) return rect;
+    return { ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect;
+  };
+});
+afterEach(() => {
+  HTMLElement.prototype.getBoundingClientRect = realRect;
+});
+
+const panes = (view: HTMLElement) => [
+  ...view.querySelectorAll<HTMLElement>(".panes > .pane"),
+];
+const titleIn = (pane: HTMLElement) =>
+  pane.querySelector<HTMLInputElement>("input.title-field");
+
+/** Splits the open scene: the right pane edits it, the left mirrors it. */
+async function splitScene(view: HTMLElement) {
+  await act(async () => button(view, "Split right").click());
+  await until(() => {
+    const right = panes(view)[1];
+    return right !== undefined && titleIn(right) !== null;
+  });
+  const [left, right] = panes(view);
+  if (!left || !right || !titleIn(right)) throw new Error("No split");
+  return { left, right };
+}
+
+/** Clicks `pane`, which moves the editor there without blurring the field. */
+async function moveTo(pane: HTMLElement) {
+  await act(async () =>
+    pane.dispatchEvent(new Event("pointerdown", { bubbles: true })),
+  );
+  await until(() => titleIn(pane) !== null);
+  if (!titleIn(pane)) throw new Error("The editor did not move");
+}
+
+test("the mirror of a scene shows the scene's name, and a loose document's its own", async () => {
+  const storage = createMemoryStorage();
+  const { view } = await renderWorld(storage);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  await typeTitle(right, "The storm");
+  await until(() => sceneRows(view).includes("1 The storm"));
+  expect(
+    [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
+  ).toEqual(["1 The storm", "1 The storm"]);
+  expect(left.querySelector(".mirror-title")?.textContent).toBe("The storm");
+  expect(
+    left.querySelector(".document-mirror")?.getAttribute("aria-label"),
+  ).toBe("The storm, mirror");
+  act(() => root?.unmount());
+  container?.remove();
+
+  const loose = createMemoryStorage();
+  (
+    await loose.documents.save({
+      id: "loose",
+      title: "Loose draft",
+      content: [{ type: "p", id: "p1", children: [{ text: "" }] }],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  const again = await renderWorld(loose);
+  await act(async () => {
+    await again.router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "loose" },
+    });
+  });
+  await until(() => again.view.querySelector(".prose") !== null);
+  const split = await splitScene(again.view);
+  expect(split.left.querySelector(".mirror-title")?.textContent).toBe(
+    "Loose draft",
+  );
+});
+
+test("a title typed but not left, whose rename fails, survives moving the editor, and Enter retries it", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  bibleWrites.refuse = true;
+  await typeTitle(right, "Lost on moving", { leave: false });
+  await moveTo(left);
+  await until(() => left.querySelector(".save-problem") !== null);
+  const field = titleIn(left);
+  expect(field?.value).toBe("Lost on moving");
+  expect(left.querySelector(".save-problem")?.textContent).toContain(
+    "The name was not saved. The bible can't be saved",
+  );
+  expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
+
+  bibleWrites.refuse = false;
+  await act(async () => field?.focus());
+  await act(async () =>
+    field?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ),
+  );
+  await until(() => sceneRows(view).includes("1 Lost on moving"));
+  await settle();
+  expect((await story(storage)).scenes[0]?.title).toBe("Lost on moving");
+  expect(titleIn(left)?.value).toBe("Lost on moving");
+  expect(view.querySelector(".save-problem")).toBeNull();
+});
+
+test("a refused title already shown survives moving the editor, with its problem", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  bibleWrites.refuse = true;
+  await typeTitle(right, "Rejected title");
+  await until(() => right.querySelector(".save-problem") !== null);
+  await moveTo(left);
+  await settle();
+  expect(titleIn(left)?.value).toBe("Rejected title");
+  expect(left.querySelector(".save-problem")?.textContent).toContain(
+    "The name was not saved.",
+  );
+
+  // Leaving the field sends it again, unchanged.
+  bibleWrites.refuse = false;
+  await act(async () => titleIn(left)?.focus());
+  await act(async () => titleIn(left)?.blur());
+  await until(() => sceneRows(view).includes("1 Rejected title"));
+  expect((await story(storage)).scenes[0]?.title).toBe("Rejected title");
+});
+
+test("a title whose rename is still queued shows in the moved field until it lands", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  let release = () => {};
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
+  });
+  try {
+    await typeTitle(right, "Queued title", { leave: false });
+    await moveTo(left);
+    await until(() => bibleWrites.held);
+    expect(titleIn(left)?.value).toBe("Queued title");
+    expect(sceneRows(view)).toEqual(["1 Untitled"]);
+  } finally {
+    await act(async () => release());
+  }
+  await until(() => sceneRows(view).includes("1 Queued title"));
+  expect(titleIn(left)?.value).toBe("Queued title");
+});
+
+test("leaving the field and then moving the editor renames once", async () => {
+  const storage = createMemoryStorage();
+  const { view, services } = await renderWorld(storage);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  const rename = spyOn(services.manuscript, "rename");
+  try {
+    await typeTitle(right, "One submission");
+    await moveTo(left);
+    await settle();
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect((await story(storage)).scenes[0]?.title).toBe("One submission");
+  } finally {
+    rename.mockRestore();
+  }
+});
+
+test("newer typing in the moved field survives an earlier rename landing", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  const { left, right } = await splitScene(view);
+  let release = () => {};
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
+  });
+  try {
+    await typeTitle(right, "First title");
+    await until(() => bibleWrites.held);
+    await moveTo(left);
+    await typeTitle(left, "Second title", { leave: false });
+  } finally {
+    await act(async () => release());
+  }
+  await until(() => sceneRows(view).includes("1 First title"));
+  await settle();
+  expect(titleIn(left)?.value).toBe("Second title");
+  await act(async () => titleIn(left)?.blur());
+  await until(() => sceneRows(view).includes("1 Second title"));
+  expect((await story(storage)).scenes[0]?.title).toBe("Second title");
 });
