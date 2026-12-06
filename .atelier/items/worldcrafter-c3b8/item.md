@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-c3b8
 title: Verify real-world cold start, split panes, Wiki/Manuscript jumps, and inline Generate in browser (widescreen and 860px)
-status: in_review
+status: changes_requested
 mission: worldcrafter-ejbb
 labels:
 - ui
