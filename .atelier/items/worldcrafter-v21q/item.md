@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-v21q
 title: Build Wiki Article sheet with Plate prose, structured Infobox, and bidirectional Manuscript backlinks
-status: in_review
+status: changes_requested
 mission: worldcrafter-ux8o
 labels:
 - ui
