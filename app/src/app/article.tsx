@@ -12,50 +12,23 @@
  * that document has.
  */
 
-import { errAsync, ResultAsync } from "neverthrow";
-import { nanoid, type Value } from "platejs";
 import { Plate, PlateContent } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { canonicalize } from "~/content/canonicalize";
-import { validateDocument } from "~/content/schema";
-import {
-  createDocumentEditor,
-  type DocumentEditor,
-} from "~/editor/document-editor";
-import type { JsonValue, StoredDocument } from "~/storage/types";
-import type { StoryCommand } from "~/story/commands";
-import { formatRef } from "~/story/refs";
-import {
-  addArticleDocument,
-  articleDocument,
-  type StoryStoreError,
-} from "~/story/store";
+import { articleDocument } from "~/story/store";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
+import type { CommandError, Workspace } from "~/workspace/workspace";
 import {
-  type CommandError,
-  UNTITLED,
-  type Workspace,
-} from "~/workspace/workspace";
-import type { Bible } from "./bible";
-import { describeCommandError, describeSaveStatus } from "./environment";
+  type ArticleSubject,
+  articleDraftKey,
+  isArticleSubject,
+} from "./article-drafts";
+import { describeCommandError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
-import type { Renamed } from "./title-drafts";
 
-/** An actor, object or entity: a record that is a World Wiki article. */
-export type ArticleSubject = {
-  readonly kind: "actor" | "object" | "entity";
-  readonly id: string;
-};
-
-export const isArticleSubject = (ref: Ref): ref is ArticleSubject =>
-  ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity";
-
-/** The title draft of an article, kept by its record, not its document. */
-export const articleDraftKey = (subject: ArticleSubject) =>
-  `article:${formatRef(subject)}`;
+export { type ArticleSubject, articleDraftKey, isArticleSubject };
 
 /**
  * What edits a pane's sheet in place, for the one-editor rule: the document
@@ -77,7 +50,7 @@ export function editorKeyOf(
 
 /** The article's name, as its title field; it renames the record. */
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
-  const { bible, titleDrafts, workspace } = useServices();
+  const { bible, manuscript, titleDrafts, workspace } = useServices();
   const state = useStore(bible.state);
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
@@ -85,9 +58,7 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   // Each read of the bible, even one showing the same name.
   useEffect(() => draft.observe(state), [draft, state]);
   const commit = () =>
-    draft.commit((title) =>
-      renameArticle(bible, workspace.readOnly, subject, title),
-    );
+    draft.commit((title) => manuscript.renameArticle(subject, title));
   const latestCommit = useRef(commit);
   latestCommit.current = commit;
   useEffect(() => () => latestCommit.current(), []);
@@ -111,52 +82,6 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
       )}
     </>
   );
-}
-
-/**
- * Renames an article's record with its bible command, through the story
- * queue. As with a scene (`Manuscript.rename`), every rename is sent, even
- * one to the name shown now, which is stale while an earlier one is queued.
- */
-export function renameArticle(
-  bible: Bible,
-  readOnly: boolean,
-  subject: ArticleSubject,
-  title: string,
-): ResultAsync<Renamed, CommandError> {
-  if (readOnly) return errAsync({ kind: "read_only" });
-  const name = title.trim() || UNTITLED;
-  const command: StoryCommand =
-    subject.kind === "actor"
-      ? { type: "updateActor", id: subject.id, name }
-      : subject.kind === "object"
-        ? { type: "updateObject", id: subject.id, name }
-        : { type: "updateEntity", id: subject.id, name };
-  return bible
-    .execute(command)
-    .mapErr((error) => storyCommandError(error, "The name"))
-    .andThen(() => ResultAsync.fromSafePromise(bible.refresh()))
-    .map(() => ({
-      seen: bible.error.get() === null,
-      reading: bible.state.get(),
-    }));
-}
-
-function storyCommandError(error: StoryStoreError, what: string): CommandError {
-  switch (error.kind) {
-    case "failure":
-    case "not_found":
-    case "read_only":
-      return error;
-    default:
-      return {
-        kind: "failure",
-        operation: "save",
-        collection: "storyRecords",
-        message: `${what} was refused: ${error.message}`,
-        cause: error,
-      };
-  }
 }
 
 /**
@@ -185,13 +110,7 @@ export function ArticleProse({
       </div>
     );
   }
-  return (
-    <FirstProse
-      key={formatRef(subject)}
-      subject={subject}
-      name={refLabel(state.story, subject)}
-    />
-  );
+  return <FirstProse key={articleDraftKey(subject)} subject={subject} />;
 }
 
 type Held =
@@ -222,62 +141,6 @@ function useHeld(workspace: Workspace, documentId: string): Held {
   return held;
 }
 
-/**
- * The editors of articles with no document yet, kept per article rather
- * than in a mounted sheet, so what is typed survives the sheet moving to
- * another pane. Once the first write stores a document, its draft is handed
- * to that document, and the session that edits it carries on from it.
- */
-export interface ArticleDrafts {
-  /** The draft editor for `key` (`articleDraftKey`), the same one each time. */
-  editor(key: string): DocumentEditor;
-  /** Calls `listener` after each change to the draft for `key`. */
-  listen(key: string, listener: () => void): () => void;
-  /** The draft for `key` is now `documentId`'s: a new draft starts empty. */
-  handOff(key: string, documentId: string): void;
-  /** The draft handed to `documentId`, once. */
-  takeOver(documentId: string): DocumentEditor | undefined;
-}
-
-export function createArticleDrafts(): ArticleDrafts {
-  const editors = new Map<string, DocumentEditor>();
-  const listeners = new Map<string, Set<() => void>>();
-  const handed = new Map<string, DocumentEditor>();
-  return {
-    editor(key) {
-      let editor = editors.get(key);
-      if (editor === undefined) {
-        editor = createDocumentEditor(emptyProse(), {
-          onChange: () => {
-            for (const listener of listeners.get(key) ?? []) listener();
-          },
-        });
-        editors.set(key, editor);
-      }
-      return editor;
-    },
-    listen(key, listener) {
-      const set = listeners.get(key) ?? new Set();
-      set.add(listener);
-      listeners.set(key, set);
-      return () => {
-        set.delete(listener);
-      };
-    },
-    handOff(key, documentId) {
-      const editor = editors.get(key);
-      if (editor === undefined) return;
-      editors.delete(key);
-      handed.set(documentId, editor);
-    },
-    takeOver(documentId) {
-      const editor = handed.get(documentId);
-      handed.delete(documentId);
-      return editor;
-    },
-  };
-}
-
 function HeldProse({
   documentId,
   live,
@@ -304,20 +167,10 @@ function HeldProse({
 
 function ProseEditor({ session }: { session: DocumentSession }) {
   const { articleDrafts } = useServices();
-  // Typing that landed in the first editor after its write was taken: carry
-  // it on here, where the writer left off.
+  // Just made from the first draft, which put its writing and caret here:
+  // the writer carries on where they left off.
   useEffect(() => {
-    const first = articleDrafts.takeOver(session.documentId);
-    if (first === undefined) return;
-    const editor = session.editor;
-    if (
-      JSON.stringify(canonicalize(first.children)) !==
-      JSON.stringify(canonicalize(editor.children))
-    ) {
-      editor.tf.setValue(structuredClone(first.children) as Value);
-    }
-    if (first.selection) editor.tf.select(first.selection);
-    editor.tf.focus();
+    if (articleDrafts.takeFocus(session.documentId)) session.editor.tf.focus();
   }, [articleDrafts, session]);
   return (
     <div className="article-prose">
@@ -362,78 +215,23 @@ function ProseMirror({ session }: { session: DocumentSession }) {
   );
 }
 
-const emptyProse = (): Value => [
-  { type: "p", id: nanoid(), children: [{ text: "" }] },
-];
-
-const hasText = (editor: DocumentEditor) => editor.api.string([]).trim() !== "";
-
 /**
- * An article with no document yet: an empty editor whose first writing
- * stores the document and links it, in one batch. Until that write is
- * stored, nothing is; a failed write is shown and tried again on the next
- * change.
+ * An article with no document yet: its draft (`ArticleDrafts`), whose first
+ * writing stores the document and links it. Once the draft is handed to the
+ * document it takes no more typing, and the sheet edits the document.
  */
-function FirstProse({
-  subject,
-  name,
-}: {
-  subject: ArticleSubject;
-  name: string;
-}) {
-  const { bible, workspace, articleDrafts } = useServices();
-  const key = articleDraftKey(subject);
-  const editor = articleDrafts.editor(key);
-  const [problem, setProblem] = useState<string | null>(null);
-  const writing = useRef(false);
-  const create = () => {
-    if (writing.current || !hasText(editor)) return;
-    const content = validateDocument(canonicalize(editor.children));
-    if (content.isErr()) {
-      setProblem(
-        `The article was not saved. ${describeSaveStatus({ kind: "invalid", error: content.error })}`,
-      );
-      return;
-    }
-    writing.current = true;
-    const document: StoredDocument = {
-      id: nanoid(),
-      // A linked document's name is its record's; this is only what a
-      // loose copy would show if the record ever let it go.
-      title: name,
-      content: content.value as JsonValue,
-      updatedAt: Date.now(),
-    };
-    // The bible reads itself again after the write (`Bible.storage`), and
-    // the sheet then holds the new document's session.
-    void addArticleDocument(
-      bible.storage,
-      subject,
-      document,
-      document.updatedAt,
-    ).then((added) => {
-      if (added.isOk()) {
-        articleDrafts.handOff(key, document.id);
-        void workspace.refreshDocuments();
-        return;
-      }
-      writing.current = false;
-      const error = storyCommandError(added.error, "The article");
-      setProblem(`The article was not saved. ${describeCommandError(error)}`);
-    });
-  };
-  const latest = useRef(create);
-  latest.current = create;
-  useEffect(
-    () => articleDrafts.listen(key, () => latest.current()),
-    [articleDrafts, key],
-  );
+function FirstProse({ subject }: { subject: ArticleSubject }) {
+  const { articleDrafts } = useServices();
+  const editor = articleDrafts.editor(subject);
+  const problem = useStore(articleDrafts.problem(subject));
+  const handed = useStore(articleDrafts.handed(subject));
   return (
     <div className="article-prose">
-      <Plate editor={editor}>
+      <Plate editor={editor} readOnly={handed}>
         <PlateContent
           className="prose"
           aria-label="Article text"
+          readOnly={handed}
           placeholder="Write the article…"
         />
       </Plate>

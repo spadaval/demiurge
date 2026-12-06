@@ -3054,15 +3054,16 @@ a.topic-row:hover .topic-title {
   margin-top: 28px;
 }
 
+/* A record named in a gloss note: it keeps the note's ink, or full ink when
+   strong, and opens the record. */
 .gloss-ref {
-  color: var(--ink);
   text-decoration: underline;
   text-decoration-color: var(--rule);
   text-underline-offset: 3px;
 }
 
 .gloss-ref:hover {
-  text-decoration-color: var(--ink);
+  text-decoration-color: currentColor;
 }
 
 /* ── Topics ───────────────────────────────────────────────────────────── */

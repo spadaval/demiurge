@@ -158,9 +158,23 @@ export interface Workspace {
    */
   hold(documentId: string): DocumentHold;
   refreshDocuments(): ResultAsync<void, StorageError>;
+  /** Whether any open document, or any tracked work, has unsaved changes. */
   hasUnsavedChanges(): boolean;
-  /** Saves every open document now. */
+  /** Saves every open document, and every tracked work, now. */
   flushAll(): Promise<void>;
+  /**
+   * Counts writing that isn't yet in a document session (an article's first
+   * prose, before its document is stored) in `hasUnsavedChanges` and
+   * `flushAll`, until the returned function is called.
+   */
+  track(work: UnsavedWork): () => void;
+}
+
+/** Writing the workspace saves with its documents (`Workspace.track`). */
+export interface UnsavedWork {
+  hasUnsavedChanges(): boolean;
+  /** Saves what it can now; resolves once that is settled. */
+  flush(): Promise<void>;
 }
 
 export interface DocumentHold {
@@ -349,6 +363,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         : okAsync(undefined),
     );
 
+  const tracked = new Set<UnsavedWork>();
+
   const commands: WorkspaceCommands = {
     createDocument(input = {}) {
       if (readOnly) return errAsync({ kind: "read_only" as const });
@@ -503,11 +519,20 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         .run((storage) => storage.documents.list())
         .map((all) => documents.set(all.map(summarize).sort(byRecent))),
     hasUnsavedChanges: () =>
-      [...sessions.values()].some((session) => session.hasUnsavedChanges()),
+      [...sessions.values()].some((session) => session.hasUnsavedChanges()) ||
+      [...tracked].some((work) => work.hasUnsavedChanges()),
     flushAll: async () => {
+      // Tracked work first: it may hand its writing to a session.
+      await Promise.all([...tracked].map((work) => work.flush()));
       await Promise.all(
         [...sessions.values()].map((session) => session.flush()),
       );
+    },
+    track(work) {
+      tracked.add(work);
+      return () => {
+        tracked.delete(work);
+      };
     },
   };
 }

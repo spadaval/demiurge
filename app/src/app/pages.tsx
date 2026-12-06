@@ -7,7 +7,7 @@ import { SceneTalkAction } from "./anchored-talk";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
-import { useSessionName } from "./names";
+import { useSessionName, useTitleKey } from "./names";
 
 export function HomePage() {
   const workspace = useWorkspace();
@@ -193,7 +193,8 @@ function DocumentView({ session }: { session: DocumentSession }) {
 function TitleField({ session }: { session: DocumentSession }) {
   const { manuscript, bible, titleDrafts } = useServices();
   const name = useSessionName(session);
-  const draft = titleDrafts.of(session.documentId);
+  // An article's document shares its Article sheet's draft.
+  const draft = titleDrafts.of(useTitleKey(session.documentId));
   const { text, problem } = useStore(draft.state);
   // Each read of the bible, even one showing the same name.
   const reading = useStore(bible.state);

@@ -8,7 +8,7 @@ import type { LayerStore } from "~/layers/state";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
-import type { ArticleDrafts } from "./article";
+import type { ArticleDrafts } from "./article-drafts";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import type { Generation } from "./generation";

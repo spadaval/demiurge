@@ -44,6 +44,7 @@ import type {
 } from "../storage/types";
 import { emptyTimeline } from "../time/timeline";
 import {
+  type ArticleRef,
   applyStoryCommand,
   type StoryChange,
   type StoryCommand,
@@ -650,6 +651,26 @@ export function articleDocument(story: Story, ref: Ref): string | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * The actor, object or entity whose article `documentId` is, with its name:
+ * the name a linked document shows (one name per linked record).
+ */
+export function articleOfDocument(
+  story: Story,
+  documentId: string,
+): { readonly ref: ArticleRef; readonly name: string } | undefined {
+  const actor = story.actors.find((a) => a.documentId === documentId);
+  if (actor) return { ref: { kind: "actor", id: actor.id }, name: actor.name };
+  const object = story.objects.find((o) => o.documentId === documentId);
+  if (object) {
+    return { ref: { kind: "object", id: object.id }, name: object.name };
+  }
+  const entity = story.entities.find((e) => e.documentId === documentId);
+  return entity
+    ? { ref: { kind: "entity", id: entity.id }, name: entity.name }
+    : undefined;
 }
 
 /** Where one scene's prose stands. */

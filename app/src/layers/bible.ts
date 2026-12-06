@@ -254,6 +254,19 @@ function note(
 
 const strong = (text: string): NoteRun => ({ text, strong: true });
 
+/** A record's name inside a note's sentence, in its ink, that opens it. */
+const mention = (story: Story, ref: Ref): NoteRun => ({
+  text: labelOf(story, ref),
+  ref: formatRef(ref),
+});
+
+/** Records named in a run, "a and b", each opening its record. */
+const mentions = (story: Story, refs: readonly Ref[]): NoteRun[] =>
+  refs.flatMap((ref, i) => [
+    ...(i === 0 ? [] : [{ text: " and " }]),
+    mention(story, ref),
+  ]);
+
 /** A record's name in a note, in full ink, that opens the record. */
 const named = (story: Story, ref: Ref): NoteRun => ({
   text: labelOf(story, ref),
@@ -523,13 +536,14 @@ function versionNotes(story: Story, scene: Scene): BibleNote[] {
     .map((version) => {
       const event = story.timeline.events.find((e) => e.id === version.event);
       const truth = event?.summary.trim() || "";
-      const tellers = version.by.map((id) =>
-        labelOf(story, { kind: "actor", id }),
-      );
+      const tellers = version.by.map((id): Ref => ({ kind: "actor", id }));
       const body: NoteRun[] = [
+        ...mentions(story, tellers),
         {
-          text: `${tellers.length === 0 ? "Told" : `${tellers.join(" and ")} ${tellers.length === 1 ? "tells" : "tell"}`} of ${eventLabel(story, version.event)}: `,
+          text: `${tellers.length === 0 ? "Told" : tellers.length === 1 ? " tells" : " tell"} of `,
         },
+        mention(story, { kind: "event", id: version.event }),
+        { text: ": " },
         strong(`“${version.text.trim()}”`),
         {
           text:
@@ -602,7 +616,7 @@ function ironyNotes(story: Story, index: number): BibleNote[] {
   const scene = story.scenes[index];
   if (scene?.viewpoint === undefined) return [];
   const actor = scene.viewpoint;
-  const name = labelOf(story, { kind: "actor", id: actor });
+  const viewpoint: Ref = { kind: "actor", id: actor };
   const opens = sceneSpan(story, scene)?.opens;
   return toldBefore(story, index).told.flatMap(({ ref, tellings }) => {
     const gap = viewpointGap(story, actor, ref, opens, index);
@@ -616,10 +630,18 @@ function ironyNotes(story: Story, index: number): BibleNote[] {
           : gap.ended === undefined
             ? "doesn't know it"
             : `no longer ${gap.ended === "knows" ? "knows" : "believes"} it`;
-    const believes =
+    const believes: NoteRun[] =
       gap === undefined || gap.believes.length === 0
-        ? ""
-        : `, and believes ${gap.believes.map((r) => `“${labelOf(story, r)}”`).join(" and ")}`;
+        ? []
+        : [
+            { text: ", and believes " },
+            ...gap.believes.flatMap((r, i): NoteRun[] => [
+              { text: `${i === 0 ? "" : " and "}“` },
+              mention(story, r),
+              { text: "”" },
+            ]),
+          ];
+    const last = gap?.believes.at(-1);
     const body: NoteRun[] = [
       { text: "The reader knows " },
       named(story, ref),
@@ -628,14 +650,29 @@ function ironyNotes(story: Story, index: number): BibleNote[] {
         ? [{ text: "." }]
         : [
             { text: "; " },
-            strong(`${name} ${how}`),
-            { text: believes === "" ? "." : sentence(believes) },
+            named(story, viewpoint),
+            strong(` ${how}`),
+            ...believes,
+            {
+              text:
+                believes.length === 0 || last === undefined
+                  ? "."
+                  : stop(`”${labelOf(story, last)}”`),
+            },
           ]),
-      ...turns.map(
-        (turn): NoteRun => ({
-          text: ` ${name} ${turn.how === "knows" ? "knows" : "believes"} ${sameRef(turn.what, ref) ? "it" : `“${labelOf(story, turn.what)}”`} ${turn.turn === "starts" ? "from" : "until"} ${eventLabel(story, turn.event)}, in this scene.`,
-        }),
-      ),
+      ...turns.flatMap((turn): NoteRun[] => [
+        { text: " " },
+        mention(story, viewpoint),
+        {
+          text: ` ${turn.how === "knows" ? "knows" : "believes"} `,
+        },
+        ...(sameRef(turn.what, ref)
+          ? [{ text: "it" }]
+          : [{ text: "“" }, mention(story, turn.what), { text: "”" }]),
+        { text: ` ${turn.turn === "starts" ? "from" : "until"} ` },
+        mention(story, { kind: "event", id: turn.event }),
+        { text: ", in this scene." },
+      ]),
     ];
     return [
       note(

@@ -10,7 +10,7 @@ import {
   createMemoryHistory,
   RouterProvider,
 } from "@tanstack/react-router";
-import { okAsync } from "neverthrow";
+import { okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
@@ -21,7 +21,6 @@ import { reconcileArticles } from "~/story/wiki";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
-import { articleDraftKey } from "./article";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
@@ -207,7 +206,7 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
   ).toBeUndefined();
 
   // The first writing stores the document and links it.
-  const draft = services.articleDrafts.editor(articleDraftKey(PLACE));
+  const draft = services.articleDrafts.editor(PLACE);
   await act(async () =>
     draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
   );
@@ -319,7 +318,7 @@ test("an article open in two panes has one editor; the other pane mirrors it", a
   );
   expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
 
-  const draft = services.articleDrafts.editor(articleDraftKey(PLACE));
+  const draft = services.articleDrafts.editor(PLACE);
   await act(async () =>
     draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
   );
@@ -368,4 +367,171 @@ test("a link to a folded record opens the article it was folded into", async () 
   );
   await until(() => titleField(view)?.value === "Saltcombe", "the heir");
   expect(view.textContent).not.toContain("Removed record");
+});
+
+test("writing during the first save is kept when the writer leaves before it lands", async () => {
+  const memory = createMemoryStorage();
+  // Holds the first batch that stores a document until `land` is called.
+  let land = () => {};
+  let held = false;
+  const storage: StorageAdapter = {
+    ...memory,
+    batch: (writes) => {
+      if (held || !writes.some((w) => w.kind === "saveDocument")) {
+        return memory.batch(writes);
+      }
+      held = true;
+      const landed = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      return ResultAsync.fromSafePromise(landed).andThen(() =>
+        memory.batch(writes),
+      );
+    },
+  };
+  const first = await renderWorld(storage);
+  await run(first.services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(first.view, first.router);
+  const draft = first.services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await act(async () =>
+    draft.tf.insertText(" Gulls.", {
+      at: { path: [0, 0], offset: "Grey stone.".length },
+    }),
+  );
+  expect(first.workspace.hasUnsavedChanges()).toBe(true);
+  // The writer leaves before the first save lands.
+  await act(() =>
+    first.router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
+  await settle();
+  await act(async () => {
+    land();
+    await first.workspace.flushAll();
+  });
+  expect(first.workspace.hasUnsavedChanges()).toBe(false);
+
+  const again = await renderWorld(memory);
+  await openArticle(again.view, again.router);
+  await until(
+    () => prose(again.view) === "Grey stone. Gulls.",
+    "every word typed",
+  );
+});
+
+test("an article's document tab shows and renames the article's record", async () => {
+  const storage = createMemoryStorage();
+  const { view, services, router } = await renderWorld(storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  await act(async () => {
+    services.articleDrafts
+      .editor(PLACE)
+      .tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } });
+    await services.workspace.flushAll();
+  });
+  await run(services, {
+    type: "updateEntity",
+    id: "saltcombe",
+    name: "Saltcombe Haven",
+  });
+  await until(
+    () => titleField(view)?.value === "Saltcombe Haven",
+    "the new name",
+  );
+  const documentId =
+    (await loadStory(storage))._unsafeUnwrap().entities[0]?.documentId ?? "";
+  await act(async () => link(view, "Open the article in its own tab").click());
+  await until(
+    () => router.state.location.pathname === `/doc/${documentId}`,
+    "the document tab",
+  );
+  const field = () =>
+    view.querySelector<HTMLInputElement>(".document-head .title-field");
+  await until(() => field()?.value === "Saltcombe Haven", "the record's name");
+  expect(view.querySelector(".tab[data-active='true']")?.textContent).toContain(
+    "Saltcombe Haven",
+  );
+
+  await act(async () => field()?.focus());
+  await type(field(), "Saltcombe Quay");
+  await act(async () => field()?.blur());
+  await until(() => {
+    const state = services.bible.state.get();
+    return (
+      state.kind === "ready" &&
+      state.story.entities[0]?.name === "Saltcombe Quay"
+    );
+  }, "the rename");
+  // The record holds the name; the document's own title is not a second copy.
+  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
+    "Saltcombe",
+  );
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "entity:saltcombe" } }),
+  );
+  await until(
+    () => titleField(view)?.value === "Saltcombe Quay",
+    "the article's name",
+  );
+});
+
+test("a character named in a scene's gloss opens the character's article", async () => {
+  const storage = createMemoryStorage();
+  const { view, services, router } = await renderWorld(storage);
+  await run(services, {
+    type: "addActor",
+    id: "aldric",
+    name: "Aldric",
+    kind: "person",
+    notes: "",
+  });
+  await run(services, {
+    type: "addEvent",
+    id: "sealing",
+    label: "The sealing",
+    summary: "Ardelia sealed the gate.",
+  });
+  await run(services, {
+    type: "addVersion",
+    id: "masons",
+    event: "sealing",
+    text: "The masons sealed it.",
+    by: ["aldric"],
+  });
+  await act(async () => button(view, "New scene").click());
+  await until(() => view.querySelector(".prose") !== null, "the new scene");
+  const sceneId = (await loadStory(storage))._unsafeUnwrap().scenes[0]?.id;
+  await run(services, {
+    type: "setSceneEvents",
+    id: sceneId ?? "",
+    depicts: ["sealing"],
+  });
+  await until(
+    () =>
+      [...view.querySelectorAll(".gloss-ref")].some(
+        (a) => a.textContent === "Aldric",
+      ),
+    "the teller's name",
+  );
+  const teller = [
+    ...view.querySelectorAll<HTMLAnchorElement>(".gloss-ref"),
+  ].find((a) => a.textContent === "Aldric");
+  await act(async () => teller?.click());
+  await until(() => titleField(view)?.value === "Aldric", "Aldric's article");
+  expect(router.state.location.search).toEqual({ at: "actor:aldric" });
 });

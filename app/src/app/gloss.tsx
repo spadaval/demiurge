@@ -637,7 +637,7 @@ function Note({
               key={i}
               to="/world"
               search={{ at: run.ref }}
-              className="gloss-strong gloss-ref"
+              className={run.strong ? "gloss-strong gloss-ref" : "gloss-ref"}
               tabIndex={visible ? undefined : -1}
             >
               {run.text}
