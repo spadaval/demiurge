@@ -16,6 +16,7 @@ import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import { bibleScene } from "~/layers/bible";
 import { parseRef } from "~/story/refs";
+import { articleOfDocument } from "~/story/store";
 import { type Ref, refExists, resolveRef } from "~/story/story";
 import { type PassageAnchor, passageAt, type TextPoint } from "~/talk/passage";
 import type { TopicScope } from "~/talk/records";
@@ -114,7 +115,8 @@ function useTalkOpener(target: TopicTarget | null) {
 
 /**
  * What a tab's page is the Talk page of, if it has one: a scene's prose (a
- * document the bible has as a scene) or a World Wiki article.
+ * document the bible has as a scene) or a World Wiki article, in its
+ * Article sheet or its prose's document tab.
  */
 export function useTalkTarget(tab: string | null): TopicTarget | null {
   const { bible } = useServices();
@@ -125,7 +127,10 @@ export function useTalkTarget(tab: string | null): TopicTarget | null {
   if (at === null) {
     if (isSheetTab(tab)) return null;
     const scene = bibleScene(story, tab)?.sceneId;
-    return scene === undefined ? null : { kind: "scene", scene };
+    if (scene !== undefined) return { kind: "scene", scene };
+    // An article's prose open in a document tab is the article's page.
+    const article = articleOfDocument(story, tab);
+    return article === undefined ? null : refTarget(article.ref);
   }
   const ref = parseRef(at);
   if (ref.isErr()) return null;

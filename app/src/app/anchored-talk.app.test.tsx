@@ -665,6 +665,23 @@ test("a Wiki article's Talk starts its first topic beside it", async () => {
   expect(query('.pane[data-pane-id="p1"] .talk-action')).toBeNull();
 });
 
+test("an article's prose in a document tab has the article's Talk", async () => {
+  await raised("Whose lamp?", { kind: "record", ref: "object:lamp" });
+  (
+    await storage.documents.save({
+      id: "doc-lamp",
+      title: "The lamp",
+      content: [{ type: "p", id: "b_lamp", children: [{ text: "Brass." }] }],
+      updatedAt: 1000,
+    })
+  )._unsafeUnwrap();
+  await render("/doc/doc-lamp");
+  await until(() => text(".talk-action") === "Talk (1)", "the article's Talk");
+  await click(query(".talk-action"));
+  await until(() => query(".talk-page") !== null, "the article's Talk page");
+  expect(text(".talk-page .ledger-lead")).toBe("Whose lamp?");
+});
+
 test("⌘-click on a reference opens it beside", async () => {
   await raised("Too early for the storm?", {
     kind: "scene",
