@@ -34,3 +34,7 @@ What changed with the ruling: the item's Done when line on migration now says wh
 `worldcrafter-xwae` and `worldcrafter-htym` each took three to five review rounds on a large diff. `worldcrafter-v21q` asked for the World rail's folder tree with all its actions and for the Article sheet with prose, Infobox and backlinks in one change. The lead split it: `worldcrafter-okua` is the tree in the rail, `worldcrafter-v21q` keeps the Article sheet. Neither waits on the other. `worldcrafter-vv7s` and `worldcrafter-q2z9` now also wait on `worldcrafter-okua`.
 
 `worldcrafter-9tvf` was refined against what `worldcrafter-htym` landed: the pure commands exist, so it wraps them as tools, adds the backlinks query and one default-folder rule that `worldcrafter-okua` reuses. Agent tools link a document but create none; that is `worldcrafter-h0zg`.
+
+## 2026-12-06: checkpoint by a fresh GPT-6.1 Sol thread: on track
+
+Run after eight merged items, with `worldcrafter-xwae` at five rounds and `worldcrafter-htym` merged past a finding. Assessed `master` at `41d64ff`. It reproduced `3-wpul.1` on both adapters, confirmed nothing in the app calls `syncWorld`, and judged merging past it sound: do not reopen `worldcrafter-htym`, keep the case binding on `worldcrafter-zvj0`. Its own fixtures loaded world files of versions 1 to 3 and IndexedDB databases of versions 1 to 5 without loss. It recommended no change to the plan.
