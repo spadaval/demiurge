@@ -60,4 +60,14 @@ One canonical World + Story data model persisted through `StorageAdapter` (memor
 
 Sumeet settled the World/Story ontology and arbitrary-folder Wiki model on 2026-12-06 (`docs/shaping/world-ontology.md`). Implementers and the mission lead may choose internal record shapes, IndexedDB schema version increments, starter-folder names (ordinary editable folders), and component layout within `DESIGN.md` and `architecture.md`. Altering the settled Diegetic/Narrative ownership boundary, breaking backward-compatible loading of existing world files (v1–v3) or IndexedDB stores (up to v5), pushing to remotes, or deploying waits for Sumeet.
 
+## Plan responses
+
+- 1-pw7v.1: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-pw7v.2: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-pw7v.3: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-pw7v.4: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-pw7v.5: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-pw7v.6: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+- 1-xc01.1: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
+
 ## Result
