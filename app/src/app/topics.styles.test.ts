@@ -67,13 +67,19 @@ test("turns are a record: no numbers and no indent", () => {
   turns.remove();
 });
 
-/** The declarations of `selector` inside the media rule matching `media`. */
-function mediaRule(
-  media: string,
+/**
+ * The declarations of `selector` inside the container rule whose condition
+ * includes `condition`.
+ */
+function containerRule(
+  condition: string,
   selector: string,
 ): CSSStyleDeclaration | undefined {
   for (const r of [...(style.sheet?.cssRules ?? [])]) {
-    if (!(r instanceof CSSMediaRule) || !r.media.mediaText.includes(media)) {
+    if (
+      !(r instanceof CSSContainerRule) ||
+      !r.conditionText.includes(condition)
+    ) {
       continue;
     }
     for (const inner of [...r.cssRules]) {
@@ -106,17 +112,19 @@ test("the agent slip sits in the topic sheet's gloss column, on a leader", () =>
   );
 });
 
-test("at 860px and below the slip opens inline, after its turn, under a hairline", () => {
-  const slip = mediaRule("max-width: 860px", ".topic-slip");
+test("in a pane below 960px the slip opens inline, after its turn, under a hairline", () => {
+  const slip = containerRule("max-width: 959px", ".topic-slip");
   expect(slip?.getPropertyValue("position")).toBe("static");
   expect(slip?.getPropertyValue("border-top")).toContain("var(--rule)");
   expect(
-    mediaRule("max-width: 860px", ".topic-slip::before")?.getPropertyValue(
+    containerRule("max-width: 959px", ".topic-slip::before")?.getPropertyValue(
       "display",
     ),
   ).toBe("none");
   expect(
-    mediaRule("max-width: 860px", ".topic-sheet")?.getPropertyValue("display"),
+    containerRule("max-width: 959px", ".topic-sheet")?.getPropertyValue(
+      "display",
+    ),
   ).toBe("block");
 });
 
@@ -126,4 +134,23 @@ test("nothing in a topic's slip is set in vermilion", () => {
     .filter((block) => /\.(topic-slip|agent-slip|slip-)/.test(block));
   expect(slipRules.length).toBeGreaterThan(0);
   for (const block of slipRules) expect(block).not.toContain("--ai");
+});
+
+test("in a pane below 960px a document mirror shares the sheet's one column", () => {
+  // The mirror's own rule sets it in the wide grid's prose column.
+  expect(rule(".mirror-prose")?.getPropertyValue("grid-column")).toBe("2");
+  const narrow = [...(style.sheet?.cssRules ?? [])]
+    .filter(
+      (r): r is CSSContainerRule =>
+        r instanceof CSSContainerRule &&
+        r.conditionText.includes("max-width: 959px"),
+    )
+    .flatMap((r) => [...r.cssRules])
+    .find(
+      (r): r is CSSStyleRule =>
+        r instanceof CSSStyleRule &&
+        r.selectorText.split(",").some((s) => s.trim() === ".mirror-prose"),
+    );
+  expect(narrow?.style.getPropertyValue("grid-column")).toBe("1");
+  expect(narrow?.selectorText).toContain(".prose");
 });

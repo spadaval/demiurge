@@ -6,7 +6,7 @@
  * agent's.
  */
 
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
@@ -70,22 +70,15 @@ import {
 
 // ── The World tab ────────────────────────────────────────────────────────
 
-/** The World tab's sheet: the view or record in the URL's `at`. */
-export function WorldPage() {
-  const { at: text } = useSearch({ from: "/world" });
-  const { bible, worldTab } = useServices();
+/** The World tab's sheet: the view or record its `at` names. */
+export function WorldPage({ at: text }: { at: string }) {
+  const { bible } = useServices();
   const state = useStore(bible.state);
   const at = parseAt(text);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each visit reads the bible again
   useEffect(() => {
     void bible.refresh();
   }, [bible, text]);
-  // Showing a view or record opens the World tab, if it was closed.
-  const shown = atText(at);
-  useEffect(() => {
-    const tab = worldTab.get();
-    if (!tab.open || tab.at !== shown) worldTab.set({ open: true, at: shown });
-  }, [worldTab, shown]);
   // A failed read is a Notice under the masthead (`BibleNotice`), not
   // the sheet's to say.
   if (state.kind !== "ready") return null;

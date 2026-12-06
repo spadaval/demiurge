@@ -1,8 +1,9 @@
 /**
  * Times the signature interaction in a real browser: toggling a layer draws
  * its marks and notes in place, under 200 ms, with no reflow of the prose.
- * Loaded only with `?demo&measure`; `scripts/measure-layers.ts` drives it in
- * headless Chrome and reads `window.__layerMeasure`.
+ * Loaded only with `?demo&measure` (`&split` to measure the scene's pane
+ * beside a second pane); `scripts/measure-layers.ts` drives it in headless
+ * Chrome and reads `window.__layerMeasure`.
  *
  * For each toggle it records the time from the click to the first frame
  * painted after it (two animation frames: the commit, then the paint), and
@@ -21,6 +22,12 @@ export interface ToggleMeasure {
   readonly blocks: number;
   readonly lineBoxes: number;
   readonly notesShown: number;
+  /** How many panes the main area shows side by side. */
+  readonly panes: number;
+  /** The width of the pane holding the measured prose, in pixels. */
+  readonly paneWidth: number;
+  /** The width of that pane's gloss column (0 when it has none). */
+  readonly glossWidth: number;
 }
 
 declare global {
@@ -66,12 +73,27 @@ export async function measureLayerToggles(
     await frame();
     const prose = doc.querySelector(".prose");
     if (!prose) throw new Error("no prose");
+    // Toggles and notes are the measured pane's own: with two panes, the
+    // other pane's are not the ones under test.
+    const pane = prose.closest(".pane") ?? doc;
+    const panes = doc.querySelectorAll(".pane").length;
+    const paneWidth =
+      pane instanceof Element
+        ? Math.round(pane.getBoundingClientRect().width)
+        : 0;
+    const gloss = pane.querySelector(".gloss-column");
+    // A gloss column beside the prose (not following it) has its own width.
+    const glossWidth =
+      gloss &&
+      gloss.getBoundingClientRect().left >= prose.getBoundingClientRect().right
+        ? Math.round(gloss.getBoundingClientRect().width)
+        : 0;
     const results: ToggleMeasure[] = [];
     // On one by one, then off in the same order.
     const order: LayerId[] = ["world", "subtext", "time", "notes", "speakers"];
     for (const pass of [0, 1]) {
       for (const layer of order) {
-        const button = doc.querySelector<HTMLButtonElement>(
+        const button = pane.querySelector<HTMLButtonElement>(
           `.layer-toggles [data-layer="${layer}"]`,
         );
         if (!button) throw new Error(`no ${layer} toggle`);
@@ -98,8 +120,11 @@ export async function measureLayerToggles(
           maxShiftPx,
           blocks: prose.querySelectorAll('[data-slate-node="element"]').length,
           lineBoxes: after.length / 4,
-          notesShown: doc.querySelectorAll('.gloss-note[data-visible="true"]')
+          notesShown: pane.querySelectorAll('.gloss-note[data-visible="true"]')
             .length,
+          panes,
+          paneWidth,
+          glossWidth,
         });
         // Let the draw finish before the next toggle.
         await new Promise((resolve) => setTimeout(resolve, 300));

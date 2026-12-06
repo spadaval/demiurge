@@ -27,7 +27,7 @@ import { parseStory, type Story } from "~/story/story";
 import { listTopics, loadTopic } from "~/talk/records";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
-import type { KeyValueStore } from "~/workspace/tabs";
+import { type KeyValueStore, openTabs } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -351,7 +351,7 @@ test("closing a new topic's tab before Send discards it", async () => {
   await click(control("New topic", ".rail"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   await type(query<HTMLInputElement>(".topic-title-field"), "Never sent");
-  const tabs = () => workspace.tabs.get().open;
+  const tabs = () => openTabs(workspace.tabs.get());
   expect(tabs()).toHaveLength(2);
   await click(query(".tab[data-active='true'] .tab-close"));
   await until(() => tabs().length === 1, "the tab to close");

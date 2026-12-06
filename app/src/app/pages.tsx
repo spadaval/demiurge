@@ -1,6 +1,5 @@
-import { useParams } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
@@ -27,27 +26,45 @@ type Loaded =
   | { readonly kind: "open"; readonly session: DocumentSession }
   | { readonly kind: "error"; readonly error: CommandError };
 
-/** Opens the document in the URL as the active tab. */
-export function DocumentPage() {
-  const { documentId } = useParams({ from: "/doc/$documentId" });
+/**
+ * A document tab's sheet in a pane: loads the document (its tab already in
+ * the pane) and shows it. A document open in two panes has one session and
+ * one editor, which only one pane may mount (Slate keeps one DOM per
+ * editor): the `live` pane edits it, and the others show a mirror that
+ * follows its saves and edits here once clicked.
+ */
+export function DocumentPage({
+  documentId,
+  paneId,
+  live = true,
+}: {
+  documentId: string;
+  paneId?: string;
+  live?: boolean;
+}) {
   const workspace = useWorkspace();
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
 
   useEffect(() => {
     let current = true;
     setLoaded({ kind: "loading" });
-    void workspace.commands.openDocument(documentId).then((result) => {
-      if (!current) return;
-      setLoaded(
-        result.isOk()
-          ? { kind: "open", session: result.value }
-          : { kind: "error", error: result.error },
-      );
-    });
+    void workspace.commands
+      .openDocument(documentId, {
+        ...(paneId !== undefined ? { paneId } : {}),
+        background: true,
+      })
+      .then((result) => {
+        if (!current) return;
+        setLoaded(
+          result.isOk()
+            ? { kind: "open", session: result.value }
+            : { kind: "error", error: result.error },
+        );
+      });
     return () => {
       current = false;
     };
-  }, [workspace, documentId]);
+  }, [workspace, documentId, paneId]);
 
   if (loaded.kind === "loading") return null;
   if (loaded.kind === "error") {
@@ -57,7 +74,67 @@ export function DocumentPage() {
       </div>
     );
   }
+  if (!live) return <DocumentMirror session={loaded.session} />;
   return <DocumentView key={documentId} session={loaded.session} />;
+}
+
+/** One paragraph of a mirror: a block's text, by its ID. */
+interface MirrorBlock {
+  readonly id: string;
+  readonly text: string;
+}
+
+function mirrorBlocks(children: readonly unknown[]): MirrorBlock[] {
+  const blocks: MirrorBlock[] = [];
+  const textOf = (node: unknown): string => {
+    if (typeof node !== "object" || node === null) return "";
+    const record = node as { text?: unknown; children?: unknown };
+    if (typeof record.text === "string") return record.text;
+    return Array.isArray(record.children)
+      ? record.children.map(textOf).join("")
+      : "";
+  };
+  children.forEach((node, i) => {
+    const id =
+      typeof node === "object" && node !== null && "id" in node
+        ? String((node as { id: unknown }).id)
+        : `block-${i}`;
+    blocks.push({ id, text: textOf(node) });
+  });
+  return blocks;
+}
+
+/**
+ * A second view of a document being edited in another pane: its title and
+ * prose as of its last save, read-only. Clicking the pane focuses it, which
+ * moves the editor here.
+ */
+function DocumentMirror({ session }: { session: DocumentSession }) {
+  const title = useStore(session.title);
+  // Each save (and each change of status) is a moment to read it again.
+  const status = useStore(session.status);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the status marks a change in the editor's content
+  const blocks = useMemo(
+    () => mirrorBlocks(session.editor.children),
+    [session, status],
+  );
+  return (
+    <article className="sheet document-mirror" aria-label={`${title}, mirror`}>
+      <div className="sheet-head">
+        <div className="document-head">
+          <p className="title-field mirror-title">{title}</p>
+          <p className="mirror-note">
+            Open in another pane too. Click here to edit it in this pane.
+          </p>
+        </div>
+      </div>
+      <div className="mirror-prose">
+        {blocks.map((block) => (
+          <p key={block.id}>{block.text || "\u00a0"}</p>
+        ))}
+      </div>
+    </article>
+  );
 }
 
 function DocumentView({ session }: { session: DocumentSession }) {
@@ -102,17 +179,28 @@ function DocumentView({ session }: { session: DocumentSession }) {
   );
 }
 
-/** Commits the title on Enter or when focus leaves. */
+/**
+ * Commits the title on Enter, when focus leaves, or when the field goes
+ * away before either (focusing another pane moves the editor there, which
+ * unmounts this field before the browser blurs it).
+ */
 function TitleField({ session }: { session: DocumentSession }) {
   const workspace = useWorkspace();
   const title = useStore(session.title);
   const [draft, setDraft] = useState(title);
   useEffect(() => setDraft(title), [title]);
+  // What an unmount must commit: the latest draft, unless already sent.
+  const pending = useRef({ draft, title, sent: title });
+  pending.current = { ...pending.current, draft, title };
   const commit = () => {
-    if (draft !== title) {
-      void workspace.commands.renameDocument(session.documentId, draft);
-    }
+    const { draft, title, sent } = pending.current;
+    if (draft === title || draft === sent) return;
+    pending.current.sent = draft;
+    void workspace.commands.renameDocument(session.documentId, draft);
   };
+  const latestCommit = useRef(commit);
+  latestCommit.current = commit;
+  useEffect(() => () => latestCommit.current(), []);
   return (
     <input
       className="title-field"
