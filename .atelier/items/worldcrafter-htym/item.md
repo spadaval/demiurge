@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-htym
 title: Unify World Wiki entities, folders, and starter folders in StorageAdapter and app/src/story/
-status: in_review
+status: changes_requested
 mission: worldcrafter-ux8o
 labels:
 - architecture
