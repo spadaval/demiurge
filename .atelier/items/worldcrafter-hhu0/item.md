@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-hhu0
 title: Report stale manuscript text after a World Wiki entity changes
-status: in_review
+status: approved
 mission: worldcrafter-ux8o
 labels: []
 priority: medium
