@@ -26,8 +26,13 @@ export interface StepMeasure {
   readonly turnedOn: boolean | null;
   /** Action to the first painted frame after it, in milliseconds. */
   readonly msToPaint: number;
-  /** Largest movement of any block box or text line box, in pixels. */
-  readonly maxShiftPx: number;
+  /**
+   * Largest movement of any block box or text line box, in pixels; null
+   * when the boxes can't be compared because their number changed (lines
+   * rewrapped). Not `Infinity`: the result crosses CDP as JSON, which
+   * turns it into null anyway, and a reader should see why.
+   */
+  readonly maxShiftPx: number | null;
   readonly blocks: number;
   readonly lineBoxes: number;
   readonly notesShown: number;
@@ -148,7 +153,7 @@ export async function measureLayerToggles(
               0,
               ...before.map((value, i) => Math.abs(value - (after[i] ?? 0))),
             )
-          : Number.POSITIVE_INFINITY;
+          : null;
       results.push({
         step: name,
         layer: options.layer ?? null,

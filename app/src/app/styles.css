@@ -160,6 +160,14 @@ a {
   color: var(--ink);
 }
 
+/* At 860px and below there is one pane, always, so "Split right" hides
+   (DESIGN.md, Panes); `shell.tsx` disables it at the same width. */
+@media (max-width: 860px) {
+  .split-right {
+    display: none;
+  }
+}
+
 /* "Talk" or "Talk (N)" in a document sheet's head row (DESIGN.md, Talk
    pages): an ink-2 text action, the count in tabular figures. */
 .talk-action {
@@ -637,14 +645,20 @@ a {
 }
 
 .wiki-chevron {
+  display: grid;
   flex: none;
+  place-items: center;
   width: 14px;
+  height: 14px;
   padding: 0;
   border: 0;
   background: none;
-  font-size: 11px;
   color: var(--ink-3);
   cursor: pointer;
+}
+
+.wiki-chevron[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
 }
 
 .wiki-name {
@@ -1198,6 +1212,10 @@ a {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  /* Room for the scrollbar always: otherwise notes or the request slip
+     that make the page overflow take a classic scrollbar's width from the
+     prose, and its lines rewrap. */
+  scrollbar-gutter: stable;
 }
 
 /* DESIGN.md, Home: the world's name, one line of state, the one next step,
@@ -3869,8 +3887,11 @@ a {
     padding: 10px 16px;
   }
 
+  /* The tabs and the controls share the first row while they fit, and
+     the controls wrap below the tabs, still at the right, when they don't;
+     the story-time stamp takes the row under them. */
   .tab-strip {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 32px;
   }
 
@@ -3882,11 +3903,10 @@ a {
   }
 
   .masthead-controls {
-    order: 4;
+    order: 2;
     flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
-    width: 100%;
-    margin: 0;
   }
 
   .tab[data-active="true"] .crumb {
@@ -3904,13 +3924,6 @@ a {
 
   .masthead-controls .button {
     flex: none;
-  }
-
-  /* The controls start a row at the pane's left: the popover hangs from
-     the button's left edge, so it stays in the pane. */
-  .layers-popover {
-    right: auto;
-    left: 0;
   }
 
   .sheet {

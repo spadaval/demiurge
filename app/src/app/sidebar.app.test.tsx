@@ -257,6 +257,20 @@ test("the foot: Settings, World Talk and Open topics, with no count at zero", as
   await until(() => router.state.location.pathname === "/settings");
   await click(control(view, "World Talk", ".rail-foot"));
   await until(() => router.state.location.pathname === "/talk");
+  const worldTalk = control(view, "World Talk", ".rail-foot");
+  await until(
+    () => worldTalk.getAttribute("aria-current") === "page",
+    "World Talk shown as current",
+  );
+  // A scene's Talk page is not World Talk.
+  await act(() =>
+    router.navigate({ to: "/talk", search: { about: "scene:any" } }),
+  );
+  await until(
+    () => router.state.location.search.about === "scene:any",
+    "a scene's Talk page",
+  );
+  expect(worldTalk.getAttribute("aria-current")).toBeNull();
   await click(control(view, "Open topics", ".rail-foot"));
   await until(() => router.state.location.pathname === "/topics");
 });

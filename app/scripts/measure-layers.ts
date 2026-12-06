@@ -25,6 +25,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { largestMovement, stepsThatMoved } from "./measure-verdict";
 
 const page = fileURLToPath(new URL("../dist/index.html", import.meta.url));
 
@@ -134,7 +135,8 @@ interface Result {
   layer: string | null;
   turnedOn: boolean | null;
   msToPaint: number;
-  maxShiftPx: number;
+  /** Null when the page couldn't compare the boxes; see `measure-verdict.ts`. */
+  maxShiftPx: number | null;
   notesShown: number;
   lineBoxes: number;
   panes: number;
@@ -190,22 +192,17 @@ async function measure(layout: Layout): Promise<boolean> {
     );
     const toggles = results.filter((r) => r.layer !== null);
     const slowest = Math.max(...toggles.map((r) => r.msToPaint));
-    const moved = Math.max(...results.map((r) => r.maxShiftPx));
+    const moved = stepsThatMoved(results);
     const first = results[0];
     const panes = first?.panes ?? 0;
     const paneWidth = first?.paneWidth ?? 0;
     const glossWidth = first?.glossWidth ?? 0;
     console.log(
-      `steps: ${results.length}, toggles: ${toggles.length}, slowest toggle click-to-paint: ${slowest} ms, largest prose movement: ${moved} px, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
+      `steps: ${results.length}, toggles: ${toggles.length}, slowest toggle click-to-paint: ${slowest} ms, largest prose movement: ${largestMovement(results)}, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
     );
     const problems = [
       slowest < 200 ? null : "a toggle took 200 ms or more",
-      moved === 0
-        ? null
-        : `the prose moved: ${results
-            .filter((r) => r.maxShiftPx !== 0)
-            .map((r) => r.step)
-            .join(", ")}`,
+      moved.length === 0 ? null : `the prose moved: ${moved.join(", ")}`,
       panes === layout.panes ? null : `expected ${layout.panes} panes`,
       !layout.gloss || (paneWidth >= PANE_GLOSS_MIN && glossWidth > 0)
         ? null

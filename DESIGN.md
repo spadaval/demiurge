@@ -293,7 +293,7 @@ The gloss column is reserved whenever the pane is wide enough for it, empty or n
 
 **Responsive behaviour** of the frame:
 - **≤1180px:** the sidebar leaves the grid and becomes an overlay drawer (up to 86vw), opened from a 32px toggle at the left of the first pane's tab strip; it fades in, it does not slide. Panes still split; at this width two panes are each below 960px and use the one-column sheet.
-- **≤860px:** one pane, always, whatever fits. Every tab group merges into a single strip, left pane's tabs first, and the focused pane's active tab stays active. "Split right" hides. The strip wraps (tabs, then the document's head row). The split layout is remembered and comes back when the window widens again.
+- **≤860px:** one pane, always, whatever fits. Every tab group merges into a single strip, left pane's tabs first, and the focused pane's active tab stays active. "Split right" hides. The head wraps, as it does in any pane narrower than 960px: the tabs and the head row's controls share the first row while they fit, the controls wrapping below the tabs, still at the right, when they don't, and the story-time stamp takes the row under them. The split layout is remembered and comes back when the window widens again.
 
 On any width the whole sidebar collapses with `⌘B` or the toggle at its head, and the panes take its width.
 
