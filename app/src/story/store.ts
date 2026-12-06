@@ -590,6 +590,68 @@ export function addSceneWithDocument(
   );
 }
 
+/**
+ * Gives the World Wiki article `ref` (an actor, object or entity) its prose:
+ * stores `document`, a new document, and links it with `setArticleDocument`,
+ * in one batch, so either both are stored or neither is. An article that
+ * links a document already is refused: its prose is that document, and a
+ * second write must not replace the link.
+ */
+export function addArticleDocument(
+  storage: StorageAdapter,
+  ref: Ref,
+  document: StoredDocument,
+  now: number = Date.now(),
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((story) => {
+        const linked = articleDocument(story, ref);
+        if (linked !== undefined) {
+          return errAsync<StoryExecuted, StoryStoreError>({
+            kind: "invalid_command",
+            command: "setArticleDocument",
+            message: `${ref.kind} ${ref.id} already links document ${linked}`,
+          });
+        }
+        const change = applyStoryCommand(story, {
+          type: "setArticleDocument",
+          ref,
+          documentId: document.id,
+        });
+        if (change.isErr()) {
+          return errAsync<StoryExecuted, StoryStoreError>(change.error);
+        }
+        const { value } = change;
+        return saveNow(storage, value.story, now, [
+          { kind: "saveDocument", record: document },
+        ]).map(
+          ({ changes }): StoryExecuted => ({
+            ...value,
+            before: story,
+            changes,
+          }),
+        );
+      }),
+    onThrow,
+  );
+}
+
+/** The document an actor, object or entity links as its article, if any. */
+export function articleDocument(story: Story, ref: Ref): string | undefined {
+  switch (ref.kind) {
+    case "actor":
+      return story.actors.find((a) => a.id === ref.id)?.documentId;
+    case "object":
+      return story.objects.find((o) => o.id === ref.id)?.documentId;
+    case "entity":
+      return story.entities.find((e) => e.id === ref.id)?.documentId;
+    default:
+      return undefined;
+  }
+}
+
 /** Where one scene's prose stands. */
 export type SceneProse =
   | {

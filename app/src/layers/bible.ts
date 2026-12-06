@@ -254,6 +254,13 @@ function note(
 
 const strong = (text: string): NoteRun => ({ text, strong: true });
 
+/** A record's name in a note, in full ink, that opens the record. */
+const named = (story: Story, ref: Ref): NoteRun => ({
+  text: labelOf(story, ref),
+  strong: true,
+  ref: formatRef(ref),
+});
+
 /** Words in the prose that name `ref`: its name, label or text. */
 const namesOf = (story: Story, ref: Ref): RegExp[] =>
   terms(story, ref)
@@ -433,7 +440,7 @@ function eventNotes(
     const gap =
       now === undefined || now === id ? undefined : between(story, id, now);
     const body: NoteRun[] = [
-      strong(eventLabel(story, id)),
+      named(story, ref),
       {
         text: ` · ${position === undefined ? "not placed in time" : whenText(story, position)}`,
       },
@@ -551,7 +558,7 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       "subtext",
       "Planted",
       [
-        strong(labelOf(story, ref)),
+        named(story, ref),
         {
           text:
             later === -1
@@ -572,7 +579,7 @@ function plantNotes(story: Story, index: number): BibleNote[] {
       "subtext",
       "Pays off",
       [
-        strong(labelOf(story, ref)),
+        named(story, ref),
         {
           text:
             earlier === -1
@@ -615,7 +622,7 @@ function ironyNotes(story: Story, index: number): BibleNote[] {
         : `, and believes ${gap.believes.map((r) => `“${labelOf(story, r)}”`).join(" and ")}`;
     const body: NoteRun[] = [
       { text: "The reader knows " },
-      strong(labelOf(story, ref)),
+      named(story, ref),
       { text: ` (${tellingsText(story, tellings)})` },
       ...(how === undefined
         ? [{ text: "." }]
@@ -656,7 +663,7 @@ function withheldNotes(story: Story, index: number): BibleNote[] {
         { text: "Still held back from the reader: " },
         ...withheld.flatMap((ref, i): NoteRun[] => [
           ...(i === 0 ? [] : [{ text: "; " }]),
-          strong(labelOf(story, ref)),
+          named(story, ref),
         ]),
         { text: stop(labelOf(story, last)) },
       ],

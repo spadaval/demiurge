@@ -2967,6 +2967,104 @@ a.topic-row:hover .topic-title {
   color: var(--ink-3);
 }
 
+/* Article sheet: the prose in the prose column, the Infobox in the gloss
+   column beside it, and the backlinks and record actions under the prose. */
+.article-body {
+  display: contents;
+}
+
+.article-title {
+  font: 400 32px / 1.25 var(--font-prose);
+}
+
+.article-prose {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  min-height: 3.2em;
+}
+
+.article-status {
+  position: absolute;
+  top: 4px;
+  right: calc(100% + 22px);
+  margin: 0;
+}
+
+.article-prose > .ledger-empty {
+  margin: 0;
+}
+
+.infobox {
+  grid-column: 4;
+  grid-row: 2 / span 3;
+  align-self: start;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.infobox-rows {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.infobox-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.infobox-row dt {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.infobox-row dd {
+  margin: 3px 0 0;
+  color: var(--ink);
+}
+
+.infobox-row .edit-form {
+  margin-top: 4px;
+}
+
+.article-backlinks {
+  grid-column: 2;
+  grid-row: 3;
+  margin-top: 40px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.article-scenes {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.article-scenes li + li {
+  margin-top: 8px;
+}
+
+.article-backlinks ~ .record-fields {
+  grid-row: 4;
+  margin-top: 28px;
+}
+
+.gloss-ref {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.gloss-ref:hover {
+  text-decoration-color: var(--ink);
+}
+
 /* ── Topics ───────────────────────────────────────────────────────────── */
 
 /* A text action: apparatus words that act, in the surrounding size. */
@@ -3546,8 +3644,30 @@ a.topic-row:hover .topic-title {
      follow its fields under a hairline. */
   .ledger,
   .record-fields,
-  .record-touches {
+  .record-touches,
+  .article-prose,
+  .article-backlinks {
     grid-column: 1;
+  }
+
+  /* An article reads down: prose, Infobox, backlinks, actions. */
+  .infobox {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 28px;
+  }
+
+  .article-backlinks {
+    grid-row: 4;
+  }
+
+  .article-backlinks ~ .record-fields {
+    grid-row: 5;
+  }
+
+  .article-status {
+    position: static;
+    margin-bottom: 6px;
   }
 
   .reader-order {

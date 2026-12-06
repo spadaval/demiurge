@@ -32,7 +32,7 @@ import type {
   TopicScopeKind,
   TurnCall,
 } from "~/talk/records";
-import { SCOPE_GROUPS, scopeLine, scopeName } from "~/talk/scope";
+import { currentRef, SCOPE_GROUPS, scopeLine, scopeName } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
 import { useShowTopic } from "./anchored-talk";
 import { useServices, useStore } from "./hooks";
@@ -455,9 +455,10 @@ function ScopeLine({ scope }: { scope: TopicScope }) {
             <Link
               to="/world"
               search={{
+                // A folded record's topic opens the record it went to.
                 at:
                   scope.kind === "record"
-                    ? scope.ref
+                    ? currentRef(story, scope.ref)
                     : `scene:${scene?.id ?? ""}`,
               }}
               className="ref"

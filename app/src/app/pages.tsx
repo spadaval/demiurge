@@ -80,12 +80,12 @@ export function DocumentPage({
 }
 
 /** One paragraph of a mirror: a block's text, by its ID. */
-interface MirrorBlock {
+export interface MirrorBlock {
   readonly id: string;
   readonly text: string;
 }
 
-function mirrorBlocks(children: readonly unknown[]): MirrorBlock[] {
+export function mirrorBlocks(children: readonly unknown[]): MirrorBlock[] {
   const blocks: MirrorBlock[] = [];
   const textOf = (node: unknown): string => {
     if (typeof node !== "object" || node === null) return "";
@@ -232,7 +232,7 @@ const isProblem = (status: SaveStatus) =>
   (status.kind === "read_only" && status.reason.kind === "no_snapshot");
 
 /** The short status, in the margin beside the title. */
-function SaveStatusLine({ session }: { session: DocumentSession }) {
+export function SaveStatusLine({ session }: { session: DocumentSession }) {
   const status = useStore(session.status);
   return (
     <output
@@ -250,7 +250,7 @@ function SaveStatusLine({ session }: { session: DocumentSession }) {
 }
 
 /** What went wrong and what happens next, under the title, when a save fails. */
-function SaveProblem({ session }: { session: DocumentSession }) {
+export function SaveProblem({ session }: { session: DocumentSession }) {
   const status = useStore(session.status);
   if (!isProblem(status)) return null;
   return (

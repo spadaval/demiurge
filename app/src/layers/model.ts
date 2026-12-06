@@ -94,8 +94,16 @@ export type NoteAuthority =
   /** A talk topic the model started. */
   | "raised by model";
 
-/** Body text of a note; `strong` runs are set in full ink. */
-export type NoteRun = { readonly text: string; readonly strong?: true };
+/**
+ * Body text of a note; `strong` runs are set in full ink. A run that names a
+ * story-bible record carries its ref (`formatRef`), and opens the record:
+ * an article's sheet, or the record's detail.
+ */
+export type NoteRun = {
+  readonly text: string;
+  readonly strong?: true;
+  readonly ref?: string;
+};
 
 export interface NoteAction {
   readonly id: string;
