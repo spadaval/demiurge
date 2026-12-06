@@ -36,6 +36,7 @@ import {
   type CollectionRecords,
   type OutlineBook,
   type OutlineChapter,
+  type RestoreError,
   type Snapshot,
   type SnapshotReason,
   type StorageAdapter,
@@ -80,8 +81,7 @@ export type WorldImportError =
    * Import only fills a store that holds nothing the writer made; this
    * collection holds something.
    */
-  | { readonly kind: "store_not_empty"; collection: CollectionName }
-  | StorageError;
+  | RestoreError;
 
 /** Every record of the world in `storage`, as world-file JSON. */
 export function exportWorld(
@@ -113,9 +113,10 @@ export interface ImportOptions {
 
 /**
  * Writes the world in `text` into `storage`, which must hold nothing but
- * story records `options.replaceableStory` accepts, as one atomic step: the
- * story records the file lacks are removed in the same step, so the world
- * afterwards is exactly the file's. Resolves with the records written.
+ * story records `options.replaceableStory` accepts. The check and the write
+ * are one atomic step (`StorageAdapter.restore`), and the story records the
+ * file lacks are removed in it, so the world afterwards is exactly the
+ * file's. Resolves with the records written.
  */
 export function importWorld(
   storage: StorageAdapter,
@@ -125,30 +126,13 @@ export function importWorld(
   const parsed = parseWorldFile(text);
   if (parsed.isErr()) return errAsync(parsed.error);
   const records = parsed.value;
-  const replaceable = options.replaceableStory ?? (() => false);
   return storage
-    .dump()
-    .mapErr((error): WorldImportError => error)
-    .andThen((existing) => {
-      const filled = COLLECTION_NAMES.find(
-        (name) =>
-          existing[name].length > 0 &&
-          !(name === "storyRecords" && replaceable(existing.storyRecords)),
-      );
-      if (filled !== undefined) {
-        return errAsync({
-          kind: "store_not_empty" as const,
-          collection: filled,
-        });
-      }
-      const kept = new Set(records.storyRecords.map((record) => record.id));
-      const removeStoryRecords = existing.storyRecords
-        .map((record) => record.id)
-        .filter((id) => !kept.has(id));
-      return storage
-        .restore(records, { removeStoryRecords })
-        .map(() => records);
-    });
+    .restore(records, {
+      ...(options.replaceableStory
+        ? { replaceableStory: options.replaceableStory }
+        : {}),
+    })
+    .map(() => records);
 }
 
 /** Reads and checks world-file JSON. */

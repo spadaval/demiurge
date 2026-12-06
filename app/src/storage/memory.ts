@@ -31,6 +31,11 @@ import type {
   WorldEntry,
   WorldRecords,
 } from "./types";
+import {
+  COLLECTION_NAMES,
+  type CollectionName,
+  type RestoreError,
+} from "./types";
 
 /**
  * Storage held in memory, for tests and for running without persistence.
@@ -286,14 +291,43 @@ export function createMemoryStorage(): StorageAdapter {
           talkRecords: sorted(talkRecordMap),
         } satisfies WorldRecords),
       ),
-    restore: (records, options = {}) =>
-      run(restoreContext(records), () => {
+    restore: (records, options = {}) => {
+      const holding = (): CollectionName | undefined => {
+        const sizes: Record<CollectionName, number> = {
+          documents: documentRecords.size,
+          worldEntries: worldEntryRecords.size,
+          annotations: annotationRecords.size,
+          requests: requestRecords.size,
+          snapshots: snapshotRecords.size,
+          outlines: outlineRecords.size,
+          timelines: timelineRecords.size,
+          storyRecords: storyRecords.size,
+          agentRecords: agentRecordMap.size,
+          talkRecords: talkRecordMap.size,
+        };
+        const replaceable = options.replaceableStory ?? (() => false);
+        return COLLECTION_NAMES.find(
+          (name) =>
+            sizes[name] > 0 &&
+            !(name === "storyRecords" && replaceable(sorted(storyRecords))),
+        );
+      };
+      // Checked and written in one synchronous step: nothing lands between.
+      const filled = closed ? undefined : holding();
+      if (filled !== undefined) {
+        return errAsync<void, RestoreError>({
+          kind: "store_not_empty",
+          collection: filled,
+        });
+      }
+      return run(restoreContext(records), () => {
         // Copy everything first, so a value that can't be stored fails the
         // restore with nothing written.
         const copy = structuredClone(records);
         const now = Date.now();
-        for (const id of options.removeStoryRecords ?? []) {
-          remove("storyRecords", storyRecords, id, now);
+        const kept = new Set(copy.storyRecords.map((r) => r.id));
+        for (const id of [...storyRecords.keys()]) {
+          if (!kept.has(id)) remove("storyRecords", storyRecords, id, now);
         }
         const putAll = <T>(
           collection: SyncedCollectionName,
@@ -323,7 +357,8 @@ export function createMemoryStorage(): StorageAdapter {
           snapshotRecords.set(snapshot.id, snapshot);
           nextSnapshotId = Math.max(nextSnapshotId, snapshot.id + 1);
         }
-      }),
+      });
+    },
     close: () => {
       closed = true;
     },

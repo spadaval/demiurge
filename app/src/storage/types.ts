@@ -332,9 +332,23 @@ export type BatchWrite =
   | { readonly kind: "saveTalkRecord"; readonly record: StoredTalkRecord };
 
 export interface RestoreOptions {
-  /** Story record IDs to delete in the same step (`StorageAdapter.restore`). */
-  readonly removeStoryRecords?: readonly string[];
+  /**
+   * Whether the story records the store holds may be replaced, such as a
+   * new world's starter folders (`StorageAdapter.restore`). By default none
+   * may.
+   */
+  readonly replaceableStory?: (
+    records: readonly StoredStoryRecord[],
+  ) => boolean;
 }
+
+/** A restore refused: the store holds records, first found in `collection`. */
+export interface StoreNotEmptyError {
+  readonly kind: "store_not_empty";
+  readonly collection: CollectionName;
+}
+
+export type RestoreError = StorageError | StoreNotEmptyError;
 
 /** The record type each collection holds; snapshots with their content. */
 export interface CollectionRecords {
@@ -412,14 +426,17 @@ export interface StorageAdapter {
    * empty store makes `dump` return it unchanged. A failure names the first
    * collection that has a record.
    *
-   * `removeStoryRecords` are deleted in the same step, each leaving a
-   * tombstone, before `records` are written: a world file imported over
-   * the starter records a new world holds removes the ones the file lacks.
+   * It fills only an empty store, checked in the same step as it writes, so
+   * nothing written before can be overwritten: a store with a live record
+   * refuses with `store_not_empty` and is left as it was. With
+   * `replaceableStory`, story records it accepts don't count, and those the
+   * file lacks are deleted in the same step, each leaving a tombstone, so
+   * the world afterwards is exactly `records`.
    */
   restore(
     records: WorldRecords,
     options?: RestoreOptions,
-  ): ResultAsync<void, StorageError>;
+  ): ResultAsync<void, RestoreError>;
   /** Releases the store. Later operations fail with a `StorageFailure`. */
   close(): void;
 }

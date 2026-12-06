@@ -33,10 +33,10 @@ export function createConnectedStorage(
   const run: StorageConnection["run"] = (operation) =>
     connection.run(operation);
 
-  const write = <T>(
+  const write = <T, E extends { readonly kind: string } = StorageError>(
     refusal: ReadOnlyError,
-    operation: (storage: StorageAdapter) => ResultAsync<T, StorageError>,
-  ): ResultAsync<T, StorageError> =>
+    operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
+  ): ResultAsync<T, E | StorageError> =>
     readOnly ? errAsync(refusal) : run(operation);
 
   const refused = (

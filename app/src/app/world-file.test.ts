@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { okAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
@@ -10,9 +10,12 @@ import { newStory } from "~/story/story";
 import { prepareWiki, starterFolderId } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createStorageConnection } from "~/workspace/connection";
+import { createWorkspace } from "~/workspace/workspace";
 import {
   createWorldFile,
+  describeExportError,
   describeImportError,
+  type PendingSaves,
   type WorldFile,
   worldFileName,
 } from "./world-file";
@@ -49,13 +52,24 @@ async function newWorld(open: () => Promise<StorageAdapter>) {
   return adapter;
 }
 
-function service(storage: StorageAdapter, readOnly = false) {
+/** No open documents: nothing waits to be saved. */
+const NOTHING_PENDING: PendingSaves = {
+  flushAll: async () => undefined,
+  hasUnsavedChanges: () => false,
+};
+
+function service(
+  storage: StorageAdapter,
+  readOnly = false,
+  saves: PendingSaves = NOTHING_PENDING,
+) {
   const reloads: number[] = [];
   const worldFile: WorldFile = createWorldFile({
     storage,
     readOnly,
     worldName: "The Lighthouse",
     reload: () => reloads.push(reloads.length),
+    saves,
     now: () => new Date(2026, 11, 6, 9, 30),
   });
   return { worldFile, reloads };
@@ -89,6 +103,51 @@ async function writtenWorld(open: () => Promise<StorageAdapter>) {
     ),
   );
   return adapter;
+}
+
+async function until(condition: () => boolean, what: string) {
+  for (let i = 0; i < 200 && !condition(); i++) await Bun.sleep(5);
+  if (!condition()) throw new Error(`timed out waiting for ${what}`);
+}
+
+/**
+ * A workspace over `adapter` holding one document, whose autosave waits a
+ * minute, and whose document saves fail while `refuse.on`.
+ */
+async function openWorkspace(adapter: StorageAdapter) {
+  await value(
+    adapter.documents.save({
+      id: "doc-1",
+      title: "The storm",
+      content: [{ type: "p", id: "b1", children: [{ text: "Rain." }] }],
+      updatedAt: 1,
+    }),
+  );
+  const refuse = { on: false };
+  const refusal = errAsync({
+    kind: "failure" as const,
+    operation: "save" as const,
+    message: "The disk is full",
+    cause: null,
+  });
+  const refusing: StorageAdapter = {
+    ...adapter,
+    documents: {
+      ...adapter.documents,
+      save: (record) => (refuse.on ? refusal : adapter.documents.save(record)),
+    },
+    batch: (writes) => (refuse.on ? refusal : adapter.batch(writes)),
+  };
+  const workspace = createWorkspace({
+    worldId: "w",
+    connection: createStorageConnection(refusing, () => okAsync(refusing)),
+    tabStore: { getItem: () => null, setItem: () => undefined },
+    readOnly: false,
+    saveDelayMs: 60_000,
+    retryDelayMs: 60_000,
+  });
+  await value(workspace.refreshDocuments());
+  return { workspace, refuse };
 }
 
 describe.each(adapters)("the World File over %s storage", (_, open) => {
@@ -129,6 +188,57 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     const { worldFile } = service(connected(target));
     await value(worldFile.import(file));
     expect(await value(target.dump())).toEqual(await value(source.dump()));
+  });
+
+  test("of two imports at once, one fills the world and the other refuses", async () => {
+    const fileOf = async (id: string) => {
+      const source = await open();
+      await value(
+        source.documents.save({ id, title: id, content: [], updatedAt: 1 }),
+      );
+      return (await value(service(connected(source)).worldFile.export())).text;
+    };
+    const [a, b] = [await fileOf("doc-a"), await fileOf("doc-b")];
+    const target = await newWorld(open);
+    const { worldFile, reloads } = service(connected(target));
+    const results = await Promise.all([
+      worldFile.import(a),
+      worldFile.import(b),
+    ]);
+    expect(results.map((r) => r.isOk())).toEqual([true, false]);
+    expect(results[1]?._unsafeUnwrapErr()).toMatchObject({
+      kind: "store_not_empty",
+    });
+    expect((await value(target.documents.list())).map((d) => d.id)).toEqual([
+      "doc-a",
+    ]);
+    expect(reloads).toHaveLength(1);
+  });
+
+  test("Export as JSON saves the prose still waiting for its autosave", async () => {
+    const adapter = await open();
+    const { workspace, refuse } = await openWorkspace(adapter);
+    const session = await value(workspace.commands.openDocument("doc-1"));
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("Latest prose. ");
+    await until(() => workspace.hasUnsavedChanges(), "the edit");
+    const { worldFile } = service(connected(adapter), false, workspace);
+    const exported = JSON.parse((await value(worldFile.export())).text);
+    expect(JSON.stringify(exported.records.documents)).toContain(
+      "Latest prose.",
+    );
+
+    // A save that fails can't be exported as if it were the whole world.
+    refuse.on = true;
+    session.editor.tf.insertText("Lost? ");
+    await until(() => workspace.hasUnsavedChanges(), "the second edit");
+    const error = await failure(worldFile.export());
+    expect(error).toEqual({ kind: "unsaved_documents" });
+    expect(describeExportError(error)).toStartWith("Not exported:");
+    // An import is refused too: the world has the writer's work.
+    expect(
+      (await failure(worldFile.import(JSON.stringify(exported)))).kind,
+    ).toBe("unsaved_documents");
   });
 
   test("a world with content changes nothing, and says why, pointing at Export", async () => {

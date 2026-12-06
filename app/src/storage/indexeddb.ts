@@ -13,12 +13,14 @@ import {
   COLLECTION_NAMES,
   type Collection,
   type CollectionName,
+  type RestoreError,
   type Snapshot,
   type SnapshotCollection,
   type SnapshotInfo,
   type StorageAdapter,
   type StorageError,
   type StoredAgentRecord,
+  type StoredStoryRecord,
   type StoredTalkRecord,
   type SyncedCollectionName,
   type TalkRecordCollection,
@@ -599,46 +601,87 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         }
         return okAsync<WorldRecords>({ ...records, snapshots });
       }),
-    restore: (records, options = {}) =>
-      runIn(
+    restore: (records, options = {}) => {
+      // Set when the check below finds the store holding records.
+      let filled: CollectionName | undefined;
+      return runIn(
         restoreContext(records),
         [...COLLECTION_NAMES, SNAPSHOT_CONTENT, TOMBSTONES],
         "readwrite",
-        (tx) => {
-          const now = Date.now();
-          for (const id of options.removeStoryRecords ?? []) {
-            putTombstone(tx, "storyRecords", id, now);
-          }
-          const putAll = <T>(
-            collection: SyncedCollectionName,
-            list: readonly T[],
-            keyOf: (record: T) => string,
-          ) => {
-            for (const record of list) {
-              putLive(tx, collection, keyOf(record), record);
+        (tx, abort) => {
+          // The check reads in the same transaction as the writes, so no
+          // write can land between them.
+          const counts = new Map(
+            COLLECTION_NAMES.filter((name) => name !== "storyRecords").map(
+              (name) => [name, tx.objectStore(name).count()] as const,
+            ),
+          );
+          const story = tx.objectStore("storyRecords").getAll();
+          // Requests complete in order: every count has its result here.
+          story.onsuccess = () => {
+            try {
+              const existing = story.result as StoredStoryRecord[];
+              const replaceable = options.replaceableStory ?? (() => false);
+              filled = COLLECTION_NAMES.find((name) =>
+                name === "storyRecords"
+                  ? existing.length > 0 && !replaceable(existing)
+                  : (counts.get(name)?.result ?? 0) > 0,
+              );
+              if (filled !== undefined) {
+                abort(new Error(`the store already has ${filled}`));
+                return;
+              }
+              writeAll(tx, existing);
+            } catch (cause) {
+              abort(cause);
             }
           };
-          putAll("documents", records.documents, (r) => r.id);
-          putAll("worldEntries", records.worldEntries, (r) => r.documentId);
-          putAll("annotations", records.annotations, (r) => r.id);
-          putAll("requests", records.requests, (r) => r.id);
-          putAll("outlines", records.outlines, (r) => r.id);
-          putAll("timelines", records.timelines, (r) => r.id);
-          putAll("storyRecords", records.storyRecords, (r) => r.id);
-          putAll("agentRecords", records.agentRecords, (r) => r.id);
-          putAll("talkRecords", records.talkRecords, (r) => r.id);
-          // An explicit key above the key generator's moves it past that
-          // key, so later snapshot saves get higher IDs.
-          for (const { content, ...info } of records.snapshots) {
-            tx.objectStore("snapshots").put(info);
-            tx.objectStore(SNAPSHOT_CONTENT).put({
-              id: info.id,
-              content,
-            } satisfies SnapshotContentRecord);
-          }
           return () => undefined;
         },
-      ),
+      ).orElse((error) =>
+        errAsync<void, RestoreError>(
+          filled === undefined
+            ? error
+            : { kind: "store_not_empty", collection: filled },
+        ),
+      );
+
+      /** Writes `records`, deleting the existing story records they lack. */
+      function writeAll(tx: IDBTransaction, existing: StoredStoryRecord[]) {
+        const now = Date.now();
+        const kept = new Set(records.storyRecords.map((r) => r.id));
+        for (const { id } of existing) {
+          if (!kept.has(id)) putTombstone(tx, "storyRecords", id, now);
+        }
+        const putAll = <T>(
+          collection: SyncedCollectionName,
+          list: readonly T[],
+          keyOf: (record: T) => string,
+        ) => {
+          for (const record of list) {
+            putLive(tx, collection, keyOf(record), record);
+          }
+        };
+        putAll("documents", records.documents, (r) => r.id);
+        putAll("worldEntries", records.worldEntries, (r) => r.documentId);
+        putAll("annotations", records.annotations, (r) => r.id);
+        putAll("requests", records.requests, (r) => r.id);
+        putAll("outlines", records.outlines, (r) => r.id);
+        putAll("timelines", records.timelines, (r) => r.id);
+        putAll("storyRecords", records.storyRecords, (r) => r.id);
+        putAll("agentRecords", records.agentRecords, (r) => r.id);
+        putAll("talkRecords", records.talkRecords, (r) => r.id);
+        // An explicit key above the key generator's moves it past that
+        // key, so later snapshot saves get higher IDs.
+        for (const { content, ...info } of records.snapshots) {
+          tx.objectStore("snapshots").put(info);
+          tx.objectStore(SNAPSHOT_CONTENT).put({
+            id: info.id,
+            content,
+          } satisfies SnapshotContentRecord);
+        }
+      }
+    },
     close: () => db.close(),
   };
 }

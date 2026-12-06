@@ -6,11 +6,15 @@
  * world can't be undone, so whether it may is Sumeet's call
  * (`worldcrafter-58ir`). A new world is not empty, since it holds its
  * starter folders (`story/wiki.ts`), so "nothing the writer made" is
- * `holdsOnlyStarterRecords`, and the import removes the starter records the
- * file lacks in the same atomic step as it writes the file's.
+ * `holdsOnlyStarterRecords`, checked in the same atomic step as the write
+ * (`StorageAdapter.restore`), which also removes the starter records the
+ * file lacks.
+ *
+ * Both first save every open document, so an export holds the prose still
+ * waiting for its autosave, and an import sees it as the writer's.
  */
 
-import { errAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import {
   exportWorld,
@@ -23,8 +27,11 @@ import { describeStorageError } from "./environment";
 export interface WorldFile {
   /** Whether this tab may import (not a read-only tab). */
   readonly canImport: boolean;
-  /** The world as world-file JSON, with the name to save it under. */
-  export(): ResultAsync<{ name: string; text: string }, StorageError>;
+  /**
+   * The world as world-file JSON, with the name to save it under, once
+   * every open document is saved.
+   */
+  export(): ResultAsync<{ name: string; text: string }, WorldFileExportError>;
   /**
    * Reads `text` into the world, then reloads the app on it. Changes
    * nothing when it fails.
@@ -35,7 +42,21 @@ export interface WorldFile {
 export type WorldFileImportError =
   | WorldImportError
   /** This tab is read-only: another tab holds the world. */
-  | { readonly kind: "import_read_only" };
+  | { readonly kind: "import_read_only" }
+  /** An open document couldn't be saved: the world has unsaved work. */
+  | { readonly kind: "unsaved_documents" };
+
+export type WorldFileExportError =
+  | StorageError
+  /** An open document couldn't be saved, so the file would miss its text. */
+  | { readonly kind: "unsaved_documents" };
+
+/** The open documents' saves (the workspace). */
+export interface PendingSaves {
+  /** Saves every open document now. */
+  flushAll(): Promise<void>;
+  hasUnsavedChanges(): boolean;
+}
 
 export interface WorldFileOptions {
   /** The world's storage; in the app, the bible's, so its view follows. */
@@ -45,25 +66,37 @@ export interface WorldFileOptions {
   readonly worldName: string | null;
   /** Opens the app again on the imported world. */
   readonly reload: () => void;
+  /** Saved before an export or import reads the world. */
+  readonly saves: PendingSaves;
   readonly now?: () => Date;
 }
 
 export function createWorldFile(options: WorldFileOptions): WorldFile {
-  const { storage, readOnly, worldName, reload } = options;
+  const { storage, readOnly, worldName, reload, saves } = options;
   const now = options.now ?? (() => new Date());
+  /** Saves every open document; Err if one still has unsaved changes. */
+  const saveAll = () =>
+    ResultAsync.fromSafePromise(saves.flushAll()).andThen(() =>
+      saves.hasUnsavedChanges()
+        ? errAsync({ kind: "unsaved_documents" as const })
+        : okAsync(undefined),
+    );
   return {
     canImport: !readOnly,
     export: () =>
-      exportWorld(storage).map((text) => ({
-        name: worldFileName(worldName, now()),
-        text,
-      })),
+      saveAll()
+        .andThen(() => exportWorld(storage))
+        .map((text) => ({ name: worldFileName(worldName, now()), text })),
     import: (text) =>
       readOnly
         ? errAsync({ kind: "import_read_only" as const })
-        : importWorld(storage, text, {
-            replaceableStory: holdsOnlyStarterRecords,
-          }).map(() => reload()),
+        : saveAll()
+            .andThen(() =>
+              importWorld(storage, text, {
+                replaceableStory: holdsOnlyStarterRecords,
+              }),
+            )
+            .map(() => reload()),
   };
 }
 
@@ -85,11 +118,20 @@ export function worldFileName(worldName: string | null, date: Date): string {
   return `${slug}-${day}.json`;
 }
 
+/** Why an export failed, in one line for the writer. */
+export function describeExportError(error: WorldFileExportError): string {
+  return error.kind === "unsaved_documents"
+    ? "Not exported: an open document has changes that couldn't be saved, so the file would leave out its latest text. Check its save status, then export again."
+    : `Not exported: ${describeStorageError(error)}`;
+}
+
 /** Why an import changed nothing, in one line for the writer. */
 export function describeImportError(error: WorldFileImportError): string {
   switch (error.kind) {
     case "import_read_only":
       return "This tab is read-only because Demiurge is open in another tab, so it can't import.";
+    case "unsaved_documents":
+      return "Not imported: an open document has changes that couldn't be saved, so this world already has your work.";
     case "store_not_empty":
       return "Not imported: this world already has your work, and an import only fills a new world. Export as JSON keeps a copy of it.";
     case "invalid_world_file":

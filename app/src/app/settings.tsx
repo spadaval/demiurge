@@ -17,7 +17,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSection,
 } from "./settings-sections";
-import { describeImportError } from "./world-file";
+import { describeExportError, describeImportError } from "./world-file";
 
 /**
  * The Settings sheet (`DESIGN.md`, Settings): everything that configures
@@ -267,7 +267,7 @@ function WorldFileSettings() {
     if (exported.isErr()) {
       setOutcome({
         kind: "problem",
-        text: `Not exported: ${exported.error.kind === "failure" ? exported.error.message : exported.error.kind}`,
+        text: describeExportError(exported.error),
       });
       return;
     }

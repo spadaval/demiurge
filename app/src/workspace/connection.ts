@@ -21,9 +21,10 @@ export type ConnectionStatus =
  */
 export interface StorageConnection {
   readonly status: Store<ConnectionStatus>;
-  run<T>(
-    operation: (storage: StorageAdapter) => ResultAsync<T, StorageError>,
-  ): ResultAsync<T, StorageError>;
+  /** Retries `operation` after a reopen only when it fails with a `failure`. */
+  run<T, E extends { readonly kind: string } = StorageError>(
+    operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
+  ): ResultAsync<T, E | StorageError>;
   close(): void;
 }
 
@@ -59,7 +60,9 @@ export function createStorageConnection(
 
   return {
     status,
-    run(operation) {
+    run<T, E extends { readonly kind: string }>(
+      operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
+    ): ResultAsync<T, E | StorageError> {
       const used = current;
       return operation(used).orElse((error) => {
         if (error.kind !== "failure") return errAsync(error);
