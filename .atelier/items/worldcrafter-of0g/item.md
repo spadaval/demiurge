@@ -31,6 +31,11 @@ Walking skeleton for Mission `worldcrafter-ejbb`: replace the single-sheet tab m
 - [ ] `cd app && bun run build && bun run measure:layers` reports 0 px prose movement in the single-pane layout and in a two-pane split whose document pane is wide enough to reserve the gloss column; the harness is extended to measure the split (plan review `1-g2gh.3`).
 - [ ] Unit and app tests cover split, focus, resize, close, reload persistence, and legacy tab migration; `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- `DESIGN.md` (amended by `worldcrafter-oo8z`) is the contract for pane widths, the 420px pane minimum, merging saved panes that no longer fit, and where "Open to the side" opens. Build to it.
+
 ## Scope
 
 In: `app/src/workspace/tabs.ts`, `app/src/app/tab-routes.ts`, `app/src/app/shell.tsx`, `app/src/app/router.tsx`, `app/src/app/styles.css`, and tests. Out: stacked sidebar (`worldcrafter-vv7s`), Talk backstage (`worldcrafter-rmce`), inline Generate & Layers (`worldcrafter-fhxl`).

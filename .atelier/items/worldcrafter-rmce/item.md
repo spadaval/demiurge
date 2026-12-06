@@ -32,6 +32,10 @@ Owed to the Outcome: Talk feels like the backstage of any page rather than a pee
 - [ ] `"Nothing in the world inbox"` is never shown when count is 0; an attention indicator appears only when open contradictions or model-raised topics > 0, and World Talk + open topics remain quietly reachable.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: `app/src/app/anchored-talk.tsx`, `app/src/app/topics.tsx`, `app/src/app/pages.tsx`, `app/src/app/rail.tsx`, `app/src/app/styles.css`, and tests. Out: agent tool to raise a topic (`worldcrafter-8jrq`) and "Record as fact" proposals (`worldcrafter-gobh`).

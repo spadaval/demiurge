@@ -32,6 +32,10 @@ Owed to the Outcome: zero divergence between `?demo` and real worlds, and accura
 - [ ] `PRODUCT.md` and `docs/rebuild/story-model.md` document the World (Diegetic Wiki + Infobox) vs. Story (Narrative telling) boundary and retire the undecided note at `PRODUCT.md:68`.
 - [ ] `cd app && bun run check` passes.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: `app/src/demo/ninefold.ts`, `PRODUCT.md`, `docs/rebuild/story-model.md`, and demo tests. Out: deleting unused legacy storage migration readers (kept for backward-compatible loading of old backups).

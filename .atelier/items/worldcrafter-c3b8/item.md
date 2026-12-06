@@ -30,6 +30,10 @@ Run an end-to-end real-browser walkthrough of the built app (on a fresh real wor
 - [ ] `cd app && bun run measure:layers` reports 0 px prose reflow and `cd app && bun run check` passes.
 - [ ] Any visual or responsive issues found are fixed and screenshots are recorded in the Report for Sumeet's sign-off.
 
+## Lead notes
+
+- Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+
 ## Scope
 
 In: real-browser verification, targeted CSS/UI polish fixes, and verification report. Out: new features outside Mission `worldcrafter-ejbb`.
