@@ -16,13 +16,13 @@ created_at: 2026-12-06T06:46:31.795633009Z
 
 ## Why
 
-Started from Sumeet's direction on 2026-12-06 after testing the deployed app and completing a World ontology shaping pass (`docs/shaping/world-ontology.md`).
+Started from Sumeet's direction on 2026-12-06 after testing the deployed app and completing a World ontology shaping pass (`.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md`).
 
 Two structural seams currently undermine Demiurge's usability in real (non-demo) worlds:
 1. **Two disconnected World models:** The November typed story bible (`app/src/story/`) handles plot and continuity mechanics (`Actor`, `Drive`, `Event`, `Fact`, `Count`, `Knowledge`, `Scene`, `OpenQuestion`, `Contradiction`), but has no rich prose articles or non-actor world kinds (`place`, `culture`, `magic_system`, `technology`, `natural_law`, `species`). Meanwhile, the October `app/src/world/` (`worldEntries`) system still sits in storage with no UI to create entries and no folder hierarchy.
 2. **Real worlds vs. `?demo` seam:** `app/src/app/manuscript.ts` still reads the legacy `outline` (only populated by `app/src/demo/ninefold.ts`), `app/src/app/main.tsx` gives real worlds an empty `layerSource`, and `New document` creates a loose document instead of a bible-linked scene — so real worlds lack reading order, chronology spark, and live layers.
 
-Sumeet's settled direction (`docs/shaping/world-ontology.md`) separates **World (diegetic truth — Wiki articles in arbitrary folders with starter folders + structured Infobox facets)** from **Story (narrative telling — Manuscript scenes + pacing/reveals/questions/contradictions)**, with **one canonical entity ID** across both sides and bidirectional World ↔ Manuscript links.
+Sumeet's settled direction (`.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md`) separates **World (diegetic truth — Wiki articles in arbitrary folders with starter folders + structured Infobox facets)** from **Story (narrative telling — Manuscript scenes + pacing/reveals/questions/contradictions)**, with **one canonical entity ID** across both sides and bidirectional World ↔ Manuscript links.
 
 ## Outcome
 
@@ -58,7 +58,7 @@ One canonical World + Story data model persisted through `StorageAdapter` (memor
 
 ## Authority
 
-Sumeet settled the World/Story ontology and arbitrary-folder Wiki model on 2026-12-06 (`docs/shaping/world-ontology.md`). Implementers and the mission lead may choose internal record shapes, IndexedDB schema version increments, starter-folder names (ordinary editable folders), and component layout within `DESIGN.md` and `architecture.md`. Altering the settled Diegetic/Narrative ownership boundary, breaking backward-compatible loading of existing world files (v1–v3) or IndexedDB stores (up to v5), pushing to remotes, or deploying waits for Sumeet.
+Sumeet settled the World/Story ontology and arbitrary-folder Wiki model on 2026-12-06 (`.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md`). Implementers and the mission lead may choose internal record shapes, IndexedDB schema version increments, starter-folder names (ordinary editable folders), and component layout within `DESIGN.md` and `architecture.md`. Altering the settled Diegetic/Narrative ownership boundary, breaking backward-compatible loading of existing world files (v1–v3) or IndexedDB stores (up to v5), pushing to remotes, or deploying waits for Sumeet.
 
 ## Plan responses
 

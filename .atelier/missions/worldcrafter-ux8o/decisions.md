@@ -1,6 +1,6 @@
 # Decisions: Unified World Wiki & Bible Migration (`worldcrafter-ux8o`)
 
-Settled with Sumeet on 2026-12-06 during the `/shape light` pass (`docs/shaping/world-ontology.md`):
+Settled with Sumeet on 2026-12-06 during the `/shape light` pass (`.atelier/missions/worldcrafter-ux8o/shaping-world-ontology.md`):
 
 1. **Diegetic (World) vs. Narrative (Story) ownership boundary:**
    - **World** owns what exists and happens in-universe: Wiki articles (`People`, `Organizations`, `Places`, `Cultures`, `Magic`, `Technology`, `Natural Laws`, `Species`, `Objects`, `History`, `Notes`), `Actor`s, `Drive`s, `Membership`s, `StoryObject`s, atomic `Fact`s, `Timeline`/`Event`s, `Cause`s, `Version`s, `Knowledge`, and `Count`s.
