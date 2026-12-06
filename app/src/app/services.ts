@@ -15,7 +15,7 @@ import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
-import { createAppWorldStore, createWorldIndex } from "./world";
+import { createAppWorldStore, loadLegacyAliases } from "./world";
 
 export interface AppServicesInput {
   readonly workspace: Workspace;
@@ -33,7 +33,6 @@ export async function createAppServices(
 ): Promise<AppServices> {
   const { workspace, keyValue } = input;
   const world = createAppWorldStore(workspace);
-  const worldIndex = createWorldIndex(world);
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
@@ -53,6 +52,7 @@ export async function createAppServices(
       );
     }
   }
+  const legacyAliases = await loadLegacyAliases(world);
   const manuscript = createAppManuscript(workspace, world, bible);
   const profile = createProfileStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
@@ -65,7 +65,6 @@ export async function createAppServices(
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
   await Promise.all([
-    worldIndex.refresh(),
     // Reads the bible too.
     manuscript.refresh(),
     talk.refresh(),
@@ -73,7 +72,7 @@ export async function createAppServices(
   return {
     workspace,
     world,
-    worldIndex,
+    legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     layerSource: input.layerSource,

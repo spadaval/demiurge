@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync } from "neverthrow";
+import { mentions } from "~/layers/model";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import { loadStory } from "~/story/store";
+import { prepareWiki } from "~/story/wiki";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
-import type { WorldCommand } from "~/world/store";
-import { createAppWorldStore } from "./world";
+import {
+  createWorldStore,
+  directRenameDocument,
+  type WorldCommand,
+} from "~/world/store";
+import { createAppWorldStore, entryNames, loadLegacyAliases } from "./world";
 
 function memoryTabs() {
   const data = new Map<string, string>();
@@ -214,3 +221,35 @@ async function everything(storage: StorageAdapter | undefined) {
     worldEntries: (await storage.worldEntries.list())._unsafeUnwrap(),
   };
 }
+
+test("a migrated entry's aliases still mark its article in the prose", async () => {
+  const storage = createMemoryStorage();
+  await storage.documents.save({
+    id: "doc-ardelia",
+    title: "Ardelia Vane",
+    content: [],
+    updatedAt: 1,
+  });
+  const world = createWorldStore(storage, {
+    renameDocument: directRenameDocument(storage),
+  });
+  (
+    await world.execute({
+      name: "attachEntry",
+      payload: {
+        documentId: "doc-ardelia",
+        kind: "person",
+        aliases: ["Ardelia"],
+      },
+    })
+  )._unsafeUnwrap();
+  (await prepareWiki(storage))._unsafeUnwrap();
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  const names = entryNames(story, await loadLegacyAliases(world));
+  expect(mentions("Ardelia stood. Ardelia Vane sat.", names)).toEqual([
+    { start: 0, end: 7, entryId: "doc-ardelia" },
+    { start: 15, end: 27, entryId: "doc-ardelia" },
+  ]);
+  // Without the legacy aliases, only the article's name marks.
+  expect(mentions("Ardelia stood.", entryNames(story))).toEqual([]);
+});
