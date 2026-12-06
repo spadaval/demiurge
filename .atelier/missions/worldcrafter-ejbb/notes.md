@@ -29,4 +29,3 @@ The lead's note asked for an "Open to the side" entry in a reference's context m
 `worldcrafter-vv7s` merged after two rounds. Round 2 left one finding it recommended deferring: two books with the same title share a fold. It is `worldcrafter-4uym`, outside the mission. Arrow-key movement through the trees, which `DESIGN.md` describes and no Done when line asked for, is `worldcrafter-xoxn`, also outside.
 
 The implementer could not screenshot a fresh world, because headless Chrome has no IndexedDB on a `file://` page. `worldcrafter-c3b8` now says to serve the build over HTTP, to check Home's three states and the stacked sidebar in a real world, and to keep its screenshots in the item's folder so they last until Sumeet reads the Report.
-
