@@ -3434,6 +3434,13 @@ a.topic-row:hover .topic-title {
     flex: none;
   }
 
+  /* The controls start a row at the pane's left: the popover hangs from
+     the button's left edge, so it stays in the pane. */
+  .layers-popover {
+    right: auto;
+    left: 0;
+  }
+
   .sheet {
     grid-template-columns: minmax(0, 1fr);
     padding: 28px 20px 96px;

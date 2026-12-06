@@ -7,12 +7,14 @@
  * before and after each step (any movement is reflow). Run `bun run build`
  * first, then `bun scripts/measure-layers.ts`.
  *
- * It measures two layouts: the scene alone in one pane (1440px window), and
+ * It measures three layouts: the scene alone in one pane (1440px window);
  * the scene in the left of two panes with the World inbox on the right
  * (2560px window), where the scene's pane is still wide enough (960px or
- * more) to keep its gloss column. Exits non-zero if a toggle takes 200 ms or
- * more, any step moves the prose, or the split's scene pane lacks its gloss
- * column.
+ * more) to keep its gloss column; and the scene in a pane under 960px (900px
+ * window), where the notes follow the prose. Exits non-zero if a toggle
+ * takes 200 ms or more, any step moves the prose, a pane has the wrong
+ * width for its layout, or the open Layers popover or a row label lies
+ * outside the pane.
  *
  * Each Chrome gets its own profile in a fresh temporary directory, and picks
  * a free debugging port and writes it there, so two checkouts can measure at
@@ -34,6 +36,8 @@ interface Layout {
   readonly query: string;
   readonly window: string;
   readonly panes: number;
+  /** Whether the scene's pane keeps a gloss column beside the prose. */
+  readonly gloss: boolean;
 }
 
 const LAYOUTS: readonly Layout[] = [
@@ -42,12 +46,21 @@ const LAYOUTS: readonly Layout[] = [
     query: "?demo&measure",
     window: "1440,900",
     panes: 1,
+    gloss: true,
   },
   {
     name: "two panes",
     query: "?demo&measure&split",
     window: "2560,1000",
     panes: 2,
+    gloss: true,
+  },
+  {
+    name: "narrow pane",
+    query: "?demo&measure",
+    window: "900,900",
+    panes: 1,
+    gloss: false,
   },
 ];
 
@@ -127,6 +140,7 @@ interface Result {
   panes: number;
   paneWidth: number;
   glossWidth: number;
+  popoverInPane: boolean | null;
 }
 
 /** Runs one layout in its own Chrome; true if it passes. */
@@ -193,9 +207,15 @@ async function measure(layout: Layout): Promise<boolean> {
             .map((r) => r.step)
             .join(", ")}`,
       panes === layout.panes ? null : `expected ${layout.panes} panes`,
-      paneWidth >= PANE_GLOSS_MIN && glossWidth > 0
+      !layout.gloss || (paneWidth >= PANE_GLOSS_MIN && glossWidth > 0)
         ? null
         : `the scene pane should be at least ${PANE_GLOSS_MIN}px with a gloss column beside the prose`,
+      layout.gloss || (paneWidth < PANE_GLOSS_MIN && glossWidth === 0)
+        ? null
+        : `the scene pane should be under ${PANE_GLOSS_MIN}px, with its notes after the prose`,
+      results.every((r) => r.popoverInPane !== false)
+        ? null
+        : "the Layers popover or a row label lies outside the pane",
     ].filter((problem) => problem !== null);
     for (const problem of problems) console.log(`FAIL: ${problem}`);
     return problems.length === 0;

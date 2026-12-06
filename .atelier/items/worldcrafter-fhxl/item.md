@@ -68,3 +68,7 @@ The masthead now holds only the tab strip, the stamp, `Layers ▾` and Split rig
 - The rail's "Speaking in this scene" panel stays (`rail.tsx` is out of scope). The popover lists the speakers too.
 - The measurement runs at 1440 px and 2560 px windows. DESIGN.md's Paint-Only test also names a pane below 960 px, which `worldcrafter-c3b8`'s walkthrough covers.
 - "Talk about selection" taking the bar's place belongs to `worldcrafter-rmce`. The bar hides on a selection.
+
+### Responses
+
+- 1-uxr2.1: fixed in 9a3c5a1086723b9b1a009e8c7ae6a8f3ae0cc16c

@@ -37,6 +37,11 @@ export interface StepMeasure {
   readonly paneWidth: number;
   /** The width of that pane's gloss column (0 when it has none). */
   readonly glossWidth: number;
+  /**
+   * With the Layers popover open, whether it and every row label lie inside
+   * the pane, where the writer can see them; null while it is closed.
+   */
+  readonly popoverInPane: boolean | null;
 }
 
 declare global {
@@ -157,9 +162,26 @@ export async function measureLayerToggles(
         panes,
         paneWidth,
         glossWidth,
+        popoverInPane: popoverInPane(),
       });
       // Let the draw finish before the next step.
       await pause(300);
+    };
+
+    const popoverInPane = (): boolean | null => {
+      const popover = pane.querySelector(".layers-popover");
+      if (!popover || !(pane instanceof Element)) return null;
+      const bounds = pane.getBoundingClientRect();
+      const inside = (box: DOMRect) =>
+        box.left >= bounds.left &&
+        box.right <= bounds.right &&
+        box.top >= bounds.top;
+      return (
+        inside(popover.getBoundingClientRect()) &&
+        [...popover.querySelectorAll(".layers-row > button")].every((row) =>
+          inside(row.getBoundingClientRect()),
+        )
+      );
     };
 
     const layersButton = find<HTMLButtonElement>(".layers-button");
