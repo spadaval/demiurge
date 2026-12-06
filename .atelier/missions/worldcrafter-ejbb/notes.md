@@ -43,4 +43,3 @@ Two items were filed outside the mission from the walkthrough's Report: `worldcr
 ## 2026-12-06: `worldcrafter-tgoi` merged; the lead checked it on `master` and closed the mission
 
 `worldcrafter-tgoi` merged as `27d5355` after two rounds. The document's session now takes over the draft's own editor, so nothing is replaced while the writer types. On `master` the lead ran `bun run build`, `bun run check:first-prose` twice (288 of 288 characters kept at 1280px and 1440px, in the editor and in storage) and `bun run measure:layers` (0 px in three layouts). The reviewer filed `worldcrafter-m0mw` for an older stranded-draft case the change does not touch; it is outside the mission.
-
