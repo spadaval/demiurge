@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tgoi
 title: Keep every keystroke when a new article's first prose becomes a document
-status: open
+status: building
 mission: worldcrafter-ejbb
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A600fe9a5-0ea8-4005-b3e6-844c40d73bb7%3Adelegate-task%3A5ced3e69-e3d1-41b8-a645-0c016fbda802
 ready: null
 trivial: null
 caused_by: null
