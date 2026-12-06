@@ -103,9 +103,11 @@ export function createStorageConnection(
     run<T, E extends { readonly kind: string }>(
       operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
     ): ResultAsync<T, E | StorageError> {
-      return sealed === null
-        ? live(operation)
-        : live((storage) => operation(refusingWrites(storage)));
+      // Checked on every attempt, so a retry after a reopen that comes once
+      // the world is sealed is refused too.
+      return live((storage) =>
+        operation(sealed === null ? storage : refusingWrites(storage)),
+      );
     },
     seal() {
       if (sealed !== null) return null;

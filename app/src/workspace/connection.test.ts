@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { okAsync } from "neverthrow";
+import { errAsync, okAsync } from "neverthrow";
 import { createMemoryStorage } from "~/storage/memory";
 import { createStorageConnection } from "./connection";
 
@@ -28,4 +28,32 @@ test("while sealed, only the holder writes; everyone still reads", async () => {
     (await storage.documents.list())._unsafeUnwrap().map((d) => d.id),
   ).toEqual(["after", "before", "holder"]);
   expect(connection.seal()).not.toBeNull();
+});
+
+test("an operation retried after a reopen is refused if the world was sealed meanwhile", async () => {
+  const storage = createMemoryStorage();
+  // The reopen gives a new adapter over the same world.
+  const reopened = createMemoryStorage();
+  const connection = createStorageConnection(storage, () => okAsync(reopened));
+  let attempts = 0;
+  let seal: ReturnType<typeof connection.seal> = null;
+  const result = await connection.run((s) => {
+    attempts += 1;
+    if (attempts === 1) {
+      // The first attempt fails as an aborted transaction would, and the
+      // world is sealed before the retry.
+      seal = connection.seal();
+      return errAsync({
+        kind: "failure" as const,
+        operation: "save" as const,
+        message: "aborted",
+        cause: null,
+      });
+    }
+    return s.documents.save(doc("late"));
+  });
+  expect(attempts).toBe(2);
+  expect(seal).not.toBeNull();
+  expect(result._unsafeUnwrapErr()).toMatchObject({ kind: "read_only" });
+  expect((await reopened.documents.list())._unsafeUnwrap()).toEqual([]);
 });
