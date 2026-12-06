@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-htym
 title: Unify World Wiki entities, folders, and starter folders in StorageAdapter and app/src/story/
-status: changes_requested
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - architecture
@@ -60,8 +60,21 @@ Left for others:
 - The wiki commands are left out of the agent's tools and the story CLI. A new `ToolCommandType` (every command except `WIKI_COMMAND_TYPES`) keeps both registries compiling without them; `worldcrafter-9tvf` registers them. The read tools already accept `entity` refs, and `list entity` works.
 - Docs: `docs/rebuild/story-model.md` describes the entities, folders, starter seeding and migration, and the new singleton records.
 
-Round 2 fix for 1-eu54.1: `reconcileMigratedArticles` in `app/src/story/wiki.ts` runs on every open after migration. It folds a record migration made (`entry-<documentId>`) into the other record for the same document, or an unlinked record of the same kind and name. The survivor is a record migration didn't make, then the lowest ID, so every device picks the same one. `redirectArticle` in `app/src/story/commands.ts` re-points every reference: refs, scene actors and viewpoint, drive owners, memberships, knowledge and version tellers. A reference to `entry-<documentId>` that arrives after the fold, written by a device that hadn't folded yet, is pointed at the record now linking that document. The regression test runs both devices through `syncWorld` and the in-process Worker, over memory and IndexedDB, and both end with one actor, both facts on it, identical records, and a further `prepareWiki` that writes nothing. One trade-off: an unlinked actor or entity the writer later adds with the same kind and name as a migrated one is folded into it on the next open. A talk topic scoped to a folded record (`actor:entry-…`) is not rewritten, since talk records sit outside the bible; it reads as removed.
+Round 3 fixes for 2-gj66 replace the round 2 reconcile, which folded by name. The rule now is that one document is one article:
+- `setArticleDocument` refuses a document that another article or a scene already links.
+- Migration still links an unlinked record of the same kind and name on the device that migrates. That is how an existing world's cast (bible actors plus legacy entries for the same characters, as in the inspector tests) avoids doubling.
+- Two records that link one document can then only come from a merge. `reconcileArticles` in `app/src/story/wiki.ts` folds exactly those, never by name. It keeps a record migration didn't make, then the lowest ID, and `redirectArticle` re-points every reference to the survivor.
+- Each fold writes an `alias/<kind>/<from>` record. `resolveRef` follows aliases, and the talk scope code (`scopeName`, `topicScopeProblem`, `openTopicsOn` on the record sheet) and the agent's `scopeProblem` and record context use it. A topic or session scoped to a folded ID therefore still finds the article. References to a folded ID that arrive later through sync are also re-pointed on the next open.
+
+Regressions run through `syncWorld` and the in-process Worker, over memory and IndexedDB:
+- A lagging device, with a talk scope and an agent context packet on the folded ID that still resolve.
+- Two devices that each linked a different same-named actor.
+- A namesake added after migration survives reopening.
+- A second link to one document is refused.
 
 ### Responses
 
 - 1-eu54.1: fixed in 2a0c8d224e5a5fc46fc5b867803e7a91b9b1414f
+- 2-gj66.1: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
+- 2-gj66.2: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
+- 2-gj66.3: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
