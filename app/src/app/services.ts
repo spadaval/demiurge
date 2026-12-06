@@ -15,7 +15,7 @@ import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
-import { createAppWorldStore } from "./world";
+import { createAppWorldStore, loadLegacyAliases } from "./world";
 
 export interface AppServicesInput {
   readonly workspace: Workspace;
@@ -52,6 +52,7 @@ export async function createAppServices(
       );
     }
   }
+  const legacyAliases = await loadLegacyAliases(world);
   const manuscript = createAppManuscript(workspace, world, bible);
   const profile = createProfileStore(keyValue, workspace.worldId);
   // Talk turns write the bible through the bible service's storage, so what
@@ -71,6 +72,7 @@ export async function createAppServices(
   return {
     workspace,
     world,
+    legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
     layerSource: input.layerSource,

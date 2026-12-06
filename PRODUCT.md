@@ -66,7 +66,7 @@ As planned for the web app.
   - *timeline*, *frame*, *event*
   - *holds* and *revealed*
   - *inferred* and *asserted*: AI-inferred versus writer-confirmed data
-- **World and Story** (mission worldcrafter-ux8o, settling what decisions worldcrafter-9zj1 and worldcrafter-ok5a left open): every kind of world thing, actor or not, is an article in the bible, and an article and a scene each link at most one prose document. One document is the prose of one article or one scene, never both. Folders only organise the Wiki; telling order and books and chapters only organise the Story. The legacy world entries and outline are read once, to move an older world into the bible, and nothing new is written to them. The `?demo` world is seeded through the same bible commands as a real world (`app/src/demo/ninefold.ts`).
+- **World and Story** (mission worldcrafter-ux8o, settling what decisions worldcrafter-9zj1 and worldcrafter-ok5a left open): every kind of world thing, actor or not, is an article in the bible, and an article and a scene each link at most one prose document. One document is the prose of one article or one scene, never both. Folders only organise the Wiki; telling order and books and chapters only organise the Story. Legacy world entries are moved into the bible once, when an older world opens, and their aliases still mark mentions until articles carry aliases of their own. The legacy outline and timeline are not migrated: chronology and generation still read them for older worlds. Nothing new is written to any of them. The `?demo` world is seeded through the same bible commands as a real world (`app/src/demo/ninefold.ts`).
 
 ## Brand Commitments
 

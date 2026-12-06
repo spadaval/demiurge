@@ -65,20 +65,50 @@ function toWorldError(documentId: string, error: CommandError): WorldError {
   }
 }
 
+/** Each legacy entry's aliases, by its document. */
+export type LegacyAliases = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * The aliases legacy world entries hold, by document. The bible keeps no
+ * aliases yet, so an article migrated from an entry (`prepareWiki`) is still
+ * recognised by them through its document. Nothing writes entries any more,
+ * so this is read once, when a world opens. An unreadable store gives none:
+ * mentions are paint, and the article's name still marks.
+ */
+export async function loadLegacyAliases(
+  world: WorldStore,
+): Promise<LegacyAliases> {
+  const facts = await world.facts();
+  if (facts.isErr()) return new Map();
+  return new Map(
+    facts.value.flatMap(({ documentId, facts }) =>
+      facts.kind === "scene" || facts.aliases.length === 0
+        ? []
+        : [[documentId, facts.aliases] as const],
+    ),
+  );
+}
+
 /**
  * Names the prose may use for the World Wiki's articles: each actor's,
- * object's and entity's name. A mention is keyed by the article's document,
- * or by its ref while it has none, so a document doesn't mention itself.
+ * object's and entity's name, and the legacy aliases of the document it
+ * links. A mention is keyed by the article's document, or by its ref while
+ * it has none, so a document doesn't mention itself.
  */
-export function entryNames(story: Story): EntryName[] {
+export function entryNames(
+  story: Story,
+  aliases: LegacyAliases = new Map(),
+): EntryName[] {
   const named = (
     kind: "actor" | "object" | "entity",
     records: readonly { id: string; name: string; documentId?: string }[],
   ) =>
-    records.map((record) => ({
-      entryId: record.documentId ?? formatRef({ kind, id: record.id }),
-      name: record.name,
-    }));
+    records.flatMap(({ id, name, documentId }) => {
+      const entryId = documentId ?? formatRef({ kind, id });
+      const others =
+        documentId === undefined ? [] : (aliases.get(documentId) ?? []);
+      return [name, ...others].map((alias) => ({ entryId, name: alias }));
+    });
   return [
     ...named("actor", story.actors),
     ...named("object", story.objects),

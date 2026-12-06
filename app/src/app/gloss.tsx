@@ -87,8 +87,15 @@ export function Sheet({
   session: DocumentSession;
   head: ReactNode;
 }) {
-  const { layers, layerSource, manuscript, bible, generation, talk } =
-    useServices();
+  const {
+    layers,
+    layerSource,
+    legacyAliases,
+    manuscript,
+    bible,
+    generation,
+    talk,
+  } = useServices();
   const editor = useEditorRef();
   const state = useStore(layers);
   const resolutions = useStore(layerSource.resolutions);
@@ -148,10 +155,13 @@ export function Sheet({
 
   const names = useMemo(
     () =>
-      (storyState.kind === "ready" ? entryNames(storyState.story) : [])
+      (storyState.kind === "ready"
+        ? entryNames(storyState.story, legacyAliases)
+        : []
+      )
         // A document doesn't mention itself.
         .filter((name) => name.entryId !== documentId),
-    [storyState, documentId],
+    [storyState, legacyAliases, documentId],
   );
   const dismissed = useMemo(
     () =>
