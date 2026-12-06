@@ -293,7 +293,8 @@ export type StoryCommand =
   /**
    * Links an actor, object or entity to the Plate document holding its World
    * Wiki article; `null` unlinks it. The document isn't checked here, as
-   * with `setSceneDocument`.
+   * with `setSceneDocument`. One document is one article, so a document
+   * another article or a scene links is refused.
    */
   | { type: "setArticleDocument"; ref: Ref; documentId: string | null }
   /** Puts an actor, object or entity in a folder; `null` puts it at the top. */
@@ -1508,6 +1509,16 @@ export function applyStoryCommand(
       const set = <T extends Article>(article: T): T =>
         withArticle(article, key, value);
       const folder = command.type === "fileArticle" ? command.folderId : null;
+      const document =
+        command.type === "setArticleDocument" ? command.documentId : null;
+      const holder =
+        document === null ? undefined : documentHolder(story, document, ref);
+      if (holder !== undefined) {
+        return refuse(
+          "invalid_command",
+          `document ${document} is already linked by ${describeRef(holder)}`,
+        );
+      }
       return resolveRefs([ref])
         .andThen(() =>
           folder === null
@@ -1950,6 +1961,29 @@ function withArticleChange(
   }
 }
 
+/** The article or scene other than `self` that links `documentId`, if any. */
+function documentHolder(
+  story: Story,
+  documentId: string,
+  self: ArticleRef,
+): Ref | undefined {
+  const holders: Ref[] = [
+    ...story.actors
+      .filter((a) => a.documentId === documentId)
+      .map((a): Ref => ({ kind: "actor", id: a.id })),
+    ...story.objects
+      .filter((o) => o.documentId === documentId)
+      .map((o): Ref => ({ kind: "object", id: o.id })),
+    ...story.entities
+      .filter((e) => e.documentId === documentId)
+      .map((e): Ref => ({ kind: "entity", id: e.id })),
+    ...story.scenes
+      .filter((s) => s.documentId === documentId)
+      .map((s): Ref => ({ kind: "scene", id: s.id })),
+  ];
+  return holders.find((h) => !(h.kind === self.kind && h.id === self.id));
+}
+
 /** An order after every folder now in `parentId`. */
 function nextOrder(story: Story, parentId: string | null): number {
   const siblings = story.folders.filter((f) => f.parentId === parentId);
@@ -2169,7 +2203,7 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
 }
 
 /**
- * The story with every reference to the actor or entity `from` pointing at
+ * The story with every reference to the actor, object or entity `from` pointing at
  * `to` instead, and `from` itself left in place for the caller to remove.
  * A reference that becomes a repeat (a participant `to` already is, an actor
  * listed twice in a scene) is kept once, and a membership of `to` in itself
@@ -2177,7 +2211,7 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
  */
 export function redirectArticle(
   story: Story,
-  kind: "actor" | "entity",
+  kind: "actor" | "object" | "entity",
   from: string,
   to: string,
 ): Story {

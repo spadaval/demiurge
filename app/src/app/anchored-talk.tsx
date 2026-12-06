@@ -114,14 +114,19 @@ export function SceneTalkAction({
  * topics, its passages' included.
  */
 export function RecordTalk({ subject }: { subject: Ref }) {
-  const { talk } = useServices();
+  const { talk, bible } = useServices();
   const topics = useStore(talk.topics);
+  const bibleState = useStore(bible.state);
   const talkAbout = useTalkAbout();
   const target: TopicTarget =
     subject.kind === "scene"
       ? { kind: "scene", scene: subject.id }
       : { kind: "record", ref: formatRef(subject) };
-  const open = openTopicsOn(topics, target);
+  const open = openTopicsOn(
+    topics,
+    target,
+    bibleState.kind === "ready" ? bibleState.story : undefined,
+  );
   if (talk.readOnly && open.length === 0) return null;
   return (
     <dl className="record-group record-talk">

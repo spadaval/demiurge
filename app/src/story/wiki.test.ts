@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
+import { buildContextPacket } from "../agent/context";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type {
@@ -16,7 +17,7 @@ import {
 import { syncWorld } from "../sync/client";
 import { memorySyncState } from "../sync/state";
 import { createFetchTransport } from "../sync/transport";
-import { scopeName, topicScopeProblem } from "../talk/scope";
+import { openTopicsOn, scopeName, topicScopeProblem } from "../talk/scope";
 import { inProcessWorker } from "../worker/testing";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import { entityBacklinks } from "./queries";
@@ -39,7 +40,7 @@ import {
 import {
   migrateWorldEntries,
   prepareWiki,
-  reconcileMigratedArticles,
+  reconcileArticles,
   STARTER_FOLDERS,
   seedStarterFolders,
   starterFolderId,
@@ -885,6 +886,26 @@ describe("devices that migrate one entry differently", () => {
         ["lamp-lighter", ["actor:mara"]],
       ]);
       expect((await value(prepareWiki(storage, 7))).changes).toEqual([]);
+      // A talk topic, and its agent session, started on the phone's record
+      // before the fold still find the article.
+      const scope = { kind: "record", ref: "actor:entry-doc-mara" } as const;
+      expect(topicScopeProblem(story, scope)).toBeUndefined();
+      expect(scopeName(story, scope)).toEqual({
+        kind: "Actor",
+        name: "Mara",
+        removed: false,
+      });
+      const packet = await value(buildContextPacket(storage, scope));
+      expect(packet.sections[0]?.title).toBe("actor:mara");
+      const topic = {
+        id: "t",
+        title: "Who is she?",
+        status: "open",
+        scope,
+      } as unknown as Parameters<typeof openTopicsOn>[0][number];
+      expect(
+        openTopicsOn([topic], { kind: "record", ref: "actor:mara" }, story),
+      ).toEqual([topic]);
     }
     const records = async (storage: StorageAdapter) =>
       (await value(storage.storyRecords.list())).map(({ id, data }) => ({
@@ -894,12 +915,13 @@ describe("devices that migrate one entry differently", () => {
     expect(await records(phone.storage)).toEqual(await records(laptop.storage));
   });
 
-  test("references to a folded record move over, and a late one too", () => {
+  test("records that share a document fold; references move over, and a late one too", () => {
     const merged = run(
       {
         ...base,
         actors: [
-          ...base.actors,
+          // Two devices each linked their own record to doc-mara.
+          ...base.actors.map((a) => ({ ...a, documentId: "doc-mara" })),
           {
             id: "entry-doc-mara",
             name: "Mara",
@@ -949,8 +971,12 @@ describe("devices that migrate one entry differently", () => {
         what: { kind: "actor", id: "entry-doc-mara" },
       },
     );
-    const after = reconcileMigratedArticles(merged);
-    // The unlinked Mara of the same name takes the document and folder.
+    const after = reconcileArticles(merged);
+    // The record migration didn't make is kept, with the other's notes and
+    // folder, and an alias records where the other went.
+    expect(after.aliases).toEqual([
+      { kind: "actor", from: "entry-doc-mara", to: "mara" },
+    ]);
     expect(after.actors).toEqual([
       {
         id: "mara",
@@ -972,7 +998,7 @@ describe("devices that migrate one entry differently", () => {
       actor: "mara",
       what: { kind: "actor", id: "mara" },
     });
-    expect(reconcileMigratedArticles(after)).toEqual(after);
+    expect(reconcileArticles(after)).toEqual(after);
 
     // A reference written elsewhere to the record already folded away.
     const late = {
@@ -985,8 +1011,130 @@ describe("devices that migrate one entry differently", () => {
         },
       ],
     };
-    expect(reconcileMigratedArticles(late).facts[0]?.about).toEqual([
+    expect(reconcileArticles(late).facts[0]?.about).toEqual([
       { kind: "actor", id: "mara" },
     ]);
+  });
+  test.each(
+    adapters,
+  )("that each linked a different actor of the name settle on one (%s)", async (_, make) => {
+    const worker = inProcessWorker();
+    const laptop = device(worker, "laptop", await make());
+    const phone = device(worker, "phone", await make());
+    for (const [{ storage }, id, at] of [
+      [laptop, "mara-a", 1],
+      [phone, "mara-b", 2],
+    ] as const) {
+      await legacyEntry(storage, "doc-mara", "Mara", "person");
+      await value(
+        saveStory(
+          storage,
+          run(
+            newStory(""),
+            { type: "addActor", id, name: "Mara", kind: "person", notes: "" },
+            {
+              type: "addFact",
+              id: `about-${id}`,
+              text: "",
+              about: [{ kind: "actor", id }],
+            },
+          ),
+          at,
+        ),
+      );
+    }
+    await value(prepareWiki(laptop.storage, 3));
+    await value(prepareWiki(phone.storage, 4));
+    for (let round = 0; round < 2; round += 1) {
+      await laptop.sync();
+      await phone.sync();
+      await laptop.sync();
+      await value(prepareWiki(laptop.storage, 5 + round));
+      await value(prepareWiki(phone.storage, 5 + round));
+    }
+    const records = async (storage: StorageAdapter) =>
+      (await value(storage.storyRecords.list())).map(({ id, data }) => ({
+        id,
+        data,
+      }));
+    for (const { storage } of [laptop, phone]) {
+      const story = await value(loadStory(storage));
+      expect(story.actors.map((a) => [a.id, a.documentId])).toEqual([
+        ["mara-a", "doc-mara"],
+      ]);
+      expect(story.facts.map((f) => f.about.map(formatRef))).toEqual([
+        ["actor:mara-a"],
+        ["actor:mara-a"],
+      ]);
+      expect(story.aliases).toEqual([
+        { kind: "actor", from: "mara-b", to: "mara-a" },
+      ]);
+      expect((await value(prepareWiki(storage, 9))).changes).toEqual([]);
+    }
+    expect(await records(phone.storage)).toEqual(await records(laptop.storage));
+  });
+
+  test("a namesake added after migration stays its own record", async () => {
+    const storage = createMemoryStorage();
+    await legacyEntry(storage, "doc-mara", "Mara", "person");
+    await value(prepareWiki(storage, 1));
+    const commands: StoryCommand[] = [
+      { type: "updateActor", id: "entry-doc-mara", notes: "The queen" },
+      {
+        type: "addFact",
+        id: "crowned",
+        text: "",
+        about: [{ kind: "actor", id: "entry-doc-mara" }],
+      },
+      {
+        type: "addActor",
+        id: "another-mara",
+        name: "Mara",
+        kind: "person",
+        notes: "A different character",
+      },
+      {
+        type: "addFact",
+        id: "fisher",
+        text: "",
+        about: [{ kind: "actor", id: "another-mara" }],
+      },
+    ];
+    for (const command of commands) {
+      await value(executeStoryCommand(storage, command, 2));
+    }
+    const before = await value(loadStory(storage));
+    expect((await value(prepareWiki(storage, 3))).changes).toEqual([]);
+    expect(await value(loadStory(storage))).toEqual(before);
+    expect(before.actors.map((a) => [a.id, a.notes, a.documentId])).toEqual([
+      ["another-mara", "A different character", undefined],
+      ["entry-doc-mara", "The queen", "doc-mara"],
+    ]);
+  });
+
+  test("one document is one article: a second link is refused", () => {
+    const linked = run(
+      base,
+      { type: "setArticleDocument", ref: saltcombe, documentId: "doc-salt" },
+      { type: "addScene", id: "s", title: "S", summary: "" },
+      { type: "setSceneDocument", id: "s", documentId: "doc-scene" },
+    );
+    for (const documentId of ["doc-salt", "doc-scene"]) {
+      expect(
+        refusal(linked, {
+          type: "setArticleDocument",
+          ref: { kind: "actor", id: "mara" },
+          documentId,
+        }).message,
+      ).toContain("is already linked by");
+    }
+    // Linking a record to the document it already has is fine.
+    expect(
+      applyStoryCommand(linked, {
+        type: "setArticleDocument",
+        ref: saltcombe,
+        documentId: "doc-salt",
+      }).isOk(),
+    ).toBe(true);
   });
 });

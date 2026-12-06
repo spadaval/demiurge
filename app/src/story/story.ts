@@ -147,6 +147,17 @@ export type WorldEntity = {
 } & Article;
 
 /**
+ * A record folded into another (`reconcileArticles` in `./wiki.ts`): refs to
+ * `from` that a talk topic, an agent session or another device still holds
+ * resolve to `to` (`resolveRef`). `kind` is the kind of both.
+ */
+export type ArticleAlias = {
+  kind: "actor" | "object" | "entity";
+  from: string;
+  to: string;
+};
+
+/**
  * A folder of the World Wiki. Folders nest: `parentId` is the folder it sits
  * in, or null at the top. `order` places it among its siblings, lowest
  * first; ties fall back to the ID. The commands never put a folder inside
@@ -521,6 +532,8 @@ export type Story = {
    * Left out of the file when empty.
    */
   migratedEntries: string[];
+  /** Left out of the file when empty, as `causes` is. */
+  aliases: ArticleAlias[];
   timeline: Timeline;
 };
 
@@ -562,6 +575,24 @@ export function refExists(story: Story, ref: Ref): boolean {
   }
 }
 
+/**
+ * The record `ref` names, following aliases of folded records while the
+ * record it names is gone. A ref that names a record, or no alias, is
+ * returned as it is.
+ */
+export function resolveRef(story: Story, ref: Ref): Ref {
+  let at = ref;
+  const seen = new Set<string>();
+  while (!refExists(story, at) && at.kind !== "candidate") {
+    const { kind, id } = at;
+    const alias = story.aliases.find((a) => a.kind === kind && a.from === id);
+    if (alias === undefined || seen.has(id)) return at;
+    seen.add(id);
+    at = { kind, id: alias.to };
+  }
+  return at;
+}
+
 /** Whether the question has a chosen candidate that still exists. */
 export function isAnswered(question: OpenQuestion): boolean {
   return question.candidates.some(({ id }) => id === question.answer);
@@ -596,6 +627,7 @@ export function newStory(premise: string): Story {
     folders: [],
     wikiSeeded: false,
     migratedEntries: [],
+    aliases: [],
     timeline: emptyTimeline,
   };
 }
@@ -791,6 +823,34 @@ function checkFolder(v: JsonRecord, at: string): Check<WikiFolder> {
     parentId,
     checkNumber(v.order, `${at}.order`),
   ]).map(([id, name, parentId, order]) => ({ id, name, parentId, order }));
+}
+
+const ALIAS_KINDS = ["actor", "object", "entity"] as const;
+
+function checkAlias(v: JsonRecord, at: string): Check<ArticleAlias> {
+  const known = checkKeys(v, at, ["kind", "from", "to"]);
+  if (known.isErr()) return err(known.error);
+  return Result.combine([
+    checkOneOf(v.kind, ALIAS_KINDS, `${at}.kind`),
+    checkString(v.from, `${at}.from`),
+    checkString(v.to, `${at}.to`),
+  ]).map(([kind, from, to]) => ({ kind, from, to }));
+}
+
+const ALIAS_KEY = ({ kind, from }: ArticleAlias) => [kind, from];
+
+/** One alias per record folded away. */
+function checkAliases(value: unknown): Check<ArticleAlias[]> {
+  if (value === undefined) return ok([]);
+  return checkRecords(value, "aliases", checkAlias).andThen((aliases) => {
+    const seen = new Set<string>();
+    for (const alias of aliases) {
+      const key = JSON.stringify(ALIAS_KEY(alias));
+      if (seen.has(key)) return err(`aliases has duplicate ${key}`);
+      seen.add(key);
+    }
+    return ok(aliases);
+  });
 }
 
 function checkMigratedEntries(value: unknown): Check<string[]> {
@@ -1399,6 +1459,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "folders",
     "wikiSeeded",
     "migratedEntries",
+    "aliases",
     "timeline",
   ]);
   if (known.isErr()) return err(known.error);
@@ -1447,6 +1508,7 @@ function checkStory(value: JsonValue): Check<Story> {
       ? ok(value.wikiSeeded === true)
       : err("wikiSeeded must be true or false"),
     checkMigratedEntries(value.migratedEntries),
+    checkAliases(value.aliases),
     parseTimeline(value.timeline ?? null)
       .mapErr((message) => `timeline: ${message}`)
       .andThen(checkTimelineKeys),
@@ -1471,6 +1533,7 @@ function checkStory(value: JsonValue): Check<Story> {
       folders,
       wikiSeeded,
       migratedEntries,
+      aliases,
       timeline,
     ]): Story => ({
       version: STORY_VERSION,
@@ -1493,6 +1556,7 @@ function checkStory(value: JsonValue): Check<Story> {
       folders,
       wikiSeeded,
       migratedEntries,
+      aliases,
       timeline,
     }),
   );
@@ -1593,6 +1657,7 @@ function normalized(story: Story): Story {
     entities: byId(story.entities),
     folders: byId(story.folders),
     migratedEntries: sortedStrings(story.migratedEntries),
+    aliases: sortedBy(story.aliases, ALIAS_KEY),
     timeline: {
       ...timeline,
       events: byId(timeline.events),
@@ -1642,6 +1707,7 @@ const KEY_ORDER = [
   "folders",
   "wikiSeeded",
   "migratedEntries",
+  "aliases",
   "timeline",
   "id",
   "kind",
@@ -1720,6 +1786,7 @@ export function serializeStory(story: Story): string {
     folders,
     wikiSeeded,
     migratedEntries,
+    aliases,
     scenes,
     drives,
     ...rest
@@ -1752,6 +1819,7 @@ export function serializeStory(story: Story): string {
     ...(folders.length === 0 ? {} : { folders }),
     ...(wikiSeeded ? { wikiSeeded } : {}),
     ...(migratedEntries.length === 0 ? {} : { migratedEntries }),
+    ...(aliases.length === 0 ? {} : { aliases }),
   };
   return `${JSON.stringify(withOrderedKeys(written), null, 2)}\n`;
 }

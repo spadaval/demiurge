@@ -19,11 +19,12 @@
  *   migrated, so a record the writer later removes isn't made again. The
  *   entry itself is left in place: its fields, relations and aliases have
  *   no home in the bible yet, and the world-facts store still reads them.
- * - Two devices can migrate one entry differently: one links an actor it
- *   already holds, the other, which hasn't received that actor, makes
- *   `entry-<documentId>`. Once their records merge, every open folds the
- *   record migration made into the other one (`reconcileMigratedArticles`),
- *   so both devices settle on the same single record.
+ * - Two devices can migrate one entry differently: each links an actor of
+ *   the same name it holds and the other doesn't, or one makes
+ *   `entry-<documentId>` where the other linked. Once their records merge,
+ *   two records link one document, and every open folds one into the other
+ *   (`reconcileArticles`), so both devices settle on the same single record.
+ *   Only a shared document makes records duplicates, never a shared name.
  */
 
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
@@ -39,6 +40,9 @@ import {
   type Actor,
   type ActorKind,
   type Article,
+  type ArticleAlias,
+  refExists,
+  resolveRef,
   type Story,
   type StoryObject,
   type WikiFolder,
@@ -241,7 +245,7 @@ export function prepareWiki(storage: StorageAdapter, now: number = Date.now()) {
     storage,
     (story) =>
       pendingEntries(storage, story).map((entries) =>
-        reconcileMigratedArticles(
+        reconcileArticles(
           migrateWorldEntries(seedStarterFolders(story), entries),
         ),
       ),
@@ -379,111 +383,110 @@ function madeByMigration(record: Article & { id: string }): boolean {
   return /^[0-9]+$/.test(suffix);
 }
 
-type Identity = Actor | WorldEntity;
+type Identity = Actor | StoryObject | WorldEntity;
 
 /**
- * The record migration made that duplicates another, and the one it folds
- * into: another record linking the same document, or else an unlinked one
- * of the same kind and name, as migration on a device holding it would have
- * linked. A record migration didn't make is preferred, then the lowest ID,
- * so every device picks the same one.
+ * Two records of one collection that link the same document, and the one
+ * the other folds into. One document is one article (`setArticleDocument`
+ * refuses a second), so two only meet when a merge brings them together:
+ * two devices that migrated one legacy entry differently, each linking a
+ * record the other didn't hold. A record migration didn't make is kept,
+ * then the lowest ID, so every device picks the same one. Names are never
+ * compared: records that share a name are namesakes, not duplicates.
  */
 function duplicate<T extends Identity>(
   records: readonly T[],
 ): { from: T; into: T } | null {
-  const made = records
-    .filter(madeByMigration)
-    .sort((a, b) => compare(a.id, b.id));
-  for (const from of made) {
-    const others = records
-      .filter(
-        (other) =>
-          other.id !== from.id &&
-          (other.documentId === from.documentId ||
-            (other.documentId === undefined &&
-              other.kind === from.kind &&
-              sameName(other.name, from.name))),
-      )
-      .sort(
-        (a, b) =>
-          Number(madeByMigration(a)) - Number(madeByMigration(b)) ||
-          compare(a.id, b.id),
-      );
-    const into = others[0];
-    if (into !== undefined) return { from, into };
+  const byDocument = new Map<string, T[]>();
+  for (const record of records) {
+    if (record.documentId === undefined) continue;
+    const linked = byDocument.get(record.documentId) ?? [];
+    linked.push(record);
+    byDocument.set(record.documentId, linked);
+  }
+  const documents = [...byDocument.keys()].sort(compare);
+  for (const documentId of documents) {
+    const linked = (byDocument.get(documentId) ?? []).sort(
+      (a, b) =>
+        Number(madeByMigration(a)) - Number(madeByMigration(b)) ||
+        compare(a.id, b.id),
+    );
+    const [into, from] = linked;
+    if (into !== undefined && from !== undefined) return { from, into };
   }
   return null;
 }
 
-/** `into` with what `from` adds: its document, folder and notes. */
+/** `into` with what `from` adds: its folder and notes. */
 function folded<T extends Identity>(into: T, from: T): T {
   const notes = [into.notes, from.notes]
     .map((n) => n.trim())
     .filter((n, i, all) => n !== "" && all.indexOf(n) === i)
     .join("\n\n");
-  const documentId = into.documentId ?? from.documentId;
   const folderId = into.folderId ?? from.folderId;
-  return {
-    ...into,
-    notes,
-    ...(documentId === undefined ? {} : { documentId }),
-    ...(folderId === undefined ? {} : { folderId }),
+  return { ...into, notes, ...(folderId === undefined ? {} : { folderId }) };
+}
+
+/** Folds `from` into `into` in the collection `kind` names. */
+function fold(
+  story: Story,
+  kind: ArticleAlias["kind"],
+  from: Identity,
+  into: Identity,
+): Story {
+  const merge = <T extends Identity>(items: readonly T[]): T[] =>
+    items
+      .filter((item) => item.id !== from.id)
+      .map((item) => (item.id === into.id ? folded(item, from as T) : item));
+  const without = {
+    ...story,
+    ...(kind === "actor"
+      ? { actors: merge(story.actors) }
+      : kind === "object"
+        ? { objects: merge(story.objects) }
+        : { entities: merge(story.entities) }),
+    aliases: [
+      // An alias to `from` now leads on to `into`.
+      ...story.aliases
+        .filter((a) => !(a.kind === kind && a.from === from.id))
+        .map((a) =>
+          a.kind === kind && a.to === from.id ? { ...a, to: into.id } : a,
+        ),
+      { kind, from: from.id, to: into.id },
+    ],
   };
+  return redirectArticle(without, kind, from.id, into.id);
 }
 
 /**
- * The story with each record migration made that duplicates another folded
- * into it (see `duplicate`): what names it names the other instead, and it
- * goes. A reference to a migration-made record that is already gone, which
- * another device may still have written, is pointed at the record now
- * linking its document. Running it again changes nothing.
+ * The story with each record that shares a document with another folded
+ * into it (see `duplicate`): what names it names the other instead, its
+ * notes and folder are kept, and an alias records where it went, so a talk
+ * topic or agent session scoped to it still finds the article
+ * (`resolveRef`). A ref to a folded record that arrives later, from a
+ * device that hadn't folded it yet, is pointed on the same way. Running it
+ * again changes nothing.
  */
-export function reconcileMigratedArticles(story: Story): Story {
+export function reconcileArticles(story: Story): Story {
   let next = story;
   for (;;) {
     const actors = duplicate(next.actors);
-    if (actors !== null) {
-      const { from, into } = actors;
-      next = redirectArticle(
-        {
-          ...next,
-          actors: next.actors
-            .filter((a) => a.id !== from.id)
-            .map((a) => (a.id === into.id ? folded(into, from) : a)),
-        },
-        "actor",
-        from.id,
-        into.id,
-      );
-      continue;
-    }
-    const entities = duplicate(next.entities);
-    if (entities !== null) {
-      const { from, into } = entities;
-      next = redirectArticle(
-        {
-          ...next,
-          entities: next.entities
-            .filter((e) => e.id !== from.id)
-            .map((e) => (e.id === into.id ? folded(into, from) : e)),
-        },
-        "entity",
-        from.id,
-        into.id,
-      );
-      continue;
-    }
-    break;
+    const objects = actors === null ? duplicate(next.objects) : null;
+    const entities =
+      actors === null && objects === null ? duplicate(next.entities) : null;
+    if (actors !== null) next = fold(next, "actor", actors.from, actors.into);
+    else if (objects !== null)
+      next = fold(next, "object", objects.from, objects.into);
+    else if (entities !== null)
+      next = fold(next, "entity", entities.from, entities.into);
+    else break;
   }
-  for (const documentId of next.migratedEntries) {
-    const gone = migratedId(documentId);
-    const actor = next.actors.find((a) => a.documentId === documentId);
-    if (actor !== undefined && !next.actors.some((a) => a.id === gone)) {
-      next = redirectArticle(next, "actor", gone, actor.id);
-    }
-    const entity = next.entities.find((e) => e.documentId === documentId);
-    if (entity !== undefined && !next.entities.some((e) => e.id === gone)) {
-      next = redirectArticle(next, "entity", gone, entity.id);
+  for (const alias of next.aliases) {
+    const ref = { kind: alias.kind, id: alias.from };
+    if (refExists(next, ref)) continue;
+    const to = resolveRef(next, ref);
+    if (to.id !== alias.from && to.kind === alias.kind) {
+      next = redirectArticle(next, alias.kind, alias.from, to.id);
     }
   }
   return next;

@@ -11,7 +11,8 @@
  * (its version and world unit), `sceneOrder` (the scene IDs in telling
  * order, since scenes are kept one per record) and `wikiSeeded` (present
  * once the starter folders were made; `./wiki.ts`). A `migratedEntry`
- * record per document marks a legacy world entry already made a record.
+ * record per document marks a legacy world entry already made a record, and
+ * an `alias` record per record folded into another names the one it went to.
  *
  * Saving writes only the records whose content changed, with the caller's
  * time as `updatedAt`, and deletes the records of items the story no longer
@@ -81,6 +82,7 @@ export const STORY_RECORD_KINDS = [
   "folder",
   "wikiSeeded",
   "migratedEntry",
+  "alias",
   "timeline",
   "event",
   "position",
@@ -186,6 +188,7 @@ export function storyToRecords(
   // Every device that seeds writes this same record, so their seeds merge.
   if (story.wikiSeeded) add("wikiSeeded", [], true);
   each("migratedEntry", story.migratedEntries, (documentId) => [documentId]);
+  each("alias", story.aliases, ({ kind, from }) => [kind, from]);
   add("timeline", [], {
     version: timeline.version,
     worldUnit: timeline.worldUnit,
@@ -288,6 +291,7 @@ export function storyFromRecords(
           folders: all("folder"),
           wikiSeeded: seeded,
           migratedEntries: all("migratedEntry"),
+          aliases: all("alias"),
           timeline: {
             version: timelineMeta?.version ?? emptyTimeline.version,
             worldUnit: timelineMeta?.worldUnit ?? emptyTimeline.worldUnit,

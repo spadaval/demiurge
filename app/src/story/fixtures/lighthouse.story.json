@@ -398,6 +398,13 @@
   ],
   "wikiSeeded": true,
   "migratedEntries": ["doc-skerry-point"],
+  "aliases": [
+    {
+      "kind": "actor",
+      "from": "entry-doc-mara",
+      "to": "mara"
+    }
+  ],
   "timeline": {
     "version": 1,
     "constraints": [
