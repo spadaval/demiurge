@@ -24,6 +24,13 @@
 - `New scene` creates both a `StoredDocument` and a linked `Scene` record in `Story.scenes` atomically (or rolls back cleanly on error).
 - `app/src/app/main.tsx` wires real worlds to bible-backed layers (`app/src/layers/bible.ts`) rather than an empty `layerSource`, and `app/src/layers/state.ts` does not default `Speakers` on when a scene has zero speaker data.
 
+### 5. One Name per Linked Record (added by the lead, 2026-12-06)
+- A record that links a document owns the name: `Scene.title` for a scene's prose (`Scene.documentId`), and the entity's `name` for a Wiki article (`documentId` on `Actor`, `StoryObject`, `WorldEntity`). It is stored once, in `storyRecords`.
+- The title field of a linked sheet reads the record's name from `bible.state` and renames with the bible command (`updateScene`, `updateActor` and so on): one write through the story queue, with its failure shown by the bible's existing error.
+- Everything that shows a linked document's name resolves it from the record: tab labels, the rail, gloss entry names, and the agent's prose listing (`app/src/story/stored-prose.ts`). `StoredDocument.title` is the name only of a loose document, one no record links.
+- Nothing keeps a linked document's stored `title` in step with its record, and nothing reads it while the link exists. There is no synchronizer between the two stores. The one time it is written: removing or unlinking the record writes the record's name to the document's title, so the loose draft it leaves keeps its name.
+- Why: `worldcrafter-xwae` first stored the name twice and synced the copies. Three review rounds each found a new way for the copies to disagree (never synced, lost after a failed write, an older write replacing a newer saved title). A name stored once cannot disagree with itself.
+
 ## Hotspot Files & Seams
 - `app/src/story/story.ts`, `app/src/story/store.ts`, `app/src/story/refs.ts`, `app/src/story/commands.ts`, `app/src/story/queries.ts`, `app/src/story/tools.ts` — canonical schema, mutations, and backlinks.
 - `app/src/storage/types.ts`, `app/src/storage/world-file.ts`, `app/src/storage/indexeddb.ts` — persistence, tombstones, and backward-compatible load of existing world files (v1–v3) and IndexedDB stores (up to v5).
