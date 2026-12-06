@@ -71,3 +71,27 @@ Sumeet settled the World/Story ontology and arbitrary-folder Wiki model on 2026-
 - 1-xc01.1: fixed in 1f4db92e20557f19d4da9baba5cd168471c4b05e
 
 ## Result
+
+Closed on 2026-12-06. A fresh GPT-6.1 Sol thread that wrote none of the changes verified `master` at `3b3ed33` end to end, in headless Chrome against the production build, with its own fixtures and a scripted model endpoint. It found no new blocker. What it saw, by criterion:
+
+- **Unified storage, migration and round-trip: delivered on one device.** `cd app && bun run check` passes with 2,003 tests and 0 failures, the storage contract on both adapters included. World files of versions 1 to 3 and IndexedDB databases of versions 1 to 5 loaded with every original record kept, seeded the seven starter folders once, and round-tripped their migrated articles through export and import. All seven starter folders, once deleted, stayed deleted after a reload, with seven tombstones stored. Across devices one case is not delivered: see the first line under "Not done".
+- **Real-world manuscript and layers: delivered.** A fresh non-demo world creates a linked Scene and Plate document from "New scene". Two scenes appear in reading order, and placing them in 1954 and 1950 produces the chronology spark and "4 years before" in the apparatus. A bible change updates the layers without a reload. Speakers starts off. `bun run measure:layers` passes in all three layouts: 0 px of prose movement, and the slowest layer toggle took 32.3 ms from click to paint.
+- **Agent tool parity: delivered.** A headless runner session completed seven tool calls in a row: create a folder, create an entity, `fileArticle`, link an article document, link a scene, query backlinks, query the Wiki. The validation and runner tests pass in the full check.
+- **Human Wiki CRUD, Article, Infobox and backlinks: delivered.** In the browser: created nested folders and a place article, moved and renamed both, wrote prose, edited a fact, and reloaded with all of it kept. Deleting a folder that held an article kept the article. Deleting the article kept its prose document. "In the Manuscript" opened the scene, and the scene's gloss reference opened the article again.
+- **Demo and docs aligned: delivered.** `?demo` storage holds seven starter folders, six articles and eight linked scenes, with the legacy outline, timeline and world-entry collections empty and the real database untouched. `PRODUCT.md` and `docs/rebuild/story-model.md` describe World as diegetic and Story as narrative.
+
+The verification did not use a deployed Worker, a real model provider, other browsers, or Sumeet's own databases.
+
+**Changes to the plan.** `worldcrafter-v21q` was split: the rail's folder and article tree, which the fourth criterion credits to `worldcrafter-v21q`, was built as `worldcrafter-okua`. `worldcrafter-6xqh` (a title draft lost when an editor moves between panes) and `worldcrafter-hhu0` were added and merged. `architecture.md` §5 (a linked record owns its name) and decisions 6 and 7 were written during the mission.
+
+**Not done, and why.**
+
+- **A second device can keep two records for one legacy entry** (`worldcrafter-zvj0`, decision 7). If a device receives another device's migration before running its own, a legacy entry's new record and a same-named actor it already had stay separate. The verifier reproduced it with the sync client on both adapters. `worldcrafter-htym` merged past this finding (`3-wpul.1`) because nothing in the app calls `syncWorld` yet. `worldcrafter-zvj0` carries a Done when line for it and must not ship sync without it.
+- **A build older than this one may refuse a story holding the new record kinds** (decision 6). Accepted: the app is one deployed build, and the world file stays readable.
+- **A draft left by a removed scene keeps its last stored title, not the scene's name** (`worldcrafter-mxoa`). Copying the name wrote the whole document and could overwrite saved prose, so the copy was withdrawn.
+- **The story agent links an article's document but cannot read or write its prose** (`worldcrafter-h0zg`), and the story CLI has no Wiki commands (`worldcrafter-ao75`). Neither was in the criteria.
+- **An actor's sheet no longer lists Touches / Touched by.** The Infobox and backlinks replaced it. Counts show in the Infobox only when a fact names them with the article.
+- **The demo's note on Kesh offers an article he already has** (`worldcrafter-lc8o`), deferred from `worldcrafter-q2z9`'s review.
+- **Short names are no longer marked as mentions** ("Ardelia", "Aldric"), because the bible keeps no aliases. That is recognition, `worldcrafter-eh1z`.
+
+**Review pace.** 19 rounds for 8 items, 2.4 each. A reviewer took 3 minutes a round at the median and 16 at most. Rounds after the first found 10 new findings, 9 of them to fix now. `worldcrafter-xwae` took five rounds and `worldcrafter-htym` three; both reached the cap and were ruled on in `notes.md`.
