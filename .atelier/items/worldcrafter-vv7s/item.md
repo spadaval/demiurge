@@ -43,6 +43,7 @@ Owed to the Outcome: writers see Manuscript and World together like an IDE file 
 - Sumeet ruled out two additions to Settings on 2026-12-06: no editor-width setting (pane splits handle width), and no token-probabilities UI (deferred until logprobs in views are designed).
 - Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
 - Build the sidebar's collapse: `⌘B` and the toggle at its head, as `DESIGN.md` specifies. `worldcrafter-of0g` left it to this item.
+- Remove the sidebar's "Speaking in this scene" panel (`SpeakersPanel` in `app/src/app/rail.tsx`). `DESIGN.md`'s sidebar has no such panel, and the `Layers ▾` popover from `worldcrafter-fhxl` lists the scene's speakers with their swatches.
 
 ## Scope
 
