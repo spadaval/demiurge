@@ -9,13 +9,13 @@ import { labelOf } from "~/generate/profile";
 import { speakerTints } from "~/layers/model";
 import { storyContradictions } from "~/story/contradictions";
 import type { CommandError } from "~/workspace/workspace";
-import { KIND_DEFINITIONS } from "~/world/kinds";
 import { useServices, useStore } from "./hooks";
 import { INSPECTOR_VIEWS, inspectorCounts, parseAt } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
 import { useDocumentName } from "./names";
 import { useActiveTab } from "./tab-routes";
 import { InboxFoot, TopicsPanel } from "./topics";
+import { WikiTree } from "./wiki-tree";
 
 type RailView = "manuscript" | "world" | "topics";
 
@@ -82,7 +82,7 @@ export function Rail({
         {view === "manuscript" && (
           <ManuscriptPanel active={active} onError={onError} />
         )}
-        {view === "world" && <WorldPanel active={active} />}
+        {view === "world" && <WorldPanel />}
         {view === "topics" && <TopicsPanel active={activeTab} />}
       </div>
       <footer className="rail-foot">
@@ -118,10 +118,23 @@ function ManuscriptPanel({
   active: string | null;
   onError: (error: CommandError) => void;
 }) {
-  const { manuscript, workspace, worldIndex } = useServices();
+  const { manuscript, workspace, bible } = useServices();
   const state = useStore(manuscript.state);
   const documents = useStore(workspace.documents);
-  const entries = useStore(worldIndex.entries);
+  const bibleState = useStore(bible.state);
+  const story = bibleState.kind === "ready" ? bibleState.story : null;
+  const articles = useMemo(
+    () =>
+      new Set(
+        story === null
+          ? []
+          : [...story.actors, ...story.objects, ...story.entities].flatMap(
+              (record) =>
+                record.documentId === undefined ? [] : [record.documentId],
+            ),
+      ),
+    [story],
+  );
   const navigate = useNavigate();
   const nameOf = useDocumentName();
   const titleOf = (id: string) => nameOf(id) ?? "Untitled";
@@ -136,9 +149,9 @@ function ManuscriptPanel({
   };
 
   const view = state.kind === "ready" ? state.view : null;
-  // Documents that are no scene's prose and no world entry: drafts.
+  // Documents that are no scene's prose and no Wiki article's: drafts.
   const loose = documents.filter(
-    (document) => !view?.scenes.has(document.id) && !entries.has(document.id),
+    (document) => !view?.scenes.has(document.id) && !articles.has(document.id),
   );
   return (
     <>
@@ -445,59 +458,11 @@ function InspectSection() {
   );
 }
 
-function WorldPanel({ active }: { active: string | null }) {
+function WorldPanel() {
   return (
     <>
       <InspectSection />
-      <WorldEntries active={active} />
-    </>
-  );
-}
-
-function WorldEntries({ active }: { active: string | null }) {
-  const { worldIndex, workspace } = useServices();
-  const entries = useStore(worldIndex.entries);
-  const documents = useStore(workspace.documents);
-  const listed = documents.filter(
-    (document) =>
-      entries.get(document.id)?.kind !== undefined &&
-      entries.get(document.id)?.kind !== "scene",
-  );
-  if (listed.length === 0) {
-    return <p className="rail-empty rail-section">No world entries yet.</p>;
-  }
-  const kinds = [...new Set(listed.map((d) => entries.get(d.id)?.kind))];
-  return (
-    <>
-      {kinds.map((kind) =>
-        kind === undefined ? null : (
-          <section
-            key={kind}
-            className="rail-section"
-            aria-labelledby={`rail-kind-${kind}`}
-          >
-            <div className="rail-label">
-              <h2 id={`rail-kind-${kind}`}>{KIND_DEFINITIONS[kind].label}</h2>
-            </div>
-            <ul className="document-list">
-              {listed
-                .filter((d) => entries.get(d.id)?.kind === kind)
-                .sort((a, b) => a.title.localeCompare(b.title))
-                .map((document) => (
-                  <li key={document.id}>
-                    <Link
-                      to="/doc/$documentId"
-                      params={{ documentId: document.id }}
-                      aria-current={document.id === active ? "page" : undefined}
-                    >
-                      {document.title}
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </section>
-        ),
-      )}
+      <WikiTree />
     </>
   );
 }
