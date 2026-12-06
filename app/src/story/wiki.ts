@@ -1,0 +1,357 @@
+/**
+ * The World Wiki's place in the story bible: the starter folders a world
+ * begins with, the one-time move of legacy world entries into bible records,
+ * and the folder tree as a reader sees it.
+ *
+ * An article is an actor, an object or a world entity (`Article` in
+ * `./story.ts`); its prose is the Plate document its `documentId` names.
+ * Folders are `WikiFolder` records, kept in `storyRecords` like every other
+ * part of the bible, so they sync and go into the world file with it.
+ *
+ * Both one-time steps run when a world opens (`prepareWiki`) and are safe to
+ * run on every open and on every device:
+ * - Starter folders are made only while the bible has no `wikiSeeded` mark
+ *   and no folders, and the mark is set either way, so deleting them never
+ *   brings them back. Their IDs and the mark's are the same on every
+ *   device, so two devices that each seed an empty world merge into one set.
+ * - Each legacy entry (`WorldEntry`, keyed by its document) becomes one
+ *   record linked to the same document, and its document ID is marked
+ *   migrated, so a record the writer later removes isn't made again. The
+ *   entry itself is left in place: its fields, relations and aliases have
+ *   no home in the bible yet, and the world-facts store still reads them.
+ */
+
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import type {
+  JsonValue,
+  StorageAdapter,
+  StorageError,
+  WorldEntry,
+} from "../storage/types";
+import { updateStory } from "./store";
+import {
+  type Actor,
+  type ActorKind,
+  type Story,
+  type StoryObject,
+  type WikiFolder,
+  WORLD_ENTITY_KINDS,
+  type WorldEntity,
+  type WorldEntityKind,
+} from "./story";
+
+/** The folders a new world starts with, in the order they are shown. */
+export const STARTER_FOLDERS: readonly WikiFolder[] = (
+  [
+    ["people", "People"],
+    ["organizations", "Organizations"],
+    ["places", "Places"],
+    ["cultures", "Cultures"],
+    ["magic", "Magic"],
+    ["objects", "Objects"],
+    ["history", "History"],
+  ] as const
+).map(([slug, name], order) => ({
+  id: starterFolderId(slug),
+  name,
+  parentId: null,
+  order,
+}));
+
+/** The ID of a starter folder: the same on every device. */
+export function starterFolderId(slug: string): string {
+  return `starter-${slug}`;
+}
+
+/**
+ * The story with the starter folders, if it has never had them and has no
+ * folders, and marked as seeded either way.
+ */
+export function seedStarterFolders(story: Story): Story {
+  if (story.wikiSeeded) return story;
+  return {
+    ...story,
+    wikiSeeded: true,
+    folders: story.folders.length === 0 ? [...STARTER_FOLDERS] : story.folders,
+  };
+}
+
+/** What a legacy world entry tells the bible: its document, kind and name. */
+export type LegacyEntry = {
+  documentId: string;
+  kind: LegacyKind;
+  /** The document's title, or the entry's canonical name without one. */
+  name: string;
+};
+
+/** The kinds a legacy entry can have (`KINDS` in `src/world/kinds.ts`). */
+export type LegacyKind = ActorKind | WorldEntityKind | "scene";
+
+const LEGACY_KINDS: readonly LegacyKind[] = [
+  "person",
+  "organization",
+  "scene",
+  ...WORLD_ENTITY_KINDS,
+];
+
+/** The starter folder each legacy kind is filed in, while that folder exists. */
+const KIND_FOLDERS: Partial<Record<LegacyKind, string>> = {
+  person: starterFolderId("people"),
+  organization: starterFolderId("organizations"),
+  place: starterFolderId("places"),
+  culture: starterFolderId("cultures"),
+  magic_system: starterFolderId("magic"),
+};
+
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** `base`, or `base-2`, `base-3`… if that is taken. */
+function freeId(base: string, items: readonly { id: string }[]): string {
+  const taken = new Set(items.map((item) => item.id));
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/**
+ * The story with each legacy entry not yet migrated made a record linked to
+ * its document: an actor for a person or organization, an entity for the
+ * other kinds. An actor or entity of the same kind and name that has no
+ * document yet is linked instead of made twice, and an entry whose document
+ * a record already links is only marked. A scene entry is skipped: scenes
+ * are linked to their documents by `Scene.documentId`.
+ */
+export function migrateWorldEntries(
+  story: Story,
+  entries: readonly LegacyEntry[],
+): Story {
+  let next = story;
+  const migrated = new Set(story.migratedEntries);
+  const sorted = [...entries].sort((a, b) =>
+    a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0,
+  );
+  for (const entry of sorted) {
+    if (entry.kind === "scene" || migrated.has(entry.documentId)) continue;
+    migrated.add(entry.documentId);
+    next = migrateEntry(next, entry);
+  }
+  return { ...next, migratedEntries: [...migrated] };
+}
+
+function migrateEntry(story: Story, entry: LegacyEntry): Story {
+  const { documentId, kind, name } = entry;
+  if (kind === "scene") return story;
+  const linked = (record: { documentId?: string }) =>
+    record.documentId === documentId;
+  if (
+    story.actors.some(linked) ||
+    story.objects.some(linked) ||
+    story.entities.some(linked)
+  ) {
+    return story;
+  }
+  const folder = KIND_FOLDERS[kind];
+  const filed =
+    folder !== undefined && story.folders.some((f) => f.id === folder)
+      ? { folderId: folder }
+      : {};
+  const base = `entry-${documentId}`;
+  if (kind === "person" || kind === "organization") {
+    const match = story.actors.find(
+      (a) =>
+        a.kind === kind && a.documentId === undefined && sameName(a.name, name),
+    );
+    if (match !== undefined) {
+      return {
+        ...story,
+        actors: story.actors.map(
+          (a): Actor => (a === match ? { ...a, documentId } : a),
+        ),
+      };
+    }
+    const actor: Actor = {
+      id: freeId(base, story.actors),
+      name,
+      kind,
+      notes: "",
+      documentId,
+      ...filed,
+    };
+    return { ...story, actors: [...story.actors, actor] };
+  }
+  const match = story.entities.find(
+    (e) =>
+      e.kind === kind && e.documentId === undefined && sameName(e.name, name),
+  );
+  if (match !== undefined) {
+    return {
+      ...story,
+      entities: story.entities.map(
+        (e): WorldEntity => (e === match ? { ...e, documentId } : e),
+      ),
+    };
+  }
+  const entity: WorldEntity = {
+    id: freeId(base, story.entities),
+    name,
+    kind,
+    notes: "",
+    documentId,
+    ...filed,
+  };
+  return { ...story, entities: [...story.entities, entity] };
+}
+
+const isRecord = (value: JsonValue): value is { [key: string]: JsonValue } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The kind and canonical name a legacy entry's facts hold, or null when they
+ * hold no known kind. Only these two are read, so an entry whose other
+ * facts are malformed still migrates.
+ */
+export function legacyEntryKind(
+  entry: WorldEntry,
+): { kind: LegacyKind; canonicalName: string } | null {
+  const { facts } = entry;
+  if (!isRecord(facts)) return null;
+  const kind = LEGACY_KINDS.find((k) => k === facts.kind);
+  if (kind === undefined) return null;
+  const canonicalName =
+    typeof facts.canonicalName === "string" ? facts.canonicalName : "";
+  return { kind, canonicalName };
+}
+
+/**
+ * Seeds the starter folders and migrates legacy world entries in the stored
+ * bible, as one step against other commands on this adapter. Run when a
+ * world opens, by a tab that may write; when there is nothing to do, it
+ * writes nothing. Only the documents of entries still to migrate are read.
+ */
+export function prepareWiki(storage: StorageAdapter, now: number = Date.now()) {
+  return updateStory(
+    storage,
+    (story) =>
+      pendingEntries(storage, story).map((entries) =>
+        migrateWorldEntries(seedStarterFolders(story), entries),
+      ),
+    now,
+  );
+}
+
+function pendingEntries(
+  storage: StorageAdapter,
+  story: Story,
+): ResultAsync<LegacyEntry[], StorageError> {
+  const migrated = new Set(story.migratedEntries);
+  return storage.worldEntries.list().andThen((stored) => {
+    const pending = stored.flatMap((entry) => {
+      const read = legacyEntryKind(entry);
+      return read === null ||
+        read.kind === "scene" ||
+        migrated.has(entry.documentId)
+        ? []
+        : [{ entry, ...read }];
+    });
+    return ResultAsync.combine(
+      pending.map(({ entry, kind, canonicalName }) =>
+        storage.documents
+          .load(entry.documentId)
+          .map((document) => document.title)
+          .orElse((error) =>
+            error.kind === "not_found"
+              ? okAsync<string, StorageError>("")
+              : errAsync(error),
+          )
+          .map(
+            (title): LegacyEntry => ({
+              documentId: entry.documentId,
+              kind,
+              name: title.trim() === "" ? canonicalName : title.trim(),
+            }),
+          ),
+      ),
+    );
+  });
+}
+
+/** A folder and what it holds, as `wikiTree` gives it. */
+export type WikiTreeFolder = {
+  folder: WikiFolder;
+  folders: WikiTreeFolder[];
+  articles: WikiArticle[];
+};
+
+/** An article as the tree lists it. */
+export type WikiArticle =
+  | { kind: "actor"; record: Actor }
+  | { kind: "object"; record: StoryObject }
+  | { kind: "entity"; record: WorldEntity };
+
+/** The Wiki's top level: folders, then articles in no folder. */
+export type WikiTree = {
+  folders: WikiTreeFolder[];
+  articles: WikiArticle[];
+};
+
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The folders as a tree, each with its articles: folders by `order` then ID,
+ * articles by name then ID. A folder whose parent is missing, or which a
+ * merge left in a loop of parents, is shown at the top (what is inside it
+ * stays inside it), and so is an article
+ * whose folder is missing, so nothing the bible holds is hidden.
+ */
+export function wikiTree(story: Story): WikiTree {
+  const byId = new Map(story.folders.map((f) => [f.id, f]));
+  /** Whether the folder's parents lead back to it. */
+  const inLoop = (folder: WikiFolder): boolean => {
+    const seen = new Set<string>();
+    let at = folder.parentId;
+    while (at !== null && !seen.has(at)) {
+      if (at === folder.id) return true;
+      seen.add(at);
+      at = byId.get(at)?.parentId ?? null;
+    }
+    return false;
+  };
+  /**
+   * The parent a folder is shown in: null when it is missing or the folder
+   * is in a loop. Cutting each loop there leaves no loop to show.
+   */
+  const shownParent = (folder: WikiFolder): string | null =>
+    folder.parentId === null || !byId.has(folder.parentId) || inLoop(folder)
+      ? null
+      : folder.parentId;
+  const articles: WikiArticle[] = [
+    ...story.actors.map((record): WikiArticle => ({ kind: "actor", record })),
+    ...story.objects.map((record): WikiArticle => ({ kind: "object", record })),
+    ...story.entities.map(
+      (record): WikiArticle => ({ kind: "entity", record }),
+    ),
+  ].sort(
+    (a, b) =>
+      compare(a.record.name, b.record.name) ||
+      compare(a.record.id, b.record.id),
+  );
+  const articlesIn = (folderId: string | null) =>
+    articles.filter(({ record }) => {
+      const at =
+        record.folderId !== undefined && byId.has(record.folderId)
+          ? record.folderId
+          : null;
+      return at === folderId;
+    });
+  const foldersIn = (parentId: string | null): WikiTreeFolder[] =>
+    story.folders
+      .filter((f) => shownParent(f) === parentId)
+      .sort((a, b) => a.order - b.order || compare(a.id, b.id))
+      .map((folder) => ({
+        folder,
+        folders: foldersIn(folder.id),
+        articles: articlesIn(folder.id),
+      }));
+  return { folders: foldersIn(null), articles: articlesIn(null) };
+}

@@ -3,7 +3,7 @@ import { errAsync, type ResultAsync } from "neverthrow";
 import type { ToolCall } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
-import type { StoryCommandType } from "./commands";
+import type { ToolCommandType } from "./commands";
 import documentsFile from "./fixtures/lighthouse.documents.json";
 import { loadStory, saveStory } from "./store";
 import { parseStory, type Story } from "./story";
@@ -68,7 +68,7 @@ const writeTimes = async () =>
   (await value(storage.storyRecords.list())).map((r) => r.updatedAt);
 
 describe("the registry", () => {
-  const COMMANDS: Record<StoryCommandType, true> = {
+  const COMMANDS: Record<ToolCommandType, true> = {
     setPremise: true,
     addActor: true,
     updateActor: true,

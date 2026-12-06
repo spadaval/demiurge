@@ -53,6 +53,7 @@ const RECORD_KINDS: Record<Ref["kind"], string> = {
   version: "Version",
   knowledge: "Knowledge",
   object: "Object",
+  entity: "World entity",
   count: "Count",
 };
 

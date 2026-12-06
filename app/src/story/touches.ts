@@ -32,6 +32,7 @@ export const TOUCH_KINDS: readonly TouchKind[] = [
   "version",
   "knowledge",
   "object",
+  "entity",
   "count",
 ];
 
@@ -128,6 +129,8 @@ export function refLabel(story: Story, ref: Ref, depth = 0): string {
         return story.versions.find((v) => v.id === ref.id)?.text ?? "";
       case "object":
         return story.objects.find((o) => o.id === ref.id)?.name ?? "";
+      case "entity":
+        return story.entities.find((e) => e.id === ref.id)?.name ?? "";
       case "count":
         return story.counts.find((c) => c.id === ref.id)?.label ?? "";
       case "knowledge": {
@@ -518,6 +521,7 @@ function grouped(story: Story, links: Link[], subject: Ref): TouchGroups {
     version: [],
     knowledge: [],
     object: [],
+    entity: [],
     count: [],
   };
   const seen = new Map<string, Touch>();

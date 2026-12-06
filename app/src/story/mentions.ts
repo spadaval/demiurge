@@ -207,6 +207,9 @@ export function storyTexts(story: Story): Text[] {
   for (const o of story.objects) {
     add({ kind: "object", id: o.id }, { name: o.name, notes: o.notes });
   }
+  for (const e of story.entities) {
+    add({ kind: "entity", id: e.id }, { name: e.name, notes: e.notes });
+  }
   for (const c of story.counts) {
     add(
       { kind: "count", id: c.id },
@@ -265,6 +268,8 @@ function nameOf(story: Story, ref: Ref): { field: string; value: string } {
       return { field: "", value: "" };
     case "object":
       return { field: "name", value: find(story.objects)?.name ?? "" };
+    case "entity":
+      return { field: "name", value: find(story.entities)?.name ?? "" };
     case "count":
       return { field: "label", value: find(story.counts)?.label ?? "" };
     case "candidate":

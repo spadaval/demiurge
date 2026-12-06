@@ -260,6 +260,8 @@ function refName(story: Story, ref: Ref): string {
     }
     case "object":
       return named(story.objects.find((o) => o.id === ref.id)?.name);
+    case "entity":
+      return named(story.entities.find((e) => e.id === ref.id)?.name);
     case "count":
       return named(story.counts.find((c) => c.id === ref.id)?.label);
   }

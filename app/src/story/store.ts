@@ -7,9 +7,11 @@
  * keeps the same ID on every device and a sync can merge the bible record by
  * record: `actor/mara`, `cause/storm/wreck`, `position/storm/world`. Parts
  * are URI-encoded, so a `/` inside an ID can't make two items collide.
- * Three records are singletons: `story` (version and premise), `timeline`
- * (its version and world unit) and `sceneOrder` (the scene IDs in telling
- * order, since scenes are kept one per record).
+ * Four records are singletons: `story` (version and premise), `timeline`
+ * (its version and world unit), `sceneOrder` (the scene IDs in telling
+ * order, since scenes are kept one per record) and `wikiSeeded` (present
+ * once the starter folders were made; `./wiki.ts`). A `migratedEntry`
+ * record per document marks a legacy world entry already made a record.
  *
  * Saving writes only the records whose content changed, with the caller's
  * time as `updatedAt`, and deletes the records of items the story no longer
@@ -75,6 +77,10 @@ export const STORY_RECORD_KINDS = [
   "participant",
   "count",
   "membership",
+  "entity",
+  "folder",
+  "wikiSeeded",
+  "migratedEntry",
   "timeline",
   "event",
   "position",
@@ -175,6 +181,11 @@ export function storyToRecords(
   ]);
   each("count", story.counts, byId);
   each("membership", story.memberships, byId);
+  each("entity", story.entities, byId);
+  each("folder", story.folders, byId);
+  // Every device that seeds writes this same record, so their seeds merge.
+  if (story.wikiSeeded) add("wikiSeeded", [], true);
+  each("migratedEntry", story.migratedEntries, (documentId) => [documentId]);
   add("timeline", [], {
     version: timeline.version,
     worldUnit: timeline.worldUnit,
@@ -242,6 +253,7 @@ export function storyFromRecords(
   return single("story").andThen((meta) =>
     single("timeline").andThen((timelineMeta) =>
       single("sceneOrder").andThen((order) => {
+        const seeded = all("wikiSeeded").length > 0;
         if (meta !== null && !isRecord(meta)) {
           return invalid("record story must be an object");
         }
@@ -272,6 +284,10 @@ export function storyFromRecords(
           participants: all("participant"),
           counts: all("count"),
           memberships: all("membership"),
+          entities: all("entity"),
+          folders: all("folder"),
+          wikiSeeded: seeded,
+          migratedEntries: all("migratedEntry"),
           timeline: {
             version: timelineMeta?.version ?? emptyTimeline.version,
             worldUnit: timelineMeta?.worldUnit ?? emptyTimeline.worldUnit,
@@ -441,6 +457,27 @@ export function saveStory(
   now: number = Date.now(),
 ) {
   return serialised(storage, () => saveNow(storage, story, now), onThrow);
+}
+
+/**
+ * Gives the stored bible to `change` and saves the story it resolves with,
+ * as one step against other commands on this adapter, so nothing written
+ * between the read and the save is lost. `change` may read other
+ * collections; only the bible is written.
+ */
+export function updateStory<E>(
+  storage: StorageAdapter,
+  change: (story: Story) => ResultAsync<Story, E>,
+  now: number = Date.now(),
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage)
+        .andThen((story) => change(story))
+        .andThen((next) => saveNow(storage, next, now)),
+    onThrow,
+  );
 }
 
 /**

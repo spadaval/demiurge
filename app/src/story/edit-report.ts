@@ -215,7 +215,7 @@ function alsoRemoved(
       .filter(({ id }) => !now.some((n) => n.id === id) && !named(kind, id))
       .map(({ id }) => describe(before, { kind, id }));
   // A participant removed on its own isn't news; one that went with its
-  // event, actor or object is.
+  // event, actor, object or entity is.
   const key = (p: Participant) => JSON.stringify(PARTICIPANT_KEY(p));
   const participants =
     command.type === "removeParticipant"

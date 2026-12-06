@@ -39,6 +39,7 @@ import {
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
   type Story,
+  WORLD_ENTITY_KIND_WORDS,
 } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel, type Touch } from "~/story/touches";
@@ -1670,6 +1671,7 @@ const KIND_LABELS: Record<Ref["kind"], string> = {
   version: "Version",
   knowledge: "Knowledge",
   object: "Object",
+  entity: "World entity",
   count: "Count",
 };
 
@@ -1685,6 +1687,7 @@ const KIND_GROUPS: Record<Ref["kind"], string> = {
   version: "Versions",
   knowledge: "Knowledge",
   object: "Objects",
+  entity: "World entities",
   count: "Counts",
 };
 
@@ -2228,6 +2231,16 @@ function recordFields(story: Story, ref: Ref): Field[][] {
       const o = story.objects.find((x) => x.id === ref.id);
       if (!o) return [];
       return [[{ label: "Notes", value: text(o.notes), wide: true }]];
+    }
+    case "entity": {
+      const e = story.entities.find((x) => x.id === ref.id);
+      if (!e) return [];
+      return [
+        [
+          { label: "Kind", value: text(WORLD_ENTITY_KIND_WORDS[e.kind]) },
+          { label: "Notes", value: text(e.notes), wide: true },
+        ],
+      ];
     }
     case "count": {
       const c = story.counts.find((x) => x.id === ref.id);
