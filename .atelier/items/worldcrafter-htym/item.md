@@ -28,7 +28,7 @@ Walking skeleton for Mission `worldcrafter-ux8o`: establish one canonical World 
 - [x] `Actor` and `StoryObject` in `app/src/story/story.ts` support optional `documentId` and `folderId`; non-actor world entities (`place`, `culture`, `magic_system`, `technology`, `natural_law`, `species`, `note`) are first-class records in `Story` and valid `Ref` targets across `Fact.about`, `Event` participants, `OpenQuestion.about`, `Scene` links, `Knowledge.what`, and `Talk` (`TopicScope`).
 - [x] `WikiFolder` records (`id`, `name`, `parentId`, `order`) persist in `storyRecords` with sync tombstones, cycle prevention on re-parenting, and safe delete behavior that never drops child articles or Plate documents.
 - [x] Starter folders (`People`, `Organizations`, `Places`, `Cultures`, `Magic`, `Objects`, `History`, using deterministic IDs to prevent sync duplicates) seed **once** when a persisted marker in `storyRecords` is absent and no folders exist yet (including on the existing `default` world), and never re-seed after user deletion.
-- [x] Existing legacy `worldEntries` in stored worlds or imported world files migrate cleanly into unified entities preserving their `documentId` and prose without duplication, covered by migration tests.
+- [x] Existing legacy `worldEntries` in stored worlds or imported world files migrate into unified entities, one record per entry, preserving their `documentId` and prose, covered by migration tests. An entry links to an existing unlinked record of the same kind and name when the migrating device holds one. What happens when a device receives another device's migration first is left to `worldcrafter-zvj0` (decision 7 in the mission's `decisions.md`).
 - [x] Pure `entityBacklinks(story, ref)` query in `app/src/story/queries.ts` returns every `Scene` (in telling order, with link kinds) and every `Fact`, `Event`, `Drive`, and `OpenQuestion` referencing `ref`.
 - [x] Storage contract tests (memory + IndexedDB) and `world-file.ts` JSON export/import tests pass round-trip, and existing world files (versions `1–3`, `world-file.ts:60`) and IndexedDB databases (up to version `5`, `indexeddb.ts:38`) load without data loss.
 - [x] A test proves that two devices which each seed starter folders in an empty world hold one set of starter folders after their records merge, because the folder IDs and the marker ID are deterministic (plan review `1-pw7v.8`).
@@ -72,9 +72,23 @@ Regressions run through `syncWorld` and the in-process Worker, over memory and I
 - A namesake added after migration survives reopening.
 - A second link to one document is refused.
 
+Round 3 ruling. Review 3-wpul kept one finding, 3-wpul.1: a device that receives another device's migration (its `entry-<documentId>` record and `migratedEntry` marker) before it migrates never links its own unlinked same-name actor, so both records stay. The review hit the 3-round cap, and the lead ruled to merge without fixing it. The case needs two devices to sync, the app does not call `syncWorld` yet, and the case now sits with `worldcrafter-zvj0` (decision 7 in `.atelier/missions/worldcrafter-ux8o/decisions.md`). The ruling changed the fourth Done when line: migration promises one record per entry, and links an existing same-kind, same-name record only when the migrating device holds one. 3-wpul.4, a folded topic's World link still pointing at the removed ID, is a lead note on `worldcrafter-v21q`.
+
+Master was merged into the branch in `70dd690`. One file conflicted: `app/src/app/services.ts`. This branch added the `prepareWiki` step after `createBible`, and master (worldcrafter-xwae) moved `createAppManuscript(workspace, world, bible)` to after the bible as well. Both are kept: the Wiki preparation runs first, then the manuscript is created from the bible. The merge commit also brings master's lifecycle status changes for worldcrafter-of0g, worldcrafter-oo8z and worldcrafter-xwae, which the pre-commit hook reads as edits on this branch. It was committed with `ATELIER_SKIP` saying so.
+
+`cd app && bun run check` on the merged branch ends:
+
+```
+ 1871 pass
+ 0 fail
+ 227161 expect() calls
+Ran 1871 tests across 93 files. [58.76s]
+```
+
 ### Responses
 
 - 1-eu54.1: fixed in 2a0c8d224e5a5fc46fc5b867803e7a91b9b1414f
 - 2-gj66.1: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
 - 2-gj66.2: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
 - 2-gj66.3: fixed in 08d5ebdd3c6f47ccf442bc0810a0aa657fe5b039
+- 3-wpul.1: not built: Needs two devices to sync, and the app does not call syncWorld yet; the lead ruled it to worldcrafter-zvj0 (decision 7).
