@@ -19,3 +19,7 @@ The Layers popover has no "none in this scene" hint, because the button cannot y
 Round 3 asked for changes: a write retried after a storage reconnect slipped past the import's lock and saved over imported records. The finding is real and the third on one seam. The implementer's fix (`46b6d24`, the lock checked on every attempt) was already committed, but the lead read the seal and found it does not wait for a command that started before it, so a fourth finding was in plain sight.
 
 Ruling: fix it, and not with another patch to the lock. `architecture.md` §4 now says an import runs alone, in an `?import` page that starts no services. `worldcrafter-ah3e` removes the seal from `app/src/workspace/connection.ts` and the import from the live Settings sheet, keeps the one-transaction emptiness rule in the storage adapters, and submits round 4. This also takes a lock out of the path every write goes through.
+
+## 2026-12-06: `worldcrafter-rmce` landed without a context menu
+
+The lead's note asked for an "Open to the side" entry in a reference's context menu. The app has no context menu anywhere and `DESIGN.md` describes none in detail, so the implementer left it out; `⌘`/`Ctrl`-click opens a reference beside. Accepted: the entry is now part of `worldcrafter-5eu0`, with the tab menu, outside the mission.
