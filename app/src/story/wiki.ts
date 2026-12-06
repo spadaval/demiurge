@@ -19,6 +19,11 @@
  *   migrated, so a record the writer later removes isn't made again. The
  *   entry itself is left in place: its fields, relations and aliases have
  *   no home in the bible yet, and the world-facts store still reads them.
+ * - Two devices can migrate one entry differently: one links an actor it
+ *   already holds, the other, which hasn't received that actor, makes
+ *   `entry-<documentId>`. Once their records merge, every open folds the
+ *   record migration made into the other one (`reconcileMigratedArticles`),
+ *   so both devices settle on the same single record.
  */
 
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
@@ -28,10 +33,12 @@ import type {
   StorageError,
   WorldEntry,
 } from "../storage/types";
+import { redirectArticle } from "./commands";
 import { updateStory } from "./store";
 import {
   type Actor,
   type ActorKind,
+  type Article,
   type Story,
   type StoryObject,
   type WikiFolder,
@@ -156,7 +163,7 @@ function migrateEntry(story: Story, entry: LegacyEntry): Story {
     folder !== undefined && story.folders.some((f) => f.id === folder)
       ? { folderId: folder }
       : {};
-  const base = `entry-${documentId}`;
+  const base = migratedId(documentId);
   if (kind === "person" || kind === "organization") {
     const match = story.actors.find(
       (a) =>
@@ -234,7 +241,9 @@ export function prepareWiki(storage: StorageAdapter, now: number = Date.now()) {
     storage,
     (story) =>
       pendingEntries(storage, story).map((entries) =>
-        migrateWorldEntries(seedStarterFolders(story), entries),
+        reconcileMigratedArticles(
+          migrateWorldEntries(seedStarterFolders(story), entries),
+        ),
       ),
     now,
   );
@@ -354,4 +363,128 @@ export function wikiTree(story: Story): WikiTree {
         articles: articlesIn(folder.id),
       }));
   return { folders: foldersIn(null), articles: articlesIn(null) };
+}
+
+/** The ID migration gives the record it makes for a document's entry. */
+const migratedId = (documentId: string) => `entry-${documentId}`;
+
+/** Whether migration made this record: its ID is built from its document. */
+function madeByMigration(record: Article & { id: string }): boolean {
+  const { documentId, id } = record;
+  if (documentId === undefined) return false;
+  const base = migratedId(documentId);
+  if (id === base) return true;
+  // `freeId` adds `-2`, `-3`… when the ID was taken.
+  const suffix = id.startsWith(`${base}-`) ? id.slice(base.length + 1) : "";
+  return /^[0-9]+$/.test(suffix);
+}
+
+type Identity = Actor | WorldEntity;
+
+/**
+ * The record migration made that duplicates another, and the one it folds
+ * into: another record linking the same document, or else an unlinked one
+ * of the same kind and name, as migration on a device holding it would have
+ * linked. A record migration didn't make is preferred, then the lowest ID,
+ * so every device picks the same one.
+ */
+function duplicate<T extends Identity>(
+  records: readonly T[],
+): { from: T; into: T } | null {
+  const made = records
+    .filter(madeByMigration)
+    .sort((a, b) => compare(a.id, b.id));
+  for (const from of made) {
+    const others = records
+      .filter(
+        (other) =>
+          other.id !== from.id &&
+          (other.documentId === from.documentId ||
+            (other.documentId === undefined &&
+              other.kind === from.kind &&
+              sameName(other.name, from.name))),
+      )
+      .sort(
+        (a, b) =>
+          Number(madeByMigration(a)) - Number(madeByMigration(b)) ||
+          compare(a.id, b.id),
+      );
+    const into = others[0];
+    if (into !== undefined) return { from, into };
+  }
+  return null;
+}
+
+/** `into` with what `from` adds: its document, folder and notes. */
+function folded<T extends Identity>(into: T, from: T): T {
+  const notes = [into.notes, from.notes]
+    .map((n) => n.trim())
+    .filter((n, i, all) => n !== "" && all.indexOf(n) === i)
+    .join("\n\n");
+  const documentId = into.documentId ?? from.documentId;
+  const folderId = into.folderId ?? from.folderId;
+  return {
+    ...into,
+    notes,
+    ...(documentId === undefined ? {} : { documentId }),
+    ...(folderId === undefined ? {} : { folderId }),
+  };
+}
+
+/**
+ * The story with each record migration made that duplicates another folded
+ * into it (see `duplicate`): what names it names the other instead, and it
+ * goes. A reference to a migration-made record that is already gone, which
+ * another device may still have written, is pointed at the record now
+ * linking its document. Running it again changes nothing.
+ */
+export function reconcileMigratedArticles(story: Story): Story {
+  let next = story;
+  for (;;) {
+    const actors = duplicate(next.actors);
+    if (actors !== null) {
+      const { from, into } = actors;
+      next = redirectArticle(
+        {
+          ...next,
+          actors: next.actors
+            .filter((a) => a.id !== from.id)
+            .map((a) => (a.id === into.id ? folded(into, from) : a)),
+        },
+        "actor",
+        from.id,
+        into.id,
+      );
+      continue;
+    }
+    const entities = duplicate(next.entities);
+    if (entities !== null) {
+      const { from, into } = entities;
+      next = redirectArticle(
+        {
+          ...next,
+          entities: next.entities
+            .filter((e) => e.id !== from.id)
+            .map((e) => (e.id === into.id ? folded(into, from) : e)),
+        },
+        "entity",
+        from.id,
+        into.id,
+      );
+      continue;
+    }
+    break;
+  }
+  for (const documentId of next.migratedEntries) {
+    const gone = migratedId(documentId);
+    const actor = next.actors.find((a) => a.documentId === documentId);
+    if (actor !== undefined && !next.actors.some((a) => a.id === gone)) {
+      next = redirectArticle(next, "actor", gone, actor.id);
+    }
+    const entity = next.entities.find((e) => e.documentId === documentId);
+    if (entity !== undefined && !next.entities.some((e) => e.id === gone)) {
+      next = redirectArticle(next, "entity", gone, entity.id);
+    }
+  }
+  return next;
 }

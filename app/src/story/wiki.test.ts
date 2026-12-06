@@ -13,7 +13,11 @@ import {
   importWorld,
   WORLD_FILE_FORMAT,
 } from "../storage/world-file";
+import { syncWorld } from "../sync/client";
+import { memorySyncState } from "../sync/state";
+import { createFetchTransport } from "../sync/transport";
 import { scopeName, topicScopeProblem } from "../talk/scope";
+import { inProcessWorker } from "../worker/testing";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import { entityBacklinks } from "./queries";
 import { formatRef, parseRef } from "./refs";
@@ -35,6 +39,7 @@ import {
 import {
   migrateWorldEntries,
   prepareWiki,
+  reconcileMigratedArticles,
   STARTER_FOLDERS,
   seedStarterFolders,
   starterFolderId,
@@ -787,5 +792,201 @@ describe("entityBacklinks", () => {
       { id: "s", title: "S", index: 0, links: ["actor", "viewpoint"] },
     ]);
     expect(links.drives).toEqual([{ id: "keep", how: ["actor"] }]);
+  });
+});
+
+describe("devices that migrate one entry differently", () => {
+  /** A device: its store and a sync with the shared Worker. */
+  function device(
+    worker: ReturnType<typeof inProcessWorker>,
+    deviceId: string,
+    storage: StorageAdapter,
+  ) {
+    const transport = createFetchTransport({
+      worldId: "w",
+      fetch: worker.fetch,
+    });
+    const state = memorySyncState();
+    return {
+      storage,
+      sync: () => value(syncWorld({ storage, transport, state, deviceId })),
+    };
+  }
+
+  test.each(
+    adapters,
+  )("settle on one record after they sync (%s)", async (_, make) => {
+    const worker = inProcessWorker();
+    const laptop = device(worker, "laptop", await make());
+    const phone = device(worker, "phone", await make());
+    // Both hold the legacy entry; only the laptop holds the actor, unlinked,
+    // with a fact about it. The phone hasn't received either.
+    for (const { storage } of [laptop, phone]) {
+      await legacyEntry(storage, "doc-mara", "Mara", "person");
+    }
+    await value(
+      saveStory(
+        laptop.storage,
+        run(base, {
+          type: "addFact",
+          id: "keeper",
+          text: "",
+          about: [{ kind: "actor", id: "mara" }],
+        }),
+        1,
+      ),
+    );
+    await value(prepareWiki(laptop.storage, 2));
+    await value(prepareWiki(phone.storage, 3));
+    // The phone names the record its migration made before it syncs.
+    await value(
+      executeStoryCommand(
+        phone.storage,
+        {
+          type: "addFact",
+          id: "lamp-lighter",
+          text: "",
+          about: [{ kind: "actor", id: "entry-doc-mara" }],
+        },
+        4,
+      ),
+    );
+
+    await laptop.sync();
+    await phone.sync();
+    await laptop.sync();
+    // Merged, both devices hold both records for doc-mara until they open.
+    expect(
+      (await value(loadStory(laptop.storage))).actors.map((a) => a.id),
+    ).toEqual(["entry-doc-mara", "mara"]);
+
+    await value(prepareWiki(laptop.storage, 5));
+    await value(prepareWiki(phone.storage, 6));
+    await laptop.sync();
+    await phone.sync();
+    await laptop.sync();
+
+    for (const { storage } of [laptop, phone]) {
+      const story = await value(loadStory(storage));
+      expect(story.actors).toEqual([
+        {
+          id: "mara",
+          name: "Mara",
+          kind: "person",
+          notes: "",
+          documentId: "doc-mara",
+          folderId: starterFolderId("people"),
+        },
+      ]);
+      expect(
+        story.facts.map((f) => [f.id, f.about.map((r) => formatRef(r))]),
+      ).toEqual([
+        ["keeper", ["actor:mara"]],
+        ["lamp-lighter", ["actor:mara"]],
+      ]);
+      expect((await value(prepareWiki(storage, 7))).changes).toEqual([]);
+    }
+    const records = async (storage: StorageAdapter) =>
+      (await value(storage.storyRecords.list())).map(({ id, data }) => ({
+        id,
+        data,
+      }));
+    expect(await records(phone.storage)).toEqual(await records(laptop.storage));
+  });
+
+  test("references to a folded record move over, and a late one too", () => {
+    const merged = run(
+      {
+        ...base,
+        actors: [
+          ...base.actors,
+          {
+            id: "entry-doc-mara",
+            name: "Mara",
+            kind: "person",
+            notes: "From the old wiki",
+            documentId: "doc-mara",
+            folderId: "starter-people",
+          },
+        ],
+        migratedEntries: ["doc-mara", "doc-lost"],
+      },
+      { type: "addEvent", id: "storm", label: "Storm", summary: "" },
+      { type: "addScene", id: "s", title: "S", summary: "" },
+      { type: "setSceneActors", id: "s", actors: ["mara", "entry-doc-mara"] },
+      { type: "setSceneViewpoint", id: "s", actor: "entry-doc-mara" },
+      {
+        type: "addDrive",
+        id: "d",
+        actorId: "entry-doc-mara",
+        want: "",
+        stakes: "",
+        method: "",
+      },
+      {
+        type: "addMembership",
+        id: "m",
+        member: "mara",
+        group: "entry-doc-mara",
+      },
+      {
+        type: "setParticipant",
+        event: "storm",
+        who: { kind: "actor", id: "mara" },
+        role: "keeper",
+      },
+      {
+        type: "setParticipant",
+        event: "storm",
+        who: { kind: "actor", id: "entry-doc-mara" },
+        role: "keeper too",
+      },
+      {
+        type: "addKnowledge",
+        id: "k",
+        actor: "entry-doc-mara",
+        how: "knows",
+        what: { kind: "actor", id: "entry-doc-mara" },
+      },
+    );
+    const after = reconcileMigratedArticles(merged);
+    // The unlinked Mara of the same name takes the document and folder.
+    expect(after.actors).toEqual([
+      {
+        id: "mara",
+        name: "Mara",
+        kind: "person",
+        notes: "From the old wiki",
+        documentId: "doc-mara",
+        folderId: "starter-people",
+      },
+    ]);
+    expect(after.scenes[0]).toMatchObject({
+      actors: ["mara"],
+      viewpoint: "mara",
+    });
+    expect(after.drives[0]?.actorId).toBe("mara");
+    expect(after.memberships).toEqual([]);
+    expect(after.participants.map((p) => p.role)).toEqual(["keeper"]);
+    expect(after.knowledge[0]).toMatchObject({
+      actor: "mara",
+      what: { kind: "actor", id: "mara" },
+    });
+    expect(reconcileMigratedArticles(after)).toEqual(after);
+
+    // A reference written elsewhere to the record already folded away.
+    const late = {
+      ...after,
+      facts: [
+        {
+          id: "late",
+          text: "",
+          about: [{ kind: "actor", id: "entry-doc-mara" } as const],
+        },
+      ],
+    };
+    expect(reconcileMigratedArticles(late).facts[0]?.about).toEqual([
+      { kind: "actor", id: "mara" },
+    ]);
   });
 });

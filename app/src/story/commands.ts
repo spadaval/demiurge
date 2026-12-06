@@ -2167,3 +2167,75 @@ function withoutRefs(story: Story, removed: (ref: Ref) => boolean): Story {
       })),
   };
 }
+
+/**
+ * The story with every reference to the actor or entity `from` pointing at
+ * `to` instead, and `from` itself left in place for the caller to remove.
+ * A reference that becomes a repeat (a participant `to` already is, an actor
+ * listed twice in a scene) is kept once, and a membership of `to` in itself
+ * goes.
+ */
+export function redirectArticle(
+  story: Story,
+  kind: "actor" | "entity",
+  from: string,
+  to: string,
+): Story {
+  const ref = (r: Ref): Ref =>
+    r.kind === kind && r.id === from ? { kind, id: to } : r;
+  const refs = (list: readonly Ref[]): Ref[] => {
+    const seen = new Set<string>();
+    return list.map(ref).filter((r) => {
+      const key = JSON.stringify(refKey(r));
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const id = (x: string) => (kind === "actor" && x === from ? to : x);
+  const ids = (list: readonly string[]) => unique(list.map(id));
+  const participants = new Set<string>();
+  return {
+    ...story,
+    facts: story.facts.map((f) => ({ ...f, about: refs(f.about) })),
+    deliberateGaps: story.deliberateGaps
+      .map((g) => ({ ...g, ref: g.ref === null ? null : ref(g.ref) }))
+      .filter((g, i, all) => all.findIndex((h) => sameMark(g, h)) === i),
+    scenes: story.scenes.map(({ viewpoint, ...s }) => ({
+      ...s,
+      ...(viewpoint === undefined ? {} : { viewpoint: id(viewpoint) }),
+      actors: ids(s.actors),
+      reveals: refs(s.reveals),
+      implies: refs(s.implies),
+      withholds: refs(s.withholds),
+      plants: refs(s.plants),
+      paysOff: refs(s.paysOff),
+    })),
+    participants: story.participants
+      .map((p) => ({ ...p, who: ref(p.who) }))
+      .filter((p) => {
+        const key = JSON.stringify(PARTICIPANT_KEY(p));
+        if (participants.has(key)) return false;
+        participants.add(key);
+        return true;
+      }),
+    openQuestions: story.openQuestions.map((q) => ({
+      ...q,
+      about: refs(q.about),
+      candidates: q.candidates.map((c) => ({ ...c, touches: refs(c.touches) })),
+    })),
+    drives: story.drives.map((d) => ({
+      ...d,
+      actorId: d.actorId === null ? null : id(d.actorId),
+    })),
+    versions: story.versions.map((v) => ({ ...v, by: ids(v.by) })),
+    knowledge: story.knowledge.map((k) => ({
+      ...k,
+      actor: id(k.actor),
+      what: ref(k.what),
+    })),
+    memberships: story.memberships
+      .map((m) => ({ ...m, member: id(m.member), group: id(m.group) }))
+      .filter((m) => m.member !== m.group),
+  };
+}
