@@ -37,6 +37,7 @@ import {
   type WikiTreeFolder,
   wikiTree,
 } from "~/story/wiki";
+import { Chevron } from "./chevron";
 import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 
@@ -365,7 +366,7 @@ function FolderRow({
             aria-label={`${open ? "Fold" : "Unfold"} ${folder.name}`}
             onClick={() => context.toggle(folder.id)}
           >
-            {open ? "▾" : "▸"}
+            <Chevron />
           </button>
         )}
         <button

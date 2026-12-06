@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { worldInbox } from "~/talk/inbox";
 import type { CommandError } from "~/workspace/workspace";
+import { Chevron } from "./chevron";
 import { useServices, useStore } from "./hooks";
 import {
   INSPECTOR_VIEWS,
@@ -129,25 +130,6 @@ function SidebarSection({
         </div>
       )}
     </section>
-  );
-}
-
-export function Chevron() {
-  return (
-    <svg
-      className="sidebar-chevron"
-      width="10"
-      height="10"
-      viewBox="0 0 10 10"
-      aria-hidden="true"
-    >
-      <path
-        d="M3 2l3.5 3L3 8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-      />
-    </svg>
   );
 }
 
@@ -612,7 +594,9 @@ function SidebarFoot() {
           </Link>
         </li>
         <li className="foot-row-line">
-          <Link to="/talk" className="foot-row">
+          {/* Only `/talk` itself: a scene's or record's Talk page is
+              `/talk?about=…`, which a partial match counts as current. */}
+          <Link to="/talk" activeOptions={{ exact: true }} className="foot-row">
             World Talk
           </Link>
           {waiting > 0 && (
