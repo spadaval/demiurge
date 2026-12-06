@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ah3e
 title: 'Build the Settings sheet at /settings: Models with Test connection, prompt defaults, and World file export and import'
-status: changes_requested
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -67,3 +67,8 @@ Decisions a reviewer should check:
 5. **Not checked in a browser.** The layout has only been seen in tests. The CSS is new: `.settings-head`, `.settings-index*`, `.settings-section*`.
 
 Not built, as the lead notes say: Sync & Storage, profile management, replacing a world with content (`worldcrafter-58ir`), and any `rail.tsx` change. `DESIGN.md` still describes four sections and ledger rows of profiles, which is the target, so I left it alone.
+
+### Responses
+
+- 1-ui9u.1: fixed in 267f3d341533be63a2e34061963a7b89052fc3f5
+- 1-ui9u.2: fixed in 267f3d341533be63a2e34061963a7b89052fc3f5
