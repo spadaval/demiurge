@@ -1,7 +1,8 @@
-import { errAsync, ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import { sceneNow } from "~/story/learning";
+import { sceneOfDocument } from "~/story/scenes";
 import { addSceneWithDocument, type StoryStoreError } from "~/story/store";
 import type { Story } from "~/story/story";
 import type { Chronology } from "~/time/chronology";
@@ -19,7 +20,6 @@ import {
 } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Bible } from "./bible";
-import { syncSceneNames } from "./scene-names";
 
 /** A scene as the rail and header show it. */
 export interface SceneRow {
@@ -64,18 +64,11 @@ export interface Manuscript {
    */
   createScene(): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
-   * Renames a document; once its title is saved, the scene whose prose it is
-   * takes it (`syncSceneNames`).
+   * Renames what the document holds: the scene whose prose it is, with
+   * `updateScene` (a linked document's name is its scene's title, stored
+   * once), or else the loose document itself.
    */
-  renameDocument(
-    documentId: string,
-    title: string,
-  ): ResultAsync<void, CommandError>;
-  /**
-   * Why a scene doesn't have its document's title yet, by document ID
-   * (`syncSceneNames`).
-   */
-  readonly nameProblems: Store<ReadonlyMap<string, string>>;
+  rename(documentId: string, title: string): ResultAsync<void, CommandError>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -125,7 +118,28 @@ export function createAppManuscript(
   };
   bible.state.subscribe(show);
 
-  const names = syncSceneNames(workspace, bible);
+  // A document a scene stops holding the prose of was given the scene's
+  // name in the same write (`executeStoryCommand`). The workspace's list
+  // reads it again, and an open session takes the name too, or its next
+  // save would put back the title it was opened with.
+  let linked: ReadonlyMap<string, string> | null = null;
+  bible.state.subscribe(() => {
+    const current = bible.state.get();
+    if (current.kind !== "ready") return;
+    const before = linked;
+    linked = new Map(
+      current.story.scenes.flatMap((scene) =>
+        scene.documentId === undefined
+          ? []
+          : [[scene.documentId, scene.title] as const],
+      ),
+    );
+    if (before === null) return;
+    const released = [...before].filter(([id]) => !linked?.has(id));
+    if (released.length === 0) return;
+    for (const [id, name] of released) workspace.session(id)?.setTitle(name);
+    void workspace.refreshDocuments();
+  });
 
   const refresh = async () => {
     const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
@@ -138,7 +152,6 @@ export function createAppManuscript(
       chronology = loaded.value.chronology;
     }
     show();
-    await names.sync();
   };
 
   const createScene = () => {
@@ -164,10 +177,26 @@ export function createAppManuscript(
       .map(() => ({ documentId: document.id }));
   };
 
-  const renameDocument = (documentId: string, title: string) =>
-    workspace.commands
-      .renameDocument(documentId, title)
-      .andThen(() => ResultAsync.fromSafePromise(names.sync()));
+  const rename = (
+    documentId: string,
+    title: string,
+  ): ResultAsync<void, CommandError> => {
+    const story = bible.state.get();
+    const scene =
+      story.kind === "ready"
+        ? sceneOfDocument(story.story, documentId)
+        : undefined;
+    if (scene === undefined) {
+      return workspace.commands.renameDocument(documentId, title);
+    }
+    if (workspace.readOnly) return errAsync({ kind: "read_only" });
+    const name = title.trim() || UNTITLED;
+    if (name === scene.title) return okAsync(undefined);
+    return bible
+      .execute({ type: "updateScene", id: scene.id, title: name })
+      .mapErr(describeSceneError)
+      .map(() => undefined);
+  };
 
   const segmentModels = (documentId: string) =>
     storage.annotations.listForDocument(documentId).map(
@@ -195,8 +224,7 @@ export function createAppManuscript(
     state,
     refresh,
     createScene,
-    renameDocument,
-    nameProblems: names.problems,
+    rename,
     segmentModels,
   };
 }

@@ -4,7 +4,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync, okAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
@@ -246,185 +246,227 @@ test("the demo's rail reads its bible: Book One, chapters numbered", async () =>
   ]);
 });
 
-test("naming a scene in its title field names its bible scene; renaming the scene names its document", async () => {
-  const { view, services, storage } = await renderWorld();
-  await newScene(view);
+const story = async (storage: StorageAdapter) =>
+  (await loadStory(storage))._unsafeUnwrap();
+
+const sceneIds = (services: AppServices) => {
+  const state = services.manuscript.state.get();
+  return state.kind === "ready" ? [...state.view.scenes.keys()] : [];
+};
+
+/** `storage`, holding or refusing writes to the story bible while told to. */
+function faulty(storage: StorageAdapter) {
+  const story = {
+    refuse: false,
+    hold: null as Promise<void> | null,
+    held: false,
+  };
+  const adapter: StorageAdapter = {
+    ...storage,
+    batch: (writes) => {
+      if (!writes.some((w) => w.kind === "saveStoryRecord")) {
+        return storage.batch(writes);
+      }
+      if (story.refuse) {
+        return errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "The bible can't be saved",
+          cause: null,
+        });
+      }
+      const hold = story.hold;
+      if (hold === null) return storage.batch(writes);
+      story.hold = null;
+      story.held = true;
+      return ResultAsync.fromSafePromise(hold).andThen(() =>
+        storage.batch(writes),
+      );
+    },
+    close: () => {},
+  };
+  return { adapter, story };
+}
+
+/** Types `title` into the title field and leaves it, as the writer does. */
+async function typeTitle(view: HTMLElement, title: string) {
   const field = view.querySelector<HTMLInputElement>(".title-field");
   if (!field) throw new Error("No title field");
   await act(async () => field.focus());
   await act(async () => {
-    const setValue = Object.getOwnPropertyDescriptor(
+    Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",
-    )?.set;
-    setValue?.call(field, "The storm");
+    )?.set?.call(field, title);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => field.blur());
-  const named = async () => (await loadStory(storage))._unsafeUnwrap().scenes;
-  for (let i = 0; i < 40 && (await named())[0]?.title !== "The storm"; i++) {
-    await settle();
-  }
-  const [scene] = await named();
-  expect(scene?.title).toBe("The storm");
-  const id = scene?.id ?? "";
-  const documentId = scene?.documentId ?? "";
-  expect(refLabel(await story(storage), { kind: "scene", id })).toBe(
-    "The storm",
-  );
-  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
-    "The storm",
-  );
+}
 
-  // The inspector or the agent renames the scene: the manuscript follows.
+/** The names the scene shows by: rail, tab, title field, bible label. */
+async function shownNames(view: HTMLElement, storage: StorageAdapter) {
+  const [scene] = (await story(storage)).scenes;
+  return {
+    rail: sceneRows(view),
+    tab: view.querySelector(".tab[data-active=true] .tab-title")?.textContent,
+    field: view.querySelector<HTMLInputElement>(".title-field")?.value,
+    bible: refLabel(await story(storage), {
+      kind: "scene",
+      id: scene?.id ?? "",
+    }),
+  };
+}
+
+test("naming a scene in its title field renames the scene, and it reloads by that name", async () => {
+  const storage = createMemoryStorage();
+  const { view, workspace } = await renderWorld(storage);
+  await newScene(view);
+  await typeTitle(view, "The storm");
+  await until(() => sceneRows(view).includes("1 The storm"));
+  expect(await shownNames(view, storage)).toEqual({
+    rail: ["1 The storm"],
+    tab: "1 The storm",
+    field: "The storm",
+    bible: "The storm",
+  });
+  await act(async () => workspace.flushAll());
+  act(() => root?.unmount());
+  container?.remove();
+
+  // Reloaded, with the scene's tab open again.
+  const again = await renderWorld(storage);
+  const [scene] = (await story(storage)).scenes;
+  await act(async () => {
+    await again.router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: scene?.documentId ?? "" },
+    });
+  });
+  await until(() => again.view.querySelector(".title-field") !== null);
+  expect(await shownNames(again.view, storage)).toEqual({
+    rail: ["1 The storm"],
+    tab: "1 The storm",
+    field: "The storm",
+    bible: "The storm",
+  });
+});
+
+test("a scene renamed in the bible shows by its new name everywhere", async () => {
+  const storage = createMemoryStorage();
+  const { view, services } = await renderWorld(storage);
+  await newScene(view);
+  const [scene] = (await story(storage)).scenes;
   await act(async () => {
     (
       await services.bible.execute({
         type: "updateScene",
-        id,
+        id: scene?.id ?? "",
         title: "Landfall",
       })
     )._unsafeUnwrap();
     await services.bible.refresh();
   });
   await until(() => sceneRows(view).includes("1 Landfall"));
-  expect(sceneRows(view)).toEqual(["1 Landfall"]);
-  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
-    "Landfall",
-  );
+  expect(await shownNames(view, storage)).toEqual({
+    rail: ["1 Landfall"],
+    tab: "1 Landfall",
+    field: "Landfall",
+    bible: "Landfall",
+  });
 });
 
-const story = async (storage: StorageAdapter) =>
-  (await loadStory(storage))._unsafeUnwrap();
-
-/** `storage`, refusing document writes or story writes while told to. */
-function faulty(storage: StorageAdapter) {
-  const refuse = { documents: false, story: false };
-  const fail = (message: string) =>
-    errAsync({
-      kind: "failure" as const,
-      operation: "save" as const,
-      message,
-      cause: null,
-    });
-  const adapter: StorageAdapter = {
-    ...storage,
-    documents: {
-      ...storage.documents,
-      save: (record) =>
-        refuse.documents
-          ? fail("Documents can't be saved")
-          : storage.documents.save(record),
-    },
-    batch: (writes) =>
-      refuse.documents && writes.some((w) => w.kind === "saveDocument")
-        ? fail("Documents can't be saved")
-        : refuse.story && writes.some((w) => w.kind === "saveStoryRecord")
-          ? fail("The bible can't be saved")
-          : storage.batch(writes),
-    close: () => {},
-  };
-  return { adapter, refuse };
-}
-
-async function namedScene(storage: StorageAdapter) {
-  const [scene] = (await loadStory(storage))._unsafeUnwrap().scenes;
-  const document = (
-    await storage.documents.load(scene?.documentId ?? "")
-  )._unsafeUnwrap();
-  return { scene: scene?.title, document: document.title };
-}
-
-test("a title whose save fails names the scene once the save succeeds", async () => {
+test("two overlapping renames end on the newer name", async () => {
   const storage = createMemoryStorage();
-  const { adapter, refuse } = faulty(storage);
-  const { view, services, workspace } = await renderWorld(adapter);
-  await newScene(view);
-  const documentId = sceneIds(services)[0] ?? "";
-
-  refuse.documents = true;
-  let failed = false;
-  await act(async () => {
-    const renamed = await services.manuscript.renameDocument(
-      documentId,
-      "The storm",
-    );
-    failed = renamed.isErr();
-  });
-  expect(failed).toBe(true);
-  expect(await namedScene(storage)).toEqual({
-    scene: "Untitled",
-    document: "Untitled",
-  });
-
-  // Storage comes back; the session's own retry saves the title.
-  refuse.documents = false;
-  await act(async () => {
-    await workspace.flushAll();
-    await services.manuscript.refresh();
-  });
-  expect(await namedScene(storage)).toEqual({
-    scene: "The storm",
-    document: "The storm",
-  });
-  expect(services.manuscript.nameProblems.get().size).toBe(0);
-  expect(workspace.session(documentId)?.status.get().kind).toBe("saved");
-});
-
-test("a scene name the bible can't save is shown and owed until it can", async () => {
-  const storage = createMemoryStorage();
-  const { adapter, refuse } = faulty(storage);
+  const { adapter, story: bibleWrites } = faulty(storage);
   const { view, services } = await renderWorld(adapter);
   await newScene(view);
   const documentId = sceneIds(services)[0] ?? "";
-
-  refuse.story = true;
-  await act(async () => {
-    await services.manuscript.renameDocument(documentId, "The storm");
+  let release = () => {};
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
   });
-  expect(await namedScene(storage)).toEqual({
-    scene: "Untitled",
-    document: "The storm",
-  });
-  await until(() => view.querySelector(".save-problem") !== null);
-  expect(view.querySelector(".save-problem")?.textContent).toContain(
-    "The bible can't be saved",
-  );
-
-  // No second rename: the next read of the bible pays the name.
-  refuse.story = false;
+  let first: PromiseLike<unknown> = Promise.resolve();
   await act(async () => {
+    first = services.manuscript
+      .rename(documentId, "First title")
+      .then((r) => r);
+  });
+  await until(() => bibleWrites.held);
+  let second: PromiseLike<unknown> = Promise.resolve();
+  await act(async () => {
+    second = services.manuscript
+      .rename(documentId, "Second title")
+      .then((r) => r);
+  });
+  await act(async () => {
+    release();
+    await Promise.all([first, second]);
     await services.bible.refresh();
   });
-  await until(() => view.querySelector(".save-problem") === null);
-  expect(await namedScene(storage)).toEqual({
-    scene: "The storm",
-    document: "The storm",
+  await until(() => sceneRows(view).includes("1 Second title"));
+  expect(await shownNames(view, adapter)).toEqual({
+    rail: ["1 Second title"],
+    tab: "1 Second title",
+    field: "Second title",
+    bible: "Second title",
   });
-  expect(view.querySelector(".save-problem")).toBeNull();
 });
 
-test("on opening, a scene whose name lags its document's title takes it", async () => {
+test("a rename the bible can't save is shown, and no view takes the name", async () => {
   const storage = createMemoryStorage();
-  const first = await renderWorld(storage);
-  await newScene(first.view);
-  const documentId = sceneIds(first.services)[0] ?? "";
-  act(() => root?.unmount());
-  container?.remove();
-  // As if the tab closed between the two writes.
-  const document = (await storage.documents.load(documentId))._unsafeUnwrap();
-  (
-    await storage.documents.save({ ...document, title: "The storm" })
-  )._unsafeUnwrap();
-
-  await renderWorld(storage);
-  expect(await namedScene(storage)).toEqual({
-    scene: "The storm",
-    document: "The storm",
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view } = await renderWorld(adapter);
+  await newScene(view);
+  bibleWrites.refuse = true;
+  await typeTitle(view, "The storm");
+  await until(() => view.querySelector(".save-problem") !== null);
+  expect(view.querySelector(".save-problem")?.textContent).toContain(
+    "The name was not saved. The bible can't be saved",
+  );
+  // The field keeps what was typed, beside the alert; nothing else takes it.
+  const { field: _, ...shown } = await shownNames(view, adapter);
+  expect(shown).toEqual({
+    rail: ["1 Untitled"],
+    tab: "1 Untitled",
+    bible: "Untitled",
   });
+
+  // Saved on a later try, and the problem goes.
+  bibleWrites.refuse = false;
+  await typeTitle(view, "The storm.");
+  await until(() => view.querySelector(".save-problem") === null);
+  expect((await shownNames(view, adapter)).bible).toBe("The storm.");
 });
 
-const sceneIds = (services: AppServices) => {
-  const state = services.manuscript.state.get();
-  return state.kind === "ready" ? [...state.view.scenes.keys()] : [];
-};
+test("removing a scene leaves a draft by the scene's name", async () => {
+  const storage = createMemoryStorage();
+  const { view, services, workspace } = await renderWorld(storage);
+  await newScene(view);
+  await typeTitle(view, "The storm");
+  await until(() => sceneRows(view).includes("1 The storm"));
+  const [scene] = (await story(storage)).scenes;
+  const documentId = scene?.documentId ?? "";
+  await act(async () => {
+    (
+      await services.bible.execute({ type: "removeScene", id: scene?.id ?? "" })
+    )._unsafeUnwrap();
+    await services.bible.refresh();
+  });
+  await until(() => sceneRows(view).length === 0);
+  await until(
+    () =>
+      view.querySelector('[aria-labelledby="rail-drafts"]')?.textContent ===
+      "Not in the manuscriptThe storm",
+  );
+  expect(
+    view.querySelector('[aria-labelledby="rail-drafts"] li')?.textContent,
+  ).toBe("The storm");
+  expect(
+    view.querySelector(".tab[data-active=true] .tab-title")?.textContent,
+  ).toBe("The storm");
+  // The open session saves the draft by its name, not the one it opened with.
+  await act(async () => workspace.flushAll());
+  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
+    "The storm",
+  );
+});

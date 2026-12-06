@@ -489,13 +489,61 @@ function saveAfter(
   if (change.isErr()) {
     return errAsync<StoryExecuted, StoryStoreError>(change.error);
   }
-  return saveNow(storage, change.value.story, now).map(
-    ({ changes }): StoryExecuted => ({
-      ...change.value,
-      before: story,
-      changes,
-    }),
+  const next = change.value.story;
+  return releasedDocuments(storage, story, next, now)
+    .andThen((released) => saveNow(storage, next, now, released))
+    .map(
+      ({ changes }): StoryExecuted => ({
+        ...change.value,
+        before: story,
+        changes,
+      }),
+    );
+}
+
+/**
+ * The writes that give each document a scene stops holding the prose of
+ * (the scene removed, unlinked or linked elsewhere) the scene's name as its
+ * title. A linked document's name is its scene's title and its own stored
+ * title is not kept up to date, so this is what lets the loose draft keep
+ * the name it was shown by. A document that no longer exists is skipped.
+ */
+function releasedDocuments(
+  storage: StorageAdapter,
+  before: Story,
+  after: Story,
+  now: number,
+): ResultAsync<BatchWrite[], StorageError> {
+  const stillLinked = new Set(
+    after.scenes.flatMap((scene) =>
+      scene.documentId === undefined ? [] : [scene.documentId],
+    ),
   );
+  const released = before.scenes.filter(
+    (scene) =>
+      scene.documentId !== undefined && !stillLinked.has(scene.documentId),
+  );
+  return ResultAsync.combine(
+    released.map((scene) =>
+      storage.documents
+        .load(scene.documentId ?? "")
+        .map((document): BatchWrite[] =>
+          document.title === scene.title
+            ? []
+            : [
+                {
+                  kind: "saveDocument",
+                  record: { ...document, title: scene.title, updatedAt: now },
+                },
+              ],
+        )
+        .orElse((error) =>
+          error.kind === "not_found"
+            ? okAsync<BatchWrite[], StorageError>([])
+            : errAsync(error),
+        ),
+    ),
+  ).map((writes) => writes.flat());
 }
 
 /**

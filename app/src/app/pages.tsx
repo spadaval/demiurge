@@ -2,6 +2,7 @@ import { useParams } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
 import { useEffect, useState } from "react";
 import { bibleScene } from "~/layers/bible";
+import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
 import { SceneTalkAction } from "./anchored-talk";
@@ -95,7 +96,6 @@ function DocumentView({ session }: { session: DocumentSession }) {
               />
             )}
             <SaveProblem session={session} />
-            <SceneNameProblem documentId={session.documentId} />
           </div>
         }
       />
@@ -103,41 +103,52 @@ function DocumentView({ session }: { session: DocumentSession }) {
   );
 }
 
-/** Commits the title on Enter or when focus leaves. */
+/**
+ * The document's name, committed on Enter or when focus leaves. A scene's
+ * prose shows and renames the scene (its name is stored once, on the
+ * scene); a loose document, itself. A rename that fails is shown under it.
+ */
 function TitleField({ session }: { session: DocumentSession }) {
-  const { manuscript } = useServices();
-  const title = useStore(session.title);
+  const { manuscript, bible } = useServices();
+  const story = useStore(bible.state);
+  const own = useStore(session.title);
+  const scene =
+    story.kind === "ready"
+      ? sceneOfDocument(story.story, session.documentId)
+      : undefined;
+  const title = scene?.title ?? own;
   const [draft, setDraft] = useState(title);
+  const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setDraft(title), [title]);
   const commit = () => {
-    if (draft !== title) {
-      void manuscript.renameDocument(session.documentId, draft);
-    }
+    if (draft === title) return;
+    void manuscript.rename(session.documentId, draft).then((renamed) => {
+      setProblem(
+        renamed.isErr()
+          ? `The name was not saved. ${describeCommandError(renamed.error)}`
+          : null,
+      );
+    });
   };
   return (
-    <input
-      className="title-field"
-      aria-label="Title"
-      value={draft}
-      readOnly={session.readOnly}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
-  );
-}
-
-/** A scene name the story bible hasn't taken yet. */
-function SceneNameProblem({ documentId }: { documentId: string }) {
-  const { manuscript } = useServices();
-  const problem = useStore(manuscript.nameProblems).get(documentId);
-  if (problem === undefined) return null;
-  return (
-    <p className="save-problem" role="alert">
-      {problem}
-    </p>
+    <>
+      <input
+        className="title-field"
+        aria-label="Title"
+        value={draft}
+        readOnly={session.readOnly}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+      {problem !== null && (
+        <p className="save-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
   );
 }
 

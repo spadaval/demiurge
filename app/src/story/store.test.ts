@@ -517,3 +517,67 @@ describe("addSceneWithDocument", () => {
     expect((await value(loadStory(storage))).scenes).toHaveLength(1);
   });
 });
+
+describe("a document a scene lets go of", () => {
+  const document = (id: string, title: string): StoredDocument => ({
+    id,
+    title,
+    content: [{ type: "p", id: `${id}-p`, children: [{ text: "" }] }],
+    updatedAt: 5,
+  });
+
+  async function linked() {
+    const storage = createMemoryStorage();
+    await value(addSceneWithDocument(storage, document("d1", "Untitled"), 5));
+    await value(
+      executeStoryCommand(storage, {
+        type: "updateScene",
+        id: "d1",
+        title: "The storm",
+      }),
+    );
+    return storage;
+  }
+
+  test("takes the scene's name when the scene is removed", async () => {
+    const storage = await linked();
+    await value(
+      executeStoryCommand(storage, { type: "removeScene", id: "d1" }),
+    );
+    expect((await value(storage.documents.load("d1"))).title).toBe("The storm");
+  });
+
+  test("takes the scene's name when it is unlinked or another is linked", async () => {
+    const storage = await linked();
+    await value(
+      executeStoryCommand(storage, {
+        type: "setSceneDocument",
+        id: "d1",
+        documentId: null,
+      }),
+    );
+    expect((await value(storage.documents.load("d1"))).title).toBe("The storm");
+
+    const relinked = await linked();
+    await value(relinked.documents.save(document("d2", "Other")));
+    await value(
+      executeStoryCommand(relinked, {
+        type: "setSceneDocument",
+        id: "d1",
+        documentId: "d2",
+      }),
+    );
+    expect((await value(relinked.documents.load("d1"))).title).toBe(
+      "The storm",
+    );
+  });
+
+  test("is skipped when it no longer exists", async () => {
+    const storage = await linked();
+    await value(storage.documents.delete("d1"));
+    await value(
+      executeStoryCommand(storage, { type: "removeScene", id: "d1" }),
+    );
+    expect((await value(loadStory(storage))).scenes).toEqual([]);
+  });
+});

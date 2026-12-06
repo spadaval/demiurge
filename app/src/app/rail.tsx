@@ -10,6 +10,7 @@ import { speakerTints } from "~/layers/model";
 import { storyContradictions } from "~/story/contradictions";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
+import { useDocumentName } from "./names";
 import { useServices, useStore } from "./hooks";
 import { INSPECTOR_VIEWS, inspectorCounts, parseAt } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
@@ -122,8 +123,8 @@ function ManuscriptPanel({
   const documents = useStore(workspace.documents);
   const entries = useStore(worldIndex.entries);
   const navigate = useNavigate();
-  const titleOf = (id: string) =>
-    documents.find((document) => document.id === id)?.title ?? "Untitled";
+  const nameOf = useDocumentName();
+  const titleOf = (id: string) => nameOf(id) ?? "Untitled";
 
   const create = async () => {
     const created = await manuscript.createScene();

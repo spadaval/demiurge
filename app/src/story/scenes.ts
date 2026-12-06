@@ -99,3 +99,15 @@ function sceneHow(story: Story, scene: Scene, ref: Ref): string[] {
   }
   return how;
 }
+
+/**
+ * The scene whose prose `documentId` holds, if one does. While the link
+ * exists the scene's title is the document's name: the document's own
+ * stored title is not read.
+ */
+export function sceneOfDocument(
+  story: Story,
+  documentId: string,
+): Scene | undefined {
+  return story.scenes.find((scene) => scene.documentId === documentId);
+}

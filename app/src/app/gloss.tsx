@@ -47,6 +47,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { useShowTopic } from "./anchored-talk";
 import type { Slip } from "./generation";
 import { RequestSlip, SegmentActions } from "./generation-ui";
+import { useDocumentName } from "./names";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
 import { entryNames } from "./world";
@@ -100,7 +101,7 @@ export function Sheet({
   const state = useStore(layers);
   const resolutions = useStore(layerSource.resolutions);
   const entries = useStore(worldIndex.entries);
-  const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const storyState = useStore(bible.state);
   const topics = useStore(talk.topics);
   const documentId = session.documentId;
@@ -157,10 +158,10 @@ export function Sheet({
 
   const names = useMemo(
     () =>
-      entryNames(entries, (id) => documents.find((d) => d.id === id)?.title)
+      entryNames(entries, nameOf)
         // A document doesn't mention itself.
         .filter((name) => name.entryId !== documentId),
-    [entries, documents, documentId],
+    [entries, nameOf, documentId],
   );
   const dismissed = useMemo(
     () =>

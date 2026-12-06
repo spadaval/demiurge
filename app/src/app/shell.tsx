@@ -26,6 +26,7 @@ import { isSheetTab } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
 import { describeCommandError, describeReadOnly } from "./environment";
+import { useDocumentName } from "./names";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
@@ -157,6 +158,7 @@ function TabStrip({
   const topics = useStore(talk.topics);
   const tabs = useStore(workspace.tabs);
   const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const navigate = useNavigate();
   // Documents whose last close failed with unsaved changes.
@@ -168,7 +170,7 @@ function TabStrip({
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
     }
-    return documents.find((document) => document.id === id)?.title ?? "…";
+    return nameOf(id) ?? "…";
   };
   const sceneOf = (id: string) =>
     state.kind === "ready" ? state.view.scenes.get(id) : undefined;
@@ -446,6 +448,7 @@ function ContextButton({
   const { workspace, worldIndex, generation } = useServices();
   const entries = useStore(worldIndex.entries);
   const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const slip = useStore(generation.slip);
   const { open, unavailable } = useOpenRequest(active);
   const session = active ? workspace.session(active) : undefined;
@@ -453,10 +456,7 @@ function ContextButton({
   const count = useMemo(() => {
     void status;
     if (!session) return 0;
-    const names = entryNames(
-      entries,
-      (id) => documents.find((d) => d.id === id)?.title,
-    );
+    const names = entryNames(entries, nameOf);
     const found = new Set<string>();
     for (const block of textBlocks(session.editor.children)) {
       for (const mention of mentions(block.text, names)) {
@@ -464,7 +464,7 @@ function ContextButton({
       }
     }
     return found.size;
-  }, [session, status, entries, documents, active]);
+  }, [session, status, entries, nameOf, active]);
   const shown = slip !== null && slip.documentId === active;
   return (
     <button

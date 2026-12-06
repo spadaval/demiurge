@@ -111,7 +111,8 @@ export function storedProse(
       }
       read.set(found.scene.id, {
         documentId: document.id,
-        title: document.title,
+        // A linked document's name is its scene's title.
+        title: found.scene.title,
         projection: projection.value,
       });
     }
