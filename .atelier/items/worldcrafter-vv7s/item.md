@@ -41,6 +41,7 @@ Owed to the Outcome: writers see Manuscript and World together like an IDE file 
 - Settings ships no **Sync & Storage** section in this item (plan review `1-ldep.4`). The app has no sync or storage UI today, and the storage panel is `worldcrafter-ey04`, which waits on Sumeet. The Goal's "Sync/Storage readiness" means only that the page's sections leave room for one.
 - Sumeet ruled out two additions to Settings on 2026-12-06: no editor-width setting (pane splits handle width), and no token-probabilities UI (deferred until logprobs in views are designed).
 - Do not push to origin and do not deploy. After `atelier merge`, leave `master` unpushed: skip the `git push origin master` that `AGENTS.md` describes. The mission's Authority withholds pushes until Sumeet gives a go-ahead.
+- Build the sidebar's collapse: `⌘B` and the toggle at its head, as `DESIGN.md` specifies. `worldcrafter-of0g` left it to this item.
 
 ## Scope
 

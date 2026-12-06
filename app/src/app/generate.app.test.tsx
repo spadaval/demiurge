@@ -684,8 +684,9 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
     ][0] ?? null,
   );
   await until(() => query(".settings") !== null, "the model settings");
+  // Each Settings sheet prefixes its own IDs.
   const input = (id: string) =>
-    query<HTMLInputElement>(`#${id}`) as HTMLInputElement;
+    query<HTMLInputElement>(`[id$="-${id}"]`) as HTMLInputElement;
   await type(input("model-name"), "Moved");
   const moved = `http://127.0.0.1:${server.port}/v1`;
   await type(input("model-base-url"), moved);

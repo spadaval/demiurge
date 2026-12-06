@@ -3,7 +3,6 @@ import { createProfileStore } from "~/generate/profile";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { createConnectedStorage } from "~/workspace/connected-storage";
-import { createStore } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { createBible } from "./bible";
@@ -61,7 +60,6 @@ export async function createAppServices(
     layerSource: input.layerSource,
     environment: input.environment,
     bible,
-    worldTab: createStore({ open: false, at: "cast" }),
     generation: createGeneration({
       workspace,
       storage: bible.storage,

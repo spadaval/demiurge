@@ -3,11 +3,16 @@
  * the demo scene, timed from click to the first painted frame, with every
  * prose block and line box compared before and after (any movement is
  * reflow). Run `bun run build` first, then `bun scripts/measure-layers.ts`.
- * Exits non-zero if a toggle takes 200 ms or more, or moves the prose.
  *
- * Each run gets its own Chrome profile in a fresh temporary directory, and
- * Chrome picks a free debugging port and writes it there, so two checkouts
- * can measure at once.
+ * It measures two layouts: the scene alone in one pane (1440px window), and
+ * the scene in the left of two panes with the World inbox on the right
+ * (2560px window), where the scene's pane is still wide enough (960px or
+ * more) to keep its gloss column. Exits non-zero if a toggle takes 200 ms or
+ * more, moves the prose, or the split's scene pane lacks its gloss column.
+ *
+ * Each Chrome gets its own profile in a fresh temporary directory, and picks
+ * a free debugging port and writes it there, so two checkouts can measure at
+ * once.
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -15,23 +20,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const profile = mkdtempSync(join(tmpdir(), "demiurge-measure-"));
 const page = fileURLToPath(new URL("../dist/index.html", import.meta.url));
-const url = `file://${page}?demo&measure#/`;
 
-const chrome = spawn(
-  "google-chrome",
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--allow-file-access-from-files",
-    "--window-size=1440,900",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`,
-    url,
-  ],
-  { stdio: "ignore" },
-);
+/** A pane at least this wide keeps the gloss column (DESIGN.md). */
+const PANE_GLOSS_MIN = 960;
+
+interface Layout {
+  readonly name: string;
+  readonly query: string;
+  readonly window: string;
+  readonly panes: number;
+}
+
+const LAYOUTS: readonly Layout[] = [
+  {
+    name: "one pane",
+    query: "?demo&measure",
+    window: "1440,900",
+    panes: 1,
+  },
+  {
+    name: "two panes",
+    query: "?demo&measure&split",
+    window: "2560,1000",
+    panes: 2,
+  },
+];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -41,8 +55,8 @@ interface Target {
   webSocketDebuggerUrl: string;
 }
 
-/** The port Chrome chose, from the file it writes into the profile. */
-function debuggingPort(): number | null {
+/** The port Chrome chose, from the file it writes into its profile. */
+function debuggingPort(profile: string): number | null {
   try {
     const [line] = readFileSync(join(profile, "DevToolsActivePort"), "utf8")
       .split("\n")
@@ -54,10 +68,10 @@ function debuggingPort(): number | null {
   }
 }
 
-async function pageTarget(): Promise<Target> {
+async function pageTarget(profile: string): Promise<Target> {
   for (let i = 0; i < 100; i++) {
     try {
-      const port = debuggingPort();
+      const port = debuggingPort(profile);
       if (port === null) throw new Error("Chrome has not opened its port yet");
       const targets = (await (
         await fetch(`http://127.0.0.1:${port}/json`)
@@ -98,38 +112,87 @@ function evaluate(socket: WebSocket, id: number, expression: string) {
   });
 }
 
-let exitCode = 1;
-try {
-  const target = await pageTarget();
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve) => socket.addEventListener("open", resolve));
-  let ready = false;
-  for (let i = 0; i < 100 && !ready; i++) {
-    ready = (await evaluate(socket, i + 1, "!!window.__layerMeasure")) === true;
-    if (!ready) await sleep(100);
-  }
-  const results = (await evaluate(socket, 1000, "window.__layerMeasure")) as {
-    layer: string;
-    turnedOn: boolean;
-    msToPaint: number;
-    maxShiftPx: number;
-    notesShown: number;
-    lineBoxes: number;
-  }[];
-  console.table(results);
-  const slowest = Math.max(...results.map((r) => r.msToPaint));
-  const moved = Math.max(...results.map((r) => r.maxShiftPx));
-  console.log(
-    `toggles: ${results.length}, slowest click-to-paint: ${slowest} ms, largest prose movement: ${moved} px`,
-  );
-  exitCode = slowest < 200 && moved === 0 ? 0 : 1;
-  socket.close();
-} finally {
-  if (chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = new Promise((resolve) => chrome.once("exit", resolve));
-    chrome.kill();
-    await exited;
-  }
-  rmSync(profile, { recursive: true, force: true });
+interface Result {
+  layer: string;
+  turnedOn: boolean;
+  msToPaint: number;
+  maxShiftPx: number;
+  notesShown: number;
+  lineBoxes: number;
+  panes: number;
+  paneWidth: number;
+  glossWidth: number;
 }
-process.exit(exitCode);
+
+/** Runs one layout in its own Chrome; true if it passes. */
+async function measure(layout: Layout): Promise<boolean> {
+  const profile = mkdtempSync(join(tmpdir(), "demiurge-measure-"));
+  const chrome = spawn(
+    "google-chrome",
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--allow-file-access-from-files",
+      `--window-size=${layout.window}`,
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      `file://${page}${layout.query}#/`,
+    ],
+    { stdio: "ignore" },
+  );
+  try {
+    const target = await pageTarget(profile);
+    const socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve) => socket.addEventListener("open", resolve));
+    let ready = false;
+    for (let i = 0; i < 100 && !ready; i++) {
+      ready =
+        (await evaluate(socket, i + 1, "!!window.__layerMeasure")) === true;
+      if (!ready) await sleep(100);
+    }
+    const results = (await evaluate(
+      socket,
+      1000,
+      "window.__layerMeasure",
+    )) as Result[];
+    socket.close();
+    console.log(`\n${layout.name} (window ${layout.window}):`);
+    console.table(
+      results.map(
+        ({ panes: _, paneWidth: __, glossWidth: ___, ...rest }) => rest,
+      ),
+    );
+    const slowest = Math.max(...results.map((r) => r.msToPaint));
+    const moved = Math.max(...results.map((r) => r.maxShiftPx));
+    const first = results[0];
+    const panes = first?.panes ?? 0;
+    const paneWidth = first?.paneWidth ?? 0;
+    const glossWidth = first?.glossWidth ?? 0;
+    console.log(
+      `toggles: ${results.length}, slowest click-to-paint: ${slowest} ms, largest prose movement: ${moved} px, panes: ${panes}, scene pane: ${paneWidth} px, gloss column: ${glossWidth} px`,
+    );
+    const problems = [
+      slowest < 200 ? null : "a toggle took 200 ms or more",
+      moved === 0 ? null : "the prose moved",
+      panes === layout.panes ? null : `expected ${layout.panes} panes`,
+      paneWidth >= PANE_GLOSS_MIN && glossWidth > 0
+        ? null
+        : `the scene pane should be at least ${PANE_GLOSS_MIN}px with a gloss column beside the prose`,
+    ].filter((problem) => problem !== null);
+    for (const problem of problems) console.log(`FAIL: ${problem}`);
+    return problems.length === 0;
+  } finally {
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      const exited = new Promise((resolve) => chrome.once("exit", resolve));
+      chrome.kill();
+      await exited;
+    }
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+let passed = true;
+for (const layout of LAYOUTS) {
+  if (!(await measure(layout))) passed = false;
+}
+process.exit(passed ? 0 : 1);

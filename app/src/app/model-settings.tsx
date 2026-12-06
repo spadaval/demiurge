@@ -2,6 +2,7 @@ import {
   cloneElement,
   type ReactElement,
   type ReactNode,
+  useId,
   useState,
 } from "react";
 import {
@@ -20,13 +21,19 @@ import { useServices, useStore } from "./hooks";
 export function ModelSettingsPage() {
   const { generation, workspace } = useServices();
   const saved = useStore(generation.profile);
-  const [form, setForm] = useState<ProfileForm>(() => formOf(saved));
+  // Only the fields edited here: the rest follow the saved profile, so a
+  // save elsewhere (this sheet open in another pane) shows here, and saving
+  // here keeps it rather than writing back what this form last saw.
+  const [edits, setEdits] = useState<Partial<ProfileForm>>({});
+  const form: ProfileForm = { ...formOf(saved), ...edits };
+  // Each mounted sheet's own IDs, so its labels and hints point within it.
+  const id = useId();
   const [showKey, setShowKey] = useState(false);
   const [outcome, setOutcome] = useState<
     { kind: "saved" } | { kind: "problem"; text: string } | null
   >(null);
   const set = (change: Partial<ProfileForm>) => {
-    setForm((current) => ({ ...current, ...change }));
+    setEdits((current) => ({ ...current, ...change }));
     setOutcome(null);
   };
   const readOnly = workspace.readOnly;
@@ -35,7 +42,7 @@ export function ModelSettingsPage() {
     <div className="settings-sheet">
       <form
         className="settings"
-        aria-labelledby="model-settings-title"
+        aria-labelledby={`${id}-model-settings-title`}
         onSubmit={(event) => {
           event.preventDefault();
           const profile = profileFromForm(form, saved);
@@ -49,10 +56,10 @@ export function ModelSettingsPage() {
               ? { kind: "saved" }
               : { kind: "problem", text: stored.error },
           );
-          if (stored.isOk()) setForm(formOf(profile.value));
+          if (stored.isOk()) setEdits({});
         }}
       >
-        <h1 id="model-settings-title" className="settings-title">
+        <h1 id={`${id}-model-settings-title`} className="settings-title">
           Model
         </h1>
         <p className="settings-lede">
@@ -63,7 +70,7 @@ export function ModelSettingsPage() {
 
         <fieldset className="settings-fields" disabled={readOnly}>
           <Field
-            id="model-name"
+            id={`${id}-model-name`}
             label="Name"
             hint="What you call it here. Renaming it, or moving it to another server, still lets earlier AI text be regenerated: its request is sent to the server set here."
           >
@@ -93,7 +100,7 @@ export function ModelSettingsPage() {
           </fieldset>
 
           <Field
-            id="model-base-url"
+            id={`${id}-model-base-url`}
             label="Base URL"
             hint="Including the version, as in http://localhost:8080/v1 or https://openrouter.ai/api/v1."
           >
@@ -108,7 +115,7 @@ export function ModelSettingsPage() {
 
           <fieldset
             className="settings-field settings-kind"
-            aria-describedby="model-route-hint"
+            aria-describedby={`${id}-model-route-hint`}
           >
             <legend className="settings-label">Send requests</legend>
             <div className="settings-switch">
@@ -124,7 +131,7 @@ export function ModelSettingsPage() {
                 </label>
               ))}
             </div>
-            <span id="model-route-hint" className="settings-hint">
+            <span id={`${id}-model-route-hint`} className="settings-hint">
               {form.proxied
                 ? "Through the server this app is hosted on, which must list this base URL and holds its key. Use it from a phone, or for a server that refuses requests from the browser."
                 : "From this browser straight to the server, with the key below."}
@@ -132,13 +139,13 @@ export function ModelSettingsPage() {
           </fieldset>
 
           <div className="settings-field">
-            <label className="settings-label" htmlFor="model-api-key">
+            <label className="settings-label" htmlFor={`${id}-model-api-key`}>
               API key
             </label>
             <div className="settings-key">
               <input
-                id="model-api-key"
-                aria-describedby="model-api-key-hint"
+                id={`${id}-model-api-key`}
+                aria-describedby={`${id}-model-api-key-hint`}
                 type={showKey ? "text" : "password"}
                 value={form.proxied ? "" : form.apiKey}
                 onChange={(event) => set({ apiKey: event.target.value })}
@@ -157,7 +164,7 @@ export function ModelSettingsPage() {
                 {showKey ? "Hide" : "Show"}
               </button>
             </div>
-            <span id="model-api-key-hint" className="settings-hint">
+            <span id={`${id}-model-api-key-hint`} className="settings-hint">
               {form.proxied
                 ? "The app's server adds its own key, so none is kept in this browser."
                 : "Sent only to this server, with each request. A local llama.cpp server usually needs none."}
@@ -165,7 +172,7 @@ export function ModelSettingsPage() {
           </div>
 
           <Field
-            id="model-id"
+            id={`${id}-model-id`}
             label="Model"
             hint="The model ID the server knows, such as meta-llama/llama-3.3-70b-instruct. Leave it empty for the model llama.cpp has loaded."
           >
@@ -179,7 +186,7 @@ export function ModelSettingsPage() {
           </Field>
 
           <Field
-            id="model-sampler"
+            id={`${id}-model-sampler`}
             label="Sampler"
             hint="A JSON object sent with every request, such as temperature, top_p, min_p or max_tokens. You can still change it per request before sending."
           >
