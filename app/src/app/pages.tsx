@@ -1,10 +1,10 @@
 import { useParams } from "@tanstack/react-router";
 import { Plate } from "platejs/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
 import { sceneOfDocument } from "~/story/scenes";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
-import type { CommandError } from "~/workspace/workspace";
+import { type CommandError, UNTITLED } from "~/workspace/workspace";
 import { SceneTalkAction } from "./anchored-talk";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
@@ -119,10 +119,25 @@ function TitleField({ session }: { session: DocumentSession }) {
   const title = scene?.title ?? own;
   const [draft, setDraft] = useState(title);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => setDraft(title), [title]);
+  // Whether the writer has typed since the last commit, the name last
+  // committed, and how many renames are still on their way.
+  const edited = useRef(false);
+  const submitted = useRef<string | null>(null);
+  const pending = useRef(0);
+  // Take the stored name unless it would replace newer typing, or it is an
+  // earlier rename landing while a later one is still on its way.
+  useEffect(() => {
+    if (edited.current) return;
+    if (pending.current > 0 && title !== submitted.current) return;
+    setDraft(title);
+  }, [title]);
   const commit = () => {
-    if (draft === title) return;
+    if (!edited.current) return;
+    edited.current = false;
+    submitted.current = draft.trim() || UNTITLED;
+    pending.current += 1;
     void manuscript.rename(session.documentId, draft).then((renamed) => {
+      pending.current -= 1;
       setProblem(
         renamed.isErr()
           ? `The name was not saved. ${describeCommandError(renamed.error)}`
@@ -137,7 +152,10 @@ function TitleField({ session }: { session: DocumentSession }) {
         aria-label="Title"
         value={draft}
         readOnly={session.readOnly}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.target.value);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();

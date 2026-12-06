@@ -289,7 +289,11 @@ function faulty(storage: StorageAdapter) {
 }
 
 /** Types `title` into the title field and leaves it, as the writer does. */
-async function typeTitle(view: HTMLElement, title: string) {
+async function typeTitle(
+  view: HTMLElement,
+  title: string,
+  { leave = true }: { leave?: boolean } = {},
+) {
   const field = view.querySelector<HTMLInputElement>(".title-field");
   if (!field) throw new Error("No title field");
   await act(async () => field.focus());
@@ -300,7 +304,7 @@ async function typeTitle(view: HTMLElement, title: string) {
     )?.set?.call(field, title);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => field.blur());
+  if (leave) await act(async () => field.blur());
 }
 
 /** The names the scene shows by: rail, tab, title field, bible label. */
@@ -438,14 +442,11 @@ test("a rename the bible can't save is shown, and no view takes the name", async
   expect((await shownNames(view, adapter)).bible).toBe("The storm.");
 });
 
-test("removing a scene leaves a draft by the scene's name", async () => {
+test("removing a scene leaves its prose as a draft", async () => {
   const storage = createMemoryStorage();
-  const { view, services, workspace } = await renderWorld(storage);
+  const { view, services } = await renderWorld(storage);
   await newScene(view);
-  await typeTitle(view, "The storm");
-  await until(() => sceneRows(view).includes("1 The storm"));
   const [scene] = (await story(storage)).scenes;
-  const documentId = scene?.documentId ?? "";
   await act(async () => {
     (
       await services.bible.execute({ type: "removeScene", id: scene?.id ?? "" })
@@ -453,20 +454,83 @@ test("removing a scene leaves a draft by the scene's name", async () => {
     await services.bible.refresh();
   });
   await until(() => sceneRows(view).length === 0);
-  await until(
-    () =>
-      view.querySelector('[aria-labelledby="rail-drafts"]')?.textContent ===
-      "Not in the manuscriptThe storm",
-  );
   expect(
     view.querySelector('[aria-labelledby="rail-drafts"] li')?.textContent,
-  ).toBe("The storm");
-  expect(
-    view.querySelector(".tab[data-active=true] .tab-title")?.textContent,
-  ).toBe("The storm");
-  // The open session saves the draft by its name, not the one it opened with.
+  ).toBe("Untitled");
+});
+
+test("a finished rename leaves newer typing in the title field alone", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view, workspace } = await renderWorld(adapter);
+  await newScene(view);
+  let release = () => {};
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
+  });
+  await typeTitle(view, "First title");
+  await until(() => bibleWrites.held);
+  await typeTitle(view, "Second title in progress", { leave: false });
+  await act(async () => release());
+  await until(() => sceneRows(view).includes("1 First title"));
+  await settle();
+  expect(view.querySelector<HTMLInputElement>(".title-field")?.value).toBe(
+    "Second title in progress",
+  );
+  await act(async () =>
+    view.querySelector<HTMLInputElement>(".title-field")?.blur(),
+  );
+  await until(() => sceneRows(view).includes("1 Second title in progress"));
   await act(async () => workspace.flushAll());
-  expect((await storage.documents.load(documentId))._unsafeUnwrap().title).toBe(
-    "The storm",
+  expect((await story(storage)).scenes[0]?.title).toBe(
+    "Second title in progress",
+  );
+});
+
+test("renaming back to the shown name while a rename is held is kept", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, story: bibleWrites } = faulty(storage);
+  const { view, services } = await renderWorld(adapter);
+  await newScene(view);
+  const documentId = sceneIds(services)[0] ?? "";
+
+  // Through the service.
+  let release = () => {};
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
+  });
+  let first: PromiseLike<unknown> = Promise.resolve();
+  await act(async () => {
+    first = services.manuscript
+      .rename(documentId, "First title")
+      .then((r) => r);
+  });
+  await until(() => bibleWrites.held);
+  let back: PromiseLike<unknown> = Promise.resolve();
+  await act(async () => {
+    back = services.manuscript.rename(documentId, "Untitled").then((r) => r);
+  });
+  await act(async () => {
+    release();
+    await Promise.all([first, back]);
+    await services.bible.refresh();
+  });
+  expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
+
+  // Through the field.
+  bibleWrites.held = false;
+  bibleWrites.hold = new Promise((resolve) => {
+    release = () => resolve();
+  });
+  await typeTitle(view, "First title");
+  await until(() => bibleWrites.held);
+  await typeTitle(view, "Untitled");
+  await act(async () => release());
+  await until(() => sceneRows(view).includes("1 Untitled"));
+  await settle();
+  expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
+  expect(sceneRows(view)).toEqual(["1 Untitled"]);
+  expect(view.querySelector<HTMLInputElement>(".title-field")?.value).toBe(
+    "Untitled",
   );
 });

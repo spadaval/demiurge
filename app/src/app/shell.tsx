@@ -26,11 +26,11 @@ import { isSheetTab } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
 import { describeCommandError, describeReadOnly } from "./environment";
-import { useDocumentName } from "./names";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
+import { useDocumentName } from "./names";
 import { Rail } from "./rail";
 import {
   CLOSED_TOPICS_TAB,
@@ -157,7 +157,6 @@ function TabStrip({
   const entries = useStore(worldIndex.entries);
   const topics = useStore(talk.topics);
   const tabs = useStore(workspace.tabs);
-  const documents = useStore(workspace.documents);
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const navigate = useNavigate();
@@ -447,7 +446,6 @@ function ContextButton({
 }) {
   const { workspace, worldIndex, generation } = useServices();
   const entries = useStore(worldIndex.entries);
-  const documents = useStore(workspace.documents);
   const nameOf = useDocumentName();
   const slip = useStore(generation.slip);
   const { open, unavailable } = useOpenRequest(active);

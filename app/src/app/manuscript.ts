@@ -1,4 +1,4 @@
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import { sceneNow } from "~/story/learning";
@@ -118,29 +118,6 @@ export function createAppManuscript(
   };
   bible.state.subscribe(show);
 
-  // A document a scene stops holding the prose of was given the scene's
-  // name in the same write (`executeStoryCommand`). The workspace's list
-  // reads it again, and an open session takes the name too, or its next
-  // save would put back the title it was opened with.
-  let linked: ReadonlyMap<string, string> | null = null;
-  bible.state.subscribe(() => {
-    const current = bible.state.get();
-    if (current.kind !== "ready") return;
-    const before = linked;
-    linked = new Map(
-      current.story.scenes.flatMap((scene) =>
-        scene.documentId === undefined
-          ? []
-          : [[scene.documentId, scene.title] as const],
-      ),
-    );
-    if (before === null) return;
-    const released = [...before].filter(([id]) => !linked?.has(id));
-    if (released.length === 0) return;
-    for (const [id, name] of released) workspace.session(id)?.setTitle(name);
-    void workspace.refreshDocuments();
-  });
-
   const refresh = async () => {
     const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
     if (loaded.isErr()) {
@@ -190,10 +167,14 @@ export function createAppManuscript(
       return workspace.commands.renameDocument(documentId, title);
     }
     if (workspace.readOnly) return errAsync({ kind: "read_only" });
-    const name = title.trim() || UNTITLED;
-    if (name === scene.title) return okAsync(undefined);
+    // Every rename goes through the story queue, even one to the name the
+    // bible shows now: an earlier rename may still be queued ahead of it.
     return bible
-      .execute({ type: "updateScene", id: scene.id, title: name })
+      .execute({
+        type: "updateScene",
+        id: scene.id,
+        title: title.trim() || UNTITLED,
+      })
       .mapErr(describeSceneError)
       .map(() => undefined);
   };

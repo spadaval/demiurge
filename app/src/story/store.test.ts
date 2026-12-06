@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, type ResultAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { validateDocument } from "../content/schema";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
@@ -518,66 +518,43 @@ describe("addSceneWithDocument", () => {
   });
 });
 
-describe("a document a scene lets go of", () => {
-  const document = (id: string, title: string): StoredDocument => ({
-    id,
-    title,
-    content: [{ type: "p", id: `${id}-p`, children: [{ text: "" }] }],
-    updatedAt: 5,
-  });
-
-  async function linked() {
+describe("removing a scene", () => {
+  test("writes no document: prose saved while the removal is held survives", async () => {
     const storage = createMemoryStorage();
-    await value(addSceneWithDocument(storage, document("d1", "Untitled"), 5));
-    await value(
-      executeStoryCommand(storage, {
-        type: "updateScene",
-        id: "d1",
-        title: "The storm",
-      }),
-    );
-    return storage;
-  }
-
-  test("takes the scene's name when the scene is removed", async () => {
-    const storage = await linked();
-    await value(
-      executeStoryCommand(storage, { type: "removeScene", id: "d1" }),
-    );
-    expect((await value(storage.documents.load("d1"))).title).toBe("The storm");
-  });
-
-  test("takes the scene's name when it is unlinked or another is linked", async () => {
-    const storage = await linked();
-    await value(
-      executeStoryCommand(storage, {
-        type: "setSceneDocument",
-        id: "d1",
-        documentId: null,
-      }),
-    );
-    expect((await value(storage.documents.load("d1"))).title).toBe("The storm");
-
-    const relinked = await linked();
-    await value(relinked.documents.save(document("d2", "Other")));
-    await value(
-      executeStoryCommand(relinked, {
-        type: "setSceneDocument",
-        id: "d1",
-        documentId: "d2",
-      }),
-    );
-    expect((await value(relinked.documents.load("d1"))).title).toBe(
-      "The storm",
-    );
-  });
-
-  test("is skipped when it no longer exists", async () => {
-    const storage = await linked();
-    await value(storage.documents.delete("d1"));
-    await value(
-      executeStoryCommand(storage, { type: "removeScene", id: "d1" }),
-    );
+    const blank: StoredDocument = {
+      id: "d1",
+      title: "Untitled",
+      content: [{ type: "p", id: "p", children: [{ text: "" }] }],
+      updatedAt: 5,
+    };
+    await value(addSceneWithDocument(storage, blank, 5));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let removalBatch = false;
+    const holding: StorageAdapter = {
+      ...storage,
+      batch: (writes) => {
+        removalBatch = true;
+        expect(writes.some((w) => w.kind === "saveDocument")).toBe(false);
+        return ResultAsync.fromSafePromise(held).andThen(() =>
+          storage.batch(writes),
+        );
+      },
+    };
+    const removal = executeStoryCommand(holding, {
+      type: "removeScene",
+      id: "d1",
+    });
+    while (!removalBatch) await Bun.sleep(1);
+    const prose = [
+      { type: "p", id: "p", children: [{ text: "Saved while unlinking" }] },
+    ];
+    await value(storage.documents.save({ ...blank, content: prose }));
+    release();
+    await value(removal);
     expect((await value(loadStory(storage))).scenes).toEqual([]);
+    expect((await value(storage.documents.load("d1"))).content).toEqual(prose);
   });
 });

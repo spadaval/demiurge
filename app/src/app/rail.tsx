@@ -10,10 +10,10 @@ import { speakerTints } from "~/layers/model";
 import { storyContradictions } from "~/story/contradictions";
 import type { CommandError } from "~/workspace/workspace";
 import { KIND_DEFINITIONS } from "~/world/kinds";
-import { useDocumentName } from "./names";
 import { useServices, useStore } from "./hooks";
 import { INSPECTOR_VIEWS, inspectorCounts, parseAt } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
+import { useDocumentName } from "./names";
 import { useActiveTab } from "./tab-routes";
 import { InboxFoot, TopicsPanel } from "./topics";
 

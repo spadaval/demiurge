@@ -47,9 +47,9 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { useShowTopic } from "./anchored-talk";
 import type { Slip } from "./generation";
 import { RequestSlip, SegmentActions } from "./generation-ui";
-import { useDocumentName } from "./names";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
+import { useDocumentName } from "./names";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -91,7 +91,6 @@ export function Sheet({
     layers,
     layerSource,
     worldIndex,
-    workspace,
     manuscript,
     bible,
     generation,
