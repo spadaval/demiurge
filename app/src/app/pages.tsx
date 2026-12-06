@@ -195,6 +195,7 @@ function TitleField({ session }: { session: DocumentSession }) {
   const name = useSessionName(session);
   const draft = titleDrafts.of(session.documentId);
   const { text, problem } = useStore(draft.state);
+  useEffect(() => draft.observe(name), [draft, name]);
   const commit = () =>
     draft.commit((title) => manuscript.rename(session.documentId, title));
   const latestCommit = useRef(commit);

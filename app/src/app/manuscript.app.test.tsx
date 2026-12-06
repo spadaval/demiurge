@@ -797,3 +797,72 @@ test("newer typing in the moved field survives an earlier rename landing", async
   await until(() => sceneRows(view).includes("1 Second title"));
   expect((await story(storage)).scenes[0]?.title).toBe("Second title");
 });
+
+/** `storage`, whose story reads fail from the first story write once armed. */
+function readsFailAfterSave(storage: StorageAdapter) {
+  const reads = { armed: false, refuse: false };
+  const adapter: StorageAdapter = {
+    ...storage,
+    storyRecords: {
+      ...storage.storyRecords,
+      list: () =>
+        reads.refuse
+          ? errAsync({
+              kind: "failure",
+              operation: "list",
+              collection: "storyRecords",
+              message: "Reads unavailable after save",
+              cause: null,
+            })
+          : storage.storyRecords.list(),
+    },
+    batch: (writes) =>
+      storage.batch(writes).map((saved) => {
+        if (reads.armed && writes.some((w) => w.kind === "saveStoryRecord")) {
+          reads.refuse = true;
+        }
+        return saved;
+      }),
+    close: () => {},
+  };
+  return { adapter, reads };
+}
+
+test("a saved title stays in the field while the bible can't be read back, and the bible's name follows once it can", async () => {
+  for (const move of [false, true]) {
+    const storage = createMemoryStorage();
+    const { adapter, reads } = readsFailAfterSave(storage);
+    const { view, services } = await renderWorld(adapter);
+    await newScene(view);
+    const { left, right } = await splitScene(view);
+    reads.armed = true;
+    await typeTitle(right, "Saved title", { leave: !move });
+    if (move) await moveTo(left);
+    const pane = move ? left : right;
+    await until(() => reads.refuse);
+    await settle();
+    expect((await story(storage)).scenes[0]?.title).toBe("Saved title");
+    // The bible still shows the old name; the field keeps the saved one.
+    expect(sceneRows(view)).toEqual(["1 Untitled"]);
+    expect(titleIn(pane)?.value).toBe("Saved title");
+    expect(view.querySelector(".save-problem")).toBeNull();
+
+    // A later read shows the bible's name, and the field follows it.
+    reads.armed = false;
+    reads.refuse = false;
+    await act(async () => services.bible.refresh());
+    await until(() => sceneRows(view).includes("1 Saved title"));
+    (
+      await services.bible.execute({
+        type: "updateScene",
+        id: (await story(storage)).scenes[0]?.id ?? "",
+        title: "Landfall",
+      })
+    )._unsafeUnwrap();
+    await act(async () => services.bible.refresh());
+    await until(() => titleIn(pane)?.value === "Landfall");
+    expect(titleIn(pane)?.value).toBe("Landfall");
+    act(() => root?.unmount());
+    container?.remove();
+  }
+});

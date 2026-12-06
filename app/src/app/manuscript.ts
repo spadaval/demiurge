@@ -66,10 +66,10 @@ export interface Manuscript {
   /**
    * Renames what the document holds: the scene whose prose it is, with
    * `updateScene` (a linked document's name is its scene's title, stored
-   * once), or else the loose document itself. Resolves once every view
-   * reads the new name.
+   * once), or else the loose document itself. Gives the name saved: `title`
+   * trimmed, or Untitled when that is empty.
    */
-  rename(documentId: string, title: string): ResultAsync<void, CommandError>;
+  rename(documentId: string, title: string): ResultAsync<string, CommandError>;
   /**
    * The model that wrote each AI segment of a document, by segment ID, from
    * the segments' provenance records.
@@ -158,30 +158,25 @@ export function createAppManuscript(
   const rename = (
     documentId: string,
     title: string,
-  ): ResultAsync<void, CommandError> => {
+  ): ResultAsync<string, CommandError> => {
+    const name = title.trim() || UNTITLED;
     const story = bible.state.get();
     const scene =
       story.kind === "ready"
         ? sceneOfDocument(story.story, documentId)
         : undefined;
     if (scene === undefined) {
-      return workspace.commands.renameDocument(documentId, title);
+      return workspace.commands
+        .renameDocument(documentId, title)
+        .map(() => name);
     }
     if (workspace.readOnly) return errAsync({ kind: "read_only" });
     // Every rename goes through the story queue, even one to the name the
     // bible shows now: an earlier rename may still be queued ahead of it.
-    return (
-      bible
-        .execute({
-          type: "updateScene",
-          id: scene.id,
-          title: title.trim() || UNTITLED,
-        })
-        .mapErr(describeSceneError)
-        // Resolves once the bible shows the new name, so a title field that
-        // stops showing its draft shows the name it saved.
-        .andThen(() => ResultAsync.fromSafePromise(bible.refresh()))
-    );
+    return bible
+      .execute({ type: "updateScene", id: scene.id, title: name })
+      .mapErr(describeSceneError)
+      .map(() => name);
   };
 
   const segmentModels = (documentId: string) =>

@@ -24,10 +24,16 @@ export interface TitleDraft {
    * `rename`. Does nothing when there is nothing new: leaving the field and
    * then unmounting it submit once. Every commit goes to `rename`, even one
    * back to the name shown now, which is stale while an earlier rename is
-   * still queued. `rename` resolves once the new name is what every view
-   * reads.
+   * still queued. `rename` gives the name it saved.
    */
-  commit(rename: (text: string) => ResultAsync<void, CommandError>): void;
+  commit(rename: (text: string) => ResultAsync<string, CommandError>): void;
+  /**
+   * The field shows `name` as the stored name now. A saved draft gives way
+   * to the stored name only once it is seen: the saved name itself, or any
+   * name other than the one shown when the save landed (a later read). A
+   * save whose read of the store fails leaves the typed name in the field.
+   */
+  observe(name: string): void;
 }
 
 export interface TitleDrafts {
@@ -60,10 +66,24 @@ function createTitleDraft(): TitleDraft {
   // refused), and which commit is the latest.
   let edited = false;
   let latest = 0;
+  // The stored name last shown, and, once a save lands, the name it saved
+  // and the name shown then, until a field sees the store catch up.
+  let shown: string | null = null;
+  let landed: {
+    readonly saved: string;
+    readonly before: string | null;
+  } | null = null;
+  const giveWay = () => {
+    if (edited || landed === null) return;
+    if (shown !== landed.saved && shown === landed.before) return;
+    landed = null;
+    state.set({ text: null, problem: null });
+  };
   return {
     state,
     type(text) {
       edited = true;
+      landed = null;
       state.set({ ...state.get(), text });
     },
     commit(rename) {
@@ -79,12 +99,20 @@ function createTitleDraft(): TitleDraft {
           // again unless the writer has typed since.
           edited = true;
           state.set({ ...state.get(), problem: renamed.error });
-        } else {
-          // Saved: show the stored name again, unless the writer has typed
-          // since, which stays until it is committed.
-          state.set({ text: edited ? state.get().text : null, problem: null });
+          return;
+        }
+        state.set({ ...state.get(), problem: null });
+        // Saved: the stored name takes over once it is seen, unless the
+        // writer has typed since, which stays until it is committed.
+        if (!edited) {
+          landed = { saved: renamed.value, before: shown };
+          giveWay();
         }
       });
+    },
+    observe(name) {
+      shown = name;
+      giveWay();
     },
   };
 }
