@@ -36,11 +36,14 @@ import {
 } from "./records";
 import {
   openTopicsOn,
+  parseTarget,
   recordTopicScope,
   sameScope,
   scopeLine,
+  targetText,
   topicPrompt,
   topicScopeProblem,
+  topicsOn,
 } from "./scope";
 import {
   createTalk,
@@ -808,6 +811,22 @@ describe("anchored scopes", () => {
         (t) => t.id,
       ),
     ).toEqual(["record"]);
+    // A Talk page lists closed topics too; World Talk, the world's.
+    expect(
+      topicsOn(topics, { kind: "scene", scene: "storm-night" }).map(
+        (t) => t.id,
+      ),
+    ).toEqual(["scene", "passage", "closed"]);
+    expect(topicsOn(topics, { kind: "world" })).toEqual([]);
+    // A Talk page's tab names its target, and reads it back.
+    for (const target of [
+      { kind: "world" },
+      { kind: "scene", scene: "storm-night" },
+      { kind: "record", ref: "drive:keep-light" },
+    ] as const) {
+      expect(parseTarget(targetText(target))).toEqual(target);
+    }
+    expect(parseTarget("nonsense")).toBeNull();
     expect(sameScope(passage, { ...passage })).toBe(true);
     expect(sameScope(passage, { ...passage, quote: "the shutters" })).toBe(
       false,

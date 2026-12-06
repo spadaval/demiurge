@@ -1,9 +1,9 @@
 import { errAsync } from "neverthrow";
 import type { EntryName } from "~/layers/model";
+import { formatRef } from "~/story/refs";
+import type { Story } from "~/story/story";
 import { createConnectedStorage } from "~/workspace/connected-storage";
-import { createStore, type Store } from "~/workspace/store";
 import type { CommandError, Workspace } from "~/workspace/workspace";
-import type { Kind } from "~/world/kinds";
 import {
   createWorldStore,
   type WorldError,
@@ -65,50 +65,53 @@ function toWorldError(documentId: string, error: CommandError): WorldError {
   }
 }
 
-/** What the workspace shows of an entry. */
-export interface EntrySummary {
-  readonly documentId: string;
-  readonly kind: Kind;
-  readonly aliases: readonly string[];
+/** Each legacy entry's aliases, by its document. */
+export type LegacyAliases = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * The aliases legacy world entries hold, by document. The bible keeps no
+ * aliases yet, so an article migrated from an entry (`prepareWiki`) is still
+ * recognised by them through its document. Nothing writes entries any more,
+ * so this is read once, when a world opens. An unreadable store gives none:
+ * mentions are paint, and the article's name still marks.
+ */
+export async function loadLegacyAliases(
+  world: WorldStore,
+): Promise<LegacyAliases> {
+  const facts = await world.facts();
+  if (facts.isErr()) return new Map();
+  return new Map(
+    facts.value.flatMap(({ documentId, facts }) =>
+      facts.kind === "scene" || facts.aliases.length === 0
+        ? []
+        : [[documentId, facts.aliases] as const],
+    ),
+  );
 }
 
-export interface WorldIndex {
-  readonly entries: Store<ReadonlyMap<string, EntrySummary>>;
-  /** Re-reads the world's facts. Unreadable records are skipped, as in `facts`. */
-  refresh(): Promise<void>;
-}
-
-export function createWorldIndex(world: WorldStore): WorldIndex {
-  const entries = createStore<ReadonlyMap<string, EntrySummary>>(new Map());
-  return {
-    entries,
-    async refresh() {
-      const facts = await world.facts();
-      if (facts.isErr()) return;
-      entries.set(
-        new Map(
-          facts.value.map(({ documentId, facts }) => [
-            documentId,
-            { documentId, kind: facts.kind, aliases: facts.aliases },
-          ]),
-        ),
-      );
-    },
-  };
-}
-
-/** Names the prose may use for entries: titles and aliases, scenes excluded. */
+/**
+ * Names the prose may use for the World Wiki's articles: each actor's,
+ * object's and entity's name, and the legacy aliases of the document it
+ * links. A mention is keyed by the article's document, or by its ref while
+ * it has none, so a document doesn't mention itself.
+ */
 export function entryNames(
-  entries: ReadonlyMap<string, EntrySummary>,
-  titleOf: (documentId: string) => string | undefined,
+  story: Story,
+  aliases: LegacyAliases = new Map(),
 ): EntryName[] {
-  return [...entries.values()]
-    .filter((entry) => entry.kind !== "scene")
-    .flatMap((entry) => {
-      const title = titleOf(entry.documentId);
-      return [...(title ? [title] : []), ...entry.aliases].map((name) => ({
-        entryId: entry.documentId,
-        name,
-      }));
+  const named = (
+    kind: "actor" | "object" | "entity",
+    records: readonly { id: string; name: string; documentId?: string }[],
+  ) =>
+    records.flatMap(({ id, name, documentId }) => {
+      const entryId = documentId ?? formatRef({ kind, id });
+      const others =
+        documentId === undefined ? [] : (aliases.get(documentId) ?? []);
+      return [name, ...others].map((alias) => ({ entryId, name: alias }));
     });
+  return [
+    ...named("actor", story.actors),
+    ...named("object", story.objects),
+    ...named("entity", story.entities),
+  ];
 }

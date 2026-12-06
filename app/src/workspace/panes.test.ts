@@ -10,8 +10,10 @@ import {
   mergePanes,
   NO_PANES,
   openTabInPane,
+  openToSide,
   PANE_MIN_WIDTH,
   type PanesState,
+  paneBeside,
   panesFit,
   paneWidths,
   resizePanes,
@@ -45,6 +47,40 @@ describe("panes", () => {
     expect(activeTab(split)).toBe("b");
     // A pane with nothing active doesn't split.
     expect(splitRight(NO_PANES)).toBe(NO_PANES);
+  });
+
+  test("open to the side: the pane to the right, else the left, else a split, else the same pane", () => {
+    // One pane with room for two: it splits, and the new pane holds only the tab.
+    const split = openToSide(twoTabs(), "t", { canSplit: true });
+    expect(split.panes.map((p) => [p.id, p.open, p.active, p.size])).toEqual([
+      ["p1", ["a", "b"], "b", 0.5],
+      ["p2", ["t"], "t", 0.5],
+    ]);
+    expect(split.activePaneId).toBe("p2");
+    // One pane with no room: the same pane.
+    const same = openToSide(twoTabs(), "t", { canSplit: false });
+    expect(same.panes.map((p) => [p.open, p.active])).toEqual([
+      [["a", "b", "t"], "t"],
+    ]);
+    // From the left pane, into the pane to its right, which takes focus.
+    const three = splitRight(splitRight(twoTabs()), "p1");
+    expect(three.panes.map((p) => p.id)).toEqual(["p1", "p3", "p2"]);
+    const right = openToSide(three, "u", { paneId: "p1", canSplit: true });
+    expect(right.activePaneId).toBe("p3");
+    expect(right.panes[1]?.open).toEqual(["b", "u"]);
+    expect(right.panes).toHaveLength(3);
+    // From the rightmost pane, into the pane to its left.
+    expect(paneBeside(three, "p2")).toBe("p3");
+    const left = openToSide(three, "u", { paneId: "p2", canSplit: true });
+    expect(left.activePaneId).toBe("p3");
+    expect(left.panes[1]?.active).toBe("u");
+    // A pane already holding the tab brings it forward, not a second copy.
+    const again = openToSide(focusPane(right, "p1"), "u", {
+      paneId: "p1",
+      canSplit: true,
+    });
+    expect(again.panes[1]?.open).toEqual(["b", "u"]);
+    expect(paneBeside(NO_PANES)).toBeNull();
   });
 
   test("opening goes to the focused pane; focus moves between panes", () => {

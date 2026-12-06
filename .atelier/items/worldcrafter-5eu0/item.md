@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-5eu0
-title: Move a tab between panes by dragging it or from its context menu
+title: Context menus for tabs and references, and moving a tab between panes
 status: open
 mission: null
 labels:
@@ -27,6 +27,7 @@ Mission `worldcrafter-ejbb` does not need this to meet its Outcome, so it is fil
 
 - [ ] A tab can be dragged to another pane's tab strip, and to a pane's right edge to make a new pane, within the 420px pane minimum.
 - [ ] A tab's context menu offers "Move to the right pane" and "Move to the left pane", reachable by keyboard.
+- [ ] A reference's context menu offers "Open to the side", using the command `worldcrafter-rmce` built in `app/src/workspace/tabs.ts`. The app has no context menu yet, so this item builds the one menu both uses share; `⌘`/`Ctrl`-click already opens a reference beside.
 - [ ] Moving the last tab out of a pane closes that pane; the layout is saved and restored on reload.
 - [ ] `cd app && bun run check` passes.
 

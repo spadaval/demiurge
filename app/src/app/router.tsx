@@ -70,6 +70,23 @@ const settingsRoute = createRoute({
     isSettingsSection(search.section) ? { section: search.section } : {},
 });
 
+/** The open-topics index. */
+const openTopicsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/topics",
+});
+
+/**
+ * A subject's Talk page, named by `about` (a scene's or record's ref);
+ * with none, World Talk.
+ */
+const talkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/talk",
+  validateSearch: (search: Record<string, unknown>): { about?: string } =>
+    typeof search.about === "string" ? { about: search.about } : {},
+});
+
 /** The model settings' old address: Settings at Models. */
 const modelRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -97,6 +114,8 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   closedTopicsRoute,
   settingsRoute,
+  openTopicsRoute,
+  talkRoute,
   modelRoute,
   worldRoute,
 ]);

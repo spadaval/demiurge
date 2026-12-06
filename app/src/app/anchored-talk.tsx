@@ -1,24 +1,39 @@
 /**
- * Talk started where the writer is (DESIGN.md, Topics): "Talk about this
- * scene" (or "this passage", while words are selected) on a scene sheet,
- * and "Talk about this record" with the record's open topics on a record's
- * detail in the World inspector. Each opens the target's topic
- * sheet in its tab: the topic already drafted about it, or a new one that
- * takes its scope and waits for a title (`AppTalk.anchor`).
+ * Talk as the backstage of a page (DESIGN.md, Talk pages): "Talk" in a
+ * document sheet's head row, opening the subject's Talk page beside it;
+ * "Talk about selection" while words are selected in a scene; and a
+ * record's open topics with "Talk about this record" on its detail in the
+ * World inspector. A topic started from any of them takes its target's
+ * scope: the one already drafted about it, or a new one that waits for a
+ * title (`AppTalk.anchor`).
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type Point, RangeApi } from "platejs";
-import { useEditorSelector } from "platejs/react";
+import { useEditorRef, useEditorSelector } from "platejs/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
-import { formatRef } from "~/story/refs";
-import type { Ref } from "~/story/story";
+import { bibleScene } from "~/layers/bible";
+import { parseRef } from "~/story/refs";
+import { articleOfDocument } from "~/story/store";
+import { type Ref, refExists, resolveRef } from "~/story/story";
 import { type PassageAnchor, passageAt, type TextPoint } from "~/talk/passage";
 import type { TopicScope } from "~/talk/records";
-import { openTopicsOn, recordTopicScope, type TopicTarget } from "~/talk/scope";
+import {
+  openTopicsOn,
+  recordTopicScope,
+  refTarget,
+  type TopicTarget,
+  targetScope,
+  targetText,
+  topicsOn,
+} from "~/talk/scope";
+import { isSheetTab } from "~/workspace/tabs";
+import { isArticleSubject } from "./article-drafts";
+import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
-import { topicTab } from "./tab-routes";
+import { talkTab, topicTab, worldTabAt } from "./tab-routes";
 
 /** Shows a topic's sheet in its tab, opening the tab if it is closed. */
 export function useShowTopic() {
@@ -70,41 +85,197 @@ const samePassage = (a: PassageAnchor | null, b: PassageAnchor | null) =>
     a.occurrence === b.occurrence &&
     a.through === b.through);
 
+/** What a sheet's Talk action opens, and the open topics it counts. */
+function useTalkOpener(target: TopicTarget | null) {
+  const { talk, bible } = useServices();
+  const topics = useStore(talk.topics);
+  const bibleState = useStore(bible.state);
+  const openBeside = useOpenBeside();
+  const story = bibleState.kind === "ready" ? bibleState.story : undefined;
+  const on = target === null ? [] : topicsOn(topics, target, story);
+  return {
+    open: on.filter((topic) => topic.status === "open").length,
+    /**
+     * Opens the target's Talk page beside the page, or with `same` in its
+     * pane. A subject with no topics yet opens straight onto a new topic in
+     * its scope (a read-only tab still opens the page, to read).
+     */
+    show(same: boolean) {
+      if (target === null) return;
+      const fresh = on.length === 0 && !talk.readOnly;
+      openBeside(
+        fresh
+          ? topicTab(talk.anchor(targetScope(target)))
+          : talkTab(targetText(target)),
+        same,
+      );
+    },
+  };
+}
+
 /**
- * The scene sheet's talk action, under the title: about the passage while
- * one is selected, else about the scene. Inside the document's Plate.
+ * What a tab's page is the Talk page of, if it has one: a scene's prose (a
+ * document the bible has as a scene) or a World Wiki article, in its
+ * Article sheet or its prose's document tab.
  */
-export function SceneTalkAction({
-  scene,
+export function useTalkTarget(tab: string | null): TopicTarget | null {
+  const { bible } = useServices();
+  const state = useStore(bible.state);
+  if (tab === null || state.kind !== "ready") return null;
+  const { story } = state;
+  const at = worldTabAt(tab);
+  if (at === null) {
+    if (isSheetTab(tab)) return null;
+    const scene = bibleScene(story, tab)?.sceneId;
+    if (scene !== undefined) return { kind: "scene", scene };
+    // An article's prose open in a document tab is the article's page.
+    const article = articleOfDocument(story, tab);
+    return article === undefined ? null : refTarget(article.ref);
+  }
+  const ref = parseRef(at);
+  if (ref.isErr()) return null;
+  const record = resolveRef(story, ref.value);
+  return isArticleSubject(record) && refExists(story, record)
+    ? refTarget(record)
+    : null;
+}
+
+/**
+ * A document sheet's "Talk" in its head row (DESIGN.md, Talk pages): "Talk"
+ * or "Talk (N)" with N open topics, opening the subject's Talk page beside
+ * the page. `⌘`-click or `Ctrl`-click opens it in the same pane.
+ */
+export function TalkAction({ tab }: { tab: string | null }) {
+  const target = useTalkTarget(tab);
+  const { open, show } = useTalkOpener(target);
+  if (target === null) return null;
+  return (
+    <button
+      type="button"
+      className="talk-action"
+      title="Open this page's Talk page beside it (⌘-click: in this pane)"
+      onClick={(event) => show(event.metaKey || event.ctrlKey)}
+    >
+      Talk
+      {open > 0 && (
+        <>
+          {" "}
+          <span className="num">({open})</span>
+        </>
+      )}
+    </button>
+  );
+}
+
+/** The bottom of the selection's last top-level block. */
+const lastBlockOf = (editor: DocumentEditor) => {
+  const { selection } = editor;
+  if (selection === null || RangeApi.isCollapsed(selection)) return undefined;
+  return Math.max(selection.anchor.path[0] ?? 0, selection.focus.path[0] ?? 0);
+};
+
+/**
+ * "Talk about selection" (DESIGN.md, Talk pages): while words are selected
+ * in a scene, in the form and place of the inline Generate actions, below
+ * the selection's last block, out of flow so it never moves a line. It opens
+ * a new passage topic where Talk would open, or brings forward one already
+ * drafted about the same words. Inside the document's Plate, in the sheet's
+ * grid; nothing for a read-only tab or prose that is no scene.
+ */
+export function TalkAboutSelection({
   documentId,
+  readOnly,
 }: {
-  scene: string;
   documentId: string;
+  readOnly: boolean;
 }) {
-  const { talk } = useServices();
-  const talkAbout = useTalkAbout();
+  const { talk, bible } = useServices();
+  const state = useStore(bible.state);
+  const scene =
+    state.kind === "ready"
+      ? bibleScene(state.story, documentId)?.sceneId
+      : undefined;
+  const openBeside = useOpenBeside();
+  const editor = useEditorRef() as DocumentEditor;
   const passage = useEditorSelector(
-    (editor) => selectedPassage(editor as DocumentEditor),
+    (current) => selectedPassage(current as DocumentEditor),
     [],
     { equalityFn: samePassage },
   );
-  if (talk.readOnly) return null;
-  const scope: TopicScope =
-    passage === null
-      ? { kind: "scene", scene }
-      : { kind: "passage", scene, documentId, ...passage };
+  const last = useEditorSelector(
+    (current) => lastBlockOf(current as DocumentEditor),
+    [],
+  );
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState<number | null>(null);
+  const shown =
+    !readOnly && !talk.readOnly && scene !== undefined && passage !== null;
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const anchor = anchorRef.current;
+    const node = last === undefined ? undefined : editor.children[last];
+    if (!shown || !anchor || !node) return setTop(null);
+    let block: HTMLElement | undefined;
+    try {
+      block = editor.api.toDOMNode(node) ?? undefined;
+    } catch {
+      // Not rendered (yet).
+    }
+    setTop(
+      block
+        ? Math.round(
+            block.getBoundingClientRect().bottom -
+              anchor.getBoundingClientRect().top,
+          )
+        : null,
+    );
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the selection's last block and the passage are what move it
+  useLayoutEffect(() => measure.current(), [shown, last, passage, editor]);
+  // A resized sheet (a window, a split, a divider) rewraps the prose. The
+  // anchor mounts once the bible has the scene.
+  const anchored = scene !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the anchor mounts with `anchored`
+  useEffect(() => {
+    const sheet = anchorRef.current?.parentElement;
+    if (!sheet || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure.current());
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [anchored]);
+  if (scene === undefined) return null;
   return (
-    <p className="scene-talk">
-      <button
-        type="button"
-        className="text-action"
-        // Keep the selection the action is about where it is.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => void talkAbout(scope)}
-      >
-        {passage === null ? "Talk about this scene" : "Talk about this passage"}
-      </button>
-    </p>
+    <div className="inline-generate-anchor" ref={anchorRef}>
+      {shown && top !== null && (
+        <div
+          className="inline-generate talk-selection"
+          data-visible="true"
+          style={{ top }}
+        >
+          <button
+            type="button"
+            className="inline-generate-prompt"
+            // Keep the selection the action is about where it is.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) =>
+              openBeside(
+                topicTab(
+                  talk.anchor({
+                    kind: "passage",
+                    scene,
+                    documentId,
+                    ...passage,
+                  }),
+                ),
+                event.metaKey || event.ctrlKey,
+              )
+            }
+          >
+            Talk about selection
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -118,10 +289,7 @@ export function RecordTalk({ subject }: { subject: Ref }) {
   const topics = useStore(talk.topics);
   const bibleState = useStore(bible.state);
   const talkAbout = useTalkAbout();
-  const target: TopicTarget =
-    subject.kind === "scene"
-      ? { kind: "scene", scene: subject.id }
-      : { kind: "record", ref: formatRef(subject) };
+  const target = refTarget(subject);
   const open = openTopicsOn(
     topics,
     target,

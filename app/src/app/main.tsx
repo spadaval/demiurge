@@ -125,9 +125,6 @@ async function start(root: HTMLElement) {
     environment,
     ...(opened.fetch ? { fetch: opened.fetch } : {}),
   });
-  // Titles and kinds change with the documents; so may the outline's view.
-  workspace.documents.subscribe(() => void services.worldIndex.refresh());
-
   // Save what can be saved before the tab goes away, and ask the browser to
   // warn the writer if something is still unsaved.
   document.addEventListener("visibilitychange", () => {

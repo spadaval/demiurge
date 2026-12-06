@@ -12,6 +12,22 @@ export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
 /** The Settings sheet. */
 export const SETTINGS_TAB = sheetTab("settings");
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
+/** The cross-story index of open topics (DESIGN.md, Talk pages). */
+export const OPEN_TOPICS_TAB = sheetTab("topics");
+
+/**
+ * A subject's Talk page (DESIGN.md, Talk pages), named by its subject:
+ * `world` for World Talk (the village pump), or the ref of a scene or
+ * record, such as `scene:storm-night` or `actor:ardelia`.
+ */
+export const talkTab = (subject: string) => sheetTab(`talk/${subject}`);
+export const WORLD_TALK_TAB = talkTab("world");
+
+/** The subject of a Talk page's tab, if it is one. */
+export function talkSubjectOfTab(tab: string): string | null {
+  const name = sheetName(tab);
+  return name?.startsWith("talk/") ? name.slice("talk/".length) : null;
+}
 export { worldTab, worldTabAt };
 
 /** The topic a tab holds, if it holds one. */
@@ -28,6 +44,13 @@ export function tabRoute(tab: string) {
   }
   const at = worldTabAt(tab);
   if (at !== null) return { to: "/world", search: { at } } as const;
+  const about = talkSubjectOfTab(tab);
+  if (about !== null) {
+    return about === "world"
+      ? ({ to: "/talk", search: {} } as const)
+      : ({ to: "/talk", search: { about } } as const);
+  }
+  if (tab === OPEN_TOPICS_TAB) return { to: "/topics" } as const;
   if (tab === INBOX_TAB) return { to: "/inbox" } as const;
   if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
   if (tab === SETTINGS_TAB) return { to: "/settings" } as const;
@@ -43,13 +66,17 @@ const WORLD_DEFAULT = "cast";
  */
 export function tabOfPath(
   path: string,
-  search: { readonly at?: unknown } = {},
+  search: { readonly at?: unknown; readonly about?: unknown } = {},
 ): string | null {
   const [, first, second] = path.split("/").map(decodeURIComponent);
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
   if (first === "inbox") return INBOX_TAB;
   if (first === "topics" && second === "closed") return CLOSED_TOPICS_TAB;
+  if (first === "topics" && !second) return OPEN_TOPICS_TAB;
+  if (first === "talk") {
+    return talkTab(typeof search.about === "string" ? search.about : "world");
+  }
   // `/model` redirects to Settings; it is its tab too while it does.
   if (first === "settings" || first === "model") return SETTINGS_TAB;
   if (first === "world") {
@@ -64,6 +91,9 @@ export const useActiveTab = (): string | null =>
     select: (state) =>
       tabOfPath(
         state.location.pathname,
-        state.location.search as { readonly at?: unknown },
+        state.location.search as {
+          readonly at?: unknown;
+          readonly about?: unknown;
+        },
       ),
   });

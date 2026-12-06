@@ -1756,7 +1756,7 @@ function RecordSheet({ subject }: { subject: Ref }) {
     <>
       <SheetHead
         title={recordName(story, subject)}
-        kind={kindLabel(story, subject)}
+        kind={articleKindLabel(story, subject)}
         authority={
           position?.authority.level === "inferred" ? "inferred" : undefined
         }
@@ -1819,7 +1819,7 @@ function ArticleSheet({
     <>
       <header className="sheet-head inspector-head article-head">
         <p className="inspector-kind">
-          <span>{kindLabel(story, subject)}</span>
+          <span>{articleKindLabel(story, subject)}</span>
         </p>
         <ArticleTitle subject={subject} />
         <EditReport />
@@ -2152,7 +2152,8 @@ function InManuscript({ subject }: { subject: ArticleSubject }) {
   );
 }
 
-function kindLabel(story: Story, ref: Ref): string {
+/** What kind of record `ref` is, in a word: "Character", "Place", "Object". */
+export function articleKindLabel(story: Story, ref: Ref): string {
   if (ref.kind === "entity") {
     const entity = story.entities.find((e) => e.id === ref.id);
     return entity ? WORLD_ENTITY_KIND_WORDS[entity.kind] : KIND_LABELS.entity;

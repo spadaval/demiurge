@@ -16,7 +16,7 @@ import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
-import type { WorldIndex } from "./world";
+import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
 
 /** Everything the app's views use, created once at startup. */
@@ -24,7 +24,8 @@ export interface AppServices {
   readonly workspace: Workspace;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
-  readonly worldIndex: WorldIndex;
+  /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */
+  readonly legacyAliases: LegacyAliases;
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
   readonly layerSource: LayerSource;
