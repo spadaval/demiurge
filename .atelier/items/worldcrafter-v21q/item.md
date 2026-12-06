@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-v21q
 title: Build Wiki Article sheet with Plate prose, structured Infobox, and bidirectional Manuscript backlinks
-status: building
+status: in_review
 mission: worldcrafter-ux8o
 labels:
 - ui
@@ -31,14 +31,14 @@ Owed to the Outcome: a writer can write an article for any World entity, see and
 
 ## Done when
 
-- [ ] Opening an actor, object or entity shows the Article sheet in place of the plain record sheet: its name as the title, its prose, its Infobox and its backlinks. The title field renames the record through its command, using the per-document rename state from `worldcrafter-6xqh`.
-- [ ] The article's prose is an editable Plate document. When the record has no `documentId`, the document is created and linked the first time the writer writes, in one storage batch with `setArticleDocument` (as `addSceneWithDocument` does for a scene), and a failed write leaves neither. Viewing an article creates nothing. The prose survives a reload, and the same article open in two panes follows the split shell's one-editor rule.
-- [ ] A compact Infobox shows the record's structured facets where its kind has them (`Drives`, `Memberships`, `Knowledge`, atomic `Fact`s, `Events`, `Counts`), with direct edits through `app/src/story/commands.ts`, reusing the inspector's existing edit controls.
-- [ ] **In the Manuscript** lists the scenes `entityBacklinks(story, ref)` returns, in telling order with their link kinds, and each opens its scene. The facts, events, drives and open questions it returns link to their records.
-- [ ] A reference to an entity or an atomic `Fact` in Manuscript apparatus (a gloss note, a margin reference) opens its Article sheet or record.
-- [ ] A World link resolves its ref through `resolveRef` before opening, so a link to a folded record opens the surviving article.
-- [ ] `RecordActions` in `app/src/app/inspector.tsx` no longer finds an actor's article by matching a legacy entry's title; it uses the record's `documentId`.
-- [ ] App tests cover a fresh non-demo world: open a place, write prose, reload, edit a fact in the Infobox, and follow a backlink to its scene and a reference back. `cd app && bun run check` passes.
+- [x] Opening an actor, object or entity shows the Article sheet in place of the plain record sheet: its name as the title, its prose, its Infobox and its backlinks. The title field renames the record through its command, using the per-document rename state from `worldcrafter-6xqh`.
+- [x] The article's prose is an editable Plate document. When the record has no `documentId`, the document is created and linked the first time the writer writes, in one storage batch with `setArticleDocument` (as `addSceneWithDocument` does for a scene), and a failed write leaves neither. Viewing an article creates nothing. The prose survives a reload, and the same article open in two panes follows the split shell's one-editor rule.
+- [x] A compact Infobox shows the record's structured facets where its kind has them (`Drives`, `Memberships`, `Knowledge`, atomic `Fact`s, `Events`, `Counts`), with direct edits through `app/src/story/commands.ts`, reusing the inspector's existing edit controls.
+- [x] **In the Manuscript** lists the scenes `entityBacklinks(story, ref)` returns, in telling order with their link kinds, and each opens its scene. The facts, events, drives and open questions it returns link to their records.
+- [x] A reference to an entity or an atomic `Fact` in Manuscript apparatus (a gloss note, a margin reference) opens its Article sheet or record.
+- [x] A World link resolves its ref through `resolveRef` before opening, so a link to a folded record opens the surviving article.
+- [x] `RecordActions` in `app/src/app/inspector.tsx` no longer finds an actor's article by matching a legacy entry's title; it uses the record's `documentId`.
+- [x] App tests cover a fresh non-demo world: open a place, write prose, reload, edit a fact in the Infobox, and follow a backlink to its scene and a reference back. `cd app && bun run check` passes.
 
 ## Lead notes
 
@@ -50,3 +50,26 @@ Owed to the Outcome: a writer can write an article for any World entity, see and
 ## Scope
 
 In: the Article sheet (`app/src/app/inspector.tsx` or a component beside it), the Infobox, on-demand article documents, backlink navigation, and tests. Out: the World rail's folder tree (`worldcrafter-okua`), the IDE split-pane shell and stacked sidebar (`worldcrafter-ejbb`), paragraph-level prose mention scanning (`worldcrafter-eh1z`).
+
+## Report
+
+Opening an actor, object or entity (`/world?at=<ref>`) now shows an Article sheet: the record's name as an editable title, its prose as a Plate editor, an Infobox beside it in the gloss column, and **In the Manuscript** under it. Other records keep the plain record sheet.
+
+What was built, by Done-when line:
+
+- **Article sheet and title.** `ArticleSheet` in `app/src/app/inspector.tsx`; the title field and prose live in the new `app/src/app/article.tsx`. The title renames with `updateActor`, `updateObject` or `updateEntity` through the story queue (`renameArticle`, modelled on `Manuscript.rename`). Its draft, pending rename and refusal sit in `titleDrafts`, keyed by the record (`article:<ref>`), not the document, because an article may have no document yet. The name is stored once, on the record (architecture §5).
+- **Prose on demand.** `addArticleDocument` in `app/src/story/store.ts` stores the document and applies `setArticleDocument` in one batch, and refuses an article that already links a document. A failed batch leaves neither (store test). Until the first write, the article is edited in a draft editor held by a new `articleDrafts` service. Holding it in a service rather than the component means a draft survives moving between panes, and the app test can type into it. The first non-empty change triggers the write. After that, the sheet edits the document through `Workspace.hold`, a new lease on a session without a tab; releasing it saves first. Text typed while the write was in flight is carried over to the session's editor. Just viewing an article creates nothing (app test).
+- **One-editor rule.** The shell's liveness is now keyed by what a tab edits (`editorKeyOf`): a document tab's document, or an article's document, or the article itself before it has one. One editor is shared across a document tab and a World tab on the same prose. Non-live panes show a mirror, or "No article written yet".
+- **Infobox.** Shows kind, notes, drives, Belongs to and Members, Knowledge (what an actor knows), Known to, Facts, Events (participation with role) and Counts. The bible has no direct link from a count to an article, so a count is listed when a fact names it together with the article. Facts can be rewritten (`updateFact`) and added (`addFact`, with `about` set to the article) using the inspector's `ReasonForm`, which gained an `initial` value. Counts use the existing `CountValueForm`, and gaps use `GapControls`.
+- **In the Manuscript.** Lists the scenes from `entityBacklinks` in telling order, with their link kinds; each scene opens its prose tab through `RecordRef`. The facts, events, drives and open questions it returns link to their records.
+- **Apparatus back-links.** Bible gloss runs that name a record now carry the record's ref (`NoteRun.ref`, built by `named()` in `app/src/layers/bible.ts`), and the gloss shows them as links to the record's sheet. This covers the Planted, Pays off, Irony/Viewpoint, Withheld and event notes. I found no separate "margin reference" in the apparatus: the margin carries only speaker cues. The record-mark hairlines in the prose are not clickable.
+- **Folded records.** `WorldPage`, `worldTabTitle` and `RecordRef` resolve refs through `resolveRef`, and `ScopeLine` in `topics.tsx` links `currentRef(story, scope.ref)`. A link to a folded record opens the surviving article (app test).
+- **RecordActions.** Now uses the record's `documentId` ("Open the article in its own tab"); the legacy entry title match and `worldIndex` are gone from it.
+- **Tests.** The new `app/src/app/article.app.test.tsx` covers a fresh world end to end: open a place, see that viewing creates nothing, write the first prose, keep writing, rename, reload, rewrite a fact in the Infobox, follow the backlink to the scene, and follow its gloss reference back. It also covers the article in two panes and a folded-record link. Also new: tests for `addArticleDocument` (store) and `Workspace.hold`. Inspector and topic tests that read an actor's sheet were updated for the Article sheet. `cd app && bun run check` passes: 1912 pass, 0 fail.
+
+Things to weigh in review:
+
+- An actor's sheet no longer shows the **Touches / Touched by** aside. The Infobox and backlinks replace it; most of what it listed is still there.
+- An article's document opened in a document tab still shows the document's stored title, and renames the loose document. `useDocumentName` and `Manuscript.rename` resolve scenes only. Extending them to articles is a follow-up, the same as making the rail's tab labels follow §5 for articles.
+- I didn't check the layout in a browser: the repo forbids a dev server here. The CSS follows the existing record-sheet grid (prose column, gloss column), and narrow panes fall back to one column.
+- In one full run, `generate.app.test.tsx` "the inline actions show once the caret rests…" timed out. It passed alone twice and in the next full run, so it looks load-sensitive. I didn't change that code.
