@@ -24,16 +24,26 @@ export interface TitleDraft {
    * `rename`. Does nothing when there is nothing new: leaving the field and
    * then unmounting it submit once. Every commit goes to `rename`, even one
    * back to the name shown now, which is stale while an earlier rename is
-   * still queued. `rename` gives the name it saved.
+   * still queued.
    */
-  commit(rename: (text: string) => ResultAsync<string, CommandError>): void;
+  commit(rename: (text: string) => ResultAsync<Renamed, CommandError>): void;
   /**
-   * The field shows `name` as the stored name now. A saved draft gives way
-   * to the stored name only once it is seen: the saved name itself, or any
-   * name other than the one shown when the save landed (a later read). A
-   * save whose read of the store fails leaves the typed name in the field.
+   * The field shows the store as of `reading`, a value that changes with
+   * each successful read of it (the bible's state). A saved draft whose save
+   * the views had not read back gives way at the next reading.
    */
-  observe(name: string): void;
+  observe(reading: unknown): void;
+}
+
+/** What a saved rename says about the views. */
+export interface Renamed {
+  /**
+   * Whether every view has read the store since the save, so the name they
+   * show is the stored one: the saved name, or a later one.
+   */
+  readonly seen: boolean;
+  /** The reading the views showed when the rename resolved. */
+  readonly reading: unknown;
 }
 
 export interface TitleDrafts {
@@ -66,24 +76,19 @@ function createTitleDraft(): TitleDraft {
   // refused), and which commit is the latest.
   let edited = false;
   let latest = 0;
-  // The stored name last shown, and, once a save lands, the name it saved
-  // and the name shown then, until a field sees the store catch up.
-  let shown: string | null = null;
-  let landed: {
-    readonly saved: string;
-    readonly before: string | null;
-  } | null = null;
+  // A saved draft the views had not read back: the reading they showed
+  // then, which the draft outlasts. Its name may be stale (a failed read
+  // keeps the last story), so only a new reading tells.
+  let unseen: { readonly reading: unknown } | null = null;
   const giveWay = () => {
-    if (edited || landed === null) return;
-    if (shown !== landed.saved && shown === landed.before) return;
-    landed = null;
+    unseen = null;
     state.set({ text: null, problem: null });
   };
   return {
     state,
     type(text) {
       edited = true;
-      landed = null;
+      unseen = null;
       state.set({ ...state.get(), text });
     },
     commit(rename) {
@@ -101,18 +106,18 @@ function createTitleDraft(): TitleDraft {
           state.set({ ...state.get(), problem: renamed.error });
           return;
         }
-        state.set({ ...state.get(), problem: null });
-        // Saved: the stored name takes over once it is seen, unless the
-        // writer has typed since, which stays until it is committed.
-        if (!edited) {
-          landed = { saved: renamed.value, before: shown };
-          giveWay();
+        // Saved. Typing since stays until it is committed; otherwise the
+        // stored name takes over once the views have read it.
+        if (edited) state.set({ ...state.get(), problem: null });
+        else if (renamed.value.seen) giveWay();
+        else {
+          unseen = { reading: renamed.value.reading };
+          state.set({ ...state.get(), problem: null });
         }
       });
     },
-    observe(name) {
-      shown = name;
-      giveWay();
+    observe(reading) {
+      if (unseen !== null && !Object.is(reading, unseen.reading)) giveWay();
     },
   };
 }

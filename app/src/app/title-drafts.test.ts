@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { CommandError } from "~/workspace/workspace";
-import { createTitleDrafts } from "./title-drafts";
+import { createTitleDrafts, type Renamed } from "./title-drafts";
 
 const refused: CommandError = {
   kind: "failure",
@@ -9,6 +9,7 @@ const refused: CommandError = {
   message: "no",
   cause: null,
 };
+const seen: Renamed = { seen: true, reading: "after" };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("a draft is one per key, and a second commit with nothing new sends nothing", async () => {
@@ -18,7 +19,7 @@ test("a draft is one per key, and a second commit with nothing new sends nothing
   const sent: string[] = [];
   const rename = (text: string) => {
     sent.push(text);
-    return okAsync<string, CommandError>(text);
+    return okAsync<Renamed, CommandError>(seen);
   };
   const draft = drafts.of("a");
   draft.commit(rename);
@@ -27,8 +28,6 @@ test("a draft is one per key, and a second commit with nothing new sends nothing
   draft.commit(rename);
   await flush();
   expect(sent).toEqual(["The storm"]);
-  expect(draft.state.get()).toEqual({ text: "The storm", problem: null });
-  draft.observe("The storm");
   expect(draft.state.get()).toEqual({ text: null, problem: null });
 });
 
@@ -41,20 +40,19 @@ test("a refused name stays with its problem and is sent again unchanged", async 
   const sent: string[] = [];
   draft.commit((text) => {
     sent.push(text);
-    return okAsync(text);
+    return okAsync(seen);
   });
   await flush();
   expect(sent).toEqual(["The storm"]);
-  draft.observe("The storm");
   expect(draft.state.get()).toEqual({ text: null, problem: null });
 });
 
 test("typing after a commit outlasts it, and only the latest commit speaks", async () => {
   const draft = createTitleDrafts().of("a");
   let land = () => {};
-  const held = ResultAsync.fromSafePromise<string, CommandError>(
-    new Promise<string>((resolve) => {
-      land = () => resolve("First");
+  const held = ResultAsync.fromSafePromise<Renamed, CommandError>(
+    new Promise<Renamed>((resolve) => {
+      land = () => resolve(seen);
     }),
   );
   draft.type("First");
@@ -68,22 +66,15 @@ test("typing after a commit outlasts it, and only the latest commit speaks", asy
   expect(draft.state.get()).toEqual({ text: "Second", problem: refused });
 });
 
-test("a saved draft gives way only to the saved name or a later read of the store", async () => {
+test("a save the views did not read back keeps the draft until a new reading, whatever name it shows", async () => {
   const draft = createTitleDrafts().of("a");
-  draft.observe("Untitled");
-  draft.type("  The storm ");
-  draft.commit(() => okAsync("The storm"));
+  draft.type("The storm");
+  draft.commit(() => okAsync({ seen: false, reading: "old" }));
   await flush();
-  // The store hasn't been read back: the field keeps what was saved.
-  draft.observe("Untitled");
-  expect(draft.state.get().text).toBe("  The storm ");
-  draft.observe("The storm");
-  expect(draft.state.get().text).toBeNull();
-
-  // A read showing another name (someone renamed it since) also takes over.
-  draft.type("Landfall");
-  draft.commit(() => okAsync("Landfall"));
-  await flush();
-  draft.observe("Ashore");
-  expect(draft.state.get().text).toBeNull();
+  // The same reading again (a failed read keeps it): the draft stays.
+  draft.observe("old");
+  expect(draft.state.get()).toEqual({ text: "The storm", problem: null });
+  // A new reading takes over, even one with the earlier name.
+  draft.observe("new");
+  expect(draft.state.get()).toEqual({ text: null, problem: null });
 });

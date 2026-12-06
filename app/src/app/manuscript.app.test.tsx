@@ -866,3 +866,71 @@ test("a saved title stays in the field while the bible can't be read back, and t
     container?.remove();
   }
 });
+
+test("a rename that lands after a queued rename back to the old name leaves the field on the stored name", async () => {
+  for (const move of [false, true]) {
+    const storage = createMemoryStorage();
+    const { adapter, story: bibleWrites } = faulty(storage);
+    const { view, services } = await renderWorld(adapter);
+    await newScene(view);
+    const { left, right } = await splitScene(view);
+    const scene = (await story(storage)).scenes[0];
+    let release = () => {};
+    bibleWrites.hold = new Promise((resolve) => {
+      release = () => resolve();
+    });
+    let back: PromiseLike<unknown> = Promise.resolve();
+    try {
+      await typeTitle(right, "First title");
+      await until(() => bibleWrites.held);
+      // Another writer, such as the story agent, queues the old name.
+      await act(async () => {
+        back = services.bible
+          .execute({
+            type: "updateScene",
+            id: scene?.id ?? "",
+            title: "Untitled",
+          })
+          .then((r) => r);
+      });
+    } finally {
+      await act(async () => {
+        release();
+        await back;
+      });
+    }
+    if (move) await moveTo(left);
+    const pane = move ? left : right;
+    await until(() => titleIn(pane)?.value === "Untitled");
+    expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
+    expect(sceneRows(view)).toEqual(["1 Untitled"]);
+    expect(titleIn(pane)?.value).toBe("Untitled");
+    act(() => root?.unmount());
+    container?.remove();
+  }
+});
+
+test("a saved title kept through a failed read gives way when reads recover to the earlier name", async () => {
+  const storage = createMemoryStorage();
+  const { adapter, reads } = readsFailAfterSave(storage);
+  const { view, services } = await renderWorld(adapter);
+  await newScene(view);
+  const { right } = await splitScene(view);
+  reads.armed = true;
+  await typeTitle(right, "Saved title");
+  await until(() => reads.refuse);
+  await settle();
+  expect(titleIn(right)?.value).toBe("Saved title");
+
+  // Reads recover, after another writer has restored the old name.
+  reads.armed = false;
+  const id = (await story(storage)).scenes[0]?.id ?? "";
+  reads.refuse = false;
+  (
+    await services.bible.execute({ type: "updateScene", id, title: "Untitled" })
+  )._unsafeUnwrap();
+  await act(async () => services.bible.refresh());
+  await until(() => titleIn(right)?.value === "Untitled");
+  expect(sceneRows(view)).toEqual(["1 Untitled"]);
+  expect(titleIn(right)?.value).toBe("Untitled");
+});

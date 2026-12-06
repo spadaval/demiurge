@@ -191,11 +191,13 @@ function DocumentView({ session }: { session: DocumentSession }) {
  * mounts in the other pane carries on with them. A refusal is shown under it.
  */
 function TitleField({ session }: { session: DocumentSession }) {
-  const { manuscript, titleDrafts } = useServices();
+  const { manuscript, bible, titleDrafts } = useServices();
   const name = useSessionName(session);
   const draft = titleDrafts.of(session.documentId);
   const { text, problem } = useStore(draft.state);
-  useEffect(() => draft.observe(name), [draft, name]);
+  // Each read of the bible, even one showing the same name.
+  const reading = useStore(bible.state);
+  useEffect(() => draft.observe(reading), [draft, reading]);
   const commit = () =>
     draft.commit((title) => manuscript.rename(session.documentId, title));
   const latestCommit = useRef(commit);
