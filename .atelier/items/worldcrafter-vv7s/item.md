@@ -47,7 +47,8 @@ Owed to the Outcome: writers see Manuscript and World together like an IDE file 
 - Do not rebuild the Wiki tree. Move `worldcrafter-okua`'s component into the World section and restyle only what `DESIGN.md` asks.
 - `SpeakersPanel` in `app/src/app/rail.tsx` goes because `DESIGN.md`'s sidebar has no such panel and the `Layers ▾` popover lists the scene's speakers with their swatches.
 - `worldcrafter-rmce` runs alongside this item and does not touch `app/src/app/rail.tsx`.
+- `worldcrafter-rmce` landed the sheets the foot links to: World Talk at `/talk` (`WORLD_TALK_TAB`) and the open-topics index at `/topics` (`OPEN_TOPICS_TAB`). It left the rail's old `TopicsPanel` and `InboxFoot` in `app/src/app/topics.tsx` for this item to remove.
 
 ## Scope
 
-In: `app/src/app/rail.tsx`, `app/src/app/pages.tsx` (`HomePage`), `app/src/app/shell.tsx` for the collapse, `app/src/app/styles.css`, and tests. Out: the Settings sheet (`worldcrafter-ah3e`), the Talk action on page heads (`worldcrafter-rmce`), inline Generate and Layers (`worldcrafter-fhxl`).
+In: `app/src/app/rail.tsx`, `app/src/app/topics.tsx` (removing the rail's old panels), `app/src/app/pages.tsx` (`HomePage`), `app/src/app/shell.tsx` for the collapse, `app/src/app/styles.css`, and tests. Out: the Settings sheet (`worldcrafter-ah3e`), the Talk action on page heads (`worldcrafter-rmce`), inline Generate and Layers (`worldcrafter-fhxl`).
