@@ -57,6 +57,7 @@ A writer's first words in a new article now all arrive. The cause was the one th
 - `Workspace.provideEditor(documentId, editor)` (`app/src/workspace/workspace.ts`): offers the editor to the document's next session that can save. `article-drafts.ts` makes the offer before the first write, under the document id it is about to store, so no session of that document can load without it. A refused write withdraws it. A session that opens read-only (`no_snapshot`) leaves the offer standing for the next one, as before.
 - `adopt` in `article-drafts.ts` no longer copies the draft into another editor. It checks that the session took the draft's editor, and throws if a writable session loaded without it, because that would be a bug. The copy, the `handed` store and `takeFocus` are gone.
 - `ArticleProse` renders one `WritableProse`, keyed by the article and not by its document, whenever the pane is live and the tab can write. It shows the session's editor once that is open, and the draft's editor until then. Those are the same object, so the `<Plate>` and its `contenteditable` stay mounted with the caret. Read-only tabs and mirror panes are unchanged (`HeldProse`). The one-editor rule (`live`) and the record-owns-its-name rule are untouched.
+- Round 1: a later change of the article's link no longer reuses the editor. `WritableProse` keeps its editor across a change of link only when the newly linked document is the one its own draft stored (`ArticleDrafts.documentOf`). An unlink shows a fresh, writable draft, and linking another document shows that document's prose. Stored drafts now wait in a map by document, not by article (`pending(documentId)`), so the article's next draft never picks up one that belongs to an old document. The sheet also ignores a held session of a document the article no longer links, for the one render before its hold follows the new link. Two app tests cover unlinking: opened on an existing document, and after a first save. Each types afterwards and checks the new link, the new document's prose and the detached document, which stays unchanged. Both tests fail on round 1's code.
 - A hole the change would otherwise open: after its hand-off saves, `articleDrafts` used to release its hold on the session. If a sheet still showed the editor without holding the session itself (its own load failed, or the bible had not re-read yet), the session would be disposed and later keys would go into an editor nobody saves. `ArticleDrafts.show(editor)` now marks the draft as shown, and the hand-off keeps its hold until no sheet shows the editor.
 
 ### Reproduction script: `bun run check:first-prose`
@@ -118,10 +119,10 @@ A composition in progress survives the first save. The editor's element is never
 
 ### Checks
 
-- `cd app && bun run check` passes: tsc, Biome, and 2020 tests, 0 failing.
+- `cd app && bun run check` passes: tsc, Biome, and 2022 tests, 0 failing.
 - `bun run build && bun run measure:layers` reports "largest prose movement: 0 px" in all three layouts. The slowest toggles take 15.7, 32 and 32.1 ms.
 
 ### Left as it was
 
-- If a sheet opens on the article in the instant after the session has taken the draft but before the bible re-reads, `articleDrafts.editor` makes a fresh empty draft, and typing there would store a second document. This was true before the change too, and the window is one storage read. It is not filed yet.
+- If a sheet opens on the article after the session has taken the draft but before the bible re-reads, `articleDrafts.editor` makes a fresh draft. Words typed there are stranded and unsaved: `addArticleDocument`'s guard refuses a second document, so nothing is stored twice. This predates the change. The reviewer filed it as `worldcrafter-m0mw`.
 - If a session opens read-only (`no_snapshot`) while the sheet is open, the sheet shows that session's read-only editor, and the draft keeps the newer writing with its problem shown, as before. That is the one place the editor is still replaced, and only on a failure path where typing could not be saved anyway.

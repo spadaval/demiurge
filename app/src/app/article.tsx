@@ -216,20 +216,46 @@ function WritableProse({
   documentId: string | undefined;
 }) {
   const { articleDrafts, workspace } = useServices();
-  // The editor this sheet opened on: the draft, while the article has no
-  // document or its session hasn't taken the draft yet.
-  const [draft] = useState(() =>
-    documentId === undefined
+  /**
+   * The draft this sheet shows until the document's session is open: the
+   * article's own while it has no document, else the one waiting for that
+   * document's session, if any.
+   */
+  const draftFor = (linked: string | undefined) =>
+    linked === undefined
       ? articleDrafts.editor(subject)
-      : articleDrafts.pending(subject),
-  );
+      : articleDrafts.pending(linked);
+  const [shown, setShown] = useState(() => ({
+    documentId,
+    draft: draftFor(documentId),
+  }));
+  if (shown.documentId !== documentId) {
+    // The draft's own first write linking its document keeps the editor the
+    // writer is typing in. Any other change of link (the document unlinked,
+    // or another linked) shows that link's prose instead: later writing must
+    // not go into a document the article no longer links.
+    const own =
+      shown.draft !== undefined &&
+      documentId !== undefined &&
+      articleDrafts.documentOf(shown.draft) === documentId;
+    setShown({
+      documentId,
+      draft: own ? shown.draft : draftFor(documentId),
+    });
+  }
+  const { draft } = shown;
   useEffect(
     () => (draft === undefined ? undefined : articleDrafts.show(draft)),
     [articleDrafts, draft],
   );
   const problem = useStore(articleDrafts.problem(subject));
   const held = useHeld(workspace, documentId);
-  const session = held.kind === "open" ? held.session : null;
+  // Until the hold follows a change of link, the last one's session isn't
+  // this article's prose.
+  const session =
+    held.kind === "open" && held.session.documentId === documentId
+      ? held.session
+      : null;
   const editor = session?.editor ?? draft;
   return (
     <div className="article-prose">
@@ -239,7 +265,11 @@ function WritableProse({
         </p>
       )}
       {editor !== undefined && (
-        <ProseEditor editor={editor} readOnly={session?.readOnly ?? false} />
+        <ProseEditor
+          key={editor.id}
+          editor={editor}
+          readOnly={session?.readOnly ?? false}
+        />
       )}
       {session !== null && <SaveProblem session={session} />}
       {/* With a draft, its problem says why its session isn't open. */}

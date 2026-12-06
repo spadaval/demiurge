@@ -58,11 +58,17 @@ export interface ArticleDrafts {
   /** Why the article's first write failed, until one succeeds. */
   problem(subject: ArticleSubject): Store<string | null>;
   /**
-   * The draft editor of an article whose first writing its document's
-   * session hasn't taken yet, or undefined: what a sheet opening on an
-   * article that has a document shows until that session loads.
+   * The draft editor whose first writing stored `documentId` and that the
+   * document's session hasn't taken yet, or undefined: what a sheet opening
+   * on that document shows until its session loads.
    */
-  pending(subject: ArticleSubject): DocumentEditor | undefined;
+  pending(documentId: string): DocumentEditor | undefined;
+  /**
+   * The document a draft editor's first write stored, or undefined: a sheet
+   * showing that editor goes on showing it once the article links that
+   * document, and drops it when the article links anything else.
+   */
+  documentOf(editor: DocumentEditor): string | undefined;
   /**
    * Marks a draft's editor as shown by a sheet until the returned function
    * is called. While it is shown, the session that took it is kept open, so
@@ -102,7 +108,14 @@ export function createArticleDrafts(
   bible: Bible,
   workspace: Workspace,
 ): ArticleDrafts {
+  /** Drafts not stored yet, by article: an article's next writing. */
   const drafts = new Map<string, Draft>();
+  /**
+   * Drafts stored and waiting for their document's session to take them, by
+   * document. They belong to that document, whatever the article links next.
+   */
+  const waiting = new Map<string, Draft>();
+  const allDrafts = () => [...drafts.values(), ...waiting.values()];
   /** Every draft by its editor, including those a session has taken. */
   const byEditor = new WeakMap<DocumentEditor, Draft>();
   const problems = new Map<string, WritableStore<string | null>>();
@@ -117,10 +130,7 @@ export function createArticleDrafts(
   };
 
   /** The draft waiting for `documentId`'s session, if any. */
-  const pendingFor = (documentId: string) =>
-    [...drafts.values()].find(
-      (draft) => draft.documentId === documentId && !draft.handed,
-    );
+  const pendingFor = (documentId: string) => waiting.get(documentId);
 
   /**
    * Whether the document's loaded session took the draft's editor, which a
@@ -144,9 +154,8 @@ export function createArticleDrafts(
     }
     draft.handed = true;
     draft.problem.set(null);
-    // The session holds the writing now; a new draft for the article starts
-    // empty, should it ever lose its document again.
-    if (drafts.get(draft.key) === draft) drafts.delete(draft.key);
+    // The session holds the writing now.
+    if (draft.documentId !== null) waiting.delete(draft.documentId);
     return true;
   };
 
@@ -214,6 +223,9 @@ export function createArticleDrafts(
       }
       draft.problem.set(null);
       draft.documentId = document.id;
+      // The article's next draft, should it lose this document, starts empty.
+      if (drafts.get(draft.key) === draft) drafts.delete(draft.key);
+      waiting.set(document.id, draft);
       void workspace.refreshDocuments();
       await handOff(draft, document.id);
     });
@@ -276,7 +288,7 @@ export function createArticleDrafts(
 
   workspace.track({
     hasUnsavedChanges: () =>
-      [...drafts.values()].some(
+      allDrafts().some(
         (draft) =>
           draft.writing !== null ||
           (!draft.handed &&
@@ -285,19 +297,15 @@ export function createArticleDrafts(
     flush: async () => {
       // A write in flight finishes and hands off; a failed write or
       // hand-off is tried again.
-      await Promise.all([...drafts.values()].map((draft) => write(draft)));
+      await Promise.all(allDrafts().map((draft) => write(draft)));
     },
   });
 
   return {
     editor: (subject) => draftOf(subject).editor,
     problem: (subject) => problemOf(articleDraftKey(subject)),
-    pending(subject) {
-      const draft = drafts.get(articleDraftKey(subject));
-      return draft !== undefined && draft.documentId !== null
-        ? draft.editor
-        : undefined;
-    },
+    pending: (documentId) => waiting.get(documentId)?.editor,
+    documentOf: (editor) => byEditor.get(editor)?.documentId ?? undefined,
     show(editor) {
       const draft = byEditor.get(editor);
       if (draft === undefined) return () => {};

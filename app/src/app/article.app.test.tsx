@@ -683,6 +683,115 @@ test("an article sheet left open while its first document can't load keeps writi
   );
 });
 
+/** The document the bible links to Saltcombe. */
+const linkedDocument = (services: AppServices) => {
+  const state = services.bible.state.get();
+  return state.kind === "ready"
+    ? state.story.entities.find((e) => e.id === "saltcombe")?.documentId
+    : undefined;
+};
+
+/** Each block of a stored document, as text. */
+async function storedBlocks(storage: StorageAdapter, id: string) {
+  const stored = (await storage.documents.load(id))._unsafeUnwrap();
+  return (stored.content as { children: { text: string }[] }[]).map((block) =>
+    block.children.map((leaf) => leaf.text).join(""),
+  );
+}
+
+/**
+ * Unlinks Saltcombe's document with the sheet open, then writes in the
+ * editor the sheet shows: a new document, leaving the old one alone.
+ */
+async function unlinkAndWrite(
+  storage: StorageAdapter,
+  { view, services, workspace }: Awaited<ReturnType<typeof renderWorld>>,
+  old: string,
+  oldBlocks: readonly string[],
+) {
+  await run(services, {
+    type: "setArticleDocument",
+    ref: PLACE,
+    documentId: null,
+  });
+  await until(
+    () => view.querySelector(".article-prose .prose") !== null,
+    "an editor for the unlinked article",
+  );
+  await settle();
+  expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
+  expect(prose(view)).toContain("Write the article");
+  const field = view.querySelector(".article-prose .prose");
+  expect(field?.getAttribute("contenteditable")).toBe("true");
+  // What the sheet shows is the article's new draft.
+  const fresh = services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    fresh.tf.insertText("New writing.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await until(() => prose(view) === "New writing.", "the new draft shown");
+  await act(() => workspace.flushAll());
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  const linked = linkedDocument(services);
+  expect(linked).toBeDefined();
+  expect(linked).not.toBe(old);
+  expect(await storedBlocks(storage, linked ?? "")).toEqual(["New writing."]);
+  expect(await storedBlocks(storage, old)).toEqual([...oldBlocks]);
+}
+
+test("unlinking the document of an article opened on it shows a new, writable draft", async () => {
+  const storage = createMemoryStorage();
+  const world = await renderWorld(storage);
+  await run(world.services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  (
+    await storage.documents.save({
+      id: "old",
+      title: "Saltcombe",
+      content: [{ type: "p", id: "p1", children: [{ text: "Old writing." }] }],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  await run(world.services, {
+    type: "setArticleDocument",
+    ref: PLACE,
+    documentId: "old",
+  });
+  await openArticle(world.view, world.router);
+  await until(() => prose(world.view) === "Old writing.", "the old prose");
+  await unlinkAndWrite(storage, world, "old", ["Old writing."]);
+});
+
+test("unlinking an article's document after its first save shows a new draft, not the old editor", async () => {
+  const storage = createMemoryStorage();
+  const world = await renderWorld(storage);
+  const { view, services, router, workspace } = world;
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  const first = services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    first.tf.insertText("Old writing.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await until(() => workspace.loaded.get().size === 1, "the first save");
+  await act(() => workspace.flushAll());
+  const old = linkedDocument(services) ?? "";
+  expect(workspace.session(old)?.editor).toBe(first);
+  await unlinkAndWrite(storage, world, old, ["Old writing."]);
+  // The old editor is let go with its document.
+  for (let i = 0; i < 5; i++) await settle();
+  expect(workspace.session(old)).toBeUndefined();
+});
+
 test("an article's document tab shows and renames the article's record", async () => {
   const storage = createMemoryStorage();
   const { view, services, router } = await renderWorld(storage);
