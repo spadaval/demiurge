@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-vv7s
 title: Build vertically stacked Story + World Wiki sidebar with a quiet foot, and actionable cold-start Home
-status: changes_requested
+status: in_review
 mission: worldcrafter-ejbb
 labels:
 - ui
@@ -77,3 +77,10 @@ The sidebar now shows the Story and the World together, folds each from its head
 **Outside the listed scope:** `services.ts` and `hooks.tsx` (the sidebar store), `wiki-tree.tsx` (the render prop), and the test files above.
 
 **Choices a reviewer may question.** With no model and scenes present, Home still leads with "Set up a model", as `DESIGN.md` lists that state first; the state line then counts the scenes. "Continue" uses the workspace's document order (newest save first), so it is the last scene saved, not the last opened. The Cast & Drives row keeps its count when not zero, as the Story lenses do.
+
+**Round 2.** The Story's manuscript is now a `Book › Chapter › Scene` tree (`treeRows` in `rail.tsx`): a titled book's row, then each chapter's row ("Chapter N" when a chapter run has no title), then its scenes, indented 14px a level. Book and chapter rows are native buttons with `aria-expanded`, fold what is under them, and keep their folds per world in the sidebar store (`tree` in `worldcrafter:<world>:sidebar`). The chronology spark draws one point per visible scene row and is scaled to the whole book, so folding never rescales it; a folded book hides its spark and axis. For `⌘B`, the root cause was the editor: `BoldPlugin` bound the chord. It is now configured with no shortcut (bold stays reachable through Markdown's `**`), and the shell also listens in the capture phase. The new test sends a realistic `keydown` (`code: "KeyB"`, cancelable) from the focused editable. It fails on the round-1 code and passes with either change. New tests: the demo's full tree and chapter and book folding with the spark alignment (`manuscript.app.test.tsx`), and two books with three chapters in a fresh world (`sidebar.app.test.tsx`). `bun run check` passes (2014 tests). `measure:layers` reports 0 px in all three layouts. A headless-Chrome screenshot of the demo shows the tree with each spark point on its scene's row. Not built: arrow-key movement through the tree (`DESIGN.md`, Rows), which no Done when line asks for.
+
+### Responses
+
+- 1-ghn3.1: fixed in d0cd5a5633f23a3520e32d943a9623b7ef18f6e4
+- 1-ghn3.2: fixed in d0cd5a5633f23a3520e32d943a9623b7ef18f6e4
