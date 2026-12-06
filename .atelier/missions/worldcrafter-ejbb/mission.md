@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-ejbb
 title: IDE-for-Fiction Workspace Overhaul
-status: open
+status: done
 labels:
 - ui
 - night-edition
