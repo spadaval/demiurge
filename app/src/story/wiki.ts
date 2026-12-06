@@ -32,15 +32,17 @@ import type {
   JsonValue,
   StorageAdapter,
   StorageError,
+  StoredStoryRecord,
   WorldEntry,
 } from "../storage/types";
 import { redirectArticle } from "./commands";
-import { updateStory } from "./store";
+import { canonical, storyToRecords, updateStory } from "./store";
 import {
   type Actor,
   type ActorKind,
   type Article,
   type ArticleAlias,
+  newStory,
   refExists,
   resolveRef,
   type Story,
@@ -85,6 +87,38 @@ export function seedStarterFolders(story: Story): Story {
     wikiSeeded: true,
     folders: story.folders.length === 0 ? [...STARTER_FOLDERS] : story.folders,
   };
+}
+
+/**
+ * The records an empty world's bible holds once the starter folders are
+ * made, by ID, as canonical JSON of their kind and data. Made on first use:
+ * `./store.ts` and this module import each other.
+ */
+let starterRecords: ReadonlyMap<string, string> | null = null;
+const STARTER_RECORDS = (): ReadonlyMap<string, string> => {
+  starterRecords ??= new Map(
+    storyToRecords(seedStarterFolders(newStory("")))
+      // A new story always makes its records; none would match nothing.
+      .unwrapOr([])
+      .map(({ id, kind, data }) => [id, canonical({ kind, data })]),
+  );
+  return starterRecords;
+};
+
+/**
+ * Whether stored story records hold nothing the writer made: only what a
+ * new world starts with (the starter folders as made, their seeded mark,
+ * and the empty story and timeline), or fewer of them, as when the writer
+ * deleted a starter folder. A renamed or moved starter folder is the
+ * writer's.
+ */
+export function holdsOnlyStarterRecords(
+  records: readonly Pick<StoredStoryRecord, "id" | "kind" | "data">[],
+): boolean {
+  return records.every(
+    ({ id, kind, data }) =>
+      STARTER_RECORDS().get(id) === canonical({ kind, data }),
+  );
 }
 
 /** What a legacy world entry tells the bible: its document, kind and name. */

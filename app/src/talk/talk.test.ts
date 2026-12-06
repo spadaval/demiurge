@@ -7,7 +7,8 @@
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { errAsync, type ResultAsync } from "neverthrow";
-import { readStep, stepRecordId } from "../agent/records";
+import { createAgentDefaultsStore } from "../agent/defaults";
+import { readStep, sessionRecordId, stepRecordId } from "../agent/records";
 import {
   failure,
   hanging,
@@ -186,6 +187,44 @@ describe("a topic with the model", () => {
 
     // What is stored reads back the same.
     expect(await value(loadTopic(storage, "t1"))).toEqual(outcome.log);
+  });
+
+  test("a new topic's session starts from the profile's saved defaults, step limit included", async () => {
+    const items = new Map<string, string>();
+    const defaults = createAgentDefaultsStore(
+      {
+        getItem: (key) => items.get(key) ?? null,
+        setItem: (key, item) => void items.set(key, item),
+      },
+      "w",
+    );
+    defaults
+      .save(profile.name, "plan", {
+        maxSteps: 3,
+        systemPrompt: "Be brief.",
+      })
+      ._unsafeUnwrap();
+    stub.script(reply("Yes."));
+    const outcome = await value(
+      createTalk({
+        storage,
+        model: () => current,
+        defaults,
+        now: () => ++clock,
+        newId: () => `t${++ids}`,
+      }).start({
+        title: "Limits",
+        scope: { kind: "scene", scene: "storm-night" },
+        message: "Is this kept?",
+      }),
+    );
+    const session = await value(
+      storage.agentRecords.load(
+        sessionRecordId(topicSessionId(outcome.log.topic.id)),
+      ),
+    );
+    expect(session.data).toMatchObject({ maxSteps: 3 });
+    expect(JSON.stringify(session.data)).toContain("Be brief.");
   });
 
   test("the next turn carries the conversation, and is signed with its own run", async () => {

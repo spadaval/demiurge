@@ -27,6 +27,7 @@ import {
 import {
   type AgentDefaultsStore,
   createAgentDefaultsStore,
+  type SessionDefaults,
 } from "../agent/defaults";
 import {
   type NextTurnEdits,
@@ -700,7 +701,7 @@ export function createTalk(options: TalkOptions): Talk {
     story: Story,
     title: string,
     scope: TopicScope,
-  ): { systemPrompt: string; model?: string; sampler?: Sampler } {
+  ): SessionDefaults {
     const saved = defaults.get(model.binding.profile.name, "plan");
     return {
       ...saved,

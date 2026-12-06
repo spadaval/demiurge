@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { activeTab } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
+import { isSettingsSection, type SettingsSection } from "./settings-sections";
 import { Shell } from "./shell";
 import { tabRoute } from "./tab-routes";
 
@@ -59,6 +60,16 @@ const closedTopicsRoute = createRoute({
   path: "/topics/closed",
 });
 
+/** Settings, opened at `section` when one is named. */
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { section?: SettingsSection } =>
+    isSettingsSection(search.section) ? { section: search.section } : {},
+});
+
 /** The open-topics index. */
 const openTopicsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -76,10 +87,13 @@ const talkRoute = createRoute({
     typeof search.about === "string" ? { about: search.about } : {},
 });
 
-/** The world's model settings. */
+/** The model settings' old address: Settings at Models. */
 const modelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/model",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings", search: { section: "models" } });
+  },
 });
 
 /**
@@ -99,6 +113,7 @@ const routeTree = rootRoute.addChildren([
   topicRoute,
   inboxRoute,
   closedTopicsRoute,
+  settingsRoute,
   openTopicsRoute,
   talkRoute,
   modelRoute,

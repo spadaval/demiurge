@@ -359,8 +359,8 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   await until(() => view.querySelector("form.settings") !== null, "settings");
   await act(async () => splitButton(panes(view)[0])?.click());
   await until(
-    () => view.querySelectorAll("form.settings").length === 2,
-    "two forms",
+    () => view.querySelectorAll(".settings-sheet").length === 2,
+    "two sheets",
   );
   const [left, right] = panes(view);
   const field = (pane: HTMLElement | undefined, label: string) => {

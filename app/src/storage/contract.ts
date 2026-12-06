@@ -7,6 +7,7 @@ import type { ResultAsync } from "neverthrow";
 import type {
   Collection,
   JsonValue,
+  RestoreError,
   Snapshot,
   StorageAdapter,
   StorageError,
@@ -114,15 +115,20 @@ export const emptyWorld: WorldRecords = {
   talkRecords: [],
 };
 
-async function value<T>(result: ResultAsync<T, StorageError>): Promise<T> {
+async function value<T>(
+  result: ResultAsync<T, StorageError | RestoreError>,
+): Promise<T> {
   return (await result)._unsafeUnwrap();
 }
 
-async function error<T>(
-  result: ResultAsync<T, StorageError>,
-): Promise<StorageError> {
+async function error<T, E extends StorageError | RestoreError>(
+  result: ResultAsync<T, E>,
+): Promise<E> {
   return (await result)._unsafeUnwrapErr();
 }
+
+const canonicalData = (record: { data: JsonValue }) =>
+  JSON.stringify(record.data);
 
 export function describeStorageContract(
   implementation: string,
@@ -949,6 +955,108 @@ export function describeStorageContract(
         });
         expect(await value(storage.documents.list())).toEqual([]);
         expect(await value(storage.snapshots.list("doc-a"))).toEqual([]);
+      });
+
+      const starter = {
+        id: "folder/starter",
+        kind: "folder",
+        data: { id: "starter" },
+        updatedAt: 1,
+      };
+      const onlyStarter = (records: readonly { id: string }[]) =>
+        records.every((record) => record.id === starter.id);
+
+      test("a restore refuses a store that holds a record, and writes nothing", async () => {
+        await value(storage.storyRecords.save(starter));
+        const before = await value(storage.dump());
+        expect(await error(storage.restore(world))).toEqual({
+          kind: "store_not_empty",
+          collection: "storyRecords",
+        });
+        expect(await value(storage.dump())).toEqual(before);
+
+        const other = await open();
+        await value(
+          other.talkRecords.save({
+            id: "t9/topic",
+            topicId: "t9",
+            kind: "topic",
+            data: {},
+            updatedAt: 1,
+          }),
+        );
+        expect(
+          await error(other.restore(world, { replaceableStory: onlyStarter })),
+        ).toEqual({ kind: "store_not_empty", collection: "talkRecords" });
+        other.close();
+      });
+
+      test("a restore replaces the story records it is told it may, leaving tombstones", async () => {
+        await value(storage.storyRecords.save(starter));
+        await value(storage.restore(world, { replaceableStory: onlyStarter }));
+        // The world is exactly what was restored.
+        expect(await value(storage.dump())).toEqual(world);
+        expect(
+          (await value(storage.storyRecords.listTombstones())).map(
+            (t) => t.key,
+          ),
+        ).toEqual([starter.id]);
+      });
+
+      test("of two restores at once, the second sees the first's records and refuses", async () => {
+        await value(storage.storyRecords.save(starter));
+        const other: WorldRecords = {
+          ...emptyWorld,
+          documents: [{ id: "doc-z", title: "Z", content: [], updatedAt: 1 }],
+        };
+        const [first, second] = await Promise.all([
+          storage.restore(world, { replaceableStory: onlyStarter }),
+          storage.restore(other, { replaceableStory: onlyStarter }),
+        ]);
+        expect(first.isOk()).toBe(true);
+        expect(second._unsafeUnwrapErr()).toMatchObject({
+          kind: "store_not_empty",
+        });
+        expect(await value(storage.dump())).toEqual(world);
+      });
+
+      test("a write that lands before a restore makes it refuse", async () => {
+        await value(storage.storyRecords.save(starter));
+        const [, restored] = await Promise.all([
+          storage.storyRecords.save({ ...starter, data: { id: "renamed" } }),
+          storage.restore(world, {
+            replaceableStory: (records) =>
+              records.every(
+                (r) =>
+                  r.id === starter.id &&
+                  canonicalData(r) === '{"id":"starter"}',
+              ),
+          }),
+        ]);
+        expect(restored._unsafeUnwrapErr()).toEqual({
+          kind: "store_not_empty",
+          collection: "storyRecords",
+        });
+        expect(await value(storage.storyRecords.list())).toEqual([
+          { ...starter, data: { id: "renamed" } },
+        ]);
+      });
+
+      test("a restore that fails removes nothing", async () => {
+        await value(storage.storyRecords.save(starter));
+        const unstorable = [() => undefined] as unknown as JsonValue;
+        await error(
+          storage.restore(
+            {
+              ...emptyWorld,
+              storyRecords: [
+                { id: "story", kind: "story", data: unstorable, updatedAt: 1 },
+              ],
+            },
+            { replaceableStory: onlyStarter },
+          ),
+        );
+        expect(await value(storage.storyRecords.list())).toEqual([starter]);
       });
 
       test("a restore removes the tombstones of the keys it writes", async () => {

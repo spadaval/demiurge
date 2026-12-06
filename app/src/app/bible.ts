@@ -145,7 +145,7 @@ export function watchStoryWrites(
         ? storage.batch(writes).map(after)
         : storage.batch(writes),
     dump: () => storage.dump(),
-    restore: (records) => storage.restore(records).map(after),
+    restore: (records, options) => storage.restore(records, options).map(after),
     close: () => storage.close(),
   };
 }

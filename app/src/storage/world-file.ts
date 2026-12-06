@@ -36,6 +36,7 @@ import {
   type CollectionRecords,
   type OutlineBook,
   type OutlineChapter,
+  type RestoreError,
   type Snapshot,
   type SnapshotReason,
   type StorageAdapter,
@@ -76,9 +77,11 @@ export type WorldFileError =
 
 export type WorldImportError =
   | WorldFileError
-  /** Import only fills an empty store; this collection already has records. */
-  | { readonly kind: "store_not_empty"; collection: CollectionName }
-  | StorageError;
+  /**
+   * Import only fills a store that holds nothing the writer made; this
+   * collection holds something.
+   */
+  | RestoreError;
 
 /** Every record of the world in `storage`, as world-file JSON. */
 export function exportWorld(
@@ -96,26 +99,40 @@ export function serializeWorldFile(records: WorldRecords): string {
   });
 }
 
+export interface ImportOptions {
+  /**
+   * Whether the story records `storage` already holds may be replaced: true
+   * for records the writer didn't make, such as a new world's starter
+   * folders (`holdsOnlyStarterRecords` in `story/wiki.ts`). By default none
+   * may. Every other collection must be empty either way.
+   */
+  readonly replaceableStory?: (
+    records: readonly StoredStoryRecord[],
+  ) => boolean;
+}
+
 /**
- * Writes the world in `text` into `storage`, which must be empty, as one
- * atomic step. Resolves with the records written.
+ * Writes the world in `text` into `storage`, which must hold nothing but
+ * story records `options.replaceableStory` accepts. The check and the write
+ * are one atomic step (`StorageAdapter.restore`), and the story records the
+ * file lacks are removed in it, so the world afterwards is exactly the
+ * file's. Resolves with the records written.
  */
 export function importWorld(
   storage: StorageAdapter,
   text: string,
+  options: ImportOptions = {},
 ): ResultAsync<WorldRecords, WorldImportError> {
   const parsed = parseWorldFile(text);
   if (parsed.isErr()) return errAsync(parsed.error);
   const records = parsed.value;
   return storage
-    .dump()
-    .mapErr((error): WorldImportError => error)
-    .andThen((existing) => {
-      const filled = COLLECTION_NAMES.find((name) => existing[name].length > 0);
-      return filled === undefined
-        ? storage.restore(records).map(() => records)
-        : errAsync({ kind: "store_not_empty" as const, collection: filled });
-    });
+    .restore(records, {
+      ...(options.replaceableStory
+        ? { replaceableStory: options.replaceableStory }
+        : {}),
+    })
+    .map(() => records);
 }
 
 /** Reads and checks world-file JSON. */

@@ -100,6 +100,11 @@ export interface AppTalkOptions {
 
 export interface AppTalk {
   readonly readOnly: boolean;
+  /**
+   * The profile defaults new topic sessions start from, which Settings
+   * edits (`agent/defaults.ts`).
+   */
+  readonly defaults: AgentDefaultsStore;
   /** Every stored topic, newest first. */
   readonly topics: Store<readonly Topic[]>;
   /** The story bible as last read; null until read or when it can't be. */
@@ -439,6 +444,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
 
   return {
     readOnly: options.readOnly,
+    defaults: options.defaults,
     topics,
     story,
     drafts,

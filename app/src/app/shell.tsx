@@ -51,10 +51,10 @@ import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
-import { ModelSettingsPage } from "./model-settings";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
+import { SettingsPage } from "./settings";
 import {
   CLOSED_TOPICS_TAB,
   INBOX_TAB,
@@ -632,7 +632,7 @@ function SheetView({
   if (tab === OPEN_TOPICS_TAB) return <OpenTopicsPage />;
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
-  if (tab === SETTINGS_TAB) return <ModelSettingsPage />;
+  if (tab === SETTINGS_TAB) return <SettingsPage />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
     <DocumentPage
@@ -688,7 +688,7 @@ function TabStrip({
     if (about !== null) {
       return talkPageTitle(story.kind === "ready" ? story.story : null, about);
     }
-    if (id === SETTINGS_TAB) return "Model settings";
+    if (id === SETTINGS_TAB) return "Settings";
     const topic = topicOfTab(id);
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";

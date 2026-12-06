@@ -9,7 +9,7 @@ import { sheetName, sheetTab, worldTab, worldTabAt } from "~/workspace/tabs";
 
 export const INBOX_TAB = sheetTab("inbox");
 export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
-/** The model settings (the Settings sheet, until it has its own route). */
+/** The Settings sheet. */
 export const SETTINGS_TAB = sheetTab("settings");
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
 /** The cross-story index of open topics (DESIGN.md, Talk pages). */
@@ -53,7 +53,7 @@ export function tabRoute(tab: string) {
   if (tab === OPEN_TOPICS_TAB) return { to: "/topics" } as const;
   if (tab === INBOX_TAB) return { to: "/inbox" } as const;
   if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
-  if (tab === SETTINGS_TAB) return { to: "/model" } as const;
+  if (tab === SETTINGS_TAB) return { to: "/settings" } as const;
   return { to: "/doc/$documentId", params: { documentId: tab } } as const;
 }
 
@@ -77,7 +77,8 @@ export function tabOfPath(
   if (first === "talk") {
     return talkTab(typeof search.about === "string" ? search.about : "world");
   }
-  if (first === "model") return SETTINGS_TAB;
+  // `/model` redirects to Settings; it is its tab too while it does.
+  if (first === "settings" || first === "model") return SETTINGS_TAB;
   if (first === "world") {
     return worldTab(typeof search.at === "string" ? search.at : WORLD_DEFAULT);
   }

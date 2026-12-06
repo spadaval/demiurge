@@ -25,7 +25,7 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   });
   expect(tabRoute(INBOX_TAB)).toEqual({ to: "/inbox" });
   expect(tabRoute(CLOSED_TOPICS_TAB)).toEqual({ to: "/topics/closed" });
-  expect(tabRoute(SETTINGS_TAB)).toEqual({ to: "/model" });
+  expect(tabRoute(SETTINGS_TAB)).toEqual({ to: "/settings" });
   expect(tabRoute(worldTab("drive:keep-light"))).toEqual({
     to: "/world",
     search: { at: "drive:keep-light" },
@@ -36,6 +36,7 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabOfPath("/inbox")).toBe(INBOX_TAB);
   expect(tabOfPath("/topics/closed")).toBe(CLOSED_TOPICS_TAB);
   expect(tabOfPath("/")).toBeNull();
+  expect(tabOfPath("/settings")).toBe(SETTINGS_TAB);
   expect(tabOfPath("/model")).toBe(SETTINGS_TAB);
   expect(tabOfPath("/world", { at: "event:wreck" })).toBe(
     worldTab("event:wreck"),

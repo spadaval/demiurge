@@ -17,6 +17,7 @@ import type { Manuscript } from "./manuscript";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { LegacyAliases } from "./world";
+import type { WorldFile } from "./world-file";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
@@ -39,6 +40,8 @@ export interface AppServices {
   readonly talk: AppTalk;
   /** What each title field has typed, per document, across panes. */
   readonly titleDrafts: TitleDrafts;
+  /** Settings' World File: export and import of the whole world. */
+  readonly worldFile: WorldFile;
   /** The prose of articles not written yet, per article, across panes. */
   readonly articleDrafts: ArticleDrafts;
 }

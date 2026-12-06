@@ -12,6 +12,7 @@ import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { acquireWriterLock } from "~/workspace/writer-lock";
 import type { Environment } from "./environment";
 import { AppProviders } from "./hooks";
+import { importUrl, startImport } from "./import-mode";
 import { createLayerSource, type LayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
@@ -37,8 +38,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     acquireWriterLock(navigator.locks, WORLD_ID),
     requestPersistentStorage(navigator.storage),
   ]);
-  // The name keeps the old product name: renaming it would strand existing data.
-  const open = () => openIndexedDbStorage({ name: `worldcrafter-${WORLD_ID}` });
+  const open = openWorldStorage;
   const storage = await open();
   if (storage.isErr()) {
     root.textContent = `Demiurge could not open its storage: ${storage.error.kind === "failure" ? storage.error.message : storage.error.kind}`;
@@ -87,8 +87,24 @@ async function openDemo(params: URLSearchParams): Promise<Opened> {
   };
 }
 
+/** The world's IndexedDB storage. */
+// The name keeps the old product name: renaming it would strand existing data.
+const openWorldStorage = () =>
+  openIndexedDbStorage({ name: `worldcrafter-${WORLD_ID}` });
+
 async function start(root: HTMLElement) {
   const params = new URLSearchParams(window.location.search);
+  // The import page runs alone: no service, workspace or bible is created,
+  // so nothing else writes while it imports (`import-mode.tsx`).
+  if (params.has("import") && !params.has("demo")) {
+    await startImport(root, {
+      acquireRole: () => acquireWriterLock(navigator.locks, WORLD_ID),
+      openStorage: openWorldStorage,
+      leave: () =>
+        window.location.replace(importUrl(window.location.href, false)),
+    });
+    return;
+  }
   const opened = params.has("demo")
     ? await openDemo(params)
     : await openWorld(root);
