@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { errAsync, okAsync } from "neverthrow";
+import { createDocumentEditor } from "~/editor/document-editor";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "./connection";
@@ -141,6 +142,83 @@ describe("workspace commands", () => {
     (await again.session)._unsafeUnwrap();
     expect(ws.tabs.get().panes.flatMap((p) => p.open)).toEqual([]);
     again.release();
+  });
+
+  test("a document's next session that can save takes the editor offered to it", async () => {
+    const storage = createMemoryStorage();
+    let snapshots = false;
+    const sometimesFull: StorageAdapter = {
+      ...storage,
+      snapshots: {
+        ...storage.snapshots,
+        save: (snapshot) =>
+          snapshots
+            ? storage.snapshots.save(snapshot)
+            : errAsync({
+                kind: "failure",
+                operation: "save",
+                collection: "snapshots",
+                message: "disk full",
+                cause: null,
+              }),
+      },
+      close: () => undefined,
+    };
+    const ws = workspace({ storage: sometimesFull });
+    const offered = createDocumentEditor([
+      { type: "p", id: "p1", children: [{ text: "Stored" }] },
+    ]);
+    ws.provideEditor("doc1", offered);
+    (
+      await storage.documents.save({
+        id: "doc1",
+        title: UNTITLED,
+        content: [{ type: "p", id: "p1", children: [{ text: "Stored" }] }],
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+    offered.tf.insertText(" and typed", {
+      at: { path: [0, 0], offset: "Stored".length },
+    });
+
+    // A read-only session can't save what the editor holds, so it leaves it.
+    const readOnly = ws.hold("doc1");
+    const first = (await readOnly.session)._unsafeUnwrap();
+    expect(first.readOnlyReason?.kind).toBe("no_snapshot");
+    expect(first.editor).not.toBe(offered);
+    readOnly.release();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(ws.session("doc1")).toBeUndefined();
+
+    snapshots = true;
+    const held = ws.hold("doc1");
+    const session = (await held.session)._unsafeUnwrap();
+    expect(session.editor).toBe(offered);
+    expect(session.hasUnsavedChanges()).toBe(true);
+    // Its changes are the session's now.
+    offered.tf.insertText(".", {
+      at: { path: [0, 0], offset: "Stored and typed".length },
+    });
+    await session.flush();
+    expect(
+      JSON.stringify((await storage.documents.load("doc1"))._unsafeUnwrap()),
+    ).toContain("Stored and typed.");
+    held.release();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(ws.session("doc1")).toBeUndefined();
+
+    // Taken once: the next session loads what was saved, in its own editor.
+    const again = ws.hold("doc1");
+    expect((await again.session)._unsafeUnwrap().editor).not.toBe(offered);
+    again.release();
+
+    // A withdrawn offer is not taken.
+    const other = createDocumentEditor([]);
+    ws.provideEditor("doc1", other)();
+    for (let i = 0; i < 5; i++) await tick();
+    const last = ws.hold("doc1");
+    expect((await last.session)._unsafeUnwrap().editor).not.toBe(other);
+    last.release();
   });
 
   test("create, open and close documents as tabs, persisted per world", async () => {

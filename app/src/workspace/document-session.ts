@@ -3,6 +3,7 @@ import type { Value } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { type ContentError, validateDocument } from "~/content/schema";
 import {
+  ChangePlugin,
   createDocumentEditor,
   type DocumentEditor,
 } from "~/editor/document-editor";
@@ -56,6 +57,15 @@ export interface SessionOptions {
   /** Least time between periodic snapshots. Defaults to five minutes. */
   readonly snapshotIntervalMs?: number;
   readonly onSaved?: (document: StoredDocument) => void;
+  /**
+   * An editor the writer is already typing in that this document's session
+   * takes over, rather than making its own (a World Wiki article's first
+   * prose, `Workspace.provideEditor`): its content replaces the stored
+   * content and is saved, and its selection, focus and anything typed while
+   * the session loaded stay as they are. A read-only session doesn't take
+   * it, since it could never save what the editor holds.
+   */
+  readonly editor?: DocumentEditor;
 }
 
 export const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
@@ -198,13 +208,16 @@ function createSession(
   // Content changed when Slate replaced the root array; selection-only
   // batches keep it.
   let seen: unknown;
-  const editor = createDocumentEditor(
-    Array.isArray(original) ? (structuredClone(original) as Value) : [],
-    {
-      readOnly,
-      onChange: () => noticeChanges(),
-    },
-  );
+  const editor =
+    options.editor !== undefined && !readOnly
+      ? adoptEditor(options.editor, () => noticeChanges())
+      : createDocumentEditor(
+          Array.isArray(original) ? (structuredClone(original) as Value) : [],
+          {
+            readOnly,
+            onChange: () => noticeChanges(),
+          },
+        );
   seen = editor.children;
   const title = createStore(stored.title);
   const status = createStore<SaveStatus>(
@@ -362,7 +375,8 @@ function createSession(
     }
   };
 
-  // Loading repaired or normalised the stored tree: save the result.
+  // Loading repaired or normalised the stored tree, or the editor taken over
+  // holds more than was stored: save the result.
   if (
     JSON.stringify(canonicalize(editor.children)) !== JSON.stringify(original)
   ) {
@@ -397,4 +411,13 @@ function createSession(
       cancelTimer();
     },
   };
+}
+
+/** Reports `editor`'s changes to the session taking it over, and no one else. */
+function adoptEditor(
+  editor: DocumentEditor,
+  onChange: () => void,
+): DocumentEditor {
+  editor.setOption(ChangePlugin, "onChange", onChange);
+  return editor;
 }

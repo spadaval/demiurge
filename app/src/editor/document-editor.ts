@@ -87,7 +87,7 @@ function replacePlaceholder(editor: SlateEditor): void {
  * selection), with or without React mounted. The session that owns the
  * editor decides what counts as a content change.
  */
-const ChangePlugin = createSlatePlugin({
+export const ChangePlugin = createSlatePlugin({
   key: "documentChange",
   options: { onChange: (): void => undefined },
 }).overrideEditor(({ getOptions, api: { onChange } }) => ({

@@ -1,5 +1,6 @@
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import type { DocumentEditor } from "~/editor/document-editor";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { StorageConnection } from "./connection";
 import {
@@ -167,6 +168,15 @@ export interface Workspace {
    * and retrying) until a save stores what was written.
    */
   hold(documentId: string): DocumentHold;
+  /**
+   * Offers an editor the writer is already typing in to the document's next
+   * session that can save (`SessionOptions.editor`), so that session edits
+   * it instead of replacing it: a World Wiki article's first prose, offered
+   * before its document is stored, so no session can load without it. The
+   * offer stands until a session takes it or the returned function
+   * withdraws it.
+   */
+  provideEditor(documentId: string, editor: DocumentEditor): () => void;
   refreshDocuments(): ResultAsync<void, StorageError>;
   /** Whether any open document, or any tracked work, has unsaved changes. */
   hasUnsavedChanges(): boolean;
@@ -228,6 +238,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const loaded = createStore<ReadonlySet<string>>(new Set());
   const syncLoaded = () => loaded.set(new Set(sessions.keys()));
   const loading = new Map<string, ResultAsync<DocumentSession, StorageError>>();
+  /** Editors offered to a document's next session (`provideEditor`). */
+  const provided = new Map<string, DocumentEditor>();
 
   const setTabs = (next: PanesState) => {
     if (next === tabs.get()) return;
@@ -261,14 +273,18 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     if (open) return okAsync(open);
     const pending = loading.get(documentId);
     if (pending) return pending;
-    const load = openDocumentSession(documentId, sessionOptions).map(
-      (session) => {
-        sessions.set(documentId, session);
-        syncLoaded();
-        options.onSessionLoaded?.(session);
-        return session;
-      },
-    );
+    const editor = provided.get(documentId);
+    const load = openDocumentSession(documentId, {
+      ...sessionOptions,
+      ...(editor ? { editor } : {}),
+    }).map((session) => {
+      // Taken: a later session of the document loads what this one saves.
+      if (session.editor === editor) provided.delete(documentId);
+      sessions.set(documentId, session);
+      syncLoaded();
+      options.onSessionLoaded?.(session);
+      return session;
+    });
     loading.set(documentId, load);
     void load.then(() => loading.delete(documentId));
     return load;
@@ -528,6 +544,12 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     loaded,
     session: (documentId) => sessions.get(documentId),
     hold,
+    provideEditor(documentId, editor) {
+      provided.set(documentId, editor);
+      return () => {
+        if (provided.get(documentId) === editor) provided.delete(documentId);
+      };
+    },
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())
