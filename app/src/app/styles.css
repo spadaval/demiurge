@@ -160,6 +160,26 @@ a {
   color: var(--ink);
 }
 
+/* "Talk" or "Talk (N)" in a document sheet's head row (DESIGN.md, Talk
+   pages): an ink-2 text action, the count in tabular figures. */
+.talk-action {
+  flex: none;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.talk-action:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .split-right:disabled {
   opacity: 0.5;
   cursor: default;
@@ -2905,14 +2925,18 @@ a.topic-row:hover .topic-title {
   margin-bottom: 8px;
 }
 
-/* A scene sheet's talk action, under the title. */
-.scene-talk {
-  margin: 6px 0 0;
+/* A ledger Label row's action ("New topic" on a Talk page): sentence
+   case beside the uppercase Label. */
+.ledger-label .ledger-action {
+  font-size: 12.5px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-.scene-talk .text-action {
-  font-size: 12.5px;
-  color: var(--ink-3);
+/* The last line of a ledger sheet ("Resolved and archived"). */
+.ledger-more {
+  margin: 22px 0 0;
+  font-size: 13px;
 }
 
 /*

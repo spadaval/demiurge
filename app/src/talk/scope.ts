@@ -244,33 +244,90 @@ export function recordTopicScope(ref: Ref): TopicScope {
     : { kind: "record", ref: formatRef(ref) };
 }
 
-/** What anchored topics are listed on: a scene sheet, or a record's detail. */
+/**
+ * What a Talk page is about, and what anchored topics are listed on: the
+ * world (World Talk), a scene with its passages, or one bible record.
+ */
 export type TopicTarget =
+  | { kind: "world" }
   | { kind: "scene"; scene: string }
   | { kind: "record"; ref: string };
 
+/** The target a ref's Talk page is about: a scene's, else the record's. */
+export function refTarget(ref: Ref): TopicTarget {
+  return ref.kind === "scene"
+    ? { kind: "scene", scene: ref.id }
+    : { kind: "record", ref: formatRef(ref) };
+}
+
 /**
- * The open topics on `target`, in the order given: a scene's own and its
- * passages', or a record's. With `story`, a topic on a record since folded
- * into `target` is listed too.
+ * A target as a Talk page's tab names it: `world`, or the ref of the scene
+ * or record (`scene:storm-night`, `actor:ardelia`).
  */
-export function openTopicsOn(
+export function targetText(target: TopicTarget): string {
+  switch (target.kind) {
+    case "world":
+      return "world";
+    case "scene":
+      return formatRef({ kind: "scene", id: target.scene });
+    case "record":
+      return target.ref;
+  }
+}
+
+/** The target `targetText` wrote, or null for text that names none. */
+export function parseTarget(text: string): TopicTarget | null {
+  if (text === "world") return { kind: "world" };
+  const ref = parseRef(text);
+  return ref.isOk() ? refTarget(ref.value) : null;
+}
+
+/** The scope of a new topic started on a target's Talk page. */
+export function targetScope(target: TopicTarget): TopicScope {
+  return target.kind === "world"
+    ? { kind: "world" }
+    : target.kind === "scene"
+      ? { kind: "scene", scene: target.scene }
+      : { kind: "record", ref: target.ref };
+}
+
+/**
+ * Every topic on `target`, open or not, in the order given: the world's,
+ * a scene's own and its passages', or a record's. With `story`, a topic on
+ * a record since folded into `target` is listed too.
+ */
+export function topicsOn(
   topics: readonly Topic[],
   target: TopicTarget,
   story?: Story,
 ): Topic[] {
   const current = (ref: string) =>
     story === undefined ? ref : currentRef(story, ref);
-  return topics.filter(({ status, scope }) => {
-    if (status !== "open") return false;
-    if (target.kind === "record") {
-      return (
-        scope.kind === "record" && current(scope.ref) === current(target.ref)
-      );
+  const on = (scope: TopicScope): boolean => {
+    switch (target.kind) {
+      case "world":
+        return scope.kind === "world";
+      case "record":
+        return (
+          scope.kind === "record" && current(scope.ref) === current(target.ref)
+        );
+      case "scene":
+        return (
+          (scope.kind === "scene" || scope.kind === "passage") &&
+          scope.scene === target.scene
+        );
     }
-    return (
-      (scope.kind === "scene" || scope.kind === "passage") &&
-      scope.scene === target.scene
-    );
-  });
+  };
+  return topics.filter((topic) => on(topic.scope));
+}
+
+/** The open topics on `target` (`topicsOn`). */
+export function openTopicsOn(
+  topics: readonly Topic[],
+  target: TopicTarget,
+  story?: Story,
+): Topic[] {
+  return topicsOn(topics, target, story).filter(
+    (topic) => topic.status === "open",
+  );
 }

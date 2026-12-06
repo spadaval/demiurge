@@ -19,6 +19,7 @@ import {
   loadTabs,
   openElsewhere,
   openTabInPane,
+  openToSide,
   type PanesState,
   resizePanes,
   saveTabs,
@@ -120,6 +121,15 @@ export interface WorkspaceCommands {
   focusPane(paneId: string): void;
   /** Opens a pane's active tab again in a new pane to its right. */
   splitRight(paneId?: string): void;
+  /**
+   * Opens any tab beside a pane and focuses it there (`openToSide`): the
+   * pane to the right, else the left, else a new pane when `canSplit`,
+   * else the same pane. The pane showing a document loads it.
+   */
+  openToSide(
+    tab: string,
+    options: { readonly paneId?: string; readonly canSplit: boolean },
+  ): void;
   /** Sets every pane's width weight, left to right (`resizePanes`). */
   resizePanes(sizes: readonly number[]): void;
   /**
@@ -426,6 +436,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     splitRight(paneId) {
       setTabs(splitRight(tabs.get(), paneId));
+    },
+
+    openToSide(tab, options) {
+      setTabs(openToSide(tabs.get(), tab, options));
     },
 
     resizePanes(sizes) {
