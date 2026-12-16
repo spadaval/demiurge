@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-lavz
 title: Explore and recover a World through portable Git history, drafts and proposals
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
