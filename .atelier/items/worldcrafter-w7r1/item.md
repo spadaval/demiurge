@@ -39,3 +39,7 @@ The change also covers the first-article reopen race from worldcrafter-m0mw and 
 From app, bun run check passed with 2,059 tests across 110 files, including world export and import. bun run build and Wrangler's dry run passed. Chromium loaded the built editor, saved a scene, anchored a beat, kept the generated draft as a separate alternative, ran Pi with a scripted tool call and saw the summary awaiting approval. The scene, beat and version survived an offline reload. The shell cache held 98 resources and zero API requests.
 
 No live provider account was used. The model and subscription tests use scripted transports and Pi's faux provider. Input budgets are estimates. Preview drafts must be inserted or kept before leaving the sheet. Passage alternatives share one world. The new origin requires a world-file transfer for existing data. Sync and the hosted inference proxy are disabled on that origin. Deployment and HTTPS verification follow review.
+
+### Responses
+
+- 1-gkvq.1: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
