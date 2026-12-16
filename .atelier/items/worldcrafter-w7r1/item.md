@@ -44,6 +44,10 @@ After review, noncontiguous replacements are refused before any mutation. A dire
 
 The 17 new regressions include every reported case, immediate save and reopening, adjacent selections, undo and redo, and concurrent changes. The second bun run check passed 2,076 tests across 110 files. Rebuilt the app and repeated the offline flows in Chromium. Editing the first of two identical words, reloading offline, restoring Original, then switching back preserved both readings and left the last word intact. A disputed citation and a confirmed Wiki link also survived offline reload. Chromium reported no installability errors.
 
+After the second review, paragraph splits, merges and their inverse operations move intact selections and adjust the IDs of branched paragraphs. Switching refuses to replace unrelated text at an outside join. A copy across beats now maps anchors paragraph by paragraph, including null assignments. Restoring an existing reading after splitting or joining its alternative recovers its own anchors. A new reading with a different paragraph count and ambiguous assignments is refused before mutation.
+
+The third bun run check passed 2,093 tests across 110 files, including 17 more regressions. The build and Wrangler dry run passed. In Chromium, splitting just before the inline alternative, saving, reloading offline, restoring the original and switching back all preserved the paragraph break and the intended text. Also repeated the prior offline checks and installability check.
+
 ### Responses
 
 - 1-gkvq.1: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
