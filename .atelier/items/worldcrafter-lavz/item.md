@@ -50,3 +50,4 @@ The second review found that the first shared parent of an adoption could predat
 
 - 1-q69p.1: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
 - 1-q69p.2: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
+- 2-oodu.3: fixed in 187b6f6468d909648024122564aa0fc6c6dda277
