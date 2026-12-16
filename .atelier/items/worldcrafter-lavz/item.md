@@ -43,3 +43,7 @@ History remains local until exported. The Git workflow and import limits are in 
 The first review caught an incorrect starting point on imported native Git branches. Import now walks Main's parents for the nearest shared commit. The comparison tells writers when Main diverged. A newer save during an automatic checkpoint leaves that work for the next interval. Genuine storage failures remain visible until a successful check. A blank label can no longer record a milestone or withdraw a proposal.
 
 All 2,125 tests passed, including native Git adoption after a recovery snapshot, protection of an intervening edit, a concurrent save and blank submissions. I also tested in Chromium that the previous sidebar warning reproduced before the fix, a write collision now stays quiet, and a genuine failure appears and clears after recovery. Importing a native branch allowed adoption after an unchanged checkpoint and explained the conflict after I added a scene. The offline flow, production build and Cloudflare dry run passed.
+
+### Responses
+
+- 1-q69p.1: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
