@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jhik
 title: Make the writing workspace navigable with clear project sections, tabs, drag and drop and actionable warnings
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
