@@ -51,3 +51,4 @@ The 17 new regressions include every reported case, immediate save and reopening
 - 1-gkvq.3: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
 - 1-gkvq.4: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
 - 1-gkvq.5: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
+- 2-i7xi.6: fixed in 7a411337743dd6a9bd95e0d9eacdea4e882cf2f3
