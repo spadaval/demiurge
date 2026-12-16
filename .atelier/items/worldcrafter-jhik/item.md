@@ -17,6 +17,14 @@ created_at: 2026-12-16T05:54:43.330Z
 
 ## Goal
 
-## Ready for review
+A writer can distinguish manuscript and Wiki content from planning and review tools. The workspace makes the current page, available actions and storage risks clear at a glance.
+
+## Done when
+
+- [ ] Group project navigation by purpose and put creation at the point of use. Give tabs, icons, selection, empty pages and warnings a clear hierarchy.
+- [ ] Support direct manipulation of tabs, scenes and Wiki entries while keeping keyboard controls and respecting read-only worlds.
+- [ ] Give Settings a coherent layout. Verify desktop, narrow and split views, the production build, and the automated checks.
 
 ## Scope
+
+Redesign the existing editor shell, project navigation, home, story views and settings. Preserve routes, stored content and editing workflows.
