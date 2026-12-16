@@ -29,13 +29,15 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 ## Choose models
 
-Open **Settings** and choose the job you want to configure. Each world keeps its own settings in this browser.
+In **Settings → Providers**, save a connection and its default model once. Check the roles that can use it. A role can have several providers. The table shows which one is active for each role. Adding a provider to a role that already has one keeps the current choice active.
 
-- **Writing** controls drafting, revision and continuations. You can give the model recurring writing guidance and choose chat or raw completion.
-- **Agent & Talk** controls the model for discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit here for new Talk sessions. Existing sessions keep their instructions.
+Open a role, select a provider and choose **Save** to switch. For example, Writing and Agent & Talk can share one OpenRouter key and use different models. Each role remembers its model override, temperature, output limit and additional parameters for each provider. Instructions stay with the role when you switch.
+
+- **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
+- **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
 - **Brainstorm** controls suggestions such as names and lore.
 
-Agent & Talk and Brainstorm can share the Writing model or use separate connections. You can set up either one first. When Talk shares Writing, it reserves 2,000 tokens for a reply. A dedicated agent uses its own output limit. A model or sampler saved as a profile default in a Talk request takes precedence for new sessions.
+Existing worlds keep their connections. If a role used the Writing model, it starts with the same provider assigned explicitly. You can now change Writing without redirecting the other roles.
 
 For a small context window, enter its size in tokens and reserve room for output. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
 

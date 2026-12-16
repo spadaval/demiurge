@@ -18,7 +18,7 @@ import {
   nextTurnEdits,
   type SlipTarget,
 } from "~/generate/agent-slip";
-import { type FallbackProfileStore, labelOf } from "~/generate/profile";
+import { labelOf, type ProfileStore } from "~/generate/profile";
 import { buildRequest } from "~/llm/client";
 import type { Fetch } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
@@ -89,7 +89,7 @@ export type NextTurn =
 export interface AppTalkOptions {
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
-  readonly profile: FallbackProfileStore;
+  readonly profile: ProfileStore;
   /** What a topic's new agent session starts with (`agent/defaults.ts`). */
   readonly defaults: AgentDefaultsStore;
   readonly readOnly: boolean;
@@ -201,9 +201,6 @@ function rebase(
   };
 }
 
-/** Reserve room for a turn when borrowing Writing's short continuation profile. */
-const TALK_SAMPLER = { max_tokens: 2000 };
-
 const IDLE: RunningTurn = {
   message: null,
   after: 0,
@@ -225,7 +222,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         : {
             binding: {
               profile: current,
-              ...(profile.usesFallback() ? { sampler: TALK_SAMPLER } : {}),
               stream: true,
             },
             label: labelOf(current),

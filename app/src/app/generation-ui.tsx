@@ -37,7 +37,7 @@ import { useServices, useStore } from "./hooks";
  * notice says why.
  */
 export function useGenerateActions(documentId: string | null) {
-  const { workspace, generation } = useServices();
+  const { workspace, generation, models } = useServices();
   const navigate = useNavigate();
   useStore(workspace.loaded);
   const session = documentId ? workspace.session(documentId) : undefined;
@@ -47,7 +47,12 @@ export function useGenerateActions(documentId: string | null) {
     if (!documentId || generation.profile.get()) return false;
     // Says why in the notice.
     await generation.openRequest(documentId);
-    await navigate({ to: "/settings", search: { section: "models" } });
+    await navigate({
+      to: "/settings",
+      search: {
+        section: models.providers.get().providers.length ? "writing" : "models",
+      },
+    });
     return true;
   };
   return {

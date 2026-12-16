@@ -1,5 +1,5 @@
 import { createAgentDefaultsStore } from "~/agent/defaults";
-import { createProfileStore, withFallback } from "~/generate/profile";
+import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { prepareWiki } from "~/story/wiki";
@@ -61,15 +61,13 @@ export async function createAppServices(
   }
   const legacyAliases = await loadLegacyAliases(world);
   const manuscript = createAppManuscript(workspace, world, bible);
-  const profile = createProfileStore(keyValue, workspace.worldId);
-  const agent = createProfileStore(keyValue, workspace.worldId, "agent");
-  const ideas = createProfileStore(keyValue, workspace.worldId, "ideas");
-  const review = withFallback(agent, profile);
+  const providers = createProviderStore(keyValue, workspace.worldId);
+  const { prose: profile, agent, ideas } = providers.profiles;
   // Talk turns write the bible through the bible service's storage, so what
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
     storage: bible.storage,
-    profile: review,
+    profile: agent,
     defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
     readOnly: workspace.readOnly,
     ...(input.fetch ? { fetch: input.fetch } : {}),
@@ -93,7 +91,7 @@ export async function createAppServices(
     models: {
       agent,
       ideas,
-      review,
+      providers,
       ...(input.fetch ? { fetch: input.fetch } : {}),
     },
     generation: createGeneration({

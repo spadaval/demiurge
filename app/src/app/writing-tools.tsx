@@ -146,7 +146,7 @@ export function WritingTools({ session }: { session: DocumentSession }) {
   const request = useRef<AbortController | null>(null);
   const prose = useStore(generation.profile);
   const ideas = useStore(models.ideas);
-  const target = idea(job) ? (ideas ?? prose) : prose;
+  const target = idea(job) ? ideas : prose;
   const running = useStore(generation.active(session.documentId));
   const controller = getPassagesController(session);
   const state = useStore(controller.state);

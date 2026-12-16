@@ -485,7 +485,7 @@ const homeState = (view: HTMLElement) => ({
   ),
 });
 
-test("Home with no model: Set up a model opens Settings at Writing", async () => {
+test("Home with no model: Set up a model opens Settings at Providers", async () => {
   const { view, router } = await renderWorld();
   expect(homeState(view)).toEqual({
     title: "Untitled world",

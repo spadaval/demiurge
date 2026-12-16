@@ -87,7 +87,7 @@ const talkRoute = createRoute({
     typeof search.about === "string" ? { about: search.about } : {},
 });
 
-/** The model settings' old address: Settings at Writing. */
+/** The model settings' old address: Settings at Providers. */
 const modelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/model",

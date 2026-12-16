@@ -17,6 +17,12 @@ import {
   streamed,
   streamedToolCalls,
 } from "~/agent/stub-llm";
+import {
+  connection,
+  initialModel,
+  selectModel,
+  updateProvider,
+} from "~/generate/providers";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StoredDocument } from "~/storage/types";
@@ -477,7 +483,10 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
   await until(() => router.state.location.pathname === "/settings");
   expect(router.state.location.search).toEqual({ section: "defaults" });
   await act(async () => {
-    services.models.agent.save(PROFILE)._unsafeUnwrap();
+    const store = services.models.providers;
+    store
+      .save(updateProvider(store.get(), connection(PROFILE), ["agent"]))
+      ._unsafeUnwrap();
     router.history.back();
   });
   await until(() => query(".composer") !== null);
@@ -722,7 +731,12 @@ test("Talk uses a dedicated agent’s output limit and reserves room when sharin
   await newTopic("The lamp", "Who lit the lamp?");
   expect(stub.received[0]?.max_tokens).toBe(840);
   await act(async () => {
-    services.models.agent.clear()._unsafeUnwrap();
+    const store = services.models.providers;
+    store
+      .save(
+        selectModel(store.get(), "agent", initialModel("prose", "agent"), ""),
+      )
+      ._unsafeUnwrap();
   });
   await say("When?");
   expect(stub.received[1]?.max_tokens).toBe(2000);

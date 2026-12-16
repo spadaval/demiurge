@@ -1,54 +1,34 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
+  Cable,
   Database,
   Download,
+  Feather,
+  Lightbulb,
   MessagesSquare,
-  SlidersHorizontal,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
-import { MAX_STEPS_RANGE } from "~/agent/defaults";
-import { DEFAULT_MAX_STEPS } from "~/agent/runner";
-import { labelOf } from "~/generate/profile";
-import { useServices, useStore } from "./hooks";
-import { ModelSettings } from "./model-settings";
+import { useId, useState } from "react";
+import { useServices } from "./hooks";
+import { ProviderSettings, RoleSettings } from "./model-settings";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./settings-sections";
 import { describeExportError } from "./world-file";
 
-/**
- * The Settings sheet (`DESIGN.md`, Settings): everything that configures
- * the app rather than the story, in sections under one head whose index
- * says which section is in view.
- */
+const icons = {
+  models: Cable,
+  writing: Feather,
+  defaults: MessagesSquare,
+  ideas: Lightbulb,
+  file: Database,
+};
+const jobs = { writing: "prose", defaults: "agent", ideas: "ideas" } as const;
+
 export function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
-  const sectionId = (section: SettingsSection) => `${id}-${section}`;
   const navigate = useNavigate();
   const show = (section: SettingsSection) => {
     void navigate({ to: "/settings", search: { section } });
   };
-  const icons = {
-    models: SlidersHorizontal,
-    defaults: MessagesSquare,
-    file: Database,
-  };
-  const section = (which: SettingsSection, children: ReactNode) => {
-    const label = SETTINGS_SECTIONS.find((s) => s.id === which)?.label;
-    return (
-      <section
-        className="settings-section"
-        aria-labelledby={`${sectionId(which)}-label`}
-        data-section={which}
-        hidden={inView !== which}
-      >
-        <h2 id={`${sectionId(which)}-label`} className="settings-section-label">
-          {label}
-        </h2>
-        {children}
-      </section>
-    );
-  };
-
   return (
     <div className="settings-sheet">
       <header className="settings-head">
@@ -61,6 +41,7 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
                 key={which}
                 type="button"
                 className="settings-index-link"
+                id={id + which}
                 aria-current={inView === which ? "true" : undefined}
                 onClick={() => show(which)}
               >
@@ -71,137 +52,27 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
           })}
         </nav>
       </header>
-      {section(
-        "models",
-        <ModelSettings labelledBy={`${sectionId("models")}-label`} />,
-      )}
-      {section("defaults", <AgentDefaults />)}
-      {section("file", <WorldFileSettings />)}
-    </div>
-  );
-}
-
-/**
- * The profile's defaults for the story agent: what every new session with
- * it starts from. A request's own prompt is still edited in its slip.
- */
-function AgentDefaults() {
-  const { models, talk, workspace } = useServices();
-  const profile = useStore(models.review);
-  const id = useId();
-  // Only the fields edited here, as the model form keeps them, so saving
-  // here never writes back what another open Settings sheet changed.
-  const [edits, setEdits] = useState<{
-    systemPrompt?: string;
-    maxSteps?: string;
-  }>({});
-  const [outcome, setOutcome] = useState<
-    { kind: "saved" } | { kind: "problem"; text: string } | null
-  >(null);
-
-  if (profile === null) {
-    return (
-      <p className="settings-empty">
-        Choose a model in Models &amp; Samplers to set its defaults.
-      </p>
-    );
-  }
-  const saved = talk.defaults.get(profile.name, "plan");
-  const systemPrompt = edits.systemPrompt ?? saved.systemPrompt;
-  const maxSteps =
-    edits.maxSteps ?? String(saved.maxSteps ?? DEFAULT_MAX_STEPS);
-  const set = (change: typeof edits) => {
-    setEdits((current) => ({ ...current, ...change }));
-    setOutcome(null);
-  };
-
-  return (
-    <form
-      className="settings"
-      aria-label="Agent and prompt defaults"
-      // The step limit's range is said in the form's own line, not a
-      // browser bubble.
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        const steps =
-          edits.maxSteps === undefined
-            ? undefined
-            : Number(edits.maxSteps.trim());
-        const stored = talk.defaults.save(profile.name, "plan", {
-          ...(edits.systemPrompt === undefined
-            ? {}
-            : { systemPrompt: edits.systemPrompt }),
-          ...(steps === undefined ? {} : { maxSteps: steps }),
-        });
-        if (stored.isErr()) {
-          setOutcome({ kind: "problem", text: stored.error });
-          return;
-        }
-        setEdits({});
-        setOutcome({ kind: "saved" });
-      }}
-    >
-      <p className="settings-lede">
-        Every new session with {labelOf(profile)} starts from this. To change
-        one request&rsquo;s prompt, edit it in that request&rsquo;s slip.
-      </p>
-      <fieldset className="settings-fields" disabled={workspace.readOnly}>
-        <div className="settings-field">
-          <label className="settings-label" htmlFor={`${id}-system-prompt`}>
-            System prompt
-          </label>
-          <textarea
-            id={`${id}-system-prompt`}
-            aria-describedby={`${id}-system-prompt-hint`}
-            value={systemPrompt}
-            onChange={(event) => set({ systemPrompt: event.target.value })}
-            rows={Math.min(16, systemPrompt.split("\n").length + 1)}
-          />
-          <span id={`${id}-system-prompt-hint`} className="settings-hint">
-            What the story agent is told before every talk page&rsquo;s first
-            turn. The topic&rsquo;s own subject is added after it.
-          </span>
-        </div>
-        <div className="settings-field">
-          <label className="settings-label" htmlFor={`${id}-max-steps`}>
-            Step limit
-          </label>
-          <input
-            id={`${id}-max-steps`}
-            aria-describedby={`${id}-max-steps-hint`}
-            className="settings-number"
-            type="number"
-            inputMode="numeric"
-            min={MAX_STEPS_RANGE.min}
-            max={MAX_STEPS_RANGE.max}
-            value={maxSteps}
-            onChange={(event) => set({ maxSteps: event.target.value })}
-          />
-          <span id={`${id}-max-steps-hint`} className="settings-hint">
-            How many times the agent may call the model in one turn before it
-            stops and asks you to go on.
-          </span>
-        </div>
-      </fieldset>
-      <div className="settings-actions">
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={workspace.readOnly}
+      {SETTINGS_SECTIONS.map(({ id: which }) => (
+        <section
+          key={which}
+          className="settings-section"
+          aria-labelledby={id + which}
+          data-section={which}
+          hidden={inView !== which}
         >
-          Save
-        </button>
-        {outcome?.kind === "saved" && (
-          <output className="settings-outcome">Saved as the default.</output>
-        )}
-        {outcome?.kind === "problem" && (
-          <p className="settings-outcome settings-problem" role="alert">
-            {outcome.text}
-          </p>
-        )}
-      </div>
-    </form>
+          {which === "models" ? (
+            <ProviderSettings visible={inView === which} />
+          ) : which === "file" ? (
+            <WorldFileSettings />
+          ) : (
+            <RoleSettings
+              role={jobs[which]}
+              openProviders={() => show("models")}
+            />
+          )}
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -246,11 +117,11 @@ function WorldFileSettings() {
 
   return (
     <div className="settings">
+      <h2>World File</h2>
       <p className="settings-lede">
-        Export as JSON saves the whole world in one file. Import JSON… leaves
-        the app for the import page, which fills a new world from such a file;
-        it replaces nothing, so a world that already has your work is left as it
-        is.
+        Export your writing and world records as one JSON backup. Import opens a
+        separate page and only fills an empty world. Provider credentials stay
+        in this browser.
       </p>
       <div className="settings-actions settings-file-actions">
         <button

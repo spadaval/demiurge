@@ -651,7 +651,7 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
 /** `Model · <profile label>` for the model set up now, if one is. */
 function useModelLabel(): string | null {
   const { models } = useServices();
-  const profile = useStore(models.review);
+  const profile = useStore(models.agent);
   return profile ? `Model · ${profile.label ?? profile.name}` : null;
 }
 
@@ -1203,7 +1203,7 @@ function Composer({
   send: (text: string) => Promise<boolean>;
 }) {
   const { talk, models } = useServices();
-  const needsModel = useStore(models.review) === null;
+  const needsModel = useStore(models.agent) === null;
   const running = useStore(talk.running).has(id);
   const text = useStore(talk.unsent).get(id)?.text ?? "";
   const next = useStore(talk.nextTurns).get(id);

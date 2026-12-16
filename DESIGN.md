@@ -384,7 +384,7 @@ Each pane has a scrollable strip. Every record, planning view and document has i
 Generating the next passage starts at the caret, not in the chrome.
 - **Where:** two text actions, "Generate next" and "Prompt", set right-aligned in the paragraph gap below the active block (the block holding the caret), out of flow (`position: absolute`), in 12.5px Source Sans: "Generate next" in `ink` at 500 with its key hint "⌘↵" in `ink-3`, then a `·`, then "Prompt" in `ink-2`. Both underline on hover. Right alignment keeps them clear of the margin cues, which sit at the left in a one-column pane. They take no space: the paragraph gap is the same with or without them, and the Paint-Only test covers them.
 - **When:** they fade in (140 ms) when the editor has focus and the caret has rested for 600 ms, and fade out while the writer types, while text is selected (when "Talk about selection" takes their place) and while a generation runs. A read-only tab never shows them.
-- **Generate next** (or `⌘↵` / `Ctrl+Enter` anywhere in the prose) fires at once with the assembled request, placing the AI segment plate after the active block. If no model is configured, it opens [Settings](#settings) at Writing in the same pane instead, and says why in a Notice.
+- **Generate next** (or `⌘↵` / `Ctrl+Enter` anywhere in the prose) fires at once with the assembled request, placing the AI segment plate after the active block. If no model is configured, it opens [Settings](#settings) at Writing if there are saved providers or at Providers for first setup, and says why in a Notice.
 - **Prompt** opens the Request slip ([Agent Slip](#agent-slip)) beside the active block in the gloss column, on a leader like a note's, to read and edit the request before Send. In a pane below 960px the slip follows the prose with the gloss list, as now.
 - **Touch:** on a touch device the actions show after the caret rests, without the key hint.
 
@@ -512,14 +512,15 @@ The Request Slip extended to agent turns. One component (`app/src/generate/conte
 
 ### Settings
 
-A single row of choices under Settings opens each job directly. Connection details and instructions sit side by side in a wide pane and stack in a narrow one. Switching sections keeps unfinished edits. Each section has its own address under `/settings`.
+Section links run across the sheet and wrap in narrow panes. The form uses two columns for related decisions in wide panes and stacks them in narrow ones. Save and Test connection stay within reach while scrolling. Switching sections keeps unfinished edits. Each section has its own address under `/settings`.
 
-- **Writing** (`section=models`) sets the default connection, writing guidance and sampling controls. Generate and the old `/model` address open here.
-- **Agent & Talk** (`section=defaults`) shows which model handles Talk and bookkeeping. The system prompt and step limit for new Talk sessions belong to the active profile. A writer can set them while sharing Writing or set up a separate model here. When there is no model the Talk composer links here.
-- **Brainstorm** (`section=ideas`) can share Writing or use a separate model and guidance for ideas and variations.
+- **Providers** (`section=models`) opens first. The table shows which roles use each connection and which can switch to it. Selecting a row edits that connection for all its roles. The old `/model` address opens here.
+- **Writing** (`section=writing`) sets the active provider, model and instructions for drafting and revision.
+- **Agent & Talk** (`section=defaults`) chooses a model for Talk and bookkeeping. The prompt and step limit for new Talk sessions can be saved before connecting a provider. When there is no model, the Talk composer links here.
+- **Brainstorm** (`section=ideas`) controls the model and guidance for ideas and variations.
 - **World File** (`section=file`) exports a backup and opens the import flow. Import fills an empty world and preserves existing writing.
 
-Show temperature and the output limit as ordinary fields. Keep provider-specific JSON and advanced connection options available on demand. Test connection uses the current draft. Only Save changes the stored configuration.
+Each role has one active provider at a time and can keep other providers available. The role remembers its model and sampling choices for each provider. Instructions stay with the role. Temperature and output limit are ordinary fields. Provider-specific JSON and advanced connection options open on demand. Test connection uses the current draft.
 
 ### Home
 

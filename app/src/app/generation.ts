@@ -457,7 +457,7 @@ export function createGeneration(options: GenerationOptions): Generation {
     profile,
     async tryText(session, task, useIdeas, signal, onText, after) {
       const { documentId } = session;
-      const target = (useIdeas ? options.ideas?.get() : null) ?? profile.get();
+      const target = useIdeas ? options.ideas?.get() : profile.get();
       const generator = generatorOf(documentId);
       if (!target)
         return { ok: false, problem: "Choose a model in Settings first." };

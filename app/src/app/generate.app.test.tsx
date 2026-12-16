@@ -13,6 +13,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { canonicalize } from "~/content/canonicalize";
 import { RETARGETED } from "~/generate/describe";
+import {
+  assignment,
+  connection,
+  createProviderStore,
+  selectModel,
+  updateProvider,
+} from "~/generate/providers";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
@@ -677,33 +684,27 @@ test("with no model set up, Generate next leads to the model settings, which sto
   await type(field("Name") as HTMLInputElement, "Stub");
   await type(field("Base URL") as HTMLInputElement, `${PROFILE.baseUrl}/`);
   await type(key, KEY);
-  await type(field("Model") as HTMLInputElement, "stub-model");
-  await type(field("Sampler") as HTMLTextAreaElement, '{ "temperature": 0.5 }');
+  await type(field("Default model") as HTMLInputElement, "stub-model");
   await click(button("Save", ".settings"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
-  expect(
-    JSON.parse(keyValue.data.get("worldcrafter:w1:backend-profile") ?? ""),
-  ).toEqual({
+  const saved = createProviderStore(keyValue, "w1").profiles.prose.get();
+  expect(saved).toEqual({
     name: expect.stringMatching(/^profile-/),
     label: "Stub",
     kind: "llamacpp",
     baseUrl: PROFILE.baseUrl,
     apiKey: KEY,
     model: "stub-model",
-    sampler: { temperature: 0.5 },
+    sampler: { temperature: 0.8, max_tokens: 400 },
   });
   expect(services.generation.profile.get()?.label).toBe("Stub");
 
-  // Renaming keeps the profile's identifier.
-  const { name } = JSON.parse(
-    keyValue.data.get("worldcrafter:w1:backend-profile") ?? "",
-  );
   await type(field("Name") as HTMLInputElement, "Renamed");
   await click(button("Save", ".settings"));
   expect(services.generation.profile.get()?.label).toBe("Renamed");
   expect(
-    JSON.parse(keyValue.data.get("worldcrafter:w1:backend-profile") ?? ""),
-  ).toMatchObject({ name, label: "Renamed" });
+    createProviderStore(keyValue, "w1").profiles.prose.get(),
+  ).toMatchObject({ name: saved?.name, label: "Renamed" });
   // Nothing about the model went into the world's storage.
   expect(
     JSON.stringify((await storage.documents.list())._unsafeUnwrap()),
@@ -716,15 +717,17 @@ test("with no model set up, Generate next leads to the model settings, which sto
     ) ?? []),
   ].find((label) => label.textContent === "Through this app's server");
   await click(through?.querySelector("input") ?? null);
-  expect(key.disabled).toBe(true);
+  expect((field("API key") as HTMLInputElement).disabled).toBe(true);
   await click(button("Save", ".settings"));
   expect(query(".settings [role=alert]")?.textContent).toContain("https://");
   await type(field("Base URL") as HTMLInputElement, "https://llm.example/v1");
   await click(button("Save", ".settings"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
   const proxied = keyValue.data.get("worldcrafter:w1:backend-profile") ?? "";
-  expect(JSON.parse(proxied)).toMatchObject({
-    name,
+  expect(
+    createProviderStore(keyValue, "w1").profiles.prose.get(),
+  ).toMatchObject({
+    name: saved?.name,
     baseUrl: "https://llm.example/v1",
     proxied: true,
   });
@@ -873,6 +876,23 @@ test("a model the writer chose in the slip stays through Request and Regenerate"
   );
 });
 
+function changeWriting(profile: BackendProfile) {
+  const store = services.models.providers;
+  const catalog = store.get();
+  const provider = connection({ ...profile, name: "prose" });
+  const next = updateProvider(catalog, provider, ["prose", "agent", "ideas"]);
+  store
+    .save(
+      selectModel(
+        next,
+        "prose",
+        assignment(provider.name, profile),
+        profile.guidance ?? "",
+      ),
+    )
+    ._unsafeUnwrap();
+}
+
 test("a request shown retargeted in the slip is stored once, when sent", async () => {
   await render(withProfile());
   await generateNext();
@@ -881,7 +901,7 @@ test("a request shown retargeted in the slip is stored once, when sent", async (
   await until(() => plates()[0]?.dataset.status === "ready", "the output");
 
   // Another model at the same server.
-  services.generation.profile.save({ ...PROFILE, model: "other-model" });
+  changeWriting({ ...PROFILE, model: "other-model" });
   const storedRequests = async () =>
     (await storage.requests.list())._unsafeUnwrap().length;
   const before = await storedRequests();
@@ -915,7 +935,7 @@ async function generateThenChange(next: BackendProfile) {
   scripts.push(stream("First."));
   await click(button("Send", ".request-slip"));
   await until(() => plates()[0]?.dataset.status === "ready", "the output");
-  services.generation.profile.save(next);
+  changeWriting(next);
   await click(button("Request", "section[data-ai-segment]"));
   await until(() => query(".request-slip") !== null, "the segment's request");
   expect(query(".request-slip")?.textContent).toContain(
@@ -976,7 +996,7 @@ test("after sending a retargeted slip, a later model change still applies", asyn
     "the second output",
   );
   expect((received[1]?.body as { model: string }).model).toBe("model-b");
-  services.generation.profile.save({ ...PROFILE, model: "model-c" });
+  changeWriting({ ...PROFILE, model: "model-c" });
   expect(await regenerateModel("Third.")).toBe("model-c");
 });
 
@@ -1210,14 +1230,26 @@ test("Brainstorm uses its own raw completion model and guidance without calling 
   await render(withProfile());
   const session = workspace.session("doc1");
   if (!session) throw new Error("missing session");
-  services.models.ideas.save({
+  const creative: BackendProfile = {
     ...PROFILE,
     name: "ideas",
     model: "creative",
     layout: "completion",
     guidance: "Be concrete.",
     contextTokens: 2048,
-  });
+  };
+  const store = services.models.providers;
+  const next = updateProvider(store.get(), connection(creative), ["ideas"]);
+  store
+    .save(
+      selectModel(
+        next,
+        "ideas",
+        assignment(creative.name, creative),
+        creative.guidance ?? "",
+      ),
+    )
+    ._unsafeUnwrap();
   scripts.push(
     () =>
       new Response(
