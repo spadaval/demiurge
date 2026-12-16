@@ -1233,3 +1233,173 @@ for (const edit of ["split", "join"] as const) {
     ).toEqual(edit === "split" ? [one.id, one.id, two.id] : [one.id]);
   });
 }
+
+describe("saved readings retain paragraph assignments and inline formatting", () => {
+  async function start() {
+    const storage = createMemoryStorage();
+    await seedDocument(storage, "doc-1", [
+      { type: "p", id: "a", children: [{ text: "First paragraph." }] },
+      { type: "p", id: "b", children: [{ text: "Second paragraph." }] },
+    ]);
+    const session = await createSession(storage);
+    const ctrl = getPassagesController(session);
+    await ctrl.ready();
+    const reopen = async () => {
+      await ctrl.flush();
+      await session.flush();
+      session.dispose();
+      const reopened = await createSession(storage);
+      const saved = getPassagesController(reopened);
+      await saved.ready();
+      return { reopened, saved };
+    };
+    return { session, ctrl, editor: session.editor, reopen };
+  }
+  const point = (offset: number, i = 0) => ({ path: [i, 0], offset });
+
+  for (const activate of [true, false]) {
+    test(
+      activate
+        ? "restore a reading after splitting and rejoining at a different beat boundary"
+        : "a never-activated copy remembers both beats across a split in Original",
+      async () => {
+        const { ctrl, editor, session, reopen } = await start();
+        const one = (
+          await ctrl.createBeat({ name: "One" }, ["a"])
+        )._unsafeUnwrap();
+        const two = (
+          await ctrl.createBeat({ name: "Two" }, ["b"])
+        )._unsafeUnwrap();
+        const b = (
+          await ctrl.branchBlocks(["a", "b"], { activate })
+        )._unsafeUnwrap();
+        editor.tf.select(point(5));
+        editor.tf.insertBreak();
+        await ctrl.flush();
+        if (activate) {
+          editor.tf.select(point(0, 2));
+          editor.tf.deleteBackward("character");
+        }
+        await ctrl.flush();
+        const edited = liveBlocks(session);
+        const { reopened, saved } = await reopen();
+        const assignments = () =>
+          liveIds(reopened).map((id) => saved.state.get().anchors[id]);
+        const before = activate ? [one.id, one.id] : [one.id, one.id, two.id];
+        expect(assignments()).toEqual(before);
+        const editedId = saved.state.get().branches[0]?.activeVersionId;
+        if (!editedId) throw Error("Missing edited reading");
+        if (activate) (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+        else
+          (
+            await saved.switchAlternative(b.branchId, b.versionId)
+          )._unsafeUnwrap();
+        expect(assignments()).toEqual([one.id, two.id]);
+        expect(liveProse(reopened)).toContain("Second paragraph.");
+        reopened.editor.tf.undo();
+        await saved.flush();
+        expect(liveBlocks(reopened)).toEqual(edited);
+        expect(assignments()).toEqual(before);
+        reopened.editor.tf.redo();
+        await saved.flush();
+        expect(assignments()).toEqual([one.id, two.id]);
+        (await saved.switchAlternative(b.branchId, editedId))._unsafeUnwrap();
+        expect(assignments()).toEqual(before);
+        expect(liveBlocks(reopened)).toEqual(edited);
+        reopened.dispose();
+      },
+    );
+  }
+
+  for (const replace of [true, false])
+    for (const replay of [false, true]) {
+      test(`bold HTML paste ${replace ? "over" : "before"} a selection${replay ? " with undo/redo" : ""} preserves both readings on reopen`, async () => {
+        const { session, ctrl, editor, reopen } = await start();
+        const b = (
+          await ctrl.branchInline("a", 6, 15, { text: "reading" })
+        )._unsafeUnwrap();
+        const before = liveBlocks(session);
+        const data = new DataTransfer();
+        data.setData("text/html", "<strong>pasted</strong>");
+        data.setData("text/plain", "pasted");
+        editor.tf.select(
+          replace ? { anchor: point(6), focus: point(13) } : point(0),
+        );
+        editor.tf.insertData(data);
+        await ctrl.flush();
+        const pasted = liveBlocks(session);
+        expect(liveProse(session)).toContain(
+          replace ? "First pasted." : "pastedFirst reading.",
+        );
+        expect(pasted[0]?.children).toContainEqual({
+          text: "pasted",
+          bold: true,
+        });
+        if (replay) {
+          editor.tf.undo();
+          await ctrl.flush();
+          expect(liveBlocks(session)).toEqual(before);
+          editor.tf.redo();
+          await ctrl.flush();
+          expect(liveBlocks(session)).toEqual(pasted);
+        }
+        const { reopened, saved } = await reopen();
+        expect(liveBlocks(reopened)).toEqual(pasted);
+        (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+        expect(liveProse(reopened)).toContain(
+          replace ? "First paragraph." : "pastedFirst paragraph.",
+        );
+        reopened.editor.tf.undo();
+        await saved.flush();
+        expect(liveBlocks(reopened)).toEqual(pasted);
+        reopened.editor.tf.redo();
+        await saved.flush();
+        (
+          await saved.switchAlternative(b.branchId, b.versionId)
+        )._unsafeUnwrap();
+        expect(liveBlocks(reopened)).toEqual(pasted);
+        reopened.dispose();
+      });
+    }
+  test("an edited Original sharing its paragraph ID keeps its own beat through undo and redo", async () => {
+    const { ctrl, editor, reopen } = await start();
+    const one = (await ctrl.createBeat({ name: "One" }, ["a"]))._unsafeUnwrap();
+    const two = (await ctrl.createBeat({ name: "Two" }, ["b"]))._unsafeUnwrap();
+    const b = (
+      await ctrl.branchBlocks(["a"], { activate: false })
+    )._unsafeUnwrap();
+    editor.tf.select(point(5));
+    editor.tf.insertText(" edited");
+    await ctrl.flush();
+    (await ctrl.anchorBlocks(["a"], two.id))._unsafeUnwrap();
+    const { reopened, saved } = await reopen();
+    expect(saved.state.get().anchors.a).toBe(two.id);
+    (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+    expect(saved.state.get().anchors.a).toBe(one.id);
+    reopened.editor.tf.undo();
+    await saved.flush();
+    expect(liveProse(reopened)).toContain("First edited");
+    expect(saved.state.get().anchors.a).toBe(two.id);
+    reopened.editor.tf.redo();
+    await saved.flush();
+    expect(saved.state.get().anchors.a).toBe(one.id);
+    reopened.dispose();
+  });
+  test("a kept reading cannot resurrect a deleted beat", async () => {
+    const { ctrl, reopen } = await start();
+    const one = (await ctrl.createBeat({ name: "One" }, ["a"]))._unsafeUnwrap();
+    const b = (
+      await ctrl.branchBlocks(["a"], { activate: false })
+    )._unsafeUnwrap();
+    const other = (
+      await ctrl.addAlternative(b.branchId, { activate: false })
+    )._unsafeUnwrap();
+    (await ctrl.deleteBeat(one.id))._unsafeUnwrap();
+    const { reopened, saved } = await reopen();
+    for (const id of [other.versionId, b.versionId, b.originalVersionId]) {
+      (await saved.switchAlternative(b.branchId, id))._unsafeUnwrap();
+      expect(saved.state.get().anchors[liveIds(reopened)[0] ?? ""]).toBeNull();
+    }
+    reopened.dispose();
+  });
+});

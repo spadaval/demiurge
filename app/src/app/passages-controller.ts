@@ -30,6 +30,7 @@ import {
   PassagePlugin,
   type PassageTransition,
   tagLastUndoBatch,
+  withVersionReplacement,
 } from "~/editor/passage-plugin";
 import type { AnnotationRecord } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
@@ -611,7 +612,11 @@ function createPassagesController(
           ...editedReading(
             branch.versions,
             current,
-            { ...current, blocks: run.blocks },
+            {
+              ...current,
+              blocks: run.blocks,
+              assignments: liveAssignments(branch.scope.blockIds),
+            },
             now,
           ),
           updatedAt: now,
@@ -832,12 +837,52 @@ function createPassagesController(
     }
   };
 
-  const replacementAnchors = (ids: readonly string[], count: number) => {
-    const anchors = ids.map((id) => beatsData.anchors[id] ?? null);
-    if (count === ids.length) return anchors;
+  const liveAssignments = (ids: readonly string[]) =>
+    ids.map((id) => beatsData.anchors[id] ?? null);
+
+  // A new draft has no established paragraph identity. Pair it by
+  // position, or inherit a single common assignment if lengths differ.
+  const mapDraft = (anchors: readonly (string | null)[], count: number) => {
+    if (count === anchors.length) return anchors;
     const first = anchors[0] ?? null;
-    if (anchors.some((anchor) => anchor !== first)) return null;
+    if (anchors.some((a) => a !== first)) return null;
     return Array.from({ length: count }, () => first);
+  };
+
+  // Saved readings own their assignments. Older files kept these on
+  // paragraph IDs alone. Never resurrect a beat the writer deleted.
+  const savedAssignments = (
+    version: BlockBranchVersion,
+    live: readonly (string | null)[],
+  ) => {
+    const ids = version.blocks.map((b) => b.id);
+    const saved =
+      version.assignments ??
+      (ids.every((id) => Object.hasOwn(beatsData.anchors, id))
+        ? liveAssignments(ids)
+        : mapDraft(live, ids.length));
+    return saved;
+  };
+
+  // Two revisions can share paragraph IDs but have different beat
+  // assignments. Replay the mapping along with the prose on undo/redo.
+  const restoreAssignments = (
+    ids: readonly string[],
+    assignments: readonly (string | null)[],
+  ) => {
+    if (!hasBeatsRecord || unreadableBeats !== undefined) return false;
+    const valid = new Set(beatsData.beats.map((beat) => beat.id));
+    const anchors = { ...beatsData.anchors };
+    let changed = false;
+    for (const [index, id] of ids.entries()) {
+      const saved = assignments[index];
+      const next = saved != null && valid.has(saved) ? saved : null;
+      if (anchors[id] === next) continue;
+      anchors[id] = next;
+      changed = true;
+    }
+    if (changed) beatsData = { ...beatsData, anchors };
+    return changed;
   };
 
   // Register PassagePlugin hooks on this session's editor.
@@ -951,6 +996,15 @@ function createPassagesController(
               return branch;
             }
             if (branch.kind === "blocks" && targetScope.kind === "blocks") {
+              const assignments =
+                direction === "undo"
+                  ? transition.beforeAssignments
+                  : transition.afterAssignments;
+              if (
+                assignments &&
+                restoreAssignments(targetScope.blockIds, assignments)
+              )
+                scheduleAutoPersist({ beats: true });
               updated = true;
               return {
                 ...branch,
@@ -993,24 +1047,10 @@ function createPassagesController(
           }
         }
       },
-      onTextEdit: (point, removed, inserted) => {
-        if (
-          !hasBranchesRecord ||
-          !branchesData.branches.some((b) => b.kind === "inline")
-        )
-          return;
-        const position = pointOffsetInTopBlock(session, point);
-        if (!position) return;
-        const block = session.editor.children[position.topIndex];
-        if (block)
-          trackEdit(
-            position.blockId,
-            NodeApi.string(block),
-            position.offset,
-            removed,
-            inserted,
-          );
-      },
+      hasInlineReadings: () =>
+        hasBranchesRecord &&
+        branchesData.branches.some((b) => b.kind === "inline"),
+      onTextEdit: trackEdit,
       onEditorChange: () => {
         refreshReadings();
         const currentSel = readSelectionTarget(session);
@@ -1388,18 +1428,12 @@ function createPassagesController(
     const { start: startIdx, blocks: currentLiveSlice } = run;
     const removeCount = currentLiveSlice.length;
 
-    // Once a reading has been split or joined, the saved IDs give us
-    // a better mapping than the current paragraph count. A brand-new
-    // reading with no mapping must still pass the ambiguity check.
-    const previous = targetVersion.blocks.map((b) => b.id);
-    const useSaved =
-      previous.length !== removeCount &&
-      previous.every((id) => Object.hasOwn(beatsData.anchors, id));
-    const anchors = useSaved
-      ? previous.map((id) => beatsData.anchors[id] ?? null)
-      : replacementAnchors(branch.scope.blockIds, targetVersion.blocks.length);
+    const live = liveAssignments(branch.scope.blockIds);
+    const anchors = savedAssignments(targetVersion, live);
     if (!anchors) return err(mixedBeats);
-    const nextVersions = branch.versions;
+    const nextVersions = branch.versions.map((v) =>
+      v.id === branch.activeVersionId ? { ...v, assignments: live } : v,
+    );
     const replacementNodes = structuredClone(
       targetVersion.blocks,
     ) as unknown as Descendant[];
@@ -1428,22 +1462,7 @@ function createPassagesController(
       }
     }
 
-    let anchorsChanged = false;
-    if (hasBeatsRecord && unreadableBeats === undefined) {
-      const nextAnchors: Record<string, string | null> = {
-        ...beatsData.anchors,
-      };
-      for (const [index, id] of insertedIds.entries()) {
-        const inheritedBeat = anchors[index] ?? null;
-        if (nextAnchors[id] !== inheritedBeat) {
-          nextAnchors[id] = inheritedBeat;
-          anchorsChanged = true;
-        }
-      }
-      if (anchorsChanged) {
-        beatsData = { ...beatsData, anchors: nextAnchors };
-      }
-    }
+    const anchorsChanged = restoreAssignments(insertedIds, anchors);
 
     const nextScope: BlockBranchScope = {
       kind: "blocks",
@@ -1480,6 +1499,8 @@ function createPassagesController(
         : {}),
       afterVersionId: targetVersion.id,
       beforeScope: branch.scope,
+      beforeAssignments: live,
+      afterAssignments: anchors,
       afterScope: nextScope,
     });
     session.editor.tf.setSplittingOnce(true);
@@ -1531,23 +1552,26 @@ function createPassagesController(
           | undefined
       )?.children?.length ?? 0;
 
-    session.editor.tf.withNewBatch(() => {
-      session.editor.tf.withoutNormalizing(() => {
-        session.editor.tf.insertNodes(
-          structuredClone(nextChildren) as unknown as Descendant[],
-          { at: [blockIdx, currentChildCount] },
-        );
-        for (let i = currentChildCount - 1; i >= 0; i--) {
-          session.editor.tf.removeNodes({ at: [blockIdx, i] });
-        }
-        // Keep selection valid if it was inside the replaced block.
-        if (session.editor.selection?.anchor.path[0] === blockIdx) {
-          const end = session.editor.api.end([blockIdx]);
-          if (end) session.editor.tf.select(end);
-        }
+    // This operation rebuilds the entire inline tree. Move the other
+    // selections once, below, by the logical replacement only.
+    withVersionReplacement(session.editor, () => {
+      session.editor.tf.withNewBatch(() => {
+        session.editor.tf.withoutNormalizing(() => {
+          session.editor.tf.insertNodes(
+            structuredClone(nextChildren) as unknown as Descendant[],
+            { at: [blockIdx, currentChildCount] },
+          );
+          for (let i = currentChildCount - 1; i >= 0; i--) {
+            session.editor.tf.removeNodes({ at: [blockIdx, i] });
+          }
+          // Keep selection valid if it was inside the replaced block.
+          if (session.editor.selection?.anchor.path[0] === blockIdx) {
+            const end = session.editor.api.end([blockIdx]);
+            if (end) session.editor.tf.select(end);
+          }
+        });
       });
     });
-
     const nextFullText = inlinesText(nextChildren);
     const nextTargetText = inlinesText(targetVersion.inlines);
     const priorScopes = new Map(
@@ -1709,13 +1733,17 @@ function createPassagesController(
               ? parseTextToBlocks(options.text, makeBlockId)
               : cloneBlocksWithFreshIds(run.blocks, makeBlockId);
 
-        if (!replacementAnchors(branch.scope.blockIds, blocks.length))
-          return fail(mixedBeats);
+        const assignments = mapDraft(
+          liveAssignments(branch.scope.blockIds),
+          blocks.length,
+        );
+        if (!assignments) return fail(mixedBeats);
         const newVersion: BlockBranchVersion = {
           id: versionId,
           label,
           isOriginal: false,
           blocks,
+          assignments,
           source,
           createdAt: now,
           updatedAt: now,
@@ -1838,6 +1866,7 @@ function createPassagesController(
         label: "Original",
         isOriginal: true,
         blocks: structuredClone(matched),
+        assignments: liveAssignments(orderedIds),
         source: { kind: "writer" },
         createdAt: now,
         updatedAt: now,
@@ -1848,13 +1877,17 @@ function createPassagesController(
           : options.text !== undefined
             ? parseTextToBlocks(options.text, makeBlockId)
             : cloneBlocksWithFreshIds(matched, makeBlockId);
-      if (!replacementAnchors(orderedIds, altBlocks.length))
-        return fail(mixedBeats);
+      const assignments = mapDraft(
+        liveAssignments(orderedIds),
+        altBlocks.length,
+      );
+      if (!assignments) return fail(mixedBeats);
       const altVersion: BlockBranchVersion = {
         id: altVersionId,
         label: nextAlternativeLabel([originalVersion], options.label, source),
         isOriginal: false,
         blocks: altBlocks,
+        assignments,
         source,
         createdAt: now,
         updatedAt: now,
@@ -2131,12 +2164,15 @@ function createPassagesController(
               ? parseTextToBlocks(input.text, makeBlockId)
               : blockVer.blocks;
 
-        if (!replacementAnchors(branch.scope.blockIds, nextBlocks.length))
-          return fail(mixedBeats);
+        const live = liveAssignments(branch.scope.blockIds);
+        const source = isActive ? live : savedAssignments(blockVer, live);
+        const assignments = source && mapDraft(source, nextBlocks.length);
+        if (!assignments) return fail(mixedBeats);
         let updatedVersion: BlockBranchVersion = {
           ...blockVer,
           label: nextLabel,
           blocks: nextBlocks,
+          assignments,
           updatedAt: now,
         };
 

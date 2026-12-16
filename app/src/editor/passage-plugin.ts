@@ -2,7 +2,6 @@ import {
   createSlatePlugin,
   ElementApi,
   NodeApi,
-  type Point,
   RangeApi,
   type SlateEditor,
 } from "platejs";
@@ -27,6 +26,8 @@ export type PassageTransition =
         before: unknown;
         after: unknown;
       }[];
+      readonly beforeAssignments?: readonly (string | null)[];
+      readonly afterAssignments?: readonly (string | null)[];
       readonly beforeLabel?: string;
       readonly afterLabel?: string;
       readonly beforeScope: unknown;
@@ -53,9 +54,12 @@ export interface PassageHooks {
     direction: "undo" | "redo",
     transition: PassageTransition,
   ) => void;
-  /** Text positions here still refer to the tree before the operation. */
+  readonly hasInlineReadings: () => boolean;
+  /** UTF-16 offsets and text from the tree before the operation. */
   readonly onTextEdit?: (
-    point: Point,
+    blockId: string,
+    before: string,
+    offset: number,
     removed: number,
     inserted: string,
   ) => void;
@@ -98,6 +102,35 @@ function topBlockId(editor: SlateEditor, index: number): string | null {
     return null;
   }
   return node.id;
+}
+
+// A version replacement and its history replay supply their own exact
+// range transitions. Their internal node operations are not typing.
+const replacing = new WeakSet<SlateEditor>();
+export function withVersionReplacement(
+  editor: SlateEditor,
+  action: () => void,
+) {
+  if (replacing.has(editor)) return action();
+  replacing.add(editor);
+  try {
+    action();
+  } finally {
+    replacing.delete(editor);
+  }
+}
+
+/** Locate the boundary before a child, including insertion at the end of
+ * a link or paragraph (there need not be a leaf at the incoming path). */
+function offsetBefore(editor: SlateEditor, path: readonly number[]) {
+  let offset = 0;
+  for (let i = 1; i < path.length; i++) {
+    const parent = NodeApi.get(editor, path.slice(0, i));
+    if (!parent || !ElementApi.isElement(parent)) return null;
+    for (const child of parent.children.slice(0, path[i]))
+      offset += NodeApi.string(child).length;
+  }
+  return offset;
 }
 
 /**
@@ -169,14 +202,35 @@ export const PassagePlugin = createSlatePlugin({
             return;
           }
           if (
-            operation.type === "remove_text" ||
-            operation.type === "insert_text"
+            (operation.type === "insert_text" ||
+              operation.type === "remove_text" ||
+              operation.type === "insert_node" ||
+              operation.type === "remove_node") &&
+            operation.path.length > 1 &&
+            !replacing.has(editor) &&
+            hooks.hasInlineReadings()
           ) {
-            hooks.onTextEdit?.(
-              { path: operation.path, offset: operation.offset },
-              operation.type === "remove_text" ? operation.text.length : 0,
-              operation.type === "insert_text" ? operation.text : "",
-            );
+            const block = paragraph(operation.path[0] ?? 0);
+            const prefix = offsetBefore(editor, operation.path);
+            if (block && prefix !== null) {
+              const isText =
+                operation.type === "insert_text" ||
+                operation.type === "remove_text";
+              const text = isText
+                ? operation.text
+                : NodeApi.string(operation.node);
+              const inserting =
+                operation.type === "insert_text" ||
+                operation.type === "insert_node";
+              if (text.length)
+                hooks.onTextEdit?.(
+                  block.id,
+                  block.text,
+                  prefix + (isText ? operation.offset : 0),
+                  inserting ? 0 : text.length,
+                  inserting ? text : "",
+                );
+            }
           }
           if (editor.operations.length === 0) {
             lastRemoved = null;
@@ -319,7 +373,9 @@ export const PassagePlugin = createSlatePlugin({
           const hooks = getOptions().hooks;
           const beforeLen = editor.history.undos.length;
           const transition = readBatchTransition(editor.history.undos.at(-1));
-          undo();
+          if (transition?.kind === "branch_switch")
+            withVersionReplacement(editor, undo);
+          else undo();
           if (hooks && transition && editor.history.undos.length < beforeLen) {
             hooks.onTransition?.("undo", transition);
           }
@@ -329,7 +385,9 @@ export const PassagePlugin = createSlatePlugin({
           const hooks = getOptions().hooks;
           const beforeLen = editor.history.redos.length;
           const transition = readBatchTransition(editor.history.redos.at(-1));
-          redo();
+          if (transition?.kind === "branch_switch")
+            withVersionReplacement(editor, redo);
+          else redo();
           if (hooks && transition && editor.history.redos.length < beforeLen) {
             hooks.onTransition?.("redo", transition);
           }

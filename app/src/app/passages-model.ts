@@ -101,6 +101,9 @@ export interface BlockBranchVersion {
   readonly label: string;
   readonly isOriginal: boolean;
   readonly blocks: readonly TopBlock[];
+  /** One beat ID or null per paragraph, including never-activated copies.
+   * Absent on readings saved before version-specific assignments. */
+  readonly assignments?: readonly (string | null)[];
   readonly source: AlternativeSource;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -813,11 +816,23 @@ export function parseBranchesRecord(
         if (blocks.value.length === 0) {
           return err(`${vPath}.blocks must not be empty`);
         }
+        const assignments = rawVer.assignments;
+        if (
+          assignments !== undefined &&
+          (!Array.isArray(assignments) ||
+            assignments.length !== blocks.value.length ||
+            !assignments.every((a) => a === null || typeof a === "string"))
+        ) {
+          return err(
+            `${vPath}.assignments must map each paragraph to a beat or null`,
+          );
+        }
         versions.push({
           id: vid,
           label,
           isOriginal: rawVer.isOriginal,
           blocks: blocks.value,
+          ...(assignments !== undefined ? { assignments } : {}),
           source: source.value,
           createdAt: vCreated,
           updatedAt: vUpdated,
