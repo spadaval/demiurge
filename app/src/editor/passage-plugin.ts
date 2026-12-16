@@ -1,6 +1,7 @@
 import {
   createSlatePlugin,
   ElementApi,
+  NodeApi,
   type Point,
   RangeApi,
   type SlateEditor,
@@ -32,6 +33,12 @@ export type PassageTransition =
       readonly afterScope: unknown;
     };
 
+/** The two sides of an Enter or Backspace, in document order. */
+export type Paragraph = { readonly id: string; readonly text: string };
+export type BoundaryChange =
+  | { kind: "split"; whole: Paragraph; left: Paragraph; right: Paragraph }
+  | { kind: "merge"; whole: Paragraph; left: Paragraph; right: Paragraph };
+
 export interface PassageHooks {
   /** Whether beat anchors are active for this document. */
   readonly hasAnchors: () => boolean;
@@ -39,8 +46,8 @@ export interface PassageHooks {
   readonly getAnchor: (blockId: string) => string | null | undefined;
   /** Assigns an anchor for a newly created top-level block ID. */
   readonly assignAnchor: (blockId: string, beatId: string | null) => void;
-  /** Notifies when a top-level block splits into two sibling top-level blocks. */
-  readonly onBlockSplit?: (firstId: string, secondId: string) => void;
+  readonly onBoundary?: (change: BoundaryChange) => void;
+  readonly onRename?: (previous: string, next: string) => void;
   /** Notifies when undo or redo replays a tagged passage transition batch. */
   readonly onTransition?: (
     direction: "undo" | "redo",
@@ -108,6 +115,11 @@ export const PassagePlugin = createSlatePlugin({
     api: { onChange },
     tf: { apply, insertData, undo, redo },
   }) => {
+    const paragraph = (index: number): Paragraph | null => {
+      const id = topBlockId(editor, index);
+      const node = editor.children[index];
+      return node && id ? { id, text: NodeApi.string(node) } : null;
+    };
     let insertingData = 0;
     let lastRemoved: { index: number; anchor: string | null } | null = null;
 
@@ -169,24 +181,9 @@ export const PassagePlugin = createSlatePlugin({
           if (editor.operations.length === 0) {
             lastRemoved = null;
           }
-          if (insertingData > 0) {
-            apply(operation);
-            return;
-          }
-
-          if (operation.type === "remove_node" && operation.path.length === 1) {
-            const index = operation.path[0];
-            if (index !== undefined && hooks.hasAnchors()) {
-              const id = topBlockId(editor, index);
-              const anchor = id !== null ? (hooks.getAnchor(id) ?? null) : null;
-              lastRemoved = { index, anchor };
-            }
-            apply(operation);
-            return;
-          }
-
           if (operation.type === "split_node" && operation.path.length === 1) {
             const index = operation.path[0];
+            const whole = index === undefined ? null : paragraph(index);
             lastRemoved = null;
             apply(operation);
             if (index !== undefined) {
@@ -205,9 +202,52 @@ export const PassagePlugin = createSlatePlugin({
                     hooks.assignAnchor(firstId, secondAnchor);
                   }
                 }
-                hooks.onBlockSplit?.(firstId, secondId);
+                const left = paragraph(index);
+                const right = paragraph(index + 1);
+                if (whole && left && right)
+                  hooks.onBoundary?.({ kind: "split", whole, left, right });
               }
             }
+            return;
+          }
+
+          if (operation.type === "merge_node" && operation.path.length === 1) {
+            const index = operation.path[0] ?? 0;
+            const left = paragraph(index - 1);
+            const right = paragraph(index);
+            lastRemoved = null;
+            apply(operation);
+            const whole = paragraph(index - 1);
+            if (whole && left && right)
+              hooks.onBoundary?.({ kind: "merge", whole, left, right });
+            return;
+          }
+          if (
+            operation.type === "set_node" &&
+            operation.path.length === 1 &&
+            "id" in operation.newProperties
+          ) {
+            const index = operation.path[0] ?? 0;
+            const before = topBlockId(editor, index);
+            apply(operation);
+            const after = topBlockId(editor, index);
+            if (before && after && before !== after)
+              hooks.onRename?.(before, after);
+            return;
+          }
+          if (insertingData > 0) {
+            apply(operation);
+            return;
+          }
+
+          if (operation.type === "remove_node" && operation.path.length === 1) {
+            const index = operation.path[0];
+            if (index !== undefined && hooks.hasAnchors()) {
+              const id = topBlockId(editor, index);
+              const anchor = id !== null ? (hooks.getAnchor(id) ?? null) : null;
+              lastRemoved = { index, anchor };
+            }
+            apply(operation);
             return;
           }
 

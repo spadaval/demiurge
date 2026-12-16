@@ -1046,3 +1046,190 @@ test("restoring immediately after editing the frozen reading does not fork uncha
   );
   expect(ctrl.state.get().branches[0]?.versions).toHaveLength(3);
 });
+
+describe("paragraph boundaries belong to the live reading", () => {
+  async function pair() {
+    const storage = createMemoryStorage();
+    await seedDocument(storage, "doc-1", [
+      { type: "p", id: "a", children: [{ text: "First beat today." }] },
+      { type: "p", id: "b", children: [{ text: "Second." }] },
+    ]);
+    const session = await createSession(storage);
+    const ctrl = getPassagesController(session);
+    await ctrl.ready();
+    return { session, storage, ctrl, editor: session.editor };
+  }
+
+  for (const offset of [0, 5, 17])
+    for (const undo of [true, false]) {
+      test(`Enter at ${offset}, undo${undo ? "" : " and redo"}, reload, restore and return`, async () => {
+        const { session, storage, ctrl, editor } = await pair();
+        const b = (
+          await ctrl.branchBlocks(["a"], { text: "Other beat today." })
+        )._unsafeUnwrap();
+        editor.tf.select({ path: [0, 0], offset });
+        editor.tf.insertBreak();
+        await ctrl.flush();
+        editor.tf.undo();
+        if (!undo) editor.tf.redo();
+        await session.flush();
+        const before = liveBlocks(session);
+        const reopened = await createSession(storage);
+        const saved = getPassagesController(reopened);
+        (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+        expect(liveIds(reopened)).toEqual(["a", "b"]);
+        (
+          await saved.switchAlternative(b.branchId, b.versionId)
+        )._unsafeUnwrap();
+        expect(liveBlocks(reopened)).toEqual(before);
+      });
+    }
+  test("Backspace between two paragraphs of a reading saves their joined text through undo, redo and reload", async () => {
+    const { session, storage, ctrl, editor } = await pair();
+    const b = (
+      await ctrl.branchBlocks(["a"], { text: "Other\n\nreading" })
+    )._unsafeUnwrap();
+    editor.tf.select({ path: [1, 0], offset: 0 });
+    editor.tf.deleteBackward("character");
+    await ctrl.flush();
+    expect(liveProse(session)).toContain("Otherreading");
+    editor.tf.undo();
+    await ctrl.flush();
+    expect(liveIds(session)).toHaveLength(3);
+    editor.tf.redo();
+    await session.flush();
+    const reopened = await createSession(storage);
+    const saved = getPassagesController(reopened);
+    (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+    expect(liveIds(reopened)).toEqual(["a", "b"]);
+    (await saved.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+    expect(liveProse(reopened)).toContain("Otherreading");
+    expect(liveProse(reopened)).toContain("Second.");
+  });
+  test("merging prose from outside a branch cannot erase the neighbour, and undo releases it", async () => {
+    const { ctrl, editor, session } = await pair();
+    const b = (
+      await ctrl.branchBlocks(["a"], { text: "Other" })
+    )._unsafeUnwrap();
+    editor.tf.select({ path: [1, 0], offset: 0 });
+    editor.tf.deleteBackward("character");
+    expect((await ctrl.restoreOriginal(b.branchId)).isErr()).toBe(true);
+    expect(liveProse(session)).toBe("OtherSecond.");
+    editor.tf.undo();
+    (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
+    expect(liveIds(session)).toEqual(["a", "b"]);
+  });
+  for (const offset of [0, 3, 6, 11, 13]) {
+    test(`an intact inline branch follows Enter at ${offset}, Backspace, undo and reopening`, async () => {
+      const { session, storage, ctrl, editor } = await pair();
+      const b = (
+        await ctrl.branchInline("a", 6, 10, { text: "scene" })
+      )._unsafeUnwrap();
+      editor.tf.select({ path: [0, 0], offset });
+      editor.tf.insertBreak();
+      await ctrl.flush();
+      const split = liveBlocks(session);
+      editor.tf.select({ path: [1, 0], offset: 0 });
+      editor.tf.deleteBackward("character");
+      await ctrl.flush();
+      editor.tf.undo();
+      await session.flush();
+      const reopened = await createSession(storage);
+      const saved = getPassagesController(reopened);
+      (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+      expect(liveProse(reopened)).toContain("beat");
+      (await saved.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+      expect(liveBlocks(reopened)).toEqual(split);
+    });
+  }
+  for (const anchored of [true, false]) {
+    test(`copies preserve a beat next to ${anchored ? "another beat" : "unanchored prose"} through restore, undo, redo and reopen`, async () => {
+      const { session, storage, ctrl, editor } = await pair();
+      const one = (
+        await ctrl.createBeat({ name: "One" }, ["a"])
+      )._unsafeUnwrap();
+      const two = anchored
+        ? (await ctrl.createBeat({ name: "Two" }, ["b"]))._unsafeUnwrap()
+        : null;
+      const assignments = () =>
+        liveIds(session).map((id) => ctrl.state.get().anchors[id]);
+      const expected = [one.id, two?.id ?? null];
+      expect(assignments()).toEqual(expected);
+      const first = liveBlocks(session);
+      expect(
+        (
+          await ctrl.branchBlocks(["a", "b"], { text: "A single paragraph." })
+        ).isErr(),
+      ).toBe(true);
+      expect(ctrl.state.get().branches).toHaveLength(0);
+      expect(liveBlocks(session)).toEqual(first);
+      const b = (await ctrl.branchBlocks(["a", "b"]))._unsafeUnwrap();
+      expect(assignments()).toEqual(expected);
+      expect(
+        (
+          await ctrl.updateAlternative(b.branchId, b.versionId, {
+            text: "Collapsed.",
+          })
+        ).isErr(),
+      ).toBe(true);
+      (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
+      expect(assignments()).toEqual(expected);
+      editor.tf.undo();
+      await ctrl.flush();
+      expect(assignments()).toEqual(expected);
+      editor.tf.redo();
+      await ctrl.flush();
+      expect(assignments()).toEqual(expected);
+      const reopened = await createSession(storage);
+      const saved = getPassagesController(reopened);
+      await saved.ready();
+      expect(
+        liveIds(reopened).map((id) => saved.state.get().anchors[id]),
+      ).toEqual(expected);
+      (await saved.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+      expect(
+        liveIds(reopened).map((id) => saved.state.get().anchors[id]),
+      ).toEqual(expected);
+    });
+  }
+});
+
+for (const edit of ["split", "join"] as const) {
+  test(`restoring a two-beat reading after a paragraph ${edit} retains the inactive assignments on disk`, async () => {
+    const storage = createMemoryStorage();
+    await seedDocument(storage, "doc-1", [
+      { type: "p", id: "first", children: [{ text: "The first." }] },
+      { type: "p", id: "second", children: [{ text: "The second." }] },
+    ]);
+    const session = await createSession(storage);
+    const ctrl = getPassagesController(session);
+    const one = (
+      await ctrl.createBeat({ name: "First" }, ["first"])
+    )._unsafeUnwrap();
+    const two = (
+      await ctrl.createBeat({ name: "Second" }, ["second"])
+    )._unsafeUnwrap();
+    const b = (await ctrl.branchBlocks(["first", "second"]))._unsafeUnwrap();
+    const { editor } = session;
+    if (edit === "split") {
+      editor.tf.select({ path: [0, 0], offset: 4 });
+      editor.tf.insertBreak();
+    } else {
+      editor.tf.select({ path: [1, 0], offset: 0 });
+      editor.tf.deleteBackward("character");
+    }
+    await ctrl.flush();
+    const original = await createSession(storage);
+    const next = getPassagesController(original);
+    (await next.restoreOriginal(b.branchId))._unsafeUnwrap();
+    expect(liveIds(original).map((id) => next.state.get().anchors[id])).toEqual(
+      [one.id, two.id],
+    );
+    const reopened = await createSession(storage);
+    const saved = getPassagesController(reopened);
+    (await saved.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+    expect(
+      liveIds(reopened).map((id) => saved.state.get().anchors[id]),
+    ).toEqual(edit === "split" ? [one.id, one.id, two.id] : [one.id]);
+  });
+}

@@ -26,6 +26,7 @@ import {
 import { canonicalize } from "~/content/canonicalize";
 import { type Inline, type TopBlock, validateDocument } from "~/content/schema";
 import {
+  type BoundaryChange,
   PassagePlugin,
   type PassageTransition,
   tagLastUndoBatch,
@@ -488,6 +489,73 @@ function editedReading<T extends BlockBranchVersion | InlineBranchVersion>(
   };
 }
 
+/** When the two sides of a merge both belong to the branch, they
+ * become one block. If only the left belongs, the missing right ID fences
+ * off the merged paragraph until the writer undoes that outside join.
+ * A switch must never consume the neighbour's text. */
+function moveBlockBoundary(
+  ids: readonly string[],
+  change: BoundaryChange,
+): readonly string[] {
+  const { whole, left, right } = change;
+  const index = ids.indexOf(change.kind === "split" ? whole.id : left.id);
+  if (index === -1) return ids;
+  const next = [...ids];
+  if (change.kind === "split") {
+    if (next[index + 1] === right.id) next.splice(index, 2, left.id);
+    else next.splice(index, 1, left.id, right.id);
+  } else if (next[index + 1] === right.id) {
+    next.splice(index, 2, whole.id);
+  } else if (right.text.length > 0) {
+    next.splice(index, 1, whole.id, right.id);
+  }
+  return next;
+}
+
+/** Move the range only if every selected character remains in one
+ * paragraph. A split through a word must not retarget it to a fragment. */
+function moveInlineBoundary(
+  scope: InlineBranchScope,
+  text: string,
+  change: BoundaryChange,
+): InlineBranchScope {
+  const { whole, left, right } = change;
+  const source =
+    change.kind === "split" ? whole : scope.blockId === left.id ? left : right;
+  if (
+    source.id !== scope.blockId ||
+    !resolveInlineSpan(source.text, text, scope)
+  )
+    return scope;
+  const cut = left.text.length;
+  const dest =
+    change.kind === "merge" ? whole : scope.startOffset >= cut ? right : left;
+  const shift =
+    change.kind === "merge"
+      ? source === right
+        ? cut
+        : 0
+      : dest === right
+        ? -cut
+        : 0;
+  const startOffset = scope.startOffset + shift;
+  const endOffset = scope.endOffset + shift;
+  if (dest.text.slice(startOffset, endOffset) !== text) return scope;
+  return {
+    ...scope,
+    blockId: dest.id,
+    startOffset,
+    endOffset,
+    ...inlineContext(dest.text, startOffset, endOffset),
+  };
+}
+
+const mixedBeats: PassageError = {
+  kind: "invalid_order",
+  reason:
+    "This selection spans different beat assignments. Keep the same paragraph count or branch one beat at a time.",
+};
+
 // ------------------------------------------------------------------ Controller
 
 function createPassagesController(
@@ -750,6 +818,28 @@ function createPassagesController(
     hasBeatsRecord = true;
   };
 
+  // These changes arrive synchronously during apply, including when
+  // history runs the inverse operations. Collect the updated scopes with
+  // the next document save after Slate has finished normalising the tree.
+  const transformBranches = (
+    move: (branch: PassageBranch) => PassageBranch,
+  ) => {
+    if (!hasBranchesRecord || unreadableBranches !== undefined) return;
+    const branches = branchesData.branches.map(move);
+    if (branches.some((b, i) => b !== branchesData.branches[i])) {
+      branchesData = { ...branchesData, branches };
+      readingsDirty = true;
+    }
+  };
+
+  const replacementAnchors = (ids: readonly string[], count: number) => {
+    const anchors = ids.map((id) => beatsData.anchors[id] ?? null);
+    if (count === ids.length) return anchors;
+    const first = anchors[0] ?? null;
+    if (anchors.some((anchor) => anchor !== first)) return null;
+    return Array.from({ length: count }, () => first);
+  };
+
   // Register PassagePlugin hooks on this session's editor.
   session.editor.setOptions(PassagePlugin, {
     hooks: {
@@ -766,31 +856,44 @@ function createPassagesController(
         emit();
         scheduleAutoPersist({ beats: true });
       },
-      onBlockSplit: (firstId, secondId) => {
-        if (unreadableBranches !== undefined || !hasBranchesRecord) return;
-        let changed = false;
-        const nextBranches = branchesData.branches.map((branch) => {
-          if (branch.kind !== "blocks") return branch;
-          const idx = branch.scope.blockIds.indexOf(firstId);
-          if (idx === -1) return branch;
-          if (branch.scope.blockIds.includes(secondId)) return branch;
-          changed = true;
-          const nextIds = [
-            ...branch.scope.blockIds.slice(0, idx + 1),
-            secondId,
-            ...branch.scope.blockIds.slice(idx + 1),
-          ];
-          return {
-            ...branch,
-            scope: { ...branch.scope, blockIds: nextIds },
-          };
-        });
-        if (changed) {
-          branchesData = { ...branchesData, branches: nextBranches };
-          emit();
-          scheduleAutoPersist({ branches: true });
-        }
-      },
+      onBoundary: (change) =>
+        transformBranches((branch) => {
+          if (branch.kind === "blocks") {
+            const blockIds = moveBlockBoundary(branch.scope.blockIds, change);
+            return blockIds === branch.scope.blockIds
+              ? branch
+              : { ...branch, scope: { ...branch.scope, blockIds } };
+          }
+          const current = branch.versions.find(
+            (v) => v.id === branch.activeVersionId,
+          );
+          if (!current) return branch;
+          const scope = moveInlineBoundary(
+            branch.scope,
+            tracked.get(branch.id) ?? inlinesText(current.inlines),
+            change,
+          );
+          return scope === branch.scope ? branch : { ...branch, scope };
+        }),
+      // At offset zero the editor returns the original ID to the lower
+      // paragraph. Undo restores it to the joined paragraph via set_node.
+      onRename: (previous, next) =>
+        transformBranches((branch) => {
+          if (branch.kind === "blocks") {
+            const ids = branch.scope.blockIds;
+            if (!ids.includes(previous) || ids.includes(next)) return branch;
+            return {
+              ...branch,
+              scope: {
+                ...branch.scope,
+                blockIds: ids.map((id) => (id === previous ? next : id)),
+              },
+            };
+          }
+          return branch.scope.blockId === previous
+            ? { ...branch, scope: { ...branch.scope, blockId: next } }
+            : branch;
+        }),
       onTransition: (direction, transition: PassageTransition) => {
         if (transition.kind === "reorder") {
           if (unreadableBeats !== undefined) return;
@@ -951,13 +1054,7 @@ function createPassagesController(
         const parsed = parseBeatsRecord(record);
         if (parsed.isOk()) {
           hasBeatsRecord = true;
-          const liveIds = liveTopBlockIds(session);
-          // Prune stale anchors ONLY on open while undo history is empty.
-          const anchors =
-            session.editor.history.undos.length === 0
-              ? pruneAnchorsOnOpen(parsed.value.anchors, liveIds)
-              : parsed.value.anchors;
-          beatsData = { ...parsed.value, anchors };
+          beatsData = parsed.value;
         } else {
           unreadableBeats = parsed.error;
         }
@@ -973,6 +1070,28 @@ function createPassagesController(
           unreadableBranches = parsed.error;
         }
       }
+    }
+
+    // Inactive readings also own their paragraph IDs. Prune only after
+    // loading both sidecars so restoring one after a reopen keeps its beats.
+    if (
+      hasBeatsRecord &&
+      !unreadableBranches &&
+      session.editor.history.undos.length === 0
+    ) {
+      const ids = new Set(liveTopBlockIds(session));
+      for (const branch of branchesData.branches) {
+        if (branch.kind !== "blocks") continue;
+        for (const version of branch.versions) {
+          for (const block of version.blocks) {
+            if (Object.hasOwn(beatsData.anchors, block.id)) ids.add(block.id);
+          }
+        }
+      }
+      beatsData = {
+        ...beatsData,
+        anchors: pruneAnchorsOnOpen(beatsData.anchors, [...ids]),
+      };
     }
 
     loadStatus = "ready";
@@ -1269,23 +1388,17 @@ function createPassagesController(
     const { start: startIdx, blocks: currentLiveSlice } = run;
     const removeCount = currentLiveSlice.length;
 
-    // Determine beat anchor carried by the replaced passage (if any).
-    let inheritedBeat: string | null | undefined;
-    if (hasBeatsRecord && unreadableBeats === undefined) {
-      for (const block of currentLiveSlice) {
-        const anchor = beatsData.anchors[block.id];
-        if (anchor !== undefined && anchor !== null) {
-          inheritedBeat = anchor;
-          break;
-        }
-      }
-      if (inheritedBeat === undefined && branch.scope.beatId !== undefined) {
-        if (beatsData.beats.some((b) => b.id === branch.scope.beatId)) {
-          inheritedBeat = branch.scope.beatId;
-        }
-      }
-    }
-
+    // Once a reading has been split or joined, the saved IDs give us
+    // a better mapping than the current paragraph count. A brand-new
+    // reading with no mapping must still pass the ambiguity check.
+    const previous = targetVersion.blocks.map((b) => b.id);
+    const useSaved =
+      previous.length !== removeCount &&
+      previous.every((id) => Object.hasOwn(beatsData.anchors, id));
+    const anchors = useSaved
+      ? previous.map((id) => beatsData.anchors[id] ?? null)
+      : replacementAnchors(branch.scope.blockIds, targetVersion.blocks.length);
+    if (!anchors) return err(mixedBeats);
     const nextVersions = branch.versions;
     const replacementNodes = structuredClone(
       targetVersion.blocks,
@@ -1316,15 +1429,12 @@ function createPassagesController(
     }
 
     let anchorsChanged = false;
-    if (
-      hasBeatsRecord &&
-      unreadableBeats === undefined &&
-      inheritedBeat !== undefined
-    ) {
+    if (hasBeatsRecord && unreadableBeats === undefined) {
       const nextAnchors: Record<string, string | null> = {
         ...beatsData.anchors,
       };
-      for (const id of insertedIds) {
+      for (const [index, id] of insertedIds.entries()) {
+        const inheritedBeat = anchors[index] ?? null;
         if (nextAnchors[id] !== inheritedBeat) {
           nextAnchors[id] = inheritedBeat;
           anchorsChanged = true;
@@ -1599,6 +1709,8 @@ function createPassagesController(
               ? parseTextToBlocks(options.text, makeBlockId)
               : cloneBlocksWithFreshIds(run.blocks, makeBlockId);
 
+        if (!replacementAnchors(branch.scope.blockIds, blocks.length))
+          return fail(mixedBeats);
         const newVersion: BlockBranchVersion = {
           id: versionId,
           label,
@@ -1736,6 +1848,8 @@ function createPassagesController(
           : options.text !== undefined
             ? parseTextToBlocks(options.text, makeBlockId)
             : cloneBlocksWithFreshIds(matched, makeBlockId);
+      if (!replacementAnchors(orderedIds, altBlocks.length))
+        return fail(mixedBeats);
       const altVersion: BlockBranchVersion = {
         id: altVersionId,
         label: nextAlternativeLabel([originalVersion], options.label, source),
@@ -2017,6 +2131,8 @@ function createPassagesController(
               ? parseTextToBlocks(input.text, makeBlockId)
               : blockVer.blocks;
 
+        if (!replacementAnchors(branch.scope.blockIds, nextBlocks.length))
+          return fail(mixedBeats);
         let updatedVersion: BlockBranchVersion = {
           ...blockVer,
           label: nextLabel,
