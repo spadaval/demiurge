@@ -48,6 +48,10 @@ After the second review, paragraph splits, merges and their inverse operations m
 
 The third bun run check passed 2,093 tests across 110 files, including 17 more regressions. The build and Wrangler dry run passed. In Chromium, splitting just before the inline alternative, saving, reloading offline, restoring the original and switching back all preserved the paragraph break and the intended text. Also repeated the prior offline checks and installability check.
 
+After the third review, each saved reading keeps its own beat assignments, including copies that have never been active. Switching, undo and redo restore the mapping even when two revisions share paragraph IDs. Deleted beats stay deleted. Formatted paste now tracks text inserted or removed as inline nodes, including inverse operations. Replacing a reading uses its explicit range transition once.
+
+Eight more regression tests cover both review findings, including undo with shared paragraph IDs and restoring a copy after deleting its beat. The final bun run check passed 2,101 tests across 110 files. The production build and Wrangler dry run passed. In Chromium, pasting bold text before and over a branched word, reloading offline, restoring Original and switching back preserved the correct text and formatting in both cases. Repeated the offline drafting, bookkeeping, Wiki, citation, repeated-word and paragraph boundary checks.
+
 ### Responses
 
 - 1-gkvq.1: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
