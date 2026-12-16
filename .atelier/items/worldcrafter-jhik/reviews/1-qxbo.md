@@ -38,6 +38,7 @@ Check that both endpoints belong to the same contiguous chapter run as displayed
 ## Finding 2: Useful: modifier-clicking the backup action opens the wrong Settings section
 
 Recommendation: defer
+Dropped by fa9d64b4-d98b-4ef1-b6ed-7f343b1b5f44: Fixed in 74b524c before merge. Ctrl-click and Cmd-click now open World File, with regression tests for both shortcuts
 
 The new storage warning links to `/settings?section=file`, but the pane's modifier-click interception at `app/src/app/shell.tsx:398` converts the URL to a tab ID. `tabOfHref` at line 469 drops the Settings section, and the later URL synchronization opens the last Settings section or the default Models section.
 
