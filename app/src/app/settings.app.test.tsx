@@ -302,3 +302,17 @@ test("Import JSON… is unavailable in a read-only tab", async () => {
   expect(button("Export as JSON", file)?.disabled).toBe(false);
   expect(file?.textContent).toContain("can’t import");
 });
+
+test("Back restores the default Settings section", async () => {
+  const { history } = await render("/settings");
+  await click(button("World File", query(".settings-index")));
+  expect(history.location.search).toContain("section=file");
+  expect(section("file")?.hidden).toBe(false);
+  await act(async () => history.back());
+  await until(() => history.location.search === "", "the original URL");
+  expect(section("models")?.hidden).toBe(false);
+  expect(section("file")?.hidden).toBe(true);
+  await act(async () => history.forward());
+  await until(() => history.location.search.includes("section=file"));
+  expect(section("file")?.hidden).toBe(false);
+});

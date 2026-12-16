@@ -3,6 +3,7 @@ import {
   useNavigate,
   useParams,
   useRouterState,
+  useSearch,
 } from "@tanstack/react-router";
 import {
   Columns2,
@@ -29,6 +30,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { shortcutOf } from "~/generate/shortcuts";
 import { bibleScene } from "~/layers/bible";
 import {
@@ -67,6 +69,7 @@ import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import { SettingsPage } from "./settings";
+import { isSettingsSection, type SettingsSection } from "./settings-sections";
 import {
   CLOSED_TOPICS_TAB,
   INBOX_TAB,
@@ -123,7 +126,7 @@ export function Shell() {
   useEffect(() => {
     if (newArticle !== firstRequest.current) setRailOpen(true);
   }, [newArticle]);
-  useUrlSync();
+  const settingsSection = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggleSidebar = () => {
@@ -161,23 +164,25 @@ export function Shell() {
         />
       )}
       <Rail active={active} onError={onError} onCollapse={toggleSidebar} />
-      <Panes
-        message={message}
-        setMessage={setMessage}
-        railToggle={
-          <button
-            type="button"
-            className="rail-toggle"
-            aria-expanded={shown}
-            aria-controls="sidebar"
-            aria-label="Story and world"
-            title="Show the sidebar (⌘B)"
-            onClick={toggleSidebar}
-          >
-            <PanelLeftOpen size={18} aria-hidden="true" />
-          </button>
-        }
-      />
+      <SettingsSectionContext value={settingsSection}>
+        <Panes
+          message={message}
+          setMessage={setMessage}
+          railToggle={
+            <button
+              type="button"
+              className="rail-toggle"
+              aria-expanded={shown}
+              aria-controls="sidebar"
+              aria-label="Story and world"
+              title="Show the sidebar (⌘B)"
+              onClick={toggleSidebar}
+            >
+              <PanelLeftOpen size={18} aria-hidden="true" />
+            </button>
+          }
+        />
+      </SettingsSectionContext>
     </div>
   );
 }
@@ -210,6 +215,12 @@ function useSidebarShortcut(toggle: () => void) {
 const useActiveDocumentId = () =>
   useParams({ strict: false }).documentId ?? null;
 
+function SettingsSheet() {
+  return <SettingsPage inView={useContext(SettingsSectionContext)} />;
+}
+
+const SettingsSectionContext = createContext<SettingsSection>("models");
+
 /**
  * Keeps the URL and the focused pane's active tab in step. A new URL (a
  * link, Back, a deep link) opens its tab in the focused pane; a change of
@@ -219,6 +230,18 @@ const useActiveDocumentId = () =>
 function useUrlSync() {
   const workspace = useWorkspace();
   const urlTab = useActiveTab();
+  // Preserve the visible section while another pane owns the URL. Focusing
+  // Settings again should leave the action under the pointer in place.
+  // A link or Back to bare /settings still selects the default section.
+  const search: { section?: unknown } = useSearch({ strict: false });
+  const [lastSection, setLastSection] = useState<SettingsSection>("models");
+  const section =
+    urlTab === SETTINGS_TAB
+      ? isSettingsSection(search.section)
+        ? search.section
+        : "models"
+      : lastSection;
+  useEffect(() => setLastSection(section), [section]);
   const stateTab = activeTab(useStore(workspace.tabs));
   const navigate = useNavigate();
   // What each side said when they last agreed; undefined until the first.
@@ -236,11 +259,14 @@ function useUrlSync() {
     last.current.state = stateTab;
     if (stateTab === urlTab) return;
     void navigate(
-      stateTab
-        ? { ...tabRoute(stateTab), replace: true }
-        : { to: "/", replace: true },
+      stateTab === SETTINGS_TAB
+        ? { to: "/settings", search: { section }, replace: true }
+        : stateTab
+          ? { ...tabRoute(stateTab), replace: true }
+          : { to: "/", replace: true },
     );
-  }, [urlTab, stateTab, workspace, navigate]);
+  }, [urlTab, stateTab, workspace, navigate, section]);
+  return section;
 }
 
 /** `⌘\` or `Ctrl+\` splits the focused pane to the right. */
@@ -742,7 +768,7 @@ function SheetView({
   if (tab === OPEN_TOPICS_TAB) return <OpenTopicsPage />;
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
-  if (tab === SETTINGS_TAB) return <SettingsPage />;
+  if (tab === SETTINGS_TAB) return <SettingsSheet />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
     <DocumentPage
@@ -968,13 +994,21 @@ function TabStrip({
                       panes.findIndex((p) => p.id === paneId) +
                         (e.key === "ArrowLeft" ? -1 : 1)
                     ];
-                  if (dest)
+                  if (!dest) return;
+                  // The source link (or its entire pane) unmounts. Focus the
+                  // new link once React has committed the move.
+                  const area = e.currentTarget.closest(".panes");
+                  flushSync(() => {
                     workspace.commands.transferTab({
                       from: paneId,
                       id,
                       to: dest.id,
                       slot: dest.open.length,
                     });
+                  });
+                  area
+                    ?.querySelector<HTMLElement>(".tab[data-current] > a")
+                    ?.focus();
                   return;
                 }
                 workspace.commands.moveTab(

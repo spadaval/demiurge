@@ -1,4 +1,4 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Database,
   Download,
@@ -6,17 +6,13 @@ import {
   SlidersHorizontal,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { MAX_STEPS_RANGE } from "~/agent/defaults";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import { labelOf } from "~/generate/profile";
 import { useServices, useStore } from "./hooks";
 import { ModelSettings } from "./model-settings";
-import {
-  isSettingsSection,
-  SETTINGS_SECTIONS,
-  type SettingsSection,
-} from "./settings-sections";
+import { SETTINGS_SECTIONS, type SettingsSection } from "./settings-sections";
 import { describeExportError } from "./world-file";
 
 /**
@@ -24,18 +20,11 @@ import { describeExportError } from "./world-file";
  * the app rather than the story, in sections under one head whose index
  * says which section is in view.
  */
-export function SettingsPage() {
+export function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
   const sectionId = (section: SettingsSection) => `${id}-${section}`;
-  const search: { section?: unknown } = useSearch({ strict: false });
-  const asked = isSettingsSection(search.section) ? search.section : null;
-  const [inView, setInView] = useState<SettingsSection>(asked ?? "models");
   const navigate = useNavigate();
-  useEffect(() => {
-    if (asked) setInView(asked);
-  }, [asked]);
   const show = (section: SettingsSection) => {
-    setInView(section);
     void navigate({ to: "/settings", search: { section } });
   };
   const icons = {

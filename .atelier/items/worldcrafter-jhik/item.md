@@ -36,4 +36,6 @@ Manuscript and World Wiki now contain the writing itself. Story planning and Con
 
 Tabs can move within and between panes. Dragging a scene changes its position within its current chapter, while dragging its tab leaves the manuscript alone. Wiki articles and folders can move to another folder or to the root. Keyboard alternatives remain available. Narrow screens combine panes temporarily and preserve their saved layout.
 
-The production build and Cloudflare dry run succeeded. Type checking, lint and all 2,107 tests passed. In Chromium I checked desktop, split panes and a 390px viewport, created planning records, moved tabs, scenes and Wiki items, checked order after reload, followed the backup action and reloaded offline. Touch dragging depends on browser support for native drag and drop.
+The production build and Cloudflare dry run succeeded. Type checking, lint and all 2,113 tests passed. In Chromium I checked desktop, split panes and a 390px viewport, created planning records, moved tabs, scenes and Wiki items, checked order after reload, followed the backup action and reloaded offline. Touch dragging depends on browser support for native drag and drop.
+
+Back and Forward now restore the Settings section named in the URL. Returning to that pane from another pane keeps the same controls under the pointer. Keyboard focus follows a tab moved across panes. I verified those interactions in Chromium, including a first-click backup download. Tests also cover transferring unsaved prose and an unsent discussion draft.
