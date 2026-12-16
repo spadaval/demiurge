@@ -133,22 +133,31 @@ async function unpack(pack: Uint8Array<ArrayBuffer>) {
   return git;
 }
 
-/** Native branches omit the draft catalog. Find their nearest shared
- * ancestor with Main, including both parents of past adoptions. Reuse the
- * same local object cache across all incoming branches. */
-async function commonAncestor(
-  local: GitFiles,
-  main: string,
-  incoming: Set<string>,
-) {
-  // Set iterates in insertion order, including newly added parents.
-  const pending = new Set([main]);
-  for (const id of pending) {
-    if (incoming.has(id)) return id;
-    const { commit } = await readCommit({ ...local, oid: id });
-    for (const parent of commit.parent) pending.add(parent);
+async function mainHistory(local: GitFiles, main: string) {
+  // Set visits newly added parents in breadth-first order.
+  const history = new Set([main]);
+  for (const oid of history) {
+    const { commit } = await readCommit({ ...local, oid });
+    for (const parent of commit.parent) history.add(parent);
   }
-  return undefined;
+  return history;
+}
+
+/** After an adoption both parents can be shared with an external branch.
+ * Discard any common commit that is an ancestor of another common commit.
+ * Every parent of a shared commit is itself shared, so recording immediate
+ * parents across the entire intersection covers every strict ancestor. */
+function mergeBase(
+  main: Set<string>,
+  incoming: Set<string>,
+  commits: Map<string, string[]>,
+) {
+  const common = [...main].filter((id) => incoming.has(id));
+  const superseded = new Set<string>();
+  for (const id of common) {
+    for (const parent of commits.get(id) ?? []) superseded.add(parent);
+  }
+  return common.find((id) => !superseded.has(id));
 }
 
 /** Import is additive. Even an incoming main becomes a separate draft.
@@ -198,7 +207,7 @@ export function importBundle(
     // A native Git author may have created a fresh branch without Demiurge
     // metadata. Only propose against a real ancestor of that branch.
     const main = draft(catalog, "main").head;
-    const local = gitFiles(undefined, store);
+    let history: Set<string> | undefined;
     for (const [ref, head] of heads) {
       const ancestors = new Set<string>();
       const pending = [head];
@@ -216,12 +225,19 @@ export function importBundle(
       const data = label && typeof label === "object" ? label : {};
       const title =
         "name" in data && typeof data.name === "string" ? data.name : name;
-      const base =
+      let base: string;
+      if (
         "base" in data &&
         typeof data.base === "string" &&
         ancestors.has(data.base)
-          ? data.base
-          : ((await commonAncestor(local, main, ancestors)) ?? head);
+      ) {
+        base = data.base;
+      } else if (ancestors.has(main)) {
+        base = main;
+      } else {
+        history ??= await mainHistory(gitFiles(undefined, store), main);
+        base = mergeBase(history, ancestors, commits) ?? head;
+      }
       const imported: Draft = {
         id: crypto.randomUUID(),
         name: `Imported · ${title.slice(0, 150)}`,

@@ -235,7 +235,12 @@ test("no-op saves don't grow history and changing a single document reuses other
   expect((await store.state())._unsafeUnwrap()).toEqual(revision);
 });
 
-test("native Git clones the browser bundle, commits a revision and returns it as an adoptable draft", async () => {
+test("native Git can propose successive commits on the same branch", () =>
+  nativeProposals(false));
+test("native Git proposals survive automatic recovery snapshots", () =>
+  nativeProposals(true));
+
+async function nativeProposals(withSnapshot: boolean) {
   const { mkdtemp, rm, readFile, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -319,15 +324,18 @@ test("native Git clones the browser bundle, commits a revision and returns it as
       })
     )._unsafeUnwrap();
     // A recovery snapshot and a named checkpoint move Main without editing it.
-    (
-      await storage.snapshots.save({
-        documentId: "one",
-        reason: "periodic",
-        content: [],
-      })
-    )._unsafeUnwrap();
-    (await repo.checkpoint())._unsafeUnwrap();
-    const reopened = (await repo.checkpoint("Before import"))._unsafeUnwrap();
+    if (withSnapshot) {
+      (
+        await storage.snapshots.save({
+          documentId: "one",
+          reason: "periodic",
+          content: [],
+        })
+      )._unsafeUnwrap();
+      (await repo.checkpoint())._unsafeUnwrap();
+      (await repo.checkpoint("Before import"))._unsafeUnwrap();
+    }
+    const reopened = (await store.state())._unsafeUnwrap();
     const imported = (
       await importBundle(store, reopened, bytes)
     )._unsafeUnwrap();
@@ -340,14 +348,44 @@ test("native Git clones the browser bundle, commits a revision and returns it as
         text: "A different ending",
       })
     )._unsafeUnwrap();
-    (
+    const adopted = (
       await repo.checkout({ ...proposed, action: { kind: "adopt", id } })
     )._unsafeUnwrap();
     expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
       "After the storm",
     );
     expect((await storage.snapshots.list("one"))._unsafeUnwrap()).toHaveLength(
-      1,
+      withSnapshot ? 1 : 0,
+    );
+
+    // Main has two parents after adoption. The shared draft tip descends
+    // from the old Main, even if both parents are one hop away.
+    const firstTip = git("-C", "repo", "rev-parse", "HEAD");
+    await writeFile(path, body.replaceAll("First", "Landfall"));
+    git("-C", "repo", "commit", "-am", "Continue the ending");
+    git("-C", "repo", "bundle", "create", "../next.bundle", "revision");
+    const nextBytes = new Uint8Array(await readFile(join(dir, "next.bundle")));
+    const next = (
+      await importBundle(store, adopted, nextBytes)
+    )._unsafeUnwrap();
+    const followUp = next.catalog.drafts.at(-1);
+    if (!followUp) throw Error("Missing follow-up");
+    expect(followUp.base).toBe(firstTip);
+    const proposal = (
+      await repo.change(next, {
+        kind: "propose",
+        id: followUp.id,
+        text: "Continue the ending",
+      })
+    )._unsafeUnwrap();
+    (
+      await repo.checkout({
+        ...proposal,
+        action: { kind: "adopt", id: followUp.id },
+      })
+    )._unsafeUnwrap();
+    expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
+      "Landfall",
     );
     await writeFile(path, "{}");
     git("-C", "repo", "commit", "-am", "Invalid record");
@@ -359,7 +397,7 @@ test("native Git clones the browser bundle, commits a revision and returns it as
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-});
+}
 
 test("an existing version 5 World becomes Main without changing any records", async () => {
   const name = "worldcrafter-default";

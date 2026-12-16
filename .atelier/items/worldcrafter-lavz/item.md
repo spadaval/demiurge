@@ -44,6 +44,8 @@ The first review caught an incorrect starting point on imported native Git branc
 
 All 2,125 tests passed, including native Git adoption after a recovery snapshot, protection of an intervening edit, a concurrent save and blank submissions. I also tested in Chromium that the previous sidebar warning reproduced before the fix, a write collision now stays quiet, and a genuine failure appears and clears after recovery. Importing a native branch allowed adoption after an unchanged checkpoint and explained the conflict after I added a scene. The offline flow, production build and Cloudflare dry run passed.
 
+The second review found that the first shared parent of an adoption could predate the adopted draft. Import now excludes shared commits that are ancestors of another shared commit. The regression test failed before this change and now passes both with and without a recovery checkpoint. In Chromium I adopted two consecutive native Git commits from one branch and verified the second edit in the reopened scene. All 2,126 tests, the production build, the offline recovery flow and the Cloudflare dry run passed.
+
 ### Responses
 
 - 1-q69p.1: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
