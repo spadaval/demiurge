@@ -286,3 +286,28 @@ test("a close behind a failed close finishes, clears the stale error and keeps t
   const stored = (await storage.documents.load("doc1"))._unsafeUnwrap();
   expect(JSON.stringify(stored.content)).toContain("Kept ");
 });
+
+for (const modifier of ["ctrlKey", "metaKey"]) {
+  test(`Back up world with ${modifier} opens World File`, async () => {
+    const view = await render(await setup(), "/doc/doc1", {
+      ...WRITER,
+      persistence: "refused",
+    });
+    const link = view.querySelector(".storage-notice a");
+    if (!link) throw Error("Expected the backup action");
+    await act(async () => {
+      link.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          [modifier]: true,
+        }),
+      );
+    });
+    expect(
+      view.querySelector<HTMLElement>(
+        '.pane[data-focused="true"] [data-section="file"]',
+      )?.hidden,
+    ).toBe(false);
+  });
+}

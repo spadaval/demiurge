@@ -126,7 +126,7 @@ export function Shell() {
   useEffect(() => {
     if (newArticle !== firstRequest.current) setRailOpen(true);
   }, [newArticle]);
-  const settingsSection = useUrlSync();
+  const { section, followSettingsLink } = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggleSidebar = () => {
@@ -164,8 +164,9 @@ export function Shell() {
         />
       )}
       <Rail active={active} onError={onError} onCollapse={toggleSidebar} />
-      <SettingsSectionContext value={settingsSection}>
+      <SettingsSectionContext value={section}>
         <Panes
+          followSettingsLink={followSettingsLink}
           message={message}
           setMessage={setMessage}
           railToggle={
@@ -266,7 +267,13 @@ function useUrlSync() {
           : { to: "/", replace: true },
     );
   }, [urlTab, stateTab, workspace, navigate, section]);
-  return section;
+  // A side-open already selected the tab. Mark that change as handled so
+  // the focus effect doesn't replace the link's section with the previous one.
+  const followSettingsLink = (target: SettingsSection) => {
+    last.current.state = SETTINGS_TAB;
+    void navigate({ to: "/settings", search: { section: target } });
+  };
+  return { section, followSettingsLink };
 }
 
 /** `⌘\` or `Ctrl+\` splits the focused pane to the right. */
@@ -340,10 +347,12 @@ const TabDrags = createContext<ReturnType<typeof useRowDrag<MovingTab>> | null>(
 );
 
 function Panes({
+  followSettingsLink,
   message,
   setMessage,
   railToggle,
 }: {
+  followSettingsLink: (target: SettingsSection) => void;
   message: Message | null;
   setMessage: SetMessage;
   railToggle: ReactNode;
@@ -400,12 +409,16 @@ function Panes({
     if (!(event.target instanceof Element)) return;
     const link = event.target.closest("a[href]");
     if (link === null || link.closest(".tab-strip") !== null) return;
-    const tab = tabOfHref(link.getAttribute("href") ?? "");
-    if (tab === null) return;
+    const target = targetOfHref(link.getAttribute("href") ?? "");
+    if (!target) return;
     event.preventDefault();
     event.stopPropagation();
     const pane = link.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
-    beside.open(tab, merged || pane === undefined ? {} : { paneId: pane });
+    beside.open(
+      target.tab,
+      merged || pane === undefined ? {} : { paneId: pane },
+    );
+    if (target.section) followSettingsLink(target.section);
   };
   return (
     <TabDrags value={tabDrags}>
@@ -466,7 +479,7 @@ function Panes({
  * The tab a link's `href` names: a hash route (`#/doc/a`, `/#/talk?about=…`)
  * or a plain path. Null for a link to anything that isn't a tab.
  */
-export function tabOfHref(href: string): string | null {
+function targetOfHref(href: string) {
   const hash = href.indexOf("#");
   const route = hash === -1 ? href : href.slice(hash + 1);
   const query = route.indexOf("?");
@@ -477,7 +490,14 @@ export function tabOfHref(href: string): string | null {
   const about = params.get("about");
   if (at !== null) search.at = at;
   if (about !== null) search.about = about;
-  return path.startsWith("/") ? tabOfPath(path, search) : null;
+  const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
+  if (tab === null) return null;
+  const section = params.get("section");
+  return {
+    tab,
+    section:
+      tab === SETTINGS_TAB && isSettingsSection(section) ? section : null,
+  };
 }
 
 const paneOfState = (state: PanesState): PaneGroup =>

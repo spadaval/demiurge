@@ -679,3 +679,50 @@ test("the overview link keeps the current report open and history returns to it"
   await until(() => view.querySelector(".report-head") !== null);
   expect(router.state.location.search.at).toBe("reader-order");
 });
+
+test("a scene cannot cross a chapter boundary even when the titles match", async () => {
+  const { view, storage, services } = await renderWorld();
+  const chapters = ["Interlude", "Interlude", "Voyage", "Interlude"];
+  for (const i of chapters.keys()) {
+    await click(control(view, "New scene", ".rail"));
+    await until(() => view.querySelectorAll(".scene-row").length === i + 1);
+  }
+  const ids = async () =>
+    (await loadStory(storage))._unsafeUnwrap().scenes.map((s) => s.id);
+  const original = await ids();
+  await act(async () => {
+    for (const [i, chapter] of chapters.entries()) {
+      (
+        await services.bible.execute({
+          type: "setSceneChapter",
+          id: original[i] ?? "",
+          book: "Journey",
+          chapter,
+        })
+      )._unsafeUnwrap();
+    }
+    await services.bible.refresh();
+  });
+  const positions = () =>
+    [...view.querySelectorAll(".scene-position")].map((el) => el.textContent);
+  await until(() => positions().includes("3.1"));
+  const row = (position: string) => {
+    const hit = [...view.querySelectorAll<HTMLElement>(".scene-row")].find(
+      (el) => el.querySelector(".scene-position")?.textContent === position,
+    );
+    if (!hit) throw Error(`Missing scene ${position}`);
+    return hit;
+  };
+  await dragOnto(row("3.1"), row("1.2"));
+  expect(await ids()).toEqual(original);
+  expect(positions()).toEqual(["1.1", "1.2", "2.1", "3.1"]);
+  expect(
+    view.querySelector(".sidebar-group [role=alert]")?.textContent,
+  ).toContain("within their chapter");
+  await dragOnto(row("1.2"), row("1.1"));
+  expect(await ids()).toEqual([
+    ...original.slice(0, 2).reverse(),
+    ...original.slice(2),
+  ]);
+  expect(view.querySelector(".sidebar-group [role=alert]")).toBeNull();
+});

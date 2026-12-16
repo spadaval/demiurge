@@ -363,10 +363,14 @@ function BookSection({
     const scenes = data.story.scenes;
     const from = scenes.findIndex((s) => s.documentId === source);
     const to = scenes.findIndex((s) => s.documentId === target);
-    const scene = scenes[from],
-      neighbour = scenes[to];
-    if (!scene || !neighbour) return;
-    if (scene.chapter !== neighbour.chapter || scene.book !== neighbour.book) {
+    const scene = scenes[from];
+    if (!scene || to === -1) return;
+    // Chapters are contiguous runs. Two "Interlude" headings separated
+    // by another chapter are distinct, even in the same book.
+    const span = scenes.slice(Math.min(from, to), Math.max(from, to) + 1);
+    if (
+      span.some((s) => s.book !== scene.book || s.chapter !== scene.chapter)
+    ) {
       setProblem(
         "Move scenes within their chapter. Scene order shows the full manuscript.",
       );
