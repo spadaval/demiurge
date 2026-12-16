@@ -837,3 +837,23 @@ describe("SSE parser", () => {
     expect(parser.end()).toEqual(["c"]);
   });
 });
+
+test("a configured context window counts tools, earlier turns and reply space before sending", () => {
+  const small = { ...profile, contextTokens: 1024, sampler: {} };
+  const request = buildRequest(
+    small,
+    { kind: "chat", messages: [{ role: "user", content: "A short excerpt" }] },
+    { stream: true },
+  );
+  expect(request.body.max_tokens).toBe(400);
+  expect(checkRequest(small, request).isOk()).toBe(true);
+  request.body.tools = [
+    {
+      type: "function",
+      function: { name: "wiki", description: "本".repeat(400) },
+    },
+  ];
+  expect(checkRequest(small, request)._unsafeUnwrapErr().message).toContain(
+    "1024",
+  );
+});

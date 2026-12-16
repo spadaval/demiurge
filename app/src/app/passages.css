@@ -1,0 +1,647 @@
+/*
+ * Passages: per-document beat outline and passage alternatives.
+ * Night Edition apparatus (DESIGN.md): warm lamp-black ground, bone ink in
+ * three steps, 1px hairline rules, flat depth, zero shadows. Old Standard TT
+ * for manuscript prose excerpts and editors; Source Sans 3 for all apparatus.
+ * Neutrals only: no vermilion (AI segment plate only) and no layer hues.
+ */
+
+.passages {
+  grid-column: 2;
+  width: 100%;
+  max-width: var(--prose-width);
+  margin: 0 0 24px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-apparatus);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.passages-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 36px;
+  padding: 6px 0;
+}
+
+.passages-toggles,
+.passages-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.passages-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.passages-toggle:hover,
+.passages-toggle[aria-expanded="true"] {
+  color: var(--ink);
+}
+
+.passages-toggle .sidebar-chevron {
+  transition: transform var(--fade) var(--ease-out);
+}
+
+.passages-toggle[aria-expanded="true"] .sidebar-chevron {
+  transform: rotate(90deg);
+}
+
+.passages-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.passages-action {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.passages-action:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.passages-action:disabled {
+  color: var(--ink-3);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.passages-action-strong {
+  color: var(--ink);
+}
+
+.passages-action-muted {
+  color: var(--ink-3);
+}
+
+.passages-section {
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.passages-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.passages-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.passages-empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.passages-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: var(--raised);
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.passages-order-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* ── Forms ────────────────────────────────────────────────────────────── */
+
+.passages-form {
+  margin: 8px 0 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.passages-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.passages-field label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.passages-input,
+.passages-textarea {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--rail);
+  font-family: var(--font-apparatus);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.passages-textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+
+.passages-input:focus-visible,
+.passages-textarea:focus-visible {
+  border-color: var(--rule-strong);
+  outline: 1px solid var(--ink-2);
+  outline-offset: 2px;
+}
+
+.passages-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .passages-field-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.passages-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.passages-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+/* ── Beats ────────────────────────────────────────────────────────────── */
+
+.passages-beat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.passages-beat {
+  border-top: 1px solid var(--rule);
+}
+
+.passages-beat:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.passages-beat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 36px;
+  padding: 6px 0;
+}
+
+.passages-beat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.passages-beat-trigger .sidebar-chevron {
+  color: var(--ink-3);
+  transition: transform var(--fade) var(--ease-out);
+}
+
+.passages-beat-trigger[aria-expanded="true"] .sidebar-chevron {
+  transform: rotate(90deg);
+}
+
+.passages-beat-num {
+  min-width: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.passages-beat-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.passages-beat-meta {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.passages-beat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.passages-reorder-btn {
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: none;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.passages-reorder-btn:hover:not(:disabled) {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.passages-reorder-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.passages-beat-body {
+  padding: 6px 0 12px 24px;
+}
+
+.passages-beat-dl {
+  margin: 0 0 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+@media (max-width: 640px) {
+  .passages-beat-dl {
+    grid-template-columns: 1fr;
+  }
+}
+
+.passages-beat-dl-item {
+  margin: 0;
+}
+
+.passages-beat-dl-wide {
+  grid-column: 1 / -1;
+}
+
+.passages-beat-dl dt {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.passages-beat-dl dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.passages-beat-prose-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.passages-beat-prose-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passages-beat-prose-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.passages-prose-jump {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.passages-prose-jump:hover .passages-excerpt {
+  border-left-color: var(--ink-2);
+  color: var(--ink);
+}
+
+/* DESIGN.md Excerpt: Old Standard 400 italic, 15px, 1.5, ink-2, 1px rule-strong left rule, 12px inset. */
+.passages-excerpt {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--rule-strong);
+  font-family: var(--font-prose);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.passages-excerpt p,
+.passages-excerpt blockquote,
+.passages-excerpt h1,
+.passages-excerpt h2,
+.passages-excerpt h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-prose);
+  font-weight: 400;
+}
+
+.passages-excerpt p:last-child,
+.passages-excerpt blockquote:last-child,
+.passages-excerpt h1:last-child,
+.passages-excerpt h2:last-child,
+.passages-excerpt h3:last-child {
+  margin-bottom: 0;
+}
+
+.passages-excerpt h1 {
+  font-size: 20px;
+}
+
+.passages-excerpt h2 {
+  font-size: 18px;
+}
+
+.passages-excerpt h3 {
+  font-size: 16.5px;
+}
+
+.passages-excerpt blockquote {
+  padding-left: 10px;
+  border-left: 1px solid var(--rule);
+  font-style: italic;
+}
+
+.passages-excerpt code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.passages-excerpt-link {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+}
+
+.passages-excerpt-hr {
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* ── Alternatives / Branches ──────────────────────────────────────────── */
+
+.passages-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.passages-branch {
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.passages-branch:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.passages-branch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.passages-branch-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.passages-branch-scope {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.passages-branch-active-label {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.passages-version-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.passages-version {
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--rule);
+}
+
+.passages-version:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.passages-version[data-active="true"] {
+  border-left: 2px solid var(--ink);
+  padding-left: 10px;
+}
+
+.passages-version-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+}
+
+.passages-version-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.passages-version-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.passages-version-badge {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.passages-version-badge-active {
+  color: var(--ink);
+}
+
+.passages-version-source {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.passages-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+/* ── Independent Rich Alternative Editor ──────────────────────────────── */
+
+.passages-alt-editor {
+  margin-top: 8px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.passages-alt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.passages-mark-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.passages-mark-btn:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.passages-alt-surface {
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--rail);
+  font-family: var(--font-prose);
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+  caret-color: var(--ink);
+  white-space: pre-wrap;
+  outline: none;
+}
+
+.passages-alt-surface:focus-within {
+  border-color: var(--rule-strong);
+}
+
+.passages-alt-surface p {
+  margin: 0 0 10px;
+}
+
+.passages-alt-surface p:last-child {
+  margin-bottom: 0;
+}

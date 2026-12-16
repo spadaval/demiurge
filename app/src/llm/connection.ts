@@ -38,7 +38,9 @@ export async function testConnection(
 ): Promise<ConnectionResult> {
   const request = buildRequest(
     profile,
-    { kind: "chat", messages: [{ role: "user", content: PROBE }] },
+    profile.layout === "completion"
+      ? { kind: "completion", prompt: PROBE }
+      : { kind: "chat", messages: [{ role: "user", content: PROBE }] },
     // Enough for "OK" on servers that refuse a very small limit.
     { stream: false, sampler: { max_tokens: 16 } },
   );

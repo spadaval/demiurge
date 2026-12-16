@@ -23,13 +23,42 @@
 import type { FactAt, SceneContext } from "../time/holds";
 import { cardHeader } from "../world/card";
 import type { Entry, Fact, FieldValue } from "../world/facts";
+import { KIND_DEFINITIONS, templateDefinition } from "../world/kinds";
 import { relationDefinition, relationLabel } from "../world/relations";
 
 /** Where the document being written sits in the story. */
 export type StoryPosition =
   | { kind: "scene"; context: SceneContext }
-  /** Not a scene in the outline: no story position. */
+  /** A scene in the unified story bible (not in the legacy outline/timeline). */
+  | { kind: "bible_scene"; scene: string }
+  /** Not a scene in the outline or story bible: no story position. */
   | { kind: "none" };
+
+/**
+ * Current World Wiki details for an entry backed by the unified story bible:
+ * its kind label, notes, bible facts split by reader knowledge at this scene,
+ * active drives (for actors), and bounded active prose from its article
+ * document. Legacy world entries have no `wiki` property and render unchanged.
+ */
+export interface WikiCardData {
+  readonly ref: string;
+  readonly kindLabel: string;
+  readonly notes: string;
+  /** Plain world facts about this article not withheld at this scene. */
+  readonly facts: readonly string[];
+  /** Facts explicitly revealed by an earlier scene in telling order. */
+  readonly revealedFacts: readonly string[];
+  /** Facts withheld from the reader at or before this scene. */
+  readonly withheldFacts: readonly string[];
+  readonly drives: readonly string[];
+  /** Bounded active prose from the article's Plate document (no writer notes). */
+  readonly prose: string;
+  /** True when the current scene explicitly links this article in the bible. */
+  readonly linkedToScene: boolean;
+}
+
+/** A world entry as generation sees it: legacy facts plus optional Wiki data. */
+export type ContextEntry = Entry & { readonly wiki?: WikiCardData };
 
 type Section = "facts" | "author_only" | "uncertain";
 
@@ -46,31 +75,76 @@ const NONE_HEADING = "Facts (at the start of the story):";
  * an entry not in it (its document is gone) is left off the card.
  */
 export function renderCardAt(
-  entry: Entry,
+  entry: ContextEntry,
   position: StoryPosition,
-  world: readonly Entry[],
+  world: readonly ContextEntry[],
 ): string {
   const titles = new Map(world.map((e) => [e.documentId, e.title]));
-  const lines = cardHeader(entry);
-  if (position.kind === "none") {
-    const facts = factsAtStart(entry, world, titles);
-    if (facts.length > 0) lines.push(NONE_HEADING, ...facts);
-    return lines.join("\n");
+  const lines = entry.wiki ? wikiHeader(entry, entry.wiki) : cardHeader(entry);
+  if (position.kind === "scene") {
+    const { context } = position;
+    const sections: [Section, readonly FactAt[]][] = [
+      ["facts", context.revealed],
+      ["author_only", context.unrevealed],
+      ["uncertain", context.uncertain],
+    ];
+    for (const [section, facts] of sections) {
+      const rendered = facts.flatMap((at) => {
+        const line = sceneLine(entry.documentId, at, section, titles);
+        return line === null ? [] : [line];
+      });
+      if (rendered.length > 0) lines.push(HEADINGS[section], ...rendered);
+    }
+  } else {
+    const legacyFacts = factsAtStart(entry, world, titles);
+    if (legacyFacts.length > 0) {
+      lines.push(
+        position.kind === "none" ? NONE_HEADING : "Facts:",
+        ...legacyFacts,
+      );
+    }
   }
-  const { context } = position;
-  const sections: [Section, readonly FactAt[]][] = [
-    ["facts", context.revealed],
-    ["author_only", context.unrevealed],
-    ["uncertain", context.uncertain],
-  ];
-  for (const [section, facts] of sections) {
-    const rendered = facts.flatMap((at) => {
-      const line = sceneLine(entry.documentId, at, section, titles);
-      return line === null ? [] : [line];
-    });
-    if (rendered.length > 0) lines.push(HEADINGS[section], ...rendered);
-  }
+  if (entry.wiki) appendWikiDetails(lines, entry.wiki);
   return lines.join("\n");
+}
+
+function wikiHeader(entry: ContextEntry, wiki: WikiCardData): string[] {
+  const kind = wiki.kindLabel || KIND_DEFINITIONS[entry.kind].label;
+  const template =
+    entry.template === null ? undefined : templateDefinition(entry.template);
+  const lines = [
+    `${entry.title} (${template ? `${kind}: ${template.label}` : kind})`,
+  ];
+  if (entry.aliases.length > 0) {
+    lines.push(`Aliases: ${entry.aliases.join("; ")}`);
+  }
+  if (entry.tags.length > 0) lines.push(`Tags: ${entry.tags.join(", ")}`);
+  return lines;
+}
+
+function appendWikiDetails(lines: string[], wiki: WikiCardData): void {
+  if (wiki.notes !== "") lines.push(`Notes: ${wiki.notes}`);
+  if (wiki.revealedFacts.length > 0) {
+    lines.push(
+      HEADINGS.facts,
+      ...wiki.revealedFacts.map((fact) => `- ${fact}`),
+    );
+  }
+  if (wiki.facts.length > 0) {
+    lines.push("Facts:", ...wiki.facts.map((fact) => `- ${fact}`));
+  }
+  if (wiki.withheldFacts.length > 0) {
+    lines.push(
+      HEADINGS.author_only,
+      ...wiki.withheldFacts.map((fact) => `- ${fact}`),
+    );
+  }
+  if (wiki.drives.length > 0) {
+    lines.push("Drives:", ...wiki.drives.map((drive) => `- ${drive}`));
+  }
+  if (wiki.prose !== "") {
+    lines.push("Article:", wiki.prose);
+  }
 }
 
 /**

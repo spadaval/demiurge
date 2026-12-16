@@ -1,0 +1,331 @@
+/*
+ * Compact Night Edition bookkeeping apparatus (DESIGN.md):
+ * - Source Sans 3 apparatus, 1px hairlines, flat tonal neutrals only.
+ * - No vermilion (reserved for AI segment plates), no layer hues, no shadows.
+ * - Fits column 2 of a document/article sheet without moving prose measure.
+ */
+
+.bookkeeping {
+  grid-column: 2;
+  margin-top: 28px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-apparatus);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+@container pane (max-width: 959px) {
+  .bookkeeping {
+    grid-column: 1;
+  }
+}
+
+.bookkeeping-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.bookkeeping-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.bookkeeping-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.bookkeeping-meta {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.bookkeeping-meta[data-stale="true"] {
+  color: var(--ink);
+}
+
+.bookkeeping-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.bookkeeping-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  cursor: pointer;
+  user-select: none;
+}
+
+.bookkeeping-toggle:hover {
+  color: var(--ink-2);
+}
+
+.bookkeeping-toggle[data-active="true"] {
+  color: var(--ink);
+}
+
+.bookkeeping-toggle input {
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.bookkeeping-toggle input:disabled {
+  cursor: default;
+}
+
+.bookkeeping-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.bookkeeping-btn:hover:not(:disabled) {
+  border-color: var(--rule-strong);
+}
+
+.bookkeeping-btn:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.bookkeeping-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.bookkeeping-action:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bookkeeping-action:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.bookkeeping-action-quiet {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.bookkeeping-action-quiet:hover:not(:disabled) {
+  color: var(--ink-2);
+}
+
+.bookkeeping-status {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 10px 0 0;
+  padding: 7px 10px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.bookkeeping-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  background: var(--raised);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.bookkeeping-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.bookkeeping-row {
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.bookkeeping-row:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.bookkeeping-row[data-state="applied"] {
+  opacity: 0.72;
+}
+
+.bookkeeping-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.bookkeeping-row-kind {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.bookkeeping-row-subjects {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-row-text {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.bookkeeping-row-prev {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-row-rationale {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.bookkeeping-excerpt {
+  margin: 6px 0 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--rule-strong);
+  font: italic 400 14.5px / 1.5 var(--font-prose);
+  color: var(--ink-2);
+}
+
+.bookkeeping-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 7px;
+}
+
+.bookkeeping-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bookkeeping-row-cmd {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-row-result {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-row-result[data-error="true"] {
+  padding: 5px 8px;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.bookkeeping-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 8px;
+}
+
+.bookkeeping-trace {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.bookkeeping-trace summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.bookkeeping-trace summary::-webkit-details-marker {
+  display: none;
+}
+
+.bookkeeping-trace summary:hover {
+  color: var(--ink-2);
+}
+
+.bookkeeping-trace ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--rule);
+}
+
+.bookkeeping-trace li {
+  margin-top: 3px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}

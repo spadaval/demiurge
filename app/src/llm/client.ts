@@ -51,6 +51,8 @@ export function buildRequest(
   for (const [key, value] of Object.entries(sampler)) {
     if (value !== undefined) body[key] = value;
   }
+  if (profile.contextTokens && body.max_tokens === undefined)
+    body.max_tokens = 400;
   if (profile.model !== undefined) body.model = profile.model;
   if (input.kind === "chat") {
     body.messages = input.messages;
@@ -318,6 +320,25 @@ function toolsProblem(tools: unknown, choice: unknown): string | undefined {
   return undefined;
 }
 
+/** Estimate content separately from chat framing. Server tokenizers vary. */
+const encoder = new TextEncoder();
+export const estimateTokens = (text: string) =>
+  Math.ceil(encoder.encode(text).length / 2);
+export const framingReserve = 128;
+
+function inputTokens(body: JsonObject) {
+  if (typeof body.prompt === "string") return estimateTokens(body.prompt);
+  const turns = Array.isArray(body.messages) ? body.messages : [];
+  let size = body.tools ? estimateTokens(JSON.stringify(body.tools)) : 0;
+  for (const turn of turns) {
+    if (!isRecord(turn)) continue;
+    if (typeof turn.content === "string") size += estimateTokens(turn.content);
+    if (turn.tool_calls)
+      size += estimateTokens(JSON.stringify(turn.tool_calls));
+  }
+  return size + Math.max(0, turns.length * 8 - framingReserve);
+}
+
 /**
  * Checks that `request` can be sent with `profile`: it names the profile, its
  * URL is the profile's endpoint (so an edited URL can't carry the profile's
@@ -366,6 +387,16 @@ export function checkRequest(
   }
   if (body.stream !== undefined && typeof body.stream !== "boolean") {
     return invalid("stream must be true or false");
+  }
+  if (profile.contextTokens) {
+    const output = body.max_tokens ?? 400;
+    if (typeof output !== "number" || !Number.isInteger(output) || output < 1)
+      return invalid("Use a positive whole number for max_tokens.");
+    const needed = inputTokens(body) + output + framingReserve;
+    if (needed > profile.contextTokens)
+      return invalid(
+        `This request needs about ${needed} tokens including the reply. The model window is ${profile.contextTokens}. Shorten the passage, start a fresh turn or choose a larger window.`,
+      );
   }
   return ok(undefined);
 }

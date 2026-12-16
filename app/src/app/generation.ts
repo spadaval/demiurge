@@ -23,6 +23,7 @@ import {
   type Generator,
 } from "~/generate/generator";
 import type { ProfileStore } from "~/generate/profile";
+import { estimateTokens, framingReserve, send } from "~/llm/client";
 import { type ConnectionResult, testConnection } from "~/llm/connection";
 import type { BackendProfile, Fetch, LlmRequest } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
@@ -80,7 +81,18 @@ export interface Slip {
  * (`generate/generator.ts`), the request slip, and what the writer is told.
  * Every command here reports failures in `notice`; none rejects.
  */
+export type WritingResult =
+  | { ok: true; record: AssembledRecord; text: string; model: string | null }
+  | { ok: false; problem: string };
 export interface Generation {
+  tryText(
+    session: DocumentSession,
+    task: string,
+    useIdeas: boolean,
+    signal: AbortSignal,
+    onText: (text: string) => void,
+    after?: string,
+  ): Promise<WritingResult>;
   readonly profile: ProfileStore;
   /**
    * Sends one short request with `profile` the way generation sends, for
@@ -131,6 +143,7 @@ export interface Generation {
 }
 
 export interface GenerationOptions {
+  readonly ideas?: ProfileStore;
   readonly workspace: Workspace;
   /**
    * The workspace's connected storage (`createConnectedStorage`); in the
@@ -146,6 +159,42 @@ export interface GenerationOptions {
 
 /** How much of the model input the builder may fill. */
 export const REQUEST_BUDGET = { limit: 16_000 };
+
+// Most backends expose no tokenizer. Count UTF-8 bytes with a conservative
+// ratio for prose, leave room for chat framing and reserve the full output.
+export function writingBudget(profile: BackendProfile) {
+  if (!profile.contextTokens) return REQUEST_BUDGET;
+
+  return {
+    limit: Math.max(
+      0,
+      profile.contextTokens -
+        (profile.sampler.max_tokens ?? 400) -
+        framingReserve,
+    ),
+    measure: {
+      unit: "estimated tokens",
+      size: estimateTokens,
+    },
+  };
+}
+
+function writingWindow(target: BackendProfile) {
+  const budget = writingBudget(target);
+  // A small model may have less room than the default 1,000-character
+  // floor, especially for scripts whose characters take several bytes.
+  return {
+    budget,
+    ...(target.contextTokens
+      ? {
+          window: {
+            minimum: Math.min(1000, Math.floor(budget.limit / 4)),
+            preferred: 6000,
+          },
+        }
+      : {}),
+  };
+}
 
 const IDLE = createStore<ActiveGeneration | null>(null);
 
@@ -202,11 +251,16 @@ export function createGeneration(options: GenerationOptions): Generation {
         storage,
         requests,
         gather: () =>
-          gatherWorldContext(world, manuscript.timeline, documentId),
+          gatherWorldContext(world, manuscript.timeline, documentId, storage),
         bible: () => gatherBibleContext(storage, documentId),
         profile: (name) => {
           const current = profile.get();
-          return current?.name === name ? current : undefined;
+          const ideas = options.ideas?.get();
+          return current?.name === name
+            ? current
+            : ideas?.name === name
+              ? ideas
+              : undefined;
         },
         ...(options.fetch ? { fetch: options.fetch } : {}),
       });
@@ -325,17 +379,17 @@ export function createGeneration(options: GenerationOptions): Generation {
   const assemble = (
     session: DocumentSession,
     generator: Generator,
-    profileName: string,
+    target: BackendProfile,
     after: string | null | undefined,
   ) =>
     generator.prepare({
       after: after === undefined ? caretBlock(session) : after,
-      profile: profileName,
-      instruction: null,
+      profile: target.name,
+      instruction: target.guidance ?? null,
       pins: [],
       sections: sectionsOf(session.documentId),
-      layout: "chat",
-      budget: REQUEST_BUDGET,
+      layout: target.layout ?? "chat",
+      ...writingWindow(target),
     });
 
   /**
@@ -377,7 +431,7 @@ export function createGeneration(options: GenerationOptions): Generation {
     if (!current) return noModel();
     const assembledOver = session.editor.children;
     const selection = sectionsOf(documentId);
-    const prepared = await assemble(session, generator, current.name, after);
+    const prepared = await assemble(session, generator, current, after);
     if (ticket !== assemblies || slip.get() !== startedOver) return;
     if (prepared.isErr()) {
       if (startedOver?.assembling) {
@@ -401,6 +455,47 @@ export function createGeneration(options: GenerationOptions): Generation {
 
   return {
     profile,
+    async tryText(session, task, useIdeas, signal, onText, after) {
+      const { documentId } = session;
+      const target = (useIdeas ? options.ideas?.get() : null) ?? profile.get();
+      const generator = generatorOf(documentId);
+      if (!target)
+        return { ok: false, problem: "Choose a model in Settings first." };
+      if (
+        !generator ||
+        session.readOnly ||
+        workspace.session(documentId) !== session
+      )
+        return { ok: false, problem: "This document is not open for writing." };
+      const prepared = await generator.prepare({
+        after: after ?? caretBlock(session),
+        profile: target.name,
+        instruction: null,
+        pins: [],
+        task: [target.guidance, task].filter(Boolean).join("\n\n"),
+        sections: sectionsOf(documentId),
+        layout: target.layout ?? "chat",
+        ...writingWindow(target),
+      });
+      if (prepared.isErr())
+        return { ok: false, problem: describeGenerateError(prepared.error) };
+      if (signal.aborted) return { ok: false, problem: "Cancelled." };
+      const record = prepared.value;
+      const reply = await send(target, record.request, {
+        signal,
+        onDelta: (d) => onText(d.text),
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      });
+      if (reply.isErr()) return { ok: false, problem: reply.error.message };
+      const text = reply.value.text.trim();
+      if (!text) return { ok: false, problem: "The model returned no text." };
+      return {
+        ok: true,
+        record,
+        text,
+        model: reply.value.model ?? target.model ?? null,
+      };
+    },
     testConnection: (candidate) =>
       testConnection(candidate, {
         ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -430,7 +525,7 @@ export function createGeneration(options: GenerationOptions): Generation {
       const selection = sectionsOf(documentId);
       let prepared: Awaited<ReturnType<typeof assemble>>;
       try {
-        prepared = await assemble(session, generator, current.name, undefined);
+        prepared = await assemble(session, generator, current, undefined);
       } finally {
         if (firing.get(documentId) === fire) firing.delete(documentId);
       }

@@ -650,8 +650,8 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
 
 /** `Model · <profile label>` for the model set up now, if one is. */
 function useModelLabel(): string | null {
-  const { generation } = useServices();
-  const profile = useStore(generation.profile);
+  const { models } = useServices();
+  const profile = useStore(models.review);
   return profile ? `Model · ${profile.label ?? profile.name}` : null;
 }
 

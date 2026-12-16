@@ -33,6 +33,7 @@ import {
 } from "./elements";
 import { LayerParagraphPlugin, LayerPlugin } from "./layer-plugin";
 import { linkAttributes } from "./links";
+import { PassagePlugin } from "./passage-plugin";
 import { ContentSchemaPlugin } from "./schema-plugin";
 
 /** Renders an AI segment. Generation, accept and regenerate come later. */
@@ -216,6 +217,7 @@ export const documentPlugins = [
   AiSegmentPlugin,
   GeneratingSegmentPlugin,
   PlaceholderPlugin,
+  PassagePlugin,
   // Layer marks are decorations: they never touch the content.
   LayerPlugin,
   ContentSchemaPlugin,

@@ -116,8 +116,8 @@ export function SettingsPage() {
  * it starts from. A request's own prompt is still edited in its slip.
  */
 function AgentDefaults() {
-  const { generation, talk, workspace } = useServices();
-  const profile = useStore(generation.profile);
+  const { models, talk, workspace } = useServices();
+  const profile = useStore(models.review);
   const id = useId();
   // Only the fields edited here, as the model form keeps them, so saving
   // here never writes back what another open Settings sheet changed.

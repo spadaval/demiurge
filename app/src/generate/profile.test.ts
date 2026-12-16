@@ -5,6 +5,7 @@ import {
   formOf,
   parseProfile,
   profileFromForm,
+  withFallback,
 } from "./profile";
 
 const memory = (initial: Record<string, string> = {}) => {
@@ -130,4 +131,39 @@ describe("backend profile", () => {
     expect(formOf(profile)).toMatchObject({ proxied: true, apiKey: "" });
     expect(parseProfile({ ...profile, proxied: "yes" })).toBeNull();
   });
+});
+
+test("model assignments follow the primary profile until overridden and reset independently", () => {
+  const kv = memory();
+  const base = createProfileStore(kv, "w");
+  const agent = createProfileStore(kv, "w", "agent");
+  const review = withFallback(agent, base);
+  const ideas = createProfileStore(kv, "w", "ideas");
+  const writer = profileFromForm(
+    {
+      ...formOf(null),
+      layout: "completion",
+      contextTokens: "4096",
+      guidance: "Close third.",
+    },
+    null,
+  )._unsafeUnwrap();
+  let changes = 0;
+  const stop = review.subscribe(() => changes++);
+  base.save(writer);
+  expect(review.get()).toEqual(writer);
+  agent.save({
+    name: "pi",
+    kind: "generic",
+    baseUrl: writer.baseUrl,
+    sampler: {},
+  });
+  ideas.save({ ...writer, name: "ideas" });
+  expect(createProfileStore(kv, "w", "agent").get()?.name).toBe("pi");
+  expect(createProfileStore(kv, "w").get()).toEqual(writer);
+  agent.clear();
+  expect(review.get()).toEqual(writer);
+  expect(ideas.get()?.name).toBe("ideas");
+  expect(changes).toBe(3);
+  stop();
 });

@@ -1,8 +1,9 @@
 /**
- * Loads what the builder needs from the world for one document: every entry,
- * and the document's story position. A document that isn't a scene in the
- * outline gets `{ kind: "none" }` (see `cards.ts` for what its cards show);
- * any other failure is passed on.
+ * Loads what the builder needs from the world for one document: every entry
+ * (from the current World Wiki when `storage` is given, merged with any
+ * legacy world entries) and the document's story position (from the legacy
+ * timeline store first, falling back to the unified story bible's scenes).
+ * A document that isn't a scene in either gets `{ kind: "none" }`.
  */
 
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
@@ -11,19 +12,98 @@ import {
   type ContextError,
   type ContextPacket,
 } from "../agent/context";
-import type { StorageAdapter } from "../storage/types";
-import { loadStory } from "../story/store";
+import { projectProse } from "../content/projections";
+import { type ContentDocument, validateDocument } from "../content/schema";
+import type { StorageAdapter, StorageError } from "../storage/types";
+import { formatRef } from "../story/refs";
+import { loadStory, type StoryStoreError } from "../story/store";
+import {
+  type Ref,
+  resolveRef,
+  SCENE_LINK_KINDS,
+  type Scene,
+  type Story,
+  WORLD_ENTITY_KIND_WORDS,
+} from "../story/story";
 import type { TimelineStore, TimelineStoreError } from "../time/store";
-import type { Entry } from "../world/facts";
+import { FACTS_VERSION } from "../world/facts";
+import { KIND_DEFINITIONS, type Kind } from "../world/kinds";
+import { canonicalizeName, displayNameKey } from "../world/names";
 import type { WorldStore } from "../world/store";
-import type { StoryPosition } from "./cards";
+import type { ContextEntry, StoryPosition } from "./cards";
 
-export type WorldContext = { entries: Entry[]; position: StoryPosition };
+export type WorldContext = {
+  entries: ContextEntry[];
+  position: StoryPosition;
+};
+
+/** Maximum characters of an article's prose included on one World card. */
+export const MAX_ARTICLE_PROSE_CHARS = 1200;
+
+const ALIAS_LINE = /^(?:aliases?|aka|a\.k\.a\.|also known as)\s*:\s*(.+)$/i;
+
+/**
+ * Pulls alternate names from `Aliases: ...` / `AKA: ...` / `Also known as: ...`
+ * lines in article notes, facts or prose. Kept conservative (entries of at
+ * least two characters) so single-letter initials don't false-match prose.
+ */
+export function extractAliases(
+  texts: readonly string[],
+  excludeName?: string,
+): string[] {
+  const seen = new Set<string>();
+  if (excludeName !== undefined && excludeName.trim() !== "") {
+    seen.add(displayNameKey(excludeName));
+  }
+  const found: string[] = [];
+  for (const text of texts) {
+    for (const rawLine of text.split(/\r?\n/)) {
+      const match = ALIAS_LINE.exec(rawLine.trim());
+      if (match?.[1] === undefined) continue;
+      for (const piece of match[1].split(/[;,]/)) {
+        const cleaned = piece.trim().replace(/^["'“”]+|["'“”]+$/g, "");
+        if (cleaned.length < 2) continue;
+        const key = displayNameKey(cleaned);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push(cleaned);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Merges legacy world-entry aliases (kept verbatim) with aliases extracted
+ * from current Wiki notes, facts or prose, removing case-insensitive
+ * duplicates and the article's own name.
+ */
+export function mergeAliases(
+  legacy: readonly string[],
+  extracted: readonly string[],
+  excludeName?: string,
+): string[] {
+  const seen = new Set<string>();
+  if (excludeName !== undefined && excludeName.trim() !== "") {
+    seen.add(displayNameKey(excludeName));
+  }
+  const out: string[] = [];
+  for (const candidate of [...legacy, ...extracted]) {
+    const trimmed = candidate.trim();
+    if (trimmed === "") continue;
+    const key = displayNameKey(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
 
 export function gatherWorldContext(
   world: WorldStore,
   timeline: TimelineStore,
   documentId: string,
+  storage?: StorageAdapter,
 ): ResultAsync<WorldContext, TimelineStoreError> {
   const position = timeline
     .sceneContext(documentId)
@@ -38,12 +118,311 @@ export function gatherWorldContext(
     .andThen((all) =>
       ResultAsync.combine(all.map(({ documentId: id }) => world.entry(id))),
     );
-  return ResultAsync.combine([entries, position]).map(
-    ([loaded, storyPosition]) => ({
+  const legacy = ResultAsync.combine([entries, position]).map(
+    ([loaded, storyPosition]): WorldContext => ({
       entries: loaded,
       position: storyPosition,
     }),
   );
+  if (storage === undefined) return legacy;
+  return legacy.andThen((base) =>
+    loadStoryOrFallback(storage).andThen((story) =>
+      story === null
+        ? okAsync<WorldContext, TimelineStoreError>(base)
+        : enrichWithStory(storage, story, documentId, base),
+    ),
+  );
+}
+
+function isStorageError(error: StoryStoreError): error is StorageError {
+  return (
+    error.kind === "failure" ||
+    error.kind === "read_only" ||
+    error.kind === "not_found"
+  );
+}
+
+/**
+ * Loads the story bible, propagating storage failures while falling back to
+ * legacy world context if the bible JSON itself is malformed (`gatherBibleContext`
+ * surfaces bible validation errors on its own).
+ */
+function loadStoryOrFallback(
+  storage: StorageAdapter,
+): ResultAsync<Story | null, TimelineStoreError> {
+  return loadStory(storage)
+    .map((story): Story | null => story)
+    .orElse((error) =>
+      isStorageError(error)
+        ? errAsync<Story | null, TimelineStoreError>(error)
+        : okAsync<Story | null, TimelineStoreError>(null),
+    );
+}
+
+type ArticleSpec = {
+  readonly ref: {
+    readonly kind: "actor" | "object" | "entity";
+    readonly id: string;
+  };
+  readonly name: string;
+  readonly notes: string;
+  readonly documentId: string | undefined;
+  readonly entryKind: Kind;
+  readonly kindLabel: string;
+};
+
+function storyArticles(story: Story): ArticleSpec[] {
+  const out: ArticleSpec[] = [];
+  for (const actor of story.actors) {
+    out.push({
+      ref: { kind: "actor", id: actor.id },
+      name: actor.name,
+      notes: actor.notes,
+      documentId: actor.documentId,
+      entryKind: actor.kind,
+      kindLabel: KIND_DEFINITIONS[actor.kind].label,
+    });
+  }
+  for (const obj of story.objects) {
+    out.push({
+      ref: { kind: "object", id: obj.id },
+      name: obj.name,
+      notes: obj.notes,
+      documentId: obj.documentId,
+      entryKind: "note",
+      kindLabel: "Object",
+    });
+  }
+  for (const entity of story.entities) {
+    out.push({
+      ref: { kind: "entity", id: entity.id },
+      name: entity.name,
+      notes: entity.notes,
+      documentId: entity.documentId,
+      entryKind: entity.kind,
+      kindLabel: WORLD_ENTITY_KIND_WORDS[entity.kind],
+    });
+  }
+  return out;
+}
+
+function enrichWithStory(
+  storage: StorageAdapter,
+  story: Story,
+  documentId: string,
+  base: WorldContext,
+): ResultAsync<WorldContext, TimelineStoreError> {
+  const sceneIndex = story.scenes.findIndex((s) => s.documentId === documentId);
+  const scene = sceneIndex === -1 ? undefined : story.scenes[sceneIndex];
+  const position: StoryPosition =
+    base.position.kind === "scene"
+      ? base.position
+      : scene !== undefined
+        ? { kind: "bible_scene", scene: scene.id }
+        : { kind: "none" };
+
+  const articles = storyArticles(story).filter(
+    (article) => article.documentId !== documentId,
+  );
+  const docIds = [
+    ...new Set(
+      articles.flatMap((article) =>
+        article.documentId === undefined ? [] : [article.documentId],
+      ),
+    ),
+  ];
+
+  return loadArticleProse(storage, docIds).map((proseByDoc): WorldContext => {
+    const legacyByDoc = new Map(base.entries.map((e) => [e.documentId, e]));
+    const coveredLegacy = new Set<string>();
+    const revealedFactIds = collectRevealedFacts(story, sceneIndex);
+    const withheldFactIds = collectWithheldFacts(story, sceneIndex);
+    const linkedRefs =
+      scene === undefined ? new Set<string>() : sceneLinkedRefs(story, scene);
+
+    const unified: ContextEntry[] = articles.map((article) => {
+      const legacy =
+        article.documentId === undefined
+          ? undefined
+          : legacyByDoc.get(article.documentId);
+      if (legacy !== undefined) coveredLegacy.add(legacy.documentId);
+
+      const refText = formatRef(article.ref);
+      const aboutFacts = story.facts.filter((fact) =>
+        fact.about.some((target) => {
+          const resolved = resolveRef(story, target);
+          return (
+            resolved.kind === article.ref.kind && resolved.id === article.ref.id
+          );
+        }),
+      );
+      const revealedFacts: string[] = [];
+      const withheldFacts: string[] = [];
+      const plainFacts: string[] = [];
+      for (const fact of aboutFacts) {
+        const text = fact.text.trim();
+        if (text === "") continue;
+        if (revealedFactIds.has(fact.id)) {
+          revealedFacts.push(text);
+        } else if (withheldFactIds.has(fact.id)) {
+          withheldFacts.push(text);
+        } else {
+          plainFacts.push(text);
+        }
+      }
+
+      const drives =
+        article.ref.kind === "actor"
+          ? story.drives
+              .filter((d) => d.actorId === article.ref.id)
+              .map((d) => {
+                const want = d.want.trim();
+                const stakes = d.stakes.trim();
+                return stakes !== "" ? `${want} (stakes: ${stakes})` : want;
+              })
+              .filter((line) => line !== "")
+          : [];
+
+      const rawProse =
+        article.documentId === undefined
+          ? ""
+          : (proseByDoc.get(article.documentId) ?? "");
+      const aliases = mergeAliases(
+        legacy?.aliases ?? [],
+        extractAliases(
+          [article.notes, ...aboutFacts.map((f) => f.text), rawProse],
+          article.name,
+        ),
+        article.name,
+      );
+
+      const entryId = article.documentId ?? refText;
+      const entry: ContextEntry = {
+        documentId: entryId,
+        title: article.name.trim() || legacy?.title || article.ref.id,
+        version: FACTS_VERSION,
+        kind: legacy?.kind ?? article.entryKind,
+        template: legacy?.template ?? null,
+        canonicalName:
+          legacy?.canonicalName ??
+          canonicalizeName(article.name || article.ref.id),
+        formerNames: legacy?.formerNames ?? [],
+        aliases,
+        tags: legacy?.tags ?? [],
+        fields: legacy?.fields ?? {},
+        relations: legacy?.relations ?? [],
+        wiki: {
+          ref: refText,
+          kindLabel: article.kindLabel,
+          notes: article.notes.trim(),
+          facts: plainFacts,
+          revealedFacts,
+          withheldFacts,
+          drives,
+          prose: truncateProse(rawProse, MAX_ARTICLE_PROSE_CHARS),
+          linkedToScene: linkedRefs.has(refText),
+        },
+      };
+      return entry;
+    });
+
+    // Preserve unmigrated legacy entries in old worlds.
+    const remainingLegacy = base.entries.filter(
+      (entry) =>
+        !coveredLegacy.has(entry.documentId) &&
+        entry.documentId !== documentId &&
+        entry.kind !== "scene",
+    );
+
+    return {
+      entries: [...unified, ...remainingLegacy],
+      position,
+    };
+  });
+}
+
+function loadArticleProse(
+  storage: StorageAdapter,
+  documentIds: readonly string[],
+): ResultAsync<Map<string, string>, TimelineStoreError> {
+  return ResultAsync.combine(
+    documentIds.map((id) =>
+      storage.documents
+        .load(id)
+        .map((doc): readonly [string, string] => [
+          id,
+          extractActiveProse(doc.content),
+        ])
+        .orElse((error) =>
+          error.kind === "not_found"
+            ? okAsync<readonly [string, string], TimelineStoreError>([id, ""])
+            : errAsync<readonly [string, string], TimelineStoreError>(error),
+        ),
+    ),
+  ).map((pairs) => new Map(pairs));
+}
+
+function extractActiveProse(content: unknown): string {
+  const valid = validateDocument(content);
+  if (valid.isErr()) return "";
+  const kept: ContentDocument = valid.value.filter(
+    (block) => !(block.type === "ai_segment" && block.status === "generating"),
+  );
+  const projected = projectProse(kept);
+  return projected.isOk() ? projected.value.text.trim() : "";
+}
+
+function truncateProse(prose: string, limit: number): string {
+  const trimmed = prose.trim();
+  if (trimmed.length <= limit) return trimmed;
+  const slice = trimmed.slice(0, limit);
+  const lastSpace = slice.search(/\s+\S*$/);
+  const cut = lastSpace > limit * 0.5 ? slice.slice(0, lastSpace) : slice;
+  return `${cut.trimEnd()}…`;
+}
+
+function collectRevealedFacts(story: Story, sceneIndex: number): Set<string> {
+  const ids = new Set<string>();
+  if (sceneIndex <= 0) return ids;
+  for (const earlier of story.scenes.slice(0, sceneIndex)) {
+    for (const ref of earlier.reveals) {
+      if (ref.kind === "fact") ids.add(ref.id);
+    }
+  }
+  return ids;
+}
+
+function collectWithheldFacts(story: Story, sceneIndex: number): Set<string> {
+  const ids = new Set<string>();
+  if (sceneIndex < 0) return ids;
+  for (const upTo of story.scenes.slice(0, sceneIndex + 1)) {
+    for (const ref of upTo.withholds) {
+      if (ref.kind === "fact") ids.add(ref.id);
+    }
+  }
+  return ids;
+}
+
+function sceneLinkedRefs(story: Story, scene: Scene): Set<string> {
+  const refs = new Set<string>();
+  const add = (ref: Ref) => {
+    const resolved = resolveRef(story, ref);
+    if (
+      resolved.kind === "actor" ||
+      resolved.kind === "object" ||
+      resolved.kind === "entity"
+    ) {
+      refs.add(formatRef(resolved));
+    }
+  };
+  for (const actorId of scene.actors) add({ kind: "actor", id: actorId });
+  if (scene.viewpoint !== undefined) {
+    add({ kind: "actor", id: scene.viewpoint });
+  }
+  for (const kind of SCENE_LINK_KINDS) {
+    for (const ref of scene[kind]) add(ref);
+  }
+  return refs;
 }
 
 /**

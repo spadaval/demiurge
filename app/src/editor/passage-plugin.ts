@@ -1,0 +1,398 @@
+import {
+  createSlatePlugin,
+  ElementApi,
+  NodeApi,
+  RangeApi,
+  type SlateEditor,
+} from "platejs";
+
+/**
+ * Sidecar state transition recorded on a Slate history batch so undo and redo
+ * restore both the prose and its beat order or active branch version together.
+ */
+export type PassageTransition =
+  | {
+      readonly kind: "reorder";
+      readonly before: readonly string[];
+      readonly after: readonly string[];
+    }
+  | {
+      readonly kind: "branch_switch";
+      readonly branchId: string;
+      readonly beforeVersionId: string;
+      readonly afterVersionId: string;
+      readonly neighbours?: readonly {
+        id: string;
+        before: unknown;
+        after: unknown;
+      }[];
+      readonly beforeAssignments?: readonly (string | null)[];
+      readonly afterAssignments?: readonly (string | null)[];
+      readonly beforeLabel?: string;
+      readonly afterLabel?: string;
+      readonly beforeScope: unknown;
+      readonly afterScope: unknown;
+    };
+
+/** The two sides of an Enter or Backspace, in document order. */
+export type Paragraph = { readonly id: string; readonly text: string };
+export type BoundaryChange =
+  | { kind: "split"; whole: Paragraph; left: Paragraph; right: Paragraph }
+  | { kind: "merge"; whole: Paragraph; left: Paragraph; right: Paragraph };
+
+export interface PassageHooks {
+  /** Whether beat anchors are active for this document. */
+  readonly hasAnchors: () => boolean;
+  /** Returns the current anchor for `blockId`, or `undefined` if not in map. */
+  readonly getAnchor: (blockId: string) => string | null | undefined;
+  /** Assigns an anchor for a newly created top-level block ID. */
+  readonly assignAnchor: (blockId: string, beatId: string | null) => void;
+  readonly onBoundary?: (change: BoundaryChange) => void;
+  readonly onRename?: (previous: string, next: string) => void;
+  /** Notifies when undo or redo replays a tagged passage transition batch. */
+  readonly onTransition?: (
+    direction: "undo" | "redo",
+    transition: PassageTransition,
+  ) => void;
+  readonly hasInlineReadings: () => boolean;
+  /** UTF-16 offsets and text from the tree before the operation. */
+  readonly onTextEdit?: (
+    blockId: string,
+    before: string,
+    offset: number,
+    removed: number,
+    inserted: string,
+  ) => void;
+  /** Notifies after each Slate change batch (content or selection). */
+  readonly onEditorChange?: () => void;
+}
+
+export interface PassagePluginOptions {
+  readonly hooks: PassageHooks | null;
+}
+
+const TRANSITION_KEY = "wcPassageTransition" as const;
+
+type TaggedBatch = {
+  [TRANSITION_KEY]?: PassageTransition;
+};
+
+/**
+ * Tags the most recent undo batch with a passage transition. Stored as an own
+ * property on the batch so Plate's shallow copy (`{ ...batch, selectionAfter }`)
+ * preserves it across undo/redo cycles.
+ */
+export function tagLastUndoBatch(
+  editor: SlateEditor,
+  transition: PassageTransition,
+): void {
+  const batch = editor.history.undos.at(-1) as TaggedBatch | undefined;
+  if (!batch) return;
+  batch[TRANSITION_KEY] = transition;
+}
+
+function readBatchTransition(batch: unknown): PassageTransition | undefined {
+  if (typeof batch !== "object" || batch === null) return undefined;
+  return (batch as TaggedBatch)[TRANSITION_KEY];
+}
+
+function topBlockId(editor: SlateEditor, index: number): string | null {
+  const node = editor.children[index];
+  if (!node || !ElementApi.isElement(node) || typeof node.id !== "string") {
+    return null;
+  }
+  return node.id;
+}
+
+// A version replacement and its history replay supply their own exact
+// range transitions. Their internal node operations are not typing.
+const replacing = new WeakSet<SlateEditor>();
+export function withVersionReplacement(
+  editor: SlateEditor,
+  action: () => void,
+) {
+  if (replacing.has(editor)) return action();
+  replacing.add(editor);
+  try {
+    action();
+  } finally {
+    replacing.delete(editor);
+  }
+}
+
+/** Locate the boundary before a child, including insertion at the end of
+ * a link or paragraph (there need not be a leaf at the incoming path). */
+function offsetBefore(editor: SlateEditor, path: readonly number[]) {
+  let offset = 0;
+  for (let i = 1; i < path.length; i++) {
+    const parent = NodeApi.get(editor, path.slice(0, i));
+    if (!parent || !ElementApi.isElement(parent)) return null;
+    for (const child of parent.children.slice(0, path[i]))
+      offset += NodeApi.string(child).length;
+  }
+  return offset;
+}
+
+/**
+ * Keeps per-document passage anchors consistent across edits (split, paste,
+ * replace, container unwrap, insert) and coordinates undo/redo of beat
+ * reorders and alternative switches. Does nothing when no hooks are attached.
+ */
+export const PassagePlugin = createSlatePlugin({
+  key: "wcPassages",
+  options: { hooks: null } as PassagePluginOptions,
+}).overrideEditor(
+  ({
+    editor,
+    getOptions,
+    api: { onChange },
+    tf: { apply, insertData, undo, redo },
+  }) => {
+    const paragraph = (index: number): Paragraph | null => {
+      const id = topBlockId(editor, index);
+      const node = editor.children[index];
+      return node && id ? { id, text: NodeApi.string(node) } : null;
+    };
+    let insertingData = 0;
+    let lastRemoved: { index: number; anchor: string | null } | null = null;
+
+    return {
+      api: {
+        onChange(options) {
+          onChange(options);
+          getOptions().hooks?.onEditorChange?.();
+        },
+      },
+      transforms: {
+        insertData(dataTransfer) {
+          const hooks = getOptions().hooks;
+          if (!hooks || !hooks.hasAnchors()) {
+            insertData(dataTransfer);
+            return;
+          }
+          let targetAnchor: string | null = null;
+          if (editor.selection) {
+            const start = RangeApi.start(editor.selection);
+            const startIndex = start.path[0];
+            if (startIndex !== undefined) {
+              const id = topBlockId(editor, startIndex);
+              if (id !== null) targetAnchor = hooks.getAnchor(id) ?? null;
+            }
+          }
+          insertingData++;
+          try {
+            insertData(dataTransfer);
+          } finally {
+            insertingData--;
+          }
+          if (insertingData === 0 && hooks.hasAnchors()) {
+            for (let i = 0; i < editor.children.length; i++) {
+              const id = topBlockId(editor, i);
+              if (id !== null && hooks.getAnchor(id) === undefined) {
+                hooks.assignAnchor(id, targetAnchor);
+              }
+            }
+          }
+        },
+
+        apply(operation) {
+          const hooks = getOptions().hooks;
+          if (!hooks) {
+            apply(operation);
+            return;
+          }
+          if (
+            (operation.type === "insert_text" ||
+              operation.type === "remove_text" ||
+              operation.type === "insert_node" ||
+              operation.type === "remove_node") &&
+            operation.path.length > 1 &&
+            !replacing.has(editor) &&
+            hooks.hasInlineReadings()
+          ) {
+            const block = paragraph(operation.path[0] ?? 0);
+            const prefix = offsetBefore(editor, operation.path);
+            if (block && prefix !== null) {
+              const isText =
+                operation.type === "insert_text" ||
+                operation.type === "remove_text";
+              const text = isText
+                ? operation.text
+                : NodeApi.string(operation.node);
+              const inserting =
+                operation.type === "insert_text" ||
+                operation.type === "insert_node";
+              if (text.length)
+                hooks.onTextEdit?.(
+                  block.id,
+                  block.text,
+                  prefix + (isText ? operation.offset : 0),
+                  inserting ? 0 : text.length,
+                  inserting ? text : "",
+                );
+            }
+          }
+          if (editor.operations.length === 0) {
+            lastRemoved = null;
+          }
+          if (operation.type === "split_node" && operation.path.length === 1) {
+            const index = operation.path[0];
+            const whole = index === undefined ? null : paragraph(index);
+            lastRemoved = null;
+            apply(operation);
+            if (index !== undefined) {
+              const firstId = topBlockId(editor, index);
+              const secondId = topBlockId(editor, index + 1);
+              if (firstId !== null && secondId !== null) {
+                if (hooks.hasAnchors()) {
+                  const firstAnchor = hooks.getAnchor(firstId);
+                  const secondAnchor = hooks.getAnchor(secondId);
+                  if (firstAnchor !== undefined && secondAnchor === undefined) {
+                    hooks.assignAnchor(secondId, firstAnchor);
+                  } else if (
+                    secondAnchor !== undefined &&
+                    firstAnchor === undefined
+                  ) {
+                    hooks.assignAnchor(firstId, secondAnchor);
+                  }
+                }
+                const left = paragraph(index);
+                const right = paragraph(index + 1);
+                if (whole && left && right)
+                  hooks.onBoundary?.({ kind: "split", whole, left, right });
+              }
+            }
+            return;
+          }
+
+          if (operation.type === "merge_node" && operation.path.length === 1) {
+            const index = operation.path[0] ?? 0;
+            const left = paragraph(index - 1);
+            const right = paragraph(index);
+            lastRemoved = null;
+            apply(operation);
+            const whole = paragraph(index - 1);
+            if (whole && left && right)
+              hooks.onBoundary?.({ kind: "merge", whole, left, right });
+            return;
+          }
+          if (
+            operation.type === "set_node" &&
+            operation.path.length === 1 &&
+            "id" in operation.newProperties
+          ) {
+            const index = operation.path[0] ?? 0;
+            const before = topBlockId(editor, index);
+            apply(operation);
+            const after = topBlockId(editor, index);
+            if (before && after && before !== after)
+              hooks.onRename?.(before, after);
+            return;
+          }
+          if (insertingData > 0) {
+            apply(operation);
+            return;
+          }
+
+          if (operation.type === "remove_node" && operation.path.length === 1) {
+            const index = operation.path[0];
+            if (index !== undefined && hooks.hasAnchors()) {
+              const id = topBlockId(editor, index);
+              const anchor = id !== null ? (hooks.getAnchor(id) ?? null) : null;
+              lastRemoved = { index, anchor };
+            }
+            apply(operation);
+            return;
+          }
+
+          if (
+            operation.type === "move_node" &&
+            operation.path.length === 2 &&
+            operation.newPath.length === 1
+          ) {
+            const parentIndex = operation.path[0];
+            const destIndex = operation.newPath[0];
+            let parentAnchor: string | null = null;
+            if (parentIndex !== undefined && hooks.hasAnchors()) {
+              const parentId = topBlockId(editor, parentIndex);
+              if (parentId !== null) {
+                parentAnchor = hooks.getAnchor(parentId) ?? null;
+              }
+            }
+            lastRemoved = null;
+            apply(operation);
+            if (destIndex !== undefined && hooks.hasAnchors()) {
+              const liftedId = topBlockId(editor, destIndex);
+              if (
+                liftedId !== null &&
+                hooks.getAnchor(liftedId) === undefined
+              ) {
+                hooks.assignAnchor(liftedId, parentAnchor);
+              }
+            }
+            return;
+          }
+
+          if (operation.type === "insert_node" && operation.path.length === 1) {
+            const index = operation.path[0];
+            const replacementAnchor =
+              lastRemoved !== null && lastRemoved.index === index
+                ? lastRemoved.anchor
+                : undefined;
+            lastRemoved = null;
+            apply(operation);
+            if (index !== undefined && hooks.hasAnchors()) {
+              const insertedId = topBlockId(editor, index);
+              if (
+                insertedId !== null &&
+                hooks.getAnchor(insertedId) === undefined
+              ) {
+                if (replacementAnchor !== undefined) {
+                  hooks.assignAnchor(insertedId, replacementAnchor);
+                } else {
+                  const neighborIndex = index > 0 ? index - 1 : 1;
+                  const neighborId = topBlockId(editor, neighborIndex);
+                  const anchor =
+                    neighborId !== null
+                      ? (hooks.getAnchor(neighborId) ?? null)
+                      : null;
+                  hooks.assignAnchor(insertedId, anchor);
+                }
+              }
+            }
+            return;
+          }
+
+          if (operation.type !== "set_selection") {
+            lastRemoved = null;
+          }
+          apply(operation);
+        },
+
+        undo() {
+          const hooks = getOptions().hooks;
+          const beforeLen = editor.history.undos.length;
+          const transition = readBatchTransition(editor.history.undos.at(-1));
+          if (transition?.kind === "branch_switch")
+            withVersionReplacement(editor, undo);
+          else undo();
+          if (hooks && transition && editor.history.undos.length < beforeLen) {
+            hooks.onTransition?.("undo", transition);
+          }
+        },
+
+        redo() {
+          const hooks = getOptions().hooks;
+          const beforeLen = editor.history.redos.length;
+          const transition = readBatchTransition(editor.history.redos.at(-1));
+          if (transition?.kind === "branch_switch")
+            withVersionReplacement(editor, redo);
+          else redo();
+          if (hooks && transition && editor.history.redos.length < beforeLen) {
+            hooks.onTransition?.("redo", transition);
+          }
+        },
+      },
+    };
+  },
+);

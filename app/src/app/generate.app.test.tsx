@@ -792,6 +792,9 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
   await type(input("model-name"), "Moved");
   const moved = `http://127.0.0.1:${server.port}/v1`;
   await type(input("model-base-url"), moved);
+  // The new host must only see credentials supplied for it.
+  expect(input("model-api-key").value).toBe("");
+  await type(input("model-api-key"), "moved-key");
   await click(button("Save", ".settings"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
   await click(query(".tab a"));
@@ -818,7 +821,7 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
     "the regenerated output",
   );
   expect(received).toHaveLength(2);
-  expect(received[1]?.auth).toBe(`Bearer ${KEY}`);
+  expect(received[1]?.auth).toBe("Bearer moved-key");
   // Regenerate from the caption says where it went.
   expect(query(".notices")?.textContent).toContain(RETARGETED);
   expect(await storedRequests()).toBe(before + 1);
@@ -1163,4 +1166,74 @@ test("a request put together at the caret during a section change is the one sho
   expect(JSON.stringify(shown?.record.request.body)).not.toContain(
     "## People in it",
   );
+});
+
+test("Writing tools keep a generated rewrite beside the active text, and save inserted prose with provenance", async () => {
+  await render(withProfile());
+  const editor = await caretInP2();
+  await act(async () =>
+    editor.tf.select({
+      anchor: { path: [2, 0], offset: 0 },
+      focus: { path: [2, 0], offset: 5 },
+    }),
+  );
+  await click(button("Write & revise"));
+  const job = query<HTMLSelectElement>(".writing-body select");
+  if (!job) throw new Error("missing action");
+  await act(async () => {
+    job.value = "Rewrite";
+    job.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  scripts.push(stream("Dusk"));
+  await click(button("Rewrite"));
+  await until(() => !!button("Keep as alternative"), "a generated version");
+  expect(JSON.stringify(received[0]?.body)).toContain("Rewrite the excerpt");
+  await click(button("Keep as alternative"));
+  await until(() => !!query(".writing-body output"));
+  expect(JSON.stringify(editor.children)).not.toContain("Dusk");
+  const records = (
+    await storage.annotations.listForDocument("doc1")
+  )._unsafeUnwrap();
+  expect(
+    JSON.stringify(records.find((r) => r.kind === "passage_branches")),
+  ).toContain("Dusk");
+  await click(button("Insert after passage"));
+  expect(plateText(plates()[0])).toBe("Dusk");
+  expect(
+    (await storage.annotations.listForDocument("doc1"))
+      ._unsafeUnwrap()
+      .some((a) => a.kind === "ai_provenance"),
+  ).toBe(true);
+});
+
+test("Brainstorm uses its own raw completion model and guidance without calling the agent", async () => {
+  await render(withProfile());
+  const session = workspace.session("doc1");
+  if (!session) throw new Error("missing session");
+  services.models.ideas.save({
+    ...PROFILE,
+    name: "ideas",
+    model: "creative",
+    layout: "completion",
+    guidance: "Be concrete.",
+    contextTokens: 2048,
+  });
+  scripts.push(
+    () =>
+      new Response(
+        'data: {"choices":[{"text":"Kestrel","finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      ),
+  );
+  const result = await services.generation.tryText(
+    session,
+    "Suggest a name",
+    true,
+    new AbortController().signal,
+    () => {},
+  );
+  expect(result.ok && result.text).toBe("Kestrel");
+  expect(received[0]?.path).toBe("/v1/completions");
+  expect(received[0]?.body).toMatchObject({ model: "creative" });
+  expect(JSON.stringify(received[0]?.body)).toContain("Be concrete.");
+  expect(JSON.stringify(received[0]?.body)).not.toContain(KEY);
 });

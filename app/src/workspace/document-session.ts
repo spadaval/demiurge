@@ -98,6 +98,8 @@ export interface SidecarWrites {
 export interface DocumentSession {
   readonly documentId: string;
   readonly editor: DocumentEditor;
+  readonly connection: StorageConnection;
+  readonly now: () => number;
   readonly title: Store<string>;
   readonly status: Store<SaveStatus>;
   readonly readOnly: boolean;
@@ -115,6 +117,9 @@ export interface DocumentSession {
    * this attempt. Does nothing in a read-only session.
    */
   saveWith(writes: SidecarWrites): Promise<SaveStatus>;
+  /** Capture editor metadata in the same batch as the exact content it describes.
+   * Called even if flush runs before Slate's deferred change notification. */
+  onSaving(collect: () => AnnotationRecord | null): () => void;
   hasUnsavedChanges(): boolean;
   /** Stops saving. Call `flush` first. */
   dispose(): void;
@@ -238,6 +243,7 @@ function createSession(
   let disposed = false;
 
   /** Sidecar writes waiting for the next successful save. */
+  const collectors = new Set<() => AnnotationRecord | null>();
   const pendingAnnotations = new Map<string, AnnotationRecord>();
   /** Compared by identity, so a request made during a save isn't lost. */
   let pendingSnapshot: { reason: SnapshotReason } | null = null;
@@ -288,6 +294,10 @@ function createSession(
       content: content.value as JsonValue,
       updatedAt: options.now(),
     };
+    for (const collect of collectors) {
+      const record = collect();
+      if (record) pendingAnnotations.set(record.id, record);
+    }
     const annotations = [...pendingAnnotations.values()];
     const snapshot = pendingSnapshot;
     const writes: BatchWrite[] = [
@@ -386,6 +396,8 @@ function createSession(
   return {
     documentId: stored.id,
     editor,
+    connection,
+    now: options.now,
     title,
     status,
     readOnly,
@@ -396,6 +408,10 @@ function createSession(
       changed();
     },
     flush,
+    onSaving(collect) {
+      collectors.add(collect);
+      return () => collectors.delete(collect);
+    },
     saveWith(writes) {
       if (readOnly || disposed) return Promise.resolve(status.get());
       for (const annotation of writes.annotations ?? []) {
