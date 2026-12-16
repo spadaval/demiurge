@@ -45,3 +45,4 @@ No live provider account was used. The model and subscription tests use scripted
 - 1-gkvq.1: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
 - 1-gkvq.2: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
 - 1-gkvq.3: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
+- 1-gkvq.4: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
