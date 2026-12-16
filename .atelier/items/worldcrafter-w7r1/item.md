@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-w7r1
 title: Write, branch and review a manuscript offline with grounded world context and separate agent and prose models
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
