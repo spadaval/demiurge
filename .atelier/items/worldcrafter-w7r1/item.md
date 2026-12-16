@@ -40,6 +40,10 @@ From app, bun run check passed with 2,059 tests across 110 files, including worl
 
 No live provider account was used. The model and subscription tests use scripted transports and Pi's faux provider. Input budgets are estimates. Preview drafts must be inserted or kept before leaving the sheet. Passage alternatives share one world. The new origin requires a world-file transfer for existing data. Sync and the hosted inference proxy are disabled on that origin. Deployment and HTTPS verification follow review.
 
+After review, noncontiguous replacements are refused before any mutation. A direct edit of Original creates a new editable reading. Other edits refresh the active reading and are saved in the same batch as its manuscript. Inline offsets track Slate text operations, including replacements at either boundary, and replacements require matching context at those exact offsets. Editing an active version and switching to another now use the same undoable operation. The independent editor retains its draft and refuses a stale save if the manuscript changed that reading.
+
+The 17 new regressions include every reported case, immediate save and reopening, adjacent selections, undo and redo, and concurrent changes. The second bun run check passed 2,076 tests across 110 files. Rebuilt the app and repeated the offline flows in Chromium. Editing the first of two identical words, reloading offline, restoring Original, then switching back preserved both readings and left the last word intact. A disputed citation and a confirmed Wiki link also survived offline reload. Chromium reported no installability errors.
+
 ### Responses
 
 - 1-gkvq.1: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
