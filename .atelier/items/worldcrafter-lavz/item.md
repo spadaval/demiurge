@@ -47,3 +47,4 @@ All 2,125 tests passed, including native Git adoption after a recovery snapshot,
 ### Responses
 
 - 1-q69p.1: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
+- 1-q69p.2: fixed in 629116db4ee231afe07261d0e9eb0b6dfc27a99f
