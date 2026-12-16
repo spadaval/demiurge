@@ -17,7 +17,7 @@ Four tools appear above the prose in scenes and articles.
 - **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
 - **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
 
-The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World File → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
 ## Try a different ending
 
@@ -29,9 +29,17 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 ## Choose models
 
-Under **Settings → Models & Samplers**, save a Writing profile. Agent & Talk and Brainstorm follow it until you save their own profiles. A small creative model can receive plain completion prompts with your guidance, while a chat model handles tool calls. For a small context window, enter its size in tokens and reserve output with `max_tokens`. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
+Open **Settings** and choose the job you want to configure. Each world keeps its own settings in this browser.
 
-Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI buttons use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
+- **Writing** controls drafting, revision and continuations. You can give the model recurring writing guidance and choose chat or raw completion.
+- **Agent & Talk** controls the model for discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit here for new Talk sessions. Existing sessions keep their instructions.
+- **Brainstorm** controls suggestions such as names and lore.
+
+Agent & Talk and Brainstorm can share the Writing model or use separate connections. You can set up either one first. When Talk shares Writing, it reserves 2,000 tokens for a reply. A dedicated agent uses its own output limit. A model or sampler saved as a profile default in a Talk request takes precedence for new sessions.
+
+For a small context window, enter its size in tokens and reserve room for output. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
+
+Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
 
 ### Local subscription edition
 
