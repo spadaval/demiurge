@@ -41,3 +41,7 @@ The production build and Cloudflare dry run succeeded. Type checking, lint and a
 Back and Forward now restore the Settings section named in the URL. Returning to that pane from another pane keeps the same controls under the pointer. Keyboard focus follows a tab moved across panes. I verified those interactions in Chromium, including a first-click backup download. Tests also cover transferring unsaved prose and an unsent discussion draft.
 
 The review caught a drop across two chapters with the same title. The sidebar now checks the full span between the scenes, and a regression test verifies the stored order both after a refused drop and after a valid move. I also fixed the deferred backup shortcut. Ctrl-click and Cmd-click keep the World File destination when opening Settings beside the manuscript. Both shortcuts have tests, and Ctrl-click opened World File and exported the backup in Chromium.
+
+### Responses
+
+- 1-qxbo.1: fixed in 74b524cc117204ec818c013c307dfccff6ff8c3c
