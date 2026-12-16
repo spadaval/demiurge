@@ -1,3 +1,8 @@
+import { Plus, UserRoundPlus } from "lucide-react";
+import type { CommandError } from "~/workspace/workspace";
+import { describeCommandError } from "./environment";
+import { useNewScene } from "./rail";
+import { ReportMark, viewIcons } from "./view-icons";
 /**
  * The World inspector (DESIGN.md, World Inspector): the story bible read as
  * the edition's appendix, five ledgers and a detail sheet per record, in the
@@ -153,7 +158,11 @@ function Inspector({
   return (
     <InspectorContext value={data}>
       <BibleEditsProvider sheet={atText(at)}>
-        <article className="sheet inspector-sheet" aria-label="World inspector">
+        <article
+          className="sheet inspector-sheet"
+          data-view={at.kind === "view" ? at.view : undefined}
+          aria-label="World inspector"
+        >
           {at.kind === "view" && <ViewSheet view={at.view} />}
           {at.kind === "record" &&
             (isArticleSubject(at.ref) && refExists(story, at.ref) ? (
@@ -418,6 +427,174 @@ function Dotted({ items }: { items: readonly ReactNode[] }) {
 
 // ── The five views ───────────────────────────────────────────────────────
 
+const reports = {
+  cast: {
+    group: "Story planning",
+    description: "People, organizations and the goals that drive them.",
+    empty: "Who shapes your story?",
+    hint: "Add a character to start the cast. Their profile will also appear in your World Wiki.",
+    action: "Add character",
+    field: "Character name",
+  },
+  timeline: {
+    group: "Story planning",
+    description:
+      "Events in chronological order and the quantities that change over time.",
+    empty: "When does your story begin?",
+    hint: "Record an event, then compare where it falls in time with the scenes that tell it.",
+    action: "Add event",
+    field: "Event name",
+  },
+  "reader-order": {
+    group: "Story planning",
+    description:
+      "Follow scenes as the reader encounters them, including flashbacks and reveals.",
+    empty: "Start the manuscript",
+    hint: "Create a scene to see where it falls in the narrative. Drag scenes in the sidebar to change their order.",
+    action: "New scene",
+    field: "Scene",
+  },
+  questions: {
+    group: "Continuity",
+    description:
+      "Track decisions about the story and compare possible answers.",
+    empty: "What’s still undecided?",
+    hint: "Keep a question here while you write. You can choose an answer later or leave it open.",
+    action: "Add question",
+    field: "Question",
+  },
+  contradictions: {
+    group: "Continuity",
+    description:
+      "Review conflicting accounts, facts and dates across your world.",
+    empty: "No contradictions recorded",
+    hint: "When two accounts disagree, flag the conflict here so you can revisit it while writing.",
+    action: "Flag a conflict",
+    field: "What conflicts?",
+  },
+} satisfies Record<InspectorView, object>;
+
+function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
+  const { writable, edit, pending } = useBibleEdits();
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<CommandError | null>(null);
+  const newScene = useNewScene(setError);
+  const report = reports[view];
+  const Icon = view === "cast" ? UserRoundPlus : Plus;
+  const save = async () => {
+    const name = text.trim();
+    if (!name || pending) return;
+    const id = nanoid(10);
+    const command: StoryCommand =
+      view === "cast"
+        ? { type: "addActor", kind: "person", id, name, notes: "" }
+        : view === "timeline"
+          ? { type: "addEvent", id, label: name, summary: "" }
+          : {
+              type: "addOpenQuestion",
+              id,
+              question: name,
+              about: [],
+              conflict: view === "contradictions",
+            };
+    if (await edit(command, `Added “${name}”.`)) {
+      setText("");
+      setAdding(false);
+    }
+  };
+  return (
+    <div className={empty ? "report-start" : "report-add"}>
+      {empty && (
+        <>
+          <ReportMark view={view} />
+          <h2>{report.empty}</h2>
+          {writable && <p>{report.hint}</p>}
+        </>
+      )}
+      {writable &&
+        (adding ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <label>
+              {report.field}
+              <input
+                ref={focusNewRecord}
+                value={text}
+                disabled={pending}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setAdding(false);
+                }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="button button-primary"
+              disabled={pending || !text.trim()}
+            >
+              {report.action}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={() => setAdding(false)}
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            className={empty ? "button button-primary" : "button"}
+            disabled={pending}
+            onClick={() =>
+              view === "reader-order" ? void newScene() : setAdding(true)
+            }
+          >
+            <Icon size={17} aria-hidden="true" />
+            {report.action}
+          </button>
+        ))}
+      {error && <p role="alert">{describeCommandError(error)}</p>}
+    </div>
+  );
+}
+
+function focusNewRecord(element: HTMLInputElement | null) {
+  element?.focus();
+}
+
+function ReportHead({
+  view,
+  empty,
+  children,
+}: {
+  view: InspectorView;
+  empty: boolean;
+  children: ReactNode;
+}) {
+  const Icon = viewIcons[view];
+  return (
+    <header className="sheet-head inspector-head report-head">
+      <div className="report-label">
+        <Icon size={16} aria-hidden="true" />
+        {reports[view].group}
+      </div>
+      <h1 className="sheet-title">{viewTitle(view)}</h1>
+      <p className="inspector-lede">{reports[view].description}</p>
+      {!empty && <p className="report-summary">{children}</p>}
+      <EditReport />
+      <ReportStart key={view} view={view} empty={empty} />
+    </header>
+  );
+}
+
 function ViewSheet({ view }: { view: InspectorView }) {
   switch (view) {
     case "cast":
@@ -440,24 +617,23 @@ function CastView() {
   const orphans = story.drives.filter(
     (d) => d.actorId === null || !refExists(story, actor(d.actorId)),
   );
-  const driveless = story.actors.filter(
-    (a) => !story.drives.some((d) => d.actorId === a.id),
-  ).length;
   return (
     <>
-      <SheetHead title={viewTitle("cast")}>
-        {plural(story.actors.length, "actor")},{" "}
-        {plural(story.drives.length, "drive")}.
-        {driveless > 0 &&
-          ` ${plural(driveless, "actor has", "actors have")} no drive yet.`}
-      </SheetHead>
+      <ReportHead
+        view="cast"
+        empty={story.actors.length === 0 && story.drives.length === 0}
+      >
+        {[
+          people.length ? plural(people.length, "character") : null,
+          groups.length ? plural(groups.length, "organization") : null,
+          story.drives.length
+            ? plural(story.drives.length, "motivation")
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </ReportHead>
       <div className="ledger">
-        {story.actors.length === 0 && story.drives.length === 0 && (
-          <Empty>
-            No actors yet. People and organisations with wants appear here with
-            their drives.
-          </Empty>
-        )}
         {people.length > 0 && (
           <LedgerGroup label="Characters" count={people.length}>
             {people.map((a) => (
@@ -498,6 +674,25 @@ function ActorRows({ actor: a }: { actor: Actor }) {
     turns > 0 && plural(turns, "turn"),
   ].filter((c): c is string => typeof c === "string");
   const self = actor(a.id);
+  const { writable, edit, pending } = useBibleEdits();
+  const [want, setWant] = useState<string | null>(null);
+  const add = async () => {
+    if (!want?.trim() || pending) return;
+    if (
+      await edit(
+        {
+          type: "addDrive",
+          id: nanoid(10),
+          actorId: a.id,
+          want: want.trim(),
+          method: "",
+          stakes: "",
+        },
+        `Added a motivation for ${a.name}.`,
+      )
+    )
+      setWant(null);
+  };
   return (
     <>
       <LedgerRow
@@ -514,8 +709,58 @@ function ActorRows({ actor: a }: { actor: Actor }) {
             />
           ) : null,
         ]}
-        meta={drives.length === 0 ? "no drive yet" : undefined}
+        meta={
+          writable && want === null ? (
+            <button
+              type="button"
+              className="edit-action"
+              onClick={() => setWant("")}
+              aria-label={`Add motivation for ${a.name}`}
+              disabled={pending}
+            >
+              <Plus size={13} /> Add motivation
+            </button>
+          ) : undefined
+        }
       />
+      {writable && want !== null && (
+        <li className="motivation-row">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void add();
+            }}
+          >
+            <label>
+              What does {a.name} want?
+              <input
+                ref={focusNewRecord}
+                value={want}
+                disabled={pending}
+                onChange={(e) => setWant(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setWant(null);
+                }}
+              />
+            </label>
+            <button
+              className="button button-primary"
+              disabled={pending || !want.trim()}
+              type="submit"
+            >
+              Save
+            </button>
+            <button
+              className="button"
+              disabled={pending}
+              type="button"
+              onClick={() => setWant(null)}
+            >
+              Cancel
+            </button>
+          </form>
+        </li>
+      )}
       {drives.map((d) => (
         <DriveRow key={d.id} drive={d} sub />
       ))}
@@ -602,17 +847,11 @@ function QuestionsView() {
   const tally = (status: string) => statuses.filter((s) => s === status).length;
   return (
     <>
-      <SheetHead title={viewTitle("questions")}>
+      <ReportHead view="questions" empty={story.openQuestions.length === 0}>
         {plural(story.openQuestions.length, "question")}: {tally("open")} open,{" "}
         {tally("answered")} answered, {tally("left open")} left open.
-      </SheetHead>
+      </ReportHead>
       <div className="ledger">
-        {story.openQuestions.length === 0 && (
-          <Empty>
-            No open questions. What the story hasn't decided yet is held here,
-            with its candidate answers.
-          </Empty>
-        )}
         {rest.length > 0 && (
           <LedgerGroup label="Questions" count={rest.length}>
             {rest.map((q) => (
@@ -1392,17 +1631,14 @@ function TimelineView() {
   );
   return (
     <>
-      <SheetHead title={viewTitle("timeline")}>
+      <ReportHead
+        view="timeline"
+        empty={story.timeline.events.length === 0 && story.counts.length === 0}
+      >
         {plural(story.timeline.events.length, "event")}, {placed.length} placed
         in time. {plural(story.counts.length, "count")}.
-      </SheetHead>
+      </ReportHead>
       <div className="ledger">
-        {story.timeline.events.length === 0 && (
-          <Empty>
-            No events yet. What happens in the story's world appears here in
-            story order.
-          </Empty>
-        )}
         {placed.length > 0 && (
           <LedgerGroup label="Timeline" count={placed.length}>
             {placed.map(row)}
@@ -1413,7 +1649,9 @@ function TimelineView() {
             {unplaced.map(row)}
           </LedgerGroup>
         )}
-        <CountsLedger />
+        {(story.timeline.events.length > 0 || story.counts.length > 0) && (
+          <CountsLedger />
+        )}
       </div>
     </>
   );
@@ -1489,18 +1727,16 @@ function ReaderOrderView() {
   };
   return (
     <>
-      <SheetHead title={viewTitle("reader-order")}>
+      <ReportHead
+        view="reader-order"
+        empty={rows.length === 0 && questions.length === 0}
+      >
         {plural(rows.length, "scene")} in reading order,{" "}
         {rows.filter((r) => r.flashback).length} going back in time.{" "}
         {plural(questions.length, "reader question")}.
-      </SheetHead>
+      </ReportHead>
       <div className="ledger reader-order">
-        {rows.length === 0 ? (
-          <Empty>
-            No scenes yet. Scenes appear here in the order the reader meets
-            them, beside where each falls in story time.
-          </Empty>
-        ) : (
+        {rows.length === 0 ? null : (
           <LedgerGroup label="Reading order" count={rows.length}>
             {rows.map((r) => (
               <SceneLedgerRow key={r.scene.id} row={r} />
@@ -1508,69 +1744,73 @@ function ReaderOrderView() {
           </LedgerGroup>
         )}
         {rows.length > 0 && <SheetSpark rows={rows} />}
-        <div className="reader-questions">
-          {questions.length === 0 ? (
-            <LedgerGroup label="Reader questions" count={0}>
-              <li>
-                <Empty>
-                  No reader questions. What the reader is waiting to learn is
-                  listed here with the scenes that open and answer it.
-                </Empty>
-              </li>
-            </LedgerGroup>
-          ) : (
-            <LedgerGroup label="Reader questions" count={questions.length}>
-              {questions.map((q) => (
-                <LedgerRow
-                  key={q.id}
-                  lead={
-                    <RecordRef subject={{ kind: "readerQuestion", id: q.id }} />
-                  }
-                  lines={[
-                    <Dotted
-                      key="at"
-                      items={[
-                        q.opens === undefined ? (
-                          <span key="opens" className="gap">
-                            never opens
-                          </span>
-                        ) : (
-                          <>opens in {scene(q.opens)}</>
-                        ),
-                        q.answered === undefined ? (
-                          "not answered"
-                        ) : (
-                          <>answered in {scene(q.answered)}</>
-                        ),
-                      ]}
-                    />,
-                  ]}
-                />
-              ))}
-            </LedgerGroup>
-          )}
-          {breaks.length > 0 && (
-            <LedgerGroup label="Breaks" count={breaks.length}>
-              {breaks.map((q) => (
-                <LedgerRow
-                  key={q.id}
-                  lead={
-                    <>
-                      Answered in {scene(q.answered)} before it opens in{" "}
-                      {scene(q.opens)}
-                    </>
-                  }
-                  lines={[
-                    <RecordRef
-                      key="q"
-                      subject={{ kind: "readerQuestion", id: q.id }}
-                    />,
-                  ]}
-                />
-              ))}
-            </LedgerGroup>
-          )}
-        </div>
+        {(rows.length > 0 || questions.length > 0) && (
+          <div className="reader-questions">
+            {questions.length === 0 ? (
+              <LedgerGroup label="Reader questions" count={0}>
+                <li>
+                  <Empty>
+                    No reader questions. What the reader is waiting to learn is
+                    listed here with the scenes that open and answer it.
+                  </Empty>
+                </li>
+              </LedgerGroup>
+            ) : (
+              <LedgerGroup label="Reader questions" count={questions.length}>
+                {questions.map((q) => (
+                  <LedgerRow
+                    key={q.id}
+                    lead={
+                      <RecordRef
+                        subject={{ kind: "readerQuestion", id: q.id }}
+                      />
+                    }
+                    lines={[
+                      <Dotted
+                        key="at"
+                        items={[
+                          q.opens === undefined ? (
+                            <span key="opens" className="gap">
+                              never opens
+                            </span>
+                          ) : (
+                            <>opens in {scene(q.opens)}</>
+                          ),
+                          q.answered === undefined ? (
+                            "not answered"
+                          ) : (
+                            <>answered in {scene(q.answered)}</>
+                          ),
+                        ]}
+                      />,
+                    ]}
+                  />
+                ))}
+              </LedgerGroup>
+            )}
+            {breaks.length > 0 && (
+              <LedgerGroup label="Breaks" count={breaks.length}>
+                {breaks.map((q) => (
+                  <LedgerRow
+                    key={q.id}
+                    lead={
+                      <>
+                        Answered in {scene(q.answered)} before it opens in{" "}
+                        {scene(q.opens)}
+                      </>
+                    }
+                    lines={[
+                      <RecordRef
+                        key="q"
+                        subject={{ kind: "readerQuestion", id: q.id }}
+                      />,
+                    ]}
+                  />
+                ))}
+              </LedgerGroup>
+            )}
+          </div>
+        )}
       </div>
     </>
   );
@@ -1667,18 +1907,11 @@ function ContradictionsView() {
   const { story, contradictions } = useInspector();
   return (
     <>
-      <SheetHead title={viewTitle("contradictions")}>
-        {contradictions.length === 0
-          ? "None kept."
-          : `${plural(contradictions.length, "contradiction")} kept. Each is story material to work on, not an error.`}
-      </SheetHead>
+      <ReportHead view="contradictions" empty={contradictions.length === 0}>
+        {plural(contradictions.length, "contradiction")} recorded.
+      </ReportHead>
       <div className="ledger">
-        {contradictions.length === 0 ? (
-          <Empty>
-            No contradictions kept. When two records disagree, they are held
-            here.
-          </Empty>
-        ) : (
+        {contradictions.length === 0 ? null : (
           <LedgerGroup label="Kept" count={contradictions.length}>
             {contradictions.map((c) => {
               const refs = contradictionRefs(story, c);

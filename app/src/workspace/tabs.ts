@@ -63,8 +63,7 @@ export const sheetName = (id: string) =>
   isSheetTab(id) ? id.slice(SHEET_PREFIX.length) : null;
 
 /**
- * The World lens tab, which every inspector view and bible record shares
- * within a pane (DESIGN.md, Sheets): `sheet:world/<at>`.
+ * Each inspector view and bible record has its own tab: `sheet:world/<at>`.
  */
 const WORLD_PREFIX = sheetTab("world/");
 
@@ -74,24 +73,10 @@ export const worldTab = (at: string) => `${WORLD_PREFIX}${at}`;
 export const worldTabAt = (id: string) =>
   id.startsWith(WORLD_PREFIX) ? id.slice(WORLD_PREFIX.length) : null;
 
-/** Tabs that share one slot in a pane: a pane has one World lens tab. */
-const sameSlot = (a: string, b: string) =>
-  a === b || (worldTabAt(a) !== null && worldTabAt(b) !== null);
-
-/**
- * Opens `id` after the active tab (or at the end) and makes it active. A
- * World lens tab replaces the pane's lens tab where it stands.
- */
+/** Keep each open record and report available for comparison. */
 export function openTab(state: TabsState, id: string): TabsState {
   if (state.open.includes(id)) {
     return state.active === id ? state : { ...state, active: id };
-  }
-  const slot = state.open.findIndex((tab) => sameSlot(tab, id));
-  if (slot !== -1) {
-    return {
-      open: state.open.map((tab, i) => (i === slot ? id : tab)),
-      active: id,
-    };
   }
   const at = state.active === null ? -1 : state.open.indexOf(state.active);
   const open =
@@ -166,6 +151,29 @@ const replacePane = (
     ),
   };
 };
+
+/** Reordering never closes a document, changes focus or mounts another editor. */
+export function moveTab(
+  state: PanesState,
+  paneId: string,
+  id: string,
+  index: number,
+): PanesState {
+  const pane = state.panes.find((p) => p.id === paneId);
+  if (
+    !pane ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= pane.open.length
+  )
+    return state;
+  const from = pane.open.indexOf(id);
+  if (from < 0 || from === index) return state;
+  const open = [...pane.open];
+  open.splice(from, 1);
+  open.splice(index, 0, id);
+  return replacePane(state, paneId, () => ({ ...pane, open }));
+}
 
 /** Gives focus to `paneId`. */
 export function focusPane(state: PanesState, paneId: string): PanesState {
@@ -278,6 +286,38 @@ function paneRightOf(state: PanesState, paneId: string, tab: string) {
       : [pane],
   );
   return { panes, activePaneId: id };
+}
+
+export interface TabTransfer {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  /** Insert before this slot, or open a new pane to the right. */
+  readonly slot: number | "split";
+}
+
+/** Move the tab in a single state update. Never release its document,
+ * discard a draft topic or leave a duplicate tab in the receiving pane. */
+export function transferTab(
+  state: PanesState,
+  { from, to, id, slot }: TabTransfer,
+): PanesState {
+  const source = state.panes.find((p) => p.id === from);
+  const dest = state.panes.find((p) => p.id === to);
+  if (!source?.open.includes(id) || !dest) return state;
+  if (slot === "split") {
+    if (from === to && source.open.length === 1) return state;
+    return closeTabInPanes(paneRightOf(state, to, id), id, from);
+  }
+  if (!Number.isInteger(slot) || slot < 0 || slot > dest.open.length)
+    return state;
+  const existing = dest.open.indexOf(id);
+  const index = existing !== -1 && existing < slot ? slot - 1 : slot;
+  if (from === to) return moveTab(state, from, id, index);
+  const open = dest.open.filter((t) => t !== id);
+  open.splice(index, 0, id);
+  const next = replacePane(state, to, () => ({ open, active: id }));
+  return focusPane(closeTabInPanes(next, id, from), to);
 }
 
 /**

@@ -1,3 +1,14 @@
+import {
+  FilePlus2,
+  FileText,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import { useRowDrag } from "./drag";
 /**
  * The World Wiki's folder tree in the sidebar's World section (DESIGN.md,
  * Sidebar, "World"): folders in their order, each with its articles, and articles in
@@ -117,6 +128,7 @@ export function WikiTree({
   const story = state.kind === "ready" ? state.story : null;
   const tree = useMemo(() => (story ? wikiTree(story) : null), [story]);
   const navigate = useNavigate();
+  const [dragging, setDragging] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -154,7 +166,39 @@ export function WikiTree({
     return true;
   };
 
+  const drag = useRowDrag<Target>((item) => setDragging(item !== null));
+  const movable = writable && !pending && !mode;
+  function dropIn(folder: WikiFolder | null) {
+    return movable
+      ? drag.drop("inside", async (target) => {
+          const id = folder?.id ?? null;
+
+          if (
+            target.kind === "folder" &&
+            (target.folder.id === id || target.folder.parentId === id)
+          )
+            return;
+          if (
+            target.kind === "article" &&
+            story &&
+            articleFolder(story, target.ref) === id
+          )
+            return;
+          if (await moveTo(target, id, context)) {
+            if (id)
+              setFolded((old) => {
+                const next = new Set(old);
+                next.delete(id);
+                return next;
+              });
+          }
+        })
+      : {};
+  }
+
   const context: TreeContext = {
+    drag: (target) => (movable ? drag.drag(target) : { draggable: false }),
+    dropIn,
     story,
     folded,
     selected: selectedFolder,
@@ -242,22 +286,29 @@ export function WikiTree({
       <button
         type="button"
         className="rail-action"
-        onClick={() => context.setMode({ kind: "newFolder" })}
+        onClick={() => context.setMode({ kind: "newArticle" })}
       >
-        + Folder
+        <FilePlus2 size={16} aria-hidden="true" />
+        New article
       </button>
       <button
         type="button"
         className="rail-action"
-        onClick={() => context.setMode({ kind: "newArticle" })}
+        onClick={() => context.setMode({ kind: "newFolder" })}
       >
-        + Article
+        <FolderPlus size={16} aria-hidden="true" />
+        New folder
       </button>
     </>
   ) : null;
 
   const body = (
     <div className="wiki">
+      {dragging && (
+        <div className="wiki-root-drop" {...dropIn(null)}>
+          Move to Wiki root
+        </div>
+      )}
       <div aria-live="polite">
         {outcome && (
           <div
@@ -327,6 +378,8 @@ export function WikiTree({
 }
 
 type TreeContext = {
+  drag(target: Target): React.HTMLAttributes<HTMLElement>;
+  dropIn(folder: WikiFolder | null): React.HTMLAttributes<HTMLElement>;
   story: Story | null;
   folded: ReadonlySet<string>;
   selected: string | null;
@@ -355,7 +408,11 @@ function FolderRow({
   const isSelected = context.selected === folder.id;
   return (
     <li className="wiki-folder">
-      <div className="wiki-row" style={indent(depth)}>
+      <div
+        className="wiki-row"
+        style={indent(depth)}
+        {...context.dropIn(folder)}
+      >
         {empty ? (
           <span className="wiki-chevron" aria-hidden="true" />
         ) : (
@@ -372,10 +429,16 @@ function FolderRow({
         <button
           type="button"
           className="wiki-name"
+          {...context.drag(target)}
           aria-pressed={isSelected}
           onClick={() => context.select(folder.id)}
         >
-          {folder.name}
+          {!empty && open ? (
+            <FolderOpen aria-hidden="true" size={16} />
+          ) : (
+            <Folder aria-hidden="true" size={16} />
+          )}
+          <span>{folder.name}</span>
         </button>
         <RowActions target={target} {...context} />
       </div>
@@ -425,9 +488,15 @@ function ArticleRow({
           to="/world"
           search={{ at }}
           className="wiki-name"
+          {...context.drag(target)}
           aria-current={current ? "page" : undefined}
         >
-          {article.record.name.trim() === "" ? "Untitled" : article.record.name}
+          <FileText size={15} aria-hidden="true" />
+          <span>
+            {article.record.name.trim() === ""
+              ? "Untitled"
+              : article.record.name}
+          </span>
         </Link>
         <RowActions target={target} {...context} />
       </div>
@@ -446,11 +515,17 @@ function RowActions({ target, ...context }: TreeContext & { target: Target }) {
           key={kind}
           type="button"
           className="rail-action"
+          title={`${kind[0]?.toUpperCase()}${kind.slice(1)} ${name}`}
           aria-label={`${kind[0]?.toUpperCase()}${kind.slice(1)} ${name}`}
           onClick={() => context.setMode({ kind, target })}
         >
-          {kind[0]?.toUpperCase()}
-          {kind.slice(1)}
+          {kind === "rename" ? (
+            <Pencil size={13} />
+          ) : kind === "move" ? (
+            <FolderInput size={14} />
+          ) : (
+            <Trash2 size={13} />
+          )}
         </button>
       ))}
     </span>
@@ -613,6 +688,20 @@ function FolderOptions({
   ));
 }
 
+function moveTo(target: Target, folderId: string | null, context: TreeContext) {
+  const name = target.kind === "folder" ? target.folder.name : target.name;
+  const where =
+    folderId === null
+      ? "the top level"
+      : `“${context.folders.find((f) => f.folder.id === folderId)?.folder.name ?? folderId}”`;
+  return context.run(
+    target.kind === "folder"
+      ? { type: "moveFolder", id: target.folder.id, parentId: folderId }
+      : { type: "fileArticle", ref: target.ref, folderId },
+    `Moved “${name}” to ${where}.`,
+  );
+}
+
 function MoveForm({
   target,
   style,
@@ -635,16 +724,7 @@ function MoveForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const folderId = chosenFolder(to);
-    const where =
-      folderId === null
-        ? "the top level"
-        : `“${context.folders.find((f) => f.folder.id === folderId)?.folder.name ?? folderId}”`;
-    void context.run(
-      target.kind === "folder"
-        ? { type: "moveFolder", id: target.folder.id, parentId: folderId }
-        : { type: "fileArticle", ref: target.ref, folderId },
-      `Moved “${name}” to ${where}.`,
-    );
+    void moveTo(target, folderId, context);
   };
   return (
     <form className="wiki-form" style={style} onSubmit={submit}>

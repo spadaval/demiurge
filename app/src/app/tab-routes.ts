@@ -7,6 +7,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { sheetName, sheetTab, worldTab, worldTabAt } from "~/workspace/tabs";
 
+export const OVERVIEW_TAB = sheetTab("overview");
 export const INBOX_TAB = sheetTab("inbox");
 export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
 /** The Settings sheet. */
@@ -50,6 +51,7 @@ export function tabRoute(tab: string) {
       ? ({ to: "/talk", search: {} } as const)
       : ({ to: "/talk", search: { about } } as const);
   }
+  if (tab === OVERVIEW_TAB) return { to: "/overview" } as const;
   if (tab === OPEN_TOPICS_TAB) return { to: "/topics" } as const;
   if (tab === INBOX_TAB) return { to: "/inbox" } as const;
   if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
@@ -69,6 +71,7 @@ export function tabOfPath(
   search: { readonly at?: unknown; readonly about?: unknown } = {},
 ): string | null {
   const [, first, second] = path.split("/").map(decodeURIComponent);
+  if (first === "overview") return OVERVIEW_TAB;
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
   if (first === "inbox") return INBOX_TAB;

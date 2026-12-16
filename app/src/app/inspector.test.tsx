@@ -196,40 +196,37 @@ describe("the World inspector", () => {
       row.firstChild?.textContent,
       row.querySelector(".inspect-count")?.textContent,
     ]);
-    // The four Story lenses, then Cast & Drives under World: 3 scenes; no
-    // undecided question (one answered, one left open), so no count; the
-    // storm is the one event placed on the world clock; the fixture's
-    // placement of a scene with no event, kept; and 3 actors.
+    // Story planning and continuity show counts only when they have entries.
     expect(inspect).toEqual([
-      ["Reader-Order", "3"],
-      ["Open Questions", undefined],
-      ["Timeline & Counts", "1"],
+      ["Scene order", "3"],
+      ["Timeline", "1"],
+      ["Cast & motivations", "3"],
+      ["Open questions", undefined],
       ["Contradictions", "1"],
-      ["Cast & Drives", "3"],
     ]);
     expect(
       view.querySelector(".inspect-row[aria-current='page']")?.textContent,
-    ).toContain("Cast & Drives");
+    ).toContain("Cast & motivations");
   });
 
   test("an inspector sheet shows in the World tab, without scene controls", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
     const tab = view.querySelector(".tab[data-active='true']");
-    expect(tab?.textContent).toBe("World › Cast & Drives");
+    expect(tab?.textContent).toBe("Cast & motivations");
     expect(view.querySelector(".layers-button")).toBeNull();
     expect(view.querySelector(".stamp")).toBeNull();
     expect(view.querySelector(".inline-generate")).toBeNull();
   });
 
-  test("Cast & Drives groups actors with their drives and gaps", async () => {
+  test("Cast & motivations groups actors with their drives and gaps", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
-    expect(title(view)).toBe("Cast & Drives");
-    expect(view.querySelector(".inspector-lede")?.textContent).toBe(
-      "3 actors, 3 drives. 1 actor has no drive yet.",
+    expect(title(view)).toBe("Cast & motivations");
+    expect(view.querySelector(".report-summary")?.textContent).toBe(
+      "2 characters · 1 organization · 3 motivations",
     );
     const characters = rows(view, "Characters");
     expect(characters).toEqual([
-      "Ivo1 membershipno drive yet",
+      "Ivo1 membership",
       "Mara1 relation · 1 turn",
       "Keep the lamp litShips founder on the reef · Rations the oilfrom The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
     ]);
@@ -247,7 +244,7 @@ describe("the World inspector", () => {
     expect(title(view)).toBe("Keep the lamp lit");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Drive");
     expect(view.querySelector(".tab[data-active='true']")?.textContent).toBe(
-      "World › Keep the lamp lit",
+      "Keep the lamp lit",
     );
     expect(touchList(view, "Touches")).toEqual([
       { kind: "Actors", refs: ["Mara"] },
@@ -315,9 +312,9 @@ describe("the World inspector", () => {
     expect(router.state.location.pathname).toBe("/doc/entry-mara");
   });
 
-  test("Open Questions shows candidates, rejections, history and questions left open", async () => {
+  test("Open questions shows candidates, rejections, history and questions left open", async () => {
     const { view } = await render(await setup(), "/world?at=questions");
-    expect(title(view)).toBe("Open Questions");
+    expect(title(view)).toBe("Open questions");
     expect(rows(view, "Questions")).toEqual([
       "Why did Ivo leave the guild?answered",
       "ChosenHe owes the guild a ship.touches 1",
@@ -351,9 +348,9 @@ describe("the World inspector", () => {
     );
   });
 
-  test("Timeline & Counts lists events in story order and counts' values", async () => {
+  test("Timeline lists events in story order and counts' values", async () => {
     const { view } = await render(await setup(), "/world?at=timeline");
-    expect(title(view)).toBe("Timeline & Counts");
+    expect(title(view)).toBe("Timeline");
     const placed = view.querySelectorAll(".ledger-group")[0];
     expect(placed?.querySelector(".ledger-number.time")?.textContent).toBe("3");
     expect(rows(view, "Timeline")[0]).toContain("depicted in 1 Arrival 3");
@@ -370,9 +367,9 @@ describe("the World inspector", () => {
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Count");
   });
 
-  test("Reader-Order lists scenes, their years and the reader questions", async () => {
+  test("Scene order lists scenes, their years and the reader questions", async () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
-    expect(title(view)).toBe("Reader-Order");
+    expect(title(view)).toBe("Scene order");
     expect(rows(view, "Reading order")).toEqual([
       "1Arrivaltouches 63",
       "2The night the light failedtouches 6",
@@ -435,7 +432,7 @@ describe("the World inspector", () => {
     // An event in a kept contradiction says so, and links back here.
     await follow(view, "The storm");
     // The rail row reads its view's name, then its count.
-    await follow(view, "Timeline & Counts1", ".rail");
+    await follow(view, "Timeline1", ".rail");
     expect(rows(view, "Timeline")[0]).toContain("1 contradiction");
     await follow(view, "1 contradiction");
     expect(title(view)).toBe("Contradictions");
@@ -522,8 +519,8 @@ describe("the World inspector, in review", () => {
       view.querySelector<HTMLButtonElement>(".rail-toggle")?.click(),
     );
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(true);
-    await follow(view, "Open Questions", ".rail");
-    expect(title(view)).toBe("Open Questions");
+    await follow(view, "Open questions", ".rail");
+    expect(title(view)).toBe("Open questions");
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(false);
   });
 
@@ -531,7 +528,7 @@ describe("the World inspector, in review", () => {
     const { view, services } = await render(await setup(), "/world?at=cast");
     const cast = () =>
       [...view.querySelectorAll(".inspect-row")]
-        .find((row) => row.firstChild?.textContent === "Cast & Drives")
+        .find((row) => row.firstChild?.textContent === "Cast & motivations")
         ?.querySelector(".inspect-count")?.textContent;
     expect(cast()).toBe("3");
     // Written through the app's bible storage, as an agent's tool calls are.
@@ -571,7 +568,7 @@ describe("the World inspector, in review", () => {
       "The World inspector shows the bible as last read.",
     );
     // The last good read stays on the sheet.
-    expect(title(view)).toBe("Cast & Drives");
+    expect(title(view)).toBe("Cast & motivations");
 
     (await storage.storyRecords.save(good))._unsafeUnwrap();
     await act(async () =>
@@ -695,7 +692,7 @@ describe("direct edits in the World inspector", () => {
 
   test("rejecting asks why; reopening puts it back, or reopens the question", async () => {
     const { view } = await render(await setup(), "/world?at=questions");
-    expect(rail(view, "Open Questions")).toBeUndefined();
+    expect(rail(view, "Open questions")).toBeUndefined();
     await act(async () =>
       button(view, "Reject “He wanted adventure.”").click(),
     );
@@ -728,7 +725,7 @@ describe("direct edits in the World inspector", () => {
     expect(question?.answer).toBeUndefined();
     expect(rows(view, "Questions")[0]).toBe("Why did Ivo leave the guild?open");
     // The rail counts it undecided again.
-    expect(rail(view, "Open Questions")).toBe("1");
+    expect(rail(view, "Open questions")).toBe("1");
   });
 
   test("a scene moves one place in the telling order", async () => {
@@ -916,7 +913,7 @@ describe("direct edits in the World inspector", () => {
       "/world?at=questions",
     );
     expect(view.querySelector(".edit-action")).toBeNull();
-    await follow(view, "Reader-Order3", ".rail");
+    await follow(view, "Scene order3", ".rail");
     expect(view.querySelector(".edit-action")).toBeNull();
   });
 });

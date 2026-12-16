@@ -4,7 +4,13 @@
 
 ## Start writing
 
-Create a scene, or create a Wiki article and type its first paragraph. Four tools live above the text.
+Start a scene from **Overview** without setting up a model. **Manuscript** holds the scenes and drafts. **World Wiki** holds articles and folders. New content controls follow each list.
+
+**Story planning** lets you compare scene order with the timeline and record what motivates each character. **Continuity** tracks open questions and conflicting accounts. These pages and Wiki records stay open in separate tabs.
+
+Drag scenes within a chapter, drag Wiki entries into folders, or drag tabs between panes. Drop a tab on the right edge to split the workspace when there’s room. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position and adding Shift moves it to another pane. Wiki rows also have a Move action.
+
+Four tools appear above the prose in scenes and articles.
 
 - **Outline & versions** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
 - **Write & revise** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Earlier regenerations can be copied back into the manuscript. Use **Prompt** beside the caret to inspect or edit a continuation before sending.

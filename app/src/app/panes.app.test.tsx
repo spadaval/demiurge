@@ -409,3 +409,148 @@ test("Split right saves sizes that keep every pane at 420px or more", async () =
   // A fifth wouldn't fit.
   expect(splitButton(panes(view)[3])?.disabled).toBe(true);
 });
+
+async function dragTab(source: HTMLElement, target: HTMLElement) {
+  const dataTransfer = new DataTransfer();
+  for (const kind of ["dragstart", "dragover", "drop", "dragend"]) {
+    const node = kind === "dragstart" || kind === "dragend" ? source : target;
+    const e = new MouseEvent(kind, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: dataTransfer });
+    await act(async () => {
+      node.dispatchEvent(e);
+    });
+  }
+}
+
+test("cross-pane drag keeps unsaved document content and its session", async () => {
+  const storage = await storageWithDocuments();
+  const workspace = await open(storage, keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  await act(async () => workspace.commands.openDocument("doc2"));
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(() => panes(view).length === 2);
+  const session = workspace.session("doc1");
+  if (!session) throw Error("No first session");
+  await act(async () => {
+    session.editor.tf.insertText("Unsaved ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+  });
+  const left = panes(view)[0],
+    right = panes(view)[1];
+  const source = left?.querySelector<HTMLElement>('.tab a[href="/doc/doc1"]');
+  const dest = right?.querySelector<HTMLElement>(".tab-strip");
+  if (!source || !dest) throw Error("No drag endpoints");
+  await dragTab(source, dest);
+  await until(
+    () =>
+      right?.querySelector(".prose")?.textContent?.startsWith("Unsaved ") ??
+      false,
+  );
+  expect(workspace.session("doc1") === session).toBe(true);
+  expect(workspace.tabs.get().panes.map((p) => p.open)).toEqual([
+    ["doc2"],
+    ["doc2", "doc1"],
+  ]);
+  await act(async () => {
+    await workspace.flushAll();
+  });
+  const saved = (await storage.documents.load("doc1"))._unsafeUnwrap();
+  expect(saved.content).toMatchObject([
+    { children: [{ text: "Unsaved The wheel turned." }] },
+  ]);
+});
+
+test("Overview gets a selection marker after navigation", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, router } = await render(workspace, "/doc/doc1");
+  await act(async () =>
+    view.querySelector<HTMLElement>(".overview-link")?.click(),
+  );
+  await until(() => router.state.location.pathname === "/overview");
+  const link = view.querySelector(".overview-link");
+  expect(link?.getAttribute("aria-current")).toBe("page");
+});
+
+test("keyboard transfer keeps focus on the moved tab", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  await act(async () => workspace.commands.openDocument("doc2"));
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(() => panes(view).length === 2);
+  const source = panes(view)[0]?.querySelector<HTMLElement>(
+    '.tab a[href="/doc/doc1"]',
+  );
+  if (!source) throw Error("No source tab");
+  await act(async () => source.focus());
+  await act(async () => {
+    source.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        key: "ArrowRight",
+        altKey: true,
+        shiftKey: true,
+      }),
+    );
+  });
+  expect(workspace.tabs.get().panes.map((p) => p.open)).toEqual([
+    ["doc2"],
+    ["doc2", "doc1"],
+  ]);
+  expect(
+    document.activeElement ===
+      panes(view)[1]?.querySelector('.tab a[href="/doc/doc1"]'),
+  ).toBe(true);
+});
+
+test("dragging a new topic preserves its unsent title and message", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, services } = await render(workspace, "/doc/doc1");
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(() => panes(view).length === 2);
+  const id = services.talk.draft({ kind: "world" });
+  const tab = `sheet:topic/${id}`;
+  await act(async () => {
+    services.talk.setUnsent(id, {
+      title: "Still drafting",
+      text: "Keep this message",
+    });
+    workspace.commands.showTab(tab);
+  });
+  await until(() => view.querySelector(".composer textarea") !== null);
+  const source = panes(view)[1]?.querySelector<HTMLElement>(
+    `.tab a[href="/topic/${id}"]`,
+  );
+  const dest = panes(view)[0]?.querySelector<HTMLElement>(".tab-strip");
+  if (!source || !dest) throw Error("No topic endpoints");
+  await dragTab(source, dest);
+  expect(services.talk.drafts.get().has(id)).toBe(true);
+  expect(services.talk.unsent.get().get(id)).toMatchObject({
+    title: "Still drafting",
+    text: "Keep this message",
+  });
+  expect(
+    view.querySelector<HTMLTextAreaElement>(".composer textarea")?.value,
+  ).toBe("Keep this message");
+});
+
+test("refocusing World File leaves its actions available in a split pane", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, router } = await render(workspace, "/doc/doc1");
+  await act(async () => splitButton(panes(view)[0])?.click());
+  await until(() => panes(view).length === 2);
+  await act(() =>
+    router.navigate({ to: "/settings", search: { section: "file" } }),
+  );
+  const [left, right] = panes(view);
+  if (!left || !right) throw new Error("Expected two panes");
+  const file = () => right.querySelector<HTMLElement>('[data-section="file"]');
+  await until(() => file()?.hidden === false);
+  await pointerDown(left);
+  await until(() => router.state.location.pathname === "/doc/doc1");
+  expect(file()?.hidden).toBe(false);
+  await pointerDown(right);
+  await until(() => router.state.location.pathname === "/settings");
+  expect(file()?.hidden).toBe(false);
+  expect(router.state.location.searchStr).toContain("section=file");
+});

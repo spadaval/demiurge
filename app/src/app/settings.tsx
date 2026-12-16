@@ -1,22 +1,18 @@
-import { useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+  Database,
+  Download,
+  MessagesSquare,
+  SlidersHorizontal,
+  Upload,
+} from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { MAX_STEPS_RANGE } from "~/agent/defaults";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import { labelOf } from "~/generate/profile";
 import { useServices, useStore } from "./hooks";
 import { ModelSettings } from "./model-settings";
-import {
-  isSettingsSection,
-  SETTINGS_SECTIONS,
-  type SettingsSection,
-} from "./settings-sections";
+import { SETTINGS_SECTIONS, type SettingsSection } from "./settings-sections";
 import { describeExportError } from "./world-file";
 
 /**
@@ -24,45 +20,18 @@ import { describeExportError } from "./world-file";
  * the app rather than the story, in sections under one head whose index
  * says which section is in view.
  */
-export function SettingsPage() {
+export function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
   const sectionId = (section: SettingsSection) => `${id}-${section}`;
-  const refs = useRef(new Map<SettingsSection, HTMLElement>());
-  const [inView, setInView] = useState<SettingsSection>("models");
-  const search: { section?: unknown } = useSearch({ strict: false });
-  const asked = isSettingsSection(search.section) ? search.section : null;
-
-  const show = useCallback((section: SettingsSection) => {
-    setInView(section);
-    refs.current.get(section)?.scrollIntoView?.({ block: "start" });
-  }, []);
-
-  // Opened at a section (Generate next with no model opens Models).
-  useEffect(() => {
-    if (asked !== null) show(asked);
-  }, [asked, show]);
-
-  // The section in view is the first one in the top part of the pane.
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const visible = new Set<SettingsSection>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const section = (entry.target as HTMLElement).dataset.section;
-          if (!isSettingsSection(section)) continue;
-          if (entry.isIntersecting) visible.add(section);
-          else visible.delete(section);
-        }
-        const first = SETTINGS_SECTIONS.find((s) => visible.has(s.id));
-        if (first) setInView(first.id);
-      },
-      { rootMargin: "0px 0px -60% 0px" },
-    );
-    for (const element of refs.current.values()) observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
+  const navigate = useNavigate();
+  const show = (section: SettingsSection) => {
+    void navigate({ to: "/settings", search: { section } });
+  };
+  const icons = {
+    models: SlidersHorizontal,
+    defaults: MessagesSquare,
+    file: Database,
+  };
   const section = (which: SettingsSection, children: ReactNode) => {
     const label = SETTINGS_SECTIONS.find((s) => s.id === which)?.label;
     return (
@@ -70,10 +39,7 @@ export function SettingsPage() {
         className="settings-section"
         aria-labelledby={`${sectionId(which)}-label`}
         data-section={which}
-        ref={(element) => {
-          if (element) refs.current.set(which, element);
-          else refs.current.delete(which);
-        }}
+        hidden={inView !== which}
       >
         <h2 id={`${sectionId(which)}-label`} className="settings-section-label">
           {label}
@@ -88,17 +54,21 @@ export function SettingsPage() {
       <header className="settings-head">
         <h1 className="settings-title">Settings</h1>
         <nav className="settings-index" aria-label="Settings sections">
-          {SETTINGS_SECTIONS.map(({ id: which, label }) => (
-            <button
-              key={which}
-              type="button"
-              className="settings-index-link"
-              aria-current={inView === which ? "true" : undefined}
-              onClick={() => show(which)}
-            >
-              {label}
-            </button>
-          ))}
+          {SETTINGS_SECTIONS.map(({ id: which, label }) => {
+            const Icon = icons[which];
+            return (
+              <button
+                key={which}
+                type="button"
+                className="settings-index-link"
+                aria-current={inView === which ? "true" : undefined}
+                onClick={() => show(which)}
+              >
+                <Icon size={17} aria-hidden="true" />
+                {label}
+              </button>
+            );
+          })}
         </nav>
       </header>
       {section(
@@ -132,7 +102,7 @@ function AgentDefaults() {
   if (profile === null) {
     return (
       <p className="settings-empty">
-        Set up a model above first: these defaults are kept for each model.
+        Choose a model in Models &amp; Samplers to set its defaults.
       </p>
     );
   }
@@ -289,6 +259,7 @@ function WorldFileSettings() {
           disabled={busy}
           onClick={() => void exportWorld()}
         >
+          <Download size={16} aria-hidden="true" />
           Export as JSON
         </button>
         <button
@@ -297,6 +268,7 @@ function WorldFileSettings() {
           disabled={busy || worldFile.importBlocked !== null}
           onClick={() => worldFile.openImport()}
         >
+          <Upload size={16} aria-hidden="true" />
           Import JSON…
         </button>
       </div>

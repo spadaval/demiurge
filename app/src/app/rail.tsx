@@ -4,11 +4,21 @@ import {
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useMemo } from "react";
+import {
+  FilePlus2,
+  FileText,
+  House,
+  MessageCircle,
+  MessagesSquare,
+  PanelLeftClose,
+  Settings2,
+} from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { worldInbox } from "~/talk/inbox";
 import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
+import { dropIndex, useRowDrag } from "./drag";
 import { useServices, useStore } from "./hooks";
 import {
   INSPECTOR_VIEWS,
@@ -19,6 +29,7 @@ import {
 import type { ManuscriptBook, SceneRow } from "./manuscript";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
+import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
 
 /** Rows of the reading-order list, and of the chronology spark beside it. */
@@ -40,9 +51,13 @@ export function Rail({
   onCollapse: () => void;
 }) {
   const { environment } = useServices();
+  const activeHome = useRouterState({
+    select: (r) => r.location.pathname === "/",
+  });
   return (
     <nav className="rail" id="sidebar" aria-label="Story and world">
       <div className="rail-brand">
+        <Emblem />
         <div className="rail-brand-text">
           <span className="wordmark">Demiurge</span>
           {environment.worldName && (
@@ -57,19 +72,29 @@ export function Rail({
           aria-keyshortcuts="Meta+B Control+B"
           onClick={onCollapse}
         >
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-            <path
-              d="M1.5 1.5h11v11h-11zM5 1.5v11"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.25"
-            />
-          </svg>
+          <PanelLeftClose size={17} aria-hidden="true" />
         </button>
       </div>
       <div className="sidebar-sections">
+        <Link
+          to="/overview"
+          className="overview-link"
+          data-current={activeHome || undefined}
+        >
+          <House size={17} aria-hidden="true" />
+          Overview
+        </Link>
         <StorySection active={active} onError={onError} />
         <WorldSection />
+        <SidebarSection id="plan" title="Story planning">
+          <Lenses
+            ids={["reader-order", "timeline", "cast"]}
+            label="Story planning"
+          />
+        </SidebarSection>
+        <SidebarSection id="check" title="Continuity">
+          <Lenses ids={["questions", "contradictions"]} label="Continuity" />
+        </SidebarSection>
       </div>
       <SidebarFoot />
     </nav>
@@ -77,8 +102,8 @@ export function Rail({
 }
 
 /**
- * One of the sidebar's two sections: its heading folds it (a button, so a
- * click, Enter or Space), and its body scrolls on its own. The heading's
+ * A project section: its heading folds it (a button, so a
+ * click, Enter or Space), and its body folds away. Its
  * actions unfold it, so what they open shows.
  */
 function SidebarSection({
@@ -89,7 +114,7 @@ function SidebarSection({
 }: {
   id: SidebarSectionId;
   title: string;
-  actions: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { sidebar } = useServices();
@@ -115,19 +140,19 @@ function SidebarSection({
             {title}
           </button>
         </h2>
-        {actions && (
-          <span
-            className="sidebar-actions"
-            onClickCapture={() => sidebar.unfold(id)}
-          >
-            {actions}
-          </span>
-        )}
       </div>
       {open && (
         <div className="sidebar-body" id={bodyId}>
           {children}
         </div>
+      )}
+      {actions && open && (
+        <span
+          className="sidebar-actions"
+          onClickCapture={() => sidebar.unfold(id)}
+        >
+          {actions}
+        </span>
       )}
     </section>
   );
@@ -135,7 +160,7 @@ function SidebarSection({
 
 /**
  * The Story: the Manuscript in reading order with its chronology spark,
- * Drafts when there are any, then the four Story lenses.
+ * Drafts when there are any, then the action to append a new scene.
  */
 function StorySection({
   active,
@@ -151,7 +176,7 @@ function StorySection({
   return (
     <SidebarSection
       id="story"
-      title="Story"
+      title="Manuscript"
       actions={
         workspace.readOnly ? null : (
           <button
@@ -160,7 +185,8 @@ function StorySection({
             onClick={() => void newScene()}
             disabled={view === null}
           >
-            + Scene
+            <FilePlus2 size={16} aria-hidden="true" />
+            New scene
           </button>
         )
       }
@@ -174,7 +200,6 @@ function StorySection({
         <BookSection key={book.id} book={book} active={active} />
       ))}
       <Drafts active={active} />
-      <Lenses ids={STORY_LENSES} label="Story lenses" />
     </SidebarSection>
   );
 }
@@ -230,6 +255,7 @@ function Drafts({ active }: { active: string | null }) {
               params={{ documentId: document.id }}
               aria-current={document.id === active ? "page" : undefined}
             >
+              <FileText size={15} aria-hidden="true" />
               {document.title}
             </Link>
           </li>
@@ -239,13 +265,12 @@ function Drafts({ active }: { active: string | null }) {
   );
 }
 
-/** The World: Cast & Drives, then the Wiki's folder tree. */
+/** The World: articles and folders. */
 function WorldSection() {
   return (
     <WikiTree>
       {({ actions, body }) => (
-        <SidebarSection id="world" title="World" actions={actions}>
-          <Lenses ids={WORLD_LENSES} label="World lenses" />
+        <SidebarSection id="world" title="World Wiki" actions={actions}>
           {body}
         </SidebarSection>
       )}
@@ -326,12 +351,54 @@ function BookSection({
   book: ManuscriptBook;
   active: string | null;
 }) {
-  const { sidebar } = useServices();
+  const { sidebar, bible, workspace } = useServices();
+  const [problem, setProblem] = useState("");
+  const [pending, setPending] = useState(false);
+  const dnd = useRowDrag<string>();
+  const writable = !workspace.readOnly && !pending;
+  const move = async (source: string, target: string, after: boolean) => {
+    if (!writable || source === target) return;
+    const data = bible.state.get();
+    if (data.kind !== "ready") return;
+    const scenes = data.story.scenes;
+    const from = scenes.findIndex((s) => s.documentId === source);
+    const to = scenes.findIndex((s) => s.documentId === target);
+    const scene = scenes[from];
+    if (!scene || to === -1) return;
+    // Chapters are contiguous runs. Two "Interlude" headings separated
+    // by another chapter are distinct, even in the same book.
+    const span = scenes.slice(Math.min(from, to), Math.max(from, to) + 1);
+    if (
+      span.some((s) => s.book !== scene.book || s.chapter !== scene.chapter)
+    ) {
+      setProblem(
+        "Move scenes within their chapter. Scene order shows the full manuscript.",
+      );
+      return;
+    }
+    const index = dropIndex(from, to, after);
+    if (from === index) return;
+    setPending(true);
+    const result = await bible.execute({
+      type: "moveScene",
+      id: scene.id,
+      index,
+    });
+    setPending(false);
+    setProblem(
+      result.isErr() ? "Could not save the new scene order. Try again." : "",
+    );
+  };
   const { foldedTree } = useStore(sidebar);
   const nameOf = useDocumentName();
   const rows = treeRows(book, foldedTree);
   return (
     <div className="sidebar-group">
+      {problem && (
+        <p className="rail-empty" role="alert">
+          {problem}
+        </p>
+      )}
       <div className="reading-order">
         <ul
           className="scene-list"
@@ -348,6 +415,7 @@ function BookSection({
                   type="button"
                   className="tree-fold"
                   style={indent(row.depth)}
+                  title={row.title}
                   aria-expanded={row.open}
                   onClick={() => sidebar.toggleTree(row.key)}
                 >
@@ -364,8 +432,39 @@ function BookSection({
                     row.scene.documentId === active ? "page" : undefined
                   }
                   className="scene-row"
+                  {...(writable
+                    ? {
+                        ...dnd.drag(row.scene.documentId),
+                        ...dnd.drop(
+                          "y",
+                          (source, after) =>
+                            void move(source, row.scene.documentId, after),
+                        ),
+                        title: `${nameOf(row.scene.documentId) ?? "Untitled"} · Drag to reorder within a chapter, or use Alt + ↑ / ↓`,
+                        onKeyDown: (e) => {
+                          if (
+                            !e.altKey ||
+                            (e.key !== "ArrowUp" && e.key !== "ArrowDown")
+                          )
+                            return;
+                          e.preventDefault();
+                          const down = e.key === "ArrowDown";
+                          const target =
+                            book.scenes[
+                              book.scenes.indexOf(row.scene) + (down ? 1 : -1)
+                            ];
+                          if (target)
+                            void move(
+                              row.scene.documentId,
+                              target.documentId,
+                              down,
+                            );
+                        },
+                      }
+                    : { draggable: false })}
                   style={indent(row.depth)}
                 >
+                  <FileText size={15} aria-hidden="true" />
                   <span className="scene-position">{row.scene.position}</span>
                   <span className="scene-title">
                     {nameOf(row.scene.documentId) ?? "Untitled"}
@@ -505,14 +604,6 @@ function SparkAxis({ scenes }: { scenes: readonly SceneRow[] }) {
   );
 }
 
-const STORY_LENSES = [
-  "reader-order",
-  "questions",
-  "timeline",
-  "contradictions",
-] as const satisfies readonly InspectorView[];
-const WORLD_LENSES = ["cast"] as const satisfies readonly InspectorView[];
-
 /**
  * Lens rows (DESIGN.md, World Inspector), each opening its sheet, with its
  * count only when it is not zero (the Zero-Noise Rule). The lens showing in
@@ -545,6 +636,7 @@ function Lenses({
     <ul className="inspect-list" aria-label={label}>
       {ids.map((id) => {
         const count = counts?.[id] ?? 0;
+        const Icon = viewIcons[id];
         return (
           <li key={id}>
             <Link
@@ -557,7 +649,10 @@ function Lenses({
                   : undefined
               }
             >
-              <span>{lensTitle(id)}</span>
+              <span>
+                <Icon size={17} aria-hidden="true" />
+                {lensTitle(id)}
+              </span>
               {count > 0 && <span className="inspect-count">{count}</span>}
             </Link>
           </li>
@@ -588,15 +683,11 @@ function SidebarFoot() {
   return (
     <footer className="rail-foot">
       <ul className="foot-list">
-        <li>
-          <Link to="/settings" className="foot-row">
-            Settings
-          </Link>
-        </li>
         <li className="foot-row-line">
           {/* Only `/talk` itself: a scene's or record's Talk page is
               `/talk?about=…`, which a partial match counts as current. */}
           <Link to="/talk" activeOptions={{ exact: true }} className="foot-row">
+            <MessagesSquare size={17} aria-hidden="true" />
             World Talk
           </Link>
           {waiting > 0 && (
@@ -611,7 +702,14 @@ function SidebarFoot() {
         </li>
         <li>
           <Link to="/topics" className="foot-row">
+            <MessageCircle size={17} aria-hidden="true" />
             Open topics
+          </Link>
+        </li>
+        <li>
+          <Link to="/settings" className="foot-row">
+            <Settings2 size={17} aria-hidden="true" />
+            Settings
           </Link>
         </li>
       </ul>

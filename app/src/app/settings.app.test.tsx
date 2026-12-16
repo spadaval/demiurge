@@ -203,6 +203,8 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   );
   // The index moves to the section it names.
   await click(button("World File", query(".settings-index")));
+  expect(section("file")?.hidden).toBe(false);
+  expect(section("models")?.hidden).toBe(true);
   expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
     "World File",
   );
@@ -283,7 +285,7 @@ test("Agent & Prompt Defaults edits what every new session starts from", async (
 test("with no model set up, the defaults wait for one", async () => {
   await render("/settings");
   expect(section("defaults")?.textContent).toContain(
-    "Set up a model above first",
+    "Choose a model in Models",
   );
 });
 
@@ -299,4 +301,18 @@ test("Import JSON… is unavailable in a read-only tab", async () => {
   expect(button("Import JSON…", file)?.disabled).toBe(true);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
   expect(file?.textContent).toContain("can’t import");
+});
+
+test("Back restores the default Settings section", async () => {
+  const { history } = await render("/settings");
+  await click(button("World File", query(".settings-index")));
+  expect(history.location.search).toContain("section=file");
+  expect(section("file")?.hidden).toBe(false);
+  await act(async () => history.back());
+  await until(() => history.location.search === "", "the original URL");
+  expect(section("models")?.hidden).toBe(false);
+  expect(section("file")?.hidden).toBe(true);
+  await act(async () => history.forward());
+  await until(() => history.location.search.includes("section=file"));
+  expect(section("file")?.hidden).toBe(false);
 });

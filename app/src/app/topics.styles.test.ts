@@ -38,16 +38,11 @@ function element(tag: string, className: string, parent = document.body) {
   return node;
 }
 
-test("each open sidebar section scrolls on its own, sharing the height by content", () => {
-  const body = rule(".sidebar-body");
-  expect(body?.getPropertyValue("overflow-y")).toBe("auto");
-  expect(body?.getPropertyValue("min-height")).toBe("0");
-  // Open sections shrink in proportion to their content and never grow past
-  // it; a folded one is its heading row.
-  expect(
-    rule('.sidebar-section[data-open="true"]')?.getPropertyValue("flex"),
-  ).toBe("0 1 auto");
-  expect(rule(".sidebar-section")?.getPropertyValue("flex")).toBe("0 0 auto");
+test("the sidebar has one scroll area for the four collapsible sections", () => {
+  const sections = rule(".sidebar-sections");
+  expect(sections?.getPropertyValue("overflow-y")).toBe("auto");
+  expect(sections?.getPropertyValue("min-height")).toBe("0");
+  expect(rule(".sidebar-body")?.getPropertyValue("overflow-y")).toBe("");
   expect(
     rule(".sidebar-section + .sidebar-section")?.getPropertyValue("border-top"),
   ).toContain("var(--rule)");
