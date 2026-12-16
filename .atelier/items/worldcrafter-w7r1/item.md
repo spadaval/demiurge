@@ -22,10 +22,20 @@ Let a writer explore alternatives in the same manuscript, ground the prose in a 
 
 ## Ready for review
 
-- [ ] The app installs and opens offline after the first online load. Inference and private data are outside the shell cache.
-- [ ] A scene or Wiki writer can keep and restore alternate passages, work with an expandable beat outline, and keep citations. Only active prose and selected context reach writing tools.
-- [ ] A writer can link scenes and articles and inspect relevant Wiki context. Creative generation and bookkeeping use selectable profiles and bounded inputs. Pi runs a scoped review against story tools with proposed changes under writer control.
-- [ ] Check the app, production bundle, storage round trip and browser flows. Document what was verified and the provider and deployment limits.
+- [x] The app installs and opens offline after the first online load. Inference and private data are outside the shell cache.
+- [x] A scene or Wiki writer can keep and restore alternate passages, work with an expandable beat outline, and keep citations. Only active prose and selected context reach writing tools.
+- [x] A writer can link scenes and articles and inspect relevant Wiki context. Creative generation and bookkeeping use selectable profiles and bounded inputs. Pi runs a scoped review against story tools with proposed changes under writer control.
+- [x] Check the app, production bundle, storage round trip and browser flows. Document what was verified and the provider and deployment limits.
 
 ## Scope
 Build the agreed web-first writing and worldbuilding workflows. Keep MCP and alternate world histories deferred. Use the requested Cloudflare custom domain after verification.
+
+## Report
+
+Scenes and Wiki prose now share four tools. Beat records and editable passage alternatives travel with the world file. The active reading feeds prose requests. Linked and mentioned Wiki articles appear in context. Passage citations link to URLs, internal records or notes, with a locator and stance. Writing, ideas and agent work can use separate profiles. Pi's bounded review reads the story and stages edits for the writer. The optional local subscription edition uses Pi OAuth and serves the built app on loopback. Cloudflare has a separate custom-domain deployment configuration, keeping the original Worker intact.
+
+The change also covers the first-article reopen race from worldcrafter-m0mw and the disconnected Wiki context from worldcrafter-t4nh. Both have regression tests.
+
+From app, bun run check passed with 2,059 tests across 110 files, including world export and import. bun run build and Wrangler's dry run passed. Chromium loaded the built editor, saved a scene, anchored a beat, kept the generated draft as a separate alternative, ran Pi with a scripted tool call and saw the summary awaiting approval. The scene, beat and version survived an offline reload. The shell cache held 98 resources and zero API requests.
+
+No live provider account was used. The model and subscription tests use scripted transports and Pi's faux provider. Input budgets are estimates. Preview drafts must be inserted or kept before leaving the sheet. Passage alternatives share one world. The new origin requires a world-file transfer for existing data. Sync and the hosted inference proxy are disabled on that origin. Deployment and HTTPS verification follow review.
