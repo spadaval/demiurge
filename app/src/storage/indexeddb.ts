@@ -7,6 +7,11 @@ import {
   restoreContext,
 } from "./internal";
 import {
+  RevisionConflict,
+  type RevisionState,
+  type RevisionStorage,
+} from "./revisions";
+import {
   type AgentRecordCollection,
   type AnnotationCollection,
   type AnnotationRecord,
@@ -36,8 +41,11 @@ import {
  *    timelines. 2: story-bible records (`storyRecords`). 3: story agent
  *    sessions (`agentRecords`). 4: tombstones of deleted records
  *    (`tombstones`). 5: talk-page topics and messages (`talkRecords`).
+ * 6: Git object store, refs and working-copy token.
  */
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
+const REVISIONS = "revisions";
+const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
 const SESSION_INDEX = "bySession";
@@ -61,7 +69,12 @@ const SNAPSHOT_CONTENT = "snapshotContent";
  */
 const TOMBSTONES = "tombstones";
 
-type StoreName = CollectionName | typeof SNAPSHOT_CONTENT | typeof TOMBSTONES;
+type StoreName =
+  | typeof REVISIONS
+  | typeof OBJECTS
+  | CollectionName
+  | typeof SNAPSHOT_CONTENT
+  | typeof TOMBSTONES;
 
 interface SnapshotContentRecord {
   readonly id: number;
@@ -153,6 +166,10 @@ export function upgrade(
     const talk = db.createObjectStore("talkRecords", { keyPath: "id" });
     talk.createIndex(TOPIC_INDEX, "topicId");
     talk.createIndex(KIND_INDEX, "kind");
+  }
+  if (step(6)) {
+    db.createObjectStore(REVISIONS);
+    db.createObjectStore(OBJECTS);
   }
 }
 
@@ -258,8 +275,22 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
     mode: IDBTransactionMode,
     issue: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
   ): ResultAsync<T, StorageError> {
-    return ResultAsync.fromPromise(transact(db, stores, mode, issue), (cause) =>
-      failure(context, cause),
+    const writing = mode === "readwrite";
+    return ResultAsync.fromPromise(
+      transact(
+        db,
+        writing ? [...stores, REVISIONS] : stores,
+        mode,
+        (tx, abort) => {
+          if (writing) {
+            // Ordinary saves also work on HTTP origins without randomUUID.
+            const token = crypto.getRandomValues(new Uint32Array(4)).join("-");
+            tx.objectStore(REVISIONS).put(token, "working");
+          }
+          return issue(tx, abort);
+        },
+      ),
+      (cause) => failure(context, cause),
     );
   }
 
@@ -631,7 +662,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
                 abort(new Error(`the store already has ${filled}`));
                 return;
               }
-              writeAll(tx, existing);
+              writeAll(tx, records, existing);
             } catch (cause) {
               abort(cause);
             }
@@ -645,43 +676,181 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
             : { kind: "store_not_empty", collection: filled },
         ),
       );
-
-      /** Writes `records`, deleting the existing story records they lack. */
-      function writeAll(tx: IDBTransaction, existing: StoredStoryRecord[]) {
-        const now = Date.now();
-        const kept = new Set(records.storyRecords.map((r) => r.id));
-        for (const { id } of existing) {
-          if (!kept.has(id)) putTombstone(tx, "storyRecords", id, now);
-        }
-        const putAll = <T>(
-          collection: SyncedCollectionName,
-          list: readonly T[],
-          keyOf: (record: T) => string,
-        ) => {
-          for (const record of list) {
-            putLive(tx, collection, keyOf(record), record);
-          }
-        };
-        putAll("documents", records.documents, (r) => r.id);
-        putAll("worldEntries", records.worldEntries, (r) => r.documentId);
-        putAll("annotations", records.annotations, (r) => r.id);
-        putAll("requests", records.requests, (r) => r.id);
-        putAll("outlines", records.outlines, (r) => r.id);
-        putAll("timelines", records.timelines, (r) => r.id);
-        putAll("storyRecords", records.storyRecords, (r) => r.id);
-        putAll("agentRecords", records.agentRecords, (r) => r.id);
-        putAll("talkRecords", records.talkRecords, (r) => r.id);
-        // An explicit key above the key generator's moves it past that
-        // key, so later snapshot saves get higher IDs.
-        for (const { content, ...info } of records.snapshots) {
-          tx.objectStore("snapshots").put(info);
-          tx.objectStore(SNAPSHOT_CONTENT).put({
-            id: info.id,
-            content,
-          } satisfies SnapshotContentRecord);
-        }
-      }
     },
     close: () => db.close(),
   };
+}
+
+/** Writes `records`, deleting the existing story records they lack. */
+function writeAll(
+  tx: IDBTransaction,
+  records: WorldRecords,
+  existing: StoredStoryRecord[],
+) {
+  const now = Date.now();
+  const kept = new Set(records.storyRecords.map((r) => r.id));
+  for (const { id } of existing) {
+    if (!kept.has(id)) putTombstone(tx, "storyRecords", id, now);
+  }
+  const putAll = <T>(
+    collection: SyncedCollectionName,
+    list: readonly T[],
+    keyOf: (record: T) => string,
+  ) => {
+    for (const record of list) {
+      putLive(tx, collection, keyOf(record), record);
+    }
+  };
+  putAll("documents", records.documents, (r) => r.id);
+  putAll("worldEntries", records.worldEntries, (r) => r.documentId);
+  putAll("annotations", records.annotations, (r) => r.id);
+  putAll("requests", records.requests, (r) => r.id);
+  putAll("outlines", records.outlines, (r) => r.id);
+  putAll("timelines", records.timelines, (r) => r.id);
+  putAll("storyRecords", records.storyRecords, (r) => r.id);
+  putAll("agentRecords", records.agentRecords, (r) => r.id);
+  putAll("talkRecords", records.talkRecords, (r) => r.id);
+  // An explicit key above the key generator's moves it past that
+  // key, so later snapshot saves get higher IDs.
+  for (const { content, ...info } of records.snapshots) {
+    tx.objectStore("snapshots").put(info);
+    tx.objectStore(SNAPSHOT_CONTENT).put({
+      id: info.id,
+      content,
+    } satisfies SnapshotContentRecord);
+  }
+}
+
+/** Only the startup path with an exclusive writer lock can install a checkout.
+ * Keep the journal outside dump(), or every save would recursively copy it. */
+export function openRevisionStorage(
+  options: IndexedDbStorageOptions,
+): ResultAsync<RevisionStorage, StorageError> {
+  const failed = (cause: unknown) =>
+    failure({ operation: "open", id: options.name }, cause);
+  return ResultAsync.fromPromise(
+    openDatabase(options.factory ?? globalThis.indexedDB, options.name),
+    failed,
+  ).map((db): RevisionStorage => {
+    function inspect(tx: IDBTransaction) {
+      const store = tx.objectStore(REVISIONS);
+      const token = store.get("working");
+      const ref = store.get("refs");
+      return {
+        ref,
+        read: (): RevisionState => ({
+          working: token.result ?? "initial",
+          version: ref.result?.version ?? "initial",
+          captured: ref.result?.captured ?? null,
+          catalog: ref.result?.catalog ?? {
+            active: "main",
+            drafts: [],
+          },
+        }),
+      };
+    }
+    return {
+      close: () => db.close(),
+      state: () =>
+        ResultAsync.fromPromise(
+          transact(db, [REVISIONS], "readonly", (tx) => inspect(tx).read),
+          failed,
+        ),
+      operation: (id) =>
+        ResultAsync.fromPromise(
+          transact(db, [REVISIONS], "readonly", (tx) => {
+            const op = tx.objectStore(REVISIONS).get(`op:${id}`);
+            return () => op.result;
+          }),
+          failed,
+        ),
+      object: (path) =>
+        ResultAsync.fromPromise(
+          transact(db, [OBJECTS], "readonly", (tx) => {
+            const req = tx.objectStore(OBJECTS).get(path);
+            return () => req.result;
+          }),
+          failed,
+        ),
+      objects: () =>
+        ResultAsync.fromPromise(
+          transact(db, [OBJECTS], "readonly", (tx) => {
+            const store = tx.objectStore(OBJECTS);
+            const keys = store.getAllKeys();
+            const values = store.getAll();
+            return () =>
+              new Map(
+                keys.result.map((key, index) => [
+                  String(key),
+                  values.result[index],
+                ]),
+              );
+          }),
+          failed,
+        ),
+      publish: (expected, catalog, files, label, checkout) =>
+        ResultAsync.fromPromise(
+          transact(
+            db,
+            checkout
+              ? [
+                  ...COLLECTION_NAMES,
+                  SNAPSHOT_CONTENT,
+                  TOMBSTONES,
+                  REVISIONS,
+                  OBJECTS,
+                ]
+              : [REVISIONS, OBJECTS],
+            "readwrite",
+            (tx, abort) => {
+              const { ref, read } = inspect(tx);
+              const version =
+                label === null ? expected.version : crypto.randomUUID();
+              const working = checkout ? version : expected.working;
+              const state = { version, working, captured: working, catalog };
+              ref.onsuccess = () => {
+                try {
+                  const actual = read();
+                  if (
+                    actual.version !== expected.version ||
+                    actual.working !== expected.working
+                  ) {
+                    abort(new RevisionConflict());
+                    return;
+                  }
+                  for (const [path, value] of files)
+                    tx.objectStore(OBJECTS).put(value, path);
+                  if (checkout) {
+                    for (const name of [
+                      ...COLLECTION_NAMES,
+                      SNAPSHOT_CONTENT,
+                      TOMBSTONES,
+                    ])
+                      tx.objectStore(name).clear();
+                    writeAll(tx, checkout, []);
+                    tx.objectStore(REVISIONS).put(working, "working");
+                  }
+                  if (label !== null)
+                    tx.objectStore(REVISIONS).add(
+                      {
+                        id: version,
+                        parent: expected.version,
+                        at: Date.now(),
+                        text: label,
+                        catalog,
+                      },
+                      `op:${version}`,
+                    );
+                  tx.objectStore(REVISIONS).put(state, "refs");
+                } catch (error) {
+                  abort(error);
+                }
+              };
+              return () => state;
+            },
+          ),
+          (cause) => failure({ operation: "save" }, cause),
+        ),
+    };
+  });
 }

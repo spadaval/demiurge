@@ -14,6 +14,7 @@ import type { ArticleDrafts } from "./article-drafts";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import type { Generation } from "./generation";
+import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { SidebarStore } from "./sidebar";
@@ -35,6 +36,7 @@ export interface AppServices {
   readonly sidebar: SidebarStore;
   readonly layerSource: LayerSource;
   readonly environment: Environment;
+  readonly history?: HistorySession;
   readonly generation: Generation;
   readonly models: {
     fetch?: Fetch;

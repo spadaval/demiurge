@@ -16,6 +16,7 @@ export interface TitleDraftState {
 
 /** One name being edited: a scene's, a loose document's, an article's. */
 export interface TitleDraft {
+  hasPending(): boolean;
   readonly state: Store<TitleDraftState>;
   /** The writer typed `text`. */
   type(text: string): void;
@@ -47,6 +48,7 @@ export interface Renamed {
 }
 
 export interface TitleDrafts {
+  hasPending(): boolean;
   /** The draft for `key` (a document ID), the same one each time. */
   of(key: string): TitleDraft;
 }
@@ -59,6 +61,7 @@ export interface TitleDrafts {
 export function createTitleDrafts(): TitleDrafts {
   const drafts = new Map<string, TitleDraft>();
   return {
+    hasPending: () => [...drafts.values()].some((d) => d.hasPending()),
     of(key) {
       let draft = drafts.get(key);
       if (draft === undefined) {
@@ -86,6 +89,8 @@ function createTitleDraft(): TitleDraft {
   };
   return {
     state,
+    // An unmounted field may still show a saved title until its next reading.
+    hasPending: () => state.get().text !== null && unseen === null,
     type(text) {
       edited = true;
       unseen = null;

@@ -19,6 +19,7 @@ import { worldInbox } from "~/talk/inbox";
 import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
+import { HistoryControl } from "./history-control";
 import { useServices, useStore } from "./hooks";
 import {
   INSPECTOR_VIEWS,
@@ -84,6 +85,7 @@ export function Rail({
           <House size={17} aria-hidden="true" />
           Overview
         </Link>
+        <HistoryControl />
         <StorySection active={active} onError={onError} />
         <WorldSection />
         <SidebarSection id="plan" title="Story planning">

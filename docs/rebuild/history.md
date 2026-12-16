@@ -1,0 +1,50 @@
+# World history
+
+To try a new ending that changes a character's motives, fork the whole World. To compare two ways of writing one paragraph, use **Outline & versions** in the editor. The readings of that paragraph travel with the World.
+
+## Working and recovering
+
+1. Open **History** below Overview. The check mark identifies the draft you are writing in. Selecting another draft lets you inspect it while your current work stays open.
+2. Choose **New draft** for a copy of the current checkpoint, or **Fork** beside an older one. Choose **Switch draft** and confirm to reopen the workspace there. Finish generation and save pending edits first. A reload closes unsaved form fields.
+3. Use **Propose to Main** and describe why the change works. The proposal follows later checkpoints on that draft. Switch to Main, select the proposal and choose **Compare with current**. Expand a changed record to inspect both versions.
+4. **Adopt proposal** takes the whole draft. Demiurge checks that Main still matches the starting point, except for automatic recovery snapshots. It retains both histories as parents. If both sides changed, compare and carry ideas across by hand. No text merge runs.
+
+**Restore** beside a checkpoint copies its contents into a new checkpoint. **Activity → Restore** returns the entire draft list, current draft and proposal states to an earlier point. This can hide drafts created since that point. Later activity remains available, so another restore can bring them back. Archiving a draft keeps its contents.
+
+A writer tab checks for saved changes every minute while visible, outside History and idle from generation. Opening History also checkpoints saved changes. **Name checkpoint** records a milestone even if the text is unchanged. Ordinary editor autosave continues between checkpoints. The demo uses temporary storage and has no World history. History requires the browser's exclusive writer lock.
+
+## Backups and external editing
+
+Browser storage can be cleared or evicted. Download a copy to another location. **Settings → Export as JSON** saves the current World. **History → Export Git bundle** includes all current branches, including archived drafts, and all history reachable from them. An earlier version might contain material you have since removed. Bundles include prompts, discussions and recovery snapshots. They omit provider settings, API key configuration, open tabs and the local Activity log. Anything typed into a document or prompt is part of the work.
+
+**Import drafts** adds every incoming branch as a new draft, including the incoming Main. The existing Main stays in place. Select an imported draft and switch to it to resume work. Imports accept complete Git v2 bundles with SHA-1 objects. The browser limits input to 128 MiB, 250,000 packed objects and 1,000 branches. Pack processing and validation run locally in memory. Only use trusted bundles. A Git checksum detects corruption and cannot verify who sent you the file.
+
+An external editor or coding agent can work from a bundle exported while on Main. With the download saved as `world.bundle`, run
+
+```sh
+git clone world.bundle manuscript
+cd manuscript
+git switch -c alternate-ending
+git log --oneline --all
+```
+
+Edit a prose leaf in an existing file under `documents/`. Keep record IDs, block IDs, references and file paths intact. Inspect the changes and send back a complete branch.
+
+```sh
+git diff
+git add documents
+git commit -m "Let the witness return"
+git bundle create --version=2 ../ending.bundle alternate-ending
+```
+
+Use **Import drafts** on `ending.bundle`. Demiurge looks for the nearest shared commit in Main’s history when a native Git branch has no draft metadata. Recovery snapshots and checkpoints with unchanged content still allow adoption. If Main has changed since that commit, you can compare both versions and carry over ideas by hand. Every reachable commit must be a valid World. Keep notes, scripts and unrelated files outside this repository. There is no watched directory, remote push or automatic sync.
+
+## Storage and concurrency
+
+[Jujutsu's concurrency design](https://docs.jj-vcs.dev/latest/technical/concurrency/) records changes to the repository view separately from the commits themselves. Its [backend glossary](https://docs.jj-vcs.dev/latest/glossary/#backend) identifies Git as the production-ready built-in commit backend. A native content store could share records across drafts too. Git objects let ordinary Git and external tools read the same history without reconstructing parentage and file identities on export.
+
+Demiurge stores the working records, immutable Git objects and an independent operation journal in the same IndexedDB database. Schema version 6 adds two stores. The first checkpoint captures existing records on Main. Each Git tree contains a `world.json` format marker and one directory per populated collection. Each record has a stable filename derived from its key. Forking creates a draft pointer. Checkpointing scans the current records and reuses unchanged blobs. There is no Git executable, working directory or Jujutsu process in the web app.
+
+Each operation records the resulting draft catalog and the previous operation ID. The browser checks both the operation ID and a token changed by every ordinary write in the transaction that publishes the result. A checkout runs at startup under the writer lock, before editors or agents start. A stale request fails without replacing work. This is single-writer concurrency. It does not reconcile two independent operation logs.
+
+The bundle exposes `refs/heads/main` and `refs/heads/drafts/<id>`. A separate `refs/demiurge/catalog` blob carries draft labels and proposal notes. Ordinary clones only need the branches. Activity can retain objects no longer reachable from the current drafts. There is no automatic pruning yet. Large histories increase storage and export costs.

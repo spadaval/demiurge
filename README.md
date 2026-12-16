@@ -19,6 +19,14 @@ Four tools appear above the prose in scenes and articles.
 
 The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
+## Try a different ending
+
+Open **History** under Overview in your own world. **Name checkpoint** marks a point you want to find again. **New draft** creates a separate line of work. Choose **Switch draft** to start writing there. You can change the manuscript, Wiki, citations and passage alternatives together.
+
+Use **Propose to Main** to explain the change. Switch to Main, select the draft and choose **Compare with current**. If Main still matches the starting point, you can adopt the proposal as a whole. If both have changed, copy the parts you want by hand. **Activity** can undo an adoption or recover the draft list after a mistake.
+
+**History → Export Git bundle** saves the drafts and their reachable history outside the browser. **Import drafts** brings them back alongside your current work. Bundles include archived drafts, prompts and discussions. Keep them private. [See the Git workflow and recovery limits](docs/rebuild/history.md).
+
 ## Choose models
 
 Under **Settings → Models & Samplers**, save a Writing profile. Agent & Talk and Brainstorm follow it until you save their own profiles. A small creative model can receive plain completion prompts with your guidance, while a chat model handles tool calls. For a small context window, enter its size in tokens and reserve output with `max_tokens`. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
@@ -63,6 +71,7 @@ The application is in [`app/`](app/). The repository root has no `package.json`.
 ### Prerequisites
 
 - [Bun](https://bun.sh/) (v1.1 or later)
+- Git for the bundle interoperability test
 
 ### Setup
 

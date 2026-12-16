@@ -11,6 +11,7 @@ import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { acquireWriterLock } from "~/workspace/writer-lock";
 import type { Environment } from "./environment";
+import { draftTabs, type HistorySession, openHistory } from "./history-session";
 import { AppProviders } from "./hooks";
 import { importUrl, startImport } from "./import-mode";
 import { createLayerSource, type LayerSource } from "./layers";
@@ -24,6 +25,7 @@ import "./styles.css";
 const WORLD_ID = "default";
 
 interface Opened {
+  readonly history?: HistorySession;
   readonly storage: StorageAdapter;
   readonly reopen: () => ReturnType<typeof openIndexedDbStorage>;
   readonly keyValue: KeyValueStore;
@@ -45,6 +47,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     return null;
   }
   return {
+    history: await openHistory(databaseName, storage.value, role),
     storage: storage.value,
     reopen: open,
     keyValue: window.localStorage,
@@ -89,8 +92,8 @@ async function openDemo(params: URLSearchParams): Promise<Opened> {
 
 /** The world's IndexedDB storage. */
 // The name keeps the old product name: renaming it would strand existing data.
-const openWorldStorage = () =>
-  openIndexedDbStorage({ name: `worldcrafter-${WORLD_ID}` });
+const databaseName = `worldcrafter-${WORLD_ID}`;
+const openWorldStorage = () => openIndexedDbStorage({ name: databaseName });
 
 async function start(root: HTMLElement) {
   const params = new URLSearchParams(window.location.search);
@@ -113,7 +116,7 @@ async function start(root: HTMLElement) {
   const workspace = createWorkspace({
     worldId: WORLD_ID,
     connection: createStorageConnection(opened.storage, opened.reopen),
-    tabStore: opened.keyValue,
+    tabStore: draftTabs(opened.keyValue, opened.history?.active),
     readOnly: environment.role === "reader",
   });
   await workspace.refreshDocuments();
@@ -123,6 +126,7 @@ async function start(root: HTMLElement) {
     keyValue: opened.keyValue,
     layerSource: opened.layerSource,
     environment,
+    ...(opened.history ? { history: opened.history } : {}),
     ...(opened.fetch ? { fetch: opened.fetch } : {}),
   });
   // Save what can be saved before the tab goes away, and ask the browser to

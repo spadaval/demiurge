@@ -67,10 +67,13 @@ test("typing after a commit outlasts it, and only the latest commit speaks", asy
 });
 
 test("a save the views did not read back keeps the draft until a new reading, whatever name it shows", async () => {
-  const draft = createTitleDrafts().of("a");
+  const drafts = createTitleDrafts();
+  const draft = drafts.of("a");
   draft.type("The storm");
+  expect(drafts.hasPending()).toBe(true);
   draft.commit(() => okAsync({ seen: false, reading: "old" }));
   await flush();
+  expect(drafts.hasPending()).toBe(false);
   // The same reading again (a failed read keeps it): the draft stays.
   draft.observe("old");
   expect(draft.state.get()).toEqual({ text: "The storm", problem: null });

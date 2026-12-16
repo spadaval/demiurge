@@ -10,6 +10,7 @@ import { createArticleDrafts } from "./article-drafts";
 import { createBible } from "./bible";
 import type { Environment } from "./environment";
 import { createGeneration } from "./generation";
+import type { HistorySession } from "./history-session";
 import type { AppServices } from "./hooks";
 import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
@@ -26,6 +27,7 @@ export interface AppServicesInput {
   readonly keyValue: KeyValueStore;
   readonly layerSource: LayerSource;
   readonly environment: Environment;
+  readonly history?: HistorySession;
   /** Sends generation requests. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
   /** Loads the import page. Defaults to reloading the page with `?import`. */
@@ -86,6 +88,7 @@ export async function createAppServices(
     sidebar: createSidebarStore(keyValue, workspace.worldId),
     layerSource: input.layerSource,
     environment: input.environment,
+    ...(input.history ? { history: input.history } : {}),
     bible,
     models: {
       agent,
