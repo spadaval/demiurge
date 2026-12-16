@@ -456,9 +456,8 @@ export default function HistoryDialog({
                             onClick={() =>
                               void run(() =>
                                 change({
-                                  kind: "propose",
+                                  kind: "withdraw",
                                   id: selected.id,
-                                  text: "",
                                 }),
                               )
                             }
@@ -484,10 +483,10 @@ export default function HistoryDialog({
                   </div>
                   {proposed && !selected.archived && (
                     <div className="history-proposal">
-                      {!view.hasChanges ? (
-                        "Make changes in this draft first."
-                      ) : !view.baseMatches ? (
+                      {!view.baseMatches ? (
                         "Main differs from the starting point. Compare the drafts and carry over ideas manually."
+                      ) : !view.hasChanges ? (
+                        "Make changes in this draft first."
                       ) : active.id !== "main" ? (
                         "Switch to Main to review and adopt this proposal."
                       ) : comparison &&

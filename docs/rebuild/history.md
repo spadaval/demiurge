@@ -37,7 +37,7 @@ git commit -m "Let the witness return"
 git bundle create --version=2 ../ending.bundle alternate-ending
 ```
 
-Use **Import drafts** on `ending.bundle`. A native Git branch descended from the current Main can be proposed and adopted. A branch with a different starting point can still be read and compared. Every reachable commit must be a valid World. Keep notes, scripts and unrelated files outside this repository. There is no watched directory, remote push or automatic sync.
+Use **Import drafts** on `ending.bundle`. Demiurge looks for the nearest shared commit in Main’s history when a native Git branch has no draft metadata. Recovery snapshots and checkpoints with unchanged content still allow adoption. If Main has changed since that commit, you can compare both versions and carry over ideas by hand. Every reachable commit must be a valid World. Keep notes, scripts and unrelated files outside this repository. There is no watched directory, remote push or automatic sync.
 
 ## Storage and concurrency
 

@@ -133,6 +133,24 @@ async function unpack(pack: Uint8Array<ArrayBuffer>) {
   return git;
 }
 
+/** Native branches omit the draft catalog. Find their nearest shared
+ * ancestor with Main, including both parents of past adoptions. Reuse the
+ * same local object cache across all incoming branches. */
+async function commonAncestor(
+  local: GitFiles,
+  main: string,
+  incoming: Set<string>,
+) {
+  // Set iterates in insertion order, including newly added parents.
+  const pending = new Set([main]);
+  for (const id of pending) {
+    if (incoming.has(id)) return id;
+    const { commit } = await readCommit({ ...local, oid: id });
+    for (const parent of commit.parent) pending.add(parent);
+  }
+  return undefined;
+}
+
 /** Import is additive. Even an incoming main becomes a separate draft.
  * Verify the pack, all object identities and each historical World before
  * publishing a single ref. Never use an imported filename as an OS path. */
@@ -180,6 +198,7 @@ export function importBundle(
     // A native Git author may have created a fresh branch without Demiurge
     // metadata. Only propose against a real ancestor of that branch.
     const main = draft(catalog, "main").head;
+    const local = gitFiles(undefined, store);
     for (const [ref, head] of heads) {
       const ancestors = new Set<string>();
       const pending = [head];
@@ -202,9 +221,7 @@ export function importBundle(
         typeof data.base === "string" &&
         ancestors.has(data.base)
           ? data.base
-          : ancestors.has(main)
-            ? main
-            : head;
+          : ((await commonAncestor(local, main, ancestors)) ?? head);
       const imported: Draft = {
         id: crypto.randomUUID(),
         name: `Imported · ${title.slice(0, 150)}`,

@@ -283,7 +283,55 @@ test("native Git clones the browser bundle, commits a revision and returns it as
     git("-C", "repo", "commit", "-am", "Change the ending");
     git("-C", "repo", "bundle", "create", "../in.bundle", "revision");
     const bytes = new Uint8Array(await readFile(join(dir, "in.bundle")));
-    const imported = (await importBundle(store, main, bytes))._unsafeUnwrap();
+    // A real edit on Main must block adoption, but still show the branch's
+    // actual starting point and changes in the comparison.
+    await write("Intervening edit");
+    const moved = (await repo.checkpoint())._unsafeUnwrap();
+    const diverged = (await importBundle(store, moved, bytes))._unsafeUnwrap();
+    const external = diverged.catalog.drafts[1];
+    if (!external) throw Error("Missing external branch");
+    expect(external.base).toBe(draft(main.catalog).head);
+    expect(
+      (await repo.sameWork(external.base, external.head))._unsafeUnwrap(),
+    ).toBe(false);
+    const blocked = (
+      await repo.change(diverged, {
+        kind: "propose",
+        id: external.id,
+        text: "Alternative",
+      })
+    )._unsafeUnwrap();
+    expect(
+      (
+        await repo.checkout({
+          ...blocked,
+          action: { kind: "adopt", id: external.id },
+        })
+      ).isErr(),
+    ).toBe(true);
+    expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
+      "Intervening edit",
+    );
+    (
+      await repo.checkout({
+        ...blocked,
+        action: { kind: "operation", id: main.version },
+      })
+    )._unsafeUnwrap();
+    // A recovery snapshot and a named checkpoint move Main without editing it.
+    (
+      await storage.snapshots.save({
+        documentId: "one",
+        reason: "periodic",
+        content: [],
+      })
+    )._unsafeUnwrap();
+    (await repo.checkpoint())._unsafeUnwrap();
+    const reopened = (await repo.checkpoint("Before import"))._unsafeUnwrap();
+    const imported = (
+      await importBundle(store, reopened, bytes)
+    )._unsafeUnwrap();
+    expect(imported.catalog.drafts[1]?.base).toBe(draft(main.catalog).head);
     const id = imported.catalog.drafts[1]?.id ?? "";
     const proposed = (
       await repo.change(imported, {
@@ -297,6 +345,9 @@ test("native Git clones the browser bundle, commits a revision and returns it as
     )._unsafeUnwrap();
     expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
       "After the storm",
+    );
+    expect((await storage.snapshots.list("one"))._unsafeUnwrap()).toHaveLength(
+      1,
     );
     await writeFile(path, "{}");
     git("-C", "repo", "commit", "-am", "Invalid record");
@@ -354,4 +405,63 @@ test("an existing version 5 World becomes Main without changing any records", as
     await reopened.repo.checkout({ ...newer, action: { kind: "restore", oid } })
   )._unsafeUnwrap();
   expect((await reopened.storage.dump())._unsafeUnwrap()).toEqual(original);
+});
+
+test("only a concurrent publication can be skipped by automatic history", async () => {
+  const { store, storage, write, repo } = await fixture();
+  await write("saved");
+  const initial = (await repo.checkpoint())._unsafeUnwrap();
+  await write("earlier");
+  const racing = new Repository(
+    {
+      ...store,
+      publish(...args) {
+        // IDB orders these transactions. The newer write must win.
+        void write("newest");
+        return store.publish(...args);
+      },
+    },
+    storage,
+    { async flushAll() {}, hasUnsavedChanges: () => false },
+  );
+  const lost = await racing.checkpoint();
+  expect(lost._unsafeUnwrapErr().kind).toBe("concurrent");
+  expect((await store.state())._unsafeUnwrap().version).toBe(initial.version);
+  const latest = (await repo.checkpoint())._unsafeUnwrap();
+  expect(
+    (await repo.read(draft(latest.catalog).head))._unsafeUnwrap().documents[0]
+      ?.title,
+  ).toBe("newest");
+  store.close();
+  expect((await repo.checkpoint())._unsafeUnwrapErr().kind).toBe("history");
+});
+
+test("blank milestone and proposal labels cannot add or withdraw activity", async () => {
+  const { repo, store } = await fixture();
+  const first = (await repo.checkpoint())._unsafeUnwrap();
+  const fork = (
+    await repo.change(first, {
+      kind: "fork",
+      from: draft(first.catalog).head,
+      name: "alternate",
+    })
+  )._unsafeUnwrap();
+  const id = fork.catalog.drafts[1]?.id ?? "";
+  for (const text of ["", "   "]) {
+    expect((await repo.checkpoint(text)).isErr()).toBe(true);
+    expect(
+      (await repo.change(fork, { kind: "propose", id, text })).isErr(),
+    ).toBe(true);
+  }
+  expect((await store.state())._unsafeUnwrap()).toEqual(fork);
+  const proposed = (
+    await repo.change(fork, { kind: "propose", id, text: "What if?" })
+  )._unsafeUnwrap();
+  const withdrawn = (
+    await repo.change(proposed, { kind: "withdraw", id })
+  )._unsafeUnwrap();
+  expect(draft(withdrawn.catalog, id).proposal).toBeUndefined();
+  expect((await repo.change(withdrawn, { kind: "withdraw", id })).isErr()).toBe(
+    true,
+  );
 });

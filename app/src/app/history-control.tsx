@@ -62,6 +62,8 @@ function WriterHistory({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(initial);
   const [problem, setProblem] = useState(warning);
+  // A successful automatic checkpoint must not erase a checkout warning.
+  const [autoProblem, setAutoProblem] = useState("");
   const [HistoryDialog, setDialog] = useState<Dialog | null>(null);
   const [repo, setRepo] = useState<Repository | null>(null);
   useEffect(() => {
@@ -108,18 +110,24 @@ function WriterHistory({
       running = true;
       try {
         const result = await store.state();
+        if (disposed) return;
         if (result.isErr()) {
-          setProblem("Cannot read checkpoint status. Reload to reconnect.");
+          setAutoProblem("Cannot read checkpoint status. Reload to reconnect.");
           return;
         }
-        if (result.value.working === result.value.captured) return;
+        if (result.value.working === result.value.captured) {
+          setAutoProblem("");
+          return;
+        }
         if (!repo) {
           await load();
           return;
         }
-        if (disposed) return;
         const saved = await repo.checkpoint();
-        if (saved.isErr()) setProblem(saved.error.message);
+        // A newer autosave remains dirty for the next scheduled checkpoint.
+        if (disposed || (saved.isErr() && saved.error.kind === "concurrent"))
+          return;
+        setAutoProblem(saved.isErr() ? saved.error.message : "");
       } finally {
         running = false;
       }
@@ -141,9 +149,9 @@ function WriterHistory({
       >
         <GitBranch size={17} aria-hidden="true" /> History <span>{name}</span>
       </button>
-      {problem && (
+      {(problem || autoProblem) && (
         <p role="alert" className="history-alert">
-          {problem}
+          {problem || autoProblem}
         </p>
       )}
       {open && (!repo || !HistoryDialog) && (

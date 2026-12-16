@@ -7,6 +7,7 @@ import type {
   RevisionState,
   RevisionStorage,
 } from "~/storage/revisions";
+import { RevisionConflict } from "~/storage/revisions";
 import type {
   StorageAdapter,
   StorageError,
@@ -23,7 +24,7 @@ import {
 } from "./git";
 
 export interface HistoryError {
-  kind: "history";
+  kind: "history" | "concurrent";
   message: string;
 }
 export function attempt<T>(
@@ -32,12 +33,18 @@ export function attempt<T>(
   return ResultAsync.fromPromise(
     work(),
     (e): HistoryError => ({
-      kind: "history",
+      kind: e instanceof RevisionConflict ? "concurrent" : "history",
       message: e instanceof Error ? e.message : String(e),
     }),
   );
 }
 export function checked<T>(result: Result<T, StorageError>): T {
+  if (
+    result.isErr() &&
+    result.error.kind === "failure" &&
+    result.error.cause instanceof RevisionConflict
+  )
+    throw result.error.cause;
   if (result.isErr())
     throw new Error(
       result.error.kind === "failure"
@@ -55,6 +62,7 @@ export function draft(catalog: Catalog, id = catalog.active) {
 export type Change =
   | { kind: "fork"; name: string; from: string }
   | { kind: "propose"; id: string; text: string }
+  | { kind: "withdraw"; id: string }
   | { kind: "archive"; id: string }
   | { kind: "rename"; id: string; name: string };
 export type Checkout =
@@ -92,25 +100,26 @@ export class Repository {
 
   checkpoint(message?: string) {
     return attempt(async () => {
+      const milestone = message === undefined ? undefined : label(message);
       await this.saves.flushAll();
       if (this.saves.hasUnsavedChanges())
         throw new Error(
           "Save your outstanding changes before making a checkpoint.",
         );
       const state = checked(await this.store.state());
-      if (!message && state.working === state.captured) return state;
+      if (!milestone && state.working === state.captured) return state;
       const records = checked(await this.storage.dump());
       const catalog = structuredClone(state.catalog);
       const current = catalog.drafts.length ? draft(catalog) : undefined;
       const git = gitFiles(undefined, this.store);
       const parent = current ? await revision(git, current.head) : undefined;
       const tree = await documentTree(git, records, parent?.root);
-      if (!message && parent?.root === tree)
+      if (!milestone && parent?.root === tree)
         return checked(
           await this.store.publish(state, catalog, new Map(), null),
         );
-      const title = message
-        ? label(message)
+      const title = milestone
+        ? milestone
         : current
           ? "Automatic checkpoint"
           : "First checkpoint";
@@ -160,8 +169,12 @@ export class Repository {
           target.name = label(change.name);
           text = `Renamed draft to ${target.name}`;
         } else {
-          if (change.text.trim()) target.proposal = label(change.text);
-          else delete target.proposal;
+          if (change.kind === "propose") target.proposal = label(change.text);
+          else {
+            if (!target.proposal)
+              throw new Error("There is no proposal to withdraw.");
+            delete target.proposal;
+          }
           delete target.accepted;
           text = `${target.proposal ? "Proposed" : "Withdrew"} ${target.name}`;
         }

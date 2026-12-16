@@ -6,7 +6,11 @@ import {
   notFound,
   restoreContext,
 } from "./internal";
-import type { RevisionState, RevisionStorage } from "./revisions";
+import {
+  RevisionConflict,
+  type RevisionState,
+  type RevisionStorage,
+} from "./revisions";
 import {
   type AgentRecordCollection,
   type AnnotationCollection,
@@ -811,11 +815,7 @@ export function openRevisionStorage(
                     actual.version !== expected.version ||
                     actual.working !== expected.working
                   ) {
-                    abort(
-                      new Error(
-                        "The world changed during this operation. Refresh history and try again.",
-                      ),
-                    );
+                    abort(new RevisionConflict());
                     return;
                   }
                   for (const [path, value] of files)

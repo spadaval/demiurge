@@ -1,6 +1,15 @@
 import type { ResultAsync } from "neverthrow";
 import type { StorageError, WorldRecords } from "./types";
 
+/** A newer write invalidated a prepared checkpoint or checkout. */
+export class RevisionConflict extends Error {
+  constructor() {
+    super(
+      "The world changed during this operation. Refresh history and try again.",
+    );
+  }
+}
+
 /** A draft keeps its identity when it is renamed, revised or proposed. */
 export interface Draft {
   id: string;
