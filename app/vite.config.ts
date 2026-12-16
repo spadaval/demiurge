@@ -6,7 +6,19 @@ import { defineConfig } from "vite";
 // host can serve. Routing uses the URL hash, so no server rewrites are needed.
 export default defineConfig({
   base: "./",
-  plugins: [react()],
+  plugins: [
+    react(),
+    // isomorphic-git uses the Node Buffer API even in its browser entry.
+    // Supply it to that module alone, without changing the browser globals.
+    {
+      name: "git-buffer",
+      enforce: "pre",
+      transform(code, id) {
+        if (id.endsWith("/isomorphic-git/index.js"))
+          return `import { Buffer } from "buffer/";\n${code}`;
+      },
+    },
+  ],
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },
