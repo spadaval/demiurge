@@ -295,8 +295,8 @@ test("new topic: name it, send, and the model's turn runs with tool calls, signe
       calls: "1 tool call · show",
     },
   ]);
-  // The tab strip shows the topic under the Topics crumb.
-  expect(text(".tab[data-active='true']")).toContain("Talk › ");
+  // The icon identifies the topic, and its full name fits in the tab.
+  expect(text(".tab[data-active='true']")).toBe("Who lit the lamp?");
   expect(text(".tab[data-active='true'] .tab-title")).toBe("Who lit the lamp?");
 
   // Stored, signed with the stored request and the run's trace.

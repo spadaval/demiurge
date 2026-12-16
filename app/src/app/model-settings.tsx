@@ -1,3 +1,4 @@
+import { ClipboardCheck, Feather, Lightbulb } from "lucide-react";
 import {
   cloneElement,
   type ReactElement,
@@ -38,6 +39,13 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
               checked={value === role}
               onChange={() => choose(value)}
             />
+            {value === "prose" ? (
+              <Feather size={15} />
+            ) : value === "agent" ? (
+              <ClipboardCheck size={15} />
+            ) : (
+              <Lightbulb size={15} />
+            )}
             {
               { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" }[
                 value
@@ -141,6 +149,7 @@ function RoleForm({
 
       <fieldset className="settings-fields" disabled={readOnly}>
         <div className="model-examples">
+          <span className="settings-label">Provider presets</span>
           {(
             [
               ["Local", "http://localhost:8080/v1", "llamacpp", ""],

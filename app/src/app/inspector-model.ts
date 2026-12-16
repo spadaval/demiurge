@@ -21,10 +21,10 @@ import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
 
 export const INSPECTOR_VIEWS = [
-  { id: "cast", title: "Cast & Drives" },
-  { id: "questions", title: "Open Questions" },
-  { id: "timeline", title: "Timeline & Counts" },
-  { id: "reader-order", title: "Reader-Order" },
+  { id: "cast", title: "Cast & motivations" },
+  { id: "questions", title: "Open questions" },
+  { id: "timeline", title: "Timeline" },
+  { id: "reader-order", title: "Scene order" },
   { id: "contradictions", title: "Contradictions" },
 ] as const;
 

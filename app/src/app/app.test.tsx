@@ -217,6 +217,9 @@ test("the save status follows edits, and storage problems are shown", async () =
   const notices = view.querySelector(".notices")?.textContent ?? "";
   expect(notices).toContain("read-only");
   expect(notices).toContain("refused persistent storage");
+  expect(
+    view.querySelector(".storage-notice a")?.getAttribute("href"),
+  ).toContain("settings?section=file");
 });
 
 test("a close behind a failed close finishes, clears the stale error and keeps the edit", async () => {

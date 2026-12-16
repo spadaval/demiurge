@@ -22,10 +22,18 @@ A writer can distinguish manuscript and Wiki content from planning and review to
 
 ## Done when
 
-- [ ] Group project navigation by purpose and put creation at the point of use. Give tabs, icons, selection, empty pages and warnings a clear hierarchy.
-- [ ] Support direct manipulation of tabs, scenes and Wiki entries while keeping keyboard controls and respecting read-only worlds.
-- [ ] Give Settings a coherent layout. Verify desktop, narrow and split views, the production build, and the automated checks.
+- [x] Group project navigation by purpose and put creation at the point of use. Give tabs, icons, selection, empty pages and warnings a clear hierarchy.
+- [x] Support direct manipulation of tabs, scenes and Wiki entries while keeping keyboard controls and respecting read-only worlds.
+- [x] Give Settings a coherent layout. Verify desktop, narrow and split views, the production build, and the automated checks.
 
 ## Scope
 
 Redesign the existing editor shell, project navigation, home, story views and settings. Preserve routes, stored content and editing workflows.
+
+## Report
+
+Manuscript and World Wiki now contain the writing itself. Story planning and Continuity group the tools for arranging and checking it. Overview helps writers start or resume work. Each empty report explains what belongs there and offers a first action. Settings has a section index, and the storage warning links to backups.
+
+Tabs can move within and between panes. Dragging a scene changes its position within its current chapter, while dragging its tab leaves the manuscript alone. Wiki articles and folders can move to another folder or to the root. Keyboard alternatives remain available. Narrow screens combine panes temporarily and preserve their saved layout.
+
+The production build and Cloudflare dry run succeeded. Type checking, lint and all 2,107 tests passed. In Chromium I checked desktop, split panes and a 390px viewport, created planning records, moved tabs, scenes and Wiki items, checked order after reload, followed the backup action and reloaded offline. Touch dragging depends on browser support for native drag and drop.

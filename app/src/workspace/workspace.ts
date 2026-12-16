@@ -18,6 +18,7 @@ import {
   isSheetTab,
   type KeyValueStore,
   loadTabs,
+  moveTab,
   openElsewhere,
   openTabInPane,
   openToSide,
@@ -26,6 +27,8 @@ import {
   saveTabs,
   selectTab,
   splitRight,
+  type TabTransfer,
+  transferTab,
 } from "./tabs";
 
 /** Where a command opens or closes a tab. */
@@ -105,6 +108,8 @@ export interface WorkspaceCommands {
    * (`selectTab`).
    */
   selectTab(tab: string): void;
+  transferTab(transfer: TabTransfer): void;
+  moveTab(paneId: string, id: string, index: number): void;
   /**
    * Closes a tab in one pane, or with no pane given, in every pane. While
    * another pane still has a document open, closing it here just removes
@@ -442,8 +447,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       setTabs(openTabInPane(tabs.get(), tab));
     },
 
+    transferTab(transfer) {
+      setTabs(transferTab(tabs.get(), transfer));
+    },
     selectTab(tab) {
       setTabs(selectTab(tabs.get(), tab));
+    },
+
+    moveTab(paneId, id, index) {
+      setTabs(moveTab(tabs.get(), paneId, id, index));
     },
 
     focusPane(paneId) {

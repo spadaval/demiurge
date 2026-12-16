@@ -203,6 +203,8 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   );
   // The index moves to the section it names.
   await click(button("World File", query(".settings-index")));
+  expect(section("file")?.hidden).toBe(false);
+  expect(section("models")?.hidden).toBe(true);
   expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
     "World File",
   );
@@ -283,7 +285,7 @@ test("Agent & Prompt Defaults edits what every new session starts from", async (
 test("with no model set up, the defaults wait for one", async () => {
   await render("/settings");
   expect(section("defaults")?.textContent).toContain(
-    "Set up a model above first",
+    "Choose a model in Models",
   );
 });
 

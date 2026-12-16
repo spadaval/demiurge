@@ -1,4 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Feather,
+  FilePlus2,
+  MessagesSquare,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
@@ -34,83 +42,85 @@ export function HomePage() {
   const lastRow = last ? view?.scenes.get(last.id) : undefined;
   const writable = !workspace.readOnly;
 
-  const next: { line: string; label: string; act: () => void } | null =
-    profile === null
-      ? {
-          line:
-            scenes === 0
-              ? "No model is set up, and the manuscript is empty."
-              : `No model is set up. ${plural(scenes, "scene")} in the manuscript.`,
-          label: "Set up a model",
-          act: () =>
-            void navigate({ to: "/settings", search: { section: "models" } }),
-        }
-      : last && lastRow
-        ? {
-            line: `${plural(scenes, "scene")} in the manuscript.`,
-            label: `Continue ${lastRow.position} ${nameOf(last.id) ?? "Untitled"}`,
-            act: () =>
-              void navigate({
-                to: "/doc/$documentId",
-                params: { documentId: last.id },
-              }),
-          }
-        : writable && view !== null
-          ? {
-              line: "A model is set up, and the manuscript is empty.",
-              label: "Start the first scene",
-              act: () => void newScene(),
-            }
-          : null;
-
+  const resume = last && lastRow ? last : null;
   return (
-    <article className="sheet home" aria-label="Home">
+    <article className="home" aria-label="Home">
       <header className="home-head">
+        <div className="nightscape" aria-hidden="true" />
         <h1 className="home-title">
           {environment.worldName ?? "Untitled world"}
         </h1>
-        {next && <p className="home-state">{next.line}</p>}
+        <p className="home-state">
+          {scenes
+            ? `${plural(scenes, "scene")} in the manuscript.`
+            : "Begin with a scene or build the world around it."}
+        </p>
         {state.kind === "error" && (
           <p className="home-state" role="alert">
             {state.message}
           </p>
         )}
-        {next && (
-          <p className="home-next">
+        <div className="home-next">
+          {resume && lastRow && (
             <button
               type="button"
               className="button button-primary"
-              onClick={next.act}
+              onClick={() =>
+                void navigate({
+                  to: "/doc/$documentId",
+                  params: { documentId: resume.id },
+                })
+              }
             >
-              {next.label}
+              <Feather size={17} />
+              <span>
+                Continue {lastRow.position} {nameOf(resume.id) ?? "Untitled"}
+              </span>
             </button>
-          </p>
-        )}
+          )}
+          {writable && (
+            <>
+              <button
+                type="button"
+                className={resume ? "button" : "button button-primary"}
+                disabled={view === null}
+                onClick={() => void newScene()}
+              >
+                <FilePlus2 size={17} />
+                New scene
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => sidebar.requestNewArticle()}
+              >
+                <BookOpen size={17} />
+                New article
+              </button>
+            </>
+          )}
+        </div>
         {writable && (
-          <p className="home-ways">
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => void newScene()}
-              disabled={view === null}
-            >
-              New scene
-            </button>
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => sidebar.requestNewArticle()}
-            >
-              New article
-            </button>
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => void newTopic()}
-            >
+          <div className="home-ways">
+            <button type="button" onClick={() => void newTopic()}>
+              <MessagesSquare size={17} />
               Start World Talk
+              <ArrowUpRight size={14} />
             </button>
-          </p>
+            <button
+              type="button"
+              onClick={() =>
+                void navigate({
+                  to: "/settings",
+                  search: { section: "models" },
+                })
+              }
+            >
+              <SlidersHorizontal size={17} />
+              {profile ? "Model settings" : "Set up a model"}
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
         )}
         {problem && (
           <p className="save-problem" role="alert">

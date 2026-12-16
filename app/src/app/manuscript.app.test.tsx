@@ -105,7 +105,7 @@ const sceneRows = (view: HTMLElement) =>
 
 async function newScene(view: HTMLElement) {
   const before = sceneRows(view).length;
-  await act(async () => button(view, "+ Scene").click());
+  await act(async () => button(view, "New scene").click());
   await until(
     () =>
       sceneRows(view).length > before && view.querySelector(".prose") !== null,
@@ -170,7 +170,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
     close: () => {},
   };
   const { view } = await renderWorld(failing);
-  await act(async () => button(view, "+ Scene").click());
+  await act(async () => button(view, "New scene").click());
   await until(() => view.querySelector(".notice-error") !== null);
   expect(view.querySelector(".notice-error")?.textContent).toContain(
     "The disk is full",

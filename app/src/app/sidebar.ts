@@ -2,13 +2,13 @@ import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
 
 /**
- * The sidebar's own UI state (DESIGN.md, Sidebar): which of its two
+ * The sidebar's own UI state (DESIGN.md, Sidebar): which of its
  * sections and which of the manuscript's books and chapters are folded, and
  * whether the whole sidebar is collapsed. Per-world
  * workspace UI state, like the open tabs and the layers: kept in a
  * key-value store, never in the world.
  */
-export type SidebarSectionId = "story" | "world";
+export type SidebarSectionId = "story" | "world" | "plan" | "check";
 
 export interface SidebarState {
   readonly folded: ReadonlySet<SidebarSectionId>;
@@ -37,7 +37,10 @@ export interface SidebarStore extends Store<SidebarState> {
 const keyFor = (worldId: string) => `worldcrafter:${worldId}:sidebar`;
 
 const isSection = (value: unknown): value is SidebarSectionId =>
-  value === "story" || value === "world";
+  value === "story" ||
+  value === "world" ||
+  value === "plan" ||
+  value === "check";
 
 export function loadSidebarState(
   store: KeyValueStore,

@@ -23,6 +23,7 @@
     "@platejs/link": "^52",
     "@platejs/list": "^52",
     "@tanstack/react-router": "^1.170.45",
+    "lucide-react": "^1.92.0",
     "neverthrow": "^8.2.0",
     "platejs": "^52.3.2",
     "react": "^19.2.4",

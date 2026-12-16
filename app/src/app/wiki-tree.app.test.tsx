@@ -176,7 +176,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   expect(view.textContent).not.toContain("No world entries yet.");
 
   // A place with no folder chosen goes in Places, and opens.
-  await act(async () => button(view, "+ Article").click());
+  await act(async () => button(view, "New article").click());
   await type(labelled(view, "Article name"), "Saltcombe");
   await choose(labelled(view, "Article kind"), "place");
   await submit(view, "Add article");
@@ -189,7 +189,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
 
   // A folder made with Places selected goes inside it.
   await act(async () => button(view, "Places").click());
-  await act(async () => button(view, "+ Folder").click());
+  await act(async () => button(view, "New folder").click());
   await type(labelled(view, "Folder name"), "Coast");
   await submit(view, "Add folder");
   await until(() => treeLines(view).includes("  Coast"));
@@ -240,7 +240,7 @@ test("deleting a folder says where what it holds goes, and moves it up a level",
   const { view, storage } = await renderWorld();
   await openWorldTab(view);
   await act(async () => button(view, "Places").click());
-  await act(async () => button(view, "+ Folder").click());
+  await act(async () => button(view, "New folder").click());
   await type(labelled(view, "Folder name"), "Coast");
   await submit(view, "Add folder");
   await until(() => treeLines(view).includes("  Coast"));
@@ -332,7 +332,7 @@ test("a failed write is shown and the tree stays as stored", async () => {
       message: "The disk is full",
       cause: null,
     });
-  await act(async () => button(view, "+ Folder").click());
+  await act(async () => button(view, "New folder").click());
   await type(labelled(view, "Folder name"), "Coast");
   await submit(view, "Add folder");
   await until(() => view.querySelector(".wiki-outcome[data-error]") !== null);
@@ -359,7 +359,7 @@ test("a folder whose ID reads like a choice is still that folder", async () => {
   });
   await openWorldTab(view);
   for (const id of ["default", "*default", "top"]) {
-    await act(async () => button(view, "+ Article").click());
+    await act(async () => button(view, "New article").click());
     await type(labelled(view, "Article name"), `In ${JSON.stringify(id)}`);
     await choose(labelled(view, "Article kind"), "place");
     await choose(labelled(view, "New article in"), `folder:${id}`);

@@ -2,14 +2,17 @@
 name: Demiurge
 description: Night Edition. The manuscript is the page and the world is its apparatus.
 colors:
-  ground: "#14120f"
-  rail: "#110f0d"
-  raised: "#221e18"
-  ink: "#e6dfcf"
-  ink-2: "#b3aa98"
-  ink-3: "#9a917f"
-  rule: "#2f2a23"
-  rule-strong: "#4a4237"
+  ground: "#11191f"
+  rail: "#0d141a"
+  raised: "#1b2730"
+  ink: "#f0f1eb"
+  ink-2: "#c0cdd0"
+  ink-3: "#95a9b2"
+  rule: "#29363e"
+  rule-strong: "#465861"
+  accent: "#92d9c7"
+  wash: "#1d3637"
+  brass: "#edc68d"
   ai: "#e34b2f"
   time: "#8da2f0"
   time-band: "rgb(141 162 240 / 0.28)"
@@ -88,8 +91,8 @@ rounded:
   control: "5px"
   small: "4px"
 spacing:
-  rail-width: "300px" # the sidebar
-  header-height: "56px" # a pane's tab strip
+  rail-width: "280px" # the sidebar
+  header-height: "52px" # a pane's tab strip
   pane-min-width: "420px" # Split right refuses a split that would go narrower
   pane-gloss-min: "960px" # a document pane at least this wide keeps the gloss column
   pane-full-min: "1140px" # a document pane at least this wide uses the full column widths
@@ -106,13 +109,13 @@ components:
   button:
     textColor: "{colors.ink}"
     rounded: "{rounded.control}"
-    padding: "7px 14px"
+    padding: "8px 14px"
     typography: "{typography.apparatus}"
   button-primary:
-    backgroundColor: "{colors.ink}"
+    backgroundColor: "{colors.accent}"
     textColor: "{colors.ground}"
     rounded: "{rounded.control}"
-    padding: "7px 14px"
+    padding: "8px 14px"
   button-primary-hover:
     backgroundColor: "#f3eee2"
     textColor: "{colors.ground}"
@@ -129,7 +132,7 @@ components:
     textColor: "{colors.ink-3}"
     padding: "6px 10px"
   layer-toggle-on:
-    backgroundColor: "#2b261f"
+    backgroundColor: "{colors.raised}"
     textColor: "{colors.ink}"
   inline-action:
     textColor: "{colors.ink-2}"
@@ -192,14 +195,14 @@ components:
 
 **Creative North Star: "The Night Edition"**
 
-A late-printed edition of the writer's own manuscript, read by lamplight. The page is a warm near-black ground with bone ink in three steps and hairline rules; the prose sits in a single serif column at book measure, and everything the world knows about it (who speaks, when it is, what is implied, which names are canon) is set around it as apparatus: margin cues to the left, a lettered gloss to the right, marks painted behind the words. The prose is the stage; the apparatus is quiet, small, sans-serif, and attached to the words it is about.
+A late-printed edition of the writer's own manuscript, read by lamplight. The page is a blue-black ground with bone ink in three steps and hairline rules; the prose sits in a single serif column at book measure, and everything the world knows about it (who speaks, when it is, what is implied, which names are canon) is set around it as apparatus: margin cues to the left, a lettered gloss to the right, marks painted behind the words. The prose is the stage; the apparatus is quiet, small, sans-serif, and attached to the words it is about.
 
 Density is that of an annotated edition, not a dashboard. The workspace is laid out like an IDE for fiction: a sidebar that shows the Story and the World together, and one or more panes side by side, each with its own tab strip, so a scene can sit beside a character's article, another scene or its own Talk page. Chrome is the sidebar, the pane tab strips and hairlines; there are no panels, no cards around notes, and no chat surface. Conversation with the model happens only on Talk pages, the backstage of one thing (the world, a scene, a passage or a record), opened like any other sheet: there is no global chat, docked chat or chat launcher anywhere (see [Talk](#talk-pages)). The story bible is read the same way, as ledgers set in hairlines on a sheet of their own (see [World Inspector](#world-inspector)), not as dashboard panels. AI work is always visible and signed but never loud: the one saturated warm colour in the system belongs to AI-made text and nothing else.
 
 Layers are paint, not layout. Every mark is in the DOM all the time; turning a layer on changes only colour, background size and opacity, so the prose never moves (measured 0 px of movement, click to paint within 34 ms in the shipped build). The same holds for everything that appears over the prose: the inline Generate next and Prompt actions, the Layers popover and an opened slip never move a line. A pane's width alone decides its columns. Motion follows the same grammar: marks fade, underlines draw left to right, nothing slides or bounces.
 
 **Key Characteristics:**
-- Warm near-black ground, bone ink in three steps, 1px hairline rules for all structure.
+- Blue-black ground, bone ink in three steps, 1px hairline rules for all structure.
 - A stacked Story and World sidebar, and split panes of tabs; any sheet opens in any pane.
 - Old Standard TT for the writer's words and the page's stamps; Source Sans 3 for every piece of apparatus.
 - Vermilion reserved for the double-ruled AI segment plate.
@@ -213,7 +216,7 @@ Layers are paint, not layout. Every mark is in the DOM all the time; turning a l
 
 ## Colors
 
-A dark, warm, low-chroma ground and ink, with four saturated hues each bound to exactly one meaning.
+The cool ground separates the page from the darker sidebar. Sea green marks selection and action. Brass picks out the emblem and night sky.
 
 ### Primary
 - **Bone Ink** (`ink`): the writer's prose, document titles, the active scene and tab, the primary button's fill and the selected segment of a segmented switch. The brightest neutral and the only one used as a fill for action.
@@ -222,14 +225,14 @@ A dark, warm, low-chroma ground and ink, with four saturated hues each bound to 
 - **Night-Edition Vermilion** (`ai`): AI-made text only. It draws the double ruling of the AI segment plate and colours its caption. Nowhere else.
 
 ### Tertiary
-- **Almanac Blue** (`time`): story time. The chronology spark in the sidebar and on the Reader-Order sheet, scene years, story-time values in the World inspector and the agent slip (dates, spans, durations), the "inferred" mark on the story-time stamp, the time key letters and time note heads, and the Time toggle's underline. Its translucent form (`time-band`) is the lower-half highlight behind time expressions.
+- **Almanac Blue** (`time`): story time. The chronology spark in the sidebar and on the Scene order sheet, scene years, story-time values in the World inspector and the agent slip (dates, spans, durations), the "inferred" mark on the story-time stamp, the time key letters and time note heads, and the Time toggle's underline. Its translucent form (`time-band`) is the lower-half highlight behind time expressions.
 - **Subtext Gold** (`subtext`): implication and reveal. The dotted underline beneath implied passages, subtext keys and note heads, and the Subtext toggle's underline.
 - **Speaker Tints** (`say-0` Sea Glass, `say-1` Rose Clay, `say-2` Lilac Ash, `say-3` Lichen, `say-4` Tawny): one per speaker, assigned per scene in order of first speech, only to speakers present. A tint always travels with its speaker's name: the caps cue in the margin, the swatch in the Layers popover's speaker list, and the spoken words when Speakers is on. `say-4` is also the fallback for a fifth and later speaker.
 
 ### Neutral
 - **Lamp-Black Ground** (`ground`): the page and each pane's tab strip.
 - **Rail Black** (`rail`): the sidebar, one step darker than the page so the page reads as lit, and the Layers popover and slip fields.
-- **Raised Umber** (`raised`): the only filled surface: error notices, the save-problem block, the hovered tab-close, a failed tool call or agent turn. Never a kept contradiction, which is story material, not an error.
+- **Raised Slate** (`raised`) separates controls and form groups from the ground.
 - **Second Ink** (`ink-2`): apparatus text, inactive sidebar rows, gloss bodies, the stamp, quotations.
 - **Third Ink** (`ink-3`): labels, scene numbers, dimmed controls, placeholders, the World hairline and the writer's own notes, ledger metadata (counts, status, authority), rejected candidates and the underline of a reference. Still legible on the ground (about 6:1).
 - **Hairline** (`rule`): every structural border: sidebar edge, tab strip base, tab separators, the divider between panes, control outlines, gloss divider.
@@ -238,7 +241,7 @@ A dark, warm, low-chroma ground and ink, with four saturated hues each bound to 
 ### Named Rules
 **The Vermilion Signature Rule.** Vermilion marks AI-made text and only AI-made text: the plate's two rules and its caption. If a surface is not an AI segment, it carries no vermilion, not even as an accent or an error. A model's turn on a talk page, a tool call, a tool result and a bible record the agent wrote are not AI segments: they are signed by their author line ("Model · profile", "inferred", "suggested"), never by vermilion. AI-made prose meant for the manuscript is an AI segment wherever it is shown, a talk page included, and is always set in the plate.
 
-**The One Job Rule.** Each layer hue means one thing everywhere it appears. Blue is always story time, gold is always subtext, a speaker tint is always that speaker in that scene. A new feature that needs colour takes a neutral, not a layer hue: the active pane, the sidebar's attention badge and the inline Generate next are all neutral. The World inspector, Talk pages, the sidebar, Settings and the agent slip use neutrals throughout, and blue only for story-time values; speaker tints never appear on them, because a tint is assigned per scene and those surfaces are not one scene.
+**The One Job Rule.** The workspace accent marks navigation and primary actions. Layer colours retain their meanings in the manuscript. Amber notices always include an icon or a written explanation.
 
 **The Paired Tint Rule.** A speaker tint never appears alone: it is always paired with the speaker's name, in the margin cue or the Layers popover's swatch row, so colour is never the only carrier of who is speaking.
 
@@ -265,22 +268,22 @@ A dark, warm, low-chroma ground and ink, with four saturated hues each bound to 
 - **Numerals** use tabular figures wherever they align (scene positions, years, scene number, ledger counts, story-time values, tool-call durations).
 
 ### Named Rules
-**The Two Voices Rule.** The writer's words and the edition's stamps are serif; everything the app says is sans. Never set apparatus in Old Standard or prose in Source Sans; the writer's inline `[[ notes ]]` are the deliberate crossover, always italic sans at 15px, because they are the writer talking to themselves. The bible, the sidebar, Settings, talk-page turns (the writer's own included) and the agent slip are apparatus, so they are sans. Manuscript prose keeps the serif wherever it is quoted (the Excerpt setting), and model-made text takes the serif only as AI prose inside the plate.
+**The Two Voices Rule.** Old Standard TT carries prose, the wordmark and display headings. Source Sans 3 carries navigation, form controls, reports and annotations.
 
 **The Fixed Weight Rule.** Weight, size and style never depend on a layer. World entities are always 700 and notes always italic apparatus whether or not their layer is on, because changing them would reflow the line.
 
 ## Layout
 
-An IDE for fiction, set as an edition. The workspace is the 300px sidebar beside the main area, and the main area holds one or more panes side by side. Each pane is a tab group: a 56px tab strip, a notice row and its scrolling page. Inside a pane, a document sheet keeps the four-column grid: the left margin (96px) for cues and the scene number, the prose column (up to 620px), a gutter (40px) for ticks, and the gloss column (340px). The sheet pads 52px above and 160px below so the last line can be written mid-screen. Sidebar content insets 20px; the current scene carries a 3px ink bar at the sidebar's left edge.
+An IDE for fiction, set as an edition. The workspace is the 280px sidebar beside the main area, and the main area holds one or more panes side by side. Each pane is a tab group: a 56px tab strip, a notice row and its scrolling page. Inside a pane, a document sheet keeps the four-column grid: the left margin (96px) for cues and the scene number, the prose column (up to 620px), a gutter (40px) for ticks, and the gloss column (340px). The sheet pads 52px above and 160px below so the last line can be written mid-screen. Sidebar content insets 20px; the current scene carries a 3px ink bar at the sidebar's left edge.
 
 Margin cues and the scene number hang right-aligned in the left margin, 22px clear of the prose. Gloss notes are positioned absolutely beside the line they annotate, stacked with a 14px gap when they collide.
 
 ### Panes
-Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page, Settings. Two scenes side by side, Timeline beside Reader-Order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
-- **Tab strip.** Each pane has its own strip in the 56px head, separated from the page by a `rule` hairline. The pane's last control at the right is "Split right" (`⌘\`), a bare `ink-3` text action that opens the active tab's sheet again in a new pane to the right. Closing a pane's last tab closes the pane, and its neighbour takes the width.
-- **Active pane.** Exactly one pane has focus: the one the writer last clicked or typed in. Its active tab is 600 `ink` with a 2px `ink` inset line at its foot; the other panes' active tabs are 500 `ink-2` with no line. Neutral only: no hue, no fill, no shadow. Opening something from the sidebar opens it in the active pane.
+Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page, Settings. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
+- **Tab strip.** Each pane has a 52px header. The split icon at the right opens the active tab again in a new pane. Closing the last tab of a split removes that pane.
+- **Active pane.** The pane the writer most recently used receives links opened from the sidebar. Its active tab has an accent line.
 - **Dividers.** Panes are separated by a 1px `rule` line with a 6px invisible hit area; it strengthens to `rule-strong` while hovered or dragged, and dragging it resizes the panes on either side. While there are two or more panes, none gets narrower than 420px (`pane-min-width`); "Split right" is disabled when a split would make one narrower, and dragging stops there. A single pane has no minimum and takes whatever the window gives it, down to a phone's width.
-- **Moving tabs.** A tab drags to another pane's strip, or to a pane's right edge to make a new pane. The tab's context menu offers "Move to the right pane" and "Move to the left pane" for the keyboard.
+- **Moving tabs.** Use drag and drop or focus a tab and press Alt with Left or Right. Add Shift to move to an adjacent pane.
 - **Persistence.** Panes, their tabs and their widths are per-world UI state, kept like the open tabs today (`app/src/workspace/tabs.ts`).
 - **When the saved panes don't fit.** If the main area cannot hold every saved pane at 420px plus its dividers (after a window resize, the sidebar opening, or a reload on a smaller screen), the panes merge for now into one tab group, in the ≤860px order below: left pane's tabs first, the focused pane's active tab still active. The saved arrangement is kept, not rewritten, and comes back as soon as the main area can hold every saved pane again. The writer's own changes while merged (opening or closing tabs) apply to the merged group and are folded back into the pane each tab came from; a newly opened tab returns to the focused pane.
 
@@ -298,16 +301,16 @@ The gloss column is reserved whenever the pane is wide enough for it, empty or n
 On any width the whole sidebar collapses with `⌘B` or the toggle at its head, and the panes take its width.
 
 ### Sheets
-A pane shows one sheet at a time, in its active tab. There are five kinds, all on the same four-column grid and the same 52px / 160px padding:
+A pane shows one sheet at a time. The four-column measure applies to prose. Planning, Settings and Overview use their own responsive widths.
 - **Document sheet:** a scene, or a World article. One tab per document in a pane; the same document may be open in two panes, and both edit the one document.
-- **Lens sheet:** a Story lens, Cast & Drives, or one bible record ([World Inspector](#world-inspector)). A pane shares one lens tab among them, whose title is the lens's or record's name and whose crumb is `Story ›` or `World ›`.
+- **Planning and continuity sheets** each have a dedicated tab, as does each record.
 - **Talk sheet:** one topic, or a subject's Talk page listing its topics ([Talk](#talk-pages)), one tab each, crumb `Talk ›`. World Talk, the open-topics index, the World inbox and the resolved-and-archived list are ledger sheets under the same crumb.
 - **Settings sheet:** [Settings](#settings), one tab, crumb `Settings`.
 - **Home sheet:** the world's front page while nothing else is open ([Home](#home)).
 
 **Document head row.** On a document sheet, the right of the pane's tab strip carries the sheet's own controls, in this order: the story-time stamp (scenes only), "Talk" or "Talk (N)" ([Talk](#talk-pages)), and "Layers" ([Layers](#layers)), then the pane's "Split right". On a sheet that is not a document there is no stamp and no Layers. A topic sheet's composer carries Context and Send. No sheet carries "Generate next" or a "Context" control in its head: Generate next and Prompt live at the caret ([Inline Generate](#inline-generate-and-prompt)).
 
-**Following references.** A reference to a record or a lens shows it in the pane's lens tab (opening the tab if it is closed) and brings it forward, as a link does in a browser tab; Back returns to the previous lens or record. A reference to a scene or article opens (or brings forward) its document tab, and a reference to a topic opens its topic tab. A plain click follows the reference in the pane it is in. `⌘`-click or `Ctrl`-click, and "Open to the side" in its context menu, opens it beside: in the pane to the right, or, from the rightmost pane, the pane to its left; with one pane it splits first if there is room for two, and opens in the same pane if there is not. Following a reference never closes the sheet or slip it came from.
+**Following references.** Clicking a reference opens or selects its tab. Back returns to the previous record. Ctrl-click or ⌘-click a reference to open it beside the current page when space allows.
 
 ### Named Rules
 **The Split Pane Rule** (retires the One Page Rule). The main area holds one or more panes of tabs, and any sheet opens in any pane. Nothing docks beside the manuscript except as a pane: there is no fixed inspector, no chat panel, no Talk drawer and no overlay over prose (the Layers popover and the narrow-screen sidebar drawer are the two overlays, and neither holds content). The slip stays a gloss-column note attached to what it explains, not a pane. Below 860px there is one pane.
@@ -316,13 +319,13 @@ A pane shows one sheet at a time, in its active tab. There are five kinds, all o
 
 **The Paint-Only Rule.** A layer may change colour, background size and opacity. It may never change a box: no width, padding, margin, border, font weight, display or position. The inline Generate next and Prompt actions and the Layers popover are out of flow (`position: absolute`) and take no space from the prose. Any new layer rule or overlay is tested by showing it and measuring zero prose movement, in a wide pane and in a pane below 960px.
 
-**The Zero-Noise Rule.** Persistent chrome (the sidebar, the tab strips, the document head row) shows a count or a status only when it is not zero and needs the writer. There is no "Nothing in the world inbox", no "Context · 0 cards", no "0" badge and no empty section heading. An empty state belongs inside the sheet the writer deliberately opened, as the Ledger's one empty sentence. The exception is a hard failure or a safety state, such as storage unavailable or a read-only tab, which shows as a Notice.
+**The Zero-Noise Rule.** Only show nonzero counts in persistent navigation. Explain a new workflow on the page where the writer can start it.
 
-**What the split layout keeps.** Retiring the One Page Rule changes where sheets sit, not how they are set. These rules hold unchanged in every pane and at every width: the Two Voices Rule (serif for the writer's words, sans for every piece of apparatus, the sidebar, Settings and Talk included), the Vermilion Signature Rule (vermilion for AI-made prose in the plate and nothing else, so no pane, tab, badge or inline action takes it), the One Job Rule (each layer hue keeps one meaning; the active pane, attention and inline actions are neutral), the Paint-Only Rule (0 px prose movement, now measured in a wide pane and a narrow one), the Hairline Rule, and scoped Talk (every conversation is a topic about one thing on its own sheet; a Talk page split beside its scene is still that scene's Talk page, never a global chat).
+**Split panes** preserve the prose measure, layer marks and scoped discussions wherever space allows.
 
 ## Elevation & Depth
 
-Flat by construction. Depth comes from tonal steps (sidebar one step below the page, raised umber for the few filled blocks) and 1px hairlines, never from shadows. The single shadow in the system belongs to the sidebar when it overlays the page on narrow screens, where it must separate a floating drawer from live prose. Panes sit side by side on one plane, divided by a hairline; the Layers popover is set off by the `rail` fill and a `rule-strong` border, not a shadow.
+Flat by construction. Depth comes from tonal steps (sidebar one step below the page, warm amber for the few filled blocks) and 1px hairlines, never from shadows. The single shadow in the system belongs to the sidebar when it overlays the page on narrow screens, where it must separate a floating drawer from live prose. Panes sit side by side on one plane, divided by a hairline; the Layers popover is set off by the `rail` fill and a `rule-strong` border, not a shadow.
 
 ### Shadow Vocabulary
 - **Drawer** (`box-shadow: 12px 0 32px rgb(0 0 0 / 0.45)`): the open sidebar drawer at 1180px and below. Nothing else casts a shadow.
@@ -339,15 +342,15 @@ Square paper, softened controls. The page, plate, notices and blocks have square
 ### Buttons
 Plain and printed.
 - **Shape:** gentle corners (5px), 1px `rule` border, no fill, 13.5px Source Sans 500, 7px 14px.
-- **Primary:** bone-ink fill with ground-coloured 600 text; one per surface: Send in a prose request slip, Send in a topic's composer, and the one next step on the Home sheet. An agent slip has no Send of its own, because the composer's Send sends the next turn. Generate next is not a button in the chrome; it is an inline action at the caret ([Inline Generate](#inline-generate-and-prompt)).
+- **Primary actions** use a sea-green fill and dark text. Reserve that emphasis for the main action on a surface.
 - **Hover / Focus:** secondary buttons strengthen their border to `rule-strong`; primary brightens to a paler bone (#f3eee2). Focus everywhere is a 1px `ink-2` outline offset 2px (inset 3px on segmented controls).
-- **Text actions:** sidebar, tab strip and notice actions are bare `ink-2` text that underline on hover (3px offset).
+- **Navigation actions** combine icons with visible labels. Icon-only controls have accessible names.
 
 ### Layers
 One labeled control in a document's head row that opens the layer legend as a popover. It replaces the five-toggle strip in the masthead.
 - **Button:** 13px Source Sans 500 in `ink-2`, 5px corners, 1px `rule` border, with a `▾` after the label. With no layer on it reads "Layers". With layers on it reads "Layers · N", followed by one 6px dot per layer that is on, in that layer's hue (Time in `time`, Subtext in `subtext`), or in `ink-2` for Speakers and `ink-3` for World and Notes, in the popover's order. Speakers takes a neutral because a speaker tint means one speaker and must travel with a name (the Paired Tint Rule); the named swatches are in the popover's speaker list. `aria-haspopup` and `aria-expanded` say what it is; `L` opens it when focus is in the pane and not in the prose.
 - **Popover:** hung from the button's lower right, out of flow (`position: absolute`), 220px wide, `rail` fill, 1px `rule-strong` border, 5px corners, no shadow. It may lie over the gloss column; it never moves the prose. It fades in (140 ms).
-- **Rows:** one toggle per layer, in order Speakers, Time, Subtext, World, Notes, as 32px rows set in the layer toggle's form: 13px Source Sans 500 in `ink-3`; on, a slightly raised umber fill (#2b261f), `ink` text and an inset 2px underline in the layer's own hue (`ink-2` for Speakers, for the same reason). Each row is a `button` with `aria-pressed`. A layer this sheet has no data for (Subtext on a scene with no subtext, World on a scene that names no record) shows its row in `ink-3` with a 12.5px "none in this scene" at the right, and can still be pressed; nothing changes on the page.
+- **Rows:** one toggle per layer, in order Speakers, Time, Subtext, World, Notes, as 32px rows set in the layer toggle's form: 13px Source Sans 500 in `ink-3`; on, a slightly warm amber fill ({colors.raised}), `ink` text and an inset 2px underline in the layer's own hue (`ink-2` for Speakers, for the same reason). Each row is a `button` with `aria-pressed`. A layer this sheet has no data for (Subtext on a scene with no subtext, World on a scene that names no record) shows its row in `ink-3` with a 12.5px "none in this scene" at the right, and can still be pressed; nothing changes on the page.
 - **Speakers:** under the Speakers row, the speakers in this scene, one 28px row each: the 8px swatch in their tint, then their name in `ink-2` (the Paired Tint Rule). This list moves here from the old rail.
 - **Foot:** under a `rule` line, "Turn all off" as an `ink-2` text action, shown only when a layer is on.
 - **Keyboard:** arrow keys move between rows, Enter or Space toggles, Escape or a click outside closes it and returns focus to the button. Toggling never closes it.
@@ -361,17 +364,21 @@ A choice of two or three, as a strip: 5px-rounded, 1px `rule` outline and divide
 A reference is a link to a record, scene, entry or topic, set in the surrounding text's size: `ink` text with a 1px `ink-3` underline offset 3px, the underline lifting to `ink` on hover. A scene reference reads as its tabular position and title ("4 The Ferry"); where it carries a year, the year is in `time`. A reference to something that no longer exists stays as plain `ink-3` text with "(removed)". One form serves the inspector, talk pages and the agent slip.
 
 ### Sidebar
-An IDE's file tree for a book: the Story and the World stacked, both visible at once, in `rail` black at 300px.
-- **Head:** the wordmark, then the world's name in 14px `ink` with the world switcher as an `ink-3` text action, and the collapse toggle (`⌘B`) at the right.
-- **Sections:** two collapsible sections, **Story** and **World**, one above the other. Each heading is a Label in `ink-3` with a chevron that turns (140 ms) when it folds; Enter or Space folds it. A folded section is one row. Each section scrolls on its own when both are open and do not fit, splitting the height between them in proportion to their content, and a 1px `rule` line divides them. Fold state is per-world UI state.
-- **Story:** first the Manuscript, as a tree in reading order: `Book › Chapter › Scene`, books and chapters folding like sections. Scene rows carry a tabular position number and, where dated, the year in `time`. Beside the scene rows, the chronology spark plots story time as a 1.5px blue line with blue points and an ink point for the current scene. Then "Drafts", documents not yet placed in the manuscript, when there are any. Then the Story lenses, one 32px row each: Reader-Order, Open Questions, Timeline & Counts and Contradictions, each with a tabular count right-aligned in `ink-3` only when it is not zero. The section heading's action is "+ Scene".
-- **World:** first Cast & Drives as a lens row, then the World articles as a nested folder tree, seeded with starter folders when a world is made (People, Organizations, Places, Cultures, Magic, Objects, History). Folders fold; an empty starter folder is a row like any other and shows no "empty" line. The section heading's actions are "+ Folder" and "+ Article", and each folder row's own "+" appears on hover or focus.
-- **Rows:** 32px in `ink-2`, brightening to `ink` on hover; nested rows indent 14px per level. The sheet in the active pane's active tab is `ink` with a 3px left bar, and a sheet open in another pane is `ink` without the bar. Focus is the 1px `ink-2` outline inset 3px, and arrow keys move through the tree as in a file tree (Left folds, Right unfolds).
-- **Foot:** under a `rule` line, three quiet rows: "Settings", "World Talk" (the village pump) and "Open topics" (the cross-story topics index). Attention shows only when something needs the writer: when the World inbox holds model-raised open topics or kept contradictions, "World Talk" carries a small `ink` count after it ("World Talk · 3"), a reference to the World inbox sheet. At zero nothing shows; there is never a "Nothing in the world inbox" line (the Zero-Noise Rule).
-- **Mobile:** at 1180px and below the sidebar becomes a fading drawer; the crumbs drop from tabs.
+
+The 280px sidebar has a pinned brand, a single scrolling project tree and a fixed footer. At 1180px and below, a drawer opens over the page. Its backdrop and Escape close it. The sidebar toggle and ⌘B work at any width.
+
+**Overview** reopens the front page without closing the writer’s tabs. Below it, four sections fold independently. Fold state belongs to the local workspace.
+
+- **Manuscript** holds books, chapters, their scenes in reading order, and any loose drafts. The scene chronology stays aligned to 32px rows. Drag a scene within its chapter or use Alt with Up or Down on the focused row. New scene follows the list.
+- **World Wiki** holds folders and articles. Drop a folder or article on a folder to move it, or on the root target to remove its parent. The Move action works with the keyboard. New article and New folder follow the tree.
+- **Story planning** holds Scene order, Timeline, and Cast & motivations.
+- **Continuity** holds Open questions and Contradictions.
+
+World Talk and Open topics share the footer, with Settings below a divider. Icons accompany the labels. A sea-green background and brighter text mark the selected page. Creation and mutation controls are absent in a read-only world.
 
 ### Tabs
-Each pane's open-sheet strip, separated by 18px hairlines. The active pane's active tab is 600 `ink` with a 2px `ink` line at its foot and carries its crumb in `ink-2`; another pane's active tab is 500 `ink-2`; inactive tabs shrink first. Close buttons fade in on hover or focus.
+
+Each pane has a scrollable strip. Every record, planning view and document has its own tab with an icon, title and visible close button. The selected tab meets the page, with a sea-green top edge in the focused pane. Drag between tabs to reorder them, onto another strip to move between panes, or to the right edge to split. A drop changes the layout without closing the document. When panes are temporarily combined on a narrow screen, the saved order stays intact.
 
 ### Inline Generate and Prompt
 Generating the next passage starts at the caret, not in the chrome.
@@ -403,7 +410,8 @@ A lettered key, not a card. The noted phrase ends in a raised 11px key letter in
 AI-made prose inside a double-ruled vermilion frame (1px border, 1px outline offset 3px), padded 12px 16px. Its caption is a 12px vermilion uppercase label ("AI segment · model") with Regenerate and Accept at the right; while generating, the caption breathes between full and 55% opacity over 1.6s. The prose inside keeps the body setting; only the frame says who wrote it.
 
 ### Notices
-Full-width rows under a pane's tab strip, 8px 32px, `ink-2` on the ground with a hairline base; errors take the raised umber fill and `ink` text.
+
+Warnings occupy a contrasting amber row at the foot of the focused pane. The storage warning names the risk and links directly to the World File section of Settings. It stays visible while the page scrolls. A failed save or lost connection also explains what the writer can do next.
 
 ### Ledger
 The one form the World inspector, Talk ledgers and Settings use for lists: rows between hairlines, like the sidebar's lists set at sheet width.
@@ -417,25 +425,25 @@ The one form the World inspector, Talk ledgers and Settings use for lists: rows 
 ### World Inspector
 The story bible read as the edition's appendix: five ledgers and a detail sheet per record, set in Source Sans 3 apparatus and hairlines. Its views are lens *sheets* that open in any pane like any other sheet, never a fixed inspector docked beside the manuscript; a writer who wants Timeline beside a scene splits a pane (the Split Pane Rule). It mostly reads: a few high-frequency edits are direct controls (below), and every other change to the bible is the agent's.
 
-**Sidebar.** The four Story lenses (Reader-Order, Open Questions, Timeline & Counts, Contradictions) are rows in the Story section, and Cast & Drives heads the World section ([Sidebar](#sidebar)). Each row carries its tabular count right-aligned in `ink-3` (scenes, undecided questions, placed events, kept contradictions, actors) only when it is not zero. The lens showing in the active pane is `ink` with the 3px left bar.
+**Sidebar.** Planning and continuity links have nonzero totals and a common icon in the sidebar, the tab and the sheet.
 
-**Sheet head.** In the prose column: the Sheet title (the view's name), then a 14px `ink-2` lede of one sentence with its totals ("9 actors, 14 drives. 2 actors have no drive yet."). On a record's detail sheet, a Label above the title names the record's kind in `ink-3` ("Drive", "Event", "Open question") with its authority at the right ("linked", "inferred", "suggested").
+**Sheet head.** Each report names its section and purpose. A populated sheet shows totals and an add action. An empty sheet pairs an illustration with the first useful action, such as adding a character. Characters and their motivations go through the same story commands as Wiki edits.
 
 **The five views**, each one ledger:
-- **Cast & Drives:** grouped by actor, characters then organisations. The actor's row leads with its name and, as one secondary line, counts that are references into its detail ("2 relations · 1 membership · 3 turns"). Its drives are sub-rows: the want as the lead, then "stakes · action" in `ink-2`, then a line of references: origin events ("from …") and the drives it opposes, allies with or competes with. A gap is an `ink-3` phrase in the row ("no drive yet", "no origin"); a deliberate gap reads "gap kept · reason". No speaker tints and no swatches: the cast is story-wide.
-- **Open Questions:** one row per question, its text as the lead, its status at the right ("open", "answered", "left open"). Candidates are sub-rows. The chosen one is marked with an `ink-2` Label, "Chosen". Live candidates are `ink-2`. Rejected ones are `ink-3`, with "Rejected · reason" as their secondary line (no strike-through). Each candidate's reach is at the right ("touches 4"), a reference to its touches. Superseded answers fold under one line ("› 2 superseded", the slip-part fold); opened, each shows what replaced it. Questions left open group last under "Left open", with their reasons.
-- **Timeline & Counts:** two ledgers on one sheet. Timeline lists events in story order, with the year in the left margin in tabular `time`, the summary as the lead, and a secondary line that starts with the full story-time value in `time` and goes on with references: the scenes that depict it and the events that cause it. An event in a kept contradiction carries "1 contradiction" at the right, a reference into Contradictions. Events not yet placed in time group last under "Not placed in time". Counts lists counted spans and tallies, one per row: the label as the lead and the value at the right in tabular figures. Story-time quantities (days, years, spans, ages) are in `time`, and plain tallies (scenes, openings, mentions) are in `ink`.
-- **Reader-Order:** scenes in reading order on 32px rows, matching the sidebar's Manuscript, with the reading position in the margin and the scene's year at the right of the row in `time`. The gutter and gloss column carry the chronology spark at sheet scale, with the same 1.5px blue line, blue points, larger flashback points and an `ink` point for the active scene, one point per row. Below, the reader-question ledger lists each question with the scene positions where it opens, progresses and is answered. A question-order break is a row under the Label "Breaks", phrased as the order it breaks ("Answered in 3 before it opens in 5").
-- **Contradictions:** one row per contradiction, with its kind as an `ink-3` Label ("Cause after effect", "Circle of causes", "Noted conflict"), a description in `ink-2` with references to the records involved, and its state at the right ("kept"). Resolved ones group last. A contradiction is story material: no raised umber, no warning icon, no error wording.
+- **Cast & motivations:** grouped by actor, characters then organisations. The actor's row leads with its name and, as one secondary line, counts that are references into its detail ("2 relations · 1 membership · 3 turns"). Its drives are sub-rows: the want as the lead, then "stakes · action" in `ink-2`, then a line of references: origin events ("from …") and the drives it opposes, allies with or competes with. A gap is an `ink-3` phrase in the row ("no drive yet", "no origin"); a deliberate gap reads "gap kept · reason". No speaker tints and no swatches: the cast is story-wide.
+- **Open questions:** one row per question, its text as the lead, its status at the right ("open", "answered", "left open"). Candidates are sub-rows. The chosen one is marked with an `ink-2` Label, "Chosen". Live candidates are `ink-2`. Rejected ones are `ink-3`, with "Rejected · reason" as their secondary line (no strike-through). Each candidate's reach is at the right ("touches 4"), a reference to its touches. Superseded answers fold under one line ("› 2 superseded", the slip-part fold); opened, each shows what replaced it. Questions left open group last under "Left open", with their reasons.
+- **Timeline:** two ledgers on one sheet. Timeline lists events in story order, with the year in the left margin in tabular `time`, the summary as the lead, and a secondary line that starts with the full story-time value in `time` and goes on with references: the scenes that depict it and the events that cause it. An event in a kept contradiction carries "1 contradiction" at the right, a reference into Contradictions. Events not yet placed in time group last under "Not placed in time". Counts lists counted spans and tallies, one per row: the label as the lead and the value at the right in tabular figures. Story-time quantities (days, years, spans, ages) are in `time`, and plain tallies (scenes, openings, mentions) are in `ink`.
+- **Scene order:** scenes in reading order on 32px rows, matching the sidebar's Manuscript, with the reading position in the margin and the scene's year at the right of the row in `time`. The gutter and gloss column carry the chronology spark at sheet scale, with the same 1.5px blue line, blue points, larger flashback points and an `ink` point for the active scene, one point per row. Below, the reader-question ledger lists each question with the scene positions where it opens, progresses and is answered. A question-order break is a row under the Label "Breaks", phrased as the order it breaks ("Answered in 3 before it opens in 5").
+- **Contradictions:** one row per contradiction, with its kind as an `ink-3` Label ("Cause after effect", "Circle of causes", "Noted conflict"), a description in `ink-2` with references to the records involved, and its state at the right ("kept"). Resolved ones group last. A contradiction is story material: no warm amber, no warning icon, no error wording.
 
 **Record detail.** The record in the prose column: fields as a Label in `ink-3` over a 14px `ink` value (free text at 1.5 and up to 60ch), groups of fields separated by a `rule` line and 14px of space, quoted prose in the Excerpt setting. The gloss column holds its touches as two keyed lists, "Touches" (outgoing) and "Touched by" (incoming), each grouped by kind under Labels, every row a reference. An actor's detail links to its entry document ("Open entry"), since actors stay entries.
 
-**Direct edits.** The edits where a click is faster than asking the agent, and nothing else: on an open question's candidates, Choose, Reject (with a reason) and Reopen (a chosen answer reopens the question; a rejected one goes back in the running); on Reader-Order rows, "earlier" and "later", one place in the telling order; on a scene's detail, its viewpoint as a select of the cast; on a count's detail, a value at an event, with an optional note; and on any record's detail, its gaps under the Label "Gaps", each with Mark deliberate (with a reason), and kept gaps with Unmark. Actions are bare 12.5px `ink-2` text that underlines on hover, set in the row's metadata or as one more secondary line; a reason opens as an inline field in the slip's setting (`rail` fill, `rule` border, 5px corners), never a dialog. Each edit is the story command the agent's tool of that name runs, and its outcome shows under the sheet head between hairlines: what was done, then the contradictions it kept (story material in `ink-2`, each with a reference to Contradictions) and the records and scene prose that may still state the old version, as references with their reasons in `ink-3`. A refusal or a failed save is the one filled case, raised umber with `ink`. A read-only tab shows no controls.
+**Direct edits.** The edits where a click is faster than asking the agent, and nothing else: on an open question's candidates, Choose, Reject (with a reason) and Reopen (a chosen answer reopens the question; a rejected one goes back in the running); on Scene order rows, "earlier" and "later", one place in the telling order; on a scene's detail, its viewpoint as a select of the cast; on a count's detail, a value at an event, with an optional note; and on any record's detail, its gaps under the Label "Gaps", each with Mark deliberate (with a reason), and kept gaps with Unmark. Actions are bare 12.5px `ink-2` text that underlines on hover, set in the row's metadata or as one more secondary line; a reason opens as an inline field in the slip's setting (`rail` fill, `rule` border, 5px corners), never a dialog. Each edit is the story command the agent's tool of that name runs, and its outcome shows under the sheet head between hairlines: what was done, then the contradictions it kept (story material in `ink-2`, each with a reference to Contradictions) and the records and scene prose that may still state the old version, as references with their reasons in `ink-3`. A refusal or a failed save is the one filled case, warm amber with `ink`. A read-only tab shows no controls.
 
 **Responsive.**
 By pane width, as a document sheet ([Panes](#panes)):
 - **960–1139px:** margin, gutter and gloss narrow as on a document sheet; ledger secondary lines wrap, and the metadata column keeps its width.
-- **Below 960px:** one column. Margin numbers move inline, in `ink-3` before the lead, as cues move above their paragraph; right-hand metadata drops to the end of the row's last secondary line; the Reader-Order spark hides and years stay on the rows; a detail sheet's touches follow its fields under a hairline, as gloss notes follow prose. Nothing scrolls sideways.
+- **Below 960px:** one column. Margin numbers move inline, in `ink-3` before the lead, as cues move above their paragraph; right-hand metadata drops to the end of the row's last secondary line; the Scene order spark hides and years stay on the rows; a detail sheet's touches follow its fields under a hairline, as gloss notes follow prose. Nothing scrolls sideways.
 
 ### Talk pages
 Conversation in Demiurge is the backstage of a page, after Wikipedia's Talk (`docs/rebuild/talk-pages.md`), never a chat. Every scene, World article and record has a Talk page behind it, and the Talk page holds that subject's topics. A topic is a sheet with a title, a scope, a status and a record of attributed turns; the model is a participant whose words are signed and whose request can be read.
@@ -496,30 +504,23 @@ The Request Slip extended to agent turns. One component (`app/src/generate/conte
 - **Running turn's slip:** read-only and live. Its tool calls append as they start, and its parts can be read but not edited. It has no Send and no Stop; Stop is the text action on the running turn's head.
 - **Past turn's slip:** a record, with no Send.
 
-**Colour.** Nothing in the slip is AI prose, so it carries no vermilion: not the assistant messages in the context packet, not the tool arguments, not the results. Neutrals throughout, `time` only for story-time values, raised umber only for a failure.
+**Colour.** Nothing in the slip is AI prose, so it carries no vermilion: not the assistant messages in the context packet, not the tool arguments, not the results. Neutrals throughout, `time` only for story-time values, warm amber only for a failure.
 
 **Responsive.** The slip takes the gloss column's width (340px, or 220–300px in a pane of 960–1139px), and long values wrap. In a pane below 960px, on a scene sheet it follows the prose with the gloss list, as now; on a topic sheet it opens inline after its turn (see [Talk](#talk-pages)).
 
 **Prompt defaults stay in the slip.** The slip's "This session" or "Profile default" choice is where a writer edits a prompt for one request. [Settings](#settings) holds the profile defaults themselves; it never replaces the slip's per-session edit.
 
 ### Settings
-One dedicated home for everything that configures the app rather than the story, at `/settings` (`/model` redirects to its Models section). It opens from the sidebar foot as a Settings sheet in the active pane, one tab, and Generate next with no model opens it at Models.
-- **Head:** the Sheet title "Settings", then an index of its four sections as `ink-2` text actions on one line; the section in view is `ink`.
-- **Sections,** each under a Label with a `rule` line above, in this order:
-  1. **Models & Samplers:** the model profiles as ledger rows (label as the lead, endpoint and model as the secondary line, "default" at the right for the default), each opening its fields: endpoint, key, model, sampler parameters.
-  2. **Agent & Prompt Defaults:** each profile's default system prompt and agent limits. Editing here changes the profile default, said in one `ink-2` line ("Every new session with this profile starts from this."); a single request's prompt is still edited in its slip ([Agent Slip](#agent-slip)).
-  3. **World File:** "Export as JSON" and "Import JSON…", with one `ink-2` line saying what an import replaces before it does.
-  4. **Sync & Storage:** sync state, and storage use when it is enabled (`worldcrafter-ey04`).
-- **Form:** fields in the record-field form (a Label in `ink-3` over a 14px `ink` value, inputs in the slip's field form: `rail` fill, `rule` border, 5px corners), on the prose column's measure; choices of two or three use the Segmented Switch. Saving is per field, on blur, with a quiet `ink-3` "Saved" that fades after 1.5 s; a failed save is a Notice error. No modal dialogs.
-- **Width:** a lens sheet's responsive rules, by pane width.
+
+The Settings tab pairs a section index with one form area. The index sits above the form in narrow panes. Moving between sections keeps partially filled fields mounted. Each section has a direct address under `/settings`.
+
+- **Models & Samplers** separates the writing, agent and brainstorming profiles. Provider presets, connection options and model fields sit under the selected role.
+- **Agent & Prompt Defaults** edits the system prompt and step limit for the selected agent profile.
+- **World File** exports a backup and opens the import flow. Import fills an empty world and does not replace existing writing.
 
 ### Home
-The sheet a world opens on when no other tab is open: the world's name in the Display setting, then one line of state in `ink-2` and the concrete next step for that state, as the one primary button:
-- No model configured: "Set up a model", opening Settings at Models.
-- A model but no scene: "Start the first scene".
-- Scenes exist: "Continue 4 The Ferry", the last scene edited.
 
-Under it, the other ways in as `ink-2` text actions on one line: "New scene", "New article", "Start World Talk". No dead-end sentence, no tips, no illustration.
+Overview appears when the last tab closes and can also open as a tab. A night landscape frames the title. The primary action starts a scene or continues the most recently edited one. New article, World Talk and model setup are available independently. A writer can begin without configuring a model.
 
 ### Motion
 Two durations and one ease: fade 140 ms for opacity (marks, cues, keys, notes, close buttons, the drawer, the Layers popover, the inline actions), draw 150 ms for background size and tick stroke, both on `cubic-bezier(0.16, 1, 0.3, 1)`. Nothing moves position. Under `prefers-reduced-motion` both durations are zero and the generating pulse stops. On the inspector, talk pages and the agent slip, folds open without animating their height (only their chevron turns, in the fade duration), new turns and tool calls fade in, and streamed text simply arrives; nothing scrolls the page on its own except to keep a running turn's end in view while the writer is already at the foot.
@@ -546,7 +547,7 @@ Two durations and one ease: fade 140 ms for opacity (marks, cues, keys, notes, c
 - **Don't** let a layer change weight, size, padding, border, display or position; it reflows the prose.
 - **Don't** put gloss notes in cards, boxes or filled panels; they are keyed text in the margin.
 - **Don't** slide, bounce or translate anything, including the narrow-screen sidebar drawer, a pane being split or closed, and the Layers popover.
-- **Don't** use vermilion for errors, emphasis or brand; errors use raised umber with bone ink.
+- **Don't** use vermilion for errors, emphasis or brand; errors use warm amber with bone ink.
 - **Don't** reuse a layer hue for an unrelated meaning.
 - **Don't** add shadows beyond the overlay sidebar drawer.
 - **Don't** build a global, docked or floating chat, a chat launcher, or a composer fixed to the viewport; conversation lives on scoped topic sheets.

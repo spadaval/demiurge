@@ -8,6 +8,7 @@ import {
   type KeyValueStore,
   loadTabs,
   mergePanes,
+  moveTab,
   NO_PANES,
   openTabInPane,
   openToSide,
@@ -20,6 +21,7 @@ import {
   saveTabs,
   selectTab,
   splitRight,
+  transferTab,
   worldTab,
 } from "./tabs";
 
@@ -136,12 +138,17 @@ describe("panes", () => {
     expect(again.activePaneId).toBe("p2");
   });
 
-  test("a World lens tab replaces the pane's lens tab where it stands", () => {
+  test("reports and individual records stay open for comparison", () => {
     let state = openTabInPane(NO_PANES, "a");
     state = openTabInPane(state, worldTab("cast"));
     state = openTabInPane(state, "b");
     state = openTabInPane(state, worldTab("event:wreck"));
-    expect(state.panes[0]?.open).toEqual(["a", worldTab("event:wreck"), "b"]);
+    expect(state.panes[0]?.open).toEqual([
+      "a",
+      worldTab("cast"),
+      "b",
+      worldTab("event:wreck"),
+    ]);
     expect(activeTab(state)).toBe(worldTab("event:wreck"));
   });
 
@@ -237,4 +244,45 @@ describe("pane persistence", () => {
     store.setItem("worldcrafter:w1:tabs", JSON.stringify({ panes: [] }));
     expect(loadTabs(store, "w1")).toEqual(NO_PANES);
   });
+});
+
+test("moving a tab preserves its focus, the other pane and persisted order", () => {
+  const before = splitRight(twoTabs());
+  const after = moveTab(before, "p1", "a", 1);
+  expect(after.panes[0]?.open).toEqual(["b", "a"]);
+  expect(after.panes[0]?.active).toBe(before.panes[0]?.active ?? null);
+  expect(after.panes[1]).toEqual(before.panes[1]);
+  expect(activeTab(after)).toBe(activeTab(before));
+  const store = memoryKeyValue();
+  saveTabs(store, "world", after);
+  expect(loadTabs(store, "world")).toEqual(after);
+  expect(moveTab(after, "p1", "a", -1)).toBe(after);
+  expect(moveTab(after, "p1", "missing", 0)).toBe(after);
+});
+
+test("dragging between panes moves the tab once and collapses an emptied pane", () => {
+  const start = splitRight(twoTabs());
+  const next = transferTab(start, { id: "a", from: "p1", to: "p2", slot: 0 });
+  expect(next.panes.map((p) => p.open)).toEqual([["b"], ["a", "b"]]);
+  expect(activeTab(next)).toBe("a");
+  const last = transferTab(next, { id: "b", from: "p1", to: "p2", slot: 0 });
+  expect(last.panes.map((p) => p.open)).toEqual([["b", "a"]]);
+  expect(activeTab(last)).toBe("b");
+  expect(
+    transferTab(last, { id: "a", from: "p2", to: "missing", slot: 1 }),
+  ).toBe(last);
+});
+
+test("dropping a tab on a pane edge splits off that tab and preserves the other one", () => {
+  const split = transferTab(twoTabs(), {
+    id: "a",
+    from: "p1",
+    to: "p1",
+    slot: "split",
+  });
+  expect(split.panes.map((p) => p.open)).toEqual([["b"], ["a"]]);
+  expect(activeTab(split)).toBe("a");
+  expect(
+    transferTab(split, { id: "a", from: "p2", to: "p2", slot: "split" }),
+  ).toBe(split);
 });

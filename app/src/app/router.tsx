@@ -109,6 +109,7 @@ const worldRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
+  createRoute({ getParentRoute: () => rootRoute, path: "/overview" }),
   documentRoute,
   topicRoute,
   inboxRoute,

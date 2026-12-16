@@ -5,12 +5,23 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import {
+  Columns2,
+  Download,
+  House,
+  Layers,
+  PanelLeftOpen,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import {
+  createContext,
   type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -45,6 +56,7 @@ import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
+import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { useGenerateActions } from "./generation-ui";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
@@ -59,6 +71,7 @@ import {
   CLOSED_TOPICS_TAB,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
+  OVERVIEW_TAB,
   SETTINGS_TAB,
   tabOfPath,
   tabRoute,
@@ -76,6 +89,7 @@ import {
   TopicPage,
   talkPageTitle,
 } from "./topics";
+import { TabIcon } from "./view-icons";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
 type Message =
@@ -87,8 +101,8 @@ type SetMessage = Dispatch<SetStateAction<Message | null>>;
 /**
  * The workspace frame, to the Night Edition direction
  * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
- * 300px left rail beside the main area, which holds one or more panes side
- * by side. Each pane is a tab group: a 56px head with its tab strip, the
+ * 280px left rail beside the main area, which holds one or more panes side
+ * by side. Each pane is a tab group: a tab strip, the
  * active sheet's controls and "Split right", the notices (in the focused
  * pane), and its page.
  */
@@ -118,6 +132,19 @@ export function Shell() {
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
+  useEffect(() => {
+    if (!narrow || !railOpen) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.defaultPrevented &&
+        !(e.target instanceof Element && e.target.closest("form"))
+      )
+        setRailOpen(false);
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [railOpen, narrow]);
   const onError = (error: CommandError) => setMessage({ kind: "error", error });
   return (
     <div
@@ -125,6 +152,14 @@ export function Shell() {
       data-rail-open={railOpen ? "" : undefined}
       data-rail-collapsed={collapsed ? "" : undefined}
     >
+      {narrow && railOpen && (
+        <button
+          type="button"
+          className="drawer-shade"
+          aria-label="Close sidebar"
+          onClick={toggleSidebar}
+        />
+      )}
       <Rail active={active} onError={onError} onCollapse={toggleSidebar} />
       <Panes
         message={message}
@@ -139,13 +174,7 @@ export function Shell() {
             title="Show the sidebar (⌘B)"
             onClick={toggleSidebar}
           >
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-              <path
-                d="M1 3h12M1 7h12M1 11h7"
-                stroke="currentColor"
-                strokeWidth="1.25"
-              />
-            </svg>
+            <PanelLeftOpen size={18} aria-hidden="true" />
           </button>
         }
       />
@@ -279,6 +308,11 @@ const ONE_PANE_QUERY = "(max-width: 860px)";
  * merged into one tab group, keeping the saved arrangement for when they
  * fit again (DESIGN.md, "When the saved panes don't fit").
  */
+type MovingTab = { id: string; from: string };
+const TabDrags = createContext<ReturnType<typeof useRowDrag<MovingTab>> | null>(
+  null,
+);
+
 function Panes({
   message,
   setMessage,
@@ -291,6 +325,8 @@ function Panes({
   const workspace = useWorkspace();
   const state = useStore(workspace.tabs);
   const main = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState<MovingTab | null>(null);
+  const tabDrags = useRowDrag<MovingTab>(setMoving);
   const width = useWidth(main);
   const onePane = useMediaQuery(ONE_PANE_QUERY);
   const merged =
@@ -346,34 +382,57 @@ function Panes({
     beside.open(tab, merged || pane === undefined ? {} : { paneId: pane });
   };
   return (
-    <BesideContext value={beside}>
-      <div
-        className="panes"
-        ref={main}
-        data-panes={shown.length}
-        data-merged={merged ? "" : undefined}
-        onClickCapture={onClickCapture}
-      >
-        {shown.map(({ pane, group }, index) => (
-          <PaneFrame
-            key={pane.id}
-            pane={pane}
-            group={group}
-            state={state}
-            index={index}
-            single={shown.length === 1}
-            merged={merged}
-            canSplit={canSplit}
-            message={message}
-            setMessage={setMessage}
-            railToggle={index === 0 ? railToggle : null}
-            width={width}
-            widths={widths}
-            onSplit={split}
-          />
-        ))}
-      </div>
-    </BesideContext>
+    <TabDrags value={tabDrags}>
+      <BesideContext value={beside}>
+        <div
+          className="panes"
+          ref={main}
+          data-panes={shown.length}
+          data-merged={merged ? "" : undefined}
+          onClickCapture={onClickCapture}
+        >
+          {shown.map(({ pane, group }, index) => (
+            <PaneFrame
+              key={pane.id}
+              pane={pane}
+              group={group}
+              state={state}
+              index={index}
+              single={shown.length === 1}
+              merged={merged}
+              canSplit={canSplit}
+              message={message}
+              setMessage={setMessage}
+              railToggle={index === 0 ? railToggle : null}
+              width={width}
+              widths={widths}
+              onSplit={split}
+              edge={
+                moving &&
+                canSplit &&
+                !merged &&
+                (moving.from !== pane.id || group.open.length > 1) ? (
+                  <div
+                    className="tab-split-drop"
+                    {...tabDrags.drop("inside", (item) => {
+                      workspace.commands.transferTab({
+                        ...item,
+                        to: pane.id,
+                        slot: "split",
+                      });
+                      fit();
+                    })}
+                  >
+                    <Columns2 size={19} />
+                    Split right
+                  </div>
+                ) : null
+              }
+            />
+          ))}
+        </div>
+      </BesideContext>
+    </TabDrags>
   );
 }
 
@@ -443,6 +502,7 @@ function PaneFrame(props: {
   railToggle: ReactNode;
   width: number;
   widths: readonly number[];
+  edge: ReactNode;
   onSplit: (paneId: string) => void;
 }) {
   const { pane, index, single, width, widths } = props;
@@ -542,6 +602,7 @@ function Pane({
   setMessage,
   railToggle,
   flex,
+  edge,
   onSplit,
 }: {
   pane: PaneGroup;
@@ -554,6 +615,7 @@ function Pane({
   setMessage: SetMessage;
   railToggle: ReactNode;
   flex: string;
+  edge: ReactNode;
   onSplit: (paneId: string) => void;
 }) {
   const workspace = useWorkspace();
@@ -584,6 +646,7 @@ function Pane({
         onPointerDownCapture={focus}
         onFocusCapture={focus}
       >
+        {edge}
         <header className="masthead">
           {railToggle}
           <TabStrip
@@ -615,7 +678,8 @@ function Pane({
                 disabled={tab === null || !canSplit}
                 onClick={() => onSplit(pane.id)}
               >
-                Split right
+                <Columns2 size={17} aria-hidden="true" />
+                <span className="visually-hidden">Split right</span>
               </button>
             )}
           </div>
@@ -690,14 +754,6 @@ function SheetView({
   );
 }
 
-function CloseIcon() {
-  return (
-    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-      <path d="M2 2l6 6M8 2L2 8" stroke="currentColor" strokeWidth="1.25" />
-    </svg>
-  );
-}
-
 /** True for the error of a close of `id` that failed with unsaved changes. */
 const isFailedClose = (message: Message | null, id: string) =>
   message?.kind === "error" &&
@@ -727,6 +783,7 @@ function TabStrip({
   // Documents whose last close failed with unsaved changes.
   const failedCloses = useRef(new Set<string>());
   const titleOf = (id: string) => {
+    if (id === OVERVIEW_TAB) return "Overview";
     if (id === INBOX_TAB) return "World inbox";
     if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";
     if (id === OPEN_TOPICS_TAB) return "Open topics";
@@ -801,9 +858,53 @@ function TabStrip({
     onMessage((current) => (isFailedClose(current, id) ? null : current));
   };
 
+  const dnd = useContext(TabDrags);
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = strip.current;
+    if (!group.active || !bar) return;
+    const reveal = () =>
+      bar
+        .querySelector<HTMLElement>(".tab[data-active=true]")
+        ?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [group.active]);
   return (
-    <nav className="tab-strip" aria-label="Open tabs">
-      {group.open.map((id) => {
+    <nav
+      className="tab-strip"
+      aria-label="Open tabs"
+      ref={strip}
+      {...(dnd && paneId
+        ? dnd.drop("inside", (item) =>
+            workspace.commands.transferTab({
+              ...item,
+              to: paneId,
+              slot: group.open.length,
+            }),
+          )
+        : {})}
+      onWheel={(e) => {
+        const bar = e.currentTarget;
+        if (
+          !e.ctrlKey &&
+          !e.shiftKey &&
+          Math.abs(e.deltaY) > Math.abs(e.deltaX) &&
+          bar.scrollWidth > bar.clientWidth
+        )
+          bar.scrollLeft += e.deltaY;
+      }}
+    >
+      {!group.open.length && (
+        <span className="overview-tab">
+          <House size={16} aria-hidden="true" />
+          Overview
+        </span>
+      )}
+      {group.open.map((id, index) => {
         const scene = sceneOf(id);
         const isActive = id === group.active;
         const article =
@@ -813,7 +914,9 @@ function TabStrip({
         const crumb =
           worldTabAt(id) !== null
             ? "World"
-            : id === SETTINGS_TAB || talkSubjectOfTab(id) !== null
+            : id === SETTINGS_TAB ||
+                id === OVERVIEW_TAB ||
+                talkSubjectOfTab(id) !== null
               ? ""
               : isSheetTab(id)
                 ? "Talk"
@@ -827,15 +930,70 @@ function TabStrip({
           <div
             key={id}
             className="tab"
+            {...(dnd && paneId
+              ? dnd.drop("x", (item, after) =>
+                  workspace.commands.transferTab({
+                    ...item,
+                    to: paneId,
+                    slot: index + Number(after),
+                  }),
+                )
+              : {})}
             data-active={isActive}
             data-current={current ? "" : undefined}
           >
             <Link
               {...tabRoute(id)}
+              {...(!paneId || !dnd
+                ? { draggable: false }
+                : dnd.drag({ id, from: paneId }))}
+              title={
+                [crumb, titleOf(id)].filter(Boolean).join(" › ") +
+                (paneId
+                  ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
+                  : "")
+              }
+              onKeyDown={(e) => {
+                if (
+                  !paneId ||
+                  !e.altKey ||
+                  (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+                )
+                  return;
+                e.preventDefault();
+                if (e.shiftKey) {
+                  const panes = workspace.tabs.get().panes;
+                  const dest =
+                    panes[
+                      panes.findIndex((p) => p.id === paneId) +
+                        (e.key === "ArrowLeft" ? -1 : 1)
+                    ];
+                  if (dest)
+                    workspace.commands.transferTab({
+                      from: paneId,
+                      id,
+                      to: dest.id,
+                      slot: dest.open.length,
+                    });
+                  return;
+                }
+                workspace.commands.moveTab(
+                  paneId,
+                  id,
+                  index + (e.key === "ArrowLeft" ? -1 : 1),
+                );
+                const link = e.currentTarget;
+                requestAnimationFrame(() =>
+                  link.scrollIntoView?.({
+                    inline: "nearest",
+                    block: "nearest",
+                  }),
+                );
+              }}
               aria-current={current ? "page" : undefined}
               onClick={() => workspace.commands.selectTab(id)}
             >
-              {isActive && crumb && <span className="crumb">{crumb} › </span>}
+              <TabIcon tab={id} />
               <span className="tab-title">
                 {scene && isActive ? `${scene.position} ` : ""}
                 {titleOf(id)}
@@ -847,7 +1005,7 @@ function TabStrip({
               aria-label={`Close ${titleOf(id)}`}
               onClick={() => void close(id)}
             >
-              <CloseIcon />
+              <X size={14} aria-hidden="true" />
             </button>
           </div>
         );
@@ -1009,6 +1167,7 @@ function LayersControl({ documentId }: { documentId: string }) {
         aria-keyshortcuts="L"
         onClick={() => setOpen((current) => !current)}
       >
+        <Layers size={16} aria-hidden="true" />
         {active.length > 0 ? `Layers · ${active.length}` : "Layers"}
         {active.map((layer) => (
           <span
@@ -1225,24 +1384,36 @@ function Notices() {
   return (
     <>
       {role === "reader" && (
-        <p className="notice">
+        <p className="notice caution">
+          <TriangleAlert size={17} aria-hidden="true" />
           Demiurge is open in another tab, so this tab is read-only. Close the
           other tab and reload to edit here.
         </p>
       )}
       {role === "unguarded" && (
-        <p className="notice">
+        <p className="notice caution">
+          <TriangleAlert size={17} aria-hidden="true" />
           This browser can't stop two tabs editing at once. Keep Demiurge open
           in one tab only, or one tab's changes will overwrite the other's.
         </p>
       )}
       {storage === "indexeddb" && persistence !== "granted" && (
-        <p className="notice">
-          {persistence === "refused"
-            ? "The browser refused persistent storage."
-            : "This browser doesn't offer persistent storage."}{" "}
-          It may delete this world when the disk is low.
-        </p>
+        <div className="notice storage-notice">
+          <TriangleAlert size={18} aria-hidden="true" />
+          <span>
+            <strong>Storage isn’t guaranteed.</strong>{" "}
+            <span className="visually-hidden">
+              {persistence === "refused"
+                ? "The browser refused persistent storage."
+                : "This browser doesn't offer persistent storage."}{" "}
+            </span>
+            Your browser may remove this world if disk space runs low.
+          </span>
+          <Link to="/settings" search={{ section: "file" }}>
+            <Download size={15} aria-hidden="true" />
+            Back up world
+          </Link>
+        </div>
       )}
       {connection.kind === "lost" && (
         <p className="notice notice-error" role="alert">

@@ -1,3 +1,4 @@
+import { MessageSquare } from "lucide-react";
 /**
  * Talk as the backstage of a page (DESIGN.md, Talk pages): "Talk" in a
  * document sheet's head row, opening the subject's Talk page beside it;
@@ -156,6 +157,7 @@ export function TalkAction({ tab }: { tab: string | null }) {
       title="Open this page's Talk page beside it (⌘-click: in this pane)"
       onClick={(event) => show(event.metaKey || event.ctrlKey)}
     >
+      <MessageSquare size={16} aria-hidden="true" />
       Talk
       {open > 0 && (
         <>
