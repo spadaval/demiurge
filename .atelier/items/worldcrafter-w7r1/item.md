@@ -57,3 +57,7 @@ The third bun run check passed 2,093 tests across 110 files, including 17 more r
 - 1-gkvq.5: fixed in 8cca17a52e6dc1d7091100c49c281de0b1ac82ef
 - 2-i7xi.6: fixed in 7a411337743dd6a9bd95e0d9eacdea4e882cf2f3
 - 2-i7xi.7: fixed in 7a411337743dd6a9bd95e0d9eacdea4e882cf2f3
+
+## Rulings
+
+- Round 3: fix, by human, 2026-12-16T04:51:42Z: “Fix both issues and continue review for deployment” (transcribed by Codex from the user’s explicit decision in this thread).
