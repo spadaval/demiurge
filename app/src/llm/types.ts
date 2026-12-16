@@ -61,6 +61,11 @@ export type BackendProfile = {
   apiKey?: string;
   model?: string;
   sampler: Sampler;
+  /** Overrides the prose endpoint. Agents always use tool-capable chat. */
+  layout?: "completion";
+  /** Full context length including output. Unset keeps the legacy budget. */
+  contextTokens?: number;
+  guidance?: string;
   /**
    * Send requests through the app's Worker (`llm/proxy.ts`), which adds the
    * server's credentials from its own secrets, instead of straight to

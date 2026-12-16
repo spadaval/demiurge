@@ -179,7 +179,7 @@ export type GenerationTarget =
 
 export type PrepareInput = Pick<
   BuildContextInput,
-  "pins" | "instruction" | "layout" | "budget"
+  "pins" | "instruction" | "layout" | "budget" | "task"
 > & {
   /** The bible sections the writer pinned or excluded; none by default. */
   sections?: SectionSelection;
@@ -481,6 +481,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
               ? null
               : { packet, selection: input.sections ?? NO_SELECTION },
           instruction: input.instruction,
+          ...(input.task ? { task: input.task } : {}),
           profile,
           layout: input.layout,
           stream: input.stream ?? true,

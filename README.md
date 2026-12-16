@@ -1,23 +1,41 @@
 # Demiurge
 
-Some writers can just write - no preparation, no planning, no thought. Just words. 
-If that's you, move along. This is for the rest of us.
+[Open Demiurge](https://demiurge.spadaval.com/) to build a world and write the story you tell about it. The same workspace works for a novel and a researched essay. [Try the sample manuscript](https://demiurge.spadaval.com/?demo) to explore without changing your own world. The demo lives in memory and uses canned responses.
 
-Demiurge is an AI-native tool for creating imaginary worlds, inspired by software engineering tooling. 
+## Start writing
 
-The name is Plato's: the demiurge is a craftsman who shapes a world from material that already exists, not a creator working from nothing. The Gnostics' version is a flawed creator of a broken world who thinks he's the true god, which is also a fair description of the job.
+Create a scene, or create a Wiki article and type its first paragraph. Four tools live above the text.
 
-Stories get made by picking elements that seem interesting and weaving them into place, jigging things around until they fit. Demiurge keeps that fluid: you can jump between levels and sides, rework a motivation or a timeline in the abstract while seeing what it touches, try answers, and leave things undecided or contradictory for as long as you need.
+- **Outline & versions** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
+- **Write & revise** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Earlier regenerations can be copied back into the manuscript. Use **Prompt** beside the caret to inspect or edit a continuation before sending.
+- **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
+- **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
 
-We use AI throughout the work, up to and including writing the story, because we think that's the best way to create compelling stories. We don't see AI-written work as inherently good or bad. Our hunch is that a story needs to be co-authored by a human and an AI to be good, which is a reasonable belief but an unverified one. What we don't want is a slop cannon: volume that nobody has judged.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
-So this is built for a team of a human and an AI agent, working on the same typed story bible, to make sure the story has what it needs to be interesting before final drafting begins. See [the story model](docs/rebuild/story-model.md#fluidity). The bible was first tested headless, through a CLI and a skill in an agent session, over [five rounds](docs/rounds/README.md). It is now moving into the web app, with a story agent the app runs itself so the writer controls its prompts, tools, context and models. [PRODUCT.md](PRODUCT.md) says what ships today and what is planned.
+## Choose models
 
-## Key Differentiators
+Under **Settings → Models & Samplers**, save a Writing profile. Agent & Talk and Brainstorm follow it until you save their own profiles. A small creative model can receive plain completion prompts with your guidance, while a chat model handles tool calls. For a small context window, enter its size in tokens and reserve output with `max_tokens`. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
 
-- **Structured Writing Experience**: Move beyond the blank canvas with a typed story bible of actors, drives, events, timelines, knowledge and open questions, checked as you work.
-- **Deep AI Integration**: AI is integrated into various aspects of the workflow to assist and enhance the creative process, up to and including writing the story. AI-written text is marked until you accept it.
-- **Extreme AI Control**: Gain fine-grained control over the input to the AI model, including context, parameters, and samplers. Full support for local models.
+Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI buttons use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
+
+### Local subscription edition
+
+From `app/`, run the following on the machine where you write.
+
+```sh
+bun install --frozen-lockfile
+bun run build
+bun run subscriptions openai xai
+```
+
+Omit either provider to sign in to just one. Follow Pi's prompts and open `http://127.0.0.1:4732`. Choose **ChatGPT subscription** or **Grok subscription** for the desired role. Leave the key empty. Select a model available on your plan from the catalog printed in the terminal. The catalog can include models your plan cannot use.
+
+The local process serves the same build and handles chat, streamed text and tool calls. It translates output limits and temperature where supported. Provider-specific samplers require a direct endpoint. OAuth credentials stay in process memory. Closing the process signs this instance out and stops inference. The process binds to loopback, checks the host and browser origin and has no API key fallback. The hosted page cannot use this session.
+
+### Cloudflare
+
+`bun run build` generates the offline shell from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. The two deployments do not share a Durable Object namespace.
 
 ## Tech Stack
 

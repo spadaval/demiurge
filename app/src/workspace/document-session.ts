@@ -98,6 +98,8 @@ export interface SidecarWrites {
 export interface DocumentSession {
   readonly documentId: string;
   readonly editor: DocumentEditor;
+  readonly connection: StorageConnection;
+  readonly now: () => number;
   readonly title: Store<string>;
   readonly status: Store<SaveStatus>;
   readonly readOnly: boolean;
@@ -386,6 +388,8 @@ function createSession(
   return {
     documentId: stored.id,
     editor,
+    connection,
+    now: options.now,
     title,
     status,
     readOnly,

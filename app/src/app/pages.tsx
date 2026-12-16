@@ -3,6 +3,7 @@ import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
+import { DocumentTools } from "./document-tools";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
@@ -262,6 +263,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
               <SaveStatusLine session={session} />
             </div>
             <TitleField session={session} />
+            <DocumentTools session={session} />
             <SaveProblem session={session} />
           </div>
         }

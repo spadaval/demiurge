@@ -4,7 +4,9 @@ import {
   useContext,
   useSyncExternalStore,
 } from "react";
+import type { ProfileStore } from "~/generate/profile";
 import type { LayerStore } from "~/layers/state";
+import type { Fetch } from "~/llm/types";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
@@ -34,6 +36,12 @@ export interface AppServices {
   readonly layerSource: LayerSource;
   readonly environment: Environment;
   readonly generation: Generation;
+  readonly models: {
+    fetch?: Fetch;
+    agent: ProfileStore;
+    ideas: ProfileStore;
+    review: ProfileStore;
+  };
   /**
    * The story bible, live: the World inspector, the scene apparatus and the
    * stamp read it, and every writer of the bible goes through its storage.

@@ -1,0 +1,561 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createDocumentEditor } from "../editor/document-editor";
+import { UPSTREAM_HEADER } from "../llm/proxy";
+import type { BackendProfile, Fetch, JsonObject } from "../llm/types";
+import { createMemoryStorage } from "../storage/memory";
+import type { StorageAdapter } from "../storage/types";
+import {
+  addArticleDocument,
+  addSceneWithDocument,
+  loadStory,
+  saveStory,
+} from "../story/store";
+import { newStory, type Story } from "../story/story";
+import { runStoryCommand } from "../story/tools";
+import {
+  captureProseSnapshot,
+  isSnapshotStale,
+  prepareSuggestionCommand,
+  runBookkeeping,
+} from "./bookkeeping";
+
+const encoder = new TextEncoder();
+
+interface RecordedRequest {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+  readonly body: JsonObject;
+}
+
+type ScriptedSseTurn =
+  | {
+      readonly kind: "tool_calls";
+      readonly calls: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly args: JsonObject;
+      }[];
+    }
+  | { readonly kind: "text"; readonly text: string }
+  | {
+      readonly kind: "error";
+      readonly status: number;
+      readonly message: string;
+    };
+
+function sseEvent(
+  delta: JsonObject,
+  finishReason: string | null = null,
+): string {
+  return `data: ${JSON.stringify({
+    id: "chatcmpl-test",
+    object: "chat.completion.chunk",
+    model: "scripted-bookkeeper",
+    choices: [{ index: 0, delta, finish_reason: finishReason }],
+  })}\n\n`;
+}
+
+function makeSseResponse(turn: ScriptedSseTurn): Response {
+  if (turn.kind === "error") {
+    return Response.json(
+      { error: { message: turn.message } },
+      { status: turn.status },
+    );
+  }
+  const chunks: string[] = [];
+  if (turn.kind === "tool_calls") {
+    turn.calls.forEach((call, index) => {
+      chunks.push(
+        sseEvent({
+          tool_calls: [
+            {
+              index,
+              id: call.id,
+              type: "function",
+              function: {
+                name: call.name,
+                arguments: JSON.stringify(call.args),
+              },
+            },
+          ],
+        }),
+      );
+    });
+    chunks.push(sseEvent({}, "tool_calls"));
+  } else {
+    chunks.push(sseEvent({ content: turn.text }));
+    chunks.push(sseEvent({}, "stop"));
+  }
+  chunks.push("data: [DONE]\n\n");
+
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+function createScriptedFetch(turns: readonly ScriptedSseTurn[]): {
+  fetch: Fetch;
+  requests: RecordedRequest[];
+} {
+  const queue = [...turns];
+  const requests: RecordedRequest[] = [];
+  const fetch: Fetch = async (url, init) => {
+    const rawHeaders = init.headers ?? {};
+    const headers: Record<string, string> = {};
+    if (rawHeaders instanceof Headers) {
+      rawHeaders.forEach((v, k) => {
+        headers[k.toLowerCase()] = v;
+      });
+    } else if (Array.isArray(rawHeaders)) {
+      for (const [k, v] of rawHeaders) {
+        headers[k.toLowerCase()] = v;
+      }
+    } else {
+      for (const [k, v] of Object.entries(rawHeaders)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
+    const body = JSON.parse(String(init.body ?? "{}")) as JsonObject;
+    requests.push({ url, headers, body });
+    const next = queue.shift();
+    if (!next) {
+      return Response.json(
+        { error: { message: "No scripted turn remaining" } },
+        { status: 500 },
+      );
+    }
+    return makeSseResponse(next);
+  };
+  return { fetch, requests };
+}
+
+async function seedWorld(): Promise<{
+  storage: StorageAdapter;
+  sceneDocId: string;
+  articleDocId: string;
+}> {
+  const storage = createMemoryStorage();
+  const base: Story = {
+    ...newStory("A lighthouse keeper guards an abandoned harbor."),
+    actors: [
+      {
+        id: "mara",
+        name: "Mara Vance",
+        kind: "person",
+        notes: "Keeps the outer beacon lit. Never carries a brass compass.",
+      },
+    ],
+    entities: [
+      {
+        id: "harbor",
+        name: "Silt Harbor",
+        kind: "place",
+        notes: "Ice-free only in summer.",
+      },
+    ],
+    facts: [
+      {
+        id: "mara-no-compass",
+        text: "Mara lost her brass compass ten years ago at sea.",
+        about: [{ kind: "actor", id: "mara" }],
+      },
+    ],
+  };
+  (await saveStory(storage, base, 1000))._unsafeUnwrap();
+
+  (
+    await addSceneWithDocument(
+      storage,
+      {
+        id: "arrival",
+        title: "Arrival at Silt Harbor",
+        content: [
+          {
+            type: "p",
+            id: "p1",
+            children: [
+              {
+                text: "Mara Vance stepped off the ferry into Silt Harbor, checking her brass compass against the red fog bell.",
+              },
+            ],
+          },
+        ],
+        updatedAt: 1001,
+      },
+      1001,
+    )
+  )._unsafeUnwrap();
+  (
+    await runStoryCommand(
+      storage,
+      { type: "updateScene", id: "arrival", summary: "Mara reaches the dock." },
+      1001,
+    )
+  )._unsafeUnwrap();
+
+  (
+    await addArticleDocument(
+      storage,
+      { kind: "actor", id: "mara" },
+      {
+        id: "doc-mara",
+        title: "Mara Vance",
+        content: [
+          {
+            type: "p",
+            id: "a1",
+            children: [
+              {
+                text: "Mara Vance spent twelve winters tending the outer lens and learned to read fog currents by ear.",
+              },
+            ],
+          },
+        ],
+        updatedAt: 1002,
+      },
+      1002,
+    )
+  )._unsafeUnwrap();
+
+  return {
+    storage,
+    sceneDocId: "arrival",
+    articleDocId: "doc-mara",
+  };
+}
+
+const directProfile: BackendProfile = {
+  name: "agent-direct",
+  label: "OpenAI-compat Agent",
+  kind: "generic",
+  baseUrl: "https://llm.example.test/v1/",
+  apiKey: "sk-test-secret",
+  model: "bookkeeper-mini",
+  sampler: { temperature: 0.1 },
+};
+
+const proxiedProfile: BackendProfile = {
+  name: "agent-proxied",
+  label: "Proxied Agent",
+  kind: "openrouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+  apiKey: "should-never-be-sent",
+  model: "anthropic/claude-haiku",
+  sampler: {},
+  proxied: true,
+};
+
+describe("Pi agent bookkeeping", () => {
+  let storage: StorageAdapter;
+  let sceneDocId: string;
+  let articleDocId: string;
+
+  beforeEach(async () => {
+    const seeded = await seedWorld();
+    storage = seeded.storage;
+    sceneDocId = seeded.sceneDocId;
+    articleDocId = seeded.articleDocId;
+  });
+
+  test("executes real query tools via Pi Agent Core, stages summary/fact/discrepancy, and makes zero direct bible writes", async () => {
+    const editor = createDocumentEditor([
+      {
+        type: "p",
+        id: "p1",
+        children: [
+          {
+            text: "Mara Vance stepped off the ferry into Silt Harbor, checking her brass compass against the red fog bell.",
+          },
+        ],
+      },
+    ]);
+    const snapshot = captureProseSnapshot({ documentId: sceneDocId, editor });
+    const beforeStory = (await loadStory(storage))._unsafeUnwrap();
+
+    const scripted = createScriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [
+          { id: "c1", name: "show", args: { ref: "scene:arrival" } },
+          { id: "c2", name: "wiki", args: {} },
+          { id: "c3", name: "show", args: { ref: "actor:mara" } },
+        ],
+      },
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "c4",
+            name: "propose_summary",
+            args: {
+              summary:
+                "Mara arrives at Silt Harbor by ferry, consulting a brass compass beside the red fog bell.",
+              rationale: "Captures the ferry arrival and fog bell detail.",
+              evidence: "checking her brass compass against the red fog bell",
+            },
+          },
+          {
+            id: "c5",
+            name: "propose_fact",
+            args: {
+              id: "silt-harbor-fog-bell",
+              text: "Silt Harbor has a red fog bell near the ferry landing.",
+              subjects: ["entity:harbor", "scene:arrival"],
+              rationale: "Established directly in the arrival scene.",
+            },
+          },
+          {
+            id: "c6",
+            name: "propose_discrepancy",
+            args: {
+              id: "mara-compass-conflict",
+              description:
+                "Prose shows Mara using a brass compass, but fact:mara-no-compass says she lost it ten years ago.",
+              subjects: ["actor:mara", "scene:arrival"],
+              rationale:
+                "Direct contradiction with existing actor notes and fact.",
+            },
+          },
+          // Also verify invalid ref rejection does not stage a broken suggestion:
+          {
+            id: "c7",
+            name: "propose_fact",
+            args: {
+              text: "Invalid subject fact",
+              subjects: ["actor:nonexistent"],
+              rationale: "Should be rejected by tool validation.",
+            },
+          },
+        ],
+      },
+      {
+        kind: "text",
+        text: "Checked the arrival scene and wiki; staged 3 updates for writer review.",
+      },
+    ]);
+
+    const result = await runBookkeeping({
+      storage,
+      profile: directProfile,
+      snapshot,
+      fallbackTitle: "Arrival at Silt Harbor",
+      fetch: scripted.fetch,
+    });
+
+    expect(result.isOk()).toBe(true);
+    const review = result._unsafeUnwrap();
+
+    // Transport respected generic OpenAI-compatible URL and API key.
+    expect(scripted.requests).toHaveLength(3);
+    expect(scripted.requests[0]?.url).toBe(
+      "https://llm.example.test/v1/chat/completions",
+    );
+    expect(scripted.requests[0]?.headers.authorization).toBe(
+      "Bearer sk-test-secret",
+    );
+
+    // Turn 2 request actually received real story query results from Turn 1!
+    const turn2Messages = scripted.requests[1]?.body.messages as Array<{
+      role: string;
+      content?: string;
+    }>;
+    const toolMessages = turn2Messages.filter((m) => m.role === "tool");
+    expect(toolMessages.length).toBe(3);
+    expect(toolMessages[0]?.content).toContain("Arrival at Silt Harbor");
+    expect(toolMessages[1]?.content).toContain("Mara Vance");
+    expect(toolMessages[2]?.content).toContain("Never carries a brass compass");
+
+    // Staged suggestions: summary + inferred fact + discrepancy (invalid ref rejected).
+    expect(review.suggestions).toHaveLength(3);
+    expect(review.suggestions.map((s) => s.kind)).toEqual([
+      "summary",
+      "fact",
+      "discrepancy",
+    ]);
+    expect(review.suggestions[0]?.command).toEqual({
+      type: "updateScene",
+      id: "arrival",
+      summary:
+        "Mara arrives at Silt Harbor by ferry, consulting a brass compass beside the red fog bell.",
+    });
+    expect(review.suggestions[1]?.command).toEqual({
+      type: "addFact",
+      id: "silt-harbor-fog-bell",
+      text: "Silt Harbor has a red fog bell near the ferry landing.",
+      about: [
+        { kind: "entity", id: "harbor" },
+        { kind: "scene", id: "arrival" },
+      ],
+    });
+    expect(review.suggestions[2]?.command).toEqual({
+      type: "addOpenQuestion",
+      id: "mara-compass-conflict",
+      question:
+        "Prose shows Mara using a brass compass, but fact:mara-no-compass says she lost it ten years ago.",
+      about: [
+        { kind: "actor", id: "mara" },
+        { kind: "scene", id: "arrival" },
+      ],
+      conflict: true,
+    });
+
+    // Zero direct writes happened during the agent run!
+    const stillUnchanged = (await loadStory(storage))._unsafeUnwrap();
+    expect(stillUnchanged).toEqual(beforeStory);
+
+    // Applying approved suggestions via existing bible commands updates the story.
+    for (const suggestion of review.suggestions) {
+      const current = (await loadStory(storage))._unsafeUnwrap();
+      const cmd = prepareSuggestionCommand(suggestion, current)._unsafeUnwrap();
+      const ran = (await runStoryCommand(storage, cmd, 2000))._unsafeUnwrap();
+      expect(ran.result.ok).toBe(true);
+    }
+    const updated = (await loadStory(storage))._unsafeUnwrap();
+    expect(updated.scenes.find((s) => s.id === "arrival")?.summary).toContain(
+      "red fog bell",
+    );
+    expect(updated.facts.some((f) => f.id === "silt-harbor-fog-bell")).toBe(
+      true,
+    );
+    expect(
+      updated.openQuestions.some(
+        (q) => q.id === "mara-compass-conflict" && q.conflict === true,
+      ),
+    ).toBe(true);
+  });
+
+  test("proxied profile routes through Worker proxy and never sends direct or client API key", async () => {
+    const editor = createDocumentEditor([
+      {
+        type: "p",
+        id: "a1",
+        children: [
+          {
+            text: "Mara Vance spent twelve winters tending the outer lens and learned to read fog currents by ear.",
+          },
+        ],
+      },
+    ]);
+    const snapshot = captureProseSnapshot({ documentId: articleDocId, editor });
+
+    const scripted = createScriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "c1",
+            name: "propose_summary",
+            args: {
+              summary:
+                "Veteran lighthouse keeper who tended the outer lens for twelve winters and reads fog currents by ear.",
+              rationale: "Reflects article biography.",
+            },
+          },
+        ],
+      },
+      { kind: "text", text: "Staged updated notes for Mara Vance." },
+    ]);
+
+    const result = await runBookkeeping({
+      storage,
+      profile: proxiedProfile,
+      snapshot,
+      fallbackTitle: "Mara Vance",
+      fetch: scripted.fetch,
+    });
+
+    expect(result.isOk()).toBe(true);
+    const review = result._unsafeUnwrap();
+    expect(review.subject.kind).toBe("article");
+    expect(review.suggestions[0]?.command).toEqual({
+      type: "updateActor",
+      id: "mara",
+      notes:
+        "Veteran lighthouse keeper who tended the outer lens for twelve winters and reads fog currents by ear.",
+    });
+
+    // Proxied transport assertions:
+    expect(scripted.requests.length).toBeGreaterThanOrEqual(1);
+    for (const req of scripted.requests) {
+      expect(req.url).toBe("/api/llm/chat/completions");
+      expect(req.url).not.toContain("openrouter.ai");
+      expect(req.headers[UPSTREAM_HEADER.toLowerCase()]).toBe(
+        "https://openrouter.ai/api/v1",
+      );
+      expect(req.headers.authorization).toBeUndefined();
+      expect(req.headers["x-title"]).toBe("Demiurge");
+    }
+  });
+
+  test("enforces turn and tool-call bounds on runaway models", async () => {
+    const editor = createDocumentEditor([
+      {
+        type: "p",
+        id: "p1",
+        children: [{ text: "Mara stepped onto the pier at dusk." }],
+      },
+    ]);
+    const snapshot = captureProseSnapshot({ documentId: sceneDocId, editor });
+
+    const scripted = createScriptedFetch([
+      { kind: "tool_calls", calls: [{ id: "c1", name: "wiki", args: {} }] },
+      { kind: "tool_calls", calls: [{ id: "c2", name: "list", args: {} }] },
+      { kind: "tool_calls", calls: [{ id: "c3", name: "wiki", args: {} }] },
+      { kind: "text", text: "Should never reach turn 4." },
+    ]);
+
+    const result = await runBookkeeping({
+      storage,
+      profile: directProfile,
+      snapshot,
+      fallbackTitle: "Arrival",
+      fetch: scripted.fetch,
+      bounds: { maxTurns: 2, maxToolCalls: 2 },
+    });
+
+    expect(result.isOk()).toBe(true);
+    const review = result._unsafeUnwrap();
+    expect(review.reachedLimit).toBe(true);
+    expect(review.turns).toBeLessThanOrEqual(2);
+    expect(review.toolCalls).toBeLessThanOrEqual(2);
+    expect(scripted.requests.length).toBeLessThanOrEqual(2);
+  });
+
+  test("detects stale prose edits and alternative switches via fingerprint", () => {
+    const editor = createDocumentEditor([
+      {
+        type: "p",
+        id: "p1",
+        children: [{ text: "Draft A: Mara stepped off the ferry." }],
+      },
+    ]);
+    const initial = captureProseSnapshot(
+      { documentId: sceneDocId, editor },
+      { activeKey: "alt-1" },
+    );
+    expect(
+      isSnapshotStale(initial, { documentId: sceneDocId, editor }, "alt-1"),
+    ).toBe(false);
+
+    // Switching active alternative key immediately marks snapshot stale.
+    expect(
+      isSnapshotStale(initial, { documentId: sceneDocId, editor }, "alt-2"),
+    ).toBe(true);
+
+    // Editing prose in the editor marks snapshot stale.
+    editor.tf.insertText(" She gripped her lantern.", {
+      at: { path: [0, 0], offset: 37 },
+    });
+    expect(
+      isSnapshotStale(initial, { documentId: sceneDocId, editor }, "alt-1"),
+    ).toBe(true);
+  });
+});

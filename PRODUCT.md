@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Demiurge is a web app in `app/`, built from a fresh skeleton (decision worldcrafter-zyc2): Vite, TanStack Router, React 19 and Plate (a Slate-based rich-text editor), styled with plain CSS to the Night Edition design in `DESIGN.md`, with local-first storage on IndexedDB behind a storage adapter. It is to become an installable PWA. A sync backend (a Cloudflare Worker) comes later so one writer can switch between laptop and phone (decision worldcrafter-gcox), planned in mission worldcrafter-3z9j. Desktop and mobile wrappers may come later. All of this is the current plan and not a commitment (decision worldcrafter-45an).
+Demiurge is an installable web app in `app/`. It uses Vite, TanStack Router, React 19 and Plate, with plain CSS following the Night Edition design in `DESIGN.md`. IndexedDB holds the local world. A service worker caches the built application. A Cloudflare Worker serves it and has optional Access-protected endpoints for sync and inference. See [setup and deployment](README.md).
 
 ## Users
 
@@ -25,13 +25,11 @@ How we got here, kept as record:
 - **World first** (decision worldcrafter-jeue, `docs/strategies/world-demo.md`) dropped head-to-head comparisons as a poor test for short stories, brought the typed model back as the author's bible, separate from the prose, and ran five rounds of a writer agent using the story CLI and its skill. Results are in `docs/rounds/README.md`.
 - **The 2026-11-22 direction** moves the bible from a JSON file driven by a CLI into the app, and replaces the dropped rebuild mission worldcrafter-3otd.
 
-What ships in `app/` today: the Night Edition workspace with document tabs and the Manuscript, World and Topics rail; the Plate editor with block IDs and AI segments; paint-only apparatus layers and gloss notes; single-turn streaming generation with a model and sampler profile and a context viewer; IndexedDB storage behind the `StorageAdapter`; and the story bible's schema, commands and checks in `app/src/story/`, driven by the story CLI (`app/scripts/story.ts`) over a JSON file.
+Writers develop a World and a narrative together. In a video essay, the World might describe a period of history and the narrative might reveal conflicting accounts of the same event. In a novel, a character might believe an account the reader knows is false. In either case the writer can cite the account, link it to a passage, and use a beat to decide when the reader learns which part.
 
-What is planned:
+The editor keeps one active reading per document. Beats capture the purpose of a passage and what it reveals or withholds. Alternatives preserve other readings of a selection. The world file includes these and the citations. World and timeline records are shared across alternatives.
 
-- Mission worldcrafter-r7vd: persist the whole bible through the `StorageAdapter` with scenes linked to Plate documents, export and import a world as JSON, expose story commands and queries as typed LLM tools, add multi-turn tool calling, and build the app-owned Story Agent Runner.
-- Mission worldcrafter-mtkn: a bible inspector in the World view, live bible-driven layers on scene prose, scoped talk pages in Topics, and a prompt, context and tool-trace inspector.
-- Mission worldcrafter-3z9j: prose finishing from live bible context, one-click controls for frequent bible edits, and multi-device sync.
+The writer can assign different models to prose, ideas and tool use. Writing tools take the active prose and relevant World context, including linked or mentioned Wiki records. Pi runs a bounded editorial review. Its suggested changes wait for a writer to apply them. Talk and the story CLI remain available for broader work.
 
 Stories get made by picking elements that seem interesting and weaving them into place, jigging things around until they fit. Fluidity is what keeps that possible: jump between levels and sides, rework in the abstract, try answers against the rest of the story, and leave things undecided or contradictory until a satisfying way through appears (first written up in `docs/rebuild/story-model.md`).
 
@@ -45,12 +43,10 @@ Not yet earned. An earlier positioning around a typed story model the app checks
 
 ## Operating Context
 
-As planned for the web app.
-
 - Sessions mix outlining, building the world, arranging scenes, drafting and reviewing what the AI inferred or proposed. The agent works on the same typed bible as the writer, through the same commands.
 - Mainly used on desktop Chromium, on a laptop or desktop screen, and also on a phone.
 - Models are local (llama.cpp) or hosted (OpenRouter, featherless), and the user supplies their own keys. The writer controls samplers, system prompts and prompt format, which coding harnesses and chat frontends decide for you.
-- A world has two sides. The **World** is the diegetic side, what is true inside the fiction: a Wiki of articles (people, organisations, places, cultures, magic, objects and the like) in folders, each a bible record with an Infobox of structured facts and, once written, a prose document. The **Story** is the narrative side, how it is told: scenes in telling order, packaged into books and chapters, each a bible record whose prose is a document. Both live in one typed bible, so a scene names the articles it depicts, and an article lists the scenes that name it. There is no global chat; discussion happens on talk pages attached to what they discuss.
+- A world has two sides. The **World** is the diegetic side, what the work depicts: a Wiki of articles (people, organisations, places, cultures, magic, objects and the like) in folders, each a bible record with an Infobox of structured facts and, once written, a prose document. The **Story** is the narrative side, how it is told: scenes in telling order, packaged into books and chapters, each a bible record whose prose is a document. Both live in one typed bible, so a scene names the articles it depicts, and an article lists the scenes that name it. There is no global chat; discussion happens on talk pages attached to what they discuss.
 
 ## Capabilities and Constraints
 

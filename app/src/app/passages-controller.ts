@@ -1,0 +1,2173 @@
+/**
+ * Stateful per-session controller for per-document beat outlines and passage
+ * alternatives (branching).
+ *
+ * One controller exists per `DocumentSession` (cached in a WeakMap), so
+ * `<Passages session={session} />` and the exported `offerRewriteAlternative`
+ * helper share one live store and never race on annotation saves.
+ */
+
+import {
+  err,
+  errAsync,
+  ok,
+  okAsync,
+  type Result,
+  ResultAsync,
+} from "neverthrow";
+import {
+  type Descendant,
+  ElementApi,
+  nanoid,
+  type Point,
+  RangeApi,
+} from "platejs";
+import { canonicalize } from "~/content/canonicalize";
+import { type Inline, type TopBlock, validateDocument } from "~/content/schema";
+import {
+  PassagePlugin,
+  type PassageTransition,
+  tagLastUndoBatch,
+} from "~/editor/passage-plugin";
+import type { AnnotationRecord } from "~/storage/types";
+import type { DocumentSession } from "~/workspace/document-session";
+import { createStore, type Store } from "~/workspace/store";
+import {
+  type AlternativeSource,
+  type AnchorMap,
+  type Beat,
+  type BeatInput,
+  type BeatPatch,
+  type BeatsData,
+  type BlockBranchScope,
+  type BlockBranchVersion,
+  type BranchesData,
+  type BranchScope,
+  beatsAnnotationId,
+  branchesAnnotationId,
+  checkPassageOrder,
+  cloneBlocksWithFreshIds,
+  EMPTY_BEATS,
+  EMPTY_BRANCHES,
+  type InlineBranchScope,
+  type InlineBranchVersion,
+  inlineContext,
+  inlinesText,
+  isBeatPermutation,
+  isTextTopBlock,
+  normalizeInlines,
+  PASSAGE_BEATS_KIND,
+  PASSAGE_BRANCHES_KIND,
+  PASSAGES_SCHEMA_VERSION,
+  type PassageBranch,
+  type PassageError,
+  type PassageProblems,
+  parseBeatsRecord,
+  parseBranchesRecord,
+  parseTextToBlocks,
+  parseTextToInlines,
+  planBeatReorder,
+  pruneAnchorsOnOpen,
+  resolveInlineSpan,
+  serializeBeatsRecord,
+  serializeBranchesRecord,
+  sliceInlines,
+  spliceInlines,
+  topBlockText,
+} from "./passages-model";
+
+export type SelectionTarget =
+  | {
+      readonly kind: "blocks";
+      readonly blockIds: readonly string[];
+      readonly collapsed: boolean;
+    }
+  | {
+      readonly kind: "inline";
+      readonly blockId: string;
+      readonly startOffset: number;
+      readonly endOffset: number;
+      readonly selectedText: string;
+      readonly collapsed: false;
+    };
+
+export type RewriteTarget =
+  | { readonly kind: "selection" }
+  | { readonly kind: "blocks"; readonly blockIds: readonly string[] }
+  | {
+      readonly kind: "inline";
+      readonly blockId: string;
+      readonly startOffset: number;
+      readonly endOffset: number;
+    }
+  | { readonly kind: "beat"; readonly beatId: string }
+  | { readonly kind: "branch"; readonly branchId: string };
+
+export interface OfferRewriteOptions {
+  /** Target prose to attach the rewrite alternative to. Defaults to current selection / caret block. */
+  readonly target?: RewriteTarget;
+  /** Generated rewrite text (parsed via `parseGeneratedText` for emphasis/links/paragraphs). */
+  readonly text: string;
+  /** Human-readable label for the alternative (defaults to `"AI rewrite"` or `"AI rewrite · <model>"`). */
+  readonly label?: string;
+  /** Optional model identifier stored as apparatus provenance on the alternative. */
+  readonly model?: string;
+  /** Optional instruction/prompt summary that produced the rewrite. */
+  readonly prompt?: string;
+  /** Whether to immediately switch the live prose to the rewrite (default: `false`). */
+  readonly activate?: boolean;
+}
+
+export interface OfferRewriteResult {
+  readonly branchId: string;
+  readonly versionId: string;
+  readonly originalVersionId: string;
+  readonly activeVersionId: string;
+  readonly createdBranch: boolean;
+}
+
+export interface CreateBranchOptions {
+  readonly label?: string;
+  readonly text?: string;
+  readonly blocks?: readonly TopBlock[];
+  readonly inlines?: readonly Inline[];
+  readonly source?: AlternativeSource;
+  readonly beatId?: string;
+  /** Whether to switch the live document to the new alternative immediately (default: `true`). */
+  readonly activate?: boolean;
+}
+
+export interface AddAlternativeOptions {
+  readonly label?: string;
+  readonly text?: string;
+  readonly blocks?: readonly TopBlock[];
+  readonly inlines?: readonly Inline[];
+  readonly source?: AlternativeSource;
+  /** Whether to switch the live document to the new alternative immediately (default: `false`). */
+  readonly activate?: boolean;
+}
+
+export interface UpdateAlternativeInput {
+  readonly label?: string;
+  readonly blocks?: readonly TopBlock[];
+  readonly inlines?: readonly Inline[];
+  readonly text?: string;
+}
+
+export interface PassagesState {
+  readonly status: "loading" | "ready" | "error";
+  readonly error: string | null;
+  /** Non-null when an existing stored annotation was malformed (document remains editable). */
+  readonly unreadable: {
+    readonly beats?: string;
+    readonly branches?: string;
+  } | null;
+  readonly beats: readonly Beat[];
+  readonly anchors: AnchorMap;
+  readonly branches: readonly PassageBranch[];
+  readonly problems: PassageProblems;
+  /** Live top-level blocks in document order, for rendering beat prose previews. */
+  readonly liveBlocks: readonly TopBlock[];
+  /** Current selection in the editor, or null when empty. */
+  readonly selection: SelectionTarget | null;
+  /** Bumped on every editor content or passage state change. */
+  readonly revision: number;
+}
+
+export interface PassagesController {
+  readonly session: DocumentSession;
+  readonly state: Store<PassagesState>;
+  /** Resolves once initial annotations have loaded (and anchors reconciled). */
+  ready(): Promise<void>;
+  /** Flushes any pending passage annotation writes. */
+  flush(): Promise<void>;
+  /** Discards malformed passage sidecar record(s) so fresh beats/branches can be created. */
+  discardUnreadable(): ResultAsync<void, PassageError>;
+
+  // Beat outline commands
+  createBeat(
+    input: BeatInput,
+    anchorBlockIds?: readonly string[],
+  ): ResultAsync<Beat, PassageError>;
+  updateBeat(beatId: string, patch: BeatPatch): ResultAsync<Beat, PassageError>;
+  deleteBeat(beatId: string): ResultAsync<void, PassageError>;
+  anchorBlocks(
+    blockIds: readonly string[],
+    beatId: string | null,
+  ): ResultAsync<void, PassageError>;
+  anchorSelection(beatId: string | null): ResultAsync<void, PassageError>;
+  reorderBeats(newOrder: readonly string[]): ResultAsync<void, PassageError>;
+  moveBeat(
+    beatId: string,
+    direction: "up" | "down",
+  ): ResultAsync<void, PassageError>;
+  repairOrder(): ResultAsync<void, PassageError>;
+
+  // Branching / alternatives commands
+  branchSelection(
+    options?: CreateBranchOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  branchBlocks(
+    blockIds: readonly string[],
+    options?: CreateBranchOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  branchInline(
+    blockId: string,
+    startOffset: number,
+    endOffset: number,
+    options?: CreateBranchOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  branchBeat(
+    beatId: string,
+    options?: CreateBranchOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  addAlternative(
+    branchId: string,
+    options?: AddAlternativeOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  updateAlternative(
+    branchId: string,
+    versionId: string,
+    input: UpdateAlternativeInput,
+  ): ResultAsync<void, PassageError>;
+  switchAlternative(
+    branchId: string,
+    versionId: string,
+  ): ResultAsync<void, PassageError>;
+  restoreOriginal(branchId: string): ResultAsync<void, PassageError>;
+  deleteAlternative(
+    branchId: string,
+    versionId: string,
+  ): ResultAsync<void, PassageError>;
+  removeBranch(branchId: string): ResultAsync<void, PassageError>;
+  offerRewrite(
+    options: OfferRewriteOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  focusBlock(blockId: string): void;
+}
+
+const controllers = new WeakMap<DocumentSession, PassagesController>();
+
+/** Returns the shared passages controller for `session`, creating it on first use. */
+export function getPassagesController(
+  session: DocumentSession,
+): PassagesController {
+  let existing = controllers.get(session);
+  if (!existing) {
+    existing = createPassagesController(session);
+    controllers.set(session, existing);
+  }
+  return existing;
+}
+
+/**
+ * Offers a generated rewrite as an independently editable alternative for the
+ * targeted selection, blocks, inline span, beat, or existing branch.
+ *
+ * By default (`activate: false`) the writer's active prose stays untouched and
+ * the rewrite is added as a switchable alternative while preserving the
+ * original. Pass `activate: true` to switch immediately (undoable in one step).
+ */
+export function offerRewriteAlternative(
+  session: DocumentSession,
+  options: OfferRewriteOptions,
+): ResultAsync<OfferRewriteResult, PassageError> {
+  return getPassagesController(session).offerRewrite(options);
+}
+
+// ------------------------------------------------------------------ Helpers
+
+const makeBlockId = () => nanoid(10);
+const makeBeatId = () => `beat_${nanoid(10)}`;
+const makeBranchId = () => `branch_${nanoid(10)}`;
+const makeVersionId = () => `ver_${nanoid(10)}`;
+const fail = (error: PassageError): ResultAsync<never, PassageError> =>
+  errAsync(error);
+const done = (): ResultAsync<void, PassageError> =>
+  okAsync<void, PassageError>(undefined);
+
+function readLiveBlocks(session: DocumentSession): TopBlock[] {
+  const canonical = canonicalize(session.editor.children);
+  const validated = validateDocument(canonical);
+  if (validated.isOk()) return validated.value;
+  // Fall back to filtering structurally valid top-level elements so the UI
+  // still renders even while a document is temporarily invalid.
+  const fallback: TopBlock[] = [];
+  for (const node of session.editor.children) {
+    const one = validateDocument(canonicalize([node]));
+    if (one.isOk() && one.value[0]) fallback.push(one.value[0]);
+  }
+  return fallback;
+}
+
+function liveTopBlockIds(session: DocumentSession): string[] {
+  const ids: string[] = [];
+  for (const node of session.editor.children) {
+    if (ElementApi.isElement(node) && typeof node.id === "string") {
+      ids.push(node.id);
+    }
+  }
+  return ids;
+}
+
+function findTopBlockIndex(session: DocumentSession, blockId: string): number {
+  return session.editor.children.findIndex(
+    (node) => ElementApi.isElement(node) && node.id === blockId,
+  );
+}
+
+function pointOffsetInTopBlock(
+  session: DocumentSession,
+  point: Point,
+): {
+  readonly blockId: string;
+  readonly topIndex: number;
+  readonly offset: number;
+} | null {
+  const topIndex = point.path[0];
+  if (topIndex === undefined) return null;
+  const node = session.editor.children[topIndex];
+  if (!node || !ElementApi.isElement(node) || typeof node.id !== "string") {
+    return null;
+  }
+  const start = session.editor.api.start([topIndex]);
+  if (!start) return null;
+  const offset = session.editor.api.string({
+    anchor: start,
+    focus: point,
+  }).length;
+  return { blockId: node.id, topIndex, offset };
+}
+
+function readSelectionTarget(session: DocumentSession): SelectionTarget | null {
+  const { selection } = session.editor;
+  if (!selection) return null;
+  const [startPoint, endPoint] = RangeApi.edges(selection);
+  const start = pointOffsetInTopBlock(session, startPoint);
+  const end = pointOffsetInTopBlock(session, endPoint);
+  if (!start || !end) return null;
+
+  const collapsed = RangeApi.isCollapsed(selection);
+  if (start.topIndex !== end.topIndex) {
+    const ids: string[] = [];
+    for (let i = start.topIndex; i <= end.topIndex; i++) {
+      const node = session.editor.children[i];
+      if (ElementApi.isElement(node) && typeof node.id === "string") {
+        ids.push(node.id);
+      }
+    }
+    return ids.length > 0
+      ? { kind: "blocks", blockIds: ids, collapsed: false }
+      : null;
+  }
+
+  if (collapsed) {
+    return { kind: "blocks", blockIds: [start.blockId], collapsed: true };
+  }
+
+  const live = readLiveBlocks(session).find((b) => b.id === start.blockId);
+  if (!live || !isTextTopBlock(live)) {
+    return { kind: "blocks", blockIds: [start.blockId], collapsed: false };
+  }
+
+  const fullText = inlinesText(live.children);
+  if (start.offset > 0 || end.offset < fullText.length) {
+    const selectedText = fullText.slice(start.offset, end.offset);
+    if (selectedText.trim() !== "") {
+      return {
+        kind: "inline",
+        blockId: start.blockId,
+        startOffset: start.offset,
+        endOffset: end.offset,
+        selectedText,
+        collapsed: false,
+      };
+    }
+  }
+  return { kind: "blocks", blockIds: [start.blockId], collapsed: false };
+}
+
+function nextAlternativeLabel(
+  versions: readonly { readonly isOriginal: boolean }[],
+  requested?: string,
+  source?: AlternativeSource,
+): string {
+  if (requested !== undefined && requested.trim() !== "") {
+    return requested.trim();
+  }
+  if (source?.kind === "rewrite") {
+    return source.model ? `AI rewrite · ${source.model}` : "AI rewrite";
+  }
+  const nonOriginalCount = versions.filter((v) => !v.isOriginal).length;
+  return `Alternative ${nonOriginalCount + 1}`;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
+function isBranchScope(value: unknown): value is BranchScope {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as { kind?: unknown };
+  return record.kind === "blocks" || record.kind === "inline";
+}
+
+// ------------------------------------------------------------------ Controller
+
+function createPassagesController(
+  session: DocumentSession,
+): PassagesController {
+  let beatsData: BeatsData = EMPTY_BEATS;
+  let branchesData: BranchesData = EMPTY_BRANCHES;
+  let hasBeatsRecord = false;
+  let hasBranchesRecord = false;
+  let unreadableBeats: string | undefined;
+  let unreadableBranches: string | undefined;
+  let loadStatus: "loading" | "ready" | "error" = "loading";
+  let loadError: string | null = null;
+  let revision = 0;
+  let pendingDirtyBeats = false;
+  let pendingDirtyBranches = false;
+  let flushScheduled = false;
+  let pendingPersist: Promise<void> = Promise.resolve();
+  let lastSelection: SelectionTarget | null = readSelectionTarget(session);
+  let lastLiveIdsKey = liveTopBlockIds(session).join("\0");
+
+  const computeState = (): PassagesState => {
+    const liveBlocks = readLiveBlocks(session);
+    const ids = liveBlocks.map((b) => b.id);
+    const unreadable =
+      unreadableBeats !== undefined || unreadableBranches !== undefined
+        ? {
+            ...(unreadableBeats !== undefined
+              ? { beats: unreadableBeats }
+              : {}),
+            ...(unreadableBranches !== undefined
+              ? { branches: unreadableBranches }
+              : {}),
+          }
+        : null;
+    return {
+      status: loadStatus,
+      error: loadError,
+      unreadable,
+      beats: beatsData.beats,
+      anchors: beatsData.anchors,
+      branches: branchesData.branches,
+      problems: checkPassageOrder(ids, beatsData.beats, beatsData.anchors),
+      liveBlocks,
+      selection: readSelectionTarget(session) ?? lastSelection,
+      revision,
+    };
+  };
+
+  const store = createStore<PassagesState>(computeState());
+
+  const emit = () => {
+    revision++;
+    store.set(computeState());
+  };
+
+  const persist = async (flags: {
+    readonly beats?: boolean;
+    readonly branches?: boolean;
+  }): Promise<Result<void, PassageError>> => {
+    if (session.readOnly) return err({ kind: "read_only" });
+    const annotations: AnnotationRecord[] = [];
+    const now = session.now();
+    if (flags.beats) {
+      hasBeatsRecord = true;
+      annotations.push(
+        serializeBeatsRecord(session.documentId, beatsData, now),
+      );
+    }
+    if (flags.branches) {
+      hasBranchesRecord = true;
+      annotations.push(
+        serializeBranchesRecord(session.documentId, branchesData, now),
+      );
+    }
+    if (annotations.length === 0) return ok(undefined);
+    const saveStatus = await session.saveWith({ annotations });
+    if (saveStatus.kind === "failed") {
+      return err({
+        kind: "storage",
+        message:
+          saveStatus.error.kind === "failure"
+            ? saveStatus.error.message
+            : saveStatus.error.kind,
+      });
+    }
+    if (saveStatus.kind === "invalid") {
+      return err({
+        kind: "storage",
+        message: saveStatus.error.reason,
+      });
+    }
+    return ok(undefined);
+  };
+
+  const scheduleAutoPersist = (flags: {
+    readonly beats?: boolean;
+    readonly branches?: boolean;
+  }) => {
+    if (session.readOnly) return;
+    if (flags.beats && unreadableBeats === undefined) pendingDirtyBeats = true;
+    if (flags.branches && unreadableBranches === undefined) {
+      pendingDirtyBranches = true;
+    }
+    if (flushScheduled) return;
+    flushScheduled = true;
+    const job = Promise.resolve().then(async () => {
+      flushScheduled = false;
+      const writeBeats = pendingDirtyBeats;
+      const writeBranches = pendingDirtyBranches;
+      pendingDirtyBeats = false;
+      pendingDirtyBranches = false;
+      if (writeBeats || writeBranches) {
+        await persist({ beats: writeBeats, branches: writeBranches });
+      }
+    });
+    pendingPersist = pendingPersist.then(() => job);
+  };
+
+  const ensureAnchorsInitialized = () => {
+    if (hasBeatsRecord) return;
+    const next: Record<string, string | null> = {};
+    for (const id of liveTopBlockIds(session)) {
+      next[id] = null;
+    }
+    beatsData = { ...beatsData, anchors: next };
+    hasBeatsRecord = true;
+  };
+
+  // Register PassagePlugin hooks on this session's editor.
+  session.editor.setOptions(PassagePlugin, {
+    hooks: {
+      hasAnchors: () => hasBeatsRecord && unreadableBeats === undefined,
+      getAnchor: (blockId) =>
+        blockId in beatsData.anchors ? beatsData.anchors[blockId] : undefined,
+      assignAnchor: (blockId, beatId) => {
+        if (unreadableBeats !== undefined) return;
+        if (blockId in beatsData.anchors) return;
+        beatsData = {
+          ...beatsData,
+          anchors: { ...beatsData.anchors, [blockId]: beatId },
+        };
+        emit();
+        scheduleAutoPersist({ beats: true });
+      },
+      onBlockSplit: (firstId, secondId) => {
+        if (unreadableBranches !== undefined || !hasBranchesRecord) return;
+        let changed = false;
+        const nextBranches = branchesData.branches.map((branch) => {
+          if (branch.kind !== "blocks") return branch;
+          const idx = branch.scope.blockIds.indexOf(firstId);
+          if (idx === -1) return branch;
+          if (branch.scope.blockIds.includes(secondId)) return branch;
+          changed = true;
+          const nextIds = [
+            ...branch.scope.blockIds.slice(0, idx + 1),
+            secondId,
+            ...branch.scope.blockIds.slice(idx + 1),
+          ];
+          return {
+            ...branch,
+            scope: { ...branch.scope, blockIds: nextIds },
+          };
+        });
+        if (changed) {
+          branchesData = { ...branchesData, branches: nextBranches };
+          emit();
+          scheduleAutoPersist({ branches: true });
+        }
+      },
+      onTransition: (direction, transition: PassageTransition) => {
+        if (transition.kind === "reorder") {
+          if (unreadableBeats !== undefined) return;
+          const targetOrder =
+            direction === "undo" ? transition.before : transition.after;
+          if (!isBeatPermutation(beatsData.beats, targetOrder)) {
+            emit();
+            return;
+          }
+          const byId = new Map(beatsData.beats.map((b) => [b.id, b]));
+          const reordered = targetOrder
+            .map((id) => byId.get(id))
+            .filter((b): b is Beat => b !== undefined);
+          beatsData = { ...beatsData, beats: reordered };
+          emit();
+          scheduleAutoPersist({ beats: true });
+          return;
+        }
+
+        if (transition.kind === "branch_switch") {
+          if (unreadableBranches !== undefined) return;
+          const targetVersionId =
+            direction === "undo"
+              ? transition.beforeVersionId
+              : transition.afterVersionId;
+          const targetScope =
+            direction === "undo"
+              ? transition.beforeScope
+              : transition.afterScope;
+          if (!isBranchScope(targetScope)) return;
+          let updated = false;
+          const nextBranches = branchesData.branches.map((branch) => {
+            if (branch.id !== transition.branchId) return branch;
+            if (!branch.versions.some((v) => v.id === targetVersionId)) {
+              return branch;
+            }
+            if (branch.kind === "blocks" && targetScope.kind === "blocks") {
+              updated = true;
+              return {
+                ...branch,
+                scope: targetScope,
+                activeVersionId: targetVersionId,
+                updatedAt: session.now(),
+              };
+            }
+            if (branch.kind === "inline" && targetScope.kind === "inline") {
+              updated = true;
+              return {
+                ...branch,
+                scope: targetScope,
+                activeVersionId: targetVersionId,
+                updatedAt: session.now(),
+              };
+            }
+            return branch;
+          });
+          if (updated) {
+            branchesData = { ...branchesData, branches: nextBranches };
+            emit();
+            scheduleAutoPersist({ branches: true });
+          }
+        }
+      },
+      onEditorChange: () => {
+        const currentSel = readSelectionTarget(session);
+        if (currentSel !== null) lastSelection = currentSel;
+        const currentKey = liveTopBlockIds(session).join("\0");
+        const idsChanged = currentKey !== lastLiveIdsKey;
+        lastLiveIdsKey = currentKey;
+        // Re-emit on selection or content changes so beat previews and actions stay current.
+        if (
+          idsChanged ||
+          hasBeatsRecord ||
+          hasBranchesRecord ||
+          currentSel !== null
+        ) {
+          emit();
+        }
+      },
+    },
+  });
+
+  // Initial load from StorageAdapter.annotations
+  const initialLoad = (async () => {
+    const result = await session.connection.run((storage) =>
+      storage.annotations.listForDocument(session.documentId),
+    );
+    if (result.isErr()) {
+      loadStatus = "error";
+      loadError =
+        result.error.kind === "failure"
+          ? result.error.message
+          : result.error.kind;
+      emit();
+      return;
+    }
+
+    const beatsId = beatsAnnotationId(session.documentId);
+    const branchesId = branchesAnnotationId(session.documentId);
+
+    for (const record of result.value) {
+      if (record.id === beatsId || record.kind === PASSAGE_BEATS_KIND) {
+        const parsed = parseBeatsRecord(record);
+        if (parsed.isOk()) {
+          hasBeatsRecord = true;
+          const liveIds = liveTopBlockIds(session);
+          // Prune stale anchors ONLY on open while undo history is empty.
+          const anchors =
+            session.editor.history.undos.length === 0
+              ? pruneAnchorsOnOpen(parsed.value.anchors, liveIds)
+              : parsed.value.anchors;
+          beatsData = { ...parsed.value, anchors };
+        } else {
+          unreadableBeats = parsed.error;
+        }
+      } else if (
+        record.id === branchesId ||
+        record.kind === PASSAGE_BRANCHES_KIND
+      ) {
+        const parsed = parseBranchesRecord(record);
+        if (parsed.isOk()) {
+          hasBranchesRecord = true;
+          branchesData = parsed.value;
+        } else {
+          unreadableBranches = parsed.error;
+        }
+      }
+    }
+
+    loadStatus = "ready";
+    loadError = null;
+    emit();
+  })();
+
+  const guardWritable = (
+    check: "beats" | "branches" | "both",
+  ): PassageError | null => {
+    if (session.readOnly) return { kind: "read_only" };
+    if (
+      (check === "beats" || check === "both") &&
+      unreadableBeats !== undefined
+    ) {
+      return { kind: "unreadable_data", reason: unreadableBeats };
+    }
+    if (
+      (check === "branches" || check === "both") &&
+      unreadableBranches !== undefined
+    ) {
+      return { kind: "unreadable_data", reason: unreadableBranches };
+    }
+    return null;
+  };
+
+  // ------------------------------------------------------------------ Beat commands
+
+  const createBeat = (
+    input: BeatInput,
+    anchorBlockIds?: readonly string[],
+  ): ResultAsync<Beat, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      const name = input.name.trim();
+      if (name === "") {
+        return fail({ kind: "invalid_beat", reason: "Beat name is required." });
+      }
+      ensureAnchorsInitialized();
+      const now = session.now();
+      const beat: Beat = {
+        id: makeBeatId(),
+        name,
+        summary: (input.summary ?? "").trim(),
+        purpose: (input.purpose ?? "").trim(),
+        learns: (input.learns ?? "").trim(),
+        holdsBack: (input.holdsBack ?? "").trim(),
+        createdAt: now,
+        updatedAt: now,
+      };
+      const liveSet = new Set(liveTopBlockIds(session));
+      const nextAnchors: Record<string, string | null> = {
+        ...beatsData.anchors,
+      };
+      for (const id of liveSet) {
+        if (!(id in nextAnchors)) nextAnchors[id] = null;
+      }
+      for (const id of anchorBlockIds ?? []) {
+        if (liveSet.has(id)) nextAnchors[id] = beat.id;
+      }
+      beatsData = {
+        version: PASSAGES_SCHEMA_VERSION,
+        beats: [...beatsData.beats, beat],
+        anchors: nextAnchors,
+      };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? okAsync(beat) : errAsync(saved.error)),
+      );
+    });
+
+  const updateBeat = (
+    beatId: string,
+    patch: BeatPatch,
+  ): ResultAsync<Beat, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      const existing = beatsData.beats.find((b) => b.id === beatId);
+      if (!existing) {
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      }
+      const nextName =
+        patch.name !== undefined ? patch.name.trim() : existing.name;
+      if (nextName === "") {
+        return fail({ kind: "invalid_beat", reason: "Beat name is required." });
+      }
+      const updated: Beat = {
+        ...existing,
+        name: nextName,
+        summary:
+          patch.summary !== undefined ? patch.summary.trim() : existing.summary,
+        purpose:
+          patch.purpose !== undefined ? patch.purpose.trim() : existing.purpose,
+        learns:
+          patch.learns !== undefined ? patch.learns.trim() : existing.learns,
+        holdsBack:
+          patch.holdsBack !== undefined
+            ? patch.holdsBack.trim()
+            : existing.holdsBack,
+        updatedAt: session.now(),
+      };
+      beatsData = {
+        ...beatsData,
+        beats: beatsData.beats.map((b) => (b.id === beatId ? updated : b)),
+      };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? okAsync(updated) : errAsync(saved.error)),
+      );
+    });
+
+  const deleteBeat = (beatId: string): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (!beatsData.beats.some((b) => b.id === beatId)) {
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      }
+      const nextAnchors: Record<string, string | null> = {};
+      for (const [blockId, anchor] of Object.entries(beatsData.anchors)) {
+        nextAnchors[blockId] = anchor === beatId ? null : anchor;
+      }
+      beatsData = {
+        ...beatsData,
+        beats: beatsData.beats.filter((b) => b.id !== beatId),
+        anchors: nextAnchors,
+      };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
+  const anchorBlocks = (
+    blockIds: readonly string[],
+    beatId: string | null,
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (beatId !== null && !beatsData.beats.some((b) => b.id === beatId)) {
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      }
+      const liveSet = new Set(liveTopBlockIds(session));
+      const targets = blockIds.filter((id) => liveSet.has(id));
+      if (targets.length === 0) {
+        return fail({
+          kind: "empty_target",
+          reason: "Select prose to anchor.",
+        });
+      }
+      ensureAnchorsInitialized();
+      const nextAnchors: Record<string, string | null> = {
+        ...beatsData.anchors,
+      };
+      for (const id of liveSet) {
+        if (!(id in nextAnchors)) nextAnchors[id] = null;
+      }
+      for (const id of targets) {
+        nextAnchors[id] = beatId;
+      }
+      beatsData = { ...beatsData, anchors: nextAnchors };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
+  const anchorSelection = (
+    beatId: string | null,
+  ): ResultAsync<void, PassageError> => {
+    const sel = readSelectionTarget(session) ?? lastSelection;
+    if (!sel) {
+      return fail({
+        kind: "empty_target",
+        reason: "Place the cursor or select prose in the document first.",
+      });
+    }
+    const blockIds = sel.kind === "inline" ? [sel.blockId] : [...sel.blockIds];
+    return anchorBlocks(blockIds, beatId);
+  };
+
+  const reorderBeats = (
+    newOrder: readonly string[],
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (!isBeatPermutation(beatsData.beats, newOrder)) {
+        return fail({
+          kind: "invalid_order",
+          reason: "Beat order must contain every beat exactly once.",
+        });
+      }
+      const prevOrder = beatsData.beats.map((b) => b.id);
+      const currentBlockIds = liveTopBlockIds(session);
+      const targetBlockIds = planBeatReorder(
+        currentBlockIds,
+        beatsData.anchors,
+        newOrder,
+      );
+
+      let moved = false;
+      if (!sameStringArray(currentBlockIds, targetBlockIds)) {
+        session.editor.tf.withNewBatch(() => {
+          session.editor.tf.withoutNormalizing(() => {
+            for (let dest = 0; dest < targetBlockIds.length; dest++) {
+              const id = targetBlockIds[dest];
+              if (id === undefined) continue;
+              const currentIdx = findTopBlockIndex(session, id);
+              if (currentIdx !== -1 && currentIdx !== dest) {
+                session.editor.tf.moveNodes({
+                  at: [currentIdx],
+                  to: [dest],
+                });
+                moved = true;
+              }
+            }
+          });
+        });
+        if (moved) {
+          tagLastUndoBatch(session.editor, {
+            kind: "reorder",
+            before: prevOrder,
+            after: [...newOrder],
+          });
+          session.editor.tf.setSplittingOnce(true);
+        }
+      }
+
+      const byId = new Map(beatsData.beats.map((b) => [b.id, b]));
+      const nextBeats = newOrder
+        .map((id) => byId.get(id))
+        .filter((b): b is Beat => b !== undefined);
+      beatsData = { ...beatsData, beats: nextBeats };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
+  const moveBeat = (
+    beatId: string,
+    direction: "up" | "down",
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const index = beatsData.beats.findIndex((b) => b.id === beatId);
+      if (index === -1) {
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      }
+      const targetIndex = direction === "up" ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= beatsData.beats.length) {
+        return done();
+      }
+      const order = beatsData.beats.map((b) => b.id);
+      const swap = order[targetIndex];
+      const current = order[index];
+      if (swap === undefined || current === undefined) return done();
+      order[index] = swap;
+      order[targetIndex] = current;
+      return reorderBeats(order);
+    });
+
+  const repairOrder = (): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() =>
+      reorderBeats(beatsData.beats.map((b) => b.id)),
+    );
+
+  // ------------------------------------------------------------------ Branching internals
+
+  /**
+   * Applies a block-level version switch to the live editor as one undoable
+   * batch, returning the inserted block IDs and whether beat anchors updated.
+   */
+  const applyBlockSwitch = (
+    branch: Extract<PassageBranch, { kind: "blocks" }>,
+    targetVersion: BlockBranchVersion,
+  ): Result<
+    {
+      readonly nextScope: BlockBranchScope;
+      readonly nextVersions: readonly BlockBranchVersion[];
+      readonly anchorsChanged: boolean;
+    },
+    PassageError
+  > => {
+    const liveBlocks = readLiveBlocks(session);
+    const liveIndexById = new Map(liveBlocks.map((b, i) => [b.id, i]));
+    const presentIndices = branch.scope.blockIds
+      .map((id) => liveIndexById.get(id))
+      .filter((i): i is number => i !== undefined)
+      .sort((a, b) => a - b);
+
+    if (presentIndices.length === 0) {
+      return err({
+        kind: "anchor_not_found",
+        reason: "The branched blocks are no longer in the document.",
+      });
+    }
+
+    const startIdx = presentIndices[0] as number;
+    const endIdx = presentIndices[presentIndices.length - 1] as number;
+    const currentLiveSlice = liveBlocks.slice(startIdx, endIdx + 1);
+
+    // Determine beat anchor carried by the replaced passage (if any).
+    let inheritedBeat: string | null | undefined;
+    if (hasBeatsRecord && unreadableBeats === undefined) {
+      for (const block of currentLiveSlice) {
+        const anchor = beatsData.anchors[block.id];
+        if (anchor !== undefined && anchor !== null) {
+          inheritedBeat = anchor;
+          break;
+        }
+      }
+      if (inheritedBeat === undefined && branch.scope.beatId !== undefined) {
+        if (beatsData.beats.some((b) => b.id === branch.scope.beatId)) {
+          inheritedBeat = branch.scope.beatId;
+        }
+      }
+    }
+
+    // Snapshot any edits the writer made while a non-original alternative was active.
+    const now = session.now();
+    const nextVersions = branch.versions.map((ver) => {
+      if (ver.id !== branch.activeVersionId || ver.isOriginal) return ver;
+      return {
+        ...ver,
+        blocks: structuredClone(currentLiveSlice),
+        updatedAt: now,
+      };
+    });
+
+    const replacementNodes = structuredClone(
+      targetVersion.blocks,
+    ) as unknown as Descendant[];
+    const removeCount = endIdx - startIdx + 1;
+
+    session.editor.tf.withNewBatch(() => {
+      session.editor.tf.withoutNormalizing(() => {
+        // Insert before removing so Slate never sees an empty document root.
+        session.editor.tf.insertNodes(replacementNodes, {
+          at: [startIdx + removeCount],
+        });
+        for (let i = removeCount - 1; i >= 0; i--) {
+          session.editor.tf.removeNodes({ at: [startIdx + i] });
+        }
+      });
+    });
+
+    const insertedIds: string[] = [];
+    for (
+      let i = startIdx;
+      i < startIdx + replacementNodes.length &&
+      i < session.editor.children.length;
+      i++
+    ) {
+      const node = session.editor.children[i];
+      if (ElementApi.isElement(node) && typeof node.id === "string") {
+        insertedIds.push(node.id);
+      }
+    }
+
+    let anchorsChanged = false;
+    if (
+      hasBeatsRecord &&
+      unreadableBeats === undefined &&
+      inheritedBeat !== undefined
+    ) {
+      const nextAnchors: Record<string, string | null> = {
+        ...beatsData.anchors,
+      };
+      for (const id of insertedIds) {
+        if (nextAnchors[id] !== inheritedBeat) {
+          nextAnchors[id] = inheritedBeat;
+          anchorsChanged = true;
+        }
+      }
+      if (anchorsChanged) {
+        beatsData = { ...beatsData, anchors: nextAnchors };
+      }
+    }
+
+    const nextScope: BlockBranchScope = {
+      kind: "blocks",
+      blockIds: insertedIds,
+      ...(branch.scope.beatId !== undefined
+        ? { beatId: branch.scope.beatId }
+        : {}),
+    };
+
+    // Keep target version's stored blocks aligned with the live inserted IDs if
+    // BlockIdPlugin minted fresh IDs due to a collision.
+    const insertedLiveBlocks = readLiveBlocks(session).slice(
+      startIdx,
+      startIdx + insertedIds.length,
+    );
+    const reconciledVersions = nextVersions.map((ver) => {
+      if (ver.id !== targetVersion.id || ver.isOriginal) return ver;
+      return insertedLiveBlocks.length > 0
+        ? { ...ver, blocks: structuredClone(insertedLiveBlocks) }
+        : ver;
+    });
+
+    tagLastUndoBatch(session.editor, {
+      kind: "branch_switch",
+      branchId: branch.id,
+      beforeVersionId: branch.activeVersionId,
+      afterVersionId: targetVersion.id,
+      beforeScope: branch.scope,
+      afterScope: nextScope,
+    });
+    session.editor.tf.setSplittingOnce(true);
+
+    return ok({
+      nextScope,
+      nextVersions: reconciledVersions,
+      anchorsChanged,
+    });
+  };
+
+  /**
+   * Applies an inline-level version switch inside a single text block as one
+   * undoable batch, preserving all marks and links outside and inside the span.
+   */
+  const applyInlineSwitch = (
+    branch: Extract<PassageBranch, { kind: "inline" }>,
+    targetVersion: InlineBranchVersion,
+  ): Result<
+    {
+      readonly nextScope: InlineBranchScope;
+      readonly nextVersions: readonly InlineBranchVersion[];
+    },
+    PassageError
+  > => {
+    const blockIdx = findTopBlockIndex(session, branch.scope.blockId);
+    if (blockIdx === -1) {
+      return err({
+        kind: "anchor_not_found",
+        reason:
+          "The block containing this branched selection no longer exists.",
+      });
+    }
+    const liveBlock = readLiveBlocks(session).find(
+      (b) => b.id === branch.scope.blockId,
+    );
+    if (!liveBlock || !isTextTopBlock(liveBlock)) {
+      return err({
+        kind: "anchor_not_found",
+        reason: "The block containing this branched selection is not text.",
+      });
+    }
+
+    const currentVersion = branch.versions.find(
+      (v) => v.id === branch.activeVersionId,
+    );
+    if (!currentVersion) {
+      return err({
+        kind: "not_found",
+        entity: "version",
+        id: branch.activeVersionId,
+      });
+    }
+
+    const fullText = inlinesText(liveBlock.children);
+    const activeText = inlinesText(currentVersion.inlines);
+    const span = resolveInlineSpan(fullText, activeText, branch.scope);
+    if (!span) {
+      return err({
+        kind: "anchor_not_found",
+        reason:
+          "Could not locate the active selection text inside its paragraph after manual edits.",
+      });
+    }
+
+    // Snapshot any inline edits made to a non-original active version.
+    const now = session.now();
+    const liveSlice = sliceInlines(liveBlock.children, span.start, span.end);
+    const nextVersions = branch.versions.map((ver) => {
+      if (ver.id !== branch.activeVersionId || ver.isOriginal) return ver;
+      return {
+        ...ver,
+        inlines: liveSlice,
+        updatedAt: now,
+      };
+    });
+
+    const nextChildren = spliceInlines(
+      liveBlock.children,
+      span.start,
+      span.end,
+      targetVersion.inlines,
+    );
+    const currentChildCount =
+      (
+        session.editor.children[blockIdx] as
+          | { children?: unknown[] }
+          | undefined
+      )?.children?.length ?? 0;
+
+    session.editor.tf.withNewBatch(() => {
+      session.editor.tf.withoutNormalizing(() => {
+        session.editor.tf.insertNodes(
+          structuredClone(nextChildren) as unknown as Descendant[],
+          { at: [blockIdx, currentChildCount] },
+        );
+        for (let i = currentChildCount - 1; i >= 0; i--) {
+          session.editor.tf.removeNodes({ at: [blockIdx, i] });
+        }
+        // Keep selection valid if it was inside the replaced block.
+        if (session.editor.selection?.anchor.path[0] === blockIdx) {
+          const end = session.editor.api.end([blockIdx]);
+          if (end) session.editor.tf.select(end);
+        }
+      });
+    });
+
+    const nextFullText = inlinesText(nextChildren);
+    const nextTargetText = inlinesText(targetVersion.inlines);
+    const nextStart = span.start;
+    const nextEnd = nextStart + nextTargetText.length;
+    const ctx = inlineContext(nextFullText, nextStart, nextEnd);
+    const nextScope: InlineBranchScope = {
+      kind: "inline",
+      blockId: branch.scope.blockId,
+      prefix: ctx.prefix,
+      suffix: ctx.suffix,
+      startOffset: nextStart,
+      endOffset: nextEnd,
+    };
+
+    tagLastUndoBatch(session.editor, {
+      kind: "branch_switch",
+      branchId: branch.id,
+      beforeVersionId: branch.activeVersionId,
+      afterVersionId: targetVersion.id,
+      beforeScope: branch.scope,
+      afterScope: nextScope,
+    });
+    session.editor.tf.setSplittingOnce(true);
+
+    return ok({ nextScope, nextVersions });
+  };
+
+  // ------------------------------------------------------------------ Branch commands
+
+  const switchAlternative = (
+    branchId: string,
+    versionId: string,
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      if (branch.activeVersionId === versionId) return done();
+
+      let anchorsChanged = false;
+      let updatedBranch: PassageBranch;
+
+      if (branch.kind === "blocks") {
+        const target = branch.versions.find((v) => v.id === versionId);
+        if (!target) {
+          return fail({
+            kind: "not_found",
+            entity: "version",
+            id: versionId,
+          });
+        }
+        const applied = applyBlockSwitch(branch, target);
+        if (applied.isErr()) return fail(applied.error);
+        anchorsChanged = applied.value.anchorsChanged;
+        updatedBranch = {
+          ...branch,
+          scope: applied.value.nextScope,
+          activeVersionId: target.id,
+          versions: applied.value.nextVersions,
+          updatedAt: session.now(),
+        };
+      } else {
+        const target = branch.versions.find((v) => v.id === versionId);
+        if (!target) {
+          return fail({
+            kind: "not_found",
+            entity: "version",
+            id: versionId,
+          });
+        }
+        const applied = applyInlineSwitch(branch, target);
+        if (applied.isErr()) return fail(applied.error);
+        updatedBranch = {
+          ...branch,
+          scope: applied.value.nextScope,
+          activeVersionId: target.id,
+          versions: applied.value.nextVersions,
+          updatedAt: session.now(),
+        };
+      }
+
+      branchesData = {
+        ...branchesData,
+        branches: branchesData.branches.map((b) =>
+          b.id === branchId ? updatedBranch : b,
+        ),
+      };
+      emit();
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true, beats: anchorsChanged }),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
+    });
+
+  const restoreOriginal = (branchId: string): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      return switchAlternative(branchId, branch.originalVersionId);
+    });
+
+  const addAlternative = (
+    branchId: string,
+    options: AddAlternativeOptions = {},
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      const now = session.now();
+      const source: AlternativeSource = options.source ?? { kind: "writer" };
+      const label = nextAlternativeLabel(
+        branch.versions,
+        options.label,
+        source,
+      );
+      const versionId = makeVersionId();
+
+      if (branch.kind === "blocks") {
+        const baseVersion =
+          branch.versions.find((v) => v.id === branch.activeVersionId) ??
+          branch.versions[0];
+        if (!baseVersion) {
+          return fail({
+            kind: "not_found",
+            entity: "version",
+            id: branch.activeVersionId,
+          });
+        }
+        const blocks: TopBlock[] =
+          options.blocks !== undefined && options.blocks.length > 0
+            ? cloneBlocksWithFreshIds(options.blocks, makeBlockId)
+            : options.text !== undefined
+              ? parseTextToBlocks(options.text, makeBlockId)
+              : cloneBlocksWithFreshIds(baseVersion.blocks, makeBlockId);
+
+        const newVersion: BlockBranchVersion = {
+          id: versionId,
+          label,
+          isOriginal: false,
+          blocks,
+          source,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const updatedBranch: PassageBranch = {
+          ...branch,
+          versions: [...branch.versions, newVersion],
+          updatedAt: now,
+        };
+        branchesData = {
+          ...branchesData,
+          branches: branchesData.branches.map((b) =>
+            b.id === branchId ? updatedBranch : b,
+          ),
+        };
+        emit();
+      } else {
+        const baseVersion =
+          branch.versions.find((v) => v.id === branch.activeVersionId) ??
+          branch.versions[0];
+        if (!baseVersion) {
+          return fail({
+            kind: "not_found",
+            entity: "version",
+            id: branch.activeVersionId,
+          });
+        }
+        const inlines: readonly Inline[] =
+          options.inlines !== undefined
+            ? normalizeInlines(options.inlines)
+            : options.text !== undefined
+              ? parseTextToInlines(options.text)
+              : structuredClone(baseVersion.inlines);
+
+        const newVersion: InlineBranchVersion = {
+          id: versionId,
+          label,
+          isOriginal: false,
+          inlines,
+          source,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const updatedBranch: PassageBranch = {
+          ...branch,
+          versions: [...branch.versions, newVersion],
+          updatedAt: now,
+        };
+        branchesData = {
+          ...branchesData,
+          branches: branchesData.branches.map((b) =>
+            b.id === branchId ? updatedBranch : b,
+          ),
+        };
+        emit();
+      }
+
+      if (options.activate) {
+        return switchAlternative(branchId, versionId).map(() => ({
+          branchId,
+          versionId,
+          originalVersionId: branch.originalVersionId,
+          activeVersionId: versionId,
+          createdBranch: false,
+        }));
+      }
+
+      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+        (saved) =>
+          saved.isOk()
+            ? okAsync({
+                branchId,
+                versionId,
+                originalVersionId: branch.originalVersionId,
+                activeVersionId: branch.activeVersionId,
+                createdBranch: false,
+              })
+            : errAsync(saved.error),
+      );
+    });
+
+  const branchBlocks = (
+    blockIds: readonly string[],
+    options: CreateBranchOptions = {},
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const liveBlocks = readLiveBlocks(session);
+      const idSet = new Set(blockIds);
+      const matched = liveBlocks.filter((b) => idSet.has(b.id));
+      if (matched.length === 0) {
+        return fail({
+          kind: "empty_target",
+          reason: "No live prose blocks match the selected passage.",
+        });
+      }
+      const orderedIds = matched.map((b) => b.id);
+
+      // Reuse existing branch if one already covers these exact live blocks.
+      const existing = branchesData.branches.find(
+        (b) =>
+          b.kind === "blocks" && sameStringArray(b.scope.blockIds, orderedIds),
+      );
+      if (existing) {
+        return addAlternative(existing.id, {
+          ...(options.label !== undefined ? { label: options.label } : {}),
+          ...(options.text !== undefined ? { text: options.text } : {}),
+          ...(options.blocks !== undefined ? { blocks: options.blocks } : {}),
+          ...(options.source !== undefined ? { source: options.source } : {}),
+          activate: options.activate ?? true,
+        });
+      }
+
+      const now = session.now();
+      const branchId = makeBranchId();
+      const originalVersionId = makeVersionId();
+      const altVersionId = makeVersionId();
+      const source: AlternativeSource = options.source ?? { kind: "writer" };
+      const originalVersion: BlockBranchVersion = {
+        id: originalVersionId,
+        label: "Original",
+        isOriginal: true,
+        blocks: structuredClone(matched),
+        source: { kind: "writer" },
+        createdAt: now,
+        updatedAt: now,
+      };
+      const altBlocks: TopBlock[] =
+        options.blocks !== undefined && options.blocks.length > 0
+          ? cloneBlocksWithFreshIds(options.blocks, makeBlockId)
+          : options.text !== undefined
+            ? parseTextToBlocks(options.text, makeBlockId)
+            : cloneBlocksWithFreshIds(matched, makeBlockId);
+      const altVersion: BlockBranchVersion = {
+        id: altVersionId,
+        label: nextAlternativeLabel([originalVersion], options.label, source),
+        isOriginal: false,
+        blocks: altBlocks,
+        source,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const branch: PassageBranch = {
+        id: branchId,
+        kind: "blocks",
+        scope: {
+          kind: "blocks",
+          blockIds: orderedIds,
+          ...(options.beatId !== undefined ? { beatId: options.beatId } : {}),
+        },
+        originalVersionId,
+        activeVersionId: originalVersionId,
+        versions: [originalVersion, altVersion],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      branchesData = {
+        version: PASSAGES_SCHEMA_VERSION,
+        branches: [...branchesData.branches, branch],
+      };
+      emit();
+
+      const shouldActivate = options.activate ?? true;
+      if (shouldActivate) {
+        return switchAlternative(branchId, altVersionId).map(() => ({
+          branchId,
+          versionId: altVersionId,
+          originalVersionId,
+          activeVersionId: altVersionId,
+          createdBranch: true,
+        }));
+      }
+
+      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+        (saved) =>
+          saved.isOk()
+            ? okAsync({
+                branchId,
+                versionId: altVersionId,
+                originalVersionId,
+                activeVersionId: originalVersionId,
+                createdBranch: true,
+              })
+            : errAsync(saved.error),
+      );
+    });
+
+  const branchInline = (
+    blockId: string,
+    startOffset: number,
+    endOffset: number,
+    options: CreateBranchOptions = {},
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const liveBlock = readLiveBlocks(session).find((b) => b.id === blockId);
+      if (!liveBlock || !isTextTopBlock(liveBlock)) {
+        return fail({
+          kind: "not_found",
+          entity: "block",
+          id: blockId,
+        });
+      }
+      const fullText = inlinesText(liveBlock.children);
+      const clampedStart = Math.max(0, Math.min(startOffset, fullText.length));
+      const clampedEnd = Math.max(
+        clampedStart,
+        Math.min(endOffset, fullText.length),
+      );
+      if (clampedEnd <= clampedStart) {
+        return fail({
+          kind: "empty_target",
+          reason: "Select non-empty text to branch.",
+        });
+      }
+
+      // Reuse an existing inline branch on the same block and exact span.
+      const existing = branchesData.branches.find(
+        (b) =>
+          b.kind === "inline" &&
+          b.scope.blockId === blockId &&
+          b.scope.startOffset === clampedStart &&
+          b.scope.endOffset === clampedEnd,
+      );
+      if (existing) {
+        return addAlternative(existing.id, {
+          ...(options.label !== undefined ? { label: options.label } : {}),
+          ...(options.text !== undefined ? { text: options.text } : {}),
+          ...(options.inlines !== undefined
+            ? { inlines: options.inlines }
+            : {}),
+          ...(options.source !== undefined ? { source: options.source } : {}),
+          activate: options.activate ?? true,
+        });
+      }
+
+      const originalInlines = sliceInlines(
+        liveBlock.children,
+        clampedStart,
+        clampedEnd,
+      );
+      const ctx = inlineContext(fullText, clampedStart, clampedEnd);
+      const now = session.now();
+      const branchId = makeBranchId();
+      const originalVersionId = makeVersionId();
+      const altVersionId = makeVersionId();
+      const source: AlternativeSource = options.source ?? { kind: "writer" };
+
+      const originalVersion: InlineBranchVersion = {
+        id: originalVersionId,
+        label: "Original",
+        isOriginal: true,
+        inlines: originalInlines,
+        source: { kind: "writer" },
+        createdAt: now,
+        updatedAt: now,
+      };
+      const altInlines: Inline[] =
+        options.inlines !== undefined
+          ? normalizeInlines(options.inlines)
+          : options.text !== undefined
+            ? parseTextToInlines(options.text)
+            : structuredClone(originalInlines);
+      const altVersion: InlineBranchVersion = {
+        id: altVersionId,
+        label: nextAlternativeLabel([originalVersion], options.label, source),
+        isOriginal: false,
+        inlines: altInlines,
+        source,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const branch: PassageBranch = {
+        id: branchId,
+        kind: "inline",
+        scope: {
+          kind: "inline",
+          blockId,
+          prefix: ctx.prefix,
+          suffix: ctx.suffix,
+          startOffset: clampedStart,
+          endOffset: clampedEnd,
+        },
+        originalVersionId,
+        activeVersionId: originalVersionId,
+        versions: [originalVersion, altVersion],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      branchesData = {
+        version: PASSAGES_SCHEMA_VERSION,
+        branches: [...branchesData.branches, branch],
+      };
+      emit();
+
+      const shouldActivate = options.activate ?? true;
+      if (shouldActivate) {
+        return switchAlternative(branchId, altVersionId).map(() => ({
+          branchId,
+          versionId: altVersionId,
+          originalVersionId,
+          activeVersionId: altVersionId,
+          createdBranch: true,
+        }));
+      }
+
+      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+        (saved) =>
+          saved.isOk()
+            ? okAsync({
+                branchId,
+                versionId: altVersionId,
+                originalVersionId,
+                activeVersionId: originalVersionId,
+                createdBranch: true,
+              })
+            : errAsync(saved.error),
+      );
+    });
+
+  const branchSelection = (
+    options: CreateBranchOptions = {},
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const sel = readSelectionTarget(session) ?? lastSelection;
+      if (!sel) {
+        const firstId = liveTopBlockIds(session)[0];
+        if (!firstId) {
+          return fail({
+            kind: "empty_target",
+            reason: "Write or select prose before creating an alternative.",
+          });
+        }
+        return branchBlocks([firstId], options);
+      }
+      if (sel.kind === "inline") {
+        return branchInline(
+          sel.blockId,
+          sel.startOffset,
+          sel.endOffset,
+          options,
+        );
+      }
+      return branchBlocks(sel.blockIds, options);
+    });
+
+  const branchBeat = (
+    beatId: string,
+    options: CreateBranchOptions = {},
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const beat = beatsData.beats.find((b) => b.id === beatId);
+      if (!beat) {
+        return fail({ kind: "not_found", entity: "beat", id: beatId });
+      }
+      const blockIds = liveTopBlockIds(session).filter(
+        (id) => beatsData.anchors[id] === beatId,
+      );
+      if (blockIds.length === 0) {
+        return fail({
+          kind: "empty_target",
+          reason: `Beat "${beat.name}" has no anchored prose to branch.`,
+        });
+      }
+      return branchBlocks(blockIds, { ...options, beatId });
+    });
+
+  const updateAlternative = (
+    branchId: string,
+    versionId: string,
+    input: UpdateAlternativeInput,
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      const version = branch.versions.find((v) => v.id === versionId);
+      if (!version) {
+        return fail({ kind: "not_found", entity: "version", id: versionId });
+      }
+      if (version.isOriginal) {
+        return fail({
+          kind: "original_protected",
+          reason:
+            "The original version is preserved and cannot be overwritten.",
+        });
+      }
+
+      const now = session.now();
+      const nextLabel =
+        input.label !== undefined && input.label.trim() !== ""
+          ? input.label.trim()
+          : version.label;
+
+      const isActive = branch.activeVersionId === versionId;
+      let anchorsChanged = false;
+
+      if (branch.kind === "blocks") {
+        const blockVer = version as BlockBranchVersion;
+        const nextBlocks: readonly TopBlock[] =
+          input.blocks !== undefined && input.blocks.length > 0
+            ? structuredClone(input.blocks)
+            : input.text !== undefined
+              ? parseTextToBlocks(input.text, makeBlockId)
+              : blockVer.blocks;
+
+        const updatedVersion: BlockBranchVersion = {
+          ...blockVer,
+          label: nextLabel,
+          blocks: nextBlocks,
+          updatedAt: now,
+        };
+
+        let nextScope = branch.scope;
+        if (
+          isActive &&
+          (input.blocks !== undefined || input.text !== undefined)
+        ) {
+          // Update the live document blocks in place as one undoable step.
+          const liveBlocks = readLiveBlocks(session);
+          const liveIndexById = new Map(liveBlocks.map((b, i) => [b.id, i]));
+          const present = branch.scope.blockIds
+            .map((id) => liveIndexById.get(id))
+            .filter((i): i is number => i !== undefined)
+            .sort((a, b) => a - b);
+          if (present.length > 0) {
+            const startIdx = present[0] as number;
+            const endIdx = present[present.length - 1] as number;
+            const removeCount = endIdx - startIdx + 1;
+
+            let inheritedBeat: string | null | undefined;
+            if (hasBeatsRecord && unreadableBeats === undefined) {
+              for (const b of liveBlocks.slice(startIdx, endIdx + 1)) {
+                const a = beatsData.anchors[b.id];
+                if (a !== undefined && a !== null) {
+                  inheritedBeat = a;
+                  break;
+                }
+              }
+            }
+
+            const replacement = cloneBlocksWithFreshIds(
+              nextBlocks,
+              makeBlockId,
+            ) as unknown as Descendant[];
+            session.editor.tf.withNewBatch(() => {
+              session.editor.tf.withoutNormalizing(() => {
+                session.editor.tf.insertNodes(replacement, {
+                  at: [startIdx + removeCount],
+                });
+                for (let i = removeCount - 1; i >= 0; i--) {
+                  session.editor.tf.removeNodes({ at: [startIdx + i] });
+                }
+              });
+            });
+            session.editor.tf.setSplittingOnce(true);
+
+            const insertedIds: string[] = [];
+            for (
+              let i = startIdx;
+              i < startIdx + replacement.length &&
+              i < session.editor.children.length;
+              i++
+            ) {
+              const node = session.editor.children[i];
+              if (ElementApi.isElement(node) && typeof node.id === "string") {
+                insertedIds.push(node.id);
+              }
+            }
+            nextScope = { ...branch.scope, blockIds: insertedIds };
+            if (
+              hasBeatsRecord &&
+              unreadableBeats === undefined &&
+              inheritedBeat !== undefined
+            ) {
+              const nextAnchors: Record<string, string | null> = {
+                ...beatsData.anchors,
+              };
+              for (const id of insertedIds) {
+                nextAnchors[id] = inheritedBeat;
+                anchorsChanged = true;
+              }
+              beatsData = { ...beatsData, anchors: nextAnchors };
+            }
+          }
+        }
+
+        const updatedBranch: PassageBranch = {
+          ...branch,
+          scope: nextScope,
+          versions: branch.versions.map((v) =>
+            v.id === versionId ? updatedVersion : v,
+          ),
+          updatedAt: now,
+        };
+        branchesData = {
+          ...branchesData,
+          branches: branchesData.branches.map((b) =>
+            b.id === branchId ? updatedBranch : b,
+          ),
+        };
+      } else {
+        const inlineVer = version as InlineBranchVersion;
+        const nextInlines: readonly Inline[] =
+          input.inlines !== undefined
+            ? normalizeInlines(input.inlines)
+            : input.text !== undefined
+              ? parseTextToInlines(input.text)
+              : inlineVer.inlines;
+
+        const updatedVersion: InlineBranchVersion = {
+          ...inlineVer,
+          label: nextLabel,
+          inlines: nextInlines,
+          updatedAt: now,
+        };
+
+        let nextScope = branch.scope;
+        if (
+          isActive &&
+          (input.inlines !== undefined || input.text !== undefined)
+        ) {
+          const applied = applyInlineSwitch(branch, updatedVersion);
+          if (applied.isErr()) return fail(applied.error);
+          nextScope = applied.value.nextScope;
+        }
+
+        const updatedBranch: PassageBranch = {
+          ...branch,
+          scope: nextScope,
+          versions: branch.versions.map((v) =>
+            v.id === versionId ? updatedVersion : v,
+          ),
+          updatedAt: now,
+        };
+        branchesData = {
+          ...branchesData,
+          branches: branchesData.branches.map((b) =>
+            b.id === branchId ? updatedBranch : b,
+          ),
+        };
+      }
+
+      emit();
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true, beats: anchorsChanged }),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
+    });
+
+  const deleteAlternative = (
+    branchId: string,
+    versionId: string,
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      const version = branch.versions.find((v) => v.id === versionId);
+      if (!version) {
+        return fail({ kind: "not_found", entity: "version", id: versionId });
+      }
+      if (version.isOriginal) {
+        return fail({
+          kind: "original_protected",
+          reason: "The original version cannot be deleted.",
+        });
+      }
+
+      const restoreFirst =
+        branch.activeVersionId === versionId
+          ? switchAlternative(branchId, branch.originalVersionId)
+          : okAsync<void, PassageError>(undefined);
+
+      return restoreFirst.andThen(() => {
+        const current = branchesData.branches.find((b) => b.id === branchId);
+        if (!current) return done();
+        const now = session.now();
+        const updated: PassageBranch =
+          current.kind === "blocks"
+            ? {
+                ...current,
+                versions: current.versions.filter((v) => v.id !== versionId),
+                updatedAt: now,
+              }
+            : {
+                ...current,
+                versions: current.versions.filter((v) => v.id !== versionId),
+                updatedAt: now,
+              };
+        branchesData = {
+          ...branchesData,
+          branches: branchesData.branches.map((b) =>
+            b.id === branchId ? updated : b,
+          ),
+        };
+        emit();
+        return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+          (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+        );
+      });
+    });
+
+  const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      if (!branchesData.branches.some((b) => b.id === branchId)) {
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      }
+      branchesData = {
+        ...branchesData,
+        branches: branchesData.branches.filter((b) => b.id !== branchId),
+      };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
+  const offerRewrite = (
+    options: OfferRewriteOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const source: AlternativeSource = {
+        kind: "rewrite",
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
+      };
+      const shared = {
+        text: options.text,
+        source,
+        activate: options.activate ?? false,
+        ...(options.label !== undefined ? { label: options.label } : {}),
+      };
+      const target = options.target ?? { kind: "selection" as const };
+      switch (target.kind) {
+        case "selection":
+          return branchSelection(shared);
+        case "blocks":
+          return branchBlocks(target.blockIds, shared);
+        case "inline":
+          return branchInline(
+            target.blockId,
+            target.startOffset,
+            target.endOffset,
+            shared,
+          );
+        case "beat":
+          return branchBeat(target.beatId, shared);
+        case "branch":
+          return addAlternative(target.branchId, shared);
+      }
+    });
+
+  const discardUnreadable = (): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      if (session.readOnly) return fail({ kind: "read_only" });
+      const deletes: Array<ResultAsync<void, PassageError>> = [];
+      if (unreadableBeats !== undefined) {
+        deletes.push(
+          session.connection
+            .run((storage) =>
+              storage.annotations.delete(beatsAnnotationId(session.documentId)),
+            )
+            .mapErr(
+              (error): PassageError => ({
+                kind: "storage",
+                message: error.kind === "failure" ? error.message : error.kind,
+              }),
+            ),
+        );
+      }
+      if (unreadableBranches !== undefined) {
+        deletes.push(
+          session.connection
+            .run((storage) =>
+              storage.annotations.delete(
+                branchesAnnotationId(session.documentId),
+              ),
+            )
+            .mapErr(
+              (error): PassageError => ({
+                kind: "storage",
+                message: error.kind === "failure" ? error.message : error.kind,
+              }),
+            ),
+        );
+      }
+      return ResultAsync.combine(deletes).map(() => {
+        if (unreadableBeats !== undefined) {
+          unreadableBeats = undefined;
+          hasBeatsRecord = false;
+          beatsData = EMPTY_BEATS;
+        }
+        if (unreadableBranches !== undefined) {
+          unreadableBranches = undefined;
+          hasBranchesRecord = false;
+          branchesData = EMPTY_BRANCHES;
+        }
+        emit();
+        return undefined;
+      });
+    });
+
+  const focusBlock = (blockId: string) => {
+    const idx = findTopBlockIndex(session, blockId);
+    if (idx === -1) return;
+    const start = session.editor.api.start([idx]);
+    if (!start) return;
+    session.editor.tf.select(start);
+    try {
+      session.editor.tf.focus();
+    } catch {
+      // Headless / detached DOM in tests.
+    }
+  };
+
+  return {
+    session,
+    state: store,
+    ready: () => initialLoad,
+    flush: async () => {
+      await initialLoad;
+      await pendingPersist;
+      if (pendingDirtyBeats || pendingDirtyBranches) {
+        const writeBeats = pendingDirtyBeats;
+        const writeBranches = pendingDirtyBranches;
+        pendingDirtyBeats = false;
+        pendingDirtyBranches = false;
+        await persist({ beats: writeBeats, branches: writeBranches });
+      }
+      await session.flush();
+    },
+    discardUnreadable,
+    createBeat,
+    updateBeat,
+    deleteBeat,
+    anchorBlocks,
+    anchorSelection,
+    reorderBeats,
+    moveBeat,
+    repairOrder,
+    branchSelection,
+    branchBlocks,
+    branchInline,
+    branchBeat,
+    addAlternative,
+    updateAlternative,
+    switchAlternative,
+    restoreOriginal,
+    deleteAlternative,
+    removeBranch,
+    offerRewrite,
+    focusBlock,
+  };
+}
+
+/** Convenience helper for UI previews: returns plain text of blocks anchored to a beat. */
+export function beatAnchoredBlocks(
+  state: PassagesState,
+  beatId: string,
+): TopBlock[] {
+  return state.liveBlocks.filter((block) => state.anchors[block.id] === beatId);
+}
+
+/** Convenience helper for describing a selection target in apparatus copy. */
+export function describeSelectionTarget(
+  target: SelectionTarget | null,
+  liveBlocks: readonly TopBlock[],
+): string {
+  if (!target) return "";
+  if (target.kind === "inline") {
+    const snippet = target.selectedText.trim();
+    return snippet.length > 36 ? `“${snippet.slice(0, 35)}…”` : `“${snippet}”`;
+  }
+  if (target.blockIds.length === 1) {
+    const block = liveBlocks.find((b) => b.id === target.blockIds[0]);
+    const text = block ? topBlockText(block).trim() : "";
+    if (!text) return "current block";
+    return text.length > 36 ? `“${text.slice(0, 35)}…”` : `“${text}”`;
+  }
+  return `${target.blockIds.length} blocks`;
+}

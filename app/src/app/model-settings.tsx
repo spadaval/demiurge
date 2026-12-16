@@ -9,6 +9,7 @@ import {
 import {
   BACKEND_KINDS,
   formOf,
+  type ModelRole,
   type ProfileForm,
   profileFromForm,
 } from "~/generate/profile";
@@ -23,8 +24,44 @@ import { useServices, useStore } from "./hooks";
  * profile as the form shows it, unsaved edits included.
  */
 export function ModelSettings({ labelledBy }: { labelledBy: string }) {
-  const { generation, workspace } = useServices();
-  const saved = useStore(generation.profile);
+  const [role, choose] = useState<ModelRole>("prose");
+  return (
+    <>
+      <fieldset
+        className="settings-switch model-jobs"
+        aria-label="Model assignments"
+      >
+        {(["prose", "agent", "ideas"] as const).map((value) => (
+          <label key={value} data-checked={value === role}>
+            <input
+              type="radio"
+              checked={value === role}
+              onChange={() => choose(value)}
+            />
+            {
+              { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" }[
+                value
+              ]
+            }
+          </label>
+        ))}
+      </fieldset>
+      <RoleForm key={role} role={role} labelledBy={labelledBy} />
+    </>
+  );
+}
+
+function RoleForm({
+  role,
+  labelledBy,
+}: {
+  role: ModelRole;
+  labelledBy: string;
+}) {
+  const { generation, workspace, models } = useServices();
+  const store = role === "prose" ? generation.profile : models[role];
+  const primary = useStore(generation.profile);
+  const saved = useStore(store);
   // Only the fields edited here: the rest follow the saved profile, so a
   // save elsewhere (this sheet open in another pane) shows here, and saving
   // here keeps it rather than writing back what this form last saw.
@@ -78,7 +115,7 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
           setOutcome({ kind: "problem", text: profile.error });
           return;
         }
-        const stored = generation.profile.save(profile.value);
+        const stored = store.save(profile.value);
         setOutcome(
           stored.isOk()
             ? { kind: "saved" }
@@ -88,12 +125,80 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
       }}
     >
       <p className="settings-lede">
-        Where this world&rsquo;s generations go. These settings stay in this
-        browser, for this world only. They are never written into documents,
-        stored requests or the record of AI text.
+        {role === "prose"
+          ? "Continue, draft and revise with this model."
+          : role === "agent"
+            ? "For Talk and Pi’s editorial checks. Choose a chat model with tool calling."
+            : "For variations, names, ideas and worldbuilding."}
+        {role !== "prose" &&
+          !saved &&
+          (primary
+            ? " Currently using the writing model. Save here to override it."
+            : " Defaults to the writing model.")}{" "}
+        Settings and keys stay in this browser for this world. Requests record
+        the server, model and prompt, never the API key.
       </p>
 
       <fieldset className="settings-fields" disabled={readOnly}>
+        <div className="model-examples">
+          {(
+            [
+              ["Local", "http://localhost:8080/v1", "llamacpp", ""],
+              [
+                "Featherless",
+                "https://api.featherless.ai/v1",
+                "generic",
+                role === "agent" ? "" : "TheDrummer/Artemis-31B-v1.2",
+              ],
+              ["OpenRouter", "https://openrouter.ai/api/v1", "openrouter", ""],
+              ["OpenAI", "https://api.openai.com/v1", "generic", ""],
+              ["xAI", "https://api.x.ai/v1", "generic", ""],
+              ...(globalThis.location?.origin === "http://127.0.0.1:4732"
+                ? ([
+                    [
+                      "ChatGPT subscription",
+                      "http://127.0.0.1:4732/pi/openai/v1",
+                      "generic",
+                      "gpt-6.1-terra",
+                    ],
+                    [
+                      "Grok subscription",
+                      "http://127.0.0.1:4732/pi/xai/v1",
+                      "generic",
+                      "grok-4.6",
+                    ],
+                  ] as const)
+                : []),
+            ] as const
+          ).map(([label, baseUrl, kind, model]) => (
+            <button
+              key={label}
+              type="button"
+              className="button"
+              onClick={() =>
+                set({
+                  name: label,
+                  sampler: label.endsWith("subscription")
+                    ? JSON.stringify({ max_tokens: 1024 }, null, 2)
+                    : form.sampler,
+                  baseUrl,
+                  kind,
+                  model,
+                  apiKey: "",
+                  proxied: false,
+                  layout: "chat",
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <small>
+          OpenAI and xAI use API keys here. For subscription sign-in, run{" "}
+          <code>bun run subscriptions openai xai</code> in the built app
+          directory and open the local address it prints.
+        </small>
         <Field
           id={`${id}-model-name`}
           label="Name"
@@ -131,7 +236,9 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
         >
           <input
             value={form.baseUrl}
-            onChange={(event) => set({ baseUrl: event.target.value })}
+            onChange={(event) =>
+              set({ baseUrl: event.target.value, apiKey: "" })
+            }
             inputMode="url"
             spellCheck={false}
             autoComplete="off"
@@ -210,6 +317,48 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
           />
         </Field>
 
+        {role !== "agent" && (
+          <fieldset className="settings-field settings-kind">
+            <legend className="settings-label">Prompt format</legend>
+            <div className="settings-switch">
+              {(["chat", "completion"] as const).map((layout) => (
+                <label key={layout} data-checked={form.layout === layout}>
+                  <input
+                    type="radio"
+                    checked={form.layout === layout}
+                    onChange={() => set({ layout })}
+                  />
+                  {layout === "chat" ? "Chat" : "Raw completion"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <Field
+          id={`${id}-model-limit`}
+          label="Context window"
+          hint="Tokens, including the reply. Estimates use two UTF-8 bytes per token. Leave blank for the standard budget."
+        >
+          <input
+            inputMode="numeric"
+            value={form.contextTokens}
+            placeholder="Server default"
+            onChange={(event) => set({ contextTokens: event.target.value })}
+          />
+        </Field>
+        {role !== "agent" && (
+          <Field
+            id={`${id}-model-guidance`}
+            label="Writing guidance"
+            hint="Recurring direction for this profile. You can still edit each request."
+          >
+            <textarea
+              rows={3}
+              value={form.guidance}
+              onChange={(event) => set({ guidance: event.target.value })}
+            />
+          </Field>
+        )}
         <Field
           id={`${id}-model-sampler`}
           label="Sampler"
@@ -241,6 +390,25 @@ export function ModelSettings({ labelledBy }: { labelledBy: string }) {
         >
           Test connection
         </button>
+        {saved && role !== "prose" && (
+          <button
+            type="button"
+            className="button"
+            disabled={readOnly}
+            onClick={() => {
+              const result = store.clear();
+              if (result.isErr())
+                setOutcome({ kind: "problem", text: result.error });
+              else {
+                setEdits({});
+                setTest(null);
+                setOutcome(null);
+              }
+            }}
+          >
+            Use writing model
+          </button>
+        )}
         {outcome?.kind === "saved" && (
           <output className="settings-outcome">Saved for this world.</output>
         )}

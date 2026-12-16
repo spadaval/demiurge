@@ -173,3 +173,13 @@ async function splitDemo(workspace: Workspace) {
 
 const root = document.getElementById("root");
 if (root) void start(root);
+
+// Only the built app ships a versioned shell. A failed install must never
+// prevent opening a local manuscript.
+if (location.protocol !== "file:" && "serviceWorker" in navigator) {
+  void navigator.serviceWorker
+    .register("./sw.js", { updateViaCache: "none" })
+    .catch((error: unknown) => {
+      console.warn("Demiurge could not install the offline workspace.", error);
+    });
+}

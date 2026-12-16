@@ -1,0 +1,817 @@
+import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type BookkeepingBounds,
+  type BookkeepingProgress,
+  type BookkeepingResult,
+  type BookkeepingSuggestion,
+  captureProseSnapshot,
+  type ProseSnapshot,
+  prepareSuggestionCommand,
+  runBookkeeping,
+} from "~/agent/bookkeeping";
+
+import { labelOf } from "~/generate/profile";
+import type { BackendProfile, Fetch } from "~/llm/types";
+import type { EditWarnings } from "~/story/tools";
+import type { DocumentSession } from "~/workspace/document-session";
+import { useServices, useStore } from "./hooks";
+import "./bookkeeping.css";
+
+const DEFAULT_IDLE_DELAY_MS = 12_000;
+const DEFAULT_MAX_AUTO_RUNS = 3;
+const DEFAULT_MIN_AUTO_INTERVAL_MS = 60_000;
+const DEFAULT_MIN_AUTO_WORDS = 5;
+
+const AUTO_BOUNDS: BookkeepingBounds = {
+  maxTurns: 4,
+  maxToolCalls: 6,
+  maxSuggestions: 6,
+  maxProseChars: 8_000,
+  maxOutputTokens: 1_000,
+};
+
+type SuggestionState =
+  | { readonly kind: "pending" }
+  | { readonly kind: "applying" }
+  | { readonly kind: "applied"; readonly note?: string }
+  | { readonly kind: "dismissed" }
+  | { readonly kind: "error"; readonly message: string };
+
+interface ActiveRun {
+  readonly id: number;
+  readonly source: "manual" | "auto";
+  readonly controller: AbortController;
+}
+
+export interface BookkeepingProps {
+  readonly session: DocumentSession;
+  readonly profile: BackendProfile | null;
+  /**
+   * Optional key for the active passage alternative or branch. Changing it
+   * immediately marks staged suggestions stale and cancels any auto review.
+   */
+  readonly activeKey?: string | null;
+  /** Optional fetch override for the LLM transport (defaults to global fetch). */
+  readonly fetch?: Fetch;
+  /** Optional Pi `StreamFn` override (primarily for scripted tests). */
+  readonly streamFn?: StreamFn;
+  /** Idle wait after the last edit before opt-in auto review runs (ms). */
+  readonly idleDelayMs?: number;
+  /** Maximum automatic reviews per mount/session. */
+  readonly maxAutoRuns?: number;
+  /** Minimum interval between automatic reviews (ms). */
+  readonly minAutoIntervalMs?: number;
+  /** Minimum word count before automatic review runs. */
+  readonly minAutoWords?: number;
+  /** Optional bounds override for Pi agent runs. */
+  readonly bounds?: BookkeepingBounds;
+  /** Clock override for tests. */
+  readonly now?: () => number;
+}
+
+function summarizeWarnings(warnings: EditWarnings | null): string | undefined {
+  if (!warnings) return undefined;
+  const parts: string[] = [];
+  if (warnings.timelineProblems.length > 0) {
+    parts.push(
+      `${warnings.timelineProblems.length} timeline ${warnings.timelineProblems.length === 1 ? "issue" : "issues"} noted`,
+    );
+  }
+  if (warnings.contradictions.length > 0) {
+    parts.push(
+      `${warnings.contradictions.length} ${warnings.contradictions.length === 1 ? "contradiction" : "contradictions"} noted`,
+    );
+  }
+  if (
+    warnings.stale?.kind === "suspects" &&
+    warnings.stale.suspects.length > 0
+  ) {
+    const count = warnings.stale.suspects.length;
+    parts.push(
+      `${count} related ${count === 1 ? "record" : "records"} may need checking`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+function commandLabel(suggestion: BookkeepingSuggestion): string {
+  switch (suggestion.command.type) {
+    case "updateScene":
+      return "updateScene";
+    case "updateActor":
+      return "updateActor";
+    case "updateObject":
+      return "updateObject";
+    case "updateEntity":
+      return "updateEntity";
+    case "addFact":
+      return "addFact";
+    case "addOpenQuestion":
+      return "addOpenQuestion · conflict";
+    default:
+      return suggestion.command.type;
+  }
+}
+
+/**
+ * Compact Night Edition bookkeeping strip for an open scene or World Wiki
+ * article.
+ *
+ * - Performs NO inference on mount or by default.
+ * - Lazily loads Pi Agent Core only when the writer runs a review or enables
+ *   opt-in automatic review on idle after writing.
+ * - Stages summary, inferred fact and discrepancy suggestions for explicit
+ *   writer approval before applying via existing story bible commands.
+ * - Protects against stale prose edits and alternative switches.
+ */
+export function Bookkeeping({
+  session,
+  profile,
+  activeKey = null,
+  fetch: fetchFn,
+  streamFn,
+  idleDelayMs = DEFAULT_IDLE_DELAY_MS,
+  maxAutoRuns = DEFAULT_MAX_AUTO_RUNS,
+  minAutoIntervalMs = DEFAULT_MIN_AUTO_INTERVAL_MS,
+  minAutoWords = DEFAULT_MIN_AUTO_WORDS,
+  bounds,
+  now = Date.now,
+}: BookkeepingProps) {
+  const { bible, workspace } = useServices();
+  const bibleState = useStore(bible.state);
+
+  const readOnly = session.readOnly || workspace.readOnly;
+  const maxProseChars = bounds?.maxProseChars;
+
+  const [liveSnapshot, setLiveSnapshot] = useState<ProseSnapshot>(() =>
+    captureProseSnapshot(session, {
+      activeKey,
+      ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+    }),
+  );
+  const [review, setReview] = useState<BookkeepingResult | null>(null);
+  const [states, setStates] = useState<ReadonlyMap<string, SuggestionState>>(
+    () => new Map(),
+  );
+  const [progress, setProgress] = useState<BookkeepingProgress | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Opt-in automatic review: ALWAYS off by default (no inference by default).
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoRunsUsed, setAutoRunsUsed] = useState(0);
+
+  const mountedRef = useRef(true);
+  const activeRunRef = useRef<ActiveRun | null>(null);
+  const runCounterRef = useRef(0);
+  const liveSnapshotRef = useRef(liveSnapshot);
+  liveSnapshotRef.current = liveSnapshot;
+
+  const autoEnabledRef = useRef(autoEnabled);
+  autoEnabledRef.current = autoEnabled;
+  const autoRunsUsedRef = useRef(autoRunsUsed);
+  autoRunsUsedRef.current = autoRunsUsed;
+  const lastAutoRunAtRef = useRef<number | null>(null);
+  const lastReviewedFingerprintRef = useRef<string | null>(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const documentIdRef = useRef(session.documentId);
+
+  const clearIdleTimer = useCallback(() => {
+    if (idleTimerRef.current !== null) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelActiveRun = useCallback(() => {
+    const active = activeRunRef.current;
+    if (!active) return;
+    active.controller.abort();
+    activeRunRef.current = null;
+    if (mountedRef.current) setProgress(null);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearIdleTimer();
+      const active = activeRunRef.current;
+      if (active) {
+        active.controller.abort();
+        activeRunRef.current = null;
+      }
+    };
+  }, [clearIdleTimer]);
+
+  const startReview = useCallback(
+    async (source: "manual" | "auto") => {
+      if (profile === null) return;
+      if (activeRunRef.current !== null) return;
+
+      const snapshot = captureProseSnapshot(session, {
+        activeKey,
+        ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+      });
+      liveSnapshotRef.current = snapshot;
+      setLiveSnapshot(snapshot);
+
+      if (snapshot.prose === "") {
+        if (source === "manual") {
+          setErrorMessage("Write some prose before running bookkeeping.");
+        }
+        return;
+      }
+
+      if (source === "auto") {
+        if (!autoEnabledRef.current || readOnly) return;
+        if (snapshot.wordCount < minAutoWords) return;
+        if (snapshot.fingerprint === lastReviewedFingerprintRef.current) return;
+        if (autoRunsUsedRef.current >= maxAutoRuns) return;
+        const lastAt = lastAutoRunAtRef.current;
+        if (lastAt !== null && now() - lastAt < minAutoIntervalMs) return;
+
+        autoRunsUsedRef.current += 1;
+        lastAutoRunAtRef.current = now();
+        setAutoRunsUsed(autoRunsUsedRef.current);
+      }
+
+      clearIdleTimer();
+      setErrorMessage(null);
+      setProgress({ phase: "loading", detail: "Starting bookkeeping review…" });
+
+      const controller = new AbortController();
+      runCounterRef.current += 1;
+      const runId = runCounterRef.current;
+      activeRunRef.current = { id: runId, source, controller };
+
+      const effectiveBounds: BookkeepingBounds | undefined =
+        source === "auto" ? { ...AUTO_BOUNDS, ...bounds } : bounds;
+
+      const outcome = await runBookkeeping({
+        storage: bible.storage,
+        profile,
+        snapshot,
+        fallbackTitle: session.title.get(),
+        signal: controller.signal,
+        ...(effectiveBounds ? { bounds: effectiveBounds } : {}),
+        ...(fetchFn ? { fetch: fetchFn } : {}),
+        ...(streamFn ? { streamFn } : {}),
+        onProgress: (next) => {
+          if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
+          setProgress(next);
+        },
+      });
+
+      if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
+      activeRunRef.current = null;
+      setProgress(null);
+
+      // Re-capture live prose immediately in case the writer edited or switched
+      // alternatives while the agent was running.
+      const afterSnapshot = captureProseSnapshot(session, {
+        activeKey,
+        ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+      });
+      liveSnapshotRef.current = afterSnapshot;
+      setLiveSnapshot(afterSnapshot);
+
+      if (outcome.isErr()) {
+        if (outcome.error.kind === "aborted") return;
+        setErrorMessage(outcome.error.message);
+        return;
+      }
+
+      lastReviewedFingerprintRef.current = snapshot.fingerprint;
+      setReview(outcome.value);
+      setStates(
+        new Map(
+          outcome.value.suggestions.map((item) => [
+            item.id,
+            { kind: "pending" } as const,
+          ]),
+        ),
+      );
+    },
+    [
+      activeKey,
+      bible.storage,
+      bounds,
+      clearIdleTimer,
+      fetchFn,
+      maxAutoRuns,
+      maxProseChars,
+      minAutoIntervalMs,
+      minAutoWords,
+      now,
+      profile,
+      readOnly,
+      session,
+      streamFn,
+    ],
+  );
+
+  const scheduleAutoReview = useCallback(() => {
+    clearIdleTimer();
+    if (!autoEnabledRef.current || profile === null || readOnly) return;
+    if (autoRunsUsedRef.current >= maxAutoRuns) return;
+    const lastAt = lastAutoRunAtRef.current;
+    const cooldownRemaining =
+      lastAt === null ? 0 : Math.max(0, minAutoIntervalMs - (now() - lastAt));
+    const waitMs = Math.max(idleDelayMs, cooldownRemaining);
+    idleTimerRef.current = setTimeout(() => {
+      idleTimerRef.current = null;
+      void startReview("auto");
+    }, waitMs);
+  }, [
+    clearIdleTimer,
+    idleDelayMs,
+    maxAutoRuns,
+    minAutoIntervalMs,
+    now,
+    profile,
+    readOnly,
+    startReview,
+  ]);
+
+  const handleProseChange = useCallback(() => {
+    const next = captureProseSnapshot(session, {
+      activeKey,
+      ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+    });
+    if (next.fingerprint === liveSnapshotRef.current.fingerprint) return;
+    liveSnapshotRef.current = next;
+    setLiveSnapshot(next);
+
+    // Cancel an in-flight automatic review when the writer keeps editing or
+    // switches alternatives so we don't spend tokens on stale prose.
+    if (activeRunRef.current?.source === "auto") {
+      cancelActiveRun();
+    }
+    if (autoEnabledRef.current) {
+      scheduleAutoReview();
+    }
+  }, [activeKey, cancelActiveRun, maxProseChars, scheduleAutoReview, session]);
+
+  // Reset per-document state when switching documents; re-check fingerprint
+  // when the active alternative key changes.
+  useEffect(() => {
+    if (documentIdRef.current !== session.documentId) {
+      documentIdRef.current = session.documentId;
+      clearIdleTimer();
+      cancelActiveRun();
+      setReview(null);
+      setStates(new Map());
+      setErrorMessage(null);
+      lastReviewedFingerprintRef.current = null;
+    }
+    const next = captureProseSnapshot(session, {
+      activeKey,
+      ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+    });
+    if (next.fingerprint !== liveSnapshotRef.current.fingerprint) {
+      liveSnapshotRef.current = next;
+      setLiveSnapshot(next);
+      if (activeRunRef.current?.source === "auto") {
+        cancelActiveRun();
+      }
+    }
+  }, [session, activeKey, maxProseChars, clearIdleTimer, cancelActiveRun]);
+
+  // Observe every edit / alternative swap inside the live Plate editor.
+  useEffect(() => {
+    return session.status.subscribe(handleProseChange);
+  }, [session, handleProseChange]);
+
+  // Turning off Auto on idle cancels any pending timer and in-flight auto run.
+  useEffect(() => {
+    if (!autoEnabled) {
+      clearIdleTimer();
+      if (activeRunRef.current?.source === "auto") {
+        cancelActiveRun();
+      }
+    }
+  }, [autoEnabled, cancelActiveRun, clearIdleTimer]);
+
+  const isStale =
+    review !== null &&
+    (review.snapshot.documentId !== session.documentId ||
+      review.snapshot.fingerprint !== liveSnapshot.fingerprint);
+
+  const visibleSuggestions = useMemo(() => {
+    if (!review) return [];
+    return review.suggestions.filter(
+      (item) => states.get(item.id)?.kind !== "dismissed",
+    );
+  }, [review, states]);
+
+  const pendingCount = useMemo(() => {
+    if (!review) return 0;
+    return review.suggestions.filter((item) => {
+      const state = states.get(item.id)?.kind;
+      return state === "pending" || state === "error";
+    }).length;
+  }, [review, states]);
+
+  const applySuggestion = useCallback(
+    async (suggestion: BookkeepingSuggestion) => {
+      if (!review || readOnly) return;
+
+      // Synchronous stale / alternative-switch guard right before applying.
+      const liveNow = captureProseSnapshot(session, {
+        activeKey,
+        ...(maxProseChars !== undefined ? { maxProseChars } : {}),
+      });
+      if (
+        liveNow.documentId !== review.snapshot.documentId ||
+        liveNow.fingerprint !== review.snapshot.fingerprint
+      ) {
+        liveSnapshotRef.current = liveNow;
+        setLiveSnapshot(liveNow);
+        setStates((prev) => {
+          const next = new Map(prev);
+          next.set(suggestion.id, {
+            kind: "error",
+            message:
+              "Prose changed since this review. Re-review before applying.",
+          });
+          return next;
+        });
+        return;
+      }
+
+      const currentBible = bible.state.get();
+      if (currentBible.kind !== "ready") {
+        setStates((prev) => {
+          const next = new Map(prev);
+          next.set(suggestion.id, {
+            kind: "error",
+            message: "The story bible is not ready yet.",
+          });
+          return next;
+        });
+        return;
+      }
+
+      const prepared = prepareSuggestionCommand(suggestion, currentBible.story);
+      if (prepared.isErr()) {
+        setStates((prev) => {
+          const next = new Map(prev);
+          next.set(suggestion.id, {
+            kind: "error",
+            message: prepared.error,
+          });
+          return next;
+        });
+        return;
+      }
+
+      setStates((prev) => {
+        const next = new Map(prev);
+        next.set(suggestion.id, { kind: "applying" });
+        return next;
+      });
+
+      const applied = await bible.edit(prepared.value);
+      if (!mountedRef.current) return;
+
+      if (applied.isErr()) {
+        setStates((prev) => {
+          const next = new Map(prev);
+          next.set(suggestion.id, {
+            kind: "error",
+            message: `Could not save to story bible (${applied.error.kind}).`,
+          });
+          return next;
+        });
+        return;
+      }
+
+      const answer = applied.value;
+      if (!answer.ok) {
+        setStates((prev) => {
+          const next = new Map(prev);
+          next.set(suggestion.id, {
+            kind: "error",
+            message: answer.error.message,
+          });
+          return next;
+        });
+        return;
+      }
+
+      const warningNote =
+        answer.kind === "mutation"
+          ? summarizeWarnings(answer.warnings)
+          : undefined;
+      setStates((prev) => {
+        const next = new Map(prev);
+        next.set(suggestion.id, {
+          kind: "applied",
+          ...(warningNote !== undefined ? { note: warningNote } : {}),
+        });
+        return next;
+      });
+    },
+    [activeKey, bible, maxProseChars, readOnly, review, session],
+  );
+
+  const dismissSuggestion = useCallback((id: string) => {
+    setStates((prev) => {
+      const next = new Map(prev);
+      next.set(id, { kind: "dismissed" });
+      return next;
+    });
+  }, []);
+
+  const clearReview = useCallback(() => {
+    setReview(null);
+    setStates(new Map());
+    setErrorMessage(null);
+  }, []);
+
+  const running = progress !== null;
+  const autoExhausted = autoRunsUsed >= maxAutoRuns;
+  const canReview =
+    profile !== null &&
+    !running &&
+    liveSnapshot.prose !== "" &&
+    bibleState.kind === "ready";
+
+  const metaText = (() => {
+    if (profile === null) return "No agent model configured";
+    if (running) return labelOf(profile);
+    if (isStale) return `${labelOf(profile)} · stale`;
+    if (review !== null) {
+      if (pendingCount > 0) {
+        return `${labelOf(profile)} · ${pendingCount} to review`;
+      }
+      return `${labelOf(profile)} · reviewed`;
+    }
+    return labelOf(profile);
+  })();
+
+  const reviewButtonLabel = isStale || review !== null ? "Re-review" : "Review";
+
+  return (
+    <section
+      className="bookkeeping"
+      aria-label="Bookkeeping"
+      data-stale={isStale ? "true" : undefined}
+    >
+      <div className="bookkeeping-bar">
+        <div className="bookkeeping-head">
+          <h2 className="bookkeeping-label">Bookkeeping</h2>
+          <span
+            className="bookkeeping-meta"
+            data-stale={isStale ? "true" : undefined}
+          >
+            {metaText}
+          </span>
+        </div>
+
+        <div className="bookkeeping-controls">
+          {profile !== null && !readOnly && (
+            <label
+              className="bookkeeping-toggle"
+              data-active={autoEnabled ? "true" : undefined}
+              title={
+                autoExhausted
+                  ? `Automatic review limit reached (${autoRunsUsed}/${maxAutoRuns} this session). Use Review manually.`
+                  : "Opt in to review automatically after you pause writing."
+              }
+            >
+              <input
+                type="checkbox"
+                checked={autoEnabled}
+                onChange={(event) => setAutoEnabled(event.target.checked)}
+              />
+              <span>
+                Auto on idle
+                {autoEnabled || autoRunsUsed > 0
+                  ? ` (${autoRunsUsed}/${maxAutoRuns})`
+                  : ""}
+              </span>
+            </label>
+          )}
+
+          {running ? (
+            <button
+              type="button"
+              className="bookkeeping-btn"
+              onClick={cancelActiveRun}
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="bookkeeping-btn"
+              disabled={!canReview}
+              title={
+                profile === null
+                  ? "Configure an agent model in Settings to run bookkeeping."
+                  : liveSnapshot.prose === ""
+                    ? "Write some prose before running bookkeeping."
+                    : undefined
+              }
+              onClick={() => void startReview("manual")}
+            >
+              {reviewButtonLabel}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {progress !== null && (
+        <output className="bookkeeping-status" aria-live="polite">
+          {progress.detail}
+        </output>
+      )}
+
+      {errorMessage !== null && (
+        <div className="bookkeeping-error" role="alert">
+          <span>{errorMessage}</span>
+          <button
+            type="button"
+            className="bookkeeping-action bookkeeping-action-quiet"
+            onClick={() => setErrorMessage(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {isStale && (
+        <output className="bookkeeping-notice">
+          <span>
+            Prose changed since this review. Re-review before applying changes.
+          </span>
+          {profile !== null && !running && (
+            <button
+              type="button"
+              className="bookkeeping-action"
+              onClick={() => void startReview("manual")}
+            >
+              Re-review
+            </button>
+          )}
+        </output>
+      )}
+
+      {review !== null && visibleSuggestions.length > 0 && (
+        <ul className="bookkeeping-list" aria-label="Suggested bible updates">
+          {visibleSuggestions.map((suggestion) => {
+            const state = states.get(suggestion.id) ?? { kind: "pending" };
+            const applied = state.kind === "applied";
+            const applying = state.kind === "applying";
+            const applyDisabled = isStale || readOnly || applied || applying;
+
+            return (
+              <li
+                key={suggestion.id}
+                className="bookkeeping-row"
+                data-kind={suggestion.kind}
+                data-state={state.kind}
+              >
+                <div className="bookkeeping-row-head">
+                  <span className="bookkeeping-row-kind">
+                    {suggestion.title}
+                  </span>
+                  {suggestion.subjects.length > 0 && (
+                    <span className="bookkeeping-row-subjects">
+                      {suggestion.subjects
+                        .map((item) => item.label)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </div>
+
+                <p className="bookkeeping-row-text">{suggestion.text}</p>
+
+                {suggestion.previousText !== undefined && (
+                  <p className="bookkeeping-row-prev">
+                    Current: {suggestion.previousText}
+                  </p>
+                )}
+
+                <p className="bookkeeping-row-rationale">
+                  {suggestion.rationale}
+                </p>
+
+                {suggestion.evidence !== undefined && (
+                  <blockquote className="bookkeeping-excerpt">
+                    {suggestion.evidence}
+                  </blockquote>
+                )}
+
+                <div className="bookkeeping-row-foot">
+                  <span className="bookkeeping-row-cmd">
+                    {commandLabel(suggestion)}
+                  </span>
+
+                  <div className="bookkeeping-row-actions">
+                    {applied ? (
+                      <span className="bookkeeping-meta">Applied</span>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="bookkeeping-action"
+                          disabled={applyDisabled}
+                          title={
+                            isStale
+                              ? "Re-review current prose before applying."
+                              : readOnly
+                                ? "This tab is read-only."
+                                : undefined
+                          }
+                          onClick={() => void applySuggestion(suggestion)}
+                        >
+                          {applying ? "Applying…" : "Apply"}
+                        </button>
+                        <button
+                          type="button"
+                          className="bookkeeping-action bookkeeping-action-quiet"
+                          disabled={applying}
+                          onClick={() => dismissSuggestion(suggestion.id)}
+                        >
+                          Dismiss
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {state.kind === "applied" && state.note !== undefined && (
+                  <p className="bookkeeping-row-result">{state.note}</p>
+                )}
+
+                {state.kind === "error" && (
+                  <p
+                    className="bookkeeping-row-result"
+                    data-error="true"
+                    role="alert"
+                  >
+                    {state.message}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {review !== null && visibleSuggestions.length === 0 && (
+        <div className="bookkeeping-empty">
+          <span>
+            {review.suggestions.length === 0
+              ? review.note || "No bookkeeping changes suggested."
+              : "All suggestions handled."}
+          </span>
+          <button
+            type="button"
+            className="bookkeeping-action bookkeeping-action-quiet"
+            onClick={clearReview}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {review !== null &&
+        (review.toolTrace.length > 0 || visibleSuggestions.length > 0) && (
+          <div className="bookkeeping-foot">
+            {review.toolTrace.length > 0 ? (
+              <details className="bookkeeping-trace">
+                <summary>
+                  {review.toolTrace.length}{" "}
+                  {review.toolTrace.length === 1 ? "tool call" : "tool calls"}
+                  {review.reachedLimit ? " · limit reached" : ""}
+                </summary>
+                <ul>
+                  {review.toolTrace.map((entry, index) => (
+                    <li key={`${entry.toolName}-${index}`}>
+                      {entry.toolName}: {entry.summary}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <span />
+            )}
+
+            {visibleSuggestions.length > 0 && (
+              <button
+                type="button"
+                className="bookkeeping-action bookkeeping-action-quiet"
+                onClick={clearReview}
+              >
+                Clear review
+              </button>
+            )}
+          </div>
+        )}
+    </section>
+  );
+}

@@ -35,6 +35,20 @@
   //      "accessClientIdSecret": "HOME_LLAMA_ACCESS_ID",
   //      "accessClientSecretSecret": "HOME_LLAMA_ACCESS_SECRET" }]
   // Empty, the proxy forwards nowhere.
+  // A distinct Worker keeps the original host and its world data intact.
+  "env": {
+    "ink": {
+      "name": "demiurge",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "demiurge.spadaval.com", "custom_domain": true }],
+      "durable_objects": {
+        "bindings": [{ "name": "SYNC_WORLDS", "class_name": "SyncWorld" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncWorld"] }],
+      "vars": { "ACCESS_TEAM_DOMAIN": "", "ACCESS_AUD": "", "LLM_UPSTREAMS": [] }
+    }
+  },
   "vars": {
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",

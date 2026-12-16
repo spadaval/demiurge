@@ -17,6 +17,7 @@
 import { Plate, PlateContent } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
+import { SegmentActionsContext } from "~/editor/elements";
 import { articleDocument } from "~/story/store";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
@@ -27,7 +28,9 @@ import {
   articleDraftKey,
   isArticleSubject,
 } from "./article-drafts";
+import { DocumentTools } from "./document-tools";
 import { describeCommandError } from "./environment";
+import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 
@@ -210,12 +213,13 @@ function HoldProblem({ error }: { error: CommandError }) {
  */
 function WritableProse({
   subject,
-  documentId,
+  documentId: linkedId,
 }: {
   subject: ArticleSubject;
   documentId: string | undefined;
 }) {
   const { articleDrafts, workspace } = useServices();
+  const documentId = linkedId ?? articleDrafts.linking(subject);
   /**
    * The draft this sheet shows until the document's session is open: the
    * article's own while it has no document, else the one waiting for that
@@ -267,6 +271,7 @@ function WritableProse({
       {editor !== undefined && (
         <ProseEditor
           key={editor.id}
+          session={session}
           editor={editor}
           readOnly={session?.readOnly ?? false}
         />
@@ -286,20 +291,32 @@ function WritableProse({
 }
 
 function ProseEditor({
+  session,
   editor,
   readOnly,
 }: {
+  session?: DocumentSession | null;
   editor: DocumentEditor;
   readOnly: boolean;
 }) {
   return (
     <Plate editor={editor} readOnly={readOnly}>
-      <PlateContent
-        className="prose"
-        aria-label="Article text"
-        readOnly={readOnly}
-        placeholder="Write the article…"
-      />
+      {session && <DocumentTools session={session} />}
+      {session && <ArticleRequest session={session} />}
+      <SegmentActionsContext
+        value={(segment) =>
+          session && !readOnly ? (
+            <SegmentActions documentId={session.documentId} {...segment} />
+          ) : null
+        }
+      >
+        <PlateContent
+          className="prose"
+          aria-label="Article text"
+          readOnly={readOnly}
+          placeholder="Write the article…"
+        />
+      </SegmentActionsContext>
     </Plate>
   );
 }
@@ -324,4 +341,22 @@ function ProseMirror({ session }: { session: DocumentSession }) {
       </div>
     </section>
   );
+}
+
+function ArticleRequest({ session }: { session: DocumentSession }) {
+  const { generation } = useServices();
+  const slip = useStore(generation.slip);
+  const ref = useRef<HTMLElement>(null);
+  const visible = slip?.documentId === session.documentId;
+  useEffect(() => {
+    if (visible) ref.current?.focus();
+  }, [visible]);
+  return visible ? (
+    <RequestSlip
+      slip={slip}
+      style={{ position: "static" }}
+      ref={ref}
+      onClose={generation.closeSlip}
+    />
+  ) : null;
 }

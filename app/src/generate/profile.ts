@@ -7,7 +7,7 @@
  * out of stored requests, and so out of provenance. A proxied profile keeps
  * none: the Worker adds it from its secrets (`worker/proxy.ts`).
  *
- * One profile per world for now. Requests carry the profile's `name`, a
+ * A primary profile per world, with optional overrides per job. Requests carry the profile's `name`, a
  * stable identifier minted when it is first saved; what the writer calls it
  * is its `label`, which they can change freely. A request made before the
  * profile moved to another server is retargeted when it is sent again
@@ -34,6 +34,7 @@ export const BACKEND_KINDS: readonly { kind: BackendKind; label: string }[] = [
 export interface ProfileStore extends Store<BackendProfile | null> {
   /** Saves the world's profile; Err with the reason if the browser refused. */
   save(profile: BackendProfile): Result<void, string>;
+  clear(): Result<void, string>;
 }
 
 // Keeps the old product name: renaming it would strand existing data.
@@ -64,6 +65,12 @@ export function parseProfile(value: unknown): BackendProfile | null {
   return {
     name,
     ...(label ? { label } : {}),
+    ...(value.layout === "completion" ? { layout: "completion" } : {}),
+    ...(typeof value.contextTokens === "number" &&
+    validLimit(value.contextTokens)
+      ? { contextTokens: value.contextTokens }
+      : {}),
+    ...(typeof value.guidance === "string" ? { guidance: value.guidance } : {}),
     kind,
     baseUrl,
     ...(apiKey ? { apiKey } : {}),
@@ -74,30 +81,53 @@ export function parseProfile(value: unknown): BackendProfile | null {
   };
 }
 
+const validLimit = (tokens: number) =>
+  Number.isInteger(tokens) && tokens >= 1024 && tokens <= 10_000_000;
+export type ModelRole = "prose" | "agent" | "ideas";
 export function createProfileStore(
   keyValue: KeyValueStore,
   worldId: string,
+  role: ModelRole = "prose",
 ): ProfileStore {
+  const key = keyFor(worldId) + (role === "prose" ? "" : `:${role}`);
   let stored: unknown = null;
   try {
-    stored = JSON.parse(keyValue.getItem(keyFor(worldId)) ?? "null");
+    stored = JSON.parse(keyValue.getItem(key) ?? "null");
   } catch {
     // Unreadable counts as not set up; the writer sets it up again.
   }
   const store = createStore(parseProfile(stored));
+  function persist(profile: BackendProfile | null): Result<void, string> {
+    try {
+      keyValue.setItem(key, JSON.stringify(profile));
+    } catch (cause) {
+      return err(
+        `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
+      );
+    }
+    store.set(profile);
+    return ok(undefined);
+  }
   return {
     get: store.get,
     subscribe: store.subscribe,
-    save(profile) {
-      try {
-        keyValue.setItem(keyFor(worldId), JSON.stringify(profile));
-      } catch (cause) {
-        return err(
-          `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
-        );
-      }
-      store.set(profile);
-      return ok(undefined);
+    save: persist,
+    clear: () => persist(null),
+  };
+}
+
+export function withFallback(
+  override: ProfileStore,
+  base: ProfileStore,
+): ProfileStore {
+  return {
+    ...override,
+    get: () => override.get() ?? base.get(),
+    subscribe(listener) {
+      const off = [override.subscribe(listener), base.subscribe(listener)];
+      return () => {
+        for (const unsubscribe of off) unsubscribe();
+      };
     },
   };
 }
@@ -114,6 +144,9 @@ export interface ProfileForm {
   readonly sampler: string;
   /** Send through the app's Worker, which holds the key. */
   readonly proxied: boolean;
+  readonly layout?: "chat" | "completion";
+  readonly contextTokens?: string;
+  readonly guidance?: string;
 }
 
 export const DEFAULT_SAMPLER: Sampler = { temperature: 0.8, max_tokens: 400 };
@@ -127,6 +160,9 @@ export function formOf(profile: BackendProfile | null): ProfileForm {
     model: profile?.model ?? "",
     sampler: JSON.stringify(profile?.sampler ?? DEFAULT_SAMPLER, null, 2),
     proxied: profile?.proxied ?? false,
+    layout: profile?.layout ?? "chat",
+    contextTokens: profile?.contextTokens?.toString() ?? "",
+    guidance: profile?.guidance ?? "",
   };
 }
 
@@ -176,10 +212,36 @@ export function profileFromForm(
   }
   // Through the Worker, the key is the Worker's secret: none is kept here.
   const apiKey = form.proxied ? "" : form.apiKey.trim();
+  if (url.username || url.password || url.search || url.hash)
+    return err(
+      "Use a server address without credentials, a query or a fragment.",
+    );
   const model = form.model.trim();
+  const tokens = form.contextTokens?.trim()
+    ? Number(form.contextTokens)
+    : undefined;
+  if (
+    tokens !== undefined &&
+    sampler.max_tokens !== undefined &&
+    (typeof sampler.max_tokens !== "number" ||
+      !Number.isInteger(sampler.max_tokens) ||
+      sampler.max_tokens < 1)
+  )
+    return err("Use a positive whole number for max_tokens.");
+  if (
+    tokens !== undefined &&
+    (!validLimit(tokens) || tokens <= Number(sampler.max_tokens ?? 400) + 256)
+  ) {
+    return err(
+      "Enter a context size of at least 1,024 tokens with room for the output and prompt.",
+    );
+  }
   return ok({
     name: existing?.name ?? newId(),
     label,
+    ...(tokens !== undefined ? { contextTokens: tokens } : {}),
+    ...(form.layout === "completion" ? { layout: form.layout } : {}),
+    ...(form.guidance?.trim() ? { guidance: form.guidance.trim() } : {}),
     kind: form.kind,
     baseUrl,
     ...(apiKey ? { apiKey } : {}),

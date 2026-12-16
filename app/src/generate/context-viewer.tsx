@@ -277,7 +277,7 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
       </p>
       <p className="context-viewer-budget">
         Budget: {count(budget.used)} of {count(budget.limit)} {budget.unit}.
-        {breakdown.position.kind === "scene"
+        {breakdown.position.kind === "scene" || breakdown.bible !== undefined
           ? " Facts as of this scene."
           : " Not a scene: facts as at the start of the story."}
       </p>
@@ -300,9 +300,7 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="context-viewer-cards">No world cards.</p>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -990,3 +990,76 @@ for (const failure of ["load", "snapshot"] as const) {
     );
   });
 }
+
+test("reopening while the first link refreshes keeps writing in one document", async () => {
+  const memory = createMemoryStorage();
+  let pause = false;
+  let finish = () => {};
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const storage: StorageAdapter = {
+    ...memory,
+    storyRecords: {
+      ...memory.storyRecords,
+      list: () =>
+        pause
+          ? ResultAsync.fromSafePromise(gate).andThen(() =>
+              memory.storyRecords.list(),
+            )
+          : memory.storyRecords.list(),
+    },
+    batch: (writes) =>
+      memory.batch(writes).map((result) => {
+        if (writes.some((w) => w.kind === "saveDocument")) pause = true;
+        return result;
+      }),
+  };
+  const { view, services, router, workspace } = await renderWorld(storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  const draft = services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await until(
+    () => workspace.loaded.get().size === 1,
+    "the first document to load",
+  );
+  try {
+    await act(() =>
+      router.navigate({ to: "/world", search: { at: "timeline" } }),
+    );
+    await openArticle(view, router);
+    await until(
+      () => prose(view) === "Original.",
+      "original writing before the bible refreshes",
+    );
+    const id = services.articleDrafts.linking(PLACE);
+    const session = workspace.session(id ?? "");
+    expect(session).toBeDefined();
+    await act(async () =>
+      session?.editor.tf.insertText(" Second.", {
+        at: { path: [0, 0], offset: 9 },
+      }),
+    );
+  } finally {
+    pause = false;
+    finish();
+  }
+  await act(() => workspace.flushAll());
+  await until(
+    () => linkedDocument(services) !== undefined,
+    "the refreshed link",
+  );
+  expect(await storedBlocks(memory, linkedDocument(services) ?? "")).toEqual([
+    "Original. Second.",
+  ]);
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+});
