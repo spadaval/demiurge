@@ -58,6 +58,7 @@ The third bun run check passed 2,093 tests across 110 files, including 17 more r
 - 2-i7xi.6: fixed in 7a411337743dd6a9bd95e0d9eacdea4e882cf2f3
 - 2-i7xi.7: fixed in 7a411337743dd6a9bd95e0d9eacdea4e882cf2f3
 - 3-aimn.2: fixed in 5bc62905f31326b3a3f2c0b8e01543edd7475896
+- 3-aimn.3: fixed in 5bc62905f31326b3a3f2c0b8e01543edd7475896
 
 ## Rulings
 
