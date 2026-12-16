@@ -116,12 +116,17 @@ export function createProfileStore(
   };
 }
 
+export interface FallbackProfileStore extends ProfileStore {
+  usesFallback(): boolean;
+}
+
 export function withFallback(
   override: ProfileStore,
   base: ProfileStore,
-): ProfileStore {
+): FallbackProfileStore {
   return {
     ...override,
+    usesFallback: () => override.get() === null,
     get: () => override.get() ?? base.get(),
     subscribe(listener) {
       const off = [override.subscribe(listener), base.subscribe(listener)];

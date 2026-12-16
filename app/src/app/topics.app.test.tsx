@@ -468,6 +468,26 @@ test("without a model, Send says so and keeps what the writer wrote", async () =
   expect(stub.received).toEqual([]);
 });
 
+test("Talk links straight to agent setup and keeps the unsent message", async () => {
+  const { topic } = await raise("The log and the storm disagree");
+  const router = await render(`/topic/${topic.id}`, keyValueStore());
+  await until(() => query(".composer") !== null);
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "Which is it?");
+  await click(control("Set up Agent & Talk", ".composer"));
+  await until(() => router.state.location.pathname === "/settings");
+  expect(router.state.location.search).toEqual({ section: "defaults" });
+  await act(async () => {
+    services.models.agent.save(PROFILE)._unsafeUnwrap();
+    router.history.back();
+  });
+  await until(() => query(".composer") !== null);
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Which is it?",
+  );
+  expect(control("Context", ".composer")).not.toBeNull();
+  expect(control("Set up Agent & Talk", ".composer")).toBeNull();
+});
+
 test("unsent writing survives moving to another tab and back", async () => {
   const router = await render("/inbox");
   await startWorldTopic();
@@ -682,6 +702,31 @@ const sentPart = (label: string) =>
 const chat = (index: number) =>
   (stub.received[index]?.messages ?? []) as { role: string; content: string }[];
 const lastRequest = () => stub.received.length - 1;
+
+test("Talk uses a dedicated agent’s output limit and reserves room when sharing Writing", async () => {
+  await render(
+    "/inbox",
+    keyValueStore({
+      "worldcrafter:w1:backend-profile": JSON.stringify({
+        ...PROFILE,
+        sampler: { max_tokens: 400 },
+      }),
+      "worldcrafter:w1:backend-profile:agent": JSON.stringify({
+        ...PROFILE,
+        name: "editor",
+        sampler: { max_tokens: 840 },
+      }),
+    }),
+  );
+  stub.script(streamed(["Mara did."]), streamed(["At dusk."]));
+  await newTopic("The lamp", "Who lit the lamp?");
+  expect(stub.received[0]?.max_tokens).toBe(840);
+  await act(async () => {
+    services.models.agent.clear()._unsafeUnwrap();
+  });
+  await say("When?");
+  expect(stub.received[1]?.max_tokens).toBe(2000);
+});
 
 test("a model turn's Request opens its agent slip beside the turn", async () => {
   await render("/inbox");
