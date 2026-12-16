@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-mm5p
 title: Give each job one place to set its model and instructions in Settings
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
