@@ -861,3 +861,188 @@ describe("offerRewriteAlternative helper", () => {
     expect(liveProse(session)).toContain("shudder");
   });
 });
+
+describe("the live reading and its saved variants", () => {
+  async function setup(...paragraphs: string[]) {
+    const storage = createMemoryStorage();
+    await seedDocument(
+      storage,
+      "doc-1",
+      paragraphs.map((text, i) => ({
+        type: "p",
+        id: String(i),
+        children: [{ text }],
+      })),
+    );
+    const session = await createSession(storage);
+    const ctrl = getPassagesController(session);
+    await ctrl.ready();
+    return { session, ctrl, storage, editor: session.editor };
+  }
+  const point = (offset: number) => ({ path: [0, 0], offset });
+  test("a discontinuous beat and a later gap in a branch never consume the intervening paragraph", async () => {
+    const { session, ctrl, editor } = await setup("First", "Untouched", "Last");
+    const beat = (
+      await ctrl.createBeat({ name: "Split" }, ["0", "2"])
+    )._unsafeUnwrap();
+    expect((await ctrl.branchBeat(beat.id)).isErr()).toBe(true);
+    expect(ctrl.state.get().branches).toHaveLength(0);
+    expect(liveIds(session)).toEqual(["0", "1", "2"]);
+    const branch = (await ctrl.branchBlocks(["0", "1"]))._unsafeUnwrap();
+    editor.tf.moveNodes({ at: [2], to: [1] });
+    const before = liveBlocks(session);
+    expect((await ctrl.restoreOriginal(branch.branchId)).isErr()).toBe(true);
+    expect(
+      (
+        await ctrl.updateAlternative(branch.branchId, branch.versionId, {
+          text: "Changed",
+        })
+      ).isErr(),
+    ).toBe(true);
+    expect(liveBlocks(session)).toEqual(before);
+  });
+  for (const kind of ["blocks", "inline"] as const) {
+    test(`${kind} edits to Original survive switching as a new revision`, async () => {
+      const { session, ctrl, editor, storage } = await setup("First");
+      const opt = { text: "Other", activate: false };
+      const b = (
+        await (kind === "blocks"
+          ? ctrl.branchBlocks(["0"], opt)
+          : ctrl.branchInline("0", 0, 5, opt))
+      )._unsafeUnwrap();
+      editor.tf.insertText(" revision", { at: point(5) });
+      (await ctrl.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+      expect(liveProse(session)).toBe("Other");
+      (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
+      expect(liveProse(session)).toBe("First");
+      const reopened = await createSession(storage);
+      const saved = getPassagesController(reopened);
+      await saved.ready();
+      const revision = saved.state
+        .get()
+        .branches[0]?.versions.find(
+          (v) => v.id !== b.versionId && !v.isOriginal,
+        );
+      if (!revision) throw new Error("lost the revision");
+      (await saved.switchAlternative(b.branchId, revision.id))._unsafeUnwrap();
+      expect(liveProse(reopened)).toBe("First revision");
+    });
+    test(`${kind} copies and version previews include live typing`, async () => {
+      const { session, ctrl, editor } = await setup("First");
+      const opt = { text: "Other" };
+      const b = (
+        await (kind === "blocks"
+          ? ctrl.branchBlocks(["0"], opt)
+          : ctrl.branchInline("0", 0, 5, opt))
+      )._unsafeUnwrap();
+      editor.tf.insertText(" draft", { at: point(5) });
+      await tick();
+      const active = ctrl.state
+        .get()
+        .branches[0]?.versions.find((v) => v.id === b.versionId);
+      expect(JSON.stringify(active)).toContain("Other draft");
+      (
+        await ctrl.addAlternative(b.branchId, { activate: true })
+      )._unsafeUnwrap();
+      expect(liveProse(session)).toBe("Other draft");
+    });
+    for (const redo of [false, true]) {
+      test(`${kind} active edits keep their scope and reading after undo${redo ? " and redo" : ""}`, async () => {
+        const { session, ctrl, editor } = await setup("First");
+        const opt = { text: "Other", label: "Second" };
+        const b = (
+          await (kind === "blocks"
+            ? ctrl.branchBlocks(["0"], opt)
+            : ctrl.branchInline("0", 0, 5, opt))
+        )._unsafeUnwrap();
+        (
+          await ctrl.updateAlternative(b.branchId, b.versionId, {
+            text: "Edited reading",
+            label: "Third",
+          })
+        )._unsafeUnwrap();
+        editor.tf.undo();
+        if (redo) editor.tf.redo();
+        await ctrl.flush();
+        const expected = redo ? "Edited reading" : "Other";
+        const active = ctrl.state
+          .get()
+          .branches[0]?.versions.find((v) => v.id === b.versionId);
+        expect(active?.label).toBe(redo ? "Third" : "Second");
+        expect(JSON.stringify(active)).toContain(expected);
+        expect(liveProse(session)).toBe(expected);
+        (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
+        expect(liveProse(session)).toBe("First");
+        (await ctrl.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+        expect(liveProse(session)).toBe(expected);
+      });
+    }
+  }
+  for (const original of [
+    "First beat New.",
+    "First beat today.",
+    "New beat First",
+    "One beat First",
+  ]) {
+    test(`edit of inline selection in "${original}" stays attached across immediate save and reopen`, async () => {
+      const { session, ctrl, editor, storage } = await setup(original);
+      const start = original.indexOf("First");
+      const b = (
+        await ctrl.branchInline("0", start, start + 5, { text: "New" })
+      )._unsafeUnwrap();
+      editor.tf.select({ anchor: point(start), focus: point(start + 3) });
+      editor.tf.insertText("Changed");
+      await session.flush();
+      session.dispose();
+      const reopened = await createSession(storage);
+      const saved = getPassagesController(reopened);
+      (await saved.restoreOriginal(b.branchId))._unsafeUnwrap();
+      expect(liveProse(reopened)).toBe(original);
+      (await saved.switchAlternative(b.branchId, b.versionId))._unsafeUnwrap();
+      expect(liveProse(reopened)).toBe(original.replace("First", "Changed"));
+    });
+  }
+});
+
+test("adjacent inline versions stay independent through a switch and undo", async () => {
+  const storage = createMemoryStorage();
+  await seedDocument(storage, "doc-1", [
+    { type: "p", id: "p", children: [{ text: "redblue" }] },
+  ]);
+  const session = await createSession(storage);
+  const ctrl = getPassagesController(session);
+  const red = (
+    await ctrl.branchInline("p", 0, 3, { text: "yellow", activate: false })
+  )._unsafeUnwrap();
+  const blue = (
+    await ctrl.branchInline("p", 3, 7, { text: "green", activate: false })
+  )._unsafeUnwrap();
+  (await ctrl.switchAlternative(red.branchId, red.versionId))._unsafeUnwrap();
+  (await ctrl.switchAlternative(blue.branchId, blue.versionId))._unsafeUnwrap();
+  expect(liveProse(session)).toBe("yellowgreen");
+  session.editor.tf.undo();
+  await ctrl.flush();
+  expect(liveProse(session)).toBe("yellowblue");
+  (await ctrl.restoreOriginal(red.branchId))._unsafeUnwrap();
+  expect(liveProse(session)).toBe("redblue");
+});
+
+test("restoring immediately after editing the frozen reading does not fork unchanged text or renumber it", async () => {
+  const storage = createMemoryStorage();
+  await seedDocument(storage, "doc-1", [
+    { type: "p", id: "p", children: [{ text: "First" }] },
+  ]);
+  const session = await createSession(storage);
+  const ctrl = getPassagesController(session);
+  const b = (
+    await ctrl.branchBlocks(["p"], { text: "Other", activate: false })
+  )._unsafeUnwrap();
+  session.editor.tf.insertText("!", { at: { path: [0, 0], offset: 5 } });
+  (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
+  expect(liveProse(session)).toBe("First");
+  expect(liveIds(session)).toEqual(["p"]);
+  expect(ctrl.state.get().branches[0]?.activeVersionId).toBe(
+    b.originalVersionId,
+  );
+  expect(ctrl.state.get().branches[0]?.versions).toHaveLength(3);
+});

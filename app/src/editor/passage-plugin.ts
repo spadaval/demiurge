@@ -1,6 +1,7 @@
 import {
   createSlatePlugin,
   ElementApi,
+  type Point,
   RangeApi,
   type SlateEditor,
 } from "platejs";
@@ -20,6 +21,13 @@ export type PassageTransition =
       readonly branchId: string;
       readonly beforeVersionId: string;
       readonly afterVersionId: string;
+      readonly neighbours?: readonly {
+        id: string;
+        before: unknown;
+        after: unknown;
+      }[];
+      readonly beforeLabel?: string;
+      readonly afterLabel?: string;
       readonly beforeScope: unknown;
       readonly afterScope: unknown;
     };
@@ -37,6 +45,12 @@ export interface PassageHooks {
   readonly onTransition?: (
     direction: "undo" | "redo",
     transition: PassageTransition,
+  ) => void;
+  /** Text positions here still refer to the tree before the operation. */
+  readonly onTextEdit?: (
+    point: Point,
+    removed: number,
+    inserted: string,
   ) => void;
   /** Notifies after each Slate change batch (content or selection). */
   readonly onEditorChange?: () => void;
@@ -141,6 +155,16 @@ export const PassagePlugin = createSlatePlugin({
           if (!hooks) {
             apply(operation);
             return;
+          }
+          if (
+            operation.type === "remove_text" ||
+            operation.type === "insert_text"
+          ) {
+            hooks.onTextEdit?.(
+              { path: operation.path, offset: operation.offset },
+              operation.type === "remove_text" ? operation.text.length : 0,
+              operation.type === "insert_text" ? operation.text : "",
+            );
           }
           if (editor.operations.length === 0) {
             lastRemoved = null;

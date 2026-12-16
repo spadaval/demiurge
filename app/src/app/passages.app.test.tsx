@@ -346,3 +346,42 @@ describe("<Passages session={session} /> UI", () => {
     expect(liveProse(session)).toContain("Nobody spoke of the missing ledger.");
   });
 });
+
+for (const kind of ["blocks", "inline"] as const) {
+  test(`the ${kind} version editor starts from live prose and preserves its own draft during a concurrent edit`, async () => {
+    const storage = createMemoryStorage();
+    const session = await openTestSession(storage, "editor", DOC_BLOCKS);
+    const view = await mountPassages(session);
+    await act(async () => {
+      (
+        await offerRewriteAlternative(session, {
+          target:
+            kind === "blocks"
+              ? { kind, blockIds: ["b2"] }
+              : { kind, blockId: "b2", startOffset: 0, endOffset: 6 },
+          text: "Mara",
+          activate: true,
+        })
+      )._unsafeUnwrap();
+    });
+    const type = async (text: string) =>
+      act(async () =>
+        session.editor.tf.insertText(text, { at: { path: [1, 0], offset: 4 } }),
+      );
+    await type(" Jane");
+    await act(async () => clickButton(view, "Edit"));
+    const surface = view.querySelector(".passages-alt-surface");
+    expect(surface?.textContent).toContain("Mara Jane");
+    await type(" B.");
+    expect(surface?.textContent).toContain("Mara Jane");
+    expect(
+      view.querySelector(".passages-alt-editor [role=alert]"),
+    ).not.toBeNull();
+    expect(
+      view.querySelector<HTMLButtonElement>(
+        ".passages-alt-editor .button-primary",
+      )?.disabled,
+    ).toBe(true);
+    expect(liveProse(session)).toContain("Mara B. Jane");
+  });
+}

@@ -18,6 +18,7 @@ import {
 import {
   type Descendant,
   ElementApi,
+  NodeApi,
   nanoid,
   type Point,
   RangeApi,
@@ -55,6 +56,7 @@ import {
   inlinesText,
   isBeatPermutation,
   isTextTopBlock,
+  moveInlineScope,
   normalizeInlines,
   PASSAGE_BEATS_KIND,
   PASSAGE_BRANCHES_KIND,
@@ -412,6 +414,80 @@ function isBranchScope(value: unknown): value is BranchScope {
   return record.kind === "blocks" || record.kind === "inline";
 }
 
+/** The replaced run must be exactly the set of blocks the writer chose.
+ * Reject missing or separated IDs even when both endpoints still exist. */
+function blockRun(blocks: readonly TopBlock[], ids: readonly string[]) {
+  const start = blocks.findIndex((b) => b.id === ids[0]);
+  if (start < 0 || ids.some((id, i) => blocks[start + i]?.id !== id))
+    return null;
+  return { start, blocks: blocks.slice(start, start + ids.length) };
+}
+const separated: PassageError = {
+  kind: "anchor_not_found",
+  reason:
+    "Select consecutive paragraphs. The branched blocks are missing, separated or out of order.",
+};
+const spanMissing: PassageError = {
+  kind: "anchor_not_found",
+  reason:
+    "Could not identify the original selection in its paragraph. No text was replaced.",
+};
+
+function inlineRun(
+  blocks: readonly TopBlock[],
+  branch: Extract<PassageBranch, { kind: "inline" }>,
+  expected?: string,
+) {
+  const block = blocks.find((b) => b.id === branch.scope.blockId);
+  const current = branch.versions.find((v) => v.id === branch.activeVersionId);
+  if (!block || !isTextTopBlock(block) || !current) return null;
+  const span = resolveInlineSpan(
+    inlinesText(block.children),
+    expected ?? inlinesText(current.inlines),
+    branch.scope,
+  );
+  return span
+    ? {
+        ...span,
+        block,
+        inlines: sliceInlines(block.children, span.start, span.end),
+      }
+    : null;
+}
+
+/** Preserve the frozen first reading. Typing into it starts an editable
+ * revision. Subsequent edits follow that revision, even after reopening. */
+function editedReading<T extends BlockBranchVersion | InlineBranchVersion>(
+  versions: readonly T[],
+  active: T,
+  revised: T,
+  now: number,
+) {
+  if (!active.isOriginal)
+    return {
+      versions: versions.map((v) =>
+        v === active ? { ...revised, updatedAt: now } : v,
+      ),
+      activeVersionId: active.id,
+    };
+  const id = makeVersionId();
+  return {
+    versions: [
+      ...versions,
+      {
+        ...revised,
+        id,
+        label: nextAlternativeLabel(versions),
+        isOriginal: false,
+        source: { kind: "writer" as const },
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    activeVersionId: id,
+  };
+}
+
 // ------------------------------------------------------------------ Controller
 
 function createPassagesController(
@@ -432,6 +508,139 @@ function createPassagesController(
   let pendingPersist: Promise<void> = Promise.resolve();
   let lastSelection: SelectionTarget | null = readSelectionTarget(session);
   let lastLiveIdsKey = liveTopBlockIds(session).join("\0");
+
+  // A text operation proves where the changed reading is. Until the
+  // batch ends this holds its expected text, including the empty string.
+  const tracked = new Map<string, string>();
+  let readingsDirty = false;
+  let lastReadTree: unknown;
+  const refreshReadings = () => {
+    if (
+      !hasBranchesRecord ||
+      unreadableBranches !== undefined ||
+      session.readOnly ||
+      lastReadTree === session.editor.children
+    )
+      return;
+    lastReadTree = session.editor.children;
+    const live = readLiveBlocks(session);
+    const now = session.now();
+    const branches = branchesData.branches.map((branch): PassageBranch => {
+      if (branch.kind === "blocks") {
+        const current = branch.versions.find(
+          (v) => v.id === branch.activeVersionId,
+        );
+        const run = blockRun(live, branch.scope.blockIds);
+        if (
+          !current ||
+          !run ||
+          JSON.stringify(current.blocks) === JSON.stringify(run.blocks)
+        )
+          return branch;
+        readingsDirty = true;
+        return {
+          ...branch,
+          ...editedReading(
+            branch.versions,
+            current,
+            { ...current, blocks: run.blocks },
+            now,
+          ),
+          updatedAt: now,
+        };
+      }
+      const current = branch.versions.find(
+        (v) => v.id === branch.activeVersionId,
+      );
+      const run = inlineRun(live, branch, tracked.get(branch.id));
+      if (
+        !current ||
+        !run ||
+        JSON.stringify(current.inlines) === JSON.stringify(run.inlines)
+      )
+        return branch;
+      readingsDirty = true;
+      return {
+        ...branch,
+        ...editedReading(
+          branch.versions,
+          current,
+          { ...current, inlines: run.inlines },
+          now,
+        ),
+        updatedAt: now,
+      };
+    });
+    tracked.clear();
+    if (readingsDirty) branchesData = { ...branchesData, branches };
+  };
+  session.onSaving(() => {
+    refreshReadings();
+    if (!readingsDirty) return null;
+    readingsDirty = false;
+    return serializeBranchesRecord(
+      session.documentId,
+      branchesData,
+      session.now(),
+    );
+  });
+
+  function trackEdit(
+    blockId: string,
+    old: string,
+    offset: number,
+    removed: number,
+    inserted: string,
+    except?: string,
+  ) {
+    const next = old.slice(0, offset) + inserted + old.slice(offset + removed);
+    const branches = branchesData.branches.map((branch): PassageBranch => {
+      if (
+        branch.kind !== "inline" ||
+        branch.scope.blockId !== blockId ||
+        branch.id === except
+      )
+        return branch;
+      const current = branch.versions.find(
+        (v) => v.id === branch.activeVersionId,
+      );
+      if (
+        !current ||
+        !resolveInlineSpan(
+          old,
+          tracked.get(branch.id) ?? inlinesText(current.inlines),
+          branch.scope,
+        )
+      )
+        return branch;
+      let scope: InlineBranchScope;
+      // Replacing a neighbouring reading is not typing at this one's edge.
+      if (
+        except &&
+        (offset + removed <= branch.scope.startOffset ||
+          offset >= branch.scope.endOffset)
+      ) {
+        const delta =
+          offset + removed <= branch.scope.startOffset
+            ? inserted.length - removed
+            : 0;
+        const startOffset = branch.scope.startOffset + delta;
+        const endOffset = branch.scope.endOffset + delta;
+        scope = {
+          ...branch.scope,
+          startOffset,
+          endOffset,
+          ...inlineContext(next, startOffset, endOffset),
+        };
+      } else {
+        scope = moveInlineScope(branch.scope, offset, removed, inserted, next);
+      }
+      tracked.set(branch.id, next.slice(scope.startOffset, scope.endOffset));
+      readingsDirty = true;
+      return { ...branch, scope };
+    });
+    branchesData = { ...branchesData, branches };
+  }
 
   const computeState = (): PassagesState => {
     const liveBlocks = readLiveBlocks(session);
@@ -612,9 +821,29 @@ function createPassagesController(
               ? transition.beforeScope
               : transition.afterScope;
           if (!isBranchScope(targetScope)) return;
+          const label =
+            direction === "undo"
+              ? transition.beforeLabel
+              : transition.afterLabel;
+          const rename = <T extends BlockBranchVersion | InlineBranchVersion>(
+            v: T,
+          ) =>
+            label !== undefined && v.id === targetVersionId
+              ? { ...v, label }
+              : v;
           let updated = false;
           const nextBranches = branchesData.branches.map((branch) => {
-            if (branch.id !== transition.branchId) return branch;
+            if (branch.id !== transition.branchId) {
+              const adjacent = transition.neighbours?.find(
+                (n) => n.id === branch.id,
+              );
+              if (!adjacent || branch.kind !== "inline") return branch;
+              const scope =
+                direction === "undo" ? adjacent.before : adjacent.after;
+              if (!isBranchScope(scope) || scope.kind !== "inline")
+                return branch;
+              return { ...branch, scope };
+            }
             if (!branch.versions.some((v) => v.id === targetVersionId)) {
               return branch;
             }
@@ -624,15 +853,29 @@ function createPassagesController(
                 ...branch,
                 scope: targetScope,
                 activeVersionId: targetVersionId,
+                versions: branch.versions.map(rename),
                 updatedAt: session.now(),
               };
             }
             if (branch.kind === "inline" && targetScope.kind === "inline") {
+              const block =
+                session.editor.children[
+                  findTopBlockIndex(session, targetScope.blockId)
+                ];
+              if (block)
+                tracked.set(
+                  branch.id,
+                  NodeApi.string(block).slice(
+                    targetScope.startOffset,
+                    targetScope.endOffset,
+                  ),
+                );
               updated = true;
               return {
                 ...branch,
                 scope: targetScope,
                 activeVersionId: targetVersionId,
+                versions: branch.versions.map(rename),
                 updatedAt: session.now(),
               };
             }
@@ -640,12 +883,33 @@ function createPassagesController(
           });
           if (updated) {
             branchesData = { ...branchesData, branches: nextBranches };
+            lastReadTree = undefined;
+            refreshReadings();
             emit();
             scheduleAutoPersist({ branches: true });
           }
         }
       },
+      onTextEdit: (point, removed, inserted) => {
+        if (
+          !hasBranchesRecord ||
+          !branchesData.branches.some((b) => b.kind === "inline")
+        )
+          return;
+        const position = pointOffsetInTopBlock(session, point);
+        if (!position) return;
+        const block = session.editor.children[position.topIndex];
+        if (block)
+          trackEdit(
+            position.blockId,
+            NodeApi.string(block),
+            position.offset,
+            removed,
+            inserted,
+          );
+      },
       onEditorChange: () => {
+        refreshReadings();
         const currentSel = readSelectionTarget(session);
         if (currentSel !== null) lastSelection = currentSel;
         const currentKey = liveTopBlockIds(session).join("\0");
@@ -713,6 +977,7 @@ function createPassagesController(
 
     loadStatus = "ready";
     loadError = null;
+    refreshReadings();
     emit();
   })();
 
@@ -720,6 +985,7 @@ function createPassagesController(
     check: "beats" | "branches" | "both",
   ): PassageError | null => {
     if (session.readOnly) return { kind: "read_only" };
+    refreshReadings();
     if (
       (check === "beats" || check === "both") &&
       unreadableBeats !== undefined
@@ -997,22 +1263,11 @@ function createPassagesController(
     PassageError
   > => {
     const liveBlocks = readLiveBlocks(session);
-    const liveIndexById = new Map(liveBlocks.map((b, i) => [b.id, i]));
-    const presentIndices = branch.scope.blockIds
-      .map((id) => liveIndexById.get(id))
-      .filter((i): i is number => i !== undefined)
-      .sort((a, b) => a - b);
-
-    if (presentIndices.length === 0) {
-      return err({
-        kind: "anchor_not_found",
-        reason: "The branched blocks are no longer in the document.",
-      });
-    }
-
-    const startIdx = presentIndices[0] as number;
-    const endIdx = presentIndices[presentIndices.length - 1] as number;
-    const currentLiveSlice = liveBlocks.slice(startIdx, endIdx + 1);
+    const run = blockRun(liveBlocks, branch.scope.blockIds);
+    if (!run || liveBlocks.length !== session.editor.children.length)
+      return err(separated);
+    const { start: startIdx, blocks: currentLiveSlice } = run;
+    const removeCount = currentLiveSlice.length;
 
     // Determine beat anchor carried by the replaced passage (if any).
     let inheritedBeat: string | null | undefined;
@@ -1031,31 +1286,19 @@ function createPassagesController(
       }
     }
 
-    // Snapshot any edits the writer made while a non-original alternative was active.
-    const now = session.now();
-    const nextVersions = branch.versions.map((ver) => {
-      if (ver.id !== branch.activeVersionId || ver.isOriginal) return ver;
-      return {
-        ...ver,
-        blocks: structuredClone(currentLiveSlice),
-        updatedAt: now,
-      };
-    });
-
+    const nextVersions = branch.versions;
     const replacementNodes = structuredClone(
       targetVersion.blocks,
     ) as unknown as Descendant[];
-    const removeCount = endIdx - startIdx + 1;
 
     session.editor.tf.withNewBatch(() => {
       session.editor.tf.withoutNormalizing(() => {
-        // Insert before removing so Slate never sees an empty document root.
-        session.editor.tf.insertNodes(replacementNodes, {
-          at: [startIdx + removeCount],
-        });
+        // Remove first within this unnormalised batch so a revision
+        // sharing IDs with its Original can return those exact IDs.
         for (let i = removeCount - 1; i >= 0; i--) {
           session.editor.tf.removeNodes({ at: [startIdx + i] });
         }
+        session.editor.tf.insertNodes(replacementNodes, { at: [startIdx] });
       });
     });
 
@@ -1117,6 +1360,14 @@ function createPassagesController(
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
+      ...(targetVersion.id === branch.activeVersionId
+        ? {
+            beforeLabel:
+              branch.versions.find((v) => v.id === targetVersion.id)?.label ??
+              targetVersion.label,
+            afterLabel: targetVersion.label,
+          }
+        : {}),
       afterVersionId: targetVersion.id,
       beforeScope: branch.scope,
       afterScope: nextScope,
@@ -1152,49 +1403,10 @@ function createPassagesController(
           "The block containing this branched selection no longer exists.",
       });
     }
-    const liveBlock = readLiveBlocks(session).find(
-      (b) => b.id === branch.scope.blockId,
-    );
-    if (!liveBlock || !isTextTopBlock(liveBlock)) {
-      return err({
-        kind: "anchor_not_found",
-        reason: "The block containing this branched selection is not text.",
-      });
-    }
-
-    const currentVersion = branch.versions.find(
-      (v) => v.id === branch.activeVersionId,
-    );
-    if (!currentVersion) {
-      return err({
-        kind: "not_found",
-        entity: "version",
-        id: branch.activeVersionId,
-      });
-    }
-
-    const fullText = inlinesText(liveBlock.children);
-    const activeText = inlinesText(currentVersion.inlines);
-    const span = resolveInlineSpan(fullText, activeText, branch.scope);
-    if (!span) {
-      return err({
-        kind: "anchor_not_found",
-        reason:
-          "Could not locate the active selection text inside its paragraph after manual edits.",
-      });
-    }
-
-    // Snapshot any inline edits made to a non-original active version.
-    const now = session.now();
-    const liveSlice = sliceInlines(liveBlock.children, span.start, span.end);
-    const nextVersions = branch.versions.map((ver) => {
-      if (ver.id !== branch.activeVersionId || ver.isOriginal) return ver;
-      return {
-        ...ver,
-        inlines: liveSlice,
-        updatedAt: now,
-      };
-    });
+    const span = inlineRun(readLiveBlocks(session), branch);
+    if (!span) return err(spanMissing);
+    const liveBlock = span.block;
+    const nextVersions = branch.versions;
 
     const nextChildren = spliceInlines(
       liveBlock.children,
@@ -1228,6 +1440,23 @@ function createPassagesController(
 
     const nextFullText = inlinesText(nextChildren);
     const nextTargetText = inlinesText(targetVersion.inlines);
+    const priorScopes = new Map(
+      branchesData.branches.map((b) => [b.id, b.scope]),
+    );
+    trackEdit(
+      branch.scope.blockId,
+      inlinesText(liveBlock.children),
+      span.start,
+      span.end - span.start,
+      nextTargetText,
+      branch.id,
+    );
+    const neighbours = branchesData.branches.flatMap((b) => {
+      const before = priorScopes.get(b.id);
+      return before && before !== b.scope
+        ? [{ id: b.id, before, after: b.scope }]
+        : [];
+    });
     const nextStart = span.start;
     const nextEnd = nextStart + nextTargetText.length;
     const ctx = inlineContext(nextFullText, nextStart, nextEnd);
@@ -1241,9 +1470,18 @@ function createPassagesController(
     };
 
     tagLastUndoBatch(session.editor, {
+      neighbours,
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
+      ...(targetVersion.id === branch.activeVersionId
+        ? {
+            beforeLabel:
+              branch.versions.find((v) => v.id === targetVersion.id)?.label ??
+              targetVersion.label,
+            afterLabel: targetVersion.label,
+          }
+        : {}),
       afterVersionId: targetVersion.id,
       beforeScope: branch.scope,
       afterScope: nextScope,
@@ -1352,22 +1590,14 @@ function createPassagesController(
       const versionId = makeVersionId();
 
       if (branch.kind === "blocks") {
-        const baseVersion =
-          branch.versions.find((v) => v.id === branch.activeVersionId) ??
-          branch.versions[0];
-        if (!baseVersion) {
-          return fail({
-            kind: "not_found",
-            entity: "version",
-            id: branch.activeVersionId,
-          });
-        }
+        const run = blockRun(readLiveBlocks(session), branch.scope.blockIds);
+        if (!run) return fail(separated);
         const blocks: TopBlock[] =
           options.blocks !== undefined && options.blocks.length > 0
             ? cloneBlocksWithFreshIds(options.blocks, makeBlockId)
             : options.text !== undefined
               ? parseTextToBlocks(options.text, makeBlockId)
-              : cloneBlocksWithFreshIds(baseVersion.blocks, makeBlockId);
+              : cloneBlocksWithFreshIds(run.blocks, makeBlockId);
 
         const newVersion: BlockBranchVersion = {
           id: versionId,
@@ -1391,22 +1621,14 @@ function createPassagesController(
         };
         emit();
       } else {
-        const baseVersion =
-          branch.versions.find((v) => v.id === branch.activeVersionId) ??
-          branch.versions[0];
-        if (!baseVersion) {
-          return fail({
-            kind: "not_found",
-            entity: "version",
-            id: branch.activeVersionId,
-          });
-        }
+        const run = inlineRun(readLiveBlocks(session), branch);
+        if (!run) return fail(spanMissing);
         const inlines: readonly Inline[] =
           options.inlines !== undefined
             ? normalizeInlines(options.inlines)
             : options.text !== undefined
               ? parseTextToInlines(options.text)
-              : structuredClone(baseVersion.inlines);
+              : structuredClone(run.inlines);
 
         const newVersion: InlineBranchVersion = {
           id: versionId,
@@ -1472,6 +1694,12 @@ function createPassagesController(
         });
       }
       const orderedIds = matched.map((b) => b.id);
+      if (
+        orderedIds.length !== idSet.size ||
+        liveBlocks.length !== session.editor.children.length ||
+        !blockRun(liveBlocks, orderedIds)
+      )
+        return fail(separated);
 
       // Reuse existing branch if one already covers these exact live blocks.
       const existing = branchesData.branches.find(
@@ -1789,7 +2017,7 @@ function createPassagesController(
               ? parseTextToBlocks(input.text, makeBlockId)
               : blockVer.blocks;
 
-        const updatedVersion: BlockBranchVersion = {
+        let updatedVersion: BlockBranchVersion = {
           ...blockVer,
           label: nextLabel,
           blocks: nextBlocks,
@@ -1801,73 +2029,19 @@ function createPassagesController(
           isActive &&
           (input.blocks !== undefined || input.text !== undefined)
         ) {
-          // Update the live document blocks in place as one undoable step.
-          const liveBlocks = readLiveBlocks(session);
-          const liveIndexById = new Map(liveBlocks.map((b, i) => [b.id, i]));
-          const present = branch.scope.blockIds
-            .map((id) => liveIndexById.get(id))
-            .filter((i): i is number => i !== undefined)
-            .sort((a, b) => a - b);
-          if (present.length > 0) {
-            const startIdx = present[0] as number;
-            const endIdx = present[present.length - 1] as number;
-            const removeCount = endIdx - startIdx + 1;
-
-            let inheritedBeat: string | null | undefined;
-            if (hasBeatsRecord && unreadableBeats === undefined) {
-              for (const b of liveBlocks.slice(startIdx, endIdx + 1)) {
-                const a = beatsData.anchors[b.id];
-                if (a !== undefined && a !== null) {
-                  inheritedBeat = a;
-                  break;
-                }
-              }
-            }
-
-            const replacement = cloneBlocksWithFreshIds(
-              nextBlocks,
-              makeBlockId,
-            ) as unknown as Descendant[];
-            session.editor.tf.withNewBatch(() => {
-              session.editor.tf.withoutNormalizing(() => {
-                session.editor.tf.insertNodes(replacement, {
-                  at: [startIdx + removeCount],
-                });
-                for (let i = removeCount - 1; i >= 0; i--) {
-                  session.editor.tf.removeNodes({ at: [startIdx + i] });
-                }
-              });
-            });
-            session.editor.tf.setSplittingOnce(true);
-
-            const insertedIds: string[] = [];
-            for (
-              let i = startIdx;
-              i < startIdx + replacement.length &&
-              i < session.editor.children.length;
-              i++
-            ) {
-              const node = session.editor.children[i];
-              if (ElementApi.isElement(node) && typeof node.id === "string") {
-                insertedIds.push(node.id);
-              }
-            }
-            nextScope = { ...branch.scope, blockIds: insertedIds };
-            if (
-              hasBeatsRecord &&
-              unreadableBeats === undefined &&
-              inheritedBeat !== undefined
-            ) {
-              const nextAnchors: Record<string, string | null> = {
-                ...beatsData.anchors,
-              };
-              for (const id of insertedIds) {
-                nextAnchors[id] = inheritedBeat;
-                anchorsChanged = true;
-              }
-              beatsData = { ...beatsData, anchors: nextAnchors };
-            }
-          }
+          const applied = applyBlockSwitch(branch, {
+            ...updatedVersion,
+            blocks: cloneBlocksWithFreshIds(nextBlocks, makeBlockId),
+          });
+          if (applied.isErr()) return fail(applied.error);
+          nextScope = applied.value.nextScope;
+          anchorsChanged = applied.value.anchorsChanged;
+          updatedVersion = {
+            ...updatedVersion,
+            blocks: readLiveBlocks(session).filter((b) =>
+              nextScope.blockIds.includes(b.id),
+            ),
+          };
         }
 
         const updatedBranch: PassageBranch = {
@@ -2112,6 +2286,8 @@ function createPassagesController(
     flush: async () => {
       await initialLoad;
       await pendingPersist;
+      refreshReadings();
+      if (readingsDirty) await session.flush();
       if (pendingDirtyBeats || pendingDirtyBranches) {
         const writeBeats = pendingDirtyBeats;
         const writeBranches = pendingDirtyBranches;

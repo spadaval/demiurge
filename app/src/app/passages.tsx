@@ -1003,30 +1003,35 @@ function AlternativeEditor({
   }) => Promise<void>;
   readonly onCancel: () => void;
 }) {
-  const [label, setLabel] = useState(version.label);
+  // A manuscript edit can refresh this version while its independent
+  // editor is open. Keep both texts until the writer can reconcile them.
+  const [opened] = useState(version);
+  const stale = opened !== version;
+  const [label, setLabel] = useState(opened.label);
   const editor = useMemo(() => {
     const initialValue: Value =
       branch.kind === "blocks"
         ? (structuredClone(
-            (version as BlockBranchVersion).blocks,
+            (opened as BlockBranchVersion).blocks,
           ) as unknown as Value)
         : ([
             {
               type: "p",
               id: "alt_inline_edit",
               children: structuredClone(
-                (version as InlineBranchVersion).inlines,
+                (opened as InlineBranchVersion).inlines,
               ),
             },
           ] as unknown as Value);
     return createDocumentEditor(initialValue, { readOnly: false });
-  }, [branch.kind, version]);
+  }, [branch.kind, opened]);
 
   const toggleMark = (mark: "bold" | "italic" | "strikethrough" | "code") => {
     editor.tf.toggleMark(mark);
   };
 
   const handleSave = () => {
+    if (stale) return;
     const validated = validateDocument(canonicalize(editor.children));
     if (validated.isErr()) return;
     if (branch.kind === "blocks") {
@@ -1103,11 +1108,18 @@ function AlternativeEditor({
         />
       </Plate>
 
+      {stale && (
+        <p role="alert">
+          This reading changed in the manuscript. Copy any edits here, then
+          reopen the version to edit the current text.
+        </p>
+      )}
       <div className="passages-form-actions">
         <button
           type="button"
           className="button button-primary"
           onClick={handleSave}
+          disabled={stale}
         >
           Save alternative
         </button>

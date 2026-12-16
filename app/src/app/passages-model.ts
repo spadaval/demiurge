@@ -461,99 +461,47 @@ export function spliceInlines(
   return normalizeInlines([...before, ...replacement, ...after]);
 }
 
-/**
- * Resolves the live `[start, end)` range of `activeText` inside `blockText`,
- * checking the stored offsets first and falling back to prefix/suffix context
- * scoring when edits shifted the span within the same block.
- */
+/** Never relocate a selection by searching for its text. An identical
+ * word elsewhere in the paragraph is not evidence of identity. */
 export function resolveInlineSpan(
   blockText: string,
   activeText: string,
   scope: InlineBranchScope,
 ): { readonly start: number; readonly end: number } | null {
+  const { startOffset: start, endOffset: end } = scope;
+  if (start < 0 || end < start || end > blockText.length) return null;
+  const context = inlineContext(blockText, start, end);
   if (
-    scope.startOffset >= 0 &&
-    scope.endOffset <= blockText.length &&
-    scope.endOffset >= scope.startOffset &&
-    blockText.slice(scope.startOffset, scope.endOffset) === activeText
-  ) {
-    return { start: scope.startOffset, end: scope.endOffset };
-  }
-
-  if (activeText === "") {
-    // Try exact prefix+suffix boundary.
-    if (scope.prefix !== "" || scope.suffix !== "") {
-      const needle = scope.prefix + scope.suffix;
-      const idx = blockText.indexOf(needle);
-      if (idx !== -1) {
-        const pos = idx + scope.prefix.length;
-        return { start: pos, end: pos };
-      }
-    }
-    if (scope.startOffset <= blockText.length) {
-      return { start: scope.startOffset, end: scope.startOffset };
-    }
+    context.prefix !== scope.prefix ||
+    context.suffix !== scope.suffix ||
+    blockText.slice(start, end) !== activeText
+  )
     return null;
-  }
-
-  const candidates: number[] = [];
-  let from = 0;
-  while (from <= blockText.length - activeText.length) {
-    const idx = blockText.indexOf(activeText, from);
-    if (idx === -1) break;
-    candidates.push(idx);
-    from = idx + 1;
-  }
-  if (candidates.length === 0) {
-    // Fallback when the writer edited the active inline text in place: if
-    // both surrounding context strings still uniquely bracket a span, use it.
-    if (scope.prefix !== "" && scope.suffix !== "") {
-      const pIdx = blockText.indexOf(scope.prefix);
-      if (pIdx !== -1 && blockText.indexOf(scope.prefix, pIdx + 1) === -1) {
-        const start = pIdx + scope.prefix.length;
-        const sIdx = blockText.indexOf(scope.suffix, start);
-        if (sIdx !== -1 && blockText.indexOf(scope.suffix, sIdx + 1) === -1) {
-          return { start, end: sIdx };
-        }
-      }
-    }
-    return null;
-  }
-  if (candidates.length === 1) {
-    const start = candidates[0] as number;
-    return { start, end: start + activeText.length };
-  }
-
-  let bestStart = candidates[0] as number;
-  let bestScore = -1;
-  for (const start of candidates) {
-    const end = start + activeText.length;
-    const left = blockText.slice(Math.max(0, start - CONTEXT_WINDOW), start);
-    const right = blockText.slice(end, end + CONTEXT_WINDOW);
-    const prefixMatch = commonSuffixLength(left, scope.prefix);
-    const suffixMatch = commonPrefixLength(right, scope.suffix);
-    const distance = Math.abs(start - scope.startOffset);
-    const score = (prefixMatch + suffixMatch) * 1000 - distance;
-    if (score > bestScore) {
-      bestScore = score;
-      bestStart = start;
-    }
-  }
-  return { start: bestStart, end: bestStart + activeText.length };
+  return { start, end };
 }
 
-function commonPrefixLength(a: string, b: string): number {
-  const len = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < len && a[i] === b[i]) i++;
-  return i;
-}
-
-function commonSuffixLength(a: string, b: string): number {
-  const len = Math.min(a.length, b.length);
-  let i = 0;
-  while (i < len && a[a.length - 1 - i] === b[b.length - 1 - i]) i++;
-  return i;
+/** Transform both ends through one UTF-16 edit. Insertion at either edge
+ * extends this reading. Replacing an entire selection is a removal followed
+ * by insertion at the collapsed boundary, including at offset zero. */
+export function moveInlineScope(
+  scope: InlineBranchScope,
+  offset: number,
+  removed: number,
+  inserted: string,
+  next: string,
+): InlineBranchScope {
+  const afterRemoval = (pos: number) =>
+    pos <= offset ? pos : Math.max(offset, pos - removed);
+  const start = afterRemoval(scope.startOffset);
+  const end = afterRemoval(scope.endOffset);
+  const startOffset = offset < start ? start + inserted.length : start;
+  const endOffset = offset <= end ? end + inserted.length : end;
+  return {
+    ...scope,
+    startOffset,
+    endOffset,
+    ...inlineContext(next, startOffset, endOffset),
+  };
 }
 
 /** Builds context prefix/suffix around `[start, end)` inside `blockText`. */
