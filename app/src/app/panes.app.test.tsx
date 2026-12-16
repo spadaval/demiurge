@@ -386,13 +386,23 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   // The other form follows the save.
   expect(field(left, "Name")?.value).toBe("Renamed on right");
 
-  await type(field(left, "Model"), "changed-on-left");
+  await type(field(left, "Default model"), "changed-on-left");
   await save(left);
   expect(services.generation.profile.get()).toMatchObject({
     label: "Renamed on right",
     model: "changed-on-left",
   });
-  expect(field(right, "Model")?.value).toBe("changed-on-left");
+  expect(field(right, "Default model")?.value).toBe("changed-on-left");
+
+  // An unsaved key belongs to the server the writer entered it for.
+  // Changing the destination in the other pane must never carry it over.
+  await type(field(left, "API key"), "draft-for-first-server");
+  await type(field(right, "Base URL"), "https://another.example/v1");
+  await save(right);
+  expect(field(left, "Base URL")?.value).toBe("https://another.example/v1");
+  expect(field(left, "API key")?.value).toBe("");
+  await save(left);
+  expect(services.generation.profile.get()?.apiKey).toBeUndefined();
 });
 
 test("Split right saves sizes that keep every pane at 420px or more", async () => {

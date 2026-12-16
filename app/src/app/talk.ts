@@ -201,9 +201,6 @@ function rebase(
   };
 }
 
-/** Room for a talk turn: the profile's sampler is set for prose continuations. */
-const TALK_SAMPLER = { max_tokens: 2000 };
-
 const IDLE: RunningTurn = {
   message: null,
   after: 0,
@@ -223,7 +220,10 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return current === null
         ? null
         : {
-            binding: { profile: current, sampler: TALK_SAMPLER, stream: true },
+            binding: {
+              profile: current,
+              stream: true,
+            },
             label: labelOf(current),
           };
     },

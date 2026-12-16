@@ -17,7 +17,7 @@ Four tools appear above the prose in scenes and articles.
 - **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
 - **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
 
-The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
+The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World File → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
 ## Try a different ending
 
@@ -29,9 +29,19 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 ## Choose models
 
-Under **Settings → Models & Samplers**, save a Writing profile. Agent & Talk and Brainstorm follow it until you save their own profiles. A small creative model can receive plain completion prompts with your guidance, while a chat model handles tool calls. For a small context window, enter its size in tokens and reserve output with `max_tokens`. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
+In **Settings → Providers**, save a connection and its default model once. Check the roles that can use it. A role can have several providers. The table shows which one is active for each role. Adding a provider to a role that already has one keeps the current choice active.
 
-Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI buttons use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
+Open a role, select a provider and choose **Save** to switch. For example, Writing and Agent & Talk can share one OpenRouter key and use different models. Each role remembers its model override, temperature, output limit and additional parameters for each provider. Instructions stay with the role when you switch.
+
+- **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
+- **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
+- **Brainstorm** controls suggestions such as names and lore.
+
+Existing worlds keep their connections. If a role used the Writing model, it starts with the same provider assigned explicitly. You can now change Writing without redirecting the other roles.
+
+For a small context window, enter its size in tokens and reserve room for output. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
+
+Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
 
 ### Local subscription edition
 

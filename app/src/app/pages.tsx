@@ -25,7 +25,7 @@ import { useNewTopic } from "./topics";
  * the primary button, with the other ways in beneath as text actions.
  */
 export function HomePage() {
-  const { environment, generation, manuscript, workspace, sidebar } =
+  const { environment, generation, manuscript, workspace, sidebar, models } =
     useServices();
   const profile = useStore(generation.profile);
   const state = useStore(manuscript.state);
@@ -112,7 +112,11 @@ export function HomePage() {
               onClick={() =>
                 void navigate({
                   to: "/settings",
-                  search: { section: "models" },
+                  search: {
+                    section: models.providers.get().providers.length
+                      ? "writing"
+                      : "models",
+                  },
                 })
               }
             >

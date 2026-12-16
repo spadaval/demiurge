@@ -64,7 +64,7 @@ export function DocumentTools({ session }: { session: DocumentSession }) {
 
 function Review({ session }: { session: DocumentSession }) {
   const { models } = useServices();
-  const profile = useStore(models.review);
+  const profile = useStore(models.agent);
   const { branches } = useStore(getPassagesController(session).state);
   return (
     <Bookkeeping

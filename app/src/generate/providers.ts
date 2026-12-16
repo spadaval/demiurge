@@ -1,0 +1,271 @@
+/** Provider secrets live once per world. Each role keeps a list of models,
+ * most recently selected first. Only the resolved profile reaches a request. */
+import { err, ok, type Result } from "neverthrow";
+import type { BackendProfile } from "~/llm/types";
+import { createStore, type Store } from "~/workspace/store";
+import type { KeyValueStore } from "~/workspace/tabs";
+import {
+  DEFAULT_SAMPLER,
+  labelOf,
+  type ModelRole,
+  type ProfileStore,
+  parseProfile,
+} from "./profile";
+
+export const ROLES = ["prose", "agent", "ideas"] as const;
+export type Provider = Pick<
+  BackendProfile,
+  "name" | "label" | "kind" | "baseUrl" | "apiKey" | "proxied" | "model"
+>;
+export type Assignment = Pick<
+  BackendProfile,
+  "sampler" | "model" | "layout" | "contextTokens"
+> & { provider: string };
+export type RoleSettings = {
+  name: string;
+  guidance: string;
+  models: readonly Assignment[];
+};
+export type Catalog = {
+  providers: readonly Provider[];
+  roles: Record<ModelRole, RoleSettings>;
+};
+
+export interface ProviderStore extends Store<Catalog> {
+  save(next: Catalog): Result<void, string>;
+  profiles: Record<ModelRole, ProfileStore>;
+}
+
+export function connection(profile: BackendProfile): Provider {
+  const { name, kind, baseUrl, model, apiKey, proxied } = profile;
+  return {
+    name,
+    label: labelOf(profile),
+    kind,
+    baseUrl,
+    ...(model ? { model } : {}),
+    ...(proxied ? { proxied: true } : apiKey ? { apiKey } : {}),
+  };
+}
+
+export function assignment(
+  provider: string,
+  profile: BackendProfile,
+): Assignment {
+  const { sampler, model, layout, contextTokens } = profile;
+  return {
+    provider,
+    sampler,
+    ...(model ? { model } : {}),
+    ...(layout ? { layout } : {}),
+    ...(contextTokens ? { contextTokens } : {}),
+  };
+}
+
+export function initialModel(provider: string, role: ModelRole): Assignment {
+  return {
+    provider,
+    sampler:
+      role === "agent"
+        ? { ...DEFAULT_SAMPLER, max_tokens: 2000 }
+        : DEFAULT_SAMPLER,
+  };
+}
+
+export function resolveProfile(
+  catalog: Catalog,
+  role: ModelRole,
+  choice = catalog.roles[role].models[0],
+): BackendProfile | null {
+  if (!choice) return null;
+  const { provider, ...model } = choice;
+  const source = catalog.providers.find((p) => p.name === provider);
+  if (!source) return null;
+  const { name, guidance } = catalog.roles[role];
+  return { ...source, ...model, name, ...(guidance ? { guidance } : {}) };
+}
+
+/** Updating a connection keeps the per-role choices. Checking a new role
+ * makes it available there without displacing the writer's current model. */
+export function updateProvider(
+  catalog: Catalog,
+  provider: Provider,
+  roles: readonly ModelRole[],
+): Catalog {
+  const providers = [...catalog.providers];
+  const index = providers.findIndex((p) => p.name === provider.name);
+  if (index < 0) providers.push(provider);
+  else providers[index] = provider;
+  const next = { ...catalog.roles };
+  for (const role of ROLES) {
+    const current = next[role];
+    const has = current.models.some((m) => m.provider === provider.name);
+    if (has === roles.includes(role)) continue;
+    next[role] = {
+      ...current,
+      models: has
+        ? current.models.filter((m) => m.provider !== provider.name)
+        : [...current.models, initialModel(provider.name, role)],
+    };
+  }
+  return { providers, roles: next };
+}
+
+export function selectModel(
+  catalog: Catalog,
+  role: ModelRole,
+  model: Assignment,
+  guidance: string,
+): Catalog {
+  const current = catalog.roles[role];
+  return {
+    ...catalog,
+    roles: {
+      ...catalog.roles,
+      [role]: {
+        ...current,
+        guidance,
+        models: [
+          model,
+          ...current.models.filter((m) => m.provider !== model.provider),
+        ],
+      },
+    },
+  };
+}
+
+function read(keyValue: KeyValueStore, key: string): unknown {
+  try {
+    return JSON.parse(keyValue.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
+}
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseCatalog(value: unknown): Catalog | null {
+  if (!record(value) || !Array.isArray(value.providers) || !record(value.roles))
+    return null;
+  const providers: Provider[] = [];
+  for (const raw of value.providers) {
+    const p = record(raw) && parseProfile({ ...raw, sampler: {} });
+    if (!p || providers.some((s) => s.name === p.name)) return null;
+    providers.push(connection(p));
+  }
+  const roles = {} as Catalog["roles"];
+  for (const role of ROLES) {
+    const data = value.roles[role];
+    if (
+      !record(data) ||
+      typeof data.name !== "string" ||
+      typeof data.guidance !== "string" ||
+      !Array.isArray(data.models)
+    )
+      return null;
+    const models: Assignment[] = [];
+    for (const raw of data.models) {
+      if (!record(raw)) return null;
+      const provider = providers.find((p) => p.name === raw.provider);
+      if (!provider || models.some((m) => m.provider === provider.name))
+        return null;
+      const p = parseProfile({ ...provider, model: undefined, ...raw });
+      if (!p) return null;
+      models.push(assignment(provider.name, p));
+    }
+    roles[role] = { name: data.name, guidance: data.guidance, models };
+  }
+  return { providers, roles };
+}
+
+/** Turn the old implicit Writing fallback into explicit assignments. Never
+ * combine accounts just because their URLs match. Keep stable request IDs. */
+function legacyCatalog(
+  primary: BackendProfile | null,
+  agent: BackendProfile | null,
+  ideas: BackendProfile | null,
+): Catalog {
+  const providers: Provider[] = [];
+  const roles = {} as Catalog["roles"];
+  for (const role of ROLES) {
+    const own = role === "prose" ? primary : role === "agent" ? agent : ideas;
+    const profile = own ?? primary;
+    const name =
+      own?.name ??
+      (primary && role === "ideas" ? `ideas-${primary.name}` : primary?.name) ??
+      `profile-${crypto.randomUUID()}`;
+    const settings: RoleSettings = {
+      name,
+      guidance: role === "agent" ? "" : (profile?.guidance ?? ""),
+      models: [],
+    };
+    if (profile) {
+      const provider = own ? role : "prose";
+      if (own)
+        providers.push(
+          connection({ ...own, name: provider, label: labelOf(own) }),
+        );
+      const model = assignment(provider, profile);
+      if (role === "agent") {
+        delete model.layout;
+        if (!own) model.sampler = { ...model.sampler, max_tokens: 2000 };
+      }
+      delete model.model;
+      settings.models = [model];
+    }
+    roles[role] = settings;
+  }
+  return { providers, roles };
+}
+
+export function createProviderStore(
+  keyValue: KeyValueStore,
+  worldId: string,
+): ProviderStore {
+  const key = `worldcrafter:${worldId}:backend-profile`;
+  const raw = read(keyValue, key);
+  const catalog =
+    parseCatalog(raw) ??
+    legacyCatalog(
+      parseProfile(raw),
+      parseProfile(read(keyValue, `${key}:agent`)),
+      parseProfile(read(keyValue, `${key}:ideas`)),
+    );
+  const state = createStore(catalog);
+  const profiles = {
+    prose: createStore(resolveProfile(catalog, "prose")),
+    agent: createStore(resolveProfile(catalog, "agent")),
+    ideas: createStore(resolveProfile(catalog, "ideas")),
+  };
+  return {
+    get: state.get,
+    subscribe: state.subscribe,
+    profiles,
+    save(next) {
+      try {
+        keyValue.setItem(key, JSON.stringify(next));
+      } catch (cause) {
+        return err(
+          `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
+        );
+      }
+      state.set({ ...next });
+      for (const role of ROLES) profiles[role].set(resolveProfile(next, role));
+      // Retire old copies of credentials only after the complete catalog is durable.
+      try {
+        for (const suffix of [":agent", ":ideas"]) {
+          if (
+            keyValue.getItem(key + suffix) !== null &&
+            keyValue.getItem(key + suffix) !== "null"
+          )
+            keyValue.setItem(key + suffix, "null");
+        }
+      } catch {
+        return err(
+          "Settings saved, but the browser could not clear the old provider credentials.",
+        );
+      }
+      return ok(undefined);
+    },
+  };
+}

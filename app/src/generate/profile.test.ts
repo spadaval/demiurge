@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { KeyValueStore } from "~/workspace/tabs";
+import { formOf, parseProfile, profileFromForm } from "./profile";
 import {
-  createProfileStore,
-  formOf,
-  parseProfile,
-  profileFromForm,
-  withFallback,
-} from "./profile";
+  assignment,
+  connection,
+  createProviderStore,
+  ROLES,
+  selectModel,
+  updateProvider,
+} from "./providers";
 
 const memory = (initial: Record<string, string> = {}) => {
   const data = new Map(Object.entries(initial));
@@ -20,8 +22,8 @@ const memory = (initial: Record<string, string> = {}) => {
 describe("backend profile", () => {
   test("is stored per world and read back", () => {
     const keyValue = memory();
-    const store = createProfileStore(keyValue, "w1");
-    expect(store.get()).toBeNull();
+    const store = createProviderStore(keyValue, "w1");
+    expect(store.profiles.prose.get()).toBeNull();
     const profile = profileFromForm(
       { ...formOf(null), apiKey: " sk-1 " },
       null,
@@ -35,19 +37,30 @@ describe("backend profile", () => {
         profile,
       )._unsafeUnwrap(),
     ).toMatchObject({ name: "p1", label: "Renamed", apiKey: "sk-1" });
-    store.save(profile)._unsafeUnwrap();
-    expect(store.get()).toEqual(profile);
-    expect(createProfileStore(keyValue, "w1").get()).toEqual(profile);
-    expect(createProfileStore(keyValue, "w2").get()).toBeNull();
+    store
+      .save(updateProvider(store.get(), connection(profile), ["prose"]))
+      ._unsafeUnwrap();
+    const saved = store.profiles.prose.get();
+    expect(saved).toEqual({
+      ...profile,
+      name: expect.stringMatching(/^profile-/),
+    });
+    expect(createProviderStore(keyValue, "w1").profiles.prose.get()).toEqual(
+      saved,
+    );
+    expect(createProviderStore(keyValue, "w2").profiles.prose.get()).toBeNull();
     expect(profile.apiKey).toBe("sk-1");
   });
 
   test("anything unreadable counts as not set up", () => {
     const key = "worldcrafter:w1:backend-profile";
     for (const stored of ["{", "null", '{"name":"x"}', "[1]"]) {
-      expect(createProfileStore(memory({ [key]: stored }), "w1").get()).toBe(
-        null,
-      );
+      expect(
+        createProviderStore(
+          memory({ [key]: stored }),
+          "w1",
+        ).profiles.prose.get(),
+      ).toBe(null);
     }
     expect(
       parseProfile({
@@ -74,10 +87,14 @@ describe("backend profile", () => {
         throw new Error("quota");
       },
     };
-    const store = createProfileStore(keyValue, "w1");
+    const store = createProviderStore(keyValue, "w1");
     const profile = profileFromForm(formOf(null), null)._unsafeUnwrap();
-    expect(store.save(profile)._unsafeUnwrapErr()).toContain("quota");
-    expect(store.get()).toBeNull();
+    expect(
+      store
+        .save(updateProvider(store.get(), connection(profile), ["prose"]))
+        ._unsafeUnwrapErr(),
+    ).toContain("quota");
+    expect(store.profiles.prose.get()).toBeNull();
   });
 
   test("the form says what is wrong with it", () => {
@@ -133,37 +150,94 @@ describe("backend profile", () => {
   });
 });
 
-test("model assignments follow the primary profile until overridden and reset independently", () => {
+test("a shared provider is stored once and each role switches independently", () => {
   const kv = memory();
-  const base = createProfileStore(kv, "w");
-  const agent = createProfileStore(kv, "w", "agent");
-  const review = withFallback(agent, base);
-  const ideas = createProfileStore(kv, "w", "ideas");
-  const writer = profileFromForm(
+  const store = createProviderStore(kv, "w");
+  const first = profileFromForm(
+    { ...formOf(null), apiKey: "first-key", model: "alpha" },
+    null,
+  )._unsafeUnwrap();
+  const second = profileFromForm(
     {
       ...formOf(null),
-      layout: "completion",
-      contextTokens: "4096",
-      guidance: "Close third.",
+      name: "Other",
+      baseUrl: "https://provider.example/v1",
+      model: "beta",
     },
     null,
   )._unsafeUnwrap();
-  let changes = 0;
-  const stop = review.subscribe(() => changes++);
-  base.save(writer);
-  expect(review.get()).toEqual(writer);
-  agent.save({
-    name: "pi",
-    kind: "generic",
-    baseUrl: writer.baseUrl,
-    sampler: {},
+  const a = updateProvider(store.get(), connection(first), ROLES);
+  const b = updateProvider(a, connection(second), ["agent", "ideas"]);
+  const next = selectModel(
+    b,
+    "ideas",
+    assignment(second.name, {
+      ...second,
+      model: "variety",
+      sampler: { top_p: 0.75 },
+    }),
+    "Be concrete.",
+  );
+  store.save(next)._unsafeUnwrap();
+  expect(
+    kv.data.get("worldcrafter:w:backend-profile")?.split("first-key"),
+  ).toHaveLength(2);
+  const again = createProviderStore(kv, "w");
+  expect(again.get()).toEqual(next);
+  expect(again.profiles.prose.get()?.model).toBe("alpha");
+  expect(again.profiles.agent.get()?.model).toBe("alpha");
+  expect(again.profiles.ideas.get()).toMatchObject({
+    model: "variety",
+    guidance: "Be concrete.",
+    sampler: { top_p: 0.75 },
   });
-  ideas.save({ ...writer, name: "ideas" });
-  expect(createProfileStore(kv, "w", "agent").get()?.name).toBe("pi");
-  expect(createProfileStore(kv, "w").get()).toEqual(writer);
-  agent.clear();
-  expect(review.get()).toEqual(writer);
-  expect(ideas.get()?.name).toBe("ideas");
-  expect(changes).toBe(3);
-  stop();
+  again
+    .save(
+      updateProvider(
+        again.get(),
+        connection({ ...first, model: "revised", apiKey: "new-key" }),
+        ROLES,
+      ),
+    )
+    ._unsafeUnwrap();
+  expect(again.profiles.prose.get()?.model).toBe("revised");
+  expect(again.profiles.agent.get()?.apiKey).toBe("new-key");
+  expect(again.profiles.ideas.get()?.model).toBe("variety");
+  expect(again.get().roles.ideas.models).toHaveLength(2);
+});
+
+test("legacy roles retain identity, credentials and effective defaults across migration", () => {
+  const key = "worldcrafter:w:backend-profile";
+  const writing = profileFromForm(
+    {
+      ...formOf(null),
+      layout: "completion",
+      guidance: "Close third.",
+      apiKey: "old-key",
+    },
+    null,
+  )._unsafeUnwrap();
+  const ideas = {
+    ...writing,
+    name: "ideas",
+    apiKey: "other-key",
+    model: "creative",
+  };
+  const kv = memory({
+    [key]: JSON.stringify(writing),
+    [`${key}:ideas`]: JSON.stringify(ideas),
+  });
+  const store = createProviderStore(kv, "w");
+  expect(store.get().providers).toHaveLength(2);
+  expect(store.profiles.prose.get()).toEqual(writing);
+  expect(store.profiles.agent.get()).toMatchObject({
+    name: writing.name,
+    sampler: { max_tokens: 2000 },
+  });
+  expect(store.profiles.agent.get()?.layout).toBeUndefined();
+  expect(store.profiles.ideas.get()).toEqual(ideas);
+  store.save(store.get())._unsafeUnwrap();
+  const restored = createProviderStore(kv, "w");
+  expect(restored.get()).toEqual(store.get());
+  expect(kv.data.get(`${key}:ideas`)).toBe("null");
 });

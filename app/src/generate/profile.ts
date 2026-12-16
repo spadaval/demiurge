@@ -7,12 +7,9 @@
  * out of stored requests, and so out of provenance. A proxied profile keeps
  * none: the Worker adds it from its secrets (`worker/proxy.ts`).
  *
- * A primary profile per world, with optional overrides per job. Requests carry the profile's `name`, a
- * stable identifier minted when it is first saved; what the writer calls it
- * is its `label`, which they can change freely. A request made before the
- * profile moved to another server is retargeted when it is sent again
- * (`Generator.regenerate`), since `checkRequest` sends a profile's key only
- * to that profile's own URL.
+ * The provider catalog resolves a profile for each role. The role keeps
+ * its stable name across provider changes so earlier requests can be
+ * retargeted and Talk defaults stay with that role.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -22,8 +19,7 @@ import type {
   JsonValue,
   Sampler,
 } from "~/llm/types";
-import { createStore, type Store } from "~/workspace/store";
-import type { KeyValueStore } from "~/workspace/tabs";
+import type { Store } from "~/workspace/store";
 
 export const BACKEND_KINDS: readonly { kind: BackendKind; label: string }[] = [
   { kind: "llamacpp", label: "llama.cpp" },
@@ -31,14 +27,7 @@ export const BACKEND_KINDS: readonly { kind: BackendKind; label: string }[] = [
   { kind: "generic", label: "Other" },
 ];
 
-export interface ProfileStore extends Store<BackendProfile | null> {
-  /** Saves the world's profile; Err with the reason if the browser refused. */
-  save(profile: BackendProfile): Result<void, string>;
-  clear(): Result<void, string>;
-}
-
-// Keeps the old product name: renaming it would strand existing data.
-const keyFor = (worldId: string) => `worldcrafter:${worldId}:backend-profile`;
+export type ProfileStore = Store<BackendProfile | null>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,53 +73,6 @@ export function parseProfile(value: unknown): BackendProfile | null {
 const validLimit = (tokens: number) =>
   Number.isInteger(tokens) && tokens >= 1024 && tokens <= 10_000_000;
 export type ModelRole = "prose" | "agent" | "ideas";
-export function createProfileStore(
-  keyValue: KeyValueStore,
-  worldId: string,
-  role: ModelRole = "prose",
-): ProfileStore {
-  const key = keyFor(worldId) + (role === "prose" ? "" : `:${role}`);
-  let stored: unknown = null;
-  try {
-    stored = JSON.parse(keyValue.getItem(key) ?? "null");
-  } catch {
-    // Unreadable counts as not set up; the writer sets it up again.
-  }
-  const store = createStore(parseProfile(stored));
-  function persist(profile: BackendProfile | null): Result<void, string> {
-    try {
-      keyValue.setItem(key, JSON.stringify(profile));
-    } catch (cause) {
-      return err(
-        `The browser refused to store the model settings (${cause instanceof Error ? cause.message : String(cause)}).`,
-      );
-    }
-    store.set(profile);
-    return ok(undefined);
-  }
-  return {
-    get: store.get,
-    subscribe: store.subscribe,
-    save: persist,
-    clear: () => persist(null),
-  };
-}
-
-export function withFallback(
-  override: ProfileStore,
-  base: ProfileStore,
-): ProfileStore {
-  return {
-    ...override,
-    get: () => override.get() ?? base.get(),
-    subscribe(listener) {
-      const off = [override.subscribe(listener), base.subscribe(listener)];
-      return () => {
-        for (const unsubscribe of off) unsubscribe();
-      };
-    },
-  };
-}
 
 /** The profile form's fields, as typed. */
 export interface ProfileForm {
@@ -166,8 +108,9 @@ export function formOf(profile: BackendProfile | null): ProfileForm {
   };
 }
 
-export const labelOf = (profile: BackendProfile): string =>
-  profile.label ?? profile.name;
+export const labelOf = (
+  profile: Pick<BackendProfile, "name" | "label">,
+): string => profile.label ?? profile.name;
 
 /**
  * The profile a form describes, or the first problem with it, for the

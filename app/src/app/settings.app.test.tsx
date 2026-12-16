@@ -13,6 +13,7 @@ import { errAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
+import { createProviderStore } from "~/generate/providers";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "~/workspace/connection";
@@ -189,14 +190,16 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   await render("/settings");
   expect(query(".settings-title")?.textContent).toBe("Settings");
   const sections = [
-    "Models & Samplers",
-    "Agent & Prompt Defaults",
+    "Providers",
+    "Writing",
+    "Agent & Talk",
+    "Brainstorm",
     "World File",
   ];
   expect(texts(".settings-index-link")).toEqual(sections);
-  expect(texts(".settings-section-label")).toEqual(sections);
+
   expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
-    "Models & Samplers",
+    "Providers",
   );
   expect(texts(".tab-strip [aria-current], .tab-strip .tab-title")).toContain(
     "Settings",
@@ -210,7 +213,7 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   );
 });
 
-test("/model redirects to Settings at Models", async () => {
+test("/model redirects to Settings at Providers", async () => {
   const { history } = await render("/model");
   await until(() => history.location.pathname === "/settings", "the redirect");
   expect(history.location.search).toContain("section=models");
@@ -255,13 +258,11 @@ test("Test connection checks the form as shown, unsaved edits included, and says
   ).toStartWith("Couldn't reach a model server");
 });
 
-test("Agent & Prompt Defaults edits what every new session starts from", async () => {
+test("Agent & Talk edits the defaults for new sessions with the selected provider", async () => {
   const settings = withProfile();
   const { services } = await render("/settings", { settings });
   const defaults = section("defaults");
-  expect(defaults?.textContent).toContain(
-    "Every new session with Fake starts from this.",
-  );
+  expect(defaults?.textContent).toContain("Fake · Active");
   expect(field("Step limit", defaults)?.value).toBe(String(DEFAULT_MAX_STEPS));
 
   await type(field("Step limit", defaults), "0");
@@ -274,7 +275,7 @@ test("Agent & Prompt Defaults edits what every new session starts from", async (
   await type(field("Step limit", defaults), "20");
   await click(button("Save", defaults));
   expect(defaults?.querySelector("output")?.textContent).toBe(
-    "Saved as the default.",
+    "Saved for this world.",
   );
   expect(services.talk.defaults.get(PROFILE.name, "plan")).toMatchObject({
     systemPrompt: "Plan in one line.",
@@ -282,11 +283,132 @@ test("Agent & Prompt Defaults edits what every new session starts from", async (
   });
 });
 
-test("with no model set up, the defaults wait for one", async () => {
-  await render("/settings");
-  expect(section("defaults")?.textContent).toContain(
-    "Choose a model in Models",
+test("agent instructions can be saved before adding any providers", async () => {
+  const settings = keyValue();
+  const { services } = await render("/settings?section=defaults", { settings });
+  const defaults = section("defaults");
+  expect(defaults?.hidden).toBe(false);
+  await type(field("System prompt", defaults), "Keep it short.");
+  await click(button("Save", defaults));
+  const again = createProviderStore(settings, "w1");
+  expect(
+    services.talk.defaults.get(again.get().roles.agent.name, "plan")
+      .systemPrompt,
+  ).toBe("Keep it short.");
+  await click(button("Set up a provider", defaults));
+  expect(section("models")?.hidden).toBe(false);
+  await click(button("Save", section("models")));
+  expect(services.models.agent.get()?.name).toBe(again.get().roles.agent.name);
+});
+
+async function choose(
+  select: HTMLSelectElement | null | undefined,
+  value: string,
+) {
+  if (!select) throw new Error("no selector");
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+test("add a second provider to two roles, activate it for one, and keep their assignments on reload", async () => {
+  const settings = withProfile();
+  const { services } = await render("/settings", { settings });
+  const providers = section("models");
+  const agent = section("defaults");
+  const nav = query(".settings-index");
+  await click(button("Agent & Talk", nav));
+  await type(field("System prompt", agent), "Explain changes.");
+  await click(button("Providers", nav));
+  await click(button("Add provider", providers));
+  await type(field("Name", providers), "Second");
+  await type(field("Default model", providers), "alternate");
+  const checks = queryAllRoles(providers);
+  await click(checks?.[1] ?? null);
+  await click(checks?.[2] ?? null);
+  await click(button("Save", providers));
+  const other = services.models.providers
+    .get()
+    .providers.find((p) => p.label === "Second");
+  if (!other) throw new Error("missing provider");
+  expect(services.models.agent.get()?.model).toBe(PROFILE.model);
+  await click(button("Agent & Talk", nav));
+  expect(field("System prompt", agent)?.value).toBe("Explain changes.");
+  const picker = agent?.querySelector("select");
+  await choose(picker, other.name);
+  await type(field("Model override", agent), "tools");
+  await type(field("Temperature", agent), "0.4");
+  await type(field("Sampler JSON", agent), '{"top_p":0.6}');
+  await click(button("Save", agent));
+  expect(services.models.agent.get()).toMatchObject({
+    name: PROFILE.name,
+    model: "tools",
+    sampler: { temperature: 0.4, top_p: 0.6 },
+  });
+  expect(services.models.ideas.get()?.model).toBe(PROFILE.model);
+  expect(services.generation.profile.get()?.model).toBe(PROFILE.model);
+  const restored = createProviderStore(settings, "w1");
+  expect(restored.get().roles.ideas.models).toHaveLength(2);
+  expect(restored.get().roles.agent.models).toHaveLength(2);
+  expect(restored.profiles.agent.get()).toEqual(services.models.agent.get());
+  await choose(picker, "prose");
+  await click(button("Save", agent));
+  expect(services.models.agent.get()?.model).toBe(PROFILE.model);
+  expect(field("System prompt", agent)?.value).toBe("Explain changes.");
+  await choose(picker, other.name);
+  expect(field("Model override", agent)?.value).toBe("tools");
+  expect(field("Temperature", agent)?.value).toBe("0.4");
+});
+
+test("provider drafts stay separate and unassigning a role never silently uses Writing", async () => {
+  const { services } = await render("/settings", { settings: withProfile() });
+  const connections = section("models");
+  await type(field("API key", connections), "draft-key");
+  await click(button("Add provider", connections));
+  expect(field("API key", connections)?.value).toBe("");
+  await type(field("Name", connections), "Another");
+  await click(query(".provider-list button"));
+  expect(field("API key", connections)?.value).toBe("draft-key");
+  await click(button("Add provider", connections));
+  expect(field("Name", connections)?.value).toBe("Another");
+  await click(query(".provider-list button"));
+  await click(queryAllRoles(connections)[1] ?? null);
+  await click(queryAllRoles(connections)[2] ?? null);
+  await click(button("Save", connections));
+  expect(services.models.agent.get()).toBeNull();
+  expect(services.models.ideas.get()).toBeNull();
+  expect(services.generation.profile.get()?.apiKey).toBe("draft-key");
+});
+function queryAllRoles(scope: HTMLElement | null) {
+  return (
+    scope?.querySelectorAll<HTMLInputElement>("input[type=checkbox]") ?? []
   );
+}
+
+test("read-only settings show assignments but cannot save providers or roles", async () => {
+  await render("/settings", { settings: withProfile(), readOnly: true });
+  for (const id of ["models", "defaults", "ideas", "writing"]) {
+    expect(button("Save", section(id))?.disabled).toBe(true);
+    expect(section(id)?.querySelector("fieldset")?.disabled).toBe(true);
+  }
+  expect(button("Add provider", section("models"))?.disabled).toBe(true);
+});
+
+test("invalid sampler edits stay visible across sections without changing the saved role", async () => {
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(),
+  });
+  const writing = section("writing");
+  await type(field("Sampler JSON", writing), "{");
+  await click(button("Save", writing));
+  expect(writing?.querySelector("[role=alert]")?.textContent).toContain(
+    "valid JSON",
+  );
+  await click(button("Brainstorm", query(".settings-index")));
+  await click(button("Writing", query(".settings-index")));
+  expect(field("Sampler JSON", writing)?.value).toBe("{");
+  expect(services.generation.profile.get()?.sampler).toEqual(PROFILE.sampler);
 });
 
 test("Import JSON… leaves the live app for the import page", async () => {

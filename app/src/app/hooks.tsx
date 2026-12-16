@@ -5,6 +5,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ProfileStore } from "~/generate/profile";
+import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import type { Store } from "~/workspace/store";
@@ -42,7 +43,7 @@ export interface AppServices {
     fetch?: Fetch;
     agent: ProfileStore;
     ideas: ProfileStore;
-    review: ProfileStore;
+    providers: ProviderStore;
   };
   /**
    * The story bible, live: the World inspector, the scene apparatus and the
