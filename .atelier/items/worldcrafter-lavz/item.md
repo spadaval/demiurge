@@ -18,6 +18,14 @@ created_at: 2026-12-16T17:45:06.712Z
 
 ## Goal
 
+A writer can explore alternatives to a World, inspect a proposal and recover earlier work. Ordinary Git can read the same committed history without Demiurge or a server.
+
 ## Ready for review
 
+- [ ] Record automatic and named checkpoints of the existing working store as Git objects, with stable record paths, atomic head updates and no keys or UI state.
+- [ ] Fork, switch, compare and recover drafts in the web app. Track a proposal across revisions and adopt changes without losing intervening work.
+- [ ] Move history out of browser storage and back. Verify native Git interoperability, offline use, error handling and the existing suite.
+
 ## Scope
+
+The local revision layer, workspace controls and portable Git workflow. Preserve the default IndexedDB world and JSON transfers. No hosted sync, automatic merge or remote credentials.
