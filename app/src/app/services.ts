@@ -17,7 +17,7 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createSidebarStore } from "./sidebar";
-import { createAppTalk } from "./talk";
+import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
@@ -104,6 +104,9 @@ export async function createAppServices(
   appUpdate.addGuard(() => {
     if (generation.isBusy() || talk.running.get().size > 0) {
       return "Finish or stop generation before reloading this tab.";
+    }
+    if ([...talk.nextTurns.get().values()].some(nextEdited)) {
+      return "Send or discard the edited Talk request before reloading.";
     }
     if (titleDrafts.hasPending()) {
       return "Save or finish the edited title before reloading this tab.";

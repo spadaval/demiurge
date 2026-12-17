@@ -18,6 +18,7 @@ import {
 } from "./app-update";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
+import { offerRewriteAlternative } from "./passages-controller";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 
@@ -765,5 +766,133 @@ describe("UpdateNotice and safe reload guards", () => {
         ?.click();
     });
     await until(() => reloads === 1, "reload after saving Settings");
+  });
+});
+
+describe("Edits outside the manuscript autosave", () => {
+  async function openEditor() {
+    let reloads = 0;
+    const update = createAppUpdate({
+      pageBuild: "old",
+      serviceWorker: new FakeServiceWorkerContainer({
+        controller: new FakeWorker("new"),
+      }),
+      reload: () => reloads++,
+    });
+    activeUpdates.push(update);
+    update.start();
+    const { workspace, services } = await renderApp({
+      appUpdate: update,
+      settings: keyValue({
+        "worldcrafter:w1:backend-profile": JSON.stringify(PROFILE),
+      }),
+    });
+    await until(() =>
+      Boolean(
+        container?.querySelector(".prose") &&
+          container.querySelector(".update-notice"),
+      ),
+    );
+    const session = workspace.session("doc1");
+    if (!session) throw new Error("Document did not open");
+    async function click(label: string, within = "") {
+      const button = Array.from(
+        container?.querySelectorAll<HTMLButtonElement>(`${within} button`) ??
+          [],
+      ).find((b) => b.textContent?.trim() === label);
+      if (!button || button.disabled)
+        throw new Error(`Unavailable button: ${label}`);
+      await act(async () => button.click());
+    }
+    async function blocked(reason: string) {
+      expect(workspace.hasUnsavedChanges()).toBe(false);
+      await click("Reload this tab");
+      expect(reloads).toBe(0);
+      expect(container?.querySelector(".update-notice")?.textContent).toContain(
+        reason,
+      );
+    }
+    async function allowed() {
+      await click("Reload this tab");
+      expect(reloads).toBe(1);
+    }
+    return { session, services, click, blocked, allowed };
+  }
+
+  test("a beat draft survives a reload attempt even after collapsing the outline, then saving releases the guard", async () => {
+    const { click, blocked, allowed } = await openEditor();
+    await click("Outline & versions");
+    await click("+ Beat");
+    const name =
+      container?.querySelector<HTMLInputElement>("#beat-name-create") ?? null;
+    await typeField(name, "The bells ring");
+    await click("Outline & versions");
+    await blocked("beat");
+    expect(name?.value).toBe("The bells ring");
+    await click("Outline & versions");
+    await click("Add beat");
+    await until(
+      () => !container?.querySelector("#beat-name-create"),
+      "beat saved",
+    );
+    await allowed();
+  });
+
+  test("an edited request stays open until the writer discards the edits", async () => {
+    const { services, click, blocked, allowed } = await openEditor();
+    await act(async () => services.generation.openRequest("doc1"));
+    const prompt =
+      container?.querySelector<HTMLTextAreaElement>(
+        ".context-viewer textarea",
+      ) ?? null;
+    await typeField(prompt, "Keep the original ending.");
+    await blocked("model request");
+    expect(prompt?.value).toBe("Keep the original ending.");
+    await click("Discard edits", ".context-viewer");
+    await allowed();
+  });
+
+  test("an independent alternative edit blocks the update until cancelled", async () => {
+    const { session, click, blocked, allowed } = await openEditor();
+    await click("Outline & versions");
+    await act(async () => {
+      (
+        await offerRewriteAlternative(session, {
+          target: { kind: "blocks", blockIds: ["p1"] },
+          text: "A new opening.",
+        })
+      )._unsafeUnwrap();
+    });
+    await click("Edit", ".passages-section");
+    await typeField(
+      container?.querySelector<HTMLInputElement>(
+        '[aria-label="Alternative label"]',
+      ) ?? null,
+      "Working title",
+    );
+    await blocked("alternative");
+    await click("Cancel", ".passages-alt-editor");
+    await allowed();
+  });
+
+  test("a citation draft blocks the update until cancelled", async () => {
+    const { session, click, blocked, allowed } = await openEditor();
+    await click("Links & citations");
+    await act(async () => {
+      session.editor.tf.select({
+        anchor: { path: [0, 0], offset: 0 },
+        focus: { path: [0, 0], offset: 4 },
+      });
+    });
+    await click("+ Cite selection");
+    await typeField(
+      container?.querySelector<HTMLInputElement>(
+        '[aria-label="Citation title"]',
+      ) ?? null,
+      "A reference",
+    );
+    await blocked("citation");
+    await click("Cancel", ".sources-cite-form");
+    await allowed();
   });
 });

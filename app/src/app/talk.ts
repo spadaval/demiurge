@@ -577,3 +577,11 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
   };
 }
+
+/** Whether the writer has edited the next turn's request. */
+export function nextEdited(next: NextTurn | undefined): boolean {
+  if (next?.kind !== "ready") return false;
+  return (
+    JSON.stringify(next.draft) !== JSON.stringify(nextTurnDraft(next.base))
+  );
+}

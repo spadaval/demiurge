@@ -2,13 +2,13 @@ import {
   createContext,
   type ReactNode,
   useContext,
-  useLayoutEffect,
   useSyncExternalStore,
 } from "react";
 import type { ProfileStore } from "~/generate/profile";
 import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
@@ -73,7 +73,13 @@ export function AppProviders({
   services: AppServices;
   children: ReactNode;
 }) {
-  return <ServicesContext value={services}>{children}</ServicesContext>;
+  return (
+    <ServicesContext value={services}>
+      <ReloadGuards value={services.appUpdate.addGuard}>
+        {children}
+      </ReloadGuards>
+    </ServicesContext>
+  );
 }
 
 export function useServices(): AppServices {
@@ -87,15 +93,4 @@ export const useEnvironment = (): Environment => useServices().environment;
 
 export function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get);
-}
-
-/**
- * Registers a reload guard while mounted: when `reason` is non-null, the
- * tab's update reload action stops and shows `reason` instead of discarding work.
- */
-export function useReloadGuard(reason: string | null) {
-  const { appUpdate } = useServices();
-  useLayoutEffect(() => {
-    if (reason !== null) return appUpdate.addGuard(() => reason);
-  }, [appUpdate, reason]);
 }

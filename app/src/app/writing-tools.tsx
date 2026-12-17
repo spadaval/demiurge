@@ -10,8 +10,9 @@ import {
   samplerOf,
 } from "~/generate/provenance";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import type { WritingResult } from "./generation";
-import { useReloadGuard, useServices, useStore } from "./hooks";
+import { useServices, useStore } from "./hooks";
 import {
   beatAnchoredBlocks,
   getPassagesController,

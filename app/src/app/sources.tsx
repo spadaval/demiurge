@@ -13,6 +13,7 @@ import {
   type TextBlock,
 } from "~/talk/passage";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import { selectedPassage } from "./anchored-talk";
 import { useOpenBeside } from "./beside";
 import { describeStorageError } from "./environment";
@@ -331,11 +332,22 @@ export function Sources({ session }: { session: DocumentSession }) {
   const [draft, setDraft] = useState<CitationDraft | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
 
+  const [original, setOriginal] = useState<CitationDraft | null>(null);
+  function startCitation(input: CitationDraft) {
+    setOriginal(input);
+    setDraft(input);
+    setDraftError(null);
+  }
+  useReloadGuard(() =>
+    draft && JSON.stringify(draft) !== JSON.stringify(original)
+      ? "Save or cancel the citation in Links & citations before reloading."
+      : null,
+  );
+
   const openNewCitation = () => {
     const passage = snapshot.selection;
     if (passage === null) return;
-    setDraftError(null);
-    setDraft({
+    startCitation({
       id: null,
       createdAt: null,
       passage,
@@ -349,8 +361,7 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   const openEditCitation = (citation: Citation) => {
-    setDraftError(null);
-    setDraft({
+    startCitation({
       id: citation.id,
       createdAt: citation.createdAt,
       passage: citation.passage,

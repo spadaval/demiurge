@@ -22,7 +22,8 @@ import {
 } from "~/generate/providers";
 import { describeConnection } from "~/llm/connection";
 import type { BackendProfile } from "~/llm/types";
-import { useReloadGuard, useServices, useStore } from "./hooks";
+import { useReloadGuard } from "~/workspace/reload-guard";
+import { useServices, useStore } from "./hooks";
 import { ProviderFields } from "./provider-fields";
 import {
   hasSamplerDraft,

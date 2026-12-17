@@ -10,12 +10,12 @@ import {
   prepareSuggestionCommand,
   runBookkeeping,
 } from "~/agent/bookkeeping";
-
 import { labelOf } from "~/generate/profile";
 import type { BackendProfile, Fetch } from "~/llm/types";
 import type { EditWarnings } from "~/story/tools";
 import type { DocumentSession } from "~/workspace/document-session";
-import { useReloadGuard, useServices, useStore } from "./hooks";
+import { useReloadGuard } from "~/workspace/reload-guard";
+import { useServices, useStore } from "./hooks";
 import "./bookkeeping.css";
 
 const DEFAULT_IDLE_DELAY_MS = 12_000;
