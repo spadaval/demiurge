@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-p7x1
 title: Let each tab update Demiurge without closing the others
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
