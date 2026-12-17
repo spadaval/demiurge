@@ -46,3 +46,4 @@ Round 1 identified local editors that hold work outside the manuscript save queu
 ### Responses
 
 - 1-7n7g.1: fixed in c017ba3a7afe220ec89cc604aab1a600933e15e7
+- 2-pww2.2: fixed in 6e225240fd16a97c13013a4f8821d8c1fbeaed03
