@@ -105,6 +105,9 @@ export async function createAppServices(
     if (generation.isBusy() || talk.running.get().size > 0) {
       return "Finish or stop generation before reloading this tab.";
     }
+    if (bible.edits.pending() || talk.hasPendingEdits()) {
+      return "An edit is still saving. Try reloading once it finishes.";
+    }
     if ([...talk.nextTurns.get().values()].some(nextEdited)) {
       return "Send or discard the edited Talk request before reloading.";
     }

@@ -11,6 +11,7 @@ import type { Story } from "~/story/story";
 import { runStoryCommand, type StoryToolResult } from "~/story/tools";
 import { createStore, type Store } from "~/workspace/store";
 import { describeStorageError } from "./environment";
+import { createPendingEdits } from "./pending-edits";
 
 export type BibleState =
   | { readonly kind: "loading" }
@@ -25,6 +26,8 @@ export type BibleState =
  * changes.
  */
 export interface Bible {
+  /** Direct record, scene and citation changes outside document autosave. */
+  readonly edits: ReturnType<typeof createPendingEdits>;
   readonly state: Store<BibleState>;
   /**
    * Reads the bible again. A failed read keeps the last story shown, if
@@ -94,15 +97,20 @@ export function createBible(base: StorageAdapter): Bible {
     return running;
   }
 
+  const edits = createPendingEdits();
   const storage = watchStoryWrites(base, () => void refresh());
   return {
     state,
     error,
     refresh,
     storage,
-    execute: (command, now) => executeStoryCommand(storage, command, now),
+    edits,
+    execute: (command, now) =>
+      edits.track(executeStoryCommand(storage, command, now)),
     edit: (command, now) =>
-      runStoryCommand(storage, command, now).map(({ result }) => result),
+      edits.track(
+        runStoryCommand(storage, command, now).map(({ result }) => result),
+      ),
   };
 }
 

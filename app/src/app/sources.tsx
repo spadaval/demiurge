@@ -426,7 +426,9 @@ export function Sources({ session }: { session: DocumentSession }) {
     setDraftError(null);
     setProblem(null);
     try {
-      const saved = await saveDocumentCitation(bible.storage, record);
+      const saved = await bible.edits.track(
+        saveDocumentCitation(bible.storage, record),
+      );
       if (saved.isErr()) {
         setProblem(
           `Could not save citation. ${describeStorageError(saved.error)}`,
@@ -444,7 +446,9 @@ export function Sources({ session }: { session: DocumentSession }) {
     setBusy(true);
     setProblem(null);
     try {
-      const deleted = await deleteDocumentCitation(bible.storage, citationId);
+      const deleted = await bible.edits.track(
+        deleteDocumentCitation(bible.storage, citationId),
+      );
       if (deleted.isErr()) {
         setProblem(
           `Could not remove citation. ${describeStorageError(deleted.error)}`,

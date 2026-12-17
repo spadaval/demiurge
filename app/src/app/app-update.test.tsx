@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync, okAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { startGeneration } from "~/editor/ai-segment";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import { loadStory, saveStory } from "~/story/store";
+import { parseStory } from "~/story/story";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -895,4 +897,95 @@ describe("Edits outside the manuscript autosave", () => {
     await click("Cancel", ".sources-cite-form");
     await allowed();
   });
+});
+
+test("a pending inspector edit blocks reload even after leaving the sheet, until the answer is stored", async () => {
+  const storage = createMemoryStorage();
+  const story = parseStory(
+    await Bun.file(
+      new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
+    ).text(),
+  )._unsafeUnwrap();
+  (await saveStory(storage, story, 1))._unsafeUnwrap();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let slow = false;
+  let entered = false;
+  const delayed: StorageAdapter = {
+    ...storage,
+    storyRecords: {
+      ...storage.storyRecords,
+      list: () => {
+        if (!slow) return storage.storyRecords.list();
+        entered = true;
+        return ResultAsync.fromSafePromise(gate).andThen(() =>
+          storage.storyRecords.list(),
+        );
+      },
+    },
+  };
+  let reloads = 0;
+  const update = createAppUpdate({
+    pageBuild: "old",
+    serviceWorker: new FakeServiceWorkerContainer({
+      controller: new FakeWorker("new"),
+    }),
+    reload: () => {
+      reloads++;
+    },
+  });
+  activeUpdates.push(update);
+  update.start();
+  const { workspace, services, history } = await renderApp({
+    path: "/world?at=questions",
+    appUpdate: update,
+    storage: delayed,
+  });
+  const choose = Array.from(
+    container?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+  ).find(
+    (b) => b.getAttribute("aria-label") === "Choose “He wanted adventure.”",
+  );
+  if (!choose) throw new Error("Missing Choose action");
+  slow = true;
+  await act(async () => choose.click());
+  await until(() => entered, "inspector command reading the story");
+  try {
+    expect(choose.disabled).toBe(true);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    const stored = (await loadStory(storage))._unsafeUnwrap();
+    expect(stored.openQuestions.find((q) => q.id === "why-leave")?.answer).toBe(
+      "debt",
+    );
+    let reloaded = false;
+    await act(async () => {
+      reloaded = await update.reload();
+    });
+    expect({ reloaded, reloads }).toEqual({ reloaded: false, reloads: 0 });
+    expect(update.state.get().blockedReason).toContain("still saving");
+    await act(async () => {
+      history.push("/doc/doc1");
+    });
+    await until(() => !choose.isConnected, "inspector unmounted");
+    await act(async () => {
+      reloaded = await update.reload();
+    });
+    expect({ reloaded, reloads }).toEqual({ reloaded: false, reloads: 0 });
+  } finally {
+    release();
+    await until(
+      () => !services.bible.edits.pending(),
+      "inspector edit completed",
+    );
+  }
+  const saved = (await loadStory(storage))._unsafeUnwrap();
+  expect(saved.openQuestions.find((q) => q.id === "why-leave")?.answer).toBe(
+    "wanderlust",
+  );
+  await act(async () => {
+    await update.reload();
+  });
+  expect(reloads).toBe(1);
 });

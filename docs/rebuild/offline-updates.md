@@ -18,4 +18,6 @@ The worker asks open pages for their build stamps when it activates and when pag
 
 The app checks on startup, on returning to the tab and when connectivity returns. A page compares its own stamp with the controlling worker's digest, so first installation needs no prompt. Pages from before this change lack the notice and can pick up the new code on refresh.
 
-**Later** hides the notice for that release. **Reload this tab** checks for active generation and unfinished drafts, flushes workspace saves, then checks again before reloading the current URL. If anything blocks the reload, the notice explains what needs attention. Other tabs stay open.
+**Later** hides the notice for that release. **Reload this tab** checks for active generation, unfinished drafts and edits still saving, flushes workspace saves, then checks again before reloading the current URL. If anything blocks the reload, the notice explains what needs attention. Other tabs stay open.
+
+Direct story edits can be waiting for a read or an earlier command before they write anything. The story and Talk services track these edits from submission until completion, even after the writer leaves the sheet. An update attempt during that time leaves the tab open. The writer can try again once the edit finishes.
