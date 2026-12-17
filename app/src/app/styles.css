@@ -1282,6 +1282,51 @@ a {
   color: var(--ink);
 }
 
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  line-height: 1.35;
+}
+
+.update-notice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.notice-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.notice-action:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.update-notice.notice-error .notice-action {
+  color: #ffce88;
+}
+
+.update-notice.notice-error .notice-dismiss {
+  color: #f4d9b2;
+}
+
+.notice-action:disabled,
+.notice-dismiss:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* ── Page ─────────────────────────────────────────────────────────────── */
 
 .page {
@@ -4662,7 +4707,8 @@ form.settings .settings-actions {
   }
 }
 @container pane (max-width: 860px) {
-  .storage-notice {
+  .storage-notice,
+  .update-notice {
     padding: 10px 14px;
     font-size: 13px;
   }
@@ -4688,6 +4734,9 @@ form.settings .settings-actions {
     grid-column: 2;
     margin: 0;
     padding-block: 3px;
+  }
+  .update-notice-actions {
+    margin-left: 0;
   }
   .report-start {
     padding-top: 32px;

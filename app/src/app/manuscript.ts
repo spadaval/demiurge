@@ -159,7 +159,8 @@ export function createAppManuscript(
       content: [{ type: "p", id: nanoid(), children: [{ text: "" }] }],
       updatedAt: Date.now(),
     };
-    return addSceneWithDocument(storage, document, document.updatedAt)
+    return bible.edits
+      .track(addSceneWithDocument(storage, document, document.updatedAt))
       .mapErr(describeSceneError)
       .andThen(() =>
         ResultAsync.fromSafePromise(bible.refresh()).andThen(() =>

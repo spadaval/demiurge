@@ -8,6 +8,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import { useRowDrag } from "./drag";
 /**
  * The World Wiki's folder tree in the sidebar's World section (DESIGN.md,
@@ -638,6 +639,9 @@ function RenameForm({
 }) {
   const was = target.kind === "folder" ? target.folder.name : target.name;
   const [name, setName] = useState(was);
+  useReloadGuard(
+    name !== was ? "Finish or cancel the Wiki rename before reloading." : null,
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() === "") return;
@@ -824,6 +828,9 @@ function NewFolderForm({
   onSubmit(name: string, parentId: string | null): Promise<boolean>;
 }) {
   const [name, setName] = useState("");
+  useReloadGuard(
+    name ? "Save or cancel the new Wiki item before reloading." : null,
+  );
   const [parent, setParent] = useState<string>(folderValue(context.selected));
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -879,6 +886,9 @@ function NewArticleForm({
   ): Promise<void>;
 }) {
   const [name, setName] = useState("");
+  useReloadGuard(
+    name ? "Save or cancel the new Wiki item before reloading." : null,
+  );
   const [kind, setKind] = useState<ArticleKind>("person");
   const [folder, setFolder] = useState<string>(
     context.selected === null ? DEFAULT : folderValue(context.selected),

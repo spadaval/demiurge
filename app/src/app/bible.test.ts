@@ -79,3 +79,21 @@ test("a bible that doesn't load says why", async () => {
     "The story bible could not be read",
   );
 });
+
+test("queued edits stay pending until the last command settles, even after a refusal", async () => {
+  const bible = createBible(createMemoryStorage());
+  const add = {
+    type: "addActor",
+    id: "brine",
+    kind: "person",
+    name: "Brine",
+    notes: "",
+  } as const;
+  const first = bible.execute(add);
+  const duplicate = bible.edit(add);
+  expect(bible.edits.pending()).toBe(true);
+  expect((await first).isOk()).toBe(true);
+  expect(bible.edits.pending()).toBe(true);
+  expect((await duplicate)._unsafeUnwrap().ok).toBe(false);
+  expect(bible.edits.pending()).toBe(false);
+});

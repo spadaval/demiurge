@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
-import { nextTurnDraft, nextTurnEdits } from "~/generate/agent-slip";
+import { nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
 import { storyContradictions } from "~/story/contradictions";
 import { parseRef } from "~/story/refs";
@@ -40,12 +40,13 @@ import {
   topicsOn,
 } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
 import { contradictionKind } from "./inspector-model";
-import type { NextTurn, RunningTurn } from "./talk";
+import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
 
 // ------------------------------------------------------------------ shared
 
@@ -661,6 +662,11 @@ function TopicSheet({ view }: { view: TopicView }) {
   const label = useModelLabel();
   const running = useStore(talk.running).get(topic.id);
   const [title, setTitle] = useState(topic.title);
+  useReloadGuard(
+    title.trim() !== topic.title
+      ? "Finish editing the Talk title before reloading."
+      : null,
+  );
   useEffect(() => setTitle(topic.title), [topic.title]);
   const open = topic.status === "open";
   const commit = () => {
@@ -1050,14 +1056,6 @@ function NextSlip({ id, next }: { id: string; next: NextTurn | undefined }) {
         <SlipProblem title="Next turn" problem={next.message} onClose={close} />
       )}
     </SlipHost>
-  );
-}
-
-/** Whether the writer has edited the next turn's request. */
-export function nextEdited(next: NextTurn | undefined): boolean {
-  if (next?.kind !== "ready") return false;
-  return (
-    JSON.stringify(next.draft) !== JSON.stringify(nextTurnDraft(next.base))
   );
 }
 

@@ -20,6 +20,17 @@ function split(base: string) {
   };
 }
 
+/** True when any sampler field in `draft` differs from its saved `base` value. */
+export function hasSamplerDraft(base: string, draft: SamplerDraft): boolean {
+  const values = split(base);
+  return (
+    (draft.temperature !== undefined &&
+      draft.temperature !== values.temperature) ||
+    (draft.maxTokens !== undefined && draft.maxTokens !== values.maxTokens) ||
+    (draft.extra !== undefined && draft.extra !== values.extra)
+  );
+}
+
 export function samplerText(
   base: string,
   draft: SamplerDraft,

@@ -30,6 +30,7 @@ import {
 } from "~/content/schema";
 import { createDocumentEditor } from "~/editor/document-editor";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import { Chevron } from "./chevron";
 import {
   beatAnchoredBlocks,
@@ -886,6 +887,15 @@ function BeatForm({
   const [learns, setLearns] = useState(initial?.learns ?? "");
   const [holdsBack, setHoldsBack] = useState(initial?.holdsBack ?? "");
   const [anchorCurrent, setAnchorCurrent] = useState(hasSelection);
+  useReloadGuard(
+    name !== (initial?.name ?? "") ||
+      summary !== (initial?.summary ?? "") ||
+      purpose !== (initial?.purpose ?? "") ||
+      learns !== (initial?.learns ?? "") ||
+      holdsBack !== (initial?.holdsBack ?? "")
+      ? "Save or cancel the beat in Outline & versions before reloading."
+      : null,
+  );
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -1025,6 +1035,13 @@ function AlternativeEditor({
           ] as unknown as Value);
     return createDocumentEditor(initialValue, { readOnly: false });
   }, [branch.kind, opened]);
+
+  const original = useMemo(() => JSON.stringify(editor.children), [editor]);
+  useReloadGuard(() =>
+    label !== opened.label || JSON.stringify(editor.children) !== original
+      ? "Save or cancel the alternative in Outline & versions before reloading."
+      : null,
+  );
 
   const toggleMark = (mark: "bold" | "italic" | "strikethrough" | "code") => {
     editor.tf.toggleMark(mark);

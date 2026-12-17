@@ -104,6 +104,8 @@ export interface Generation {
   dismissNotice(): void;
   /** The generation running in a document, if it is open. */
   active(documentId: string): Store<ActiveGeneration | null>;
+  /** True while any generation, slip send/assembly or Write & revise run is active. */
+  isBusy(): boolean;
   /**
    * Assembles the request that continues from block `after` (by default the
    * block holding the caret; the end of the document without one) and
@@ -240,6 +242,8 @@ export function createGeneration(options: GenerationOptions): Generation {
    * the document.
    */
   const firing = new Map<string, { cancelled: boolean }>();
+  /** In-flight `tryText` calls (Write & revise). */
+  let trying = 0;
 
   const generatorOf = (documentId: string): Generator | undefined => {
     const session = workspace.session(documentId);
@@ -456,45 +460,53 @@ export function createGeneration(options: GenerationOptions): Generation {
   return {
     profile,
     async tryText(session, task, useIdeas, signal, onText, after) {
-      const { documentId } = session;
-      const target = useIdeas ? options.ideas?.get() : profile.get();
-      const generator = generatorOf(documentId);
-      if (!target)
-        return { ok: false, problem: "Choose a model in Settings first." };
-      if (
-        !generator ||
-        session.readOnly ||
-        workspace.session(documentId) !== session
-      )
-        return { ok: false, problem: "This document is not open for writing." };
-      const prepared = await generator.prepare({
-        after: after ?? caretBlock(session),
-        profile: target.name,
-        instruction: null,
-        pins: [],
-        task: [target.guidance, task].filter(Boolean).join("\n\n"),
-        sections: sectionsOf(documentId),
-        layout: target.layout ?? "chat",
-        ...writingWindow(target),
-      });
-      if (prepared.isErr())
-        return { ok: false, problem: describeGenerateError(prepared.error) };
-      if (signal.aborted) return { ok: false, problem: "Cancelled." };
-      const record = prepared.value;
-      const reply = await send(target, record.request, {
-        signal,
-        onDelta: (d) => onText(d.text),
-        ...(options.fetch ? { fetch: options.fetch } : {}),
-      });
-      if (reply.isErr()) return { ok: false, problem: reply.error.message };
-      const text = reply.value.text.trim();
-      if (!text) return { ok: false, problem: "The model returned no text." };
-      return {
-        ok: true,
-        record,
-        text,
-        model: reply.value.model ?? target.model ?? null,
-      };
+      trying++;
+      try {
+        const { documentId } = session;
+        const target = useIdeas ? options.ideas?.get() : profile.get();
+        const generator = generatorOf(documentId);
+        if (!target)
+          return { ok: false, problem: "Choose a model in Settings first." };
+        if (
+          !generator ||
+          session.readOnly ||
+          workspace.session(documentId) !== session
+        )
+          return {
+            ok: false,
+            problem: "This document is not open for writing.",
+          };
+        const prepared = await generator.prepare({
+          after: after ?? caretBlock(session),
+          profile: target.name,
+          instruction: null,
+          pins: [],
+          task: [target.guidance, task].filter(Boolean).join("\n\n"),
+          sections: sectionsOf(documentId),
+          layout: target.layout ?? "chat",
+          ...writingWindow(target),
+        });
+        if (prepared.isErr())
+          return { ok: false, problem: describeGenerateError(prepared.error) };
+        if (signal.aborted) return { ok: false, problem: "Cancelled." };
+        const record = prepared.value;
+        const reply = await send(target, record.request, {
+          signal,
+          onDelta: (d) => onText(d.text),
+          ...(options.fetch ? { fetch: options.fetch } : {}),
+        });
+        if (reply.isErr()) return { ok: false, problem: reply.error.message };
+        const text = reply.value.text.trim();
+        if (!text) return { ok: false, problem: "The model returned no text." };
+        return {
+          ok: true,
+          record,
+          text,
+          model: reply.value.model ?? target.model ?? null,
+        };
+      } finally {
+        trying--;
+      }
     },
     testConnection: (candidate) =>
       testConnection(candidate, {
@@ -504,6 +516,19 @@ export function createGeneration(options: GenerationOptions): Generation {
     notice,
     dismissNotice: () => notice.set(null),
     active: (documentId) => generatorOf(documentId)?.active ?? IDLE,
+    isBusy: () => {
+      const shown = slip.get();
+      return (
+        trying > 0 ||
+        firing.size > 0 ||
+        running.size > 0 ||
+        shown?.sending === true ||
+        shown?.assembling === true ||
+        [...workspace.loaded.get()].some((id) =>
+          Boolean(generatorOf(id)?.active.get()),
+        )
+      );
+    },
 
     openRequest,
 

@@ -10,6 +10,7 @@ import {
   samplerOf,
 } from "~/generate/provenance";
 import type { DocumentSession } from "~/workspace/document-session";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import type { WritingResult } from "./generation";
 import { useServices, useStore } from "./hooks";
 import {
@@ -142,6 +143,15 @@ export function WritingTools({ session }: { session: DocumentSession }) {
   const [direction, setDirection] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [pending, setPending] = useState<string | null>(null);
+  useReloadGuard(
+    pending !== null
+      ? "Finish or stop generation before reloading this tab."
+      : drafts.length > 0
+        ? "Keep the drafts you want, then discard the previews in Write & revise before reloading."
+        : direction.trim()
+          ? "Finish or clear the direction in Write & revise before reloading."
+          : null,
+  );
   const [problem, setProblem] = useState("");
   const request = useRef<AbortController | null>(null);
   const prose = useStore(generation.profile);

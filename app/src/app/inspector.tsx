@@ -1,4 +1,5 @@
 import { Plus, UserRoundPlus } from "lucide-react";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import type { CommandError } from "~/workspace/workspace";
 import { describeCommandError } from "./environment";
 import { useNewScene } from "./rail";
@@ -478,6 +479,9 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
   const { writable, edit, pending } = useBibleEdits();
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
+  useReloadGuard(
+    adding && text ? "Save or cancel the new record before reloading." : null,
+  );
   const [error, setError] = useState<CommandError | null>(null);
   const newScene = useNewScene(setError);
   const report = reports[view];
@@ -676,6 +680,9 @@ function ActorRows({ actor: a }: { actor: Actor }) {
   const self = actor(a.id);
   const { writable, edit, pending } = useBibleEdits();
   const [want, setWant] = useState<string | null>(null);
+  useReloadGuard(
+    want ? "Save or cancel the motivation before reloading." : null,
+  );
   const add = async () => {
     if (!want?.trim() || pending) return;
     if (
@@ -1193,6 +1200,11 @@ function ReasonForm({
 }) {
   const { pending, edit } = useBibleEdits();
   const [reason, setReason] = useState(initial);
+  useReloadGuard(
+    reason !== initial
+      ? "Save or cancel the record edit before reloading."
+      : null,
+  );
   const trimmed = reason.trim();
   return (
     <form
@@ -1402,6 +1414,9 @@ function CountValueForm({ count: c }: { count: Count }) {
   const [value, setValue] = useState("");
   const [at, setAt] = useState(c.values.at(-1)?.at ?? events[0]?.id ?? "");
   const [note, setNote] = useState("");
+  useReloadGuard(
+    value || note ? "Save or clear the count edit before reloading." : null,
+  );
   if (events.length === 0) {
     return (
       <p className="ledger-empty">

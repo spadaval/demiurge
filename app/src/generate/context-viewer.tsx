@@ -6,6 +6,7 @@ import type {
 } from "~/context/builder";
 import type { ContextRequest } from "~/context/requests";
 import type { LlmRequest } from "~/llm/types";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import {
   AgentTurnSlip,
   type AgentTurnSlipProps,
@@ -107,6 +108,11 @@ function RequestViewer({
   const { request } = record;
   const original = JSON.stringify(draftOf(request));
   const edited = JSON.stringify(draft) !== original;
+  useReloadGuard(
+    edited
+      ? "Send or discard the edited model request before reloading."
+      : null,
+  );
   const built = requestFromDraft(request, draft);
   const problem = built.isErr() ? built.error : null;
 

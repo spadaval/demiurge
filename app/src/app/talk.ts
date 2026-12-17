@@ -42,6 +42,7 @@ import {
   type TurnOutcome,
 } from "~/talk/talk";
 import { createStore, type Store, type WritableStore } from "~/workspace/store";
+import { createPendingEdits } from "./pending-edits";
 
 /** What the running turn of a topic has done so far. */
 export interface RunningTurn {
@@ -99,6 +100,8 @@ export interface AppTalkOptions {
 }
 
 export interface AppTalk {
+  /** Topic changes that can run independently of a model turn. */
+  hasPendingEdits(): boolean;
   readonly readOnly: boolean;
   /**
    * The profile defaults new topic sessions start from, which Settings
@@ -210,6 +213,7 @@ const IDLE: RunningTurn = {
 };
 
 export function createAppTalk(options: AppTalkOptions): AppTalk {
+  const topicEdits = createPendingEdits();
   const { storage, profile } = options;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const talk: Talk = createTalk({
@@ -443,6 +447,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   }
 
   return {
+    hasPendingEdits: topicEdits.pending,
     readOnly: options.readOnly,
     defaults: options.defaults,
     topics,
@@ -531,12 +536,12 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       controllers.get(id)?.abort();
     },
     async rename(id, title) {
-      const renamed = await talk.rename(id, title);
+      const renamed = await topicEdits.track(talk.rename(id, title));
       if (renamed.isErr()) fail(id, renamed.error);
       await Promise.all([open(id), refresh()]);
     },
     async setStatus(id, status) {
-      const set = await talk.setStatus(id, status);
+      const set = await topicEdits.track(talk.setStatus(id, status));
       if (set.isErr()) fail(id, set.error);
       await Promise.all([open(id), refresh()]);
     },
@@ -576,4 +581,12 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return passageStale(document.value.content, scope);
     },
   };
+}
+
+/** Whether the writer has edited the next turn's request. */
+export function nextEdited(next: NextTurn | undefined): boolean {
+  if (next?.kind !== "ready") return false;
+  return (
+    JSON.stringify(next.draft) !== JSON.stringify(nextTurnDraft(next.base))
+  );
 }

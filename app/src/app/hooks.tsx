@@ -8,9 +8,11 @@ import type { ProfileStore } from "~/generate/profile";
 import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
@@ -58,6 +60,8 @@ export interface AppServices {
   readonly worldFile: WorldFile;
   /** The prose of articles not written yet, per article, across panes. */
   readonly articleDrafts: ArticleDrafts;
+  /** Per-tab offline shell update status and safe reload action. */
+  readonly appUpdate: AppUpdate;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);
@@ -69,7 +73,13 @@ export function AppProviders({
   services: AppServices;
   children: ReactNode;
 }) {
-  return <ServicesContext value={services}>{children}</ServicesContext>;
+  return (
+    <ServicesContext value={services}>
+      <ReloadGuards value={services.appUpdate.addGuard}>
+        {children}
+      </ReloadGuards>
+    </ServicesContext>
+  );
 }
 
 export function useServices(): AppServices {

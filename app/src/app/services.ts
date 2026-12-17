@@ -6,6 +6,7 @@ import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
+import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createBible } from "./bible";
 import type { Environment } from "./environment";
@@ -16,7 +17,7 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createSidebarStore } from "./sidebar";
-import { createAppTalk } from "./talk";
+import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
@@ -32,6 +33,8 @@ export interface AppServicesInput {
   readonly fetch?: Fetch;
   /** Loads the import page. Defaults to reloading the page with `?import`. */
   readonly openImport?: () => void;
+  /** Per-tab update controller. Defaults to an idle controller in tests. */
+  readonly appUpdate?: AppUpdate;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -77,6 +80,49 @@ export async function createAppServices(
     manuscript.refresh(),
     talk.refresh(),
   ]);
+  const generation = createGeneration({
+    workspace,
+    storage: bible.storage,
+    world,
+    manuscript,
+    profile,
+    ideas,
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
+  const titleDrafts = createTitleDrafts();
+  const articleDrafts = createArticleDrafts(bible, workspace);
+  const appUpdate =
+    input.appUpdate ??
+    createAppUpdate({
+      pageBuild: null,
+      serviceWorker: null,
+    });
+  appUpdate.setPersistence({
+    flush: () => workspace.flushAll(),
+    hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
+  });
+  appUpdate.addGuard(() => {
+    if (generation.isBusy() || talk.running.get().size > 0) {
+      return "Finish or stop generation before reloading this tab.";
+    }
+    if (bible.edits.pending() || talk.hasPendingEdits()) {
+      return "An edit is still saving. Try reloading once it finishes.";
+    }
+    if ([...talk.nextTurns.get().values()].some(nextEdited)) {
+      return "Send or discard the edited Talk request before reloading.";
+    }
+    if (titleDrafts.hasPending()) {
+      return "Save or finish the edited title before reloading this tab.";
+    }
+    if (
+      [...talk.unsent.get().values()].some(
+        (draft) => draft.text.trim() !== "" || draft.title.trim() !== "",
+      )
+    ) {
+      return "Send or clear unsent Talk drafts before reloading this tab.";
+    }
+    return null;
+  });
   return {
     workspace,
     world,
@@ -94,17 +140,9 @@ export async function createAppServices(
       providers,
       ...(input.fetch ? { fetch: input.fetch } : {}),
     },
-    generation: createGeneration({
-      workspace,
-      storage: bible.storage,
-      world,
-      manuscript,
-      profile,
-      ideas,
-      ...(input.fetch ? { fetch: input.fetch } : {}),
-    }),
+    generation,
     talk,
-    titleDrafts: createTitleDrafts(),
+    titleDrafts,
     worldFile: createWorldFile({
       storage: bible.storage,
       readOnly: workspace.readOnly,
@@ -115,6 +153,7 @@ export async function createAppServices(
         input.openImport ??
         (() => window.location.assign(importUrl(window.location.href, true))),
     }),
-    articleDrafts: createArticleDrafts(bible, workspace),
+    articleDrafts,
+    appUpdate,
   };
 }
