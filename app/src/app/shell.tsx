@@ -732,6 +732,7 @@ function Pane({
         </header>
         {focused && (
           <div className="notices" aria-live="polite">
+            <UpdateNotice />
             <Notices />
             <BibleNotice />
             <GenerationNotice />
@@ -1378,6 +1379,54 @@ function GenerationShortcuts({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [generation, active]);
   return null;
+}
+
+/**
+ * Quiet notice when a newer installed release is ready for this tab.
+ * Uses the neutral hairline notice until a reload attempt is blocked.
+ */
+function UpdateNotice() {
+  const { appUpdate } = useServices();
+  const state = useStore(appUpdate.state);
+  if (
+    state.availableBuild === null ||
+    state.availableBuild === state.dismissedBuild
+  ) {
+    return null;
+  }
+  const blocked = state.blockedReason !== null;
+  return (
+    <div
+      className={
+        blocked ? "notice notice-error update-notice" : "notice update-notice"
+      }
+      role={blocked ? "alert" : "status"}
+    >
+      <span>
+        {blocked
+          ? state.blockedReason
+          : "A newer version of Demiurge is ready for this tab."}
+      </span>
+      <span className="update-notice-actions">
+        <button
+          type="button"
+          className="notice-action"
+          disabled={state.reloading}
+          onClick={() => void appUpdate.reload()}
+        >
+          {state.reloading ? "Saving…" : "Reload this tab"}
+        </button>
+        <button
+          type="button"
+          className="notice-dismiss"
+          disabled={state.reloading}
+          onClick={appUpdate.dismiss}
+        >
+          Later
+        </button>
+      </span>
+    </div>
+  );
 }
 
 /**

@@ -22,11 +22,21 @@ A writer can leave a manuscript open through several releases, open a new tab on
 
 ## Ready for review
 
-- [ ] A complete shell takes over immediately after installation. New navigations use it, old tabs can fetch their own hashed assets across multiple updates, and obsolete shells are reclaimed safely. An incomplete install leaves the working offline copy intact. No API, credential or unrelated cache is served or deleted.
-- [ ] Check for updates on launch and on return to the app, including when connectivity returns. An older open workspace offers a quiet, accessible way to reload just this tab. First install and an up-to-date page show no false prompt. No forced refresh.
-- [ ] The update action respects pending work. Flush saves and prevent a destructive reload on failure, active generation or unfinished drafts. Preserve the current URL. Registration and update failures do not block offline work.
-- [ ] Cover upgrade, offline asset handling, cache cleanup, notice and reload behavior with regression tests. Document how updates work. Run bun run check.
+- [x] A complete shell takes over immediately after installation. New navigations use it, old tabs can fetch their own hashed assets across multiple updates, and obsolete shells are reclaimed safely. An incomplete install leaves the working offline copy intact. No API, credential or unrelated cache is served or deleted.
+- [x] Check for updates on launch and on return to the app, including when connectivity returns. An older open workspace offers a quiet, accessible way to reload just this tab. First install and an up-to-date page show no false prompt. No forced refresh.
+- [x] The update action respects pending work. Flush saves and prevent a destructive reload on failure, active generation or unfinished drafts. Preserve the current URL. Registration and update failures do not block offline work.
+- [x] Cover upgrade, offline asset handling, cache cleanup, notice and reload behavior with regression tests. Document how updates work. Run bun run check.
 
 ## Scope
 
 Keep existing hosting, offline startup and world storage. Cover migration from the previous cache format. Pages already running the old JavaScript cannot display a new button until refreshed.
+
+## Report
+
+New tabs and refreshes use the latest complete installation. Older tabs offer Reload this tab and Later. The update action checks for active generation, unfinished titles, Talk drafts, Write & revise previews and settings edits. It flushes the workspace and checks again before reloading the current URL. It never forces a reload.
+
+Each build stamps its page and worker with the same digest. The worker rejects a mismatched page, keeps older assets for open tabs and defers deleting complete releases while any page cannot identify its build. A page already running the previous code can refresh normally once the update installs. It cannot display the new notice until it has loaded this change.
+
+A Chrome integration test started with the production release captured from demiurge.spadaval.com. It applied the production build from boat and two simulated releases with distinct asset names, then interrupted a fourth install. Reconnecting discovered an update. Later dismissed it and the next release notified again. Offline, the original writer opened History and another tab updated in place. Refreshing the writer released the unused versions, leaving two caches. Refreshing the last older tab left just the current cache. An unrelated cache survived.
+
+The production build succeeded. `bun run check` passed type checking, Biome and all 2,148 tests.

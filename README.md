@@ -19,6 +19,8 @@ Four tools appear above the prose in scenes and articles.
 
 The browser saves each world locally. Install the web app from your browser after the first online load. Once the service worker finishes caching the shell, you can reload and edit offline. Model calls still need a reachable endpoint. Use **Settings → World File → Export as JSON** for backups. A new hostname, browser profile or local edition has its own storage. Use **Import JSON…** there before starting another world. Reconfigure model credentials separately.
 
+Demiurge checks for updates when you open it, return to it or reconnect. Once an update finishes downloading, new tabs use it. In an older tab, choose **Reload this tab** to save and update in place, or **Later** to keep working. If a save fails or a draft needs your attention, the tab stays open. [How offline updates work](docs/rebuild/offline-updates.md)
+
 ## Try a different ending
 
 Open **History** under Overview in your own world. **Name checkpoint** marks a point you want to find again. **New draft** creates a separate line of work. Choose **Switch draft** to start writing there. You can change the manuscript, Wiki, citations and passage alternatives together.
@@ -59,7 +61,7 @@ The local process serves the same build and handles chat, streamed text and tool
 
 ### Cloudflare
 
-`bun run build` generates the offline shell from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. The two deployments do not share a Durable Object namespace.
+`bun run build` stamps `index.html` with the release digest and generates `sw.js` from the asset filenames and their contents. From `app/`, `wrangler deploy --env ink` deploys that build to the separate `demiurge` Worker and binds `demiurge.spadaval.com`. The default deployment remains the legacy `worldcrafter` Worker. The two deployments do not share a Durable Object namespace.
 
 ## Tech Stack
 

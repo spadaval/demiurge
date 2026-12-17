@@ -22,9 +22,10 @@ import {
 } from "~/generate/providers";
 import { describeConnection } from "~/llm/connection";
 import type { BackendProfile } from "~/llm/types";
-import { useServices, useStore } from "./hooks";
+import { useReloadGuard, useServices, useStore } from "./hooks";
 import { ProviderFields } from "./provider-fields";
 import {
+  hasSamplerDraft,
   type SamplerDraft,
   SamplerFields,
   samplerText,
@@ -240,7 +241,6 @@ function ProviderEditor({
   >({});
   const [roles, setRoles] = useState<Partial<Record<ModelRole, boolean>>>({});
   const [confirm, setConfirm] = useState(false);
-  if (!selected) return null;
   const existing = provider ? { ...provider, sampler: {} } : null;
   const base = formOf(existing);
   const form = { ...base, ...draft };
@@ -261,6 +261,21 @@ function ProviderEditor({
       return true;
     return roles[r] ?? assigned(r);
   });
+  const hasUnsaved =
+    !workspace.readOnly &&
+    (form.name !== base.name ||
+      form.kind !== base.kind ||
+      form.baseUrl !== base.baseUrl ||
+      form.apiKey !== base.apiKey ||
+      form.model !== base.model ||
+      form.proxied !== base.proxied ||
+      ROLES.some((r) => enabled.includes(r) !== assigned(r)));
+  useReloadGuard(
+    hasUnsaved
+      ? "Save or discard your unsaved Settings changes before reloading this tab."
+      : null,
+  );
+  if (!selected) return null;
   const change = (patch: Partial<ProfileForm>) => {
     setDraft((d) => ({
       ...d,
@@ -455,6 +470,38 @@ export function RoleSettings({
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
+  const hasModelDraft = Object.entries(drafts).some(([name, modelDraft]) => {
+    const item = catalog.providers.find((p) => p.name === name);
+    if (!item) return false;
+    const itemOption =
+      settings.models.find((m) => m.provider === item.name) ??
+      initialModel(item.name, role);
+    const itemBase = formOf(resolveProfile(catalog, role, itemOption));
+    const baseModel = itemOption.model ?? "";
+    return (
+      (modelDraft.model !== undefined && modelDraft.model !== baseModel) ||
+      (modelDraft.layout !== undefined &&
+        modelDraft.layout !== itemBase.layout) ||
+      (modelDraft.contextTokens !== undefined &&
+        modelDraft.contextTokens !== itemBase.contextTokens) ||
+      hasSamplerDraft(itemBase.sampler, modelDraft)
+    );
+  });
+  const hasUnsaved =
+    !workspace.readOnly &&
+    (hasModelDraft ||
+      (selected !== null && provider?.name !== active) ||
+      (instructions !== undefined &&
+        instructions !== (defaults?.systemPrompt ?? settings.guidance)) ||
+      (agent &&
+        limit !== undefined &&
+        limit !== String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS)) ||
+      resetOverrides);
+  useReloadGuard(
+    hasUnsaved
+      ? "Save or discard your unsaved Settings changes before reloading this tab."
+      : null,
+  );
   function change(patch: ModelDraft) {
     if (provider)
       setDrafts({ ...drafts, [provider.name]: { ...draft, ...patch } });

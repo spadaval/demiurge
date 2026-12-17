@@ -10,6 +10,7 @@ import { requestPersistentStorage } from "~/workspace/persistence";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { acquireWriterLock } from "~/workspace/writer-lock";
+import { createAppUpdate, readPageBuild } from "./app-update";
 import type { Environment } from "./environment";
 import { draftTabs, type HistorySession, openHistory } from "./history-session";
 import { AppProviders } from "./hooks";
@@ -90,6 +91,12 @@ async function openDemo(params: URLSearchParams): Promise<Opened> {
   };
 }
 
+// Only the built app ships a versioned shell. Start listening early so this
+// tab answers service worker build probes even during startup or import mode.
+// A failed install or update check must never prevent opening a local manuscript.
+const appUpdate = createAppUpdate({ pageBuild: readPageBuild() });
+appUpdate.start();
+
 /** The world's IndexedDB storage. */
 // The name keeps the old product name: renaming it would strand existing data.
 const databaseName = `worldcrafter-${WORLD_ID}`;
@@ -126,6 +133,7 @@ async function start(root: HTMLElement) {
     keyValue: opened.keyValue,
     layerSource: opened.layerSource,
     environment,
+    appUpdate,
     ...(opened.history ? { history: opened.history } : {}),
     ...(opened.fetch ? { fetch: opened.fetch } : {}),
   });
@@ -177,13 +185,3 @@ async function splitDemo(workspace: Workspace) {
 
 const root = document.getElementById("root");
 if (root) void start(root);
-
-// Only the built app ships a versioned shell. A failed install must never
-// prevent opening a local manuscript.
-if (location.protocol !== "file:" && "serviceWorker" in navigator) {
-  void navigator.serviceWorker
-    .register("./sw.js", { updateViaCache: "none" })
-    .catch((error: unknown) => {
-      console.warn("Demiurge could not install the offline workspace.", error);
-    });
-}

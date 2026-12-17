@@ -2,6 +2,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useLayoutEffect,
   useSyncExternalStore,
 } from "react";
 import type { ProfileStore } from "~/generate/profile";
@@ -11,6 +12,7 @@ import type { Fetch } from "~/llm/types";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
@@ -58,6 +60,8 @@ export interface AppServices {
   readonly worldFile: WorldFile;
   /** The prose of articles not written yet, per article, across panes. */
   readonly articleDrafts: ArticleDrafts;
+  /** Per-tab offline shell update status and safe reload action. */
+  readonly appUpdate: AppUpdate;
 }
 
 const ServicesContext = createContext<AppServices | null>(null);
@@ -83,4 +87,15 @@ export const useEnvironment = (): Environment => useServices().environment;
 
 export function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/**
+ * Registers a reload guard while mounted: when `reason` is non-null, the
+ * tab's update reload action stops and shows `reason` instead of discarding work.
+ */
+export function useReloadGuard(reason: string | null) {
+  const { appUpdate } = useServices();
+  useLayoutEffect(() => {
+    if (reason !== null) return appUpdate.addGuard(() => reason);
+  }, [appUpdate, reason]);
 }

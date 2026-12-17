@@ -15,7 +15,7 @@ import { labelOf } from "~/generate/profile";
 import type { BackendProfile, Fetch } from "~/llm/types";
 import type { EditWarnings } from "~/story/tools";
 import type { DocumentSession } from "~/workspace/document-session";
-import { useServices, useStore } from "./hooks";
+import { useReloadGuard, useServices, useStore } from "./hooks";
 import "./bookkeeping.css";
 
 const DEFAULT_IDLE_DELAY_MS = 12_000;
@@ -531,6 +531,9 @@ export function Bookkeeping({
   }, []);
 
   const running = progress !== null;
+  useReloadGuard(
+    running ? "Finish or stop Bookkeeping before reloading this tab." : null,
+  );
   const autoExhausted = autoRunsUsed >= maxAutoRuns;
   const canReview =
     profile !== null &&
