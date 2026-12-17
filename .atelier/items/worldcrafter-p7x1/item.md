@@ -39,7 +39,9 @@ Each build stamps its page and worker with the same digest. The worker rejects a
 
 A Chrome integration test started with the production release captured from demiurge.spadaval.com. It applied the production build from boat and two simulated releases with distinct asset names, then interrupted a fourth install. Reconnecting discovered an update. Later dismissed it and the next release notified again. Offline, the original writer opened History and another tab updated in place. Refreshing the writer released the unused versions, leaving two caches. Refreshing the last older tab left just the current cache. An unrelated cache survived.
 
-The production build succeeded. `bun run check` passed type checking, Biome and all 2,148 tests.
+The production build succeeded. `bun run check` passed type checking, Biome and all 2,152 tests.
+
+Round 1 identified local editors that hold work outside the manuscript save queue. A shared hook now registers those edits with the update action, including beat fields, alternative prose, citations, model requests, Talk turns, Wiki forms and record edits. Four component tests exercise the blocked and resolved paths for beats, alternatives, citations and model requests. The Chrome test also confirmed that the button leaves an unfinished beat in place and works after cancelling the edit.
 
 ### Responses
 
