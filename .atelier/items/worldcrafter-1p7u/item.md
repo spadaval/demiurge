@@ -162,3 +162,32 @@ After these changes, `cd app && bun run check` passed TypeScript, Biome and
 ### Responses
 
 - 1-c0eo.1: fixed in 1789e0af9e7b9ea6a0b0e0e7fd456e46bd69c8c2
+
+### Lead verification after round 2
+
+Both new regressions failed on the second submission. The same scene index
+can become the middle of an earlier chapter. In that case an empty heading
+can no longer stay anchored there. The move now advances it past the run.
+A chapter losing its last scene also participates in sibling ordering when
+another chapter gains its first. Chapter placement compares offsets within
+the parent book, so a previously empty book keeps its chapters in order even
+when it gains its first scene elsewhere.
+
+The serialization tests cover books, chapters with and without a book, and
+whole chapter transfers. A separate synthetic trial used five siblings with
+zero to two scenes each. Among 6,816 in-place transfers, 2,334 changed sibling
+order before this fix and none did afterward. Another 34,560 insertions kept
+the sibling sequence. Moving into an empty destination away from its original
+position preserved the order of the other siblings in 15,120 cases. The
+prior four in-place cases, 960 empty fills, 3,655 moves and 25,585 subsequent
+removals still passed.
+
+In Chromium at 320, 860 and 1,410 CSS pixels, the sidebar placed a new book's
+first scene in its middle chapter before an existing book. It kept number 2.1
+on reload. Moving it into the empty first chapter gave it 1.1. Transferring
+another scene from the third chapter into the first kept numbers 1.1 and 1.2,
+then the empty second and third headings, through reload. These planning
+edits created no prose documents.
+
+After the second review fixes, `cd app && bun run check` passed TypeScript,
+Biome and 2,283 tests across 122 files.

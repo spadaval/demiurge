@@ -417,7 +417,8 @@ export function preserveSiblingPlacement(
     first.bookId !== undefined && first.bookId === target?.bookId;
   const departed = new Set(leaving.map((s) => s.id));
   // Membership can change without the anchor leaving its telling boundary.
-  // Retain it when it still belongs to this empty sibling's parent.
+  // Keep it only if it stays in the parent and still starts a run.
+  // An interior anchor would pull its heading ahead of the whole run.
   const inPlace =
     story.scenes.length === after.scenes.length &&
     story.scenes.every((s, i) => after.scenes[i]?.id === s.id);
@@ -436,11 +437,18 @@ export function preserveSiblingPlacement(
     if (target && filled && !story.scenes.some((s) => s[key] === filled.id)) {
       const boundary = containerPosition(story, filled, kind);
       const insertion = after.scenes.indexOf(target);
-      const original = story.scenes
-        .slice(0, boundary)
-        .filter((s) => !departed.has(s.id)).length;
-      if (insertion === original) {
-        const parent = kind === "chapter" ? target.bookId : undefined;
+      // A chapter's boundary is relative to its own book. All chapters
+      // of an empty book start at offset zero, wherever the book moves.
+      const parent = kind === "chapter" ? target.bookId : undefined;
+      const offset = (source: Story, index: number) =>
+        source.scenes
+          .slice(0, index)
+          .filter(
+            (s) =>
+              !departed.has(s.id) &&
+              (parent === undefined || s.bookId === parent),
+          ).length;
+      if (offset(story, boundary) === offset(after, insertion)) {
         const next = after.scenes[insertion + leaving.length];
         const following =
           parent === undefined || next?.bookId === parent
@@ -449,9 +457,9 @@ export function preserveSiblingPlacement(
         let anchor: string | undefined = target.id;
         for (const peer of containersInOrder(story, kind, parent)) {
           if (peer.id === filled.id) anchor = following;
+          // A sibling losing its last scene also becomes empty here.
           else if (
             !populated.has(peer.id) &&
-            !story.scenes.some((s) => s[key] === peer.id) &&
             containerPosition(story, peer, kind) === boundary
           ) {
             anchors.set(peer.id, anchor);
@@ -480,7 +488,8 @@ export function preserveSiblingPlacement(
           i >= position &&
           (!departed.has(s.id) ||
             (inPlace &&
-              (item.bookId === undefined || target?.bookId === item.bookId))),
+              (item.bookId === undefined || target?.bookId === item.bookId) &&
+              siblingBoundary(after, i, item.bookId) === i)),
       );
       const { beforeSceneId: _anchor, ...rest } = item;
       changed.add(item.id);

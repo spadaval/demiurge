@@ -26,13 +26,15 @@ anchor in the next book. When a book has no scenes, its empty chapters
 share its placement.
 
 At the same boundary, `order` sorts empty siblings, with ID as the tie breaker.
-If an anchor moves inside a sibling, placement follows the start of that
-sibling. When scenes leave a book or are removed, empty chapters that
+Reordering scenes within a run keeps headings anchored to that run before
+its first scene. When scenes leave a book or are removed, empty chapters that
 preceded them stay before the next scene in that book, or at its end.
 Siblings keep their order even when a book or chapter loses its last scene.
-An in-place membership change retains a still-valid anchor. When a container
-gains its first scene at its original boundary, empty siblings on either side
-keep their places. Filling it elsewhere leaves those siblings behind.
+If a scene joins the middle of a run, headings that preceded it stay after
+that run. When a container gains its first scene at its original boundary,
+siblings on either side keep their places, including one that just lost its
+last scene. Filling it elsewhere leaves those siblings behind. Chapter
+positions are relative to their book, so its empty chapters travel with it.
 Populated containers ignore `order`. Moving an empty container leaves scene order and
 reader disclosure intact. Empty books cannot split a book or a root chapter.
 
