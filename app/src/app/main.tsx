@@ -21,6 +21,7 @@ import { draftTabs, type HistorySession, openHistory } from "./history-session";
 import { AppProviders } from "./hooks";
 import { importUrl, startImport } from "./import-mode";
 import { createLayerSource, type LayerSource } from "./layers";
+import { pendingPageFields } from "./page-field";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { INBOX_TAB } from "./tab-routes";
@@ -260,7 +261,7 @@ async function start(root: HTMLElement) {
   window.addEventListener("beforeunload", (event) => {
     // Explicit Save fields can outlive their sheet, including after a
     // failed write. Closing the browser tab would discard those drafts.
-    if (!workspace.hasUnsavedChanges() && !services.home.hasPending()) return;
+    if (!workspace.hasUnsavedChanges() && !pendingPageFields(services)) return;
     void workspace.flushAll();
     event.preventDefault();
   });

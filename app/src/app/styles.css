@@ -689,6 +689,9 @@ a {
   color: var(--ink-3);
   background: none;
 }
+.wiki-tree {
+  --wiki-step: 15px;
+}
 .wiki-tree,
 .wiki-tree ul {
   list-style: none;
@@ -5583,5 +5586,96 @@ form.settings .settings-actions {
   .rail-toggle {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+/* Folder disclosure and navigation are independent keyboard targets. */
+.wiki-disclosure {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.wiki-disclosure[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
+}
+.collection-page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 32px clamp(16px, 4vw, 48px) 64px;
+  overflow-wrap: anywhere;
+}
+.collection-breadcrumbs,
+.collection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 20px;
+}
+.collection-breadcrumbs a,
+.collection-page .button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.collection-page .home-title {
+  margin: 0;
+}
+.collection-page :is(input, textarea, select) {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+}
+.collection-page select {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 8px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+}
+.collection-list {
+  list-style: none;
+  padding: 0;
+}
+.collection-list li {
+  border-top: 1px solid var(--rule);
+}
+.collection-list a {
+  display: block;
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.collection-list a:hover span {
+  text-decoration: underline;
+}
+.collection-list small {
+  margin-left: 12px;
+  color: var(--ink-3);
+}
+.collection-list p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  /* Keep space for the title even at the sixth level, with disclosure,
+     count and More all visible. */
+  .wiki-tree {
+    --wiki-step: 8px;
+  }
+  .collection-breadcrumbs a {
+    min-width: 44px;
+  }
+  .wiki-disclosure {
+    width: 44px;
+    height: 44px;
   }
 }

@@ -19,6 +19,12 @@ export const INBOX_TAB = sheetTab("inbox");
 export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
 /** The Settings sheet. */
 export const SETTINGS_TAB = sheetTab("settings");
+/** Folder IDs stay whole, including legacy slashes and colons. */
+export const folderTab = (id: string) => sheetTab(`folder/${id}`);
+export function folderOfTab(tab: string): string | null {
+  const name = sheetName(tab);
+  return name?.startsWith("folder/") ? name.slice("folder/".length) : null;
+}
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
 /** The cross-story index of open topics (DESIGN.md, Talk pages). */
 export const OPEN_TOPICS_TAB = sheetTab("topics");
@@ -46,6 +52,9 @@ export function topicOfTab(tab: string): string | null {
 
 /** A tab's route, as `navigate`, `Link` and `redirect` take it. */
 export function tabRoute(tab: string) {
+  const folderId = folderOfTab(tab);
+  if (folderId !== null)
+    return { to: "/folder", search: { id: folderId } } as const;
   const topicId = topicOfTab(tab);
   if (topicId !== null) {
     return { to: "/topic/$topicId", params: { topicId } } as const;
@@ -77,11 +86,17 @@ const WORLD_DEFAULT = "cast";
  */
 export function tabOfPath(
   path: string,
-  search: { readonly at?: unknown; readonly about?: unknown } = {},
+  search: {
+    readonly at?: unknown;
+    readonly about?: unknown;
+    readonly id?: unknown;
+  } = {},
 ): string | null {
   const [, first, second] = path.split("/").map(decodeURIComponent);
   if (first === "scratchpad" || (first === "doc" && isScratchpadId(second)))
     return SCRATCHPAD_TAB;
+  if (first === "folder")
+    return folderTab(typeof search.id === "string" ? search.id : "");
   if (first === "overview") return OVERVIEW_TAB;
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
@@ -108,6 +123,7 @@ export const useActiveTab = (): string | null =>
         state.location.search as {
           readonly at?: unknown;
           readonly about?: unknown;
+          readonly id?: unknown;
         },
       ),
   });

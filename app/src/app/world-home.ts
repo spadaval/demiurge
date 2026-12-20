@@ -1,9 +1,10 @@
-import { err, ok, type Result } from "neverthrow";
+import { err, ok } from "neverthrow";
 import type { CraftMetadata } from "~/story/metadata";
 import type { Story } from "~/story/story";
 import { createStore } from "~/workspace/store";
 import type { Bible } from "./bible";
 import { describeStorageError } from "./environment";
+import { createPageField } from "./page-field";
 import { describeImportError } from "./world-file";
 import type { WorldManagement } from "./world-management";
 
@@ -18,53 +19,6 @@ export const HOME_FIELDS = [
 ] as const;
 export type HomeField = keyof CraftMetadata | "premise" | "name";
 
-interface FieldState {
-  readonly text: string | null;
-  readonly dirty: boolean;
-  readonly saving: boolean;
-  readonly problem: string | null;
-}
-
-/** A field belongs to this world, never to a mounted pane or preview tab. */
-function createField() {
-  const state = createStore<FieldState>({
-    text: null,
-    dirty: false,
-    saving: false,
-    problem: null,
-  });
-  let revision = 0;
-  return {
-    state,
-    type(text: string) {
-      revision++;
-      state.set({ ...state.get(), text, dirty: true });
-    },
-    discard() {
-      if (state.get().saving) return;
-      revision++;
-      state.set({ text: null, dirty: false, saving: false, problem: null });
-    },
-    observe() {
-      if (!state.get().dirty && !state.get().saving) this.discard();
-    },
-    async save(write: (text: string) => Promise<Result<boolean, string>>) {
-      const { text, saving, dirty } = state.get();
-      if (text === null || saving || !dirty) return;
-      const attempt = revision;
-      state.set({ ...state.get(), saving: true, problem: null });
-      const result = await write(text);
-      const newer = attempt !== revision;
-      state.set({
-        text: result.isOk() && result.value && !newer ? null : state.get().text,
-        dirty: result.isErr() || newer,
-        saving: false,
-        problem: result.isErr() ? result.error : null,
-      });
-    },
-  };
-}
-
 export function createWorldHome(options: {
   name: string | null;
   worldId: string;
@@ -74,11 +28,11 @@ export function createWorldHome(options: {
 }) {
   const { bible } = options;
   const name = createStore(options.name);
-  const drafts = new Map<HomeField, ReturnType<typeof createField>>();
+  const drafts = new Map<HomeField, ReturnType<typeof createPageField>>();
   const field = (key: HomeField) => {
     let draft = drafts.get(key);
     if (!draft) {
-      draft = createField();
+      draft = createPageField();
       drafts.set(key, draft);
     }
     return draft;
@@ -94,8 +48,10 @@ export function createWorldHome(options: {
     },
   };
   bible.state.subscribe(() => {
-    if (bible.state.get().kind === "ready")
-      for (const [key, draft] of drafts) if (key !== "name") draft.observe();
+    const state = bible.state.get();
+    if (state.kind === "ready")
+      for (const [key, draft] of drafts)
+        if (key !== "name") draft.observe(homeValue(state.story, key));
   });
   return {
     name,

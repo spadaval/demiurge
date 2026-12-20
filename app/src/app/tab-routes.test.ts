@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   CLOSED_TOPICS_TAB,
+  folderOfTab,
+  folderTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   SETTINGS_TAB,
@@ -32,6 +34,7 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   });
 
   expect(tabOfPath("/doc/doc1")).toBe("doc1");
+  expect(tabOfPath("/folder")).toBe(folderTab(""));
   expect(tabOfPath("/topic/t%201")).toBe(topicTab("t 1"));
   expect(tabOfPath("/inbox")).toBe(INBOX_TAB);
   expect(tabOfPath("/topics/closed")).toBe(CLOSED_TOPICS_TAB);
@@ -68,3 +71,13 @@ test("World Talk, a subject's Talk page and the open-topics index have routes", 
   expect(talkSubjectOfTab(talkTab("actor:ardelia"))).toBe("actor:ardelia");
   expect(talkSubjectOfTab(OPEN_TOPICS_TAB)).toBeNull();
 });
+
+for (const id of ["west/α %#?+", "lost:maps"]) {
+  test(`folder tab round trip preserves the complete ID ${id}`, () => {
+    const tab = folderTab(id);
+    expect(folderOfTab(tab)).toBe(id);
+    expect(tabRoute(tab)).toEqual({ to: "/folder", search: { id } });
+    expect(tabOfPath("/folder", { id })).toBe(tab);
+    expect(folderOfTab(worldTab(`entity:${id}`))).toBeNull();
+  });
+}

@@ -8,11 +8,13 @@ import {
   MessagesSquare,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
+import { wikiTree } from "~/story/wiki";
 import type { CommandError } from "~/workspace/workspace";
 import { describeCommandError } from "./environment";
 import { homeRecents } from "./home-recents";
 import { useServices, useStore } from "./hooks";
+import { PageFieldEditor } from "./page-field-editor";
 import { useNewScene } from "./rail";
 import { useNewTopic } from "./topics";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
@@ -20,6 +22,7 @@ import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
 export function HomePage() {
   const {
     home,
+    folders,
     bible,
     generation,
     manuscript,
@@ -30,6 +33,7 @@ export function HomePage() {
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
+  const unfinished = useStore(folders.pendingNames);
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
@@ -257,6 +261,36 @@ export function HomePage() {
               </p>
             )}
           </section>
+          {unfinished.size > 0 && (
+            <section aria-label="Unfinished folder edits">
+              <h2>Unfinished folder edits</h2>
+              <ul className="home-list">
+                {[...unfinished].map(([id, name]) => (
+                  <li key={id}>
+                    <Link to="/folder" search={{ id }}>
+                      <span>{name}</span>
+                      <small>Review edits</small>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {story && story.folders.length > 0 && readProblem === null && (
+            <section aria-label="Wiki folders">
+              <h2>Wiki folders</h2>
+              <ul className="home-list">
+                {wikiTree(story).folders.map(({ folder }) => (
+                  <li key={folder.id}>
+                    <Link to="/folder" search={{ id: folder.id }}>
+                      <span>{folder.name}</span>
+                      <small>Folder</small>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section aria-label="World Wiki entries">
             <h2>From the Wiki</h2>
             {recent ? (
@@ -298,10 +332,7 @@ export function HomePage() {
 
 function HomeFieldEditor({
   field,
-  label,
-  value,
-  placeholder,
-  title = false,
+  ...props
 }: {
   field: HomeField;
   label: string;
@@ -310,89 +341,17 @@ function HomeFieldEditor({
   title?: boolean;
 }) {
   const { home, workspace } = useServices();
-  const draft = home.field(field);
-  const state = useStore(draft.state);
-  const id = useId();
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    // A recovered craft draft must not return inside a closed disclosure.
-    if (state.dirty || state.problem) {
-      const details = form.current?.closest("details");
-      if (details) details.open = true;
-    }
-  }, [state.dirty, state.problem]);
-  const text = state.text ?? value;
-  const input = {
-    id,
-    value: text,
-    readOnly: workspace.readOnly,
-    placeholder,
-    "aria-describedby": state.problem ? `${id}-problem` : undefined,
-    onChange: (
-      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-    ) => draft.type(event.target.value),
-  };
   return (
-    <form
-      ref={form}
-      className={`home-field${title ? " home-name" : ""}`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        // Save actions disappear when clean. Keep keyboard focus on the
-        // field, including while a held save still permits more typing.
-        event.currentTarget
-          .querySelector<HTMLElement>("input, textarea")
-          ?.focus();
-        void home.save(field);
-      }}
-    >
-      <label className={title ? "visually-hidden" : undefined} htmlFor={id}>
-        {label}
-      </label>
-      {title ? (
-        <h1 className="home-title">
-          <input {...input} aria-label={label} />
-        </h1>
-      ) : (
-        <textarea
-          {...input}
-          rows={
-            field === "summary" || field === "premise" || field === "eraNotes"
-              ? 3
-              : 2
-          }
-        />
-      )}
-      {(state.dirty || state.saving) && (
-        <div className="home-field-actions">
-          <button
-            type="submit"
-            className="button"
-            disabled={state.saving || (title && !text.trim())}
-          >
-            {state.saving ? "Saving…" : `Save ${label.toLowerCase()}`}
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={state.saving}
-            onClick={() => {
-              form.current
-                ?.querySelector<HTMLElement>("input, textarea")
-                ?.focus();
-              draft.discard();
-            }}
-          >
-            Discard {label.toLowerCase()}
-          </button>
-        </div>
-      )}
-      {state.problem && (
-        <p id={`${id}-problem`} className="save-problem" role="alert">
-          Not saved. {state.problem} Your input is kept here; save again or
-          discard it.
-        </p>
-      )}
-    </form>
+    <PageFieldEditor
+      {...props}
+      draft={home.field(field)}
+      readOnly={workspace.readOnly}
+      save={() => home.save(field)}
+      rows={
+        field === "summary" || field === "premise" || field === "eraNotes"
+          ? 3
+          : 2
+      }
+    />
   );
 }

@@ -18,12 +18,14 @@ import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createBible } from "./bible";
 import { describeCommandError, type Environment } from "./environment";
+import { createFolders } from "./folders";
 import { createGeneration } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { AppServices } from "./hooks";
 import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
+import { pendingPageFields } from "./page-field";
 import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
 import { createAppTalk, nextEdited } from "./talk";
@@ -111,6 +113,7 @@ export async function createAppServices(
     bible,
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
+  const folders = createFolders(bible, workspace);
   registerTrashGuard(bible.storage, (command) => {
     if (generation.isBusy())
       return errAsync({
@@ -198,9 +201,9 @@ export async function createAppServices(
     if (titleDrafts.hasPending()) {
       return "Save or finish the edited title before leaving this world.";
     }
-    if (home.hasPending()) {
-      return "Save or discard unfinished World home fields before leaving this world.";
-    }
+    const pending = pendingPageFields({ folders, home });
+    if (pending)
+      return `Save or discard unfinished ${pending} before leaving this world.`;
     if (
       [...talk.unsent.get().values()].some(
         (draft) => draft.text.trim() !== "" || draft.title.trim() !== "",
@@ -214,6 +217,7 @@ export async function createAppServices(
     workspace,
     ...(home.worlds ? { worlds: home.worlds } : {}),
     home,
+    folders,
     world,
     legacyAliases,
     manuscript,

@@ -91,10 +91,12 @@ async function renderWorld(
   return { view: container, services, router, storage, workspace };
 }
 
-const button = (view: HTMLElement, text: string) => {
-  const found = [...view.querySelectorAll("button")].find(
-    (b) => b.textContent === text,
-  );
+const controlByText = (view: HTMLElement, text: string) => {
+  const found = [
+    ...view.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>(
+      "button, a.wiki-name",
+    ),
+  ].find((b) => b.textContent === text);
   if (!found) throw new Error(`No ${text} button`);
   return found;
 };
@@ -106,7 +108,9 @@ function treeLines(view: HTMLElement): string[] {
     for (const item of list.children) {
       const name = item.querySelector(":scope > .wiki-row .wiki-name");
       const folded =
-        name?.getAttribute("aria-expanded") === "false" &&
+        item
+          .querySelector(".wiki-disclosure")
+          ?.getAttribute("aria-expanded") === "false" &&
         item.querySelector(":scope > .wiki-row .wiki-count") !== null;
       lines.push(
         `${"  ".repeat(depth)}${name?.textContent}${folded ? " +" : ""}`,
@@ -158,13 +162,15 @@ async function actions(view: HTMLElement, name: string) {
 
 async function action(view: HTMLElement, name: string, label: string) {
   const panel = await actions(view, name);
-  await act(async () => button(panel, label).click());
+  await act(async () => controlByText(panel, label).click());
 }
 
 /** Submits the open form with its button `text`. */
 async function submit(view: HTMLElement, text: string) {
   const found = [
-    ...view.querySelectorAll<HTMLButtonElement>(".wiki-form button"),
+    ...view.querySelectorAll<HTMLButtonElement>(
+      ".wiki-form button, .collection-page button",
+    ),
   ].find((b) => b.textContent === text);
   if (!found) throw new Error(`No ${text} button in a form`);
   await act(async () => found.click());
@@ -193,7 +199,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   expect(view.textContent).not.toContain("No world entries yet.");
 
   // A place with no folder chosen goes in Places, and opens.
-  await act(async () => button(view, "New article").click());
+  await act(async () => controlByText(view, "New article").click());
   await type(labelled(view, "Article name"), "Saltcombe");
   await choose(labelled(view, "Article kind"), "place");
   await submit(view, "Add article");
@@ -208,7 +214,7 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   await action(view, "Places", "New folder");
   expect(view.querySelector('[aria-label="New folder in"]')).toBeNull();
   await type(labelled(view, "Folder name"), "Coast");
-  await submit(view, "Add folder");
+  await submit(view, "Save folder name");
   await until(() => treeLines(view).includes("  Coast"));
 
   // The place moves into Coast, then is renamed.
@@ -253,7 +259,7 @@ test("deleting a folder says where what it holds goes, and moves it up a level",
   await action(view, "Places", "New folder");
   expect(view.querySelector('[aria-label="New folder in"]')).toBeNull();
   await type(labelled(view, "Folder name"), "Coast");
-  await submit(view, "Add folder");
+  await submit(view, "Save folder name");
   await until(() => treeLines(view).includes("  Coast"));
 
   await action(view, "Places", "Delete");
@@ -314,7 +320,7 @@ test("deleting an article moves it to Trash with its prose and references", asyn
     labelled<HTMLButtonElement>(view, "Yes, delete Mara").click(),
   );
   await until(() => !treeLines(view).includes("  Mara"));
-  expect(document.activeElement).toBe(button(view, "People"));
+  expect(document.activeElement).toBe(controlByText(view, "People"));
   expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
     "Moved “Mara” to Trash",
   );
@@ -345,9 +351,7 @@ test("a failed write is shown and the tree stays as stored", async () => {
       message: "The disk is full",
       cause: null,
     });
-  await act(async () => button(view, "New folder").click());
-  await type(labelled(view, "Folder name"), "Coast");
-  await submit(view, "Add folder");
+  await act(async () => controlByText(view, "New folder").click());
   await until(() => view.querySelector(".wiki-outcome[data-error]") !== null);
   expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
     "The disk is full",
@@ -372,7 +376,7 @@ test("a folder whose ID reads like a choice is still that folder", async () => {
   });
   await openWorldTab(view);
   for (const id of ["default", "*default", "top"]) {
-    await act(async () => button(view, "New article").click());
+    await act(async () => controlByText(view, "New article").click());
     await type(labelled(view, "Article name"), `In ${JSON.stringify(id)}`);
     await choose(labelled(view, "Article kind"), "place");
     await choose(labelled(view, "New article in"), `folder:${id}`);
@@ -394,13 +398,11 @@ test("a folder whose ID reads like a choice is still that folder", async () => {
 test("a folder supplies the type even in a subfolder, and Escape cancels without navigating", async () => {
   const { view, storage } = await renderWorld();
   await openWorldTab(view);
-  await act(async () => button(view, "Places").click());
-  const tools = view.querySelector<HTMLElement>(".wiki-tools");
-  if (!tools) throw Error("Empty folder did not open");
-  await act(async () => button(tools, "New folder").click());
+  const tools = await actions(view, "Places");
+  await act(async () => controlByText(tools, "New folder").click());
   await type(labelled(view, "Folder name"), "Coast");
-  await submit(view, "Add folder");
-  expect(document.activeElement).toBe(button(view, "Coast"));
+  await submit(view, "Save folder name");
+  expect(document.activeElement).toBe(labelled(view, "Folder name"));
   await action(view, "Coast", "New article");
   expect(labelled<HTMLSelectElement>(view, "Article kind").value).toBe("place");
   expect(view.querySelector('[aria-label="New article in"]')).toBeNull();
@@ -411,8 +413,8 @@ test("a folder supplies the type even in a subfolder, and Escape cancels without
   expect(story.entities[0]?.folderId).toBe(
     story.folders.find((f) => f.name === "Coast")?.id,
   );
-  await action(view, "Coast", "New folder");
-  const field = labelled<HTMLInputElement>(view, "Folder name");
+  await action(view, "Coast", "New article");
+  const field = labelled<HTMLInputElement>(view, "Article name");
   await type(field, "Unfinished");
   await act(async () => {
     field.dispatchEvent(
@@ -431,7 +433,7 @@ test("dragging a folder keeps a draft, excludes descendants and can move it back
   const { view, storage } = await renderWorld();
   await openWorldTab(view);
   const row = (name: string) => {
-    const found = button(view, name).closest<HTMLElement>(".wiki-row");
+    const found = controlByText(view, name).closest<HTMLElement>(".wiki-row");
     if (!found) throw Error(name);
     return found;
   };
@@ -443,9 +445,9 @@ test("dragging a folder keeps a draft, excludes descendants and can move it back
     });
     return e.defaultPrevented;
   };
-  await act(async () => button(view, "New folder").click());
+  await act(async () => controlByText(view, "New folder").click());
   await type(labelled(view, "Folder name"), "Unfinished");
-  await event(button(view, "People"), "dragstart");
+  await event(controlByText(view, "People"), "dragstart");
   expect(await event(row("History"), "dragover")).toBe(true);
   expect(row("History").dataset.drop).toBe("inside");
   await event(row("History"), "drop");
@@ -453,11 +455,11 @@ test("dragging a folder keeps a draft, excludes descendants and can move it back
   expect(labelled<HTMLInputElement>(view, "Folder name").value).toBe(
     "Unfinished",
   );
-  await event(button(view, "History"), "dragstart");
+  await event(controlByText(view, "History"), "dragstart");
   expect(await event(row("History"), "dragover")).toBe(false);
   expect(await event(row("People"), "dragover")).toBe(false);
-  await event(button(view, "History"), "dragend");
-  await event(button(view, "People"), "dragstart");
+  await event(controlByText(view, "History"), "dragend");
+  await event(controlByText(view, "People"), "dragstart");
   const rootDrop = view.querySelector(".wiki-root-drop");
   if (!rootDrop) throw Error("No root drop");
   expect(await event(rootDrop, "dragover")).toBe(true);
@@ -468,7 +470,7 @@ test("dragging a folder keeps a draft, excludes descendants and can move it back
       ._unsafeUnwrap()
       .folders.find((f) => f.name === "People")?.parentId,
   ).toBeNull();
-  await submit(view, "Add folder");
+  await submit(view, "Save folder name");
   expect(treeLines(view)).toContain("Unfinished");
 });
 
@@ -484,8 +486,9 @@ test("a read-only wiki keeps the tree but exposes no edits or drag sources", asy
       '.wiki :is(.wiki-toolbar,.wiki-more,[draggable="true"])',
     ),
   ).toBeNull();
-  await act(async () => button(view, "Places").click());
+  await act(async () => controlByText(view, "Places").click());
   expect(view.querySelector(".wiki-tools")).toBeNull();
+  expect(view.querySelector(".collection-page")).not.toBeNull();
 });
 
 test("losing a destination while typing keeps the name and offers another folder", async () => {
@@ -515,15 +518,15 @@ test("an unchanged rename returns focus immediately and never steals it on a lat
   await openWorldTab(view);
   const panel = await actions(view, "Places");
   expect(labelled(panel, "New article in Places")).toBe(
-    button(panel, "New article"),
+    controlByText(panel, "New article"),
   );
   expect(labelled(panel, "New folder in Places")).toBe(
-    button(panel, "New folder"),
+    controlByText(panel, "New folder"),
   );
-  await act(async () => button(panel, "Rename").click());
+  await act(async () => controlByText(panel, "Rename").click());
   await type(labelled(view, "New name for Places"), " Places ");
   await submit(view, "Rename");
-  expect(document.activeElement).toBe(button(view, "Places"));
+  expect(document.activeElement).toBe(controlByText(view, "Places"));
   const overview = view.querySelector<HTMLElement>(".sidebar-home");
   if (!overview) throw Error("No Overview link");
   overview.focus();
