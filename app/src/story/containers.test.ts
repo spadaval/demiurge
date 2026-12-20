@@ -1076,3 +1076,142 @@ test("changing only a scene's chapter keeps the placement of its book's siblings
     migrationId("book", "b"),
   ]);
 });
+
+test("in-place root chapter changes and new books keep empty root siblings before the anchor", () => {
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [scene("a", undefined, "Root"), scene("b", "Next")],
+      }),
+    )._unsafeUnwrap(),
+    { type: "addBook", id: "empty", title: "Before" },
+    { type: "moveBook", id: "empty", index: 0 },
+    { type: "addChapter", id: "root-empty", title: "Before", bookId: null },
+    { type: "moveChapter", id: "root-empty", bookId: null, index: 0 },
+  );
+  const commands: StoryCommand[] = [
+    { type: "moveScene", id: "a", index: 0, bookId: null, chapterId: null },
+    { type: "setSceneChapter", id: "a", book: null, chapter: "Changed" },
+    { type: "setSceneChapter", id: "a", book: null, chapter: null },
+    { type: "setSceneChapter", id: "a", book: "New book", chapter: null },
+  ];
+  for (const command of commands) {
+    const after = parseStory(
+      serializeStory(run(initial, command)),
+    )._unsafeUnwrap();
+    expect(after.scenes.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(
+      containerPosition(
+        after,
+        required(after.books.find((b) => b.id === "empty")),
+        "book",
+      ),
+    ).toBe(0);
+    expect(
+      containerPosition(
+        after,
+        required(after.chapters.find((c) => c.id === "root-empty")),
+        "chapter",
+      ),
+    ).toBe(0);
+  }
+});
+
+test("a book-direct scene assigned to an empty chapter leaves the prologue before it", () => {
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [scene("a", "One"), scene("b", "Two")],
+      }),
+    )._unsafeUnwrap(),
+    {
+      type: "addChapter",
+      id: "before",
+      title: "Before",
+      bookId: migrationId("book", "a"),
+    },
+    {
+      type: "moveChapter",
+      id: "before",
+      bookId: migrationId("book", "a"),
+      index: 0,
+    },
+    {
+      type: "addChapter",
+      id: "destination",
+      title: "Destination",
+      bookId: migrationId("book", "a"),
+    },
+  );
+  const after = parseStory(
+    serializeStory(
+      run(initial, {
+        type: "moveScene",
+        id: "a",
+        index: 0,
+        bookId: migrationId("book", "a"),
+        chapterId: "destination",
+      }),
+    ),
+  )._unsafeUnwrap();
+  expect(
+    containersInOrder(after, "chapter", migrationId("book", "a")).map(
+      (c) => c.id,
+    ),
+  ).toEqual(["before", "destination"]);
+  expect(after.chapters.find((c) => c.id === "before")?.beforeSceneId).toBe(
+    "a",
+  );
+});
+
+test("filling the middle of three empty chapters preserves their outline order", () => {
+  const story = run(
+    newStory(""),
+    { type: "addBook", id: "book", title: "Book" },
+    ...["one", "two", "three"].map(
+      (id): StoryCommand => ({
+        type: "addChapter",
+        id,
+        title: id,
+        bookId: "book",
+      }),
+    ),
+    { type: "addScene", id: "new", title: "Planned", summary: "" },
+    {
+      type: "moveScene",
+      id: "new",
+      index: 0,
+      bookId: "book",
+      chapterId: "two",
+    },
+  );
+  const reloaded = parseStory(serializeStory(story))._unsafeUnwrap();
+  expect(
+    containersInOrder(reloaded, "chapter", "book").map((c) => c.id),
+  ).toEqual(["one", "two", "three"]);
+});
+
+test("filling a middle empty book keeps its empty siblings on their respective sides", () => {
+  const story = run(
+    newStory(""),
+    ...["before", "middle", "after"].map(
+      (id): StoryCommand => ({ type: "addBook", id, title: id }),
+    ),
+    { type: "addScene", id: "new", title: "Plan", summary: "" },
+    {
+      type: "moveScene",
+      id: "new",
+      index: 0,
+      bookId: "middle",
+      chapterId: null,
+    },
+  );
+  expect(
+    containersInOrder(
+      parseStory(serializeStory(story))._unsafeUnwrap(),
+      "book",
+    ).map((c) => c.id),
+  ).toEqual(["before", "middle", "after"]);
+});

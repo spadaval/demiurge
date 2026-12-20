@@ -75,10 +75,12 @@ async function renderWorld({
   storage = createMemoryStorage(),
   keyValue = memoryKeyValue(),
   model = false,
+  readOnly = false,
 }: {
   storage?: StorageAdapter;
   keyValue?: ReturnType<typeof memoryKeyValue>;
   model?: boolean;
+  readOnly?: boolean;
 } = {}) {
   if (model) {
     keyValue.setItem(
@@ -90,7 +92,7 @@ async function renderWorld({
     worldId: "real",
     connection: createStorageConnection(storage, () => okAsync(storage)),
     tabStore: keyValue,
-    readOnly: false,
+    readOnly,
     saveDelayMs: 60_000,
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
@@ -434,7 +436,11 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
     await services.bible.refresh();
   });
   const tree = () =>
-    [...view.querySelectorAll<HTMLElement>(".scene-list > li > *")].map(
+    [
+      ...view.querySelectorAll<HTMLElement>(
+        ".scene-list > li > .tree-fold, .scene-list > li > .scene-row",
+      ),
+    ].map(
       (row) =>
         `${"  ".repeat((Number.parseInt(row.style.paddingLeft, 10) - 20) / 14)}${
           row.classList.contains("tree-fold")
@@ -471,8 +477,8 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
   ]);
   // Kept for the world, like the sections' folds.
   expect([...services.sidebar.get().foldedTree].sort()).toEqual([
-    "book:Book Two",
-    "chapter:Book One:1:Arrival",
+    `container:book:${(await loadStory(storage))._unsafeUnwrap().books.find((b) => b.title === "Book Two")?.id}`,
+    `container:chapter:${(await loadStory(storage))._unsafeUnwrap().chapters.find((c) => c.title === "Arrival")?.id}`,
   ]);
 });
 
@@ -726,4 +732,332 @@ test("a scene cannot cross a chapter boundary even when the titles match", async
     ...original.slice(2),
   ]);
   expect(view.querySelector(".sidebar-group [role=alert]")).toBeNull();
+});
+
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Missing test value");
+  return value;
+}
+
+async function planField(view: HTMLElement, label: string, value: string) {
+  const field = [
+    ...view.querySelectorAll<HTMLLabelElement>(".manuscript-plan label"),
+  ]
+    .find((l) => l.firstChild?.textContent === label)
+    ?.querySelector<HTMLInputElement | HTMLSelectElement>("input,select");
+  if (!field) throw Error(`No plan field ${label}`);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      field.tagName === "INPUT"
+        ? HTMLInputElement.prototype
+        : HTMLSelectElement.prototype,
+      "value",
+    )?.set?.call(field, value);
+    field.dispatchEvent(
+      new Event(field.tagName === "INPUT" ? "input" : "change", {
+        bubbles: true,
+      }),
+    );
+  });
+}
+async function savePlan(view: HTMLElement) {
+  await act(async () => {
+    view
+      .querySelector(".manuscript-plan")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await until(() => !view.querySelector(".manuscript-plan"), "saved plan");
+}
+
+for (const width of [375, 600, 860])
+  test(`plan three empty chapters, place scenes and start prose with keyboard controls at ${width}px`, async () => {
+    viewport(width);
+    const { view, services, storage, router } = await renderWorld();
+    await click(control(view, "Plan", ".rail"));
+    expect(document.activeElement).toBe(
+      view.querySelector(".manuscript-plan input"),
+    );
+    await planField(view, "Title", "One");
+    await savePlan(view);
+    const book = required(
+      (await loadStory(storage))._unsafeUnwrap().books[0],
+    ).id;
+    for (const title of ["I", "II", "III"]) {
+      await click(control(view, "Plan", ".rail"));
+      await planField(view, "Kind", "chapter");
+      await planField(view, "Title", title);
+      await planField(view, "Book", book);
+      await savePlan(view);
+    }
+    const story = (await loadStory(storage))._unsafeUnwrap();
+    expect(story.scenes).toHaveLength(0);
+    expect(story.chapters).toHaveLength(3);
+    expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
+    expect(
+      [...view.querySelectorAll(".tree-fold")].map((b) => b.textContent),
+    ).toEqual(["One", "I", "II", "III"]);
+    await click(control(view, "Plan", ".rail"));
+    await planField(view, "Kind", "scene");
+    await planField(view, "Title", "Quiet");
+    await planField(view, "Book", book);
+    await planField(
+      view,
+      "Chapter",
+      required(story.chapters.find((c) => c.title === "II")).id,
+    );
+    await savePlan(view);
+    expect(view.querySelector(".scene-position")?.textContent).toBe("2.1");
+    await click(findElement(view, ".scene-row"));
+    await until(() =>
+      controls(view).some((b) => b.textContent === "Start writing"),
+    );
+    expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
+    await click(control(view, "Start writing"));
+    await until(() => router.state.location.pathname.startsWith("/doc/"));
+    const scene = required(
+      (await loadStory(storage))._unsafeUnwrap().scenes[0],
+    );
+    await act(async () => {
+      const editor = required(
+        services.workspace.session(required(scene.documentId)),
+      ).editor;
+      editor.tf.select(required(editor.api.end([])));
+      editor.tf.insertText("First prose.");
+    });
+    await act(async () => services.workspace.flushAll());
+    expect(
+      JSON.stringify(
+        (
+          await storage.documents.load(required(scene.documentId))
+        )._unsafeUnwrap().content,
+      ),
+    ).toContain("First prose.");
+    expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
+    // Escape cancels a plan without creating another container.
+    const planButton = control(view, "Plan", ".rail");
+    planButton.focus();
+    await click(planButton);
+    await act(async () =>
+      view
+        .querySelector(".manuscript-plan input")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        ),
+    );
+    expect(view.querySelector(".manuscript-plan")).toBeNull();
+    expect(document.activeElement).toBe(planButton);
+    expect((await loadStory(storage))._unsafeUnwrap().books).toHaveLength(1);
+  });
+
+test("same-titled books and chapters fold independently after old keys, rename, insertion and reload", async () => {
+  const { view, services, storage, keyValue } = await renderWorld();
+  const command = async (c: Parameters<typeof services.bible.execute>[0]) =>
+    act(async () => {
+      (await services.bible.execute(c))._unsafeUnwrap();
+      await services.bible.refresh();
+    });
+  for (const [i, title] of ["One", "Two", "One"].entries()) {
+    await command({ type: "addBook", id: `b${i}`, title });
+    await command({
+      type: "addChapter",
+      id: `c${i}`,
+      title: "Same",
+      bookId: `b${i}`,
+    });
+    await command({
+      type: "addScene",
+      id: `s${i}`,
+      title: `Scene ${i}`,
+      summary: "",
+    });
+    await command({
+      type: "moveScene",
+      id: `s${i}`,
+      index: i,
+      bookId: `b${i}`,
+      chapterId: `c${i}`,
+    });
+  }
+  // Exercise the original persisted key name and ambiguous title-based values.
+  keyValue.setItem(
+    "worldcrafter:real:sidebar",
+    JSON.stringify({
+      folded: ["check"],
+      tree: ["book:One", "chapter:One:1:Same"],
+      collapsed: false,
+    }),
+  );
+  const { loadSidebarState } = await import("./sidebar");
+  expect(loadSidebarState(keyValue, "real").foldedTree.size).toBe(0);
+  expect(loadSidebarState(keyValue, "real").folded.has("check")).toBe(true);
+  const books = () =>
+    [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].filter(
+      (b) => b.style.paddingLeft === "20px",
+    );
+  await click(required(books()[0]));
+  expect(books().map((b) => b.getAttribute("aria-expanded"))).toEqual([
+    "false",
+    "true",
+    "true",
+  ]);
+  const lastChapter = required(
+    [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")]
+      .filter((b) => b.textContent === "Same")
+      .at(-1),
+  );
+  await click(lastChapter);
+  await command({ type: "updateBook", id: "b0", title: "Renamed" });
+  await command({ type: "addBook", id: "inserted", title: "One" });
+  await command({ type: "moveBook", id: "inserted", index: 0, order: -1 });
+  expect(
+    books().map((b) => [b.textContent, b.getAttribute("aria-expanded")]),
+  ).toEqual([
+    ["One", "true"],
+    ["Renamed", "false"],
+    ["Two", "true"],
+    ["One", "true"],
+  ]);
+  const expected = new Set(["container:book:b0", "container:chapter:c2"]);
+  expect(loadSidebarState(keyValue, "real").foldedTree).toEqual(expected);
+  unmount();
+  const again = await renderWorld({ storage, keyValue });
+  expect(again.services.sidebar.get().foldedTree).toEqual(expected);
+  expect(
+    [...again.view.querySelectorAll(".tree-fold")]
+      .filter((b) => b.getAttribute("aria-expanded") === "false")
+      .map((b) => b.textContent),
+  ).toEqual(["Renamed", "Same"]);
+});
+
+test("rename and move empty and populated containers; backlinks use manuscript numbers", async () => {
+  const { view, services, router, storage } = await renderWorld();
+  const command = async (c: Parameters<typeof services.bible.execute>[0]) =>
+    act(async () => {
+      (await services.bible.execute(c))._unsafeUnwrap();
+      await services.bible.refresh();
+    });
+  const commands: Parameters<typeof services.bible.execute>[0][] = [
+    { type: "addBook", id: "one", title: "One" },
+    { type: "addBook", id: "two", title: "Two" },
+    { type: "addChapter", id: "first", title: "First", bookId: "one" },
+    { type: "addChapter", id: "second", title: "Second", bookId: "one" },
+    { type: "addChapter", id: "empty", title: "Empty", bookId: "two" },
+    { type: "addScene", id: "a", title: "Arrival", summary: "" },
+    { type: "moveScene", id: "a", index: 0, bookId: "one", chapterId: "first" },
+    { type: "addScene", id: "b", title: "Bridge", summary: "" },
+    {
+      type: "moveScene",
+      id: "b",
+      index: 1,
+      bookId: "one",
+      chapterId: "second",
+    },
+    {
+      type: "addEntity",
+      id: "place",
+      name: "Harbour",
+      kind: "place",
+      notes: "",
+    },
+    {
+      type: "setSceneLinks",
+      id: "b",
+      how: "plants",
+      refs: [{ kind: "entity", id: "place" }],
+    },
+  ];
+  for (const c of commands) await command(c);
+  expect(view.querySelectorAll(".scene-position")[1]?.textContent).toBe("2.1");
+  await act(async () =>
+    router.navigate({ to: "/world", search: { at: "entity:place" } }),
+  );
+  await until(() => view.querySelector(".article-backlinks") !== null);
+  expect(view.querySelector(".article-scenes .num")?.textContent).toBe("2.1");
+  const edit = async (label: string) =>
+    click(findElement(view, `[aria-label="${label}"]`));
+  await edit("Edit chapter Second");
+  await planField(view, "Title", "Crossing");
+  await planField(view, "Book", "two");
+  await savePlan(view);
+  expect(
+    (await loadStory(storage))._unsafeUnwrap().scenes.find((s) => s.id === "b")
+      ?.bookId,
+  ).toBe("two");
+  await edit("Edit book Two");
+  await planField(view, "Title", "Renamed");
+  await planField(view, "Place", "s:a");
+  await savePlan(view);
+  expect(
+    (await loadStory(storage))._unsafeUnwrap().scenes.map((s) => s.id),
+  ).toEqual(["b", "a"]);
+  await edit("Edit chapter Empty");
+  await planField(view, "Book", "one");
+  await planField(view, "Place", "s:a");
+  await savePlan(view);
+  expect(
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .chapters.find((c) => c.id === "empty")?.bookId,
+  ).toBe("one");
+  await command({ type: "addBook", id: "empty-book", title: "Empty book" });
+  await edit("Edit book Empty book");
+  await planField(view, "Place", "s:b");
+  await savePlan(view);
+  expect([...view.querySelectorAll(".tree-fold")][0]?.textContent).toBe(
+    "Empty book",
+  );
+  await command({ type: "addBook", id: "tail", title: "Tail" });
+  await edit("Edit book Empty book");
+  await planField(view, "Place", "end");
+  await savePlan(view);
+  expect(
+    [...view.querySelectorAll<HTMLElement>(".tree-fold")]
+      .filter((b) => b.style.paddingLeft === "20px")
+      .map((b) => b.textContent)
+      .slice(-2),
+  ).toEqual(["Tail", "Empty book"]);
+  const before = view.querySelector(".article-scenes .num")?.textContent;
+  await act(async () => {
+    (await services.manuscript.startProse("b"))._unsafeUnwrap();
+    await services.bible.refresh();
+  });
+  await act(async () =>
+    router.navigate({ to: "/world", search: { at: "entity:place" } }),
+  );
+  expect(view.querySelector(".article-scenes .num")?.textContent).toBe(before);
+});
+
+test("read-only manuscript shows plans and folds without creation, move or first-prose actions", async () => {
+  const { executeStoryCommands } = await import("~/story/store");
+  const storage = createMemoryStorage();
+  (
+    await executeStoryCommands(storage, [
+      { type: "addBook", id: "book", title: "Book" },
+      { type: "addChapter", id: "chapter", title: "Chapter", bookId: "book" },
+      { type: "addScene", id: "scene", title: "Plan", summary: "" },
+      {
+        type: "moveScene",
+        id: "scene",
+        index: 0,
+        bookId: "book",
+        chapterId: "chapter",
+      },
+    ])
+  )._unsafeUnwrap();
+  const { view, router } = await renderWorld({ storage, readOnly: true });
+  expect(view.querySelectorAll(".tree-fold")).toHaveLength(2);
+  expect(view.querySelector(".manuscript-edit")).toBeNull();
+  expect(controls(view, ".rail").some((b) => b.textContent === "Plan")).toBe(
+    false,
+  );
+  expect(view.querySelector(".scene-row")?.getAttribute("draggable")).toBe(
+    "false",
+  );
+  await act(async () =>
+    router.navigate({ to: "/world", search: { at: "scene:scene" } }),
+  );
+  expect(controls(view).some((b) => b.textContent === "Start writing")).toBe(
+    false,
+  );
+  expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
 });

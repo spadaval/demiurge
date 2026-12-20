@@ -26,6 +26,9 @@ If an anchor moves inside a sibling, placement follows the start of that
 sibling. When scenes leave a book or are removed, empty chapters that
 preceded them stay before the next scene in that book, or at its end.
 Siblings keep their order even when a book or chapter loses its last scene.
+An in-place membership change retains a still-valid anchor. When an empty
+container gains its first scene, preceding empty siblings at the same boundary
+stay before that new run; following siblings stay after it.
 Populated containers ignore `order`. Moving an empty container leaves scene order and
 reader disclosure intact. Empty books cannot split a book or a root chapter.
 
@@ -81,6 +84,17 @@ legacy outlines and timelines. Checking out an old version reads v1 without
 mutating history; the next writer preparation or successful edit persists v2 in
 the working copy.
 
-The current manuscript still opens scenes with prose. Empty planning rows and
-first prose controls belong to worldcrafter-1p7u. Authored timestamps and other
-optional metadata belong to worldcrafter-uqj7.
+The manuscript includes empty containers and planned scenes. Plan creates them;
+each row's Edit form saves its title and placement in one batch of shared commands.
+Scene numbers include planned scenes and empty chapters and are shared by article
+backlinks, tabs and margins. Container folds persist by ID; old ambiguous title
+folds are safely dropped under the same sidebar storage key.
+
+A planned scene opens its record. Start writing uses `startSceneDocument`: the
+serialized writer returns an existing link or commits a new document and link in
+one batch. It never replaces an owner or overwrites an occupied document ID.
+The manuscript reserves a candidate ID per scene across failed writes, coalesces
+duplicate starts and retains a committed link independently of the bible refresh.
+Only then does it offer the normal saved document editor, so there is no second
+first-prose draft to strand on reopen. Document autosave keeps subsequent typing.
+Authored timestamps and other optional metadata belong to worldcrafter-uqj7.

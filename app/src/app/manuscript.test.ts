@@ -61,10 +61,10 @@ test("runs of a book and chapter number scenes chapter.scene within the book", (
   );
 });
 
-test("a scene with no prose yet has no row", () => {
+test("a planned scene keeps its row and numbering before prose", () => {
   const story = run(...scene("a"), ...scene("sketch", false), ...scene("b"));
   expect(rows(story)).toEqual([
-    { title: null, scenes: ["1 doc-a", "2 doc-b"] },
+    { title: null, scenes: ["1 doc-a", "2 undefined", "3 doc-b"] },
   ]);
   expect([...manuscriptView(story, unplaced).scenes.keys()]).toEqual([
     "doc-a",
@@ -114,4 +114,31 @@ test("a scene's time is its latest placed event, else the older timeline's", () 
     true,
     false,
   ]);
+});
+
+test("empty and blank chapters count before planned prose, without reordering root or book-direct scenes", () => {
+  const story = run(
+    { type: "addBook", id: "b", title: "" },
+    { type: "addChapter", id: "empty", title: "", bookId: "b" },
+    { type: "addChapter", id: "middle", title: "Same", bookId: "b" },
+    { type: "addChapter", id: "last", title: "Same", bookId: "b" },
+    ...scene("a", false),
+    { type: "moveScene", id: "a", index: 0, bookId: "b", chapterId: "middle" },
+    ...scene("direct", false),
+    { type: "moveScene", id: "direct", index: 1, bookId: "b", chapterId: null },
+    ...scene("root", false),
+  );
+  const view = manuscriptView(story, unplaced);
+  expect(view.books.flatMap((b) => b.scenes.map((s) => s.id))).toEqual(
+    story.scenes.map((s) => s.id),
+  );
+  expect(view.allScenes.get("a")?.position).toBe("2.1");
+  expect(view.books[0]?.entries.map((e) => e.id)).toEqual([
+    "empty",
+    "middle",
+    "direct",
+    "last",
+  ]);
+  expect(view.allScenes.get("root")?.position).toBe("1");
+  expect(view.scenes.size).toBe(0);
 });

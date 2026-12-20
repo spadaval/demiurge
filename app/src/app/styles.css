@@ -5202,3 +5202,87 @@ form.settings .settings-actions {
   align-items: center;
   color: var(--accent);
 }
+
+/* Planning keeps the manuscript's 32px rows, including chronology points. */
+.manuscript-item {
+  position: relative;
+}
+.manuscript-item :is(.scene-row, .tree-fold) {
+  padding-right: 36px;
+}
+.reading-order:has(.spark) .manuscript-item :is(.scene-row, .tree-fold) {
+  padding-right: 106px;
+}
+.manuscript-edit {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.reading-order:has(.spark) .manuscript-edit {
+  right: 72px;
+}
+.manuscript-edit:hover,
+.manuscript-edit:focus-visible {
+  color: var(--ink);
+}
+.manuscript-plan {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.manuscript-plan fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.manuscript-plan legend {
+  font-size: 14px;
+  color: var(--ink-2);
+  margin-bottom: 8px;
+}
+.manuscript-plan label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.manuscript-plan :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--ground);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  font: inherit;
+}
+.manuscript-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.manuscript-plan-actions button {
+  background: none;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 0;
+}
+.manuscript-plan [role="alert"],
+.scene-prose-action [role="alert"] {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.scene-prose-action {
+  margin-bottom: 16px;
+}

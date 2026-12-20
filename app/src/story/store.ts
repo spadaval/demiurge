@@ -627,6 +627,73 @@ export function addSceneWithDocument(
   );
 }
 
+/** Start prose on an existing scene. Reopens its owner instead of replacing it.
+ * The link and initial document commit together under the story writer queue. */
+export function startSceneDocument(
+  storage: StorageAdapter,
+  sceneId: string,
+  document: StoredDocument,
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((story) => {
+        const scene = story.scenes.find((s) => s.id === sceneId);
+        if (!scene)
+          return errAsync<string, StoryStoreError>({
+            kind: "invalid_command",
+            command: "setSceneDocument",
+            message: `scene ${sceneId} does not exist`,
+          });
+        if (scene.documentId !== undefined) return okAsync(scene.documentId);
+        return storage.documents.list().andThen((documents) => {
+          if (documents.some((d) => d.id === document.id))
+            return errAsync<string, StoryStoreError>({
+              kind: "invalid_command",
+              command: "setSceneDocument",
+              message: "The new document ID is already in use.",
+            });
+          const change = applyStoryCommand(story, {
+            type: "setSceneDocument",
+            id: sceneId,
+            documentId: document.id,
+          });
+          if (change.isErr())
+            return errAsync<string, StoryStoreError>(change.error);
+          return saveNow(storage, change.value.story, document.updatedAt, [
+            {
+              kind: "saveDocument",
+              record: { ...document, title: scene.title },
+            },
+          ]).map(() => document.id);
+        });
+      }),
+    onThrow,
+  );
+}
+
+/** Apply a form's name and placement as one atomic edit. */
+export function executeStoryCommands(
+  storage: StorageAdapter,
+  commands: readonly StoryCommand[],
+  now = Date.now(),
+) {
+  return updateStory(
+    storage,
+    (story) => {
+      let next = story;
+      for (const command of commands) {
+        const changed = applyStoryCommand(next, command);
+        if (changed.isErr())
+          return errAsync<Story, StoryStoreError>(changed.error);
+        next = changed.value.story;
+      }
+      return okAsync<Story, StoryStoreError>(next);
+    },
+    now,
+  );
+}
+
 /**
  * Gives the World Wiki article `ref` (an actor, object or entity) its prose:
  * stores `document`, a new document, and links it with `setArticleDocument`,

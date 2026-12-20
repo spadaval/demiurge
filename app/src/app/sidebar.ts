@@ -64,7 +64,10 @@ export function loadSidebarState(
     folded: new Set(Array.isArray(folded) ? folded.filter(isSection) : []),
     foldedTree: new Set(
       Array.isArray(tree)
-        ? tree.filter((key): key is string => typeof key === "string")
+        ? tree.filter(
+            (key): key is string =>
+              typeof key === "string" && key.startsWith("container:"),
+          )
         : [],
     ),
     collapsed: collapsed === true,

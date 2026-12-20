@@ -5,15 +5,18 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import {
+  File,
   FilePlus2,
   FileText,
   House,
   MessageCircle,
   MessagesSquare,
   PanelLeftClose,
+  Pencil,
+  Plus,
   Settings2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { worldInbox } from "~/talk/inbox";
 import type { CommandError } from "~/workspace/workspace";
@@ -28,6 +31,7 @@ import {
   parseAt,
 } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
+import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
 import { Emblem, viewIcons } from "./view-icons";
@@ -111,14 +115,17 @@ function SidebarSection({
   title,
   actions,
   children,
+  locked = false,
 }: {
   id: SidebarSectionId;
   title: string;
   actions?: ReactNode;
   children: ReactNode;
+  locked?: boolean;
 }) {
   const { sidebar } = useServices();
-  const open = !useStore(sidebar).folded.has(id);
+  const folded = useStore(sidebar).folded.has(id);
+  const open = locked || !folded;
   const bodyId = `sidebar-${id}`;
   return (
     <section
@@ -132,6 +139,7 @@ function SidebarSection({
             type="button"
             id={`${bodyId}-heading`}
             className="sidebar-fold"
+            disabled={locked}
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={() => sidebar.toggleSection(id)}
@@ -173,21 +181,49 @@ function StorySection({
   const state = useStore(manuscript.state);
   const view = state.kind === "ready" ? state.view : null;
   const newScene = useNewScene(onError);
+  const [editing, setEditing] = useState<PlanTarget | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const edit = (target: PlanTarget) => {
+    if (editing) return;
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setEditing(target);
+  };
+  useEffect(() => {
+    if (!editing && returnFocus.current?.isConnected) {
+      returnFocus.current.focus();
+      returnFocus.current = null;
+    }
+  }, [editing]);
   return (
     <SidebarSection
       id="story"
       title="Manuscript"
+      locked={editing !== null}
       actions={
         workspace.readOnly ? null : (
-          <button
-            type="button"
-            className="rail-action"
-            onClick={() => void newScene()}
-            disabled={view === null}
-          >
-            <FilePlus2 size={16} aria-hidden="true" />
-            New scene
-          </button>
+          <>
+            <button
+              type="button"
+              className="rail-action"
+              disabled={view === null}
+              onClick={() => edit({ kind: "book" })}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Plan
+            </button>
+            <button
+              type="button"
+              className="rail-action"
+              onClick={() => void newScene()}
+              disabled={view === null}
+            >
+              <FilePlus2 size={16} aria-hidden="true" />
+              New scene
+            </button>
+          </>
         )
       }
     >
@@ -196,8 +232,15 @@ function StorySection({
           {state.message}
         </p>
       )}
+      {editing && (
+        <ManuscriptPlan
+          key={`${editing.kind}:${editing.id ?? "new"}`}
+          target={editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {view?.books.map((book) => (
-        <BookSection key={book.id} book={book} active={active} />
+        <BookSection key={book.id} book={book} active={active} onEdit={edit} />
       ))}
       <Drafts active={active} />
     </SidebarSection>
@@ -283,6 +326,7 @@ type TreeRow =
   | {
       readonly kind: "fold";
       readonly key: string;
+      readonly target: PlanTarget;
       readonly title: string;
       readonly depth: number;
       readonly open: boolean;
@@ -293,17 +337,10 @@ type TreeRow =
       readonly depth: number;
     };
 
-/** The fold key of a book, or of a chapter within it, kept per world. */
-export const treeKey = (book: string | null, chapter?: string) =>
-  chapter === undefined
-    ? `book:${book ?? ""}`
-    : `chapter:${book ?? ""}:${chapter}`;
+/** Versioned ID keys deliberately drop ambiguous old title keys. */
+export const treeKey = (kind: "book" | "chapter", id: string) =>
+  `container:${kind}:${id}`;
 
-/**
- * The rows a book shows, in reading order: the book's title when it has one,
- * then each chapter's title when the book has chapters, then its scenes.
- * Books and chapters fold; a folded one hides what is under it.
- */
 export function treeRows(
   book: ManuscriptBook,
   folded: ReadonlySet<string>,
@@ -311,32 +348,35 @@ export function treeRows(
   const rows: TreeRow[] = [];
   const titled = book.title !== null;
   if (titled) {
-    const key = treeKey(book.title);
+    const key = treeKey("book", book.id);
     const open = !folded.has(key);
-    rows.push({ kind: "fold", key, title: book.title, depth: 0, open });
+    rows.push({
+      kind: "fold",
+      key,
+      target: { kind: "book", id: book.id },
+      title: book.title || "Untitled book",
+      depth: 0,
+      open,
+    });
     if (!open) return rows;
   }
   const base = titled ? 1 : 0;
-  const chaptered = book.scenes.some((scene) => scene.chapterTitle !== "");
-  if (!chaptered) {
-    for (const scene of book.scenes) {
-      rows.push({ kind: "scene", scene, depth: base });
-    }
-    return rows;
-  }
-  let chapter: string | null = null;
-  let open = true;
-  for (const scene of book.scenes) {
-    // A scene's position is "chapter.scene" in a book with chapters.
-    const number = scene.position.split(".")[0] ?? "";
-    if (number !== chapter) {
-      chapter = number;
-      const title = scene.chapterTitle || `Chapter ${number}`;
-      const key = treeKey(book.title, `${number}:${title}`);
-      open = !folded.has(key);
-      rows.push({ kind: "fold", key, title, depth: base, open });
-    }
-    if (open) rows.push({ kind: "scene", scene, depth: base + 1 });
+  for (const entry of book.entries) {
+    if ("kind" in entry) {
+      const key = treeKey("chapter", entry.id);
+      const open = !folded.has(key);
+      rows.push({
+        kind: "fold",
+        key,
+        target: { kind: "chapter", id: entry.id },
+        title: entry.title || "Untitled chapter",
+        depth: base,
+        open,
+      });
+      if (open)
+        for (const scene of entry.scenes)
+          rows.push({ kind: "scene", scene, depth: base + 1 });
+    } else rows.push({ kind: "scene", scene: entry, depth: base });
   }
   return rows;
 }
@@ -347,9 +387,11 @@ const indent = (depth: number) => ({ paddingLeft: 20 + depth * 14 });
 function BookSection({
   book,
   active,
+  onEdit,
 }: {
   book: ManuscriptBook;
   active: string | null;
+  onEdit: (target: PlanTarget) => void;
 }) {
   const { sidebar, bible, workspace } = useServices();
   const [problem, setProblem] = useState("");
@@ -361,8 +403,8 @@ function BookSection({
     const data = bible.state.get();
     if (data.kind !== "ready") return;
     const scenes = data.story.scenes;
-    const from = scenes.findIndex((s) => s.documentId === source);
-    const to = scenes.findIndex((s) => s.documentId === target);
+    const from = scenes.findIndex((s) => s.id === source);
+    const to = scenes.findIndex((s) => s.id === target);
     const scene = scenes[from];
     if (!scene || to === -1) return;
     // Chapters are contiguous runs. Two "Interlude" headings separated
@@ -412,7 +454,7 @@ function BookSection({
         >
           {rows.map((row) =>
             row.kind === "fold" ? (
-              <li key={row.key}>
+              <li key={row.key} className="manuscript-item">
                 <button
                   type="button"
                   className="tree-fold"
@@ -424,25 +466,46 @@ function BookSection({
                   <Chevron />
                   <span className="scene-title">{row.title}</span>
                 </button>
+                {!workspace.readOnly && (
+                  <button
+                    type="button"
+                    className="manuscript-edit"
+                    aria-label={`Edit ${row.target.kind} ${row.title}`}
+                    onClick={() => onEdit(row.target)}
+                  >
+                    <Pencil size={13} aria-hidden="true" />
+                  </button>
+                )}
               </li>
             ) : (
-              <li key={row.scene.documentId}>
+              <li key={row.scene.id} className="manuscript-item">
                 <Link
-                  to="/doc/$documentId"
-                  params={{ documentId: row.scene.documentId }}
+                  {...(row.scene.documentId
+                    ? {
+                        to: "/doc/$documentId" as const,
+                        params: { documentId: row.scene.documentId },
+                      }
+                    : {
+                        to: "/world" as const,
+                        search: { at: `scene:${row.scene.id}` },
+                      })}
                   aria-current={
                     row.scene.documentId === active ? "page" : undefined
                   }
-                  className="scene-row"
+                  className={
+                    row.scene.documentId
+                      ? "scene-row"
+                      : "scene-row scene-planned"
+                  }
                   {...(writable
                     ? {
-                        ...dnd.drag(row.scene.documentId),
+                        ...dnd.drag(row.scene.id),
                         ...dnd.drop(
                           "y",
                           (source, after) =>
-                            void move(source, row.scene.documentId, after),
+                            void move(source, row.scene.id, after),
                         ),
-                        title: `${nameOf(row.scene.documentId) ?? "Untitled"} · Drag to reorder within a chapter, or use Alt + ↑ / ↓`,
+                        title: `${(row.scene.documentId ? nameOf(row.scene.documentId) : row.scene.title) || "Untitled"} · Drag to reorder within a chapter, or use Alt + ↑ / ↓`,
                         onKeyDown: (e) => {
                           if (
                             !e.altKey ||
@@ -455,22 +518,26 @@ function BookSection({
                             book.scenes[
                               book.scenes.indexOf(row.scene) + (down ? 1 : -1)
                             ];
-                          if (target)
-                            void move(
-                              row.scene.documentId,
-                              target.documentId,
-                              down,
-                            );
+                          if (target) void move(row.scene.id, target.id, down);
                         },
                       }
                     : { draggable: false })}
                   style={indent(row.depth)}
                 >
-                  <FileText size={15} aria-hidden="true" />
+                  {row.scene.documentId ? (
+                    <FileText size={15} aria-hidden="true" />
+                  ) : (
+                    <File size={15} aria-hidden="true" />
+                  )}
                   <span className="scene-position">{row.scene.position}</span>
                   <span className="scene-title">
-                    {nameOf(row.scene.documentId) ?? "Untitled"}
+                    {(row.scene.documentId
+                      ? nameOf(row.scene.documentId)
+                      : row.scene.title) || "Untitled"}
                   </span>
+                  {!row.scene.documentId && (
+                    <span className="visually-hidden">, planned</span>
+                  )}
                   {row.scene.flashback && row.scene.time && (
                     <span className="scene-year">
                       <span className="visually-hidden">, flashback to </span>
@@ -478,6 +545,16 @@ function BookSection({
                     </span>
                   )}
                 </Link>
+                {!workspace.readOnly && (
+                  <button
+                    type="button"
+                    className="manuscript-edit"
+                    aria-label={`Edit scene ${row.scene.title || "Untitled"}`}
+                    onClick={() => onEdit({ kind: "scene", id: row.scene.id })}
+                  >
+                    <Pencil size={13} aria-hidden="true" />
+                  </button>
+                )}
               </li>
             ),
           )}
@@ -576,7 +653,7 @@ function ChronologySpark({
       {points.map(({ scene, y }) =>
         scene.time ? (
           <circle
-            key={scene.documentId}
+            key={scene.id}
             className={
               scene.documentId === active
                 ? "spark-point spark-current"
