@@ -59,3 +59,7 @@ A successful write followed by a failed refresh now settles on a matching read, 
 - Aborted both storage attempts. Cancelling reload kept the unsaved text, and retry followed by reload recovered it. Version checkout refused the unfinished field. Closed the tab, reopened it from home, saved, moved the folder and deleted it. Its children moved up and the missing page survived reload with a working return link.
 - Separately removed the folder record from the disposable database after closing a dirty tab, then refreshed. The home link reopened the exact text read-only. Discard removed the link and cleared the warning. At desktop width a held save preserved newer edits from the other pane, and a second browser tab read the saved value without editing controls.
 - `bun run check` passed TypeScript, Biome and 2,480 tests across 129 files. These trials use synthetic fixtures and simulated failures. They do not verify physical phones, deployed service workers or live cross-device sync. Browser unload warnings depend on browser support. Choosing to reload loses unsaved fields.
+
+### Responses
+
+- 1-m9zu.1: fixed in 0c02dd195722d263e0ac517b3fb6492068f4e4b8
