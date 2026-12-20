@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-uqj7
 title: Edit optional craft, folder and article metadata through typed commands
-status: open
+status: building
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-rlne
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3Afc470bda-8c2b-45dc-8cc9-b03b4cf57e1a
 ready: null
 trivial: null
 caused_by: null
