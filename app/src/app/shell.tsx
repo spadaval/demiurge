@@ -58,6 +58,7 @@ import {
 import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
+import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
@@ -517,7 +518,11 @@ const paneOfState = (state: PanesState): PaneGroup =>
  * document's tab its document, and a World tab on an article that
  * article's prose.
  */
-function tabEditorKey(story: Story | null, tab: string | null): string | null {
+function tabEditorKey(
+  story: Story | null,
+  tab: string | null,
+  links: ReadonlyMap<string, ArticleSubject>,
+): string | null {
   if (tab === null) return null;
   if (tab === SCRATCHPAD_TAB) return SCRATCHPAD_TAB;
   const at = worldTabAt(tab);
@@ -525,7 +530,7 @@ function tabEditorKey(story: Story | null, tab: string | null): string | null {
   const ref = parseRef(at);
   if (ref.isErr()) return null;
   const record = story === null ? ref.value : resolveRef(story, ref.value);
-  return editorKeyOf(story, { record });
+  return editorKeyOf(story, { record }, links);
 }
 
 /**
@@ -536,9 +541,10 @@ function livePane(
   state: PanesState,
   story: Story | null,
   key: string,
+  links: ReadonlyMap<string, ArticleSubject>,
 ): string | undefined {
   const showing = state.panes
-    .filter((pane) => tabEditorKey(story, pane.active) === key)
+    .filter((pane) => tabEditorKey(story, pane.active, links) === key)
     .map((pane) => pane.id);
   return showing.includes(state.activePaneId) ? state.activePaneId : showing[0];
 }
@@ -674,18 +680,19 @@ function Pane({
   onSplit: (paneId: string) => void;
 }) {
   const workspace = useWorkspace();
-  const { bible } = useServices();
+  const { articleDrafts, bible } = useServices();
   const bibleState = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
   const story = bibleState.kind === "ready" ? bibleState.story : null;
   const focused = merged || pane.id === state.activePaneId;
   const tab = group.active;
   const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
   const topic = tab !== null ? topicOfTab(tab) : null;
-  const editorKey = tabEditorKey(story, tab);
+  const editorKey = tabEditorKey(story, tab, links);
   const live =
     editorKey === null ||
     merged ||
-    livePane(state, story, editorKey) === pane.id;
+    livePane(state, story, editorKey, links) === pane.id;
   const keep = () => {
     if (tab !== null && (merged || pane.preview === tab))
       workspace.commands.keepTab(tab, merged ? undefined : pane.id);

@@ -279,10 +279,11 @@ export function useNewScene(onError: (error: CommandError) => void) {
 
 /** Documents that are no scene's prose and no Wiki article's. */
 function Drafts({ active }: { active: string | null }) {
-  const { manuscript, workspace, bible } = useServices();
+  const { articleDrafts, manuscript, workspace, bible } = useServices();
   const state = useStore(manuscript.state);
   const documents = useStore(workspace.documents);
   const bibleState = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
   const ownershipProblem = useStore(bible.error);
   const story = bibleState.kind === "ready" ? bibleState.story : null;
   const owners = useMemo(
@@ -301,6 +302,7 @@ function Drafts({ active }: { active: string | null }) {
           (document) =>
             !isScratchpadId(document.id) &&
             !owners.has(document.id) &&
+            !links.has(document.id) &&
             !removed.has(document.id) &&
             !view.scenes.has(document.id),
         );

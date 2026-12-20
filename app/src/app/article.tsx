@@ -28,6 +28,7 @@ import {
   type ArticleSubject,
   articleDraftKey,
   isArticleSubject,
+  pendingArticleDocument,
 } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
 import { describeCommandError } from "./environment";
@@ -46,13 +47,18 @@ export { type ArticleSubject, articleDraftKey, isArticleSubject };
 export function editorKeyOf(
   story: Story | null,
   tab: { readonly documentId: string } | { readonly record: Ref } | null,
+  links: ReadonlyMap<string, ArticleSubject>,
 ): string | null {
   if (tab === null) return null;
   if ("documentId" in tab) return tab.documentId;
   if (!isArticleSubject(tab.record)) return null;
   const documentId =
     story === null ? undefined : articleDocument(story, tab.record);
-  return documentId ?? articleDraftKey(tab.record);
+  return (
+    documentId ??
+    pendingArticleDocument(links, tab.record) ??
+    articleDraftKey(tab.record)
+  );
 }
 
 /** The article's name, as its title field; it renames the record. */
@@ -103,12 +109,15 @@ export function ArticleProse({
   subject: ArticleSubject;
   live: boolean;
 }) {
-  const { bible, workspace } = useServices();
+  const { articleDrafts, bible, workspace } = useServices();
   const state = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
   if (state.kind !== "ready") return null;
   if (inTrash(state.story, subject))
     return <p className="ledger-empty">This article is in Trash.</p>;
-  const documentId = articleDocument(activeStory(state.story), subject);
+  const documentId =
+    articleDocument(activeStory(state.story), subject) ??
+    pendingArticleDocument(links, subject);
   if (live && !workspace.readOnly) {
     // Keyed by the article, not its document, so the editor stays mounted
     // as the first writing becomes a document.
@@ -216,13 +225,12 @@ function HoldProblem({ error }: { error: CommandError }) {
  */
 function WritableProse({
   subject,
-  documentId: linkedId,
+  documentId,
 }: {
   subject: ArticleSubject;
   documentId: string | undefined;
 }) {
   const { articleDrafts, workspace } = useServices();
-  const documentId = linkedId ?? articleDrafts.linking(subject);
   /**
    * The draft this sheet shows until the document's session is open: the
    * article's own while it has no document, else the one waiting for that

@@ -991,31 +991,75 @@ for (const failure of ["load", "snapshot"] as const) {
   });
 }
 
-test("reopening while the first link refreshes keeps writing in one document", async () => {
-  const memory = createMemoryStorage();
-  let pause = false;
-  let finish = () => {};
-  const gate = new Promise<void>((resolve) => {
-    finish = resolve;
+/** A storage barrier with an explicit arrival signal, independent of timers. */
+function barrier() {
+  let enter = () => {};
+  let release = () => {};
+  const started = new Promise<void>((resolve) => {
+    enter = resolve;
   });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    started,
+    release,
+    wait: () => {
+      enter();
+      return gate;
+    },
+  };
+}
+
+/** Holds or fails real reads after the first atomic document/link write. */
+function firstLinkRefresh(mode: "held" | "failed" = "held") {
+  const memory = createMemoryStorage();
+  const refresh = barrier();
+  let paused = false;
+  let wrote = false;
   const storage: StorageAdapter = {
     ...memory,
+    // A failed read reconnects to this same durable in-memory store.
+    close: () => {},
     storyRecords: {
       ...memory.storyRecords,
-      list: () =>
-        pause
-          ? ResultAsync.fromSafePromise(gate).andThen(() =>
+      list: () => {
+        if (!paused) return memory.storyRecords.list();
+        const waiting = refresh.wait();
+        return mode === "held"
+          ? ResultAsync.fromSafePromise(waiting).andThen(() =>
               memory.storyRecords.list(),
             )
-          : memory.storyRecords.list(),
+          : errAsync({
+              kind: "failure",
+              operation: "list",
+              collection: "storyRecords",
+              message: "link refresh unavailable",
+              cause: null,
+            });
+      },
     },
     batch: (writes) =>
       memory.batch(writes).map((result) => {
-        if (writes.some((w) => w.kind === "saveDocument")) pause = true;
+        if (!wrote && writes.some((w) => w.kind === "saveDocument")) {
+          wrote = true;
+          paused = true;
+        }
         return result;
       }),
   };
-  const { view, services, router, workspace } = await renderWorld(storage);
+  return {
+    memory,
+    storage,
+    started: refresh.started,
+    release() {
+      paused = false;
+      refresh.release();
+    },
+  };
+}
+
+async function createPlace(services: AppServices) {
   await run(services, {
     type: "addEntity",
     id: "saltcombe",
@@ -1023,43 +1067,352 @@ test("reopening while the first link refreshes keeps writing in one document", a
     kind: "place",
     notes: "",
   });
+}
+
+async function expectOneStoredArticle(
+  storage: StorageAdapter,
+  id: string,
+  text: string,
+) {
+  expect(
+    (await storage.documents.list())._unsafeUnwrap().map((d) => d.id),
+  ).toEqual([id]);
+  expect(
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .entities.find((e) => e.id === PLACE.id)?.documentId,
+  ).toBe(id);
+  expect(await storedBlocks(storage, id)).toEqual([text]);
+}
+
+test("a read already queued on the bible finishes before the article's first write", async () => {
+  const memory = createMemoryStorage();
+  const read = barrier();
+  let hold = false;
+  const order: string[] = [];
+  const storage: StorageAdapter = {
+    ...memory,
+    storyRecords: {
+      ...memory.storyRecords,
+      list: () => {
+        if (!hold) return memory.storyRecords.list();
+        hold = false;
+        return ResultAsync.fromSafePromise(read.wait())
+          .andThen(() => memory.storyRecords.list())
+          .map((records) => {
+            order.push("earlier read");
+            return records;
+          });
+      },
+    },
+    batch: (writes) =>
+      memory.batch(writes).map((result) => {
+        if (writes.some((w) => w.kind === "saveDocument"))
+          order.push("document write");
+        return result;
+      }),
+  };
+  const { view, services, router, workspace } = await renderWorld(storage);
+  await createPlace(services);
   await openArticle(view, router);
-  const draft = services.articleDrafts.editor(PLACE);
-  await act(async () =>
-    draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+  hold = true;
+  const reading = services.bible.refresh();
+  await act(() => read.started);
+  try {
+    await act(async () =>
+      services.articleDrafts
+        .editor(PLACE)
+        .tf.insertText("After the read.", { at: { path: [0, 0], offset: 0 } }),
+    );
+    expect(workspace.hasUnsavedChanges()).toBe(true);
+    expect(order).toEqual([]);
+    expect((await memory.documents.list())._unsafeUnwrap()).toEqual([]);
+  } finally {
+    read.release();
+  }
+  await act(async () => {
+    await reading;
+    await workspace.flushAll();
+  });
+  expect(order.slice(0, 2)).toEqual(["earlier read", "document write"]);
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+  await expectOneStoredArticle(
+    memory,
+    linkedDocument(services) ?? "",
+    "After the read.",
   );
+});
+
+for (const mode of ["held", "failed"] as const) {
+  test(`reopening while the first link refresh is ${mode} keeps writing in one document after reload`, async () => {
+    const slow = firstLinkRefresh(mode);
+    const { view, services, router, workspace } = await renderWorld(
+      slow.storage,
+    );
+    await createPlace(services);
+    await openArticle(view, router);
+    const draft = services.articleDrafts.editor(PLACE);
+    await act(async () =>
+      draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+    );
+    await act(() => slow.started);
+    await until(
+      () => workspace.loaded.get().size === 1,
+      "the first document session",
+    );
+    const id = [...workspace.loaded.get().keys()][0] ?? "";
+    try {
+      expect(linkedDocument(services)).toBeUndefined();
+      if (mode === "failed")
+        await until(
+          () => services.bible.error.get() !== null,
+          "the failed refresh",
+        );
+      await act(() =>
+        router.navigate({ to: "/world", search: { at: "timeline" } }),
+      );
+      await openArticle(view, router);
+      await until(
+        () => prose(view) === "Original.",
+        "original writing before the bible refreshes",
+      );
+      const session = workspace.session(id);
+      expect(session?.documentId).toBe(id);
+      await act(async () =>
+        session?.editor.tf.insertText(" Second.", {
+          at: { path: [0, 0], offset: 9 },
+        }),
+      );
+      expect(workspace.hasUnsavedChanges()).toBe(true);
+      expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+    } finally {
+      slow.release();
+    }
+    await act(async () => {
+      await services.bible.refresh();
+      await workspace.flushAll();
+    });
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+    await expectOneStoredArticle(slow.memory, id, "Original. Second.");
+    const again = await renderWorld(slow.memory);
+    await openArticle(again.view, again.router);
+    await until(
+      () => prose(again.view) === "Original. Second.",
+      "every word after reload",
+    );
+  });
+}
+
+test("the first article document stays out of Drafts while its link refresh is held", async () => {
+  const slow = firstLinkRefresh();
+  const { view, services, router, workspace } = await renderWorld(slow.storage);
+  await createPlace(services);
+  await openArticle(view, router);
+  await act(async () =>
+    services.articleDrafts
+      .editor(PLACE)
+      .tf.insertText("Owned prose.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await act(() => slow.started);
+  try {
+    await until(
+      () => workspace.documents.get().length === 1,
+      "the stored document in the workspace",
+    );
+    expect(linkedDocument(services)).toBeUndefined();
+    expect(view.querySelectorAll(".document-list a")).toHaveLength(0);
+  } finally {
+    slow.release();
+  }
+  await act(async () => {
+    await services.bible.refresh();
+    await workspace.flushAll();
+  });
+  expect(view.querySelectorAll(".document-list a")).toHaveLength(0);
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+});
+
+for (const splitAt of ["before", "after"] as const) {
+  test(`splitting ${splitAt} the first write mirrors the pending article and its document through focus and refresh`, async () => {
+    const slow = firstLinkRefresh();
+    const { view, services, router, workspace } = await renderWorld(
+      slow.storage,
+    );
+    await createPlace(services);
+    await openArticle(view, router);
+    const split = () =>
+      act(async () =>
+        view.querySelector<HTMLButtonElement>(".split-right")?.click(),
+      );
+    if (splitAt === "before") await split();
+    const draft = services.articleDrafts.editor(PLACE);
+    await act(async () =>
+      draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+    );
+    await act(() => slow.started);
+    await until(
+      () => workspace.loaded.get().size === 1,
+      "the first document session",
+    );
+    if (splitAt === "after") await split();
+    const panes = [...view.querySelectorAll<HTMLElement>(".pane")];
+    const [left, right] = panes;
+    if (!left || !right) throw new Error("expected two panes");
+    const id = [...workspace.loaded.get().keys()][0] ?? "";
+    let expected = "Original.";
+    const assertPanes = () => {
+      expect(
+        view.querySelectorAll('.prose[contenteditable="true"]'),
+      ).toHaveLength(1);
+      expect(view.querySelectorAll(".mirror-prose")).toHaveLength(1);
+      expect(view.querySelector(".mirror-prose")?.textContent).toBe(expected);
+      expect(view.textContent).not.toContain("No article written yet.");
+      expect(
+        [...view.querySelectorAll<HTMLAnchorElement>(".document-list a")].some(
+          (a) => a.getAttribute("href")?.endsWith(`/doc/${id}`),
+        ),
+      ).toBe(false);
+    };
+    const focusAndType = async (pane: HTMLElement, text: string) => {
+      await act(async () =>
+        pane.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "mouse",
+          }),
+        ),
+      );
+      await until(
+        () => pane.querySelector('.prose[contenteditable="true"]') !== null,
+        "the focused editor",
+      );
+      const field = pane.querySelector<HTMLElement>(
+        '.prose[contenteditable="true"]',
+      );
+      await act(async () => {
+        field?.focus();
+        draft.tf.select({ path: [0, 0], offset: expected.length });
+        for (const char of text) draft.tf.insertText(char);
+      });
+      expected += text;
+      expect(document.activeElement).toBe(field);
+      expect(field?.textContent).toBe(expected);
+      expect(workspace.session(id)?.editor).toBe(draft);
+      expect(workspace.hasUnsavedChanges()).toBe(true);
+      assertPanes();
+    };
+    try {
+      await until(
+        () => view.querySelector(".mirror-prose") !== null,
+        "the article mirror while refresh is held",
+      );
+      assertPanes();
+      await focusAndType(left, " Left.");
+      await focusAndType(right, " Right.");
+      // Deep links and restored document tabs still share the Article sheet's identity.
+      await act(() =>
+        router.navigate({ to: "/doc/$documentId", params: { documentId: id } }),
+      );
+      await until(
+        () =>
+          right.querySelector(".sheet-content .prose, .document-head") !== null,
+        "the document sheet",
+      );
+      assertPanes();
+      await focusAndType(left, " Sheet.");
+      await focusAndType(right, " Document.");
+    } finally {
+      slow.release();
+    }
+    await act(() => services.bible.refresh());
+    assertPanes();
+    await focusAndType(left, " Refreshed sheet.");
+    await focusAndType(right, " Refreshed document.");
+    await act(() => workspace.flushAll());
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+    await expectOneStoredArticle(slow.memory, id, expected);
+    const again = await renderWorld(slow.memory);
+    await openArticle(again.view, again.router);
+    await until(
+      () => prose(again.view) === expected,
+      "all split-pane writing after reload",
+    );
+  });
+}
+
+test("the pending document title shares the article draft and renames its owner", async () => {
+  const slow = firstLinkRefresh();
+  const { view, services, router, workspace } = await renderWorld(slow.storage);
+  await createPlace(services);
+  await openArticle(view, router);
+  await act(async () =>
+    services.articleDrafts
+      .editor(PLACE)
+      .tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await act(() => slow.started);
   await until(
     () => workspace.loaded.get().size === 1,
-    "the first document to load",
+    "the first document session",
   );
+  const id = [...workspace.loaded.get().keys()][0] ?? "";
   try {
-    await act(() =>
-      router.navigate({ to: "/world", search: { at: "timeline" } }),
-    );
-    await openArticle(view, router);
-    await until(
-      () => prose(view) === "Original.",
-      "original writing before the bible refreshes",
-    );
-    const id = services.articleDrafts.linking(PLACE);
-    const session = workspace.session(id ?? "");
-    expect(session).toBeDefined();
     await act(async () =>
-      session?.editor.tf.insertText(" Second.", {
-        at: { path: [0, 0], offset: 9 },
-      }),
+      view.querySelector<HTMLButtonElement>(".split-right")?.click(),
     );
+    await act(() =>
+      router.navigate({ to: "/doc/$documentId", params: { documentId: id } }),
+    );
+    await until(
+      () =>
+        view.querySelector(".document-head input[aria-label=Title]") !== null,
+      "the document title",
+    );
+    const field = view.querySelector<HTMLInputElement>(
+      ".document-head input[aria-label=Title]",
+    );
+    await act(async () => field?.focus());
+    await type(field, "Saltcombe renamed");
+    expect(titleField(view)?.value).toBe("Saltcombe renamed");
+    await act(async () =>
+      field?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      ),
+    );
+    expect(services.titleDrafts.hasPending()).toBe(true);
   } finally {
-    pause = false;
-    finish();
+    slow.release();
   }
-  await act(() => workspace.flushAll());
-  await until(
-    () => linkedDocument(services) !== undefined,
-    "the refreshed link",
+  await until(() => !services.titleDrafts.hasPending(), "the owner rename");
+  const stored = (await loadStory(slow.memory))._unsafeUnwrap();
+  expect(stored.entities.find((e) => e.id === PLACE.id)?.name).toBe(
+    "Saltcombe renamed",
   );
-  expect(await storedBlocks(memory, linkedDocument(services) ?? "")).toEqual([
-    "Original. Second.",
-  ]);
-  expect(workspace.hasUnsavedChanges()).toBe(false);
+  expect(stored.entities.find((e) => e.id === PLACE.id)?.documentId).toBe(id);
+  await act(() => workspace.flushAll());
+  await expectOneStoredArticle(slow.memory, id, "Original.");
+  const again = await renderWorld(slow.memory);
+  await act(() =>
+    again.router.navigate({ to: "/world", search: { at: "entity:saltcombe" } }),
+  );
+  await until(
+    () => titleField(again.view)?.value === "Saltcombe renamed",
+    "the renamed article after reload",
+  );
+  await act(() =>
+    again.router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: id },
+    }),
+  );
+  await until(
+    () =>
+      again.view.querySelector<HTMLInputElement>(
+        ".document-head input[aria-label=Title]",
+      )?.value === "Saltcombe renamed",
+    "the renamed document after reload",
+  );
 });

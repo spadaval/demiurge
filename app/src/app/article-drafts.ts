@@ -67,8 +67,8 @@ export interface ArticleDrafts {
    * on that document shows until its session loads.
    */
   pending(documentId: string): DocumentEditor | undefined;
-  /** The first link while its write has landed but the bible still shows no document. */
-  linking(subject: ArticleSubject): string | undefined;
+  /** First links not read back by the bible yet, by document, including its owner. */
+  readonly links: Store<ReadonlyMap<string, ArticleSubject>>;
   /**
    * The document a draft editor's first write stored, or undefined: a sheet
    * showing that editor goes on showing it once the article links that
@@ -121,7 +121,7 @@ export function createArticleDrafts(
    * document. They belong to that document, whatever the article links next.
    */
   const waiting = new Map<string, Draft>();
-  const linking = new Map<string, string>();
+  const links = createStore<ReadonlyMap<string, ArticleSubject>>(new Map());
   const allDrafts = () => [...drafts.values(), ...waiting.values()];
   /** Every draft by its editor, including those a session has taken. */
   const byEditor = new WeakMap<DocumentEditor, Draft>();
@@ -232,6 +232,7 @@ export function createArticleDrafts(
       draft.documentId = document.id;
       // The article's next draft, should it lose this document, starts empty.
       if (drafts.get(draft.key) === draft) drafts.delete(draft.key);
+      waiting.set(document.id, draft);
       // Opening a document session and observing its link are independent.
       // A second mount during that gap must take a hold on the same session.
       const observed = bible.state.get();
@@ -239,14 +240,15 @@ export function createArticleDrafts(
         observed.kind !== "ready" ||
         !articleDocument(observed.story, draft.subject)
       ) {
-        linking.set(draft.key, document.id);
+        links.set(new Map(links.get()).set(document.id, draft.subject));
         const unsubscribe = bible.state.subscribe(() => {
           if (bible.state.get().kind !== "ready") return;
-          if (linking.get(draft.key) === document.id) linking.delete(draft.key);
+          const next = new Map(links.get());
+          next.delete(document.id);
+          links.set(next);
           unsubscribe();
         });
       }
-      waiting.set(document.id, draft);
       void workspace.refreshDocuments();
       await handOff(draft, document.id);
     });
@@ -325,7 +327,7 @@ export function createArticleDrafts(
   return {
     editor: (subject) => draftOf(subject).editor,
     problem: (subject) => problemOf(articleDraftKey(subject)),
-    linking: (subject) => linking.get(articleDraftKey(subject)),
+    links,
     pending: (documentId) => waiting.get(documentId)?.editor,
     documentOf: (editor) => byEditor.get(editor)?.documentId ?? undefined,
     show(editor) {
@@ -344,6 +346,18 @@ export function createArticleDrafts(
       };
     },
   };
+}
+
+/** A stored first document while the bible still shows its owner without a link. */
+export function pendingArticleDocument(
+  links: ReadonlyMap<string, ArticleSubject>,
+  subject: ArticleSubject,
+): string | undefined {
+  const key = articleDraftKey(subject);
+  for (const [documentId, owner] of links) {
+    if (articleDraftKey(owner) === key) return documentId;
+  }
+  return undefined;
 }
 
 /** A failed first write, as the workspace's errors say it. */

@@ -3,7 +3,6 @@ import { sceneOfDocument } from "~/story/scenes";
 import { articleOfDocument } from "~/story/store";
 import type { Story } from "~/story/story";
 import type { DocumentSession } from "~/workspace/document-session";
-import { articleDraftKey } from "./article-drafts";
 import type { BibleState } from "./bible";
 import { useServices, useStore } from "./hooks";
 
@@ -56,17 +55,16 @@ export function useSessionName(session: DocumentSession): string {
 }
 
 /**
- * Which title draft a document's title field shares (`TitleDrafts`): an
- * article's is its record's, the one its Article sheet uses, so a draft,
- * a pending rename and a refusal follow the name between the two. Any other
- * document's is its own.
+ * A document's article owner, including its first link before the bible
+ * reads it back. Its title field shares that owner's draft and rename command.
  */
-export function useTitleKey(documentId: string): string {
-  const { bible } = useServices();
+export function useArticleOwner(documentId: string) {
+  const { articleDrafts, bible } = useServices();
   const story = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
   const article =
     story.kind === "ready"
       ? articleOfDocument(story.story, documentId)
       : undefined;
-  return article === undefined ? documentId : articleDraftKey(article.ref);
+  return article?.ref ?? links.get(documentId);
 }
