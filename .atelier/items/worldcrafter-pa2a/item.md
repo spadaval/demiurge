@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-pa2a
 title: Choose a model inline without covering the Settings page
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
