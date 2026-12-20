@@ -68,6 +68,7 @@ While history branches are consistently renamed to versions, a few user-visible 
 ## Finding 4: Useful: `World` disclosure button inside `<h2>` and empty `<li>` in demo `Workspace controls`
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. Chromium announced World as the heading. The sidebar tests check the separate disclosure and the absence of an empty Versions row.
 
 1. In `app/src/app/rail.tsx:143–164`, `<button aria-label="Fold World">` is nested inside `<h2>` alongside `<Link>World</Link>`, so assistive technology computes the `<h2>` accessible name as `"Fold World World"` instead of `"World"`. Placing the fold button as a sibling before `<h2>` inside a flex wrapper keeps the heading name clean.
 2. In `app/src/app/rail.tsx:880–886`, `<li><HistoryTrigger /></li>` is rendered unconditionally even when `services.history` is absent (synthetic demo worlds), leaving an empty `<li></li>` in `<ul aria-label="Workspace controls">`.
