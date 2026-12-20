@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-22q8
 title: Read and edit a book or chapter before it has prose
-status: open
+status: building
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-5cci
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3A13923b02-efd4-43da-a10c-76f6901d448f
 ready: null
 trivial: null
 caused_by: null
