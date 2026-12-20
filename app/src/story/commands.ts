@@ -25,7 +25,7 @@ import {
   applyContainerCommand,
   type ContainerCommand,
   containerProblem,
-  removeSceneFromManuscript,
+  preserveSiblingPlacement,
   sceneMembership,
   setLegacySceneChapter,
 } from "./containers";
@@ -939,12 +939,18 @@ export function applyStoryCommand(
 
     case "removeScene": {
       const { id } = command;
-      return existing("scene", story.scenes, id).andThen(() =>
+      return existing("scene", story.scenes, id).andThen((scene) =>
         kept(
           withoutRefs(
             {
-              ...story,
-              ...removeSceneFromManuscript(story, id),
+              ...preserveSiblingPlacement(
+                story,
+                {
+                  ...story,
+                  scenes: story.scenes.filter((s) => s.id !== id),
+                },
+                [scene],
+              ),
               readerQuestions: story.readerQuestions.map(
                 ({ opensAt, answeredAt, ...q }) => ({
                   ...q,
@@ -1012,7 +1018,9 @@ export function applyStoryCommand(
               ],
             };
             const problem = containerProblem(next);
-            return problem ? refuse("invalid_command", problem) : kept(next);
+            return problem
+              ? refuse("invalid_command", problem)
+              : kept(preserveSiblingPlacement(story, next, [scene]));
           });
       });
     }

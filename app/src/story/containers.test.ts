@@ -973,3 +973,106 @@ test("removing the only scene leaves the newly empty book and chapter in place",
   ]);
   expect(after.books.find((b) => b.id === bookId)?.beforeSceneId).toBe("root");
 });
+
+test("empty siblings stay in their source book when a scene or chapter leaves", () => {
+  const bookId = migrationId("book", "a");
+  const first = migrationId("chapter", "a");
+  const second = migrationId("chapter", "b");
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [
+          scene("a", "One", "First"),
+          scene("b", "One", "Second"),
+          scene("c", "Two", "Third"),
+        ],
+      }),
+    )._unsafeUnwrap(),
+    { type: "addChapter", id: "middle", title: "Middle", bookId },
+    { type: "moveChapter", id: "middle", index: 1, bookId },
+    { type: "addChapter", id: "intro", title: "Intro", bookId },
+    { type: "moveChapter", id: "intro", index: 0, bookId },
+  );
+  const order = (s: Story) =>
+    containersInOrder(s, "chapter", bookId).map((c) => c.id);
+  const commands: StoryCommand[] = [
+    { type: "moveChapter", id: first, bookId: null, index: 0 },
+    {
+      type: "moveChapter",
+      id: first,
+      bookId: migrationId("book", "c"),
+      index: 2,
+    },
+    { type: "moveScene", id: "a", bookId: null, chapterId: null, index: 0 },
+    { type: "setSceneChapter", id: "a", book: null, chapter: null },
+  ];
+  for (const command of commands) {
+    const moved = parseStory(
+      serializeStory(run(initial, command)),
+    )._unsafeUnwrap();
+    const expected =
+      command.type === "moveChapter"
+        ? ["intro", "middle", second]
+        : ["intro", first, "middle", second];
+    expect(order(moved)).toEqual(expected);
+    expect(moved.chapters.find((c) => c.id === "intro")?.beforeSceneId).toBe(
+      "b",
+    );
+    expect(order(run(moved, { type: "removeScene", id: "a" }))).toEqual(
+      expected,
+    );
+  }
+});
+
+test("an empty chapter skips the whole departing range and stays at book end when no successor remains", () => {
+  const bookId = migrationId("book", "a");
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [
+          scene("a", "One", "First"),
+          scene("b", "One", "First"),
+          scene("c", "Two", "Next"),
+        ],
+      }),
+    )._unsafeUnwrap(),
+    { type: "addChapter", id: "intro", title: "Intro", bookId },
+    { type: "moveChapter", id: "intro", index: 0, bookId },
+  );
+  const moved = run(initial, {
+    type: "moveChapter",
+    id: migrationId("chapter", "a"),
+    index: 1,
+    bookId: null,
+  });
+  expect(moved.chapters.find((c) => c.id === "intro")).not.toHaveProperty(
+    "beforeSceneId",
+  );
+  expect(containersInOrder(moved, "book").map((b) => b.id)).toEqual([
+    bookId,
+    migrationId("book", "c"),
+  ]);
+});
+
+test("changing only a scene's chapter keeps the placement of its book's siblings", () => {
+  const story = parseStory(
+    JSON.stringify({
+      ...legacy,
+      scenes: [scene("a", "A", "First"), scene("b", "B")],
+    }),
+  )._unsafeUnwrap();
+  const bookId = migrationId("book", "a");
+  const updated = run(
+    story,
+    { type: "addBook", id: "before", title: "Before" },
+    { type: "moveBook", id: "before", index: 0 },
+    { type: "moveScene", id: "a", index: 0, bookId, chapterId: null },
+  );
+  expect(containersInOrder(updated, "book").map((b) => b.id)).toEqual([
+    "before",
+    bookId,
+    migrationId("book", "b"),
+  ]);
+});

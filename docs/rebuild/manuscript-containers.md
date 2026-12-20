@@ -23,9 +23,10 @@ share its placement.
 
 At the same boundary, `order` sorts empty siblings, with ID as the tie breaker.
 If an anchor moves inside a sibling, placement follows the start of that
-sibling. Removing an anchor keeps the order of surrounding containers,
-including a book or chapter that just lost its last scene. Populated
-containers ignore `order`. Moving an empty container leaves scene order and
+sibling. When scenes leave a book or are removed, empty chapters that
+preceded them stay before the next scene in that book, or at its end.
+Siblings keep their order even when a book or chapter loses its last scene.
+Populated containers ignore `order`. Moving an empty container leaves scene order and
 reader disclosure intact. Empty books cannot split a book or a root chapter.
 
 ## Shared commands

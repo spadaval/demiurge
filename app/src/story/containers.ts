@@ -378,7 +378,8 @@ export function applyContainerCommand(
       ],
     };
     const problem = containerProblem(next);
-    return problem ? err(problem) : ok(next);
+    if (problem) return err(problem);
+    return ok(preserveSiblingPlacement(story, next, moving));
   }
   const next = {
     ...story,
@@ -393,22 +394,46 @@ export function applyContainerCommand(
   return problem ? err(problem) : ok(next);
 }
 
-/** Removing a scene merges the boundaries on either side. Keep the local
- * sibling order, including a book or chapter losing its only scene. */
-export function removeSceneFromManuscript(story: Story, id: string) {
-  const index = story.scenes.findIndex((s) => s.id === id);
-  const scenes = story.scenes.filter((s) => s.id !== id);
+/** A deletion or change of parent merges boundaries at the old location.
+ * Keep the siblings left behind in their previous order, even when the
+ * departing range contained the only scenes in their book or chapter. */
+export function preserveSiblingPlacement(
+  story: Story,
+  after: Story,
+  leaving: readonly Scene[],
+): Story {
+  const first = leaving[0];
+  if (!first) return after;
+  const target = after.scenes.find((s) => s.id === first.id);
+  if (
+    target &&
+    first.bookId === target.bookId &&
+    first.chapterId === target.chapterId
+  )
+    return after;
+  // Moving between chapters within a book cannot change the book's
+  // relationship to root siblings, even if it holds only this scene.
+  const withinBook =
+    first.bookId !== undefined && first.bookId === target?.bookId;
+  const departed = new Set(leaving.map((s) => s.id));
   const repair = (kind: "book" | "chapter", items: Chapter[]) => {
     const key = kind === "book" ? "bookId" : "chapterId";
-    const populated = new Set(scenes.map((s) => s[key]));
-    const emptied = story.scenes[index]?.[key];
+    const populated = new Set(after.scenes.map((s) => s[key]));
+    const emptied = first[key];
     const changed = new Set<string>();
     const placed = items.map((item) => {
+      if (withinBook && item.bookId === undefined) return item;
       const lostLast = item.id === emptied && !populated.has(item.id);
-      if (!lostLast && item.beforeSceneId !== id) return item;
+      if (
+        !lostLast &&
+        (item.beforeSceneId === undefined || !departed.has(item.beforeSceneId))
+      )
+        return item;
       // The anchor may have become an interior scene after a reorder.
-      const position = Math.min(index, containerPosition(story, item, kind));
-      const next = scenes[position];
+      const position = containerPosition(story, item, kind);
+      const next = story.scenes.find(
+        (s, i) => i >= position && !departed.has(s.id),
+      );
       const { beforeSceneId: _anchor, ...rest } = item;
       changed.add(item.id);
       return next && (item.bookId === undefined || next.bookId === item.bookId)
@@ -418,7 +443,6 @@ export function removeSceneFromManuscript(story: Story, id: string) {
     if (!changed.size) return placed;
     // Only empty siblings that now share a boundary need their order
     // compared. Their previous ranks keep the two groups in sequence.
-    const after = { ...story, scenes };
     const ranked = new Map<string, number>();
     for (const item of placed) {
       if (
@@ -449,9 +473,9 @@ export function removeSceneFromManuscript(story: Story, id: string) {
     });
   };
   return {
-    scenes,
-    books: repair("book", story.books),
-    chapters: repair("chapter", story.chapters),
+    ...after,
+    books: repair("book", after.books),
+    chapters: repair("chapter", after.chapters),
   };
 }
 
@@ -533,6 +557,7 @@ export function setLegacySceneChapter(
       scenes: next.scenes.map((s) => (s.id === id ? changed : s)),
     };
     const problem = containerProblem(result);
-    return problem ? err(problem) : ok(result);
+    if (problem) return err(problem);
+    return ok(preserveSiblingPlacement(story, result, [scene]));
   });
 }

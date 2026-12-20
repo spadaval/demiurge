@@ -124,6 +124,30 @@ After these fixes, `bun run check` passed TypeScript, Biome and 2,259 tests
 across 121 files. The staged diff and Atelier checks passed. A fresh
 reviewer should run `atelier review worldcrafter-rlne`.
 
+### Changes after round two
+
+Review 2-yzv6 noted that a chapter leaving its book could take an empty
+sibling's anchor with it. The lead reproduced this for moveChapter,
+moveScene and setSceneChapter. The previous placement trial checked the
+visible position but missed stale references to scenes outside the book.
+A stricter check found 103 such references in 3,655 accepted moves.
+
+Deletion and changes of parent now use the same placement rule. Empty
+siblings keep their order before the next remaining scene in their parent,
+or at the end when none remains. Changing chapters within a book leaves
+that book’s root siblings alone. Regression tests cover a whole departing
+range, moving to root or another book, the title-based command, a newly
+empty book, reload and subsequent removal.
+
+Both placement checks passed all 3,655 moves. Removing each of seven
+scenes in turn after each move preserved sibling order in all 25,585 cases.
+The 259 removal sequences with serialization and reload, seven-scene CLI
+trial and Chromium recovery and inspector checks passed again.
+
+The full `bun run check` passed TypeScript, Biome and 2,262 tests across
+121 files. Staged diff and Atelier checks passed. The placement change
+needs a fresh review before merge.
+
 ### Responses
 
 - 1-5gie.1: fixed in a11d4a46bcf93a213665303fbcfc1d745f7574f2
