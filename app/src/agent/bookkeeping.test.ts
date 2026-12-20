@@ -265,6 +265,44 @@ describe("Pi agent bookkeeping", () => {
     articleDocId = seeded.articleDocId;
   });
 
+  test("a second review shares the instructions and prose up to the edit", async () => {
+    const review = async (documentId: string, text: string) => {
+      const editor = createDocumentEditor([
+        { type: "p", id: "p1", children: [{ text }] },
+      ]);
+      const scripted = createScriptedFetch([
+        { kind: "text", text: "Checked." },
+      ]);
+      (
+        await runBookkeeping({
+          storage,
+          profile: directProfile,
+          snapshot: captureProseSnapshot({ documentId, editor }),
+          fallbackTitle: "Harbor",
+          fetch: scripted.fetch,
+        })
+      )._unsafeUnwrap();
+      return scripted.requests[0]?.body.messages as { content: string }[];
+    };
+    const prose =
+      "Mara Vance stepped off the ferry into Silt Harbor, checking her brass compass against the red fog bell.";
+    const before = await review(sceneDocId, prose);
+    const after = await review(sceneDocId, `${prose} The needle spun.`);
+    const article = await review(articleDocId, "Mara tends the outer beacon.");
+    expect(before[0]?.content).toContain("scene:arrival");
+    expect(article[0]?.content).toContain("actor:mara");
+    const rules = before[0]?.content.split("You are reviewing")[0] ?? "";
+    expect(rules).toContain("propose_discrepancy");
+    expect(article[0]?.content).toStartWith(rules);
+    expect(before[1]?.content).toContain(prose);
+    expect(after[1]?.content).toStartWith(
+      before[1]?.content.split(prose)[0] + prose,
+    );
+    expect(after[1]?.content).toContain(
+      "The needle spun.\n---\nWord count: 21",
+    );
+  });
+
   test("executes real query tools via Pi Agent Core, stages summary/fact/discrepancy, and makes zero direct bible writes", async () => {
     const editor = createDocumentEditor([
       {
@@ -367,6 +405,12 @@ describe("Pi agent bookkeeping", () => {
       role: string;
       content?: string;
     }>;
+    expect(scripted.requests[0]?.body.messages).toEqual(
+      turn2Messages.slice(0, 2),
+    );
+    expect(scripted.requests[1]?.body.tools).toEqual(
+      scripted.requests[0]?.body.tools,
+    );
     const toolMessages = turn2Messages.filter((m) => m.role === "tool");
     expect(toolMessages.length).toBe(3);
     expect(toolMessages[0]?.content).toContain("Arrival at Silt Harbor");

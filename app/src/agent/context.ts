@@ -53,7 +53,7 @@ export type ContextError = ScopeError | StoryStoreError | StorageError;
 export type PacketOptions = {
   /**
    * Whether a scene packet ends with the scene's stored prose ("Its prose so
-   * far"). Prose generation leaves it out: its request carries the prose
+   * far") and includes its word count. Prose generation takes the prose
    * before the cursor from the open editor (`context/builder.ts`).
    */
   prose?: boolean;
@@ -83,7 +83,11 @@ export function buildContextPacket(
     .andThen((story) => {
       const problem = scopeProblem(story, scope);
       if (problem !== undefined) return errAsync(problem);
-      return storedProse(storage, story)
+      // The editor supplies its own window for writing. A saved word count
+      // can be stale and changes the prefix before the rest of the bible.
+      return storedProse(storage, story, {
+        includeWordCount: scope.kind !== "scene" || options.prose !== false,
+      })
         .mapErr((error): ContextError => error)
         .map((prose) => ({
           scope,

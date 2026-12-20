@@ -468,7 +468,23 @@ export function buildContext(
         sent.push(choice.text);
       }
 
-      const llmInput = render(sentSections, sent, length);
+      // Recency decides which mentions fit. Keep pins and scene links first,
+      // then render the selected mentions by ID so mentioning someone again
+      // doesn't reshuffle the notes before the story.
+      const mentions = postWindow.filter(
+        (c) => c.included && !c.reasons.includes("pinned"),
+      );
+      const ordered = [
+        ...sent.slice(0, sent.length - mentions.length),
+        ...mentions
+          .sort((a, b) => (a.entry < b.entry ? -1 : a.entry > b.entry ? 1 : 0))
+          .map((c) => c.text),
+      ];
+      // A custom measure may be sensitive to order.
+      let llmInput = render(sentSections, ordered, length);
+      if (inputSize(llmInput, measure) > budget.limit) {
+        llmInput = render(sentSections, sent, length);
+      }
       const options = {
         stream: input.stream,
         ...(input.sampler === undefined ? {} : { sampler: input.sampler }),
