@@ -9,6 +9,7 @@ import type {
   SnapshotCollection,
   StorageAdapter,
   StorageError,
+  StoredStoryRecord,
   TalkRecordCollection,
 } from "~/storage/types";
 import type { StorageConnection } from "./connection";
@@ -133,11 +134,15 @@ export function createConnectedStorage(
       (storage) => storage.timelines,
       (r) => r.id,
     ),
-    storyRecords: keyed(
-      "storyRecords",
-      (storage) => storage.storyRecords,
-      (r) => r.id,
-    ),
+    storyRecords: {
+      ...keyed<StoredStoryRecord>(
+        "storyRecords",
+        (storage) => storage.storyRecords,
+        (r) => r.id,
+      ),
+      listOfKind: (kind) =>
+        run((storage) => storage.storyRecords.listOfKind(kind)),
+    },
     agentRecords,
     talkRecords,
     batch: (writes) => {

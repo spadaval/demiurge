@@ -341,3 +341,36 @@ describe("a scene's prose request carries its story bible sections", () => {
     expect(systemOf(assembled.request.body)).not.toContain(BIBLE_NOTES);
   });
 });
+
+test("Trash invalidates assembled and revised requests before anything is sent", async () => {
+  const old = await prepare();
+  const revised = await value(requests.revise(old.id, old.request));
+  await value(
+    executeStoryCommand(storage, { type: "removeActor", id: "mara" }),
+  );
+  expect((await generator.send(old.id)).isErr()).toBe(true);
+  expect((await generator.send(revised.id)).isErr()).toBe(true);
+  expect(stub.received).toHaveLength(0);
+  const fresh = await prepare();
+  expect(JSON.stringify(fresh.request)).not.toContain("actor:mara");
+  expect((await requests.load(fresh.id))._unsafeUnwrap().trashState).toBe(
+    fresh.trashState,
+  );
+  await value(
+    executeStoryCommand(storage, { type: "removeScene", id: "arrival" }),
+  );
+  expect(
+    (
+      await generator.prepare({
+        after: null,
+        profile: drafter.name,
+        instruction: null,
+        pins: [],
+        layout: "chat",
+        budget: { limit: 16000 },
+      })
+    ).isErr(),
+  ).toBe(true);
+  expect((await generator.send(fresh.id)).isErr()).toBe(true);
+  expect(stub.received).toHaveLength(0);
+});

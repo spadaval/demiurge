@@ -21,6 +21,7 @@ import {
   storyToRecords,
 } from "./store";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
+import { activeStory } from "./trash";
 
 const documents: StoredDocument[] = documentsFile;
 
@@ -197,7 +198,7 @@ describe.each(adapters)("story store on %s", (_, open) => {
     storage.close();
   });
 
-  test("removing items deletes their records", async () => {
+  test("removing items retains their canonical records and telling order", async () => {
     const storage = await open();
     await value(saveStory(storage, fixture, 1000));
     const change = await value(
@@ -210,24 +211,14 @@ describe.each(adapters)("story store on %s", (_, open) => {
     const loaded = await value(loadStory(storage));
     sameStory(loaded, change.story);
     const ids = (await value(storage.storyRecords.list())).map((r) => r.id);
-    expect(ids).not.toContain("scene/confession");
-    // The change names the deleted scene with what it held, and the new order.
-    expect(
-      change.changes.find((c) => c.id === "scene/confession"),
-    ).toMatchObject({
-      kind: "scene",
-      before: { id: "confession" },
-      after: null,
-    });
-    expect(change.changes.find((c) => c.id === "sceneOrder")).toMatchObject({
-      before: ["arrival", "storm-night", "confession"],
-      after: ["arrival", "storm-night"],
-    });
-    // Its reveal of the candidate went with it; the knowledge of it stays.
+    expect(ids).toContain("scene/confession");
+    expect(change.changes.map((c) => c.kind)).toEqual(["trash"]);
+    expect(loaded.scenes).toEqual(fixture.scenes);
+    expect(activeStory(loaded).scenes.map((s) => s.id)).toEqual([
+      "arrival",
+      "storm-night",
+    ]);
     expect(ids).toContain("knowledge/mara-knows");
-    expect((await value(storage.storyRecords.load("sceneOrder"))).data).toEqual(
-      ["arrival", "storm-night"],
-    );
     storage.close();
   });
 
@@ -514,7 +505,7 @@ describe("addSceneWithDocument", () => {
     const added = await addSceneWithDocument(failing, document("d1"), 5);
     expect(added._unsafeUnwrapErr().kind).toBe("failure");
     expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
-    expect((await value(loadStory(storage))).scenes).toEqual([]);
+    expect(activeStory(await value(loadStory(storage))).scenes).toEqual([]);
   });
 
   test("refuses a document that is already a scene's prose", async () => {
@@ -633,7 +624,7 @@ describe("removing a scene", () => {
     await value(storage.documents.save({ ...blank, content: prose }));
     release();
     await value(removal);
-    expect((await value(loadStory(storage))).scenes).toEqual([]);
+    expect(activeStory(await value(loadStory(storage))).scenes).toEqual([]);
     expect((await value(storage.documents.load("d1"))).content).toEqual(prose);
   });
 });

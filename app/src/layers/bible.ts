@@ -1,3 +1,4 @@
+import { activeStory } from "../story/trash";
 /**
  * The story bible's apparatus for one scene (`DESIGN.md`, Gloss Note): what
  * the bible knows about the scene whose prose is a document, as gloss notes
@@ -100,6 +101,7 @@ export function bibleScene(
   story: Story,
   documentId: string,
 ): BibleScene | null {
+  story = activeStory(story);
   let byDocument = scenes.get(story);
   if (byDocument === undefined) {
     byDocument = new Map();

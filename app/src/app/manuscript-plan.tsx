@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { containerPosition, containersInOrder } from "~/story/containers";
 import { executeStoryCommands } from "~/story/store";
+import { activeStory } from "~/story/trash";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { useServices, useStore } from "./hooks";
 
@@ -18,7 +19,7 @@ export function ManuscriptPlan({
 }) {
   const { bible, workspace } = useServices();
   const state = useStore(bible.state);
-  const story = state.kind === "ready" ? state.story : null;
+  const story = state.kind === "ready" ? activeStory(state.story) : null;
   const original =
     story &&
     (target.kind === "book"

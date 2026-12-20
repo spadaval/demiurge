@@ -1,3 +1,8 @@
+import {
+  assertActiveDocument,
+  loadTrashState,
+  validateModelRequest,
+} from "~/story/store";
 /**
  * The generate command (worldcrafter-efkh): assemble a request, let the
  * writer see and edit it, send it, and stream the output into an AI segment;
@@ -461,43 +466,58 @@ export function createGenerator(options: GeneratorOptions): Generator {
     if (document.isErr()) return errAsync(document.error);
     const cursor = cursorAfter(documentId, document.value, input.after);
     if (cursor.isErr()) return errAsync(cursor.error);
-    const bible =
+    const bible = () =>
       options
         .bible?.()
         .mapErr(
           (error): GenerateError => ({ kind: "bible_context_failed", error }),
         ) ?? okAsync<ContextPacket | null, GenerateError>(null);
-    return options
-      .gather()
-      .mapErr(
-        (error): GenerateError => ({ kind: "world_context_failed", error }),
-      )
-      .andThen((world) => bible.map((packet) => ({ ...world, packet })))
-      .andThen(({ entries, position, packet }) => {
-        const built = buildContext({
-          documentId,
-          content: document.value,
-          cursor: cursor.value,
-          entries,
-          position,
-          pins: input.pins,
-          bible:
-            packet === null
-              ? null
-              : { packet, selection: input.sections ?? NO_SELECTION },
-          instruction: input.instruction,
-          ...(input.task ? { task: input.task } : {}),
-          profile,
-          layout: input.layout,
-          stream: input.stream ?? true,
-          budget: input.budget,
-          ...(input.sampler ? { sampler: input.sampler } : {}),
-          ...(input.window ? { window: input.window } : {}),
-        });
-        if (built.isErr())
-          return errAsync<AssembledRecord, GenerateError>(built.error);
-        return requests.save(built.value, input.after, targetOf(profile));
-      });
+    return assertActiveDocument(options.storage, documentId)
+      .andThen(() => loadTrashState(options.storage))
+      .andThen((trashState) =>
+        options
+          .gather()
+          .mapErr(
+            (error): GenerateError => ({ kind: "world_context_failed", error }),
+          )
+          .andThen((world) => bible().map((packet) => ({ ...world, packet })))
+          .andThen(({ entries, position, packet }) => {
+            const built = buildContext({
+              documentId,
+              content: document.value,
+              cursor: cursor.value,
+              entries,
+              position,
+              pins: input.pins,
+              bible:
+                packet === null
+                  ? null
+                  : { packet, selection: input.sections ?? NO_SELECTION },
+              instruction: input.instruction,
+              ...(input.task ? { task: input.task } : {}),
+              profile,
+              layout: input.layout,
+              stream: input.stream ?? true,
+              budget: input.budget,
+              ...(input.sampler ? { sampler: input.sampler } : {}),
+              ...(input.window ? { window: input.window } : {}),
+            });
+            if (built.isErr())
+              return errAsync<AssembledRecord, GenerateError>(built.error);
+            return validateModelRequest(
+              options.storage,
+              documentId,
+              trashState,
+            ).andThen(() =>
+              requests.save(
+                built.value,
+                input.after,
+                targetOf(profile),
+                trashState,
+              ),
+            );
+          }),
+      );
   }
 
   /**
@@ -525,6 +545,13 @@ export function createGenerator(options: GeneratorOptions): Generator {
       return errAsync<T, GenerateError>(error);
     };
     return resolve()
+      .andThen((found) =>
+        validateModelRequest(
+          options.storage,
+          documentId,
+          found.record.trashState,
+        ).map(() => found),
+      )
       .orElse((error) => refuseWith<Sendable>(error))
       .andThen(({ record, retargeted }) => {
         const requestId = record.id;

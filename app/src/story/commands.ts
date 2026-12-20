@@ -1,3 +1,12 @@
+import {
+  activeStory,
+  canonicalMoveIndex,
+  inTrash,
+  isActiveStory,
+  ownedDocuments,
+  type TrashTarget,
+  trashedDocuments,
+} from "./trash";
 /**
  * Typed edits to a story file (`./story.ts`). An agent, the CLI, tests and any
  * later UI change a story only through these, so they all share one path.
@@ -11,7 +20,7 @@
  * causes is kept too (docs/rebuild/story-model.md, Fluidity).
  *
  * A link can only point at something that exists, so add a record first,
- * unconnected if need be. Removing a record removes every reference to it.
+ * unconnected if need be. Trash suspends links until their target returns.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -69,6 +78,12 @@ import {
 import { type ArticleKind, defaultFolder } from "./wiki";
 
 export type StoryCommand =
+  | { type: "restoreScene"; id: string }
+  | { type: "restoreActor"; id: string }
+  | { type: "restoreObject"; id: string }
+  | { type: "restoreEntity"; id: string }
+  | { type: "removeDocument"; id: string }
+  | { type: "restoreDocument"; id: string }
   | ContainerCommand
   | ({ type: "setWorldMetadata" } & MetadataPatch<CraftMetadata>)
   | ({ type: "setBookMetadata"; id: string } & MetadataPatch<CraftMetadata>)
@@ -96,11 +111,7 @@ export type StoryCommand =
       kind?: ActorKind;
       notes?: string;
     }
-  /**
-   * The actor's drives are kept, with `actorId` set to null; their
-   * memberships, either way round, go, and scenes through their eyes lose
-   * their viewpoint.
-   */
+  /** Recoverable removal; the canonical actor, prose and references stay. */
   | { type: "removeActor"; id: string }
   /**
    * `member` belongs to the group actor `group` from event `since` until
@@ -316,7 +327,7 @@ export type StoryCommand =
       folderId?: string | null;
     }
   | { type: "updateObject"; id: string; name?: string; notes?: string }
-  /** Also removes it as a participant, knowledge of it, and links to it. */
+  /** Recoverable removal; participation, knowledge and links stay canonical. */
   | { type: "removeObject"; id: string }
   /** A place, culture, magic system, technology, natural law, species or note. */
   | {
@@ -334,10 +345,7 @@ export type StoryCommand =
       kind?: WorldEntityKind;
       notes?: string;
     }
-  /**
-   * Also removes it as a participant, knowledge of it, and links to it. Its
-   * prose document is kept: the bible doesn't hold documents.
-   */
+  /** Recoverable removal; the article, its prose and references stay canonical. */
   | { type: "removeEntity"; id: string }
   /**
    * Links an actor, object or entity to the Plate document holding its World
@@ -467,6 +475,12 @@ export function applyStoryCommands(
       command: commands[0]?.type ?? "batch",
       message: "Mutation time must be a nonnegative finite timestamp.",
     });
+  if (isActiveStory(story))
+    return err({
+      kind: "invalid_command",
+      command: commands[0]?.type ?? "batch",
+      message: "Edit the canonical story, never its active projection.",
+    });
   let next = story;
   const problems: TimelineProblem[] = [];
   for (const command of commands) {
@@ -482,6 +496,29 @@ export function applyStoryCommands(
 }
 
 function applyCommand(
+  story: Story,
+  command: StoryCommand,
+): Result<StoryChange, StoryError> {
+  if (
+    story.trash?.length &&
+    (command.type === "moveScene" ||
+      command.type === "moveBook" ||
+      command.type === "moveChapter")
+  ) {
+    return canonicalMoveIndex(story, command)
+      .mapErr(
+        (message): StoryError => ({
+          kind: "invalid_command",
+          command: command.type,
+          message,
+        }),
+      )
+      .andThen((index) => applyCanonicalCommand(story, { ...command, index }));
+  }
+  return applyCanonicalCommand(story, command);
+}
+
+function applyCanonicalCommand(
   story: Story,
   command: StoryCommand,
 ): Result<StoryChange, StoryError> {
@@ -501,8 +538,11 @@ function applyCommand(
       ? ok(null)
       : refuse("unknown_id", `${what} ${missing} does not exist`);
   };
+  // Validate against what the writer can see, but always edit the originals.
+  const active = activeStory(story);
+  const available = (ref: Ref) => refExists(active, ref);
   const resolveRefs = (refs: readonly Ref[]): Checked<null> => {
-    const missing = refs.find((ref) => !refExists(story, ref));
+    const missing = refs.find((ref) => !available(ref));
     return missing === undefined
       ? ok(null)
       : refuse("unknown_id", `${describeRef(missing)} does not exist`);
@@ -524,10 +564,24 @@ function applyCommand(
       ? refuse("invalid_command", `${gap} is about a ${subject}`)
       : resolveRefs([ref]);
   };
-  const isActor = (id: string) => has(story.actors, id);
-  const isDrive = (id: string) => has(story.drives, id);
-  const isScene = (id: string) => has(story.scenes, id);
+  const isActor = (id: string) => has(active.actors, id);
+  const isDrive = (id: string) => has(active.drives, id);
+  const isScene = (id: string) => has(active.scenes, id);
   const isEvent = (id: string) => has(story.timeline.events, id);
+  // List setters receive only visible links. Keep suspended references in
+  // their existing slots so an unrelated edit cannot silently unlink them.
+  function editLinks<T>(
+    previous: T[],
+    next: T[],
+    visible: (item: T) => boolean,
+  ): T[] {
+    if (active === story) return next;
+    const kept = [...next];
+    previous.forEach((item, index) => {
+      if (!visible(item)) kept.splice(index, 0, item);
+    });
+    return kept;
+  }
   /** Refuses a blank ID or one already in `items`. */
   const fresh = (
     what: string,
@@ -536,7 +590,7 @@ function applyCommand(
   ): Checked<null> =>
     id.trim() === ""
       ? refuse("invalid_command", `${what} ID is empty`)
-      : has(items, id)
+      : has(items, id) || inTrash(story, { kind: what, id })
         ? refuse("duplicate_id", `${what} ${id} already exists`)
         : ok(null);
   const existing = <T extends { id: string }>(
@@ -545,7 +599,24 @@ function applyCommand(
     id: string,
   ): Checked<T> => {
     const found = items.find((item) => item.id === id);
-    return found === undefined
+    const hidden = () => {
+      switch (what) {
+        case "actor":
+        case "scene":
+        case "object":
+        case "entity":
+        case "drive":
+        case "fact":
+        case "version":
+        case "knowledge":
+          return !available({ kind: what, id });
+        case "membership":
+          return !has(active.memberships, id);
+        default:
+          return false;
+      }
+    };
+    return found === undefined || (active !== story && hidden())
       ? refuse("unknown_id", `${what} ${id} does not exist`)
       : ok(found);
   };
@@ -593,6 +664,33 @@ function applyCommand(
       );
 
   switch (command.type) {
+    case "removeDocument": {
+      if (!command.id.trim() || /[\ud800-\udfff]/u.test(command.id))
+        return refuse("invalid_command", "Invalid document ID.");
+      if (isScratchpadId(command.id) || ownedDocuments(story).has(command.id))
+        return refuse(
+          "invalid_command",
+          "Only loose documents can be removed directly. Use the scene or article owner.",
+        );
+      const target: TrashTarget = { kind: "document", id: command.id };
+      return kept(
+        inTrash(story, target)
+          ? story
+          : { ...story, trash: [...(story.trash ?? []), target] },
+      );
+    }
+    case "restoreScene":
+    case "restoreActor":
+    case "restoreObject":
+    case "restoreEntity":
+    case "restoreDocument": {
+      const kind = command.type.slice(7).toLowerCase() as TrashTarget["kind"];
+      const trash = (story.trash ?? []).filter(
+        (t) => t.kind !== kind || t.id !== command.id,
+      );
+      const { trash: _removed, ...rest } = story;
+      return kept(trash.length ? { ...rest, trash } : rest);
+    }
     case "setWorldMetadata":
     case "setBookMetadata":
     case "setArticleMetadata":
@@ -639,7 +737,7 @@ function applyCommand(
           : command.type === "setSceneMetadata"
             ? "scenes"
             : "folders";
-      if (!has(story[key], command.id))
+      if (!has(active[key], command.id))
         return refuse("unknown_id", `${key} ${command.id} does not exist`);
       return kept({
         ...story,
@@ -677,24 +775,19 @@ function applyCommand(
       );
 
     case "removeActor": {
-      const { id } = command;
-      return existing("actor", story.actors, id).andThen(() =>
-        kept(
-          withoutRefs(
-            {
-              ...story,
-              actors: story.actors.filter((actor) => actor.id !== id),
-              drives: story.drives.map((drive) =>
-                drive.actorId === id ? { ...drive, actorId: null } : drive,
-              ),
-              scenes: story.scenes.map((scene) => ({
-                ...scene,
-                actors: without(scene.actors, id),
-              })),
-            },
-            (ref) => ref.kind === "actor" && ref.id === id,
-          ),
-        ),
+      const id = command.id;
+      const documentId = story.actors.find((r) => r.id === id)?.documentId;
+      const target: TrashTarget = {
+        kind: "actor",
+        id,
+        ...(documentId === undefined ? {} : { documentId }),
+      };
+      if (!has(story.actors, id))
+        return refuse("unknown_id", `actor ${id} does not exist`);
+      return kept(
+        inTrash(story, target)
+          ? story
+          : { ...story, trash: [...(story.trash ?? []), target] },
       );
     }
 
@@ -978,6 +1071,10 @@ function applyCommand(
 
     case "setReaderQuestionScenes": {
       const { id, opensAt, answeredAt } = command;
+      // The editor sends both ends. An absent hidden end should survive
+      // when the writer edits the other one.
+      const preserve = (id: string | undefined): id is string =>
+        id !== undefined && has(story.scenes, id) && !isScene(id);
       return existing("reader question", story.readerQuestions, id)
         .andThen(() =>
           resolve(
@@ -992,8 +1089,16 @@ function applyCommand(
             readerQuestions: replace(story.readerQuestions, id, (q) => ({
               id: q.id,
               question: q.question,
-              ...(opensAt === null ? {} : { opensAt }),
-              ...(answeredAt === null ? {} : { answeredAt }),
+              ...(opensAt !== null
+                ? { opensAt }
+                : preserve(q.opensAt)
+                  ? { opensAt: q.opensAt }
+                  : {}),
+              ...(answeredAt !== null
+                ? { answeredAt }
+                : preserve(q.answeredAt)
+                  ? { answeredAt: q.answeredAt }
+                  : {}),
             })),
           }),
         );
@@ -1047,34 +1152,19 @@ function applyCommand(
       );
 
     case "removeScene": {
-      const { id } = command;
-      return existing("scene", story.scenes, id).andThen((scene) =>
-        kept(
-          withoutRefs(
-            {
-              ...preserveSiblingPlacement(
-                story,
-                {
-                  ...story,
-                  scenes: story.scenes.filter((s) => s.id !== id),
-                },
-                [scene],
-              ),
-              readerQuestions: story.readerQuestions.map(
-                ({ opensAt, answeredAt, ...q }) => ({
-                  ...q,
-                  ...(opensAt === undefined || opensAt === id
-                    ? {}
-                    : { opensAt }),
-                  ...(answeredAt === undefined || answeredAt === id
-                    ? {}
-                    : { answeredAt }),
-                }),
-              ),
-            },
-            (ref) => ref.kind === "scene" && ref.id === id,
-          ),
-        ),
+      const id = command.id;
+      const documentId = story.scenes.find((r) => r.id === id)?.documentId;
+      const target: TrashTarget = {
+        kind: "scene",
+        id,
+        ...(documentId === undefined ? {} : { documentId }),
+      };
+      if (!has(story.scenes, id))
+        return refuse("unknown_id", `scene ${id} does not exist`);
+      return kept(
+        inTrash(story, target)
+          ? story
+          : { ...story, trash: [...(story.trash ?? []), target] },
       );
     }
 
@@ -1142,7 +1232,7 @@ function applyCommand(
             ...story,
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
-              actors: command.actors,
+              actors: editLinks(scene.actors, command.actors, isActor),
             })),
           }),
         );
@@ -1164,6 +1254,11 @@ function applyCommand(
 
     case "setSceneDocument": {
       const { id, documentId } = command;
+      if (documentId !== null && trashedDocuments(story).has(documentId))
+        return refuse(
+          "invalid_command",
+          "Restore the document owner before linking its prose.",
+        );
       if (isScratchpadId(documentId))
         return refuse(
           "invalid_command",
@@ -1202,6 +1297,8 @@ function applyCommand(
     }
 
     case "setSceneChapter":
+      if (!isScene(command.id))
+        return refuse("unknown_id", `scene ${command.id} does not exist`);
       return setLegacySceneChapter(
         story,
         command.id,
@@ -1254,7 +1351,7 @@ function applyCommand(
             ...story,
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
-              pressures: command.pressures,
+              pressures: editLinks(scene.pressures, command.pressures, isDrive),
             })),
           }),
         );
@@ -1268,13 +1365,17 @@ function applyCommand(
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
               // A ref given twice is linked once.
-              [command.how]: command.refs.filter(
-                (ref, i) =>
-                  command.refs.findIndex(
-                    (other) =>
-                      JSON.stringify(refKey(other)) ===
-                      JSON.stringify(refKey(ref)),
-                  ) === i,
+              [command.how]: editLinks(
+                scene[command.how],
+                command.refs.filter(
+                  (ref, i) =>
+                    command.refs.findIndex(
+                      (other) =>
+                        JSON.stringify(refKey(other)) ===
+                        JSON.stringify(refKey(ref)),
+                    ) === i,
+                ),
+                available,
               ),
             })),
           }),
@@ -1302,7 +1403,9 @@ function applyCommand(
           withQuestion(q.id, () => ({
             ...q,
             question: command.question ?? q.question,
-            about: command.about ?? q.about,
+            about: command.about
+              ? editLinks(q.about, command.about, available)
+              : q.about,
             conflict: command.conflict ?? q.conflict,
           })),
         );
@@ -1351,7 +1454,9 @@ function applyCommand(
             candidates: replace(q.candidates, id, () => ({
               ...candidate,
               answer: command.answer ?? candidate.answer,
-              touches: command.touches ?? candidate.touches,
+              touches: command.touches
+                ? editLinks(candidate.touches, command.touches, available)
+                : candidate.touches,
             })),
           })),
         );
@@ -1663,14 +1768,19 @@ function applyCommand(
       );
 
     case "removeObject": {
-      const { id } = command;
-      return existing("object", story.objects, id).andThen(() =>
-        kept(
-          withoutRefs(
-            { ...story, objects: story.objects.filter((o) => o.id !== id) },
-            (ref) => ref.kind === "object" && ref.id === id,
-          ),
-        ),
+      const id = command.id;
+      const documentId = story.objects.find((r) => r.id === id)?.documentId;
+      const target: TrashTarget = {
+        kind: "object",
+        id,
+        ...(documentId === undefined ? {} : { documentId }),
+      };
+      if (!has(story.objects, id))
+        return refuse("unknown_id", `object ${id} does not exist`);
+      return kept(
+        inTrash(story, target)
+          ? story
+          : { ...story, trash: [...(story.trash ?? []), target] },
       );
     }
 
@@ -1700,14 +1810,19 @@ function applyCommand(
       );
 
     case "removeEntity": {
-      const { id } = command;
-      return existing("entity", story.entities, id).andThen(() =>
-        kept(
-          withoutRefs(
-            { ...story, entities: story.entities.filter((e) => e.id !== id) },
-            (ref) => ref.kind === "entity" && ref.id === id,
-          ),
-        ),
+      const id = command.id;
+      const documentId = story.entities.find((r) => r.id === id)?.documentId;
+      const target: TrashTarget = {
+        kind: "entity",
+        id,
+        ...(documentId === undefined ? {} : { documentId }),
+      };
+      if (!has(story.entities, id))
+        return refuse("unknown_id", `entity ${id} does not exist`);
+      return kept(
+        inTrash(story, target)
+          ? story
+          : { ...story, trash: [...(story.trash ?? []), target] },
       );
     }
 
@@ -1729,6 +1844,11 @@ function applyCommand(
       const folder = command.type === "fileArticle" ? command.folderId : null;
       const document =
         command.type === "setArticleDocument" ? command.documentId : null;
+      if (document !== null && trashedDocuments(story).has(document))
+        return refuse(
+          "invalid_command",
+          "Restore the document owner before linking its prose.",
+        );
       if (isScratchpadId(document))
         return refuse(
           "invalid_command",
@@ -1953,7 +2073,7 @@ function applyCommand(
 
     case "removeParticipant": {
       const key = JSON.stringify(PARTICIPANT_KEY(command));
-      return story.participants.some(
+      return active.participants.some(
         (p) => JSON.stringify(PARTICIPANT_KEY(p)) === key,
       )
         ? kept({

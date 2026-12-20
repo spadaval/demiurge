@@ -1,3 +1,4 @@
+import { activeStory, inTrash, trashedDocuments } from "./trash";
 /**
  * The World Wiki's place in the story bible: the starter folders a world
  * begins with, the one-time move of legacy world entries into bible records,
@@ -191,7 +192,10 @@ export function migrateWorldEntries(
   entries: readonly LegacyEntry[],
 ): Story {
   let next = story;
-  const migrated = new Set(story.migratedEntries);
+  const migrated = new Set([
+    ...story.migratedEntries,
+    ...trashedDocuments(story),
+  ]);
   const sorted = [...entries].sort((a, b) =>
     a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0,
   );
@@ -312,7 +316,10 @@ function pendingEntries(
   storage: StorageAdapter,
   story: Story,
 ): ResultAsync<LegacyEntry[], StorageError> {
-  const migrated = new Set(story.migratedEntries);
+  const migrated = new Set([
+    ...story.migratedEntries,
+    ...trashedDocuments(story),
+  ]);
   return storage.worldEntries.list().andThen((stored) => {
     const pending = stored.flatMap((entry) => {
       const read = legacyEntryKind(entry);
@@ -374,6 +381,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * whose folder is missing, so nothing the bible holds is hidden.
  */
 export function wikiTree(story: Story): WikiTree {
+  story = activeStory(story);
   const byId = new Map(story.folders.map((f) => [f.id, f]));
   /** Whether the folder's parents lead back to it. */
   const inLoop = (folder: WikiFolder): boolean => {
@@ -548,10 +556,25 @@ function fold(
 export function reconcileArticles(story: Story): Story {
   let next = story;
   for (;;) {
-    const actors = duplicate(next.actors);
-    const objects = actors === null ? duplicate(next.objects) : null;
+    const actors = duplicate(
+      next.actors.filter((r) => !inTrash(next, { kind: "actor", id: r.id })),
+    );
+    const objects =
+      actors === null
+        ? duplicate(
+            next.objects.filter(
+              (r) => !inTrash(next, { kind: "object", id: r.id }),
+            ),
+          )
+        : null;
     const entities =
-      actors === null && objects === null ? duplicate(next.entities) : null;
+      actors === null && objects === null
+        ? duplicate(
+            next.entities.filter(
+              (r) => !inTrash(next, { kind: "entity", id: r.id }),
+            ),
+          )
+        : null;
     if (actors !== null) next = fold(next, "actor", actors.from, actors.into);
     else if (objects !== null)
       next = fold(next, "object", objects.from, objects.into);

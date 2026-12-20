@@ -60,6 +60,11 @@ boundary. CLI `move-book` and `move-chapter` positions count from 1. CLI
 `move-scene` uses `--book <id|none>` and `--chapter <id|none>` for explicit
 membership; `set-scene-chapter` continues to accept titles.
 
+Move positions count active scenes. The stored order includes removed scenes.
+At a boundary, the move stays inside its destination and outside neighboring
+runs, including any leading or trailing members in Trash. Restoring a scene
+reveals its current position and membership.
+
 The serialized storage writer commits affected scene records, membership,
 container placement and `sceneOrder` together in one batch. A failed batch leaves
 all of them unchanged. `addSceneWithDocument` inherits the final scene's IDs and
@@ -79,7 +84,8 @@ Reads derive migration without writing. Writer startup's serialized `prepareWiki
 batch persists the Story v2 marker, all memberships and containers together with
 Wiki preparation. The first successful CLI edit saves v2. Migration IDs are never
 recomputed in v2, including when all containers have been removed. Container migration
-alone keeps world JSON at v3. [Scratchpad backups](history.md) use v4.
+alone keeps world JSON at v3. [Backups](history.md) use v4 for a Scratchpad
+and v5 whenever Trash contains an item.
 
 Keep an export made by the old app before opening an old world in the updated
 app if an old-format backup is needed. An export after migration contains Story

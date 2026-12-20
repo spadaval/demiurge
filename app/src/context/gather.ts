@@ -1,3 +1,4 @@
+import { activeStory, trashedDocuments } from "../story/trash";
 /**
  * Loads what the builder needs from the world for one document: every entry
  * (from the current World Wiki when `storage` is given, merged with any
@@ -17,7 +18,11 @@ import { type ContentDocument, validateDocument } from "../content/schema";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { formatRef } from "../story/refs";
 import { isScratchpadId } from "../story/scratchpad-id";
-import { loadStory, type StoryStoreError } from "../story/store";
+import {
+  assertActiveDocument,
+  loadStory,
+  type StoryStoreError,
+} from "../story/store";
 import {
   type Ref,
   resolveRef,
@@ -133,13 +138,18 @@ export function gatherWorldContext(
     }),
   );
   if (storage === undefined) return legacy;
-  return legacy.andThen((base) =>
-    loadStoryOrFallback(storage).andThen((story) =>
-      story === null
-        ? okAsync<WorldContext, TimelineStoreError>(base)
-        : enrichWithStory(storage, story, documentId, base),
-    ),
-  );
+  return assertActiveDocument(storage, documentId)
+    .andThen(() => legacy)
+    .andThen((base) =>
+      loadContextStory(storage).andThen((story) =>
+        enrichWithStory(storage, activeStory(story), documentId, {
+          ...base,
+          entries: base.entries.filter(
+            (e) => !trashedDocuments(story).has(e.documentId),
+          ),
+        }),
+      ),
+    );
 }
 
 function isStorageError(error: StoryStoreError): error is StorageError {
@@ -151,21 +161,15 @@ function isStorageError(error: StoryStoreError): error is StorageError {
   );
 }
 
-/**
- * Loads the story bible, propagating storage failures while falling back to
- * legacy world context if the bible JSON itself is malformed (`gatherBibleContext`
- * surfaces bible validation errors on its own).
- */
-function loadStoryOrFallback(
+/** Malformed bibles cannot fall back to legacy entries that may be in Trash. */
+function loadContextStory(
   storage: StorageAdapter,
-): ResultAsync<Story | null, TimelineStoreError> {
-  return loadStory(storage)
-    .map((story): Story | null => story)
-    .orElse((error) =>
-      isStorageError(error)
-        ? errAsync<Story | null, TimelineStoreError>(error)
-        : okAsync<Story | null, TimelineStoreError>(null),
-    );
+): ResultAsync<Story, TimelineStoreError> {
+  return loadStory(storage).mapErr((error) =>
+    isStorageError(error)
+      ? error
+      : { kind: "ownership_conflict" as const, message: error.message },
+  );
 }
 
 type ArticleSpec = {
@@ -235,6 +239,54 @@ function enrichWithStory(
 ): ResultAsync<WorldContext, TimelineStoreError> {
   const sceneIndex = story.scenes.findIndex((s) => s.documentId === documentId);
   const scene = sceneIndex === -1 ? undefined : story.scenes[sceneIndex];
+  const excluded = trashedDocuments(story);
+  if (base.position.kind === "scene") {
+    const ctx = base.position.context;
+    const activeFact = (f: {
+      entry: string;
+      fact: import("../world/facts").FactRef;
+    }) =>
+      !excluded.has(f.entry) &&
+      !(f.fact.kind === "relation" && excluded.has(f.fact.target));
+    const revealedBefore = ctx.revealedBefore.filter(
+      (f) => activeFact(f) && !excluded.has(f.scene),
+    );
+    const key = (
+      entry: string,
+      fact: import("../world/facts").FactRef,
+      since: string | null,
+    ) => JSON.stringify([entry, fact, since]);
+    const shown = new Set(
+      revealedBefore.map((f) => key(f.entry, f.fact, f.since)),
+    );
+    const stillRevealed = (f: (typeof ctx.revealed)[number]) =>
+      f.state.status === "holds" &&
+      shown.has(key(f.entry, f.fact, f.state.since));
+    base = {
+      ...base,
+      position: {
+        kind: "scene",
+        context: {
+          ...ctx,
+          revealed: ctx.revealed.filter(
+            (f) => activeFact(f) && stillRevealed(f),
+          ),
+          unrevealed: [
+            ...ctx.unrevealed,
+            ...ctx.revealed.filter((f) => !stillRevealed(f)),
+          ].filter(activeFact),
+          uncertain: ctx.uncertain.filter(activeFact).map((f) => ({
+            ...f,
+            revealedSince: f.revealedSince.filter((since) =>
+              shown.has(key(f.entry, f.fact, since)),
+            ),
+          })),
+          revealedBefore,
+        },
+      },
+    };
+  }
+
   const position: StoryPosition =
     base.position.kind === "scene"
       ? base.position
@@ -332,7 +384,9 @@ function enrichWithStory(
         aliases,
         tags: [...new Set([...(legacy?.tags ?? []), ...article.tags])],
         fields: legacy?.fields ?? {},
-        relations: legacy?.relations ?? [],
+        relations: (legacy?.relations ?? []).filter(
+          (r) => !excluded.has(r.target),
+        ),
         wiki: {
           ref: refText,
           kindLabel: article.kindLabel,
@@ -358,7 +412,10 @@ function enrichWithStory(
     );
 
     return {
-      entries: [...unified, ...remainingLegacy],
+      entries: [...unified, ...remainingLegacy].map((e) => ({
+        ...e,
+        relations: e.relations.filter((r) => !excluded.has(r.target)),
+      })),
       position,
     };
   });
@@ -463,6 +520,7 @@ export function gatherBibleContext(
 ): ResultAsync<ContextPacket | null, ContextError> {
   if (isScratchpadId(documentId)) return okAsync(null);
   return loadStory(storage)
+    .map(activeStory)
     .mapErr((error): ContextError => error)
     .andThen((story) => {
       const scene = story.scenes.find((s) => s.documentId === documentId);

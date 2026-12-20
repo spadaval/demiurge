@@ -1,3 +1,4 @@
+import { activeStory, inTrash } from "~/story/trash";
 /**
  * A World Wiki article's own parts (architecture §1 and §5 of mission
  * `worldcrafter-ux8o`): its name, which is the record's `name` and renames
@@ -105,7 +106,9 @@ export function ArticleProse({
   const { bible, workspace } = useServices();
   const state = useStore(bible.state);
   if (state.kind !== "ready") return null;
-  const documentId = articleDocument(state.story, subject);
+  if (inTrash(state.story, subject))
+    return <p className="ledger-empty">This article is in Trash.</p>;
+  const documentId = articleDocument(activeStory(state.story), subject);
   if (live && !workspace.readOnly) {
     // Keyed by the article, not its document, so the editor stays mounted
     // as the first writing becomes a document.

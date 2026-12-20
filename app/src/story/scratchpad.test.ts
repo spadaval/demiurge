@@ -404,8 +404,8 @@ test("legacy context never resurrects the reserved entry before migration, after
     })
   )._unsafeUnwrap();
   expect(
-    (await gather()).entries.some((e) => e.documentId === SCRATCHPAD_ID),
-  ).toBe(false);
+    (await gatherWorldContext(world, timeline, "normal", storage)).isErr(),
+  ).toBe(true);
 });
 
 test("request builder refuses the Scratchpad even without storage", () => {
@@ -707,7 +707,7 @@ test("a second key cannot bypass the singleton owner checks on sync or restore",
   ).toBe(true);
 });
 
-test("one Git bundle can hold checkpoints from before and after the first Scratchpad edit", async () => {
+test("one Git bundle preserves ordinary, Scratchpad and Trash checkpoints", async () => {
   const { exportBundle, importBundle } = await import("~/history/bundle");
   const factory = new IDBFactory();
   async function open(name: string) {
@@ -730,7 +730,21 @@ test("one Git bundle can hold checkpoints from before and after the first Scratc
     await addScratchpadDocument(source.storage, prose("First idea"))
   )._unsafeUnwrap();
   const after = (await source.repo.checkpoint())._unsafeUnwrap();
-  const bytes = (await exportBundle(source.store, after))._unsafeUnwrap();
+  const { executeStoryCommand: execute } = await import("./store");
+  (
+    await execute(source.storage, {
+      type: "addActor",
+      id: "mara",
+      kind: "person",
+      name: "Mara",
+      notes: "",
+    })
+  )._unsafeUnwrap();
+  (
+    await execute(source.storage, { type: "removeActor", id: "mara" })
+  )._unsafeUnwrap();
+  const removed = (await source.repo.checkpoint())._unsafeUnwrap();
+  const bytes = (await exportBundle(source.store, removed))._unsafeUnwrap();
   const main = (await destination.repo.checkpoint())._unsafeUnwrap();
   const imported = (
     await importBundle(destination.store, main, bytes)
@@ -738,6 +752,11 @@ test("one Git bundle can hold checkpoints from before and after the first Scratc
   expect(draft(imported.catalog).head).toBe(draft(main.catalog).head);
   const read = async (head: string) =>
     (await destination.repo.read(head))._unsafeUnwrap();
+  const latest = await read(draft(removed.catalog).head);
+  expect(
+    latest.storyRecords.find((r) => r.id === "trash/actor/mara")?.data,
+  ).toEqual({ kind: "actor", id: "mara" });
+  expect(latest.documents).toEqual([prose("First idea")]);
   expect((await read(draft(before.catalog).head)).documents).toEqual([]);
   expect((await read(draft(after.catalog).head)).documents).toEqual([
     prose("First idea"),

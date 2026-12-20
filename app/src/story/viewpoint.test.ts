@@ -11,6 +11,7 @@ import { renderStory } from "./render";
 import { scenesTouching } from "./scenes";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
 import { whatThisTouches } from "./touches";
+import { activeStory } from "./trash";
 
 function run(story: Story, ...commands: StoryCommand[]): Story {
   return commands.reduce(
@@ -96,7 +97,7 @@ describe("scene viewpoint", () => {
     ).toEqual([["post", ["is told through their eyes"]]]);
     expect(renderStory(set)).toContain("Through the eyes of Mara.");
 
-    const gone = run(set, { type: "removeActor", id: "mara" });
+    const gone = activeStory(run(set, { type: "removeActor", id: "mara" }));
     expect(gone.scenes[1]).not.toHaveProperty("viewpoint");
   });
 });
@@ -790,12 +791,12 @@ describe("group membership", () => {
 
   test("goes with its member or group, and loses a removed event", () => {
     expect(
-      run(joined, { type: "removeActor", id: "ivo" }).memberships.map(
-        (m) => m.id,
-      ),
+      activeStory(
+        run(joined, { type: "removeActor", id: "ivo" }),
+      ).memberships.map((m) => m.id),
     ).toEqual(["mara-crew"]);
     expect(
-      run(joined, { type: "removeActor", id: "crew" }).memberships,
+      activeStory(run(joined, { type: "removeActor", id: "crew" })).memberships,
     ).toEqual([]);
     expect(
       run(joined, { type: "removeEvent", id: "wreck" }).memberships.find(

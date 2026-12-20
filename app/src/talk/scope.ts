@@ -1,3 +1,4 @@
+import { activeStory } from "../story/trash";
 /**
  * A topic's scope against the story bible: what the model is given for it
  * (an agent scope), whether the bible has it, and how the app names it.
@@ -86,6 +87,7 @@ export function currentRef(story: Story, text: string): string {
 }
 
 export function scopeName(story: Story, scope: TopicScope): ScopeName {
+  story = activeStory(story);
   switch (scope.kind) {
     case "world":
       return { kind: "World", name: "", removed: false };
@@ -122,6 +124,7 @@ export function topicScopeProblem(
   story: Story,
   scope: TopicScope,
 ): string | undefined {
+  story = activeStory(story);
   switch (scope.kind) {
     case "world":
       return undefined;

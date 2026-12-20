@@ -202,7 +202,9 @@ export async function readWorld(
         !("format" in manifest) ||
         manifest.format !== WORLD_FILE_FORMAT ||
         !("version" in manifest) ||
-        (manifest.version !== 3 && manifest.version !== WORLD_FILE_VERSION)
+        (manifest.version !== 3 &&
+          manifest.version !== 4 &&
+          manifest.version !== WORLD_FILE_VERSION)
       )
         throw new Error("Unsupported World manifest");
       version = manifest.version;

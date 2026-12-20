@@ -1,3 +1,4 @@
+import { activeStory, parseTrash } from "./trash";
 /**
  * A story sketch held in one file a person can read and git can diff
  * (docs/rebuild/story-model.md, decision worldcrafter-2y4g), and the parser
@@ -354,6 +355,7 @@ export type QuestionState =
   | { state: "revealed"; scene: string };
 
 export function questionState(story: Story, q: OpenQuestion): QuestionState {
+  story = activeStory(story);
   if (isAnswered(q)) {
     const revealing = story.scenes.find((scene) =>
       scene.reveals.some(
@@ -511,6 +513,8 @@ export type Ref =
   | { kind: "candidate"; questionId: string; id: string };
 
 export type Story = {
+  /** Recoverable removal markers; all canonical records remain in place. */
+  trash?: import("./trash").TrashTarget[];
   version: typeof STORY_VERSION;
   premise: string;
   /** Separate owner record; absent until the first edit. */
@@ -1592,6 +1596,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "memberships",
     "entities",
     "folders",
+    "trash",
     "scratchpad",
     "wikiSeeded",
     "migratedEntries",
@@ -1631,6 +1636,10 @@ function checkStory(value: JsonValue): Check<Story> {
         ? ok({ documentId: "demiurge:world-scratchpad" as const })
         : err("scratchpad must name the reserved document");
   if (scratchpad.isErr()) return err(scratchpad.error);
+  const parsedTrash =
+    value.trash === undefined ? ok([]) : parseTrash(value.trash);
+  if (parsedTrash.isErr()) return err(parsedTrash.error);
+  const trash = parsedTrash.value;
   return Result.combine([
     readMetadata<CraftMetadata & AuthoredTimes>(value, "story", {
       ...CRAFT_FIELDS,
@@ -1719,6 +1728,7 @@ function checkStory(value: JsonValue): Check<Story> {
       ]): Story => ({
         ...metadata,
         version: STORY_VERSION,
+        ...(trash?.length ? { trash } : {}),
         premise,
         ...(scratchpad.value === undefined
           ? {}

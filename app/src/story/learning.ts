@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * The order the reader learns things in, set beside the order they happen.
  * The telling order is the scenes' order and what each shows, reveals,
@@ -12,6 +13,7 @@ import {
   type Knowledge,
   type KnowledgeHow,
   type Ref,
+  refExists,
   SCENE_LINK_KINDS,
   SCENE_LINK_WORDS,
   type Scene,
@@ -29,6 +31,7 @@ export type TellingStep = { scene: Scene; index: number; told: Told[] };
 
 /** Each scene in telling order, with what it shows, reveals, implies or withholds. */
 export function tellingOrder(story: Story): TellingStep[] {
+  story = activeStory(story);
   return story.scenes.map((scene, index) => ({
     scene,
     index,
@@ -122,6 +125,7 @@ function aboutEvent(story: Story, id: string): Ref[] {
 
 /** Events in story order, each with where the reader first learns of it. */
 export function trueOrder(story: Story): TrueStep[] {
+  story = activeStory(story);
   return eventsInStoryOrder(story).map((event) => {
     const first = firstTold(story, aboutEvent(story, event.id));
     return {
@@ -143,6 +147,7 @@ export function trueOrder(story: Story): TrueStep[] {
 export function knowledgeAlways(
   story: Story,
 ): { knowledge: Knowledge; first?: FirstTold }[] {
+  story = activeStory(story);
   return story.knowledge
     .filter((k) => k.since === undefined)
     .map((knowledge) => {
@@ -172,6 +177,7 @@ export function toldBefore(
   story: Story,
   index: number,
 ): { told: ToldSoFar[]; withheld: Ref[] } {
+  story = activeStory(story);
   const told: ToldSoFar[] = [];
   const withheld: Ref[] = [];
   for (const step of tellingOrder(story).slice(0, Math.max(0, index))) {
@@ -216,6 +222,8 @@ export function toldBefore(
  * ones it shows are flashbacks.
  */
 export function sceneNow(story: Story, scene: Scene): string | undefined {
+  story = activeStory(story);
+  if (!story.scenes.some((s) => s.id === scene.id)) return undefined;
   const start = (id: string) =>
     story.timeline.positions.find(
       (p) => p.event === id && p.frame === WORLD_FRAME,
@@ -235,6 +243,8 @@ export function sceneSpan(
   story: Story,
   scene: Scene,
 ): { opens: string; latest: string } | undefined {
+  story = activeStory(story);
+  if (!story.scenes.some((s) => s.id === scene.id)) return undefined;
   return spanBy(scene, storyPlaces(story));
 }
 
@@ -295,6 +305,9 @@ export function viewpointGap(
   at: string | undefined,
   scene: number = story.scenes.length,
 ): ViewpointGap | undefined {
+  story = activeStory(story);
+  if (!story.actors.some((a) => a.id === actor) || !refExists(story, ref))
+    return undefined;
   if (ref.kind === "knowledge") {
     const own = story.knowledge.find((k) => k.id === ref.id);
     if (own?.actor === actor) return undefined;
@@ -365,6 +378,13 @@ export function viewpointTurns(
   ref: Ref,
   scene: Scene,
 ): ViewpointTurn[] {
+  story = activeStory(story);
+  if (
+    !story.actors.some((a) => a.id === actor) ||
+    !refExists(story, ref) ||
+    !story.scenes.some((s) => s.id === scene.id)
+  )
+    return [];
   const place = storyPlaces(story);
   const shown = new Set(scene.depicts);
   const of = (what: Ref) =>

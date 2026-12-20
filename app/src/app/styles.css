@@ -877,6 +877,15 @@ a {
   padding: 3px 9px;
   border-radius: 4px;
 }
+@media (max-width: 860px), (any-pointer: coarse) {
+  .wiki-form-buttons .rail-action,
+  .wiki-row .wiki-more {
+    min-height: 44px;
+  }
+  .wiki .wiki-row {
+    min-height: 44px;
+  }
+}
 .wiki-form-buttons .rail-action:hover:not(:disabled) {
   text-decoration: none;
   background: var(--raised);

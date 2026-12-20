@@ -1,3 +1,4 @@
+import { activeStory, trashMessage } from "./trash";
 /**
  * The story's commands (`./commands.ts`) and read queries (`./queries.ts`)
  * as tools a model calls, bound to a world's `StorageAdapter`. Each tool has
@@ -474,6 +475,36 @@ const sceneMetadata = {
 };
 
 const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
+  restoreScene: mutation(
+    "restoreScene",
+    "Restore the original identity, prose and references from Trash.",
+    object({ id: string() }),
+  ),
+  restoreActor: mutation(
+    "restoreActor",
+    "Restore the original identity, prose and references from Trash.",
+    object({ id: string() }),
+  ),
+  restoreObject: mutation(
+    "restoreObject",
+    "Restore the original identity, prose and references from Trash.",
+    object({ id: string() }),
+  ),
+  restoreEntity: mutation(
+    "restoreEntity",
+    "Restore the original identity, prose and references from Trash.",
+    object({ id: string() }),
+  ),
+  removeDocument: mutation(
+    "removeDocument",
+    "Move loose prose to Trash, preserving it for restore.",
+    object({ id: string() }),
+  ),
+  restoreDocument: mutation(
+    "restoreDocument",
+    "Restore the original identity, prose and references from Trash.",
+    object({ id: string() }),
+  ),
   setWorldMetadata: mutation(
     "setWorldMetadata",
     "Edit optional world craft defaults. Omission keeps a field, null clears it. The premise and registry name are separate.",
@@ -577,7 +608,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   removeActor: mutation(
     "removeActor",
-    "Remove an actor. Their drives stay, held by nobody; their knowledge, parts in events and memberships go, and scenes through their eyes lose their viewpoint. The result lists what else went.",
+    "Move the actor to Trash. Preserve its identity, prose and references; restoreActor brings it back.",
     object({ id: id("actor") }),
   ),
   addMembership: mutation(
@@ -711,7 +742,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   removeScene: mutation(
     "removeScene",
-    "Remove a scene and links to it. Its prose document is left alone. The result lists what else went.",
+    "Move the scene to Trash. Preserve its identity, prose and references; restoreScene brings it back.",
     object({ id: id("scene") }),
   ),
   moveScene: mutation(
@@ -944,7 +975,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   removeObject: mutation(
     "removeObject",
-    "Remove an object, its parts in events, knowledge of it, and links to it; the result lists what went.",
+    "Move the object to Trash. Preserve its identity, prose and references; restoreObject brings it back.",
     object({ id: id("object") }),
   ),
   addEntity: mutation(
@@ -974,7 +1005,7 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   removeEntity: mutation(
     "removeEntity",
-    "Remove an entity, its parts in events, knowledge of it, and links to it; the result lists what went. Its article document is kept.",
+    "Move the entity to Trash. Preserve its identity, prose and references; restoreEntity brings it back.",
     object({ id: id("entity") }),
   ),
   fileArticle: mutation(
@@ -1340,35 +1371,37 @@ export function runStoryTool(
   if (run === undefined) {
     throw new Error(`story tool ${name} has neither a command nor a query`);
   }
-  return loadStory(storage).andThen((story) =>
-    (tool.readsProse
-      ? storedProse(storage, story).map((prose) => prose)
-      : okAsync(undefined)
-    ).map((prose): StoryToolRun => {
-      const answer = run({ story, prose }, parsed.value);
-      if (answer.isErr()) {
-        const { kind, message } = answer.error;
+  return loadStory(storage)
+    .map(activeStory)
+    .andThen((story) =>
+      (tool.readsProse
+        ? storedProse(storage, story).map((prose) => prose)
+        : okAsync(undefined)
+      ).map((prose): StoryToolRun => {
+        const answer = run({ story, prose }, parsed.value);
+        if (answer.isErr()) {
+          const { kind, message } = answer.error;
+          return {
+            result:
+              kind === "invalid"
+                ? invalidArguments(name, [{ path: "", message }])
+                : refusal(name, { kind: "refused", message }),
+            changes: [],
+          };
+        }
         return {
-          result:
-            kind === "invalid"
-              ? invalidArguments(name, [{ path: "", message }])
-              : refusal(name, { kind: "refused", message }),
+          result: {
+            ok: true,
+            tool: name,
+            kind: "query",
+            lines: answer.value.lines,
+            data: toJson(answer.value.data),
+            ...notRead(prose),
+          },
           changes: [],
         };
-      }
-      return {
-        result: {
-          ok: true,
-          tool: name,
-          kind: "query",
-          lines: answer.value.lines,
-          data: toJson(answer.value.data),
-          ...notRead(prose),
-        },
-        changes: [],
-      };
-    }),
-  );
+      }),
+    );
 }
 
 /**
@@ -1409,7 +1442,10 @@ function runMutation(
               ok: true,
               tool: name,
               kind: "mutation",
-              lines: editReportLines(after, report, { source: prose }),
+              lines: [
+                ...trashMessage(command),
+                ...editReportLines(after, report, { source: prose }),
+              ],
               warnings: warningsData(report, prose),
               ...notRead(prose),
             },

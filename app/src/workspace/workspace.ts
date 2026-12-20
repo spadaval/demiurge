@@ -4,6 +4,7 @@ import type { DocumentEditor } from "~/editor/document-editor";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import { isScratchpadId, SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { loadScratchpad } from "~/story/store";
+import { assertActiveDocument } from "../story/store";
 import type { StorageConnection } from "./connection";
 import {
   type DocumentSession,
@@ -320,7 +321,14 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   const loadSessionNow = (documentId: string, scratchpad: boolean) => {
     const open = sessions.get(documentId);
-    if (open) return okAsync(open);
+    if (open)
+      return connection
+        .run((storage) =>
+          scratchpad
+            ? okAsync(undefined)
+            : assertActiveDocument(storage, documentId),
+        )
+        .map(() => open);
     const pending = loading.get(documentId);
     if (pending) return pending;
     const editor = provided.get(documentId);

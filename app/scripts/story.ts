@@ -1,3 +1,4 @@
+import { activeStory, trashMessage } from "../src/story/trash";
 /**
  * A command line for sketching and reworking a story held in one file
  * (`src/story/`). It's a thin wrapper: each edit is one `StoryCommand`, and
@@ -483,6 +484,48 @@ const metadataList = (a: Reader, flag: string) =>
       : a.list(flag);
 
 export const EDITS: EditSpecs = {
+  restoreScene: {
+    group: "Trash",
+    example: ["restore-scene", "id"],
+    summary: "Restore from Trash with original identity and links.",
+    args: ["id"],
+    build: (a) => ({ type: "restoreScene", id: a.arg("id") }),
+  },
+  restoreActor: {
+    group: "Trash",
+    example: ["restore-actor", "id"],
+    summary: "Restore from Trash with original identity and links.",
+    args: ["id"],
+    build: (a) => ({ type: "restoreActor", id: a.arg("id") }),
+  },
+  restoreObject: {
+    group: "Trash",
+    example: ["restore-object", "id"],
+    summary: "Restore from Trash with original identity and links.",
+    args: ["id"],
+    build: (a) => ({ type: "restoreObject", id: a.arg("id") }),
+  },
+  restoreEntity: {
+    group: "Trash",
+    example: ["restore-entity", "id"],
+    summary: "Restore from Trash with original identity and links.",
+    args: ["id"],
+    build: (a) => ({ type: "restoreEntity", id: a.arg("id") }),
+  },
+  removeDocument: {
+    group: "Trash",
+    example: ["remove-document", "id"],
+    summary: "Move loose prose to Trash.",
+    args: ["id"],
+    build: (a) => ({ type: "removeDocument", id: a.arg("id") }),
+  },
+  restoreDocument: {
+    group: "Trash",
+    example: ["restore-document", "id"],
+    summary: "Restore from Trash with original identity and links.",
+    args: ["id"],
+    build: (a) => ({ type: "restoreDocument", id: a.arg("id") }),
+  },
   addBook: {
     group: "Books and chapters",
     args: ["id", "title"],
@@ -637,7 +680,7 @@ export const EDITS: EditSpecs = {
     group: "Actors: people and groups",
     args: ["id"],
     summary:
-      "Remove an actor. Their drives stay, held by nobody; what they know or believe goes, so do their parts in events and their memberships either way round, and they stop telling any version or being a scene's viewpoint. Any knowledge of the actor goes too, with links to that; the edit lists what went.",
+      "Move the actor to Trash. Keep its ID, prose and graph references for restore.",
     example: ["remove-actor", "mara"],
     build: (a) => ({ type: "removeActor", id: a.arg("id") }),
   },
@@ -1093,7 +1136,7 @@ export const EDITS: EditSpecs = {
     group: "Scenes: the telling",
     args: ["id"],
     summary:
-      "Remove a scene and links to it. Its prose file is left alone. Any knowledge of it goes too, with links to that; the edit lists what went.",
+      "Move the scene to Trash. Keep its ID, prose and graph references for restore.",
     example: ["remove-scene", "storm"],
     build: (a) => ({ type: "removeScene", id: a.arg("id") }),
   },
@@ -1267,7 +1310,7 @@ export const EDITS: EditSpecs = {
     group: "Objects: things that matter",
     args: ["id"],
     summary:
-      "Remove an object and links to it. Its parts in events go, and any knowledge of it, with links to that; the edit lists what went.",
+      "Move the object to Trash. Keep its ID, prose and graph references for restore.",
     example: ["remove-object", "knife"],
     build: (a) => ({ type: "removeObject", id: a.arg("id") }),
   },
@@ -2209,6 +2252,7 @@ const MAX_STALE_LINES = 3;
 
 /** Each scene's prose file that exists, as `traceDependents` reads it. */
 function readProse(storyPath: string, story: Story): Prose[] {
+  story = activeStory(story);
   return story.scenes.flatMap((scene) =>
     readFile(proseFile(storyPath, scene.id))
       .map((text) => [{ scene: scene.id, text }])
@@ -2536,7 +2580,7 @@ export function run(argv: readonly string[]): Result<Output, Failure> {
   if (isReadName(name)) {
     return parsed(READS[name], rest).andThen((a) =>
       loadStory(path)
-        .andThen((story) => runRead(name, a, story, path))
+        .andThen((story) => runRead(name, a, activeStory(story), path))
         .map((lines) => ({ stdout: `${lines.join("\n")}\n` })),
     );
   }
@@ -2552,7 +2596,7 @@ function runEdit(
 ): Result<Output, Failure> {
   return parsed(spec, argv).andThen((a) =>
     loadStory(path).andThen((story) => {
-      const command = spec.build(a, story);
+      const command = spec.build(a, activeStory(story));
       if (a.errors.length > 0) return err(usageError(a.errors.join("\n")));
       return applyStoryCommand(story, command, Date.now())
         .mapErr((e) => refused(e.message))
@@ -2580,7 +2624,9 @@ function runEdit(
           );
           return {
             story: next,
-            stdout: lines.map((line) => `${line}\n`).join(""),
+            stdout: [...trashMessage(command), ...lines]
+              .map((line) => `${line}\n`)
+              .join(""),
           };
         });
     }),

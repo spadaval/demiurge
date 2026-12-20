@@ -1,3 +1,4 @@
+import { activeStory } from "../story/trash";
 /**
  * The context packet: what the story agent is told about the bible at the
  * start of each writer message, assembled from the store for the session's
@@ -79,6 +80,7 @@ export function buildContextPacket(
   options: PacketOptions = {},
 ): ResultAsync<ContextPacket, ContextError> {
   return loadStory(storage)
+    .map(activeStory)
     .mapErr((error): ContextError => error)
     .andThen((story) => {
       const problem = scopeProblem(story, scope);
@@ -108,6 +110,7 @@ export function scopeProblem(
   story: Story,
   scope: AgentScope,
 ): ScopeError | undefined {
+  story = activeStory(story);
   const invalid = (message: string): ScopeError => ({
     kind: "invalid_scope",
     message,

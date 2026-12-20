@@ -10,6 +10,7 @@ import {
   type WorldError,
   type WorldStore,
 } from "~/world/store";
+import { activeStory } from "../story/trash";
 import { describeCommandError } from "./environment";
 
 /**
@@ -98,6 +99,7 @@ export function entryNames(
   story: Story,
   aliases: LegacyAliases = new Map(),
 ): EntryName[] {
+  story = activeStory(story);
   const named = (
     kind: "actor" | "object" | "entity",
     records: readonly (Article & { id: string; name: string })[],

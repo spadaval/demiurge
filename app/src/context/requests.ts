@@ -32,6 +32,8 @@ import type {
 } from "./builder";
 
 type RequestCommon = {
+  /** Trash selection at assembly. Older requests used an empty selection. */
+  trashState?: string;
   id: string;
   documentId: string;
   /** Epoch milliseconds. */
@@ -83,6 +85,7 @@ export interface RequestStore {
     assembled: AssembledRequest,
     after: string | null,
     madeFor?: ProfileTarget,
+    trashState?: string,
   ): ResultAsync<AssembledRecord, RequestStoreError>;
   load(id: string): ResultAsync<ContextRequest, RequestStoreError>;
   /**
@@ -110,7 +113,7 @@ export interface RequestStoreOptions {
  */
 export const REQUEST_RECORD_VERSION = 3;
 
-type Stored = "after" | "madeFor";
+type Stored = "after" | "madeFor" | "trashState";
 type Body =
   | Omit<AssembledRecord, Exclude<keyof RequestCommon, Stored>>
   | Omit<RevisionRecord, Exclude<keyof RequestCommon, Stored>>;
@@ -125,7 +128,7 @@ export function createRequestStore(
   function store<T extends ContextRequest>(
     record: T,
   ): ResultAsync<T, RequestStoreError> {
-    const { id, documentId, createdAt, madeFor, ...body } = record;
+    const { id, documentId, createdAt, madeFor, trashState, ...body } = record;
     return storage.requests
       .save({
         id,
@@ -135,6 +138,7 @@ export function createRequestStore(
           version: REQUEST_RECORD_VERSION,
           ...body,
           ...(madeFor ? { madeFor } : {}),
+          ...(trashState ? { trashState } : {}),
         },
       })
       .map(() => record);
@@ -162,7 +166,7 @@ export function createRequestStore(
     });
 
   return {
-    save: ({ documentId, request, breakdown }, after, madeFor) =>
+    save: ({ documentId, request, breakdown }, after, madeFor, trashState) =>
       store<AssembledRecord>({
         id: newId(),
         documentId,
@@ -171,6 +175,7 @@ export function createRequestStore(
         after,
         ...(madeFor ? { madeFor } : {}),
         origin: "assembled",
+        ...(trashState ? { trashState } : {}),
         breakdown,
       }),
     load,
@@ -183,6 +188,7 @@ export function createRequestStore(
           createdAt: now(),
           request,
           after: parent.after,
+          ...(parent.trashState ? { trashState: parent.trashState } : {}),
           ...(target ? { madeFor: target } : {}),
           origin: "revision",
           parentId,
@@ -229,7 +235,12 @@ function parseRecordBody(
   }
   const target = parseTarget(value.madeFor);
   if (target.isErr()) return err(target.error);
-  const madeFor = target.value ? { madeFor: target.value } : {};
+  if (value.trashState !== undefined && !isString(value.trashState))
+    return err("trashState must be a string");
+  const madeFor = {
+    ...(target.value ? { madeFor: target.value } : {}),
+    ...(isString(value.trashState) ? { trashState: value.trashState } : {}),
+  };
   return parseLlmRequest(value.request).andThen((request) => {
     if (value.origin === "assembled") {
       return parseBreakdown(value.breakdown).map((breakdown) => ({

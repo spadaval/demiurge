@@ -1,7 +1,15 @@
+import { err, errAsync, ok, ResultAsync } from "neverthrow";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import {
+  loadStory,
+  type PreparedRemoval,
+  registerTrashGuard,
+  type StoryStoreError,
+} from "~/story/store";
+import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -9,7 +17,7 @@ import type { Workspace } from "~/workspace/workspace";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createBible } from "./bible";
-import type { Environment } from "./environment";
+import { describeCommandError, type Environment } from "./environment";
 import { createGeneration } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { AppServices } from "./hooks";
@@ -95,6 +103,70 @@ export async function createAppServices(
   const titleDrafts = createTitleDrafts();
   const articleDrafts = createArticleDrafts(bible, workspace);
   const scratchpad = createScratchpad(bible, workspace);
+  registerTrashGuard(bible.storage, (command) => {
+    if (generation.isBusy())
+      return errAsync({
+        kind: "invalid_command",
+        command: command.type,
+        message: "Finish generation before moving writing to Trash.",
+      });
+    return ResultAsync.fromSafePromise(workspace.flushAll()).andThen(() => {
+      if (workspace.hasUnsavedChanges())
+        return errAsync<PreparedRemoval, StoryStoreError>({
+          kind: "invalid_command",
+          command: command.type,
+          message:
+            "Writing could not be saved. The editor and original record were kept.",
+        });
+      return loadStory(bible.storage).andThen((story) => {
+        const kind = command.type.slice(6).toLowerCase() as
+          | "scene"
+          | "actor"
+          | "object"
+          | "entity"
+          | "document";
+        const ids =
+          "id" in command
+            ? trashedDocuments({ ...story, trash: [{ kind, id: command.id }] })
+            : new Set<string>();
+        const tabs = workspace.tabs.get();
+        const rollback = async () => {
+          for (const pane of tabs.panes)
+            for (const [index, id] of pane.open.entries())
+              if (ids.has(id)) {
+                await workspace.commands.openDocument(id, {
+                  paneId: pane.id,
+                  background: true,
+                });
+                if (pane.preview !== id)
+                  workspace.commands.keepTab(id, pane.id);
+                workspace.commands.moveTab(pane.id, id, index);
+              }
+        };
+        return new ResultAsync(
+          (async () => {
+            for (const id of ids) {
+              const closed = await workspace.commands.closeTab(id);
+              if (closed.isErr()) {
+                await rollback();
+                return err<PreparedRemoval, StoryStoreError>({
+                  kind: "invalid_command",
+                  command: command.type,
+                  message: `The document could not close. ${describeCommandError(closed.error)}`,
+                });
+              }
+            }
+            return ok<PreparedRemoval, StoryStoreError>({
+              rollback,
+              afterCommit: async () => {
+                await workspace.refreshDocuments();
+              },
+            });
+          })(),
+        );
+      });
+    });
+  });
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({

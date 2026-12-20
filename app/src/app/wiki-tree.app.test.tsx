@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory } from "~/story/store";
+import { activeStory } from "~/story/trash";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -271,7 +272,7 @@ test("deleting a folder says where what it holds goes, and moves it up a level",
   expect(story.folders.find((f) => f.name === "Coast")?.parentId).toBeNull();
 });
 
-test("deleting an article removes its record, says what else went, and keeps its prose document", async () => {
+test("deleting an article moves it to Trash with its prose and references", async () => {
   const storage = createMemoryStorage();
   const { view, services } = await renderWorld(storage);
   // Made outside the tree, as the agent would: the bible reads it again.
@@ -307,7 +308,7 @@ test("deleting an article removes its record, says what else went, and keeps its
 
   await action(view, "Mara", "Delete");
   expect(view.querySelector(".wiki-confirm")?.textContent).toContain(
-    "Its prose document is kept",
+    "Its prose and references are kept",
   );
   await act(async () =>
     labelled<HTMLButtonElement>(view, "Yes, delete Mara").click(),
@@ -315,9 +316,11 @@ test("deleting an article removes its record, says what else went, and keeps its
   await until(() => !treeLines(view).includes("  Mara"));
   expect(document.activeElement).toBe(button(view, "People"));
   expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
-    "Deleted “Mara”",
+    "Moved “Mara” to Trash",
   );
-  expect((await loadStory(storage))._unsafeUnwrap().actors).toEqual([]);
+  expect(
+    activeStory((await loadStory(storage))._unsafeUnwrap()).actors,
+  ).toEqual([]);
   expect((await storage.documents.load("doc-mara")).isOk()).toBe(true);
 });
 

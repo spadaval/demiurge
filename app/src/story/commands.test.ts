@@ -12,6 +12,7 @@ import {
   type Story,
   serializeStory,
 } from "./story";
+import { activeStory } from "./trash";
 
 /** Applies each command in turn; a refusal fails the test. */
 function run(story: Story, ...commands: StoryCommand[]): Story {
@@ -356,12 +357,14 @@ describe("applyStoryCommand", () => {
 
   test("never changes the story it is given", () => {
     const before = serializeStory(linked);
-    run(
-      linked,
-      { type: "removeActor", id: "orphan" },
-      { type: "removeEvent", id: "exile" },
-      { type: "moveScene", id: "found", index: 0 },
-      { type: "answerOpenQuestion", id: "why", candidateId: "cargo" },
+    activeStory(
+      run(
+        linked,
+        { type: "removeActor", id: "orphan" },
+        { type: "removeEvent", id: "exile" },
+        { type: "moveScene", id: "found", index: 0 },
+        { type: "answerOpenQuestion", id: "why", candidateId: "cargo" },
+      ),
     );
     expect(serializeStory(linked)).toBe(before);
   });
@@ -650,13 +653,12 @@ describe("removing a record", () => {
   const refsTo = (story: Story, matches: (ref: Ref) => boolean) =>
     refLists(story).flatMap((refs) => refs.filter(matches));
 
-  test("an actor: drives keep going with no actor", () => {
-    const story = run(linked, { type: "removeActor", id: "orphan" });
+  test("an actor: its dependent drives and references are suspended", () => {
+    const story = activeStory(
+      run(linked, { type: "removeActor", id: "orphan" }),
+    );
     expect(story.actors.map(({ id }) => id)).toEqual(["jovians"]);
-    expect(story.drives.map(({ id, actorId }) => [id, actorId])).toEqual([
-      ["belong", null],
-      ["leave", null],
-    ]);
+    expect(story.drives).toEqual([]);
     expect(story.scenes[1]?.actors).toEqual(["jovians"]);
     expect(refsTo(story, (ref) => ref.kind === "actor")).toEqual([]);
   });
@@ -684,13 +686,17 @@ describe("removing a record", () => {
   });
 
   test("a scene", () => {
-    const story = run(linked, { type: "removeScene", id: "found" });
+    const story = activeStory(
+      run(linked, { type: "removeScene", id: "found" }),
+    );
     expect(story.scenes.map(({ id }) => id)).toEqual(["bar"]);
     expect(story.readerQuestions).toEqual([
       { id: "alive", question: "Is she alive?", opensAt: "bar" },
     ]);
     expect(refsTo(story, (ref) => ref.kind === "scene")).toEqual([]);
-    const opening = run(linked, { type: "removeScene", id: "bar" });
+    const opening = activeStory(
+      run(linked, { type: "removeScene", id: "bar" }),
+    );
     expect(opening.readerQuestions).toEqual([
       { id: "alive", question: "Is she alive?", answeredAt: "found" },
     ]);

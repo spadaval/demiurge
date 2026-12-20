@@ -1,3 +1,12 @@
+import {
+  activeStory,
+  inTrash,
+  isActiveStory,
+  ownedDocuments,
+  parseTrash,
+  trashedDocuments,
+} from "./trash";
+import { validTrashRecord } from "./trash-record";
 /**
  * Persists a world's story bible through the storage adapter, one record per
  * item (`StorageAdapter.storyRecords`), and links scenes to the Plate
@@ -74,6 +83,7 @@ export type StoryStoreError = StorageError | StoryError;
 export const STORY_RECORD_KINDS = [
   "story",
   "worldMetadata",
+  "trash",
   "scratchpad",
   "actor",
   "drive",
@@ -159,6 +169,12 @@ export function canonical(value: JsonValue): string {
 export function storyToRecords(
   story: Story,
 ): Result<StoryRecord[], StoryError> {
+  if (isActiveStory(story))
+    return err({
+      kind: "invalid_story",
+      message:
+        "An active story projection cannot be saved. Load the canonical story before editing.",
+    });
   const records: StoryRecord[] = [];
   const add = (kind: StoryRecordKind, parts: string[], data: unknown) => {
     records.push({ id: storyRecordId(kind, ...parts), kind, data: json(data) });
@@ -182,6 +198,8 @@ export function storyToRecords(
       .map((key) => [key, Reflect.get(story, key)]),
   );
   if (Object.keys(world).length) add("worldMetadata", [], world);
+  // Separate keys let offline devices remove different records independently.
+  each("trash", story.trash ?? [], (target) => [target.kind, target.id]);
   if (story.scratchpad) add("scratchpad", [], story.scratchpad);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
@@ -270,6 +288,8 @@ export function storyFromRecords(
         `record ${record.id} has unsupported kind ${record.kind}. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.`,
       );
     }
+    if (!validTrashRecord(record))
+      return invalid("Trash records must match their typed identity.");
     if (!validScratchpadOwnerKey(record.id, record.kind))
       return invalid("The Scratchpad owner must use its reserved record key.");
     lists.get(record.kind)?.push(record.data);
@@ -336,6 +356,7 @@ export function storyFromRecords(
           premise: meta?.premise ?? "",
           ...world,
           ...(scratchpad === undefined ? {} : { scratchpad }),
+          ...(all("trash").length ? { trash: all("trash") } : {}),
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
@@ -587,22 +608,102 @@ export type StoryExecuted = StoryChange & {
  * against other commands on this adapter. The result holds the bible from
  * before, so what the command did can be reported (`./edit-report.ts`).
  */
+/** App integrations flush pending/open editors before removal, then close after commit. */
+export type PreparedRemoval = {
+  afterCommit(): Promise<void>;
+  rollback(): Promise<void>;
+};
+type TrashGuard = (
+  command: StoryCommand,
+) => ResultAsync<PreparedRemoval, StoryStoreError>;
+const trashGuards = new WeakMap<StorageAdapter, TrashGuard>();
+export function registerTrashGuard(storage: StorageAdapter, guard: TrashGuard) {
+  trashGuards.set(storage, guard);
+}
+
+function prepareRemoval(storage: StorageAdapter, command: StoryCommand) {
+  const guard =
+    command.type === "removeScene" ||
+    command.type === "removeActor" ||
+    command.type === "removeObject" ||
+    command.type === "removeEntity" ||
+    command.type === "removeDocument"
+      ? trashGuards.get(storage)
+      : undefined;
+  const prepare = guard
+    ? guard(command)
+    : okAsync<PreparedRemoval, StoryStoreError>({
+        async afterCommit() {},
+        async rollback() {},
+      });
+  return prepare;
+}
+
 export function executeStoryCommand(
   storage: StorageAdapter,
   command: StoryCommand,
   now: number = Date.now(),
 ) {
-  return serialised(
-    storage,
-    () =>
-      loadNow(storage).andThen((story) =>
-        saveAfter(storage, story, command, now),
+  const prepare = prepareRemoval(storage, command);
+  return prepare.andThen((prepared) =>
+    serialised(
+      storage,
+      () =>
+        loadNow(storage).andThen((story) =>
+          saveAfter(storage, story, command, now),
+        ),
+      onThrow,
+    )
+      .orElse((error) =>
+        ResultAsync.fromSafePromise(prepared.rollback()).andThen(() =>
+          errAsync<StoryExecuted, StoryStoreError>(error),
+        ),
+      )
+      .andThen((result) =>
+        ResultAsync.fromSafePromise(prepared.afterCommit()).map(() => result),
       ),
-    onThrow,
   );
 }
 
 function saveAfter(
+  storage: StorageAdapter,
+  story: Story,
+  command: StoryCommand,
+  now: number,
+) {
+  return validateLooseCommand(storage, story, command).andThen(() =>
+    saveChanged(storage, story, command, now),
+  );
+}
+
+function validateLooseCommand(
+  storage: StorageAdapter,
+  story: Story,
+  command: StoryCommand,
+): ResultAsync<void, StoryStoreError> {
+  if (command.type === "removeDocument" || command.type === "restoreDocument") {
+    return storage.worldEntries.list().andThen((entries) =>
+      storage.documents.load(command.id).andThen((doc) => {
+        if (
+          ownedDocuments(story).has(command.id) ||
+          entries.some((e) => e.documentId === command.id) ||
+          isScratchpadId(command.id) ||
+          doc.purpose !== undefined
+        )
+          return errAsync<void, StoryStoreError>({
+            kind: "invalid_command",
+            command: command.type,
+            message:
+              "Only loose documents can be removed or restored directly. Use the scene or article owner.",
+          });
+        return okAsync(undefined);
+      }),
+    );
+  }
+  return okAsync(undefined);
+}
+
+function saveChanged(
   storage: StorageAdapter,
   story: Story,
   command: StoryCommand,
@@ -637,6 +738,11 @@ export function addSceneWithDocument(
     () =>
       loadNow(storage).andThen((story) => {
         const id = document.id;
+        if (trashedDocuments(story).has(id))
+          return errAsync<StoryExecuted, StoryStoreError>({
+            kind: "invalid_story",
+            message: "This prose belongs to Trash. Restore its owner first.",
+          });
         const last = story.scenes.at(-1);
         const bookId = last?.bookId ?? null;
         const chapterId = last?.chapterId ?? null;
@@ -649,7 +755,7 @@ export function addSceneWithDocument(
                 {
                   type: "moveScene" as const,
                   id,
-                  index: story.scenes.length,
+                  index: activeStory(story).scenes.length,
                   bookId,
                   chapterId,
                 },
@@ -686,7 +792,7 @@ export function startSceneDocument(
     () =>
       loadNow(storage).andThen((story) => {
         const scene = story.scenes.find((s) => s.id === sceneId);
-        if (!scene)
+        if (!scene || inTrash(story, { kind: "scene", id: sceneId }))
           return errAsync<string, StoryStoreError>({
             kind: "invalid_command",
             command: "setSceneDocument",
@@ -735,16 +841,54 @@ export function executeStoryCommands(
   commands: readonly StoryCommand[],
   now = Date.now(),
 ) {
-  return updateStory(
-    storage,
-    (story) => {
-      const changed = applyStoryCommands(story, commands, now);
-      return changed.isErr()
-        ? errAsync<Story, StoryStoreError>(changed.error)
-        : okAsync<Story, StoryStoreError>(changed.value.story);
-    },
-    now,
-  );
+  const closers: PreparedRemoval[] = [];
+  let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
+  for (const command of commands)
+    preparing = preparing.andThen(() =>
+      prepareRemoval(storage, command).map((next) => {
+        closers.push(next);
+        return undefined;
+      }),
+    );
+  return preparing
+    .andThen(() =>
+      serialised(
+        storage,
+        () =>
+          loadNow(storage).andThen((story) => {
+            let validated: ResultAsync<Story, StoryStoreError> = okAsync(story);
+            for (const command of commands)
+              validated = validated.andThen((current) =>
+                validateLooseCommand(storage, current, command).andThen(() =>
+                  applyStoryCommand(current, command).map(
+                    (change) => change.story,
+                  ),
+                ),
+              );
+            return validated.andThen(() => {
+              const changed = applyStoryCommands(story, commands, now);
+              return changed.isErr()
+                ? errAsync<StorySaved, StoryStoreError>(changed.error)
+                : saveNow(storage, changed.value.story, now);
+            });
+          }),
+        onThrow,
+      ),
+    )
+    .orElse((error) =>
+      ResultAsync.fromSafePromise(
+        (async () => {
+          for (const close of [...closers].reverse()) await close.rollback();
+        })(),
+      ).andThen(() => errAsync<StorySaved, StoryStoreError>(error)),
+    )
+    .andThen((result) =>
+      ResultAsync.fromSafePromise(
+        (async () => {
+          for (const close of closers) await close.afterCommit();
+        })(),
+      ).map(() => result),
+    );
 }
 
 /**
@@ -801,6 +945,7 @@ export function addArticleDocument(
 
 /** The document an actor, object or entity links as its article, if any. */
 export function articleDocument(story: Story, ref: Ref): string | undefined {
+  story = activeStory(story);
   switch (ref.kind) {
     case "actor":
       return story.actors.find((a) => a.id === ref.id)?.documentId;
@@ -821,6 +966,7 @@ export function articleOfDocument(
   story: Story,
   documentId: string,
 ): { readonly ref: ArticleRef; readonly name: string } | undefined {
+  story = activeStory(story);
   const actor = story.actors.find((a) => a.documentId === documentId);
   if (actor) return { ref: { kind: "actor", id: actor.id }, name: actor.name };
   const object = story.objects.find((o) => o.documentId === documentId);
@@ -867,6 +1013,7 @@ export function sceneDocuments(
   storage: StorageAdapter,
   story: Story,
 ): ResultAsync<SceneDocuments, StorageError> {
+  story = activeStory(story);
   const byDocument = new Map<string, string[]>();
   for (const scene of story.scenes) {
     if (scene.documentId === undefined) continue;
@@ -1022,4 +1169,116 @@ function scratchpadError(error: StoryStoreError): StorageError {
     default:
       return { kind: "ownership_conflict", message: error.message };
   }
+}
+
+function loadTrash(storage: StorageAdapter) {
+  return storage.storyRecords.listOfKind("trash").andThen((records) => {
+    if (!records.every(validTrashRecord))
+      return err<never, StorageError>({
+        kind: "ownership_conflict",
+        message: "Trash records must match their typed identity.",
+      });
+    return parseTrash(records.map((r) => r.data)).mapErr(
+      (message): StorageError => ({ kind: "ownership_conflict", message }),
+    );
+  });
+}
+
+/** Check removal markers and owners independently of a delayed or invalid bible read. */
+export function assertActiveDocument(
+  storage: StorageAdapter,
+  id: string,
+): ResultAsync<void, StorageError> {
+  return loadTrash(storage).andThen((targets) => {
+    const missing = () =>
+      errAsync<void, StorageError>({
+        kind: "not_found",
+        collection: "documents",
+        id,
+      });
+    if (
+      targets.some(
+        (t) => (t.kind === "document" && t.id === id) || t.documentId === id,
+      )
+    )
+      return missing();
+    // A partial sync can attach prose after an unlinked owner was removed.
+    // Reserve the recorded prose and the owner's current prose in that case.
+    return ResultAsync.combine(
+      targets
+        .filter((t) => t.kind !== "document")
+        .map((t) =>
+          storage.storyRecords
+            .load(
+              storyRecordId(
+                t.kind as "scene" | "actor" | "object" | "entity",
+                t.id,
+              ),
+            )
+            .map((r) => r.data)
+            .orElse((error) =>
+              error.kind === "not_found"
+                ? okAsync<JsonValue, StorageError>(null)
+                : errAsync(error),
+            ),
+        ),
+    ).andThen((owners) =>
+      owners.some((owner) => isRecord(owner) && owner.documentId === id)
+        ? missing()
+        : okAsync(undefined),
+    );
+  });
+}
+
+/** Held sessions recheck removal in the story writer queue before saving. */
+export function saveActiveDocumentWrites(
+  storage: StorageAdapter,
+  id: string,
+  writes: readonly BatchWrite[],
+): ResultAsync<void, StorageError> {
+  return serialised(
+    storage,
+    () =>
+      assertActiveDocument(storage, id).andThen(() => {
+        const [write] = writes;
+        return writes.length === 1 && write?.kind === "saveDocument"
+          ? storage.documents.save(write.record)
+          : storage.batch(writes).map(() => undefined);
+      }),
+    onThrow,
+  );
+}
+
+/** The removal selection a request was assembled against, independent of clocks. */
+export function loadTrashState(
+  storage: StorageAdapter,
+): ResultAsync<string, StorageError> {
+  return loadTrash(storage).map((targets) =>
+    targets.length
+      ? canonical(
+          json(
+            [...targets].sort((a, b) =>
+              `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
+            ),
+          ),
+        )
+      : "",
+  );
+}
+export function validateModelRequest(
+  storage: StorageAdapter,
+  documentId: string,
+  selection = "",
+): ResultAsync<void, StorageError> {
+  return assertActiveDocument(storage, documentId)
+    .andThen(() => loadTrashState(storage))
+    .andThen((current) =>
+      current === selection
+        ? okAsync(undefined)
+        : errAsync<void, StorageError>({
+            kind: "ownership_conflict",
+            message:
+              "Trash changed since this request was assembled. Assemble a new request before sending.",
+          }),
+    );
 }

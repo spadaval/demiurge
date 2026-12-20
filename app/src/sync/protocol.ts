@@ -36,6 +36,7 @@ import {
   SCRATCHPAD_PURPOSE,
   validScratchpadOwnerKey,
 } from "../story/scratchpad-id";
+import { validTrashRecord } from "../story/trash-record";
 
 export const SYNC_API_PREFIX = "/api/sync/";
 
@@ -219,6 +220,11 @@ export function checkRecordKey(
     !validScratchpadOwnerKey(key, record.kind)
   )
     return invalid(`${path}.id`, "invalid Scratchpad owner key");
+  if (
+    collection === "storyRecords" &&
+    !validTrashRecord({ id: key, kind: record.kind, data: record.data })
+  )
+    return invalid(`${path}.id`, "invalid Trash identity");
   if (!isTime(record[fields.changedAt])) {
     return invalid(`${path}.${fields.changedAt}`, "expected a finite number");
   }

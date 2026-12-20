@@ -64,10 +64,12 @@ empty replacement. Existing older databases may still upgrade in place. Only
 first use and deliberate creation may initialize storage. Missing storage is
 reported in startup, import, connection status or History, as appropriate.
 
-IndexedDB version 7 keeps the version 6 stores and data in place. Opening a
-world in this build prevents an older build from treating private Scratchpad
-writing as an ordinary draft. Startup, the recovery page and the sidebar check
-the destination's writer lock before upgrading. A reader can open version 7
+IndexedDB version 8 adds a kind index on story records to look up Trash
+markers without reading the whole bible on every save. It keeps the version 6
+and 7 data in place. Older builds cannot reopen the upgraded database and
+show Scratchpad or removed prose through ordinary document links. Startup,
+the recovery page and the sidebar check the destination's writer lock
+before upgrading. A reader can open version 8
 without upgrading. If an older writer is still editing, save and close that
 tab, then select the world again. Reconnects and ordinary History opens never
 request an upgrade. Recovering an interrupted creation checks its token inside

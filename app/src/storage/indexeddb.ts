@@ -44,8 +44,9 @@ import {
  * 6: Git object store, refs and working-copy token.
  * 7: Same stores. Older tabs must fail to open instead of treating private
  * Scratchpad prose as a draft when they cannot read its owner.
+ * 8: Index story records by kind. Earlier builds cannot hide prose in Trash.
  */
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 const REVISIONS = "revisions";
 const OBJECTS = "gitObjects";
 
@@ -127,7 +128,8 @@ function putTombstone(
 export function upgrade(
   db: IDBDatabase,
   oldVersion: number,
-  newVersion: number = DB_VERSION,
+  newVersion: number,
+  transaction?: IDBTransaction,
 ): void {
   const step = (version: number) =>
     oldVersion < version && version <= newVersion;
@@ -172,6 +174,11 @@ export function upgrade(
   if (step(6)) {
     db.createObjectStore(REVISIONS);
     db.createObjectStore(OBJECTS);
+  }
+  if (step(8)) {
+    if (!transaction)
+      throw Error("The story index requires the upgrade transaction");
+    transaction.objectStore("storyRecords").createIndex(KIND_INDEX, "kind");
   }
 }
 
@@ -253,7 +260,12 @@ async function openDatabase(
           }
         };
       }
-      upgrade(request.result, event.oldVersion);
+      upgrade(
+        request.result,
+        event.oldVersion,
+        DB_VERSION,
+        transaction ?? undefined,
+      );
       created = event.oldVersion === 0;
       if (initialization && created) {
         // This local marker commits with the schema, outside JSON and checkout.
@@ -585,7 +597,15 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
     snapshots,
     outlines: keyed("outlines", (record) => record.id),
     timelines: keyed("timelines", (record) => record.id),
-    storyRecords: keyed("storyRecords", (record) => record.id),
+    storyRecords: {
+      ...keyed<StoredStoryRecord>("storyRecords", (record) => record.id),
+      listOfKind: (kind) =>
+        run<StoredStoryRecord[]>(
+          { operation: "list", collection: "storyRecords" },
+          "readonly",
+          (store) => store.index(KIND_INDEX).getAll(kind),
+        ),
+    },
     agentRecords,
     talkRecords,
     batch: (writes) => {

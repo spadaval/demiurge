@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * The story's read queries (`show`, `list`, `touches`, `scenes`,
  * `reader-order`, `span`, `trace`, `mentions`, `gaps`, `contradictions`,
@@ -979,6 +980,7 @@ export function suspectLines(
   source: Pick<ProseSource, "locate">,
   found: readonly Suspect[],
 ): string[] {
+  story = activeStory(story);
   return found.map(({ target, reasons }) => {
     const what =
       target.kind === "record"
@@ -1008,6 +1010,7 @@ function touchLines(groups: TouchGroups): string[] {
  * position. Undefined when the story has no such record.
  */
 export function storyRecord(story: Story, ref: Ref): unknown {
+  story = activeStory(story);
   const find = <T extends { id: string }>(items: readonly T[]) =>
     items.find((item) => item.id === ref.id);
   switch (ref.kind) {
@@ -1060,6 +1063,7 @@ export function showQuery(
   ref: Ref,
   source: ProseSource = NO_PROSE,
 ): Result<QueryResult<{ ref: string; record: unknown }>, QueryError> {
+  story = activeStory(story);
   if (!refExists(story, ref)) return err(missing(ref));
   return ok({
     lines: [...showRecord(story, ref, source), ...markLines(story, ref)],
@@ -1072,6 +1076,7 @@ export function listQuery(
   story: Story,
   kind?: ListKind,
 ): QueryResult<{ kind: ListKind; lines: string[] }[]> {
+  story = activeStory(story);
   const kinds = kind === undefined ? LIST_KINDS : [kind];
   const data = kinds.map((k) => ({ kind: k, lines: listLines(story, k) }));
   return {
@@ -1105,6 +1110,7 @@ export function touchesQuery(
   QueryResult<{ ref: string; direct: TouchData[]; further: TouchData[] }>,
   QueryError
 > {
+  story = activeStory(story);
   return whatThisTouches(story, ref)
     .mapErr((e) => refused(e.message))
     .map((t) => ({
@@ -1131,6 +1137,7 @@ export function scenesQuery(
   QueryResult<{ scene: string; position: number; how: string[] }[]>,
   QueryError
 > {
+  story = activeStory(story);
   return scenesTouching(story, ref)
     .mapErr((e) => refused(e.message))
     .map((found) => ({
@@ -1167,6 +1174,7 @@ export function readerOrderQuery(
   story: Story,
   before?: string,
 ): Result<QueryResult<ToldBeforeData | null>, QueryError> {
+  story = activeStory(story);
   if (before === undefined) {
     return ok({ lines: readerOrderLines(story), data: null });
   }
@@ -1199,6 +1207,7 @@ export function spanQuery(
   QueryResult<{ from: string; to: string; years: number }>,
   QueryError
 > {
+  story = activeStory(story);
   const missingEvent = [from, to].find(
     (id) => !refExists(story, { kind: "event", id }),
   );
@@ -1225,6 +1234,7 @@ export function traceQuery(
   ref: Ref,
   source: ProseSource = NO_PROSE,
 ): Result<QueryResult<Suspect[]>, QueryError> {
+  story = activeStory(story);
   return traceDependents(story, ref, { prose: source.prose })
     .mapErr((e) => refused(e.message))
     .map((found) => ({
@@ -1247,6 +1257,7 @@ export function mentionsQuery(
   story: Story,
   ref: Ref,
 ): Result<QueryResult<MentionData[]>, QueryError> {
+  story = activeStory(story);
   return whatMentions(story, ref)
     .mapErr((e) => refused(e.message))
     .map((found) => ({
@@ -1274,6 +1285,7 @@ export function gapsQuery(story: Story): QueryResult<{
   gaps: GapData[];
   deliberate: (GapData & { reason: string })[];
 }> {
+  story = activeStory(story);
   const gaps = storyGaps(story);
   const marked = deliberateGaps(story);
   const data = (g: { kind: GapKind; ref: Ref | null; message: string }) => ({
@@ -1338,6 +1350,7 @@ export function contradictionData(c: Contradiction): ContradictionData {
 export function contradictionsQuery(
   story: Story,
 ): QueryResult<ContradictionData[]> {
+  story = activeStory(story);
   const found = storyContradictions(story).map(contradictionData);
   return {
     lines:
@@ -1355,6 +1368,7 @@ export function renderQuery(
   story: Story,
   sections?: readonly string[],
 ): Result<QueryResult<null>, QueryError> {
+  story = activeStory(story);
   const unknown = sections?.filter(
     (name) => !RENDER_SECTION_NAMES.includes(name),
   );
@@ -1410,6 +1424,7 @@ export type EntityBacklinks = {
  * without linking it is not found here (`./mentions.ts` reads prose).
  */
 export function entityBacklinks(story: Story, ref: Ref): EntityBacklinks {
+  story = activeStory(story);
   const same = (other: Ref) =>
     other.kind === ref.kind &&
     other.id === ref.id &&
@@ -1500,6 +1515,7 @@ export function backlinksQuery(
   story: Story,
   ref: Ref,
 ): Result<QueryResult<EntityBacklinks>, QueryError> {
+  story = activeStory(story);
   if (!refExists(story, ref)) return err(missing(ref));
   const found = entityBacklinks(story, ref);
   const records = (name: string, kind: RefKind, items: RecordBacklink[]) =>
@@ -1558,6 +1574,7 @@ export function wikiQuery(story: Story): QueryResult<{
   folders: WikiFolderData[];
   articles: string[];
 }> {
+  story = activeStory(story);
   const tree = wikiTree(story);
   const data = (node: WikiTreeFolder): WikiFolderData => ({
     id: node.folder.id,

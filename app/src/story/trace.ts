@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * What may depend on a record, by meaning as well as by name: a first pass at
  * change tracing (docs/strategies/world-demo.md, Round 0). After a change, the
@@ -306,6 +307,7 @@ export function traceDependents(
   ref: Ref,
   { was, prose = [] }: { was?: Story; prose?: readonly Prose[] } = {},
 ): Result<Suspect[], UnknownRef> {
+  story = activeStory(story);
   const before = was ?? story;
   const termKey = (s: Story) =>
     JSON.stringify(terms(s, ref).map((t) => [t.pattern.source, t.how]));

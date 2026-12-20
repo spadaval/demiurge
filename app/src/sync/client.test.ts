@@ -142,6 +142,58 @@ async function startedTogether(makeStorage: MakeStorage) {
 }
 
 describe.each(ADAPTERS)("sync with %s storage", (_, makeStorage) => {
+  for (const articleFirst of [false, true]) {
+    test(`offline Trash and restore stay independent across records (article first: ${articleFirst})`, async () => {
+      const { laptop, phone } = await devices(makeStorage);
+      const a = laptop.storage,
+        b = phone.storage;
+      await ok(
+        executeStoryCommand(
+          a,
+          {
+            type: "addActor",
+            id: "mara",
+            name: "Mara",
+            kind: "person",
+            notes: "",
+          },
+          1,
+        ),
+      );
+      await ok(
+        executeStoryCommand(
+          a,
+          { type: "addScene", id: "arrival", title: "Arrival", summary: "" },
+          2,
+        ),
+      );
+      await ok(laptop.sync());
+      await ok(phone.sync());
+      const [first, last] = articleFirst ? [laptop, phone] : [phone, laptop];
+      const converge = async () => {
+        for (const d of [first, last, first])
+          expect((await ok(d.sync())).conflicts).toEqual([]);
+        expect(await syncedRecords(a)).toEqual(await syncedRecords(b));
+        return (await ok(loadStory(a))).trash;
+      };
+      await ok(executeStoryCommand(a, { type: "removeActor", id: "mara" }, 3));
+      await ok(
+        executeStoryCommand(b, { type: "removeScene", id: "arrival" }, 4),
+      );
+      expect(await converge()).toEqual([
+        { kind: "actor", id: "mara" },
+        { kind: "scene", id: "arrival" },
+      ]);
+      await ok(
+        executeStoryCommand(a, { type: "restoreScene", id: "arrival" }, 5),
+      );
+      await ok(executeStoryCommand(b, { type: "restoreActor", id: "mara" }, 6));
+      expect(await converge()).toBeUndefined();
+      a.close();
+      b.close();
+    });
+  }
+
   for (const articleFirst of [true, false]) {
     test(`offline edits to the article, premise and world defaults stay independent (article syncs ${articleFirst ? "first" : "last"})`, async () => {
       const { laptop, phone, worker } = await devices(makeStorage);

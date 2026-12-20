@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * A whole story as text a person can read, with no IDs: names, wants and
  * questions stand in for the records they belong to. It is the author's
@@ -141,6 +142,7 @@ export const RENDER_SECTION_NAMES = SECTIONS.map(({ name }) => name);
  * for it never prints nothing.
  */
 export function renderStory(story: Story, only?: readonly string[]): string {
+  story = activeStory(story);
   const sections = SECTIONS.filter(
     ({ name }) => only === undefined || only.includes(name),
   )
@@ -461,6 +463,7 @@ function positionText(story: Story, position: Position | undefined): string {
  * after it so it doesn't read as part of the position.
  */
 export function describePosition(story: Story, position: Position): string {
+  story = activeStory(story);
   const { worldUnit } = story.timeline;
   const precision =
     position.precision === null ? "" : `, noted "${position.precision}"`;
@@ -500,6 +503,7 @@ const worldPositionOf = (story: Story, id: string) =>
 
 /** `year 30`, `year 1200 to 1210, spring`, or undefined if it has no place. */
 export function eventTime(story: Story, id: string): string | undefined {
+  story = activeStory(story);
   const text = positionText(story, worldPositionOf(story, id));
   return text === "" ? undefined : text.slice(2, -1);
 }
@@ -510,6 +514,7 @@ export function eventTime(story: Story, id: string): string | undefined {
  * value holds from its event's start: `8 to 18 June 1131, from 8 June 1131`.
  */
 export function countTime(story: Story, id: string): string | undefined {
+  story = activeStory(story);
   const when = eventTime(story, id);
   const position = worldPositionOf(story, id);
   if (
