@@ -473,7 +473,28 @@ function folded<T extends Identity>(into: T, from: T): T {
     .filter((n, i, all) => n !== "" && all.indexOf(n) === i)
     .join("\n\n");
   const folderId = into.folderId ?? from.folderId;
-  return { ...into, notes, ...(folderId === undefined ? {} : { folderId }) };
+  const aliases = [
+    ...new Set([...(into.aliases ?? []), ...(from.aliases ?? [])]),
+  ];
+  const tags = [...new Set([...(into.tags ?? []), ...(from.tags ?? [])])];
+  const summary = [into.summary, from.summary]
+    .filter((s, i, all) => s !== undefined && s !== "" && all.indexOf(s) === i)
+    .join("\n\n");
+  return {
+    ...into,
+    notes,
+    ...(folderId === undefined ? {} : { folderId }),
+    ...(into.summary === undefined && from.summary === undefined
+      ? {}
+      : { summary }),
+    ...(into.aliases === undefined && from.aliases === undefined
+      ? {}
+      : { aliases }),
+    ...(into.tags === undefined && from.tags === undefined ? {} : { tags }),
+    ...(into.status === undefined && from.status !== undefined
+      ? { status: from.status }
+      : {}),
+  };
 }
 
 /** Folds `from` into `into` in the collection `kind` names. */

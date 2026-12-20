@@ -122,6 +122,8 @@ function suggestedKind(
   const ancestors =
     folders.find((f) => f.folder.id === inside)?.ancestors ?? [];
   for (const id of [inside, ...ancestors.slice().reverse()]) {
+    const explicit = story.folders.find((f) => f.id === id)?.defaultKind;
+    if (explicit) return explicit;
     const match = ARTICLE_KINDS.find(
       (k) => defaultFolder(story, k.kind) === id,
     );

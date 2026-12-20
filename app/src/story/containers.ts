@@ -1,5 +1,6 @@
 /** Durable manuscript containers. Only Story.scenes determines telling order. */
 import { err, ok, type Result } from "neverthrow";
+import type { AuthoredTimes, CraftMetadata } from "./metadata";
 import type { Scene, Story } from "./story";
 
 export type Container = {
@@ -13,7 +14,8 @@ export type Container = {
   beforeSceneId?: string;
   /** Orders empty siblings sharing a boundary, never populated containers. */
   order: number;
-};
+} & AuthoredTimes &
+  CraftMetadata;
 export type LegacyScene = Scene & { book?: string; chapter?: string };
 export type Book = Container;
 export type Chapter = Container & { bookId?: string };

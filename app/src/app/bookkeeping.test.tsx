@@ -396,6 +396,67 @@ describe("<Bookkeeping />", () => {
     }
   });
 
+  test("article Apply changes the reviewed summary and keeps author notes", async () => {
+    const { services, articleSession } = await setupWorld();
+    const state = services.bible.state.get();
+    if (state.kind !== "ready") throw new Error("Bible did not load");
+    const actor = state.story.actors[0];
+    if (!actor) throw new Error("Missing actor");
+    await act(async () => {
+      (
+        await services.bible.execute(
+          {
+            type: "setArticleMetadata",
+            ref: { kind: "actor", id: actor.id },
+            summary: "Earlier summary",
+          },
+          15,
+        )
+      )._unsafeUnwrap();
+    });
+    const scripted = scriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "summary",
+            name: "propose_summary",
+            args: { summary: "New summary", rationale: "From prose" },
+          },
+        ],
+      },
+      { kind: "text", text: "Checked article." },
+    ]);
+    const { container: el } = await mount(services, {
+      session: articleSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    });
+    await act(async () => {
+      [...el.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Review")
+        ?.click();
+    });
+    await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+    expect(el.textContent).toContain("Article summary");
+    expect(el.textContent).toContain("Current: Earlier summary");
+    await act(async () => {
+      [...el.querySelectorAll<HTMLButtonElement>(".bookkeeping-row button")]
+        .find((b) => b.textContent?.trim() === "Apply")
+        ?.click();
+    });
+    await waitFor(() => {
+      const current = services.bible.state.get();
+      return (
+        current.kind === "ready" &&
+        current.story.actors[0]?.summary === "New summary"
+      );
+    });
+    const after = services.bible.state.get();
+    if (after.kind !== "ready") throw new Error("Bible did not load");
+    expect(after.story.actors[0]?.notes).toBe(actor.notes);
+  });
+
   test("protects against stale prose edits and alternative switches before applying", async () => {
     const { services, sceneSession } = await setupWorld();
     const scripted = scriptedFetch([
@@ -539,7 +600,7 @@ describe("<Bookkeeping />", () => {
     const callsAfterFirstAuto = scripted.calls.length;
     expect(callsAfterFirstAuto).toBe(2);
     expect(el.textContent).toContain("Auto on idle (1/1)");
-    expect(el.textContent).toContain("updateActor");
+    expect(el.textContent).toContain("setArticleMetadata");
 
     // Further writing respects maxAutoRuns=1 and makes zero additional auto calls.
     await act(async () => {

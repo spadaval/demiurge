@@ -69,6 +69,11 @@ const writeTimes = async () =>
 
 describe("the registry", () => {
   const COMMANDS: Record<StoryCommandType, true> = {
+    setWorldMetadata: true,
+    setBookMetadata: true,
+    setArticleMetadata: true,
+    setSceneMetadata: true,
+    setFolderMetadata: true,
     addBook: true,
     addChapter: true,
     updateBook: true,
@@ -651,6 +656,12 @@ describe("a model's tool call", () => {
     // The record it wrote, beside the result rather than in what the model reads.
     expect(changes).toEqual([
       {
+        id: "story",
+        kind: "story",
+        before: { version: 2, premise: fixture.premise },
+        after: { version: 2, premise: fixture.premise, updatedAt: 2000 },
+      },
+      {
         id: "cause/wreck/storm",
         kind: "cause",
         before: null,
@@ -775,6 +786,8 @@ describe("the World Wiki tools", () => {
       name: "Reefs",
       parentId: null,
       order: 3,
+      createdAt: 2000,
+      updatedAt: 2000,
     });
     await succeeded("mutation", "fileArticle", {
       ref: "entity:skerry-point",

@@ -40,7 +40,8 @@ export type WorldContext = {
 /** Maximum characters of an article's prose included on one World card. */
 export const MAX_ARTICLE_PROSE_CHARS = 1200;
 
-const ALIAS_LINE = /^(?:aliases?|aka|a\.k\.a\.|also known as)\s*:\s*(.+)$/i;
+const ALIAS_LINE =
+  /^(?:alias(?:es|e)?|aka|a\.k\.a\.|also known as)\s*:\s*(.+)$/i;
 
 /**
  * Pulls alternate names from `Aliases: ...` / `AKA: ...` / `Also known as: ...`
@@ -166,6 +167,9 @@ type ArticleSpec = {
   };
   readonly name: string;
   readonly notes: string;
+  readonly aliases: readonly string[];
+  readonly tags: readonly string[];
+  readonly summary: string;
   readonly documentId: string | undefined;
   readonly entryKind: Kind;
   readonly kindLabel: string;
@@ -178,6 +182,9 @@ function storyArticles(story: Story): ArticleSpec[] {
       ref: { kind: "actor", id: actor.id },
       name: actor.name,
       notes: actor.notes,
+      aliases: actor.aliases ?? [],
+      tags: actor.tags ?? [],
+      summary: actor.summary ?? "",
       documentId: actor.documentId,
       entryKind: actor.kind,
       kindLabel: KIND_DEFINITIONS[actor.kind].label,
@@ -188,6 +195,9 @@ function storyArticles(story: Story): ArticleSpec[] {
       ref: { kind: "object", id: obj.id },
       name: obj.name,
       notes: obj.notes,
+      aliases: obj.aliases ?? [],
+      tags: obj.tags ?? [],
+      summary: obj.summary ?? "",
       documentId: obj.documentId,
       entryKind: "note",
       kindLabel: "Object",
@@ -198,6 +208,9 @@ function storyArticles(story: Story): ArticleSpec[] {
       ref: { kind: "entity", id: entity.id },
       name: entity.name,
       notes: entity.notes,
+      aliases: entity.aliases ?? [],
+      tags: entity.tags ?? [],
+      summary: entity.summary ?? "",
       documentId: entity.documentId,
       entryKind: entity.kind,
       kindLabel: WORLD_ENTITY_KIND_WORDS[entity.kind],
@@ -288,7 +301,7 @@ function enrichWithStory(
           ? ""
           : (proseByDoc.get(article.documentId) ?? "");
       const aliases = mergeAliases(
-        legacy?.aliases ?? [],
+        [...(legacy?.aliases ?? []), ...article.aliases],
         extractAliases(
           [article.notes, ...aboutFacts.map((f) => f.text), rawProse],
           article.name,
@@ -308,12 +321,13 @@ function enrichWithStory(
           canonicalizeName(article.name || article.ref.id),
         formerNames: legacy?.formerNames ?? [],
         aliases,
-        tags: legacy?.tags ?? [],
+        tags: [...new Set([...(legacy?.tags ?? []), ...article.tags])],
         fields: legacy?.fields ?? {},
         relations: legacy?.relations ?? [],
         wiki: {
           ref: refText,
           kindLabel: article.kindLabel,
+          summary: article.summary.trim(),
           notes: article.notes.trim(),
           facts: plainFacts,
           revealedFacts,

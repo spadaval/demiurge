@@ -43,6 +43,7 @@ export type StoryPosition =
 export interface WikiCardData {
   readonly ref: string;
   readonly kindLabel: string;
+  readonly summary?: string;
   readonly notes: string;
   /** Plain world facts about this article not withheld at this scene. */
   readonly facts: readonly string[];
@@ -123,6 +124,7 @@ function wikiHeader(entry: ContextEntry, wiki: WikiCardData): string[] {
 }
 
 function appendWikiDetails(lines: string[], wiki: WikiCardData): void {
+  if (wiki.summary) lines.push(`Summary: ${wiki.summary}`);
   if (wiki.notes !== "") lines.push(`Notes: ${wiki.notes}`);
   if (wiki.revealedFacts.length > 0) {
     lines.push(

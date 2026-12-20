@@ -46,9 +46,11 @@ import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,
   applyStoryCommand,
+  applyStoryCommands,
   type StoryChange,
   type StoryCommand,
 } from "./commands";
+import { CRAFT_FIELDS, TIME_FIELDS } from "./metadata";
 import {
   newStory,
   type Ref,
@@ -160,7 +162,15 @@ export function storyToRecords(
   const byId = ({ id }: { id: string }) => [id];
   const { timeline } = story;
 
-  add("story", [], { version: story.version, premise: story.premise });
+  add("story", [], {
+    version: story.version,
+    premise: story.premise,
+    ...Object.fromEntries(
+      Object.keys({ ...CRAFT_FIELDS, ...TIME_FIELDS })
+        .filter((key) => key in story)
+        .map((key) => [key, Reflect.get(story, key)]),
+    ),
+  });
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
   each("fact", story.facts, byId);
@@ -296,6 +306,11 @@ export function storyFromRecords(
         return storyFromJson({
           version,
           premise: meta?.premise ?? "",
+          ...Object.fromEntries(
+            Object.keys({ ...CRAFT_FIELDS, ...TIME_FIELDS })
+              .filter((key) => meta && key in meta)
+              .map((key) => [key, meta?.[key]]),
+          ),
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
@@ -555,7 +570,7 @@ function saveAfter(
   command: StoryCommand,
   now: number,
 ) {
-  const change = applyStoryCommand(story, command);
+  const change = applyStoryCommand(story, command, now);
   if (change.isErr()) {
     return errAsync<StoryExecuted, StoryStoreError>(change.error);
   }
@@ -602,13 +617,7 @@ export function addSceneWithDocument(
                 },
               ]),
         ];
-        let change: Result<StoryChange, StoryError> = ok({
-          story,
-          problems: [],
-        });
-        for (const command of commands) {
-          change = change.andThen((c) => applyStoryCommand(c.story, command));
-        }
+        const change = applyStoryCommands(story, commands, now);
         if (change.isErr()) {
           return errAsync<StoryExecuted, StoryStoreError>(change.error);
         }
@@ -653,11 +662,15 @@ export function startSceneDocument(
               command: "setSceneDocument",
               message: "The new document ID is already in use.",
             });
-          const change = applyStoryCommand(story, {
-            type: "setSceneDocument",
-            id: sceneId,
-            documentId: document.id,
-          });
+          const change = applyStoryCommand(
+            story,
+            {
+              type: "setSceneDocument",
+              id: sceneId,
+              documentId: document.id,
+            },
+            document.updatedAt,
+          );
           if (change.isErr())
             return errAsync<string, StoryStoreError>(change.error);
           return saveNow(storage, change.value.story, document.updatedAt, [
@@ -681,14 +694,10 @@ export function executeStoryCommands(
   return updateStory(
     storage,
     (story) => {
-      let next = story;
-      for (const command of commands) {
-        const changed = applyStoryCommand(next, command);
-        if (changed.isErr())
-          return errAsync<Story, StoryStoreError>(changed.error);
-        next = changed.value.story;
-      }
-      return okAsync<Story, StoryStoreError>(next);
+      const changed = applyStoryCommands(story, commands, now);
+      return changed.isErr()
+        ? errAsync<Story, StoryStoreError>(changed.error)
+        : okAsync<Story, StoryStoreError>(changed.value.story);
     },
     now,
   );
@@ -719,11 +728,15 @@ export function addArticleDocument(
             message: `${ref.kind} ${ref.id} already links document ${linked}`,
           });
         }
-        const change = applyStoryCommand(story, {
-          type: "setArticleDocument",
-          ref,
-          documentId: document.id,
-        });
+        const change = applyStoryCommand(
+          story,
+          {
+            type: "setArticleDocument",
+            ref,
+            documentId: document.id,
+          },
+          now,
+        );
         if (change.isErr()) {
           return errAsync<StoryExecuted, StoryStoreError>(change.error);
         }

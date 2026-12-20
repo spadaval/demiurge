@@ -476,6 +476,133 @@ describe("Pi agent bookkeeping", () => {
     ).toBe(true);
   });
 
+  for (const kind of ["actor", "object", "entity"] as const) {
+    test(`${kind} bookkeeping compares and applies summary while retaining notes`, async () => {
+      const id = "summary-target";
+      const ref = { kind, id };
+      const before = (await loadStory(storage))._unsafeUnwrap();
+      const notes = "Author notes that must stay";
+      const summary = "Earlier summary";
+      const record = { id, name: "Target", notes, summary };
+      const target: Story = {
+        ...before,
+        actors:
+          kind === "actor"
+            ? [...before.actors, { ...record, kind: "person" }]
+            : before.actors,
+        objects:
+          kind === "object" ? [...before.objects, record] : before.objects,
+        entities:
+          kind === "entity"
+            ? [...before.entities, { ...record, kind: "place" }]
+            : before.entities,
+      };
+      (await saveStory(storage, target, 100))._unsafeUnwrap();
+      const documentId = `${kind}-summary-document`;
+      (
+        await addArticleDocument(
+          storage,
+          ref,
+          {
+            id: documentId,
+            title: "Target",
+            content: [
+              {
+                type: "p",
+                id: "summary-p",
+                children: [{ text: "A changed account." }],
+              },
+            ],
+            updatedAt: 101,
+          },
+          101,
+        )
+      )._unsafeUnwrap();
+      const editor = createDocumentEditor([
+        {
+          type: "p",
+          id: "summary-p",
+          children: [{ text: "A changed account." }],
+        },
+      ]);
+      const snapshot = captureProseSnapshot({ documentId, editor });
+      const scripted = createScriptedFetch([
+        {
+          kind: "tool_calls",
+          calls: [
+            {
+              id: "summary",
+              name: "propose_summary",
+              args: {
+                summary: "New concise summary",
+                rationale: "Reflects the account",
+              },
+            },
+          ],
+        },
+        { kind: "text", text: "Checked summary." },
+      ]);
+      const review = (
+        await runBookkeeping({
+          storage,
+          profile: proxiedProfile,
+          snapshot,
+          fallbackTitle: "Target",
+          fetch: scripted.fetch,
+        })
+      )._unsafeUnwrap();
+      expect(review.subject).toMatchObject({
+        kind: "article",
+        currentSummary: summary,
+        currentNotes: notes,
+      });
+      const prompt = JSON.stringify(scripted.requests[0]?.body);
+      expect(prompt).toContain("Current bible summary: Earlier summary");
+      expect(prompt).toContain(
+        "Author notes (retain separately): Author notes that must stay",
+      );
+      expect(prompt).not.toContain(
+        "concise notes for the current World Wiki article",
+      );
+      const suggestion = review.suggestions[0];
+      if (!suggestion) throw new Error("Expected summary suggestion");
+      expect(suggestion.title).toBe("Article summary");
+      expect(suggestion.previousText).toBe(summary);
+      expect(suggestion.command).toEqual({
+        type: "setArticleMetadata",
+        ref,
+        summary: "New concise summary",
+      });
+      const current = (await loadStory(storage))._unsafeUnwrap();
+      const command = prepareSuggestionCommand(
+        suggestion,
+        current,
+      )._unsafeUnwrap();
+      expect(
+        (await runStoryCommand(storage, command, 200))._unsafeUnwrap().result
+          .ok,
+      ).toBe(true);
+      const changed = (await loadStory(storage))._unsafeUnwrap();
+      const records =
+        kind === "actor"
+          ? changed.actors
+          : kind === "object"
+            ? changed.objects
+            : changed.entities;
+      expect(records.find((r) => r.id === id)).toMatchObject({
+        summary: "New concise summary",
+        notes,
+      });
+      const removed = {
+        ...changed,
+        actors: changed.actors.filter((r) => r.id !== id),
+        objects: changed.objects.filter((r) => r.id !== id),
+        entities: changed.entities.filter((r) => r.id !== id),
+      };
+      expect(prepareSuggestionCommand(suggestion, removed).isErr()).toBe(true);
+    });
+  }
+
   test("proxied profile routes through Worker proxy and never sends direct or client API key", async () => {
     const editor = createDocumentEditor([
       {
@@ -520,9 +647,9 @@ describe("Pi agent bookkeeping", () => {
     const review = result._unsafeUnwrap();
     expect(review.subject.kind).toBe("article");
     expect(review.suggestions[0]?.command).toEqual({
-      type: "updateActor",
-      id: "mara",
-      notes:
+      type: "setArticleMetadata",
+      ref: { kind: "actor", id: "mara" },
+      summary:
         "Veteran lighthouse keeper who tended the outer lens for twelve winters and reads fog currents by ear.",
     });
 

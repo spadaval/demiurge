@@ -523,12 +523,12 @@ describe("a past turn", () => {
       constrain?.querySelector('[data-part="result"]')?.textContent ?? "",
     );
     expect(result).toMatchObject({ ok: true, kind: "mutation" });
-    // It wrote a constraint, which no ref names: listed, not a link.
+    // The bible update time and constraint have no ref: listed, not linked.
     expect(
       [...(constrain?.querySelectorAll(".slip-refs li") ?? [])].map(
         (r) => r.textContent,
       ),
-    ).toEqual(["constraint/tide-first"]);
+    ).toEqual(["story", "constraint/tide-first"]);
     // The trace names what it suspects, as references.
     const trace = calls[2];
     click(trace?.querySelector("summary"));

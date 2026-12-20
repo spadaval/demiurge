@@ -460,6 +460,20 @@ describe("unified story-bible scene context (worldcrafter-t4nh)", () => {
       )
     )._unsafeUnwrap();
 
+    (
+      await executeStoryCommand(
+        storage,
+        {
+          type: "setArticleMetadata",
+          ref: { kind: "actor", id: "aldric" },
+          summary: "Veteran captain",
+          aliases: ["The Captain", "al"],
+          tags: ["crew"],
+        },
+        4,
+      )
+    )._unsafeUnwrap();
+
     const gathered = (
       await gatherWorldContext(world, timeline, "old-scene", storage)
     )._unsafeUnwrap();
@@ -468,7 +482,10 @@ describe("unified story-bible scene context (worldcrafter-t4nh)", () => {
       (e) => e.documentId === "doc-aldric",
     );
     expect(aldricEntries).toHaveLength(1);
-    expect(aldricEntries[0]?.aliases).toContain("Al");
+    expect(aldricEntries[0]?.aliases).toEqual(["Al", "The Captain"]);
+    expect(aldricEntries[0]?.tags).toContain("crew");
+    expect(aldricEntries[0]?.wiki?.summary).toBe("Veteran captain");
+    expect(aldricEntries[0]?.wiki?.notes).toBe("Keeps the logbook.");
 
     const assembled = buildContext({
       documentId: "old-scene",
