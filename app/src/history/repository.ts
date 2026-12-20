@@ -55,7 +55,7 @@ export function checked<T>(result: Result<T, StorageError>): T {
 }
 export function draft(catalog: Catalog, id = catalog.active) {
   const value = catalog.drafts.find((d) => d.id === id);
-  if (!value) throw new Error("Draft no longer exists");
+  if (!value) throw new Error("Version no longer exists");
   return value;
 }
 
@@ -147,7 +147,7 @@ export class Repository {
         await revision(gitFiles(undefined, this.store), change.from);
         const name = change.name.trim()
           ? label(change.name)
-          : `Draft ${catalog.drafts.length}`;
+          : `Version ${catalog.drafts.length}`;
         const branch: Draft = {
           id: crypto.randomUUID(),
           name,
@@ -162,12 +162,12 @@ export class Repository {
           throw new Error("Main cannot be renamed, proposed or archived.");
         if (change.kind === "archive") {
           if (target.id === catalog.active)
-            throw new Error("Switch drafts before archiving this one.");
+            throw new Error("Switch versions before archiving this one.");
           target.archived = !target.archived;
           text = `${target.archived ? "Archived" : "Reopened"} ${target.name}`;
         } else if (change.kind === "rename") {
           target.name = label(change.name);
-          text = `Renamed draft to ${target.name}`;
+          text = `Renamed version to ${target.name}`;
         } else {
           if (change.kind === "propose") target.proposal = label(change.text);
           else {
@@ -236,7 +236,7 @@ export class Repository {
         case "switch": {
           const next = draft(catalog, action.id);
           if (next.archived)
-            throw new Error("Reopen the archived draft first.");
+            throw new Error("Reopen the archived version first.");
           catalog.active = next.id;
           text = `Switched to ${next.name}`;
           break;
@@ -251,7 +251,7 @@ export class Repository {
             (await sameWork(git, source.head, source.base))
           )
             throw new Error(
-              "Main has moved or the proposal is no longer available. Compare the two drafts instead.",
+              "Main has moved or the proposal is no longer available. Compare the two versions instead.",
             );
           text = `Adopted ${source.name}`;
           // Preserve the opening snapshots of both working copies. IDs are
@@ -265,7 +265,7 @@ export class Repository {
             const previous = byId.get(record.id);
             if (previous && JSON.stringify(previous) !== JSON.stringify(record))
               throw new Error(
-                "Snapshot identities conflict. Keep this draft separate.",
+                "Snapshot identities conflict. Keep this version separate.",
               );
             byId.set(record.id, record);
           }

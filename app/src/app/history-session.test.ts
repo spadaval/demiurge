@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { createProviderStore } from "~/generate/providers";
 import { draft, Repository } from "~/history/repository";
 import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { type KeyValueStore, loadTabs } from "~/workspace/tabs";
-import { draftTabs, openHistory } from "./history-session";
+import { draftTabs, openHistory, requestCheckout } from "./history-session";
 
 const previousUrl = window.location.href;
 beforeEach(() => {
@@ -152,4 +152,27 @@ test("default keeps original settings, Main tabs and draft tabs without copying 
   ).toBe("two");
   expect(createProviderStore(keyValue, "other").get().providers).toEqual([]);
   expect(data).toEqual(before);
+});
+
+test("checkout returns to World home in the same world and binds a one-shot ticket", async () => {
+  const { storage, store, ticket } = await fixture();
+  window.history.replaceState(null, "", "?world=other#/doc/one");
+  const replace = spyOn(location, "replace").mockImplementation(() => {});
+  try {
+    requestCheckout(ticket, "target");
+    const target = new URL(String(replace.mock.calls[0]?.[0]));
+    expect(target.hash).toBe("#/overview");
+    expect(target.searchParams.get("world")).toBe("target");
+    const nonce = target.searchParams.get("checkout");
+    expect(nonce).not.toBeNull();
+    expect(
+      JSON.parse(
+        sessionStorage.getItem(`worldcrafter:checkout:${nonce}`) ?? "null",
+      ),
+    ).toEqual({ worldId: "target", ticket });
+  } finally {
+    replace.mockRestore();
+    store.close();
+    storage.close();
+  }
 });

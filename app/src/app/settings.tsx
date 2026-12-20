@@ -131,7 +131,7 @@ function WorldFileSettings() {
         new world. Existing worlds stay intact.
       </p>
       <p className="settings-lede">
-        JSON does not include Git checkpoints or branches. An imported copy
+        JSON does not include Git checkpoints or versions. An imported copy
         starts its own Git history. Provider connections and credentials are
         excluded.
       </p>

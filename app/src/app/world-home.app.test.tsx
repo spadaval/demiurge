@@ -172,7 +172,7 @@ async function depart(services: AppServices, action: () => boolean) {
 }
 
 const homeLink = (view: ParentNode) =>
-  view.querySelector('a.overview-link[href="/overview"]');
+  view.querySelector('a.sidebar-home[href="/overview"]');
 
 for (const path of ["/", "/overview"]) {
   test(`World home opens empty and demo worlds at ${path}, with the saved address`, async () => {

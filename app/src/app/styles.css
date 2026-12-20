@@ -5479,3 +5479,108 @@ form.settings .settings-actions {
 .scene-prose-action {
   margin-bottom: 16px;
 }
+
+/* Two primary places, with independent World navigation and disclosure. */
+.sidebar-heading .sidebar-place-heading {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+.sidebar-place-fold {
+  width: 32px;
+  flex: none;
+  justify-content: center;
+  padding-inline: 0;
+}
+.sidebar-home {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  color: var(--ink-3);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.sidebar-home[data-current] {
+  color: var(--accent);
+  background: var(--wash);
+}
+.sidebar-nested {
+  margin: 8px 0 0 10px;
+  border-top: 1px solid var(--rule);
+}
+.sidebar-nested h3 {
+  margin: 0;
+}
+.sidebar-nested .sidebar-heading {
+  position: static;
+}
+.workspace-controls {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+.foot-list li:last-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Keep the spark's 44px geometry in rail.tsx matched to every tree row. */
+@media (max-width: 860px), (any-pointer: coarse) {
+  .rail
+    :is(
+      .sidebar-fold,
+      .sidebar-home,
+      .overview-link,
+      .inspect-row,
+      .foot-row,
+      .foot-count,
+      .rail-action,
+      .document-list a,
+      .wiki-name,
+      .wiki-more,
+      .wiki input,
+      .wiki select,
+      .manuscript-plan input,
+      .manuscript-plan select
+    ) {
+    min-height: 44px;
+  }
+  .rail :is(.scene-row, .tree-fold, .wiki-row) {
+    height: 44px;
+  }
+  .rail
+    :is(.sidebar-place-fold, .sidebar-collapse, .wiki-more, .manuscript-edit) {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  .rail .manuscript-edit {
+    right: 0;
+  }
+  .rail .manuscript-item :is(.scene-row, .tree-fold) {
+    margin-right: 44px;
+    padding-right: 8px;
+  }
+  .rail .reading-order:has(.spark) .manuscript-edit {
+    right: 72px;
+  }
+  .rail
+    .reading-order:has(.spark)
+    .manuscript-item
+    :is(.scene-row, .tree-fold) {
+    margin-right: 116px;
+  }
+  .rail .tree-fold {
+    width: calc(100% - 44px);
+  }
+  .rail .reading-order:has(.spark) .tree-fold {
+    width: calc(100% - 116px);
+  }
+  .rail-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

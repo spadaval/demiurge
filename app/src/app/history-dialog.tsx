@@ -70,8 +70,8 @@ interface Comparison {
 type Form = "checkpoint" | "fork" | "rename" | "propose";
 const labels = {
   checkpoint: "Name checkpoint",
-  fork: "Create draft",
-  rename: "Rename draft",
+  fork: "Create version",
+  rename: "Rename version",
   propose: "Propose to Main",
 };
 
@@ -106,6 +106,19 @@ export default function HistoryDialog({
     if (form) panel?.querySelector("input")?.focus();
   }, [busy, form, confirm, comparison]);
   const task = useRef(false);
+  const dismiss = useRef(close);
+  dismiss.current = close;
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!task.current) dismiss.current();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, []);
   const run = async (work: () => Promise<void>) => {
     if (task.current) return;
     task.current = true;
@@ -232,15 +245,15 @@ export default function HistoryDialog({
     <dialog
       ref={modal}
       className="history-dialog"
-      aria-label="World history"
+      aria-label="Versions"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!task.current) close();
       }}
     >
       <header className="history-header">
         <History size={22} />
-        <h1>World history</h1>
+        <h1>Versions</h1>
         <button
           type="button"
           className="button"
@@ -252,7 +265,7 @@ export default function HistoryDialog({
         <button
           type="button"
           className="history-x"
-          aria-label="Close history"
+          aria-label="Close versions"
           disabled={busy}
           onClick={close}
         >
@@ -265,11 +278,11 @@ export default function HistoryDialog({
         </p>
       )}
       {notice && <output className="history-output">{notice}</output>}
-      {busy && <progress aria-label="Updating history" />}
+      {busy && <progress aria-label="Updating versions" />}
       {view && active && selected && main && (
         <fieldset className="history-body" disabled={busy}>
-          <nav aria-label="World drafts">
-            <h2>Drafts</h2>
+          <nav aria-label="World versions">
+            <h2>Versions</h2>
             {view.state.catalog.drafts.map((d) => (
               <button
                 key={d.id}
@@ -284,7 +297,7 @@ export default function HistoryDialog({
                   {d.accepted === d.head && <small>Adopted</small>}
                 </span>
                 {d.id === active.id && (
-                  <Check size={15} aria-label="Current draft" />
+                  <Check size={15} aria-label="Current version" />
                 )}
               </button>
             ))}
@@ -299,7 +312,7 @@ export default function HistoryDialog({
               }
             >
               <Plus size={16} />
-              New draft
+              New version
             </button>
             <h2>Recovery</h2>
             <button
@@ -331,7 +344,7 @@ export default function HistoryDialog({
             </button>
             <button type="button" onClick={() => file.current?.click()}>
               <Upload size={16} />
-              Import drafts
+              Import versions
             </button>
             <input
               type="file"
@@ -360,13 +373,13 @@ export default function HistoryDialog({
                         ?.id,
                     );
                     setNotice(
-                      "Imported as separate drafts. Your current work is unchanged.",
+                      "Imported as separate versions. Your current work is unchanged.",
                     );
                   });
               }}
             />
             <p>
-              Bundles include all drafts, archived work, prompts and
+              Bundles include all versions, archived work, prompts and
               discussions. Only open trusted bundles.
             </p>
           </nav>
@@ -376,7 +389,7 @@ export default function HistoryDialog({
                 <>
                   <h2>Activity</h2>
                   <p>
-                    Restore the drafts and proposals as they stood after an
+                    Restore the versions and proposals as they stood after an
                     action. Later actions stay here for recovery.
                   </p>
                 </>
@@ -384,12 +397,12 @@ export default function HistoryDialog({
                 <>
                   <small>
                     {current
-                      ? "Current draft"
+                      ? "Current version"
                       : selected.archived
-                        ? "Archived draft"
+                        ? "Archived version"
                         : proposed
                           ? "Proposal"
-                          : "Draft"}
+                          : "Version"}
                   </small>
                   <h2>{selected.name}</h2>
                   {proposed && <blockquote>{proposed}</blockquote>}
@@ -415,7 +428,7 @@ export default function HistoryDialog({
                           )
                         }
                       >
-                        Switch draft
+                        Switch version
                       </button>
                     )}
                     {!current && (
@@ -489,9 +502,9 @@ export default function HistoryDialog({
                   {proposed && !selected.archived && (
                     <div className="history-proposal">
                       {!view.baseMatches ? (
-                        "Main differs from the starting point. Compare the drafts and carry over ideas manually."
+                        "Main differs from the starting point. Compare the versions and carry over ideas manually."
                       ) : !view.hasChanges ? (
-                        "Make changes in this draft first."
+                        "Make changes in this version first."
                       ) : active.id !== "main" ? (
                         "Switch to Main to review and adopt this proposal."
                       ) : comparison &&
@@ -556,7 +569,7 @@ export default function HistoryDialog({
                     required={form.kind !== "fork"}
                     placeholder={
                       form.kind === "fork"
-                        ? "Draft name (optional)"
+                        ? "Version name (optional)"
                         : form.kind === "propose"
                           ? "What should change?"
                           : labels[form.kind]
@@ -619,7 +632,7 @@ export default function HistoryDialog({
                           onClick={() =>
                             ask(
                               { kind: "operation", id: op.id },
-                              "Restore these drafts and proposals",
+                              "Restore these versions and proposals",
                             )
                           }
                         >
@@ -701,7 +714,7 @@ export default function HistoryDialog({
                           type="button"
                           onClick={() => begin("fork", entry.id)}
                         >
-                          Fork
+                          New version
                         </button>
                         {current && entry.id !== active.head && (
                           <button

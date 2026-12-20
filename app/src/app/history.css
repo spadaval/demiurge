@@ -322,3 +322,20 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.history-control {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .history-dialog :is(button, input, summary),
+  .history-control button {
+    min-height: 44px;
+  }
+  .history-x {
+    min-width: 44px;
+  }
+  .history-header {
+    flex-wrap: wrap;
+  }
+}

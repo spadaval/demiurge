@@ -8,7 +8,6 @@ import {
   File,
   FilePlus2,
   FileText,
-  House,
   MessageCircle,
   MessagesSquare,
   PanelLeftClose,
@@ -25,7 +24,7 @@ import { activeTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
-import { HistoryControl } from "./history-control";
+import { HistoryTrigger } from "./history-control";
 import { useServices, useStore } from "./hooks";
 import {
   INSPECTOR_VIEWS,
@@ -35,15 +34,13 @@ import {
 } from "./inspector-model";
 import type { ManuscriptBook, SceneRow } from "./manuscript";
 import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
+import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
 import { OVERVIEW_TAB } from "./tab-routes";
 import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
-
-/** Rows of the reading-order list, and of the chronology spark beside it. */
-const ROW = 32;
 
 /**
  * The sidebar (DESIGN.md, Sidebar): an IDE's file tree for the book, with
@@ -55,16 +52,34 @@ export function Rail({
   active,
   onError,
   onCollapse,
+  onNavigate,
 }: {
   active: string | null;
   onError: (error: CommandError) => void;
   onCollapse: () => void;
+  onNavigate: (() => void) | undefined;
 }) {
   const { workspace } = useServices();
   const focusedTab = activeTab(useStore(workspace.tabs));
   const activeHome = focusedTab === null || focusedTab === OVERVIEW_TAB;
   return (
-    <nav className="rail" id="sidebar" aria-label="Story and world">
+    <nav
+      className="rail"
+      id="sidebar"
+      aria-label="Story and world"
+      onClickCapture={(event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        if (event.target instanceof Element && event.target.closest("a[href]"))
+          onNavigate?.();
+      }}
+    >
       <div className="rail-brand">
         <Emblem />
         <div className="rail-brand-text">
@@ -83,35 +98,8 @@ export function Rail({
         </button>
       </div>
       <div className="sidebar-sections">
-        <Link
-          to="/overview"
-          className="overview-link"
-          data-current={activeHome || undefined}
-          activeOptions={{ exact: true }}
-          aria-current={activeHome ? "page" : undefined}
-        >
-          <House size={17} aria-hidden="true" />
-          World home
-        </Link>
-        <HistoryControl />
         <StorySection active={active} onError={onError} />
-        <WorldSection />
-        <Link
-          to="/scratchpad"
-          className="overview-link scratchpad-link"
-          data-current={active === SCRATCHPAD_TAB || undefined}
-        >
-          <FileText size={17} aria-hidden="true" /> World Scratchpad
-        </Link>
-        <SidebarSection id="plan" title="Story planning">
-          <Lenses
-            ids={["reader-order", "timeline", "cast"]}
-            label="Story planning"
-          />
-        </SidebarSection>
-        <SidebarSection id="check" title="Continuity">
-          <Lenses ids={["questions", "contradictions"]} label="Continuity" />
-        </SidebarSection>
+        <WorldSection active={active} activeHome={activeHome} />
       </div>
       <SidebarFoot />
     </nav>
@@ -129,12 +117,16 @@ function SidebarSection({
   actions,
   children,
   locked = false,
+  home,
+  nested = false,
 }: {
   id: SidebarSectionId;
   title: string;
   actions?: ReactNode;
   children: ReactNode;
   locked?: boolean;
+  home?: boolean;
+  nested?: boolean;
 }) {
   const { sidebar } = useServices();
   const folded = useStore(sidebar).folded.has(id);
@@ -142,25 +134,64 @@ function SidebarSection({
   const bodyId = `sidebar-${id}`;
   return (
     <section
-      className="sidebar-section"
+      className={nested ? "sidebar-section sidebar-nested" : "sidebar-section"}
       data-open={open}
       aria-labelledby={`${bodyId}-heading`}
     >
       <div className="rail-label sidebar-heading">
-        <h2>
-          <button
-            type="button"
-            id={`${bodyId}-heading`}
-            className="sidebar-fold"
-            disabled={locked}
-            aria-expanded={open}
-            aria-controls={bodyId}
-            onClick={() => sidebar.toggleSection(id)}
-          >
-            <Chevron />
-            {title}
-          </button>
-        </h2>
+        {home !== undefined ? (
+          <h2 className="sidebar-place-heading">
+            <button
+              type="button"
+              className="sidebar-fold sidebar-place-fold"
+              aria-label="Fold World"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => sidebar.toggleSection(id)}
+            >
+              <Chevron />
+            </button>
+            <Link
+              to="/overview"
+              id={`${bodyId}-heading`}
+              className="sidebar-home"
+              data-current={home || undefined}
+              aria-current={home ? "page" : undefined}
+              activeProps={{ "aria-current": home ? "page" : undefined }}
+            >
+              {title}
+            </Link>
+          </h2>
+        ) : nested ? (
+          <h3>
+            <button
+              type="button"
+              id={`${bodyId}-heading`}
+              className="sidebar-fold"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => sidebar.toggleSection(id)}
+            >
+              <Chevron />
+              {title}
+            </button>
+          </h3>
+        ) : (
+          <h2>
+            <button
+              type="button"
+              id={`${bodyId}-heading`}
+              className="sidebar-fold"
+              disabled={locked}
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => sidebar.toggleSection(id)}
+            >
+              <Chevron />
+              {title}
+            </button>
+          </h2>
+        )}
       </div>
       {open && (
         <div className="sidebar-body" id={bodyId}>
@@ -267,6 +298,12 @@ function StorySection({
         <BookSection key={book.id} book={book} active={active} onEdit={edit} />
       ))}
       <Drafts active={active} />
+      <SidebarSection id="plan" title="Story planning" nested>
+        <Lenses
+          ids={["reader-order", "timeline", "cast"]}
+          label="Story planning"
+        />
+      </SidebarSection>
     </SidebarSection>
   );
 }
@@ -339,12 +376,32 @@ function Drafts({ active }: { active: string | null }) {
 }
 
 /** The World: articles and folders. */
-function WorldSection() {
+function WorldSection({
+  active,
+  activeHome,
+}: {
+  active: string | null;
+  activeHome: boolean;
+}) {
   return (
     <WikiTree>
       {(body) => (
-        <SidebarSection id="world" title="World Wiki">
-          {body}
+        <SidebarSection id="world" title="World" home={activeHome}>
+          <div className="sidebar-group">
+            <h3 className="sidebar-group-label">Wiki</h3>
+            {body}
+          </div>
+          <Link
+            to="/scratchpad"
+            className="overview-link scratchpad-link"
+            data-current={active === SCRATCHPAD_TAB || undefined}
+          >
+            <FileText size={17} aria-hidden="true" />
+            World Scratchpad
+          </Link>
+          <SidebarSection id="check" title="Continuity" nested>
+            <Lenses ids={["questions", "contradictions"]} label="Continuity" />
+          </SidebarSection>
         </SidebarSection>
       )}
     </WikiTree>
@@ -628,6 +685,10 @@ function ChronologySpark({
   scenes: readonly SceneRow[];
   active: string | null;
 }) {
+  // Match the rail’s touch row heights in styles.css without stretching points.
+  const phone = useMediaQuery("(max-width: 860px)");
+  const coarse = useMediaQuery("(any-pointer: coarse)");
+  const ROW = phone || coarse ? 44 : 32;
   const span = range(scenes);
   if (span === null || rows.length === 0) return null;
   const width = SPARK_WIDTH - SPARK_INSET * 2;
@@ -814,6 +875,14 @@ function SidebarFoot() {
             <MessageCircle size={17} aria-hidden="true" />
             Open topics
           </Link>
+        </li>
+      </ul>
+      <ul
+        className="foot-list workspace-controls"
+        aria-label="Workspace controls"
+      >
+        <li>
+          <HistoryTrigger />
         </li>
         <li>
           <Link to="/settings" className="foot-row">
