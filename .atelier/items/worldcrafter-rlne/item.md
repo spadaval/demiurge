@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-rlne
 title: Migrate complete telling order to durable books and chapters
-status: in_review
+status: changes_requested
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
