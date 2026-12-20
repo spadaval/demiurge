@@ -47,3 +47,7 @@ Keep the Night Edition workspace and preview tabs. Exclude a mode switcher, chan
 The owner approved the [authoring direction](../../../docs/shaping/demiurge-ia-authoring-rework.md) and delegated local implementation, tests, independent review, Atelier merges and pushes to master. The lead can decide reversible engineering details within that direction. Stop the affected step for owner judgment on product changes, irreversible actions, credentials, spend, security or data loss. No deployments, live service changes, purges, dev servers or watch commands.
 
 ## Result
+
+## Plan responses
+
+- 1-ikz9.1: fixed in 9f69ad67e041be018dd8c4827e252f67e328cb08
