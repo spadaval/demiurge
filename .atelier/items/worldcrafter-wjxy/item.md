@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-wjxy
 title: Open legacy worlds under stable identities and pin compatibility fixtures
-status: open
+status: building
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3Afac418fb-6827-448b-a051-0b35bdb8dde2
 ready: null
 trivial: null
 caused_by: null
