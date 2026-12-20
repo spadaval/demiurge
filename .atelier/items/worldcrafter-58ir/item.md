@@ -30,7 +30,7 @@ On 20 December 2026 the owner ruled out all in-place JSON import once multiple w
 ## Done when
 
 - [x] Record the decision and remove the needs-human label.
-- [ ] Record it in DESIGN.md with worldcrafter-wjxy. The switcher and import items worldcrafter-lelf and worldcrafter-ebkm own implementation.
+- [x] Record it in DESIGN.md with worldcrafter-wjxy. The switcher and import items worldcrafter-lelf and worldcrafter-ebkm own implementation.
 
 ## Scope
 
