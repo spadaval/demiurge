@@ -26,9 +26,10 @@ At 2a7e79a the original sequence passes. b09a829 added a temporary link in Artic
 ## Done when
 
 - [ ] A regression holds the first bible refresh while the first document session opens, leaves and reopens the article, types more, then releases the refresh and flushes. Every word reaches the article's one document, in order. Use deterministic storage barriers. Verify an earlier read completes before the write on the shared queue. Exercise a failed post-write refresh as well as a held one.
+- [ ] While the link refresh is held, show the article in two panes, then as a sheet alongside its document. Use one live editor for that identity and mirror the writing in the other pane. Switch focus in both directions without dropped keys or a false empty state. Check before and after the refresh.
 - [ ] The pending writing counts as unsaved until stored, the final flush clears it, and reloading keeps the complete writing without a duplicate document or an "already links document" error.
 - [ ] The article's first-save tests and `cd app && bun run check` pass.
 
 ## Scope
 
-`app/src/app/article-drafts.ts`, `app/src/app/article.tsx`, their tests, and workspace session ownership only if needed. Preserve the uninterrupted editor handoff fixed by `worldcrafter-tgoi`, the read-only failure guarantees and the guard against replacing an existing article document.
+`app/src/app/article-drafts.ts`, `app/src/app/article.tsx`, pane ownership in `app/src/app/shell.tsx`, their tests, and workspace session ownership only if needed. Preserve the uninterrupted editor handoff fixed by `worldcrafter-tgoi`, the read-only failure guarantees and the guard against replacing an existing article document.

@@ -25,7 +25,7 @@ Let a writer start a character or Wiki article with one action and type immediat
 
 - [ ] Replace the Cast character form and sidebar article form at all entry points, including World home and folder collections. Keep each existing kind reachable. Carry explicit kind, parent or root and inherited defaults. Verify repeated names and a moved or missing folder.
 - [ ] Open one kept article sheet with its title selected. Keep a usable untitled record if the writer moves away. Test Enter, immediate typing, drawer closing, no focus theft after navigating away and split panes. Ordinary navigation must not select the title.
-- [ ] Edit article summary, authored aliases, tags and status without changing notes, merge redirects or hidden links. Check clearing optional fields and a rejected save across tab changes.
+- [ ] Edit and clear the summary on the article sheet and verify its folder card. Preserve notes, authored aliases, tags, status, merge redirects and hidden links. Check a rejected save across tab changes.
 - [ ] Verify no duplicate identity or orphaned prose under double activation, storage failure, stale reads, retry and reload. Reuse the held-refresh checks from worldcrafter-m0mw. Respect reader restrictions.
 - [ ] Verify keyboard and phone use through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
 
