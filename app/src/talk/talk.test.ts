@@ -21,7 +21,7 @@ import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { storyContradictions } from "../story/contradictions";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
-import { saveStory } from "../story/store";
+import { executeStoryCommand, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
 import { worldInbox } from "./inbox";
 import {
@@ -420,6 +420,24 @@ describe("review round 1", () => {
     requestId: null,
     trace: [],
   };
+
+  test("removed subjects cannot start a topic or receive a raised question", async () => {
+    await value(
+      executeStoryCommand(storage, { type: "removeActor", id: "mara" }),
+    );
+    const scope = { kind: "record" as const, ref: "actor:mara" };
+    const t = talk();
+    expect(
+      await failed(
+        t.raise({ id: "removed", title: "Ask", body: "Why?", scope, author }),
+      ),
+    ).toMatchObject({ kind: "invalid_scope" });
+    expect(
+      await failed(t.start({ title: "Ask", message: "Why?", scope })),
+    ).toMatchObject({ kind: "invalid_scope" });
+    expect(await value(listTopics(storage))).toEqual([]);
+    expect(stub.received).toEqual([]);
+  });
 
   test("replying to a raised topic gives the model its opening message", async () => {
     const t = talk();

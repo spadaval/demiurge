@@ -2596,7 +2596,7 @@ function runEdit(
 ): Result<Output, Failure> {
   return parsed(spec, argv).andThen((a) =>
     loadStory(path).andThen((story) => {
-      const command = spec.build(a, story);
+      const command = spec.build(a, activeStory(story));
       if (a.errors.length > 0) return err(usageError(a.errors.join("\n")));
       return applyStoryCommand(story, command, Date.now())
         .mapErr((e) => refused(e.message))

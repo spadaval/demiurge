@@ -36,18 +36,42 @@ No purge or Trash page. Provide the active selection contract for later search, 
 
 ## Report
 
-Removal now preserves the canonical story, its prose and inbound references. A separate Trash record reserves scene, article and loose-document identities and their owned prose. Existing Wiki deletion, CLI remove-scene/remove-actor/remove-object and every agent scene/article removal use that contract. Restore commands remove the marker instead of replaying an old snapshot, so unrelated edits and container moves survive. Writer-facing move positions map back into the canonical sequence while removed scenes keep their identities and membership. Explicit prose unlinking remains separate. PRODUCT.md and DESIGN.md describe the behavior; no Trash page or purge operation was added.
+Removal now preserves the canonical story, its prose and inbound references. A separate marker for each removed item reserves its identity and owned prose. Existing Wiki deletion, CLI remove-scene/remove-actor/remove-object and every agent scene/article removal use that contract. Restore commands remove the marker instead of replaying an old snapshot, so unrelated edits and container moves survive. Writer-facing move positions map back into the canonical sequence while removed scenes keep their identities and membership. Explicit prose unlinking remains separate. PRODUCT.md and DESIGN.md describe the behavior; no Trash page or purge operation was added.
 
 `activeStory` supplies the read contract for queries, Wiki trees, manuscript selection, disclosure, continuity, mentions, agent context and bookkeeping. Saving or applying commands to that projection is refused. Removed prose stays out of Drafts and legacy context. Malformed bibles refuse generation instead of falling through to legacy entries. Legacy scene disclosure is recalculated when its revealing scene is removed. Assembled prose requests and their revisions retain the Trash selection and refuse to send after it changes.
 
 Loose ownership is checked inside the serialized store operation, including compound commands, against scene/article ownership, legacy entries and the Scratchpad. App removal flushes pending first prose and loaded editors, checks closing, and reopens saved document tabs if the removal write fails. Open, delayed-open and held-session save paths recheck the marker, including prose attached to an already removed owner by a later sync. The full canonical graph, documents and markers remain in JSON backups and Git history.
 
-Validation:
+### Initial submission
+
 - `bun run check` in app passed: TypeScript, Biome, and all 2,397 tests across 126 files. A separate final TypeScript check covers the final command-wrapper refactor.
 - The targeted story/manuscript run passed 607 tests, and the targeted context/generation/Trash run passed 48 tests. It covers both memory and IndexedDB, Lighthouse Mara knowledge and scene links, original prose/IDs, restore order, repeated actions, failed saves and closes, failed removal rollback, pending article prose and session opens, held-session saves, ownership races, container moves, legacy Watcher aliases after import, malformed bibles, old-format inputs and Git history.
 - CLI subprocess tests cover remove/add under an old scene ID, hidden Markdown until restore, and actor/object inbound links. Wiki component tests exercise its real delete action. Existing tests were changed to assert canonical retention separately from active visibility.
 - `git diff --cached --check`, `atelier check --staged`, and `atelier check` passed. Only the intended item, product/design docs, implementation and regression tests are staged.
 
-Limits: there is no new layout or responsive control; the existing Wiki confirmation and outcome carry the new wording. Phone-width visual judgment remains with the lead/owner because no browser or dev server was started. These tests do not establish live cross-device sync, recovery after a device wipe, or behavior in an already-running older build. Use the updated app for worlds containing Trash.
+### Review fixes and evidence
 
-Exact reviewer task: In a fresh reviewer thread on worldcrafter-oyj1, run `atelier review worldcrafter-oyj1`. Review every Done when line and the canonical-versus-active contract. Reproduce Mara deletion/restoration through the Wiki and agent tools; check knowledge, scene/viewpoint links, owned prose, Drafts and stale routes; test failed flush/close and removal rollback; delayed opens and held sessions; loose ownership after a queued link; remove/add of an old CLI scene ID; legacy Watcher context after backup import and an invalid bible; cached/revised generation requests; and unrelated edits/container moves while records are in Trash. Run `bun run check` in app and `atelier check`, then record findings and the Atelier verdict. Do not merge, push, deploy, purge, delegate or close backlog items. The mission lead owns landing.
+The six findings in 1-vhym held. The app now publishes the active bible to its views, including Sources and the Talk action on stale tabs. Gloss, the Sources helpers, Talk scope checks and staged bookkeeping suggestions also filter direct calls. Talk rejects new topics on removed records before storing anything. Document ownership and disclosure still consult the original story when a later sync attaches prose to an already removed owner.
+
+Commands refuse changes to a removed scene or hidden records that depend on it. Editing visible links keeps suspended links, including an opening scene while the writer changes a reader question's answer. The CLI builds edits from active links and commits to the complete story. Hidden facts and drive origins no longer produce false event gaps. A batch that cannot prepare its last removal rolls back earlier editors in reverse order.
+
+Move positions map to a boundary between visible neighbors inside the destination and outside adjacent books and chapters. I compared 8,853 scene, chapter and book moves across 16 selections of removed scenes in a ten-scene manuscript against every possible insertion in the full order. The set of accepted positions agreed in every case. The regression tests also check the actual order after restore.
+
+Two offline devices removing Mara and Arrival lost one removal when both wrote a shared list. This happened in either sync order on memory and IndexedDB. Each identity now has its own validated record keyed by kind and encoded ID. Both removals and independent restores converge in both orders with the in-process Worker. The by-kind index lets open and save checks read markers separately even while a full bible refresh is held.
+
+An older app could still display removed prose through a document link and accept a backup containing that prose. IndexedDB version 8 prevents the older app from reopening the upgraded world. Backups and Git checkpoints require v5 only while a marker is present. One Git bundle now exercises ordinary v3, Scratchpad v4 and Trash v5 checkpoints. The pinned original bundle verifies, and v1 through v3 JSON still load without record churn on the second preparation on both adapters.
+
+### Trials
+
+The final `bun run check` passed TypeScript, Biome and 2,410 tests across 126 files. The staged diff and Atelier checks passed.
+
+- In Chromium at 320 and 860 pixels, the Wiki confirmation measured 44 pixels high. Removing Mara kept her original record and scene links, with no entry in Drafts and no prose at the old link. A failed save kept the dirty editor open. With the first link refresh held, both the first and second edits survived removal.
+- Through the sidebar and recovery page, a v7 writer could finish its last save before upgrade. A second reader opened at v8. The older build refused the upgraded world and a v5 backup.
+- At 320, 860 and 1,400 pixels I outlined three chapters, moved one, started scene 2.1, edited the Scratchpad and imported a separate world. Editing the copy and removing and restoring the source left the two worlds independent.
+- The CLI restored the original listings and links for an actor, object and scene. An agent removal followed by an unrelated scene edit and backup import excluded Mara's legacy entry and prose from mentions, chat and completion context. Restore kept the new scene summary, knowledge, links and original prose. A malformed story refused generation.
+
+These trials use synthetic local worlds. They do not cover physical phones, deployed service workers, real providers or live cross-device sync with older devices. Update all clients before syncing. There is no purge operation or Trash page.
+
+### Reviewer task
+
+Review the full item against every Done when line and recheck 1-vhym. Include the six regressions, independent offline removals and restores, marker validation, the v7 writer and mixed v3 through v5 history. Check active and restored content through the Wiki, CLI and agent, failed saves and closes, late owner links and stale model requests. Run `bun run check` in app and `atelier check`, then record the verdict. Leave merge, push and mission closure to the lead.

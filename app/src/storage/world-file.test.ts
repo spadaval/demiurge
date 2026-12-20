@@ -303,8 +303,13 @@ describe("reading a world file", () => {
 
   test("refuses a version it does not read", () => {
     expect(
-      parseWorldFile(file(world, { version: 5 }))._unsafeUnwrapErr(),
-    ).toEqual({ kind: "unsupported_world_version", version: 5 });
+      parseWorldFile(
+        file(world, { version: WORLD_FILE_VERSION + 1 }),
+      )._unsafeUnwrapErr(),
+    ).toEqual({
+      kind: "unsupported_world_version",
+      version: WORLD_FILE_VERSION + 1,
+    });
     expect(
       parseWorldFile(file(world, { version: undefined }))._unsafeUnwrapErr(),
     ).toEqual({ kind: "unsupported_world_version", version: undefined });

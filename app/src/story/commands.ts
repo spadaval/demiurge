@@ -1,4 +1,5 @@
 import {
+  activeStory,
   canonicalMoveIndex,
   inTrash,
   isActiveStory,
@@ -19,7 +20,7 @@ import {
  * causes is kept too (docs/rebuild/story-model.md, Fluidity).
  *
  * A link can only point at something that exists, so add a record first,
- * unconnected if need be. Removing a record removes every reference to it.
+ * unconnected if need be. Trash suspends links until their target returns.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -504,13 +505,7 @@ function applyCommand(
       command.type === "moveBook" ||
       command.type === "moveChapter")
   ) {
-    const kind =
-      command.type === "moveScene"
-        ? "scene"
-        : command.type === "moveBook"
-          ? "book"
-          : "chapter";
-    return canonicalMoveIndex(story, kind, command.id, command.index)
+    return canonicalMoveIndex(story, command)
       .mapErr(
         (message): StoryError => ({
           kind: "invalid_command",
@@ -543,10 +538,11 @@ function applyCanonicalCommand(
       ? ok(null)
       : refuse("unknown_id", `${what} ${missing} does not exist`);
   };
+  // Validate against what the writer can see, but always edit the originals.
+  const active = activeStory(story);
+  const available = (ref: Ref) => refExists(active, ref);
   const resolveRefs = (refs: readonly Ref[]): Checked<null> => {
-    const missing = refs.find(
-      (ref) => !refExists(story, ref) || inTrash(story, ref),
-    );
+    const missing = refs.find((ref) => !available(ref));
     return missing === undefined
       ? ok(null)
       : refuse("unknown_id", `${describeRef(missing)} does not exist`);
@@ -568,12 +564,24 @@ function applyCanonicalCommand(
       ? refuse("invalid_command", `${gap} is about a ${subject}`)
       : resolveRefs([ref]);
   };
-  const isActor = (id: string) =>
-    has(story.actors, id) && !inTrash(story, { kind: "actor", id });
-  const isDrive = (id: string) => has(story.drives, id);
-  const isScene = (id: string) =>
-    has(story.scenes, id) && !inTrash(story, { kind: "scene", id });
+  const isActor = (id: string) => has(active.actors, id);
+  const isDrive = (id: string) => has(active.drives, id);
+  const isScene = (id: string) => has(active.scenes, id);
   const isEvent = (id: string) => has(story.timeline.events, id);
+  // List setters receive only visible links. Keep suspended references in
+  // their existing slots so an unrelated edit cannot silently unlink them.
+  function editLinks<T>(
+    previous: T[],
+    next: T[],
+    visible: (item: T) => boolean,
+  ): T[] {
+    if (active === story) return next;
+    const kept = [...next];
+    previous.forEach((item, index) => {
+      if (!visible(item)) kept.splice(index, 0, item);
+    });
+    return kept;
+  }
   /** Refuses a blank ID or one already in `items`. */
   const fresh = (
     what: string,
@@ -582,7 +590,7 @@ function applyCanonicalCommand(
   ): Checked<null> =>
     id.trim() === ""
       ? refuse("invalid_command", `${what} ID is empty`)
-      : has(items, id)
+      : has(items, id) || inTrash(story, { kind: what, id })
         ? refuse("duplicate_id", `${what} ${id} already exists`)
         : ok(null);
   const existing = <T extends { id: string }>(
@@ -591,7 +599,24 @@ function applyCanonicalCommand(
     id: string,
   ): Checked<T> => {
     const found = items.find((item) => item.id === id);
-    return found === undefined || inTrash(story, { kind: what, id })
+    const hidden = () => {
+      switch (what) {
+        case "actor":
+        case "scene":
+        case "object":
+        case "entity":
+        case "drive":
+        case "fact":
+        case "version":
+        case "knowledge":
+          return !available({ kind: what, id });
+        case "membership":
+          return !has(active.memberships, id);
+        default:
+          return false;
+      }
+    };
+    return found === undefined || (active !== story && hidden())
       ? refuse("unknown_id", `${what} ${id} does not exist`)
       : ok(found);
   };
@@ -640,6 +665,8 @@ function applyCanonicalCommand(
 
   switch (command.type) {
     case "removeDocument": {
+      if (!command.id.trim() || /[\ud800-\udfff]/u.test(command.id))
+        return refuse("invalid_command", "Invalid document ID.");
       if (isScratchpadId(command.id) || ownedDocuments(story).has(command.id))
         return refuse(
           "invalid_command",
@@ -710,9 +737,7 @@ function applyCanonicalCommand(
           : command.type === "setSceneMetadata"
             ? "scenes"
             : "folders";
-      if (key === "scenes" && inTrash(story, { kind: "scene", id: command.id }))
-        return refuse("unknown_id", `scene ${command.id} is in Trash`);
-      if (!has(story[key], command.id))
+      if (!has(active[key], command.id))
         return refuse("unknown_id", `${key} ${command.id} does not exist`);
       return kept({
         ...story,
@@ -1046,6 +1071,10 @@ function applyCanonicalCommand(
 
     case "setReaderQuestionScenes": {
       const { id, opensAt, answeredAt } = command;
+      // The editor sends both ends. An absent hidden end should survive
+      // when the writer edits the other one.
+      const preserve = (id: string | undefined): id is string =>
+        id !== undefined && has(story.scenes, id) && !isScene(id);
       return existing("reader question", story.readerQuestions, id)
         .andThen(() =>
           resolve(
@@ -1060,8 +1089,16 @@ function applyCanonicalCommand(
             readerQuestions: replace(story.readerQuestions, id, (q) => ({
               id: q.id,
               question: q.question,
-              ...(opensAt === null ? {} : { opensAt }),
-              ...(answeredAt === null ? {} : { answeredAt }),
+              ...(opensAt !== null
+                ? { opensAt }
+                : preserve(q.opensAt)
+                  ? { opensAt: q.opensAt }
+                  : {}),
+              ...(answeredAt !== null
+                ? { answeredAt }
+                : preserve(q.answeredAt)
+                  ? { answeredAt: q.answeredAt }
+                  : {}),
             })),
           }),
         );
@@ -1195,7 +1232,7 @@ function applyCanonicalCommand(
             ...story,
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
-              actors: command.actors,
+              actors: editLinks(scene.actors, command.actors, isActor),
             })),
           }),
         );
@@ -1260,6 +1297,8 @@ function applyCanonicalCommand(
     }
 
     case "setSceneChapter":
+      if (!isScene(command.id))
+        return refuse("unknown_id", `scene ${command.id} does not exist`);
       return setLegacySceneChapter(
         story,
         command.id,
@@ -1312,7 +1351,7 @@ function applyCanonicalCommand(
             ...story,
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
-              pressures: command.pressures,
+              pressures: editLinks(scene.pressures, command.pressures, isDrive),
             })),
           }),
         );
@@ -1326,13 +1365,17 @@ function applyCanonicalCommand(
             scenes: replace(story.scenes, command.id, (scene) => ({
               ...scene,
               // A ref given twice is linked once.
-              [command.how]: command.refs.filter(
-                (ref, i) =>
-                  command.refs.findIndex(
-                    (other) =>
-                      JSON.stringify(refKey(other)) ===
-                      JSON.stringify(refKey(ref)),
-                  ) === i,
+              [command.how]: editLinks(
+                scene[command.how],
+                command.refs.filter(
+                  (ref, i) =>
+                    command.refs.findIndex(
+                      (other) =>
+                        JSON.stringify(refKey(other)) ===
+                        JSON.stringify(refKey(ref)),
+                    ) === i,
+                ),
+                available,
               ),
             })),
           }),
@@ -1360,7 +1403,9 @@ function applyCanonicalCommand(
           withQuestion(q.id, () => ({
             ...q,
             question: command.question ?? q.question,
-            about: command.about ?? q.about,
+            about: command.about
+              ? editLinks(q.about, command.about, available)
+              : q.about,
             conflict: command.conflict ?? q.conflict,
           })),
         );
@@ -1409,7 +1454,9 @@ function applyCanonicalCommand(
             candidates: replace(q.candidates, id, () => ({
               ...candidate,
               answer: command.answer ?? candidate.answer,
-              touches: command.touches ?? candidate.touches,
+              touches: command.touches
+                ? editLinks(candidate.touches, command.touches, available)
+                : candidate.touches,
             })),
           })),
         );

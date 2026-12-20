@@ -34,6 +34,7 @@ import {
   SCRATCHPAD_PURPOSE,
   validScratchpadOwnerKey,
 } from "../story/scratchpad-id";
+import { validTrashRecord } from "../story/trash-record";
 import {
   type AnnotationRecord,
   COLLECTION_NAMES,
@@ -62,13 +63,16 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
  * 1: every collection up to `storyRecords`. 2: adds `agentRecords`; a version
  * 1 file reads as having none. 3: adds `talkRecords`; an older file reads as
  * having none. 4: Scratchpad ownership changes the document shape. Write
- * v3 for ordinary worlds, including old checkpoints with no Scratchpad.
+ * v3 for ordinary worlds. 5: Trash markers hide documents which earlier
+ * readers would expose at ordinary document links.
  */
-export const WORLD_FILE_VERSION = 4;
+export const WORLD_FILE_VERSION = 5;
 export function worldFileVersion(records: WorldRecords) {
+  if (records.storyRecords.some((r) => r.kind === "trash"))
+    return WORLD_FILE_VERSION;
   return records.documents.some((d) => d.purpose !== undefined) ||
     records.storyRecords.some((r) => r.kind === "scratchpad")
-    ? WORLD_FILE_VERSION
+    ? 4
     : 3;
 }
 
@@ -80,6 +84,7 @@ const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
   2: COLLECTION_NAMES.filter((name) => name !== "talkRecords"),
   3: COLLECTION_NAMES,
   4: COLLECTION_NAMES,
+  5: COLLECTION_NAMES,
 };
 
 /** A world file that can't be read: `path` locates the problem, e.g. `records.documents[2].title`. */
@@ -175,15 +180,16 @@ export function parseWorldFile(
   const keys = checkKeys(value, ["format", "version", "records"], "");
   if (keys.isErr()) return err(keys.error);
   const records = checkRecords(value.records, names);
-  if (
-    records.isOk() &&
-    value.version !== WORLD_FILE_VERSION &&
-    worldFileVersion(records.value) === WORLD_FILE_VERSION
-  )
-    return invalid(
-      "version",
-      "Scratchpad records require world file version 4",
-    );
+  if (records.isOk()) {
+    const required = worldFileVersion(records.value);
+    if (required > 3 && Number(value.version) < required)
+      return invalid(
+        "version",
+        required === 4
+          ? "Scratchpad records require world file version 4"
+          : "Trash records require world file version 5",
+      );
+  }
   return records;
 }
 
@@ -392,9 +398,11 @@ const COLLECTIONS: {
   storyRecords: {
     check: (value, path) =>
       storyRecordShape(value, path).andThen((record) =>
-        validScratchpadOwnerKey(record.id, record.kind)
-          ? ok(record)
-          : invalid(join(path, "id"), "invalid Scratchpad owner key"),
+        !validScratchpadOwnerKey(record.id, record.kind)
+          ? invalid(join(path, "id"), "invalid Scratchpad owner key")
+          : validTrashRecord(record)
+            ? ok(record)
+            : invalid(join(path, "id"), "invalid Trash identity"),
       ),
     key: (record) => record.id,
   },

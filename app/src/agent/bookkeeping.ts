@@ -428,6 +428,7 @@ export function prepareSuggestionCommand(
   suggestion: BookkeepingSuggestion,
   story: Story,
 ): Result<StoryCommand, string> {
+  story = activeStory(story);
   const { command } = suggestion;
   switch (command.type) {
     case "updateScene":

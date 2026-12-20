@@ -1,3 +1,4 @@
+import { activeStory } from "../story/trash";
 /**
  * Data and pure helpers for `<Sources />`:
  * - Scene ↔ World Wiki links using the same story commands as the story agent.
@@ -335,6 +336,7 @@ export function listWikiArticles(
   story: Story,
   legacyAliases: LegacyAliases = new Map(),
 ): WikiArticleItem[] {
+  story = activeStory(story);
   const build = (
     ref: ArticleRef,
     {
@@ -374,6 +376,7 @@ export function listInternalSources(
   story: Story,
   legacyAliases: LegacyAliases = new Map(),
 ): InternalSourceOption[] {
+  story = activeStory(story);
   const wiki: InternalSourceOption[] = listWikiArticles(
     story,
     legacyAliases,
@@ -403,6 +406,7 @@ export function resolveInternalSource(
   readonly label: string;
   readonly documentId?: string;
 } | null {
+  story = activeStory(story);
   const parsed = parseRef(refText);
   if (parsed.isErr()) return null;
   const resolved = resolveRef(story, parsed.value);
@@ -430,6 +434,7 @@ export function sceneArticleLinks(
   story: Story,
   scene: Scene,
 ): SceneArticleLink[] {
+  story = activeStory(story);
   const byKey = new Map<
     string,
     { ref: ArticleRef; kinds: ArticleLinkKind[] }

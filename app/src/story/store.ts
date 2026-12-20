@@ -6,6 +6,7 @@ import {
   parseTrash,
   trashedDocuments,
 } from "./trash";
+import { validTrashRecord } from "./trash-record";
 /**
  * Persists a world's story bible through the storage adapter, one record per
  * item (`StorageAdapter.storyRecords`), and links scenes to the Plate
@@ -197,7 +198,8 @@ export function storyToRecords(
       .map((key) => [key, Reflect.get(story, key)]),
   );
   if (Object.keys(world).length) add("worldMetadata", [], world);
-  if (story.trash?.length) add("trash", [], story.trash);
+  // Separate keys let offline devices remove different records independently.
+  each("trash", story.trash ?? [], (target) => [target.kind, target.id]);
   if (story.scratchpad) add("scratchpad", [], story.scratchpad);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
@@ -286,8 +288,8 @@ export function storyFromRecords(
         `record ${record.id} has unsupported kind ${record.kind}. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.`,
       );
     }
-    if (record.kind === "trash" && record.id !== "trash")
-      return invalid("Trash must use its reserved record key.");
+    if (!validTrashRecord(record))
+      return invalid("Trash records must match their typed identity.");
     if (!validScratchpadOwnerKey(record.id, record.kind))
       return invalid("The Scratchpad owner must use its reserved record key.");
     lists.get(record.kind)?.push(record.data);
@@ -302,7 +304,6 @@ export function storyFromRecords(
     return ok(found[0] ?? null);
   };
 
-  if (all("trash").length > 1) return invalid("duplicate Trash records");
   const [scratchpad, duplicatePad] = all("scratchpad");
   if (duplicatePad !== undefined)
     return invalid("duplicate scratchpad records");
@@ -355,7 +356,7 @@ export function storyFromRecords(
           premise: meta?.premise ?? "",
           ...world,
           ...(scratchpad === undefined ? {} : { scratchpad }),
-          ...(all("trash").length ? { trash: all("trash")[0] } : {}),
+          ...(all("trash").length ? { trash: all("trash") } : {}),
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
@@ -840,49 +841,54 @@ export function executeStoryCommands(
   commands: readonly StoryCommand[],
   now = Date.now(),
 ) {
-  let preparing: ResultAsync<PreparedRemoval[], StoryStoreError> = okAsync([]);
+  const closers: PreparedRemoval[] = [];
+  let preparing: ResultAsync<void, StoryStoreError> = okAsync(undefined);
   for (const command of commands)
-    preparing = preparing.andThen((prepared) =>
-      prepareRemoval(storage, command).map((next) => [...prepared, next]),
+    preparing = preparing.andThen(() =>
+      prepareRemoval(storage, command).map((next) => {
+        closers.push(next);
+        return undefined;
+      }),
     );
-  return preparing.andThen((closers) =>
-    serialised(
-      storage,
-      () =>
-        loadNow(storage).andThen((story) => {
-          let validated: ResultAsync<Story, StoryStoreError> = okAsync(story);
-          for (const command of commands)
-            validated = validated.andThen((current) =>
-              validateLooseCommand(storage, current, command).andThen(() =>
-                applyStoryCommand(current, command).map(
-                  (change) => change.story,
+  return preparing
+    .andThen(() =>
+      serialised(
+        storage,
+        () =>
+          loadNow(storage).andThen((story) => {
+            let validated: ResultAsync<Story, StoryStoreError> = okAsync(story);
+            for (const command of commands)
+              validated = validated.andThen((current) =>
+                validateLooseCommand(storage, current, command).andThen(() =>
+                  applyStoryCommand(current, command).map(
+                    (change) => change.story,
+                  ),
                 ),
-              ),
-            );
-          return validated.andThen(() => {
-            const changed = applyStoryCommands(story, commands, now);
-            return changed.isErr()
-              ? errAsync<StorySaved, StoryStoreError>(changed.error)
-              : saveNow(storage, changed.value.story, now);
-          });
-        }),
-      onThrow,
-    )
-      .orElse((error) =>
-        ResultAsync.fromSafePromise(
-          (async () => {
-            for (const close of [...closers].reverse()) await close.rollback();
-          })(),
-        ).andThen(() => errAsync<StorySaved, StoryStoreError>(error)),
-      )
-      .andThen((result) =>
-        ResultAsync.fromSafePromise(
-          (async () => {
-            for (const close of closers) await close.afterCommit();
-          })(),
-        ).map(() => result),
+              );
+            return validated.andThen(() => {
+              const changed = applyStoryCommands(story, commands, now);
+              return changed.isErr()
+                ? errAsync<StorySaved, StoryStoreError>(changed.error)
+                : saveNow(storage, changed.value.story, now);
+            });
+          }),
+        onThrow,
       ),
-  );
+    )
+    .orElse((error) =>
+      ResultAsync.fromSafePromise(
+        (async () => {
+          for (const close of [...closers].reverse()) await close.rollback();
+        })(),
+      ).andThen(() => errAsync<StorySaved, StoryStoreError>(error)),
+    )
+    .andThen((result) =>
+      ResultAsync.fromSafePromise(
+        (async () => {
+          for (const close of closers) await close.afterCommit();
+        })(),
+      ).map(() => result),
+    );
 }
 
 /**
@@ -1165,63 +1171,63 @@ function scratchpadError(error: StoryStoreError): StorageError {
   }
 }
 
+function loadTrash(storage: StorageAdapter) {
+  return storage.storyRecords.listOfKind("trash").andThen((records) => {
+    if (!records.every(validTrashRecord))
+      return err<never, StorageError>({
+        kind: "ownership_conflict",
+        message: "Trash records must match their typed identity.",
+      });
+    return parseTrash(records.map((r) => r.data)).mapErr(
+      (message): StorageError => ({ kind: "ownership_conflict", message }),
+    );
+  });
+}
+
 /** Check removal markers and owners independently of a delayed or invalid bible read. */
 export function assertActiveDocument(
   storage: StorageAdapter,
   id: string,
 ): ResultAsync<void, StorageError> {
-  return storage.storyRecords
-    .load("trash")
-    .map((r) => r.data)
-    .orElse((error) =>
-      error.kind === "not_found"
-        ? okAsync<import("../storage/types").JsonValue, StorageError>([])
-        : errAsync(error),
-    )
-    .andThen((data) =>
-      parseTrash(data).mapErr(
-        (message): StorageError => ({ kind: "ownership_conflict", message }),
-      ),
-    )
-    .andThen((targets) => {
-      const missing = () =>
-        errAsync<void, StorageError>({
-          kind: "not_found",
-          collection: "documents",
-          id,
-        });
-      if (
-        targets.some(
-          (t) => (t.kind === "document" && t.id === id) || t.documentId === id,
-        )
+  return loadTrash(storage).andThen((targets) => {
+    const missing = () =>
+      errAsync<void, StorageError>({
+        kind: "not_found",
+        collection: "documents",
+        id,
+      });
+    if (
+      targets.some(
+        (t) => (t.kind === "document" && t.id === id) || t.documentId === id,
       )
-        return missing();
-      // A partial sync can attach prose after an unlinked owner was removed.
-      // Reserve the recorded prose and the owner's current prose in that case.
-      return ResultAsync.combine(
-        targets
-          .filter((t) => t.kind !== "document")
-          .map((t) =>
-            storage.storyRecords
-              .load(
-                storyRecordId(
-                  t.kind as "scene" | "actor" | "object" | "entity",
-                  t.id,
-                ),
-              )
-              .map((r) => r.data)
-              .orElse((error) =>
-                error.kind === "not_found"
-                  ? okAsync<JsonValue, StorageError>(null)
-                  : errAsync(error),
+    )
+      return missing();
+    // A partial sync can attach prose after an unlinked owner was removed.
+    // Reserve the recorded prose and the owner's current prose in that case.
+    return ResultAsync.combine(
+      targets
+        .filter((t) => t.kind !== "document")
+        .map((t) =>
+          storage.storyRecords
+            .load(
+              storyRecordId(
+                t.kind as "scene" | "actor" | "object" | "entity",
+                t.id,
               ),
-          ),
-      ).andThen((owners) =>
-        owners.some((owner) => isRecord(owner) && owner.documentId === id)
-          ? missing()
-          : okAsync(undefined),
-      );
-    });
+            )
+            .map((r) => r.data)
+            .orElse((error) =>
+              error.kind === "not_found"
+                ? okAsync<JsonValue, StorageError>(null)
+                : errAsync(error),
+            ),
+        ),
+    ).andThen((owners) =>
+      owners.some((owner) => isRecord(owner) && owner.documentId === id)
+        ? missing()
+        : okAsync(undefined),
+    );
+  });
 }
 
 /** Held sessions recheck removal in the story writer queue before saving. */
@@ -1247,30 +1253,17 @@ export function saveActiveDocumentWrites(
 export function loadTrashState(
   storage: StorageAdapter,
 ): ResultAsync<string, StorageError> {
-  return storage.storyRecords
-    .load("trash")
-    .map((r) => r.data)
-    .orElse((error) =>
-      error.kind === "not_found"
-        ? okAsync<JsonValue, StorageError>([])
-        : errAsync(error),
-    )
-    .andThen((data) =>
-      parseTrash(data).mapErr(
-        (message): StorageError => ({ kind: "ownership_conflict", message }),
-      ),
-    )
-    .map((targets) =>
-      targets.length
-        ? canonical(
-            json(
-              [...targets].sort((a, b) =>
-                `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
-              ),
+  return loadTrash(storage).map((targets) =>
+    targets.length
+      ? canonical(
+          json(
+            [...targets].sort((a, b) =>
+              `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`),
             ),
-          )
-        : "",
-    );
+          ),
+        )
+      : "",
+  );
 }
 export function validateModelRequest(
   storage: StorageAdapter,

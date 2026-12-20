@@ -4,18 +4,15 @@ import { preserveSiblingPlacement } from "./containers";
  * activeStory is a read projection only. Never persist it. */
 import type { Ref, Story } from "./story";
 
-export type TrashTarget = {
-  kind: "scene" | "actor" | "object" | "entity" | "document";
-  id: string;
-  documentId?: string;
-};
-const projections = new WeakSet<Story>();
+export { parseTrash, type TrashTarget } from "./trash-record";
+
 const sources = new WeakMap<Story, Story>();
-export const isActiveStory = (story: Story) => projections.has(story);
+export const isActiveStory = (story: Story) => sources.has(story);
 export const inTrash = (story: Story, target: { kind: string; id: string }) =>
   (story.trash ?? []).some((t) => t.kind === target.kind && t.id === target.id);
 
 export function ownedDocuments(story: Story): Set<string> {
+  story = sources.get(story) ?? story;
   return new Set(
     [
       ...story.scenes,
@@ -27,6 +24,7 @@ export function ownedDocuments(story: Story): Set<string> {
 }
 
 export function trashedDocuments(story: Story): Set<string> {
+  story = sources.get(story) ?? story;
   return new Set(
     (story.trash ?? []).flatMap((target) => {
       if (target.kind === "document") return [target.id];
@@ -48,7 +46,7 @@ export function trashedDocuments(story: Story): Set<string> {
 }
 
 export function activeStory(story: Story): Story {
-  if (!story.trash?.length || projections.has(story)) return story;
+  if (!story.trash?.length || sources.has(story)) return story;
   const hidden = new Set(story.trash.map((t) => `${t.kind}:${t.id}`));
   const docs = trashedDocuments(story);
   for (const [kind, records] of [
@@ -61,32 +59,32 @@ export function activeStory(story: Story): Story {
       if (r.documentId !== undefined && docs.has(r.documentId))
         hidden.add(`${kind}:${r.id}`);
   const visible = (ref: Ref) => !hidden.has(`${ref.kind}:${ref.id}`);
-  const drives = story.drives.filter(
-    (d) => d.actorId === null || visible({ kind: "actor", id: d.actorId }),
-  );
   for (const d of story.drives)
-    if (!drives.includes(d)) hidden.add(`drive:${d.id}`);
-  const facts = story.facts.filter((f) => f.about.every(visible));
-  for (const f of story.facts)
-    if (!facts.includes(f)) hidden.add(`fact:${f.id}`);
-  const versions = story.versions.filter((v) =>
-    v.by.every((id) => visible({ kind: "actor", id })),
+    if (d.actorId !== null && !visible({ kind: "actor", id: d.actorId }))
+      hidden.add(`drive:${d.id}`);
+  const drives = story.drives.filter((d) =>
+    visible({ kind: "drive", id: d.id }),
   );
   for (const v of story.versions)
-    if (!versions.includes(v)) hidden.add(`version:${v.id}`);
-  let knowledge = story.knowledge.filter(
-    (k) => visible({ kind: "actor", id: k.actor }) && visible(k.what),
+    if (v.by.some((id) => !visible({ kind: "actor", id })))
+      hidden.add(`version:${v.id}`);
+  // Facts and knowledge can name each other, in either storage order.
+  let count: number;
+  do {
+    count = hidden.size;
+    for (const f of story.facts)
+      if (!f.about.every(visible)) hidden.add(`fact:${f.id}`);
+    for (const k of story.knowledge)
+      if (!visible({ kind: "actor", id: k.actor }) || !visible(k.what))
+        hidden.add(`knowledge:${k.id}`);
+  } while (hidden.size !== count);
+  const facts = story.facts.filter((f) => visible({ kind: "fact", id: f.id }));
+  const versions = story.versions.filter((v) =>
+    visible({ kind: "version", id: v.id }),
   );
-  for (const k of story.knowledge)
-    if (!knowledge.includes(k)) hidden.add(`knowledge:${k.id}`);
-  // Knowledge can name other knowledge; suspend the whole dependency chain.
-  for (;;) {
-    const kept = knowledge.filter((k) => visible(k.what));
-    if (kept.length === knowledge.length) break;
-    for (const k of knowledge)
-      if (!kept.includes(k)) hidden.add(`knowledge:${k.id}`);
-    knowledge = kept;
-  }
+  const knowledge = story.knowledge.filter((k) =>
+    visible({ kind: "knowledge", id: k.id }),
+  );
   const scenes = story.scenes
     .filter((s) => visible({ kind: "scene", id: s.id }))
     .map((s) => {
@@ -179,38 +177,7 @@ export function activeStory(story: Story): Story {
     },
   };
   sources.set(next, story);
-  projections.add(next);
   return next;
-}
-
-/** Check the independent marker even when the rest of a partially synced bible is invalid. */
-export function parseTrash(value: unknown): Result<TrashTarget[], string> {
-  if (!Array.isArray(value)) return err("Trash must be a list of identities.");
-  const seen = new Set<string>();
-  const targets: TrashTarget[] = [];
-  for (const item of value as unknown[]) {
-    if (typeof item !== "object" || item === null)
-      return err("Invalid Trash identity.");
-    const t = item as Record<string, unknown>;
-    if (
-      typeof t.kind !== "string" ||
-      !["scene", "actor", "object", "entity", "document"].includes(t.kind) ||
-      typeof t.id !== "string" ||
-      !t.id.trim() ||
-      t.id === "demiurge:world-scratchpad" ||
-      Object.keys(t).some((k) => !["kind", "id", "documentId"].includes(k)) ||
-      (t.documentId !== undefined &&
-        (typeof t.documentId !== "string" ||
-          !t.documentId.trim() ||
-          t.documentId === "demiurge:world-scratchpad"))
-    )
-      return err("Invalid Trash identity or document owner.");
-    const key = `${t.kind}:${t.id}`;
-    if (seen.has(key)) return err("Duplicate Trash identity.");
-    seen.add(key);
-    targets.push(t as TrashTarget);
-  }
-  return ok(targets);
 }
 
 export function trashMessage(
@@ -254,8 +221,12 @@ export function gapSuspended(
           (d.id === ref.id && d.relations.some((r) => missingDrive(r.to))),
       );
     case "event_unreferenced":
-      return source.scenes.some(
-        (s) => missingScene(s.id) && s.depicts.includes(ref.id),
+      return (
+        source.scenes.some((s) => s.depicts.includes(ref.id)) ||
+        source.drives.some((d) => d.origins.includes(ref.id)) ||
+        source.facts.some((f) =>
+          f.about.some((r) => r.kind === "event" && r.id === ref.id),
+        )
       );
     case "reader_question_never_opens": {
       const at = source.readerQuestions.find((q) => q.id === ref.id)?.opensAt;
@@ -269,33 +240,62 @@ export function gapSuspended(
 /** Writer-facing positions count active scenes; moves still edit the full graph. */
 export function canonicalMoveIndex(
   story: Story,
-  kind: "scene" | "book" | "chapter",
-  id: string,
-  index: number,
+  command: Extract<
+    import("./commands").StoryCommand,
+    { type: "moveScene" | "moveBook" | "moveChapter" }
+  >,
 ): Result<number, string> {
+  const { id, index } = command;
   const moving = (s: Story["scenes"][number]) =>
-    kind === "scene"
+    command.type === "moveScene"
       ? s.id === id
-      : kind === "book"
+      : command.type === "moveBook"
         ? s.bookId === id
         : s.chapterId === id;
-  const active = activeStory(story).scenes;
   const rest = story.scenes.filter((s) => !moving(s));
+  const active = activeStory(story).scenes;
   const visibleRest = active.filter((s) => !moving(s));
   if (!Number.isInteger(index) || index < 0 || index > visibleRest.length)
     return err(`index must be a whole number from 0 to ${visibleRest.length}`);
+
+  // Every boundary between these two visible neighbors has the requested
+  // index. Pick one inside the destination and outside other runs, even
+  // when a run starts or ends with scenes that are currently in Trash.
+  const previous = visibleRest[index - 1];
+  const next = visibleRest[index];
+  const left = previous ? rest.findIndex((s) => s.id === previous.id) + 1 : 0;
+  const right = next ? rest.findIndex((s) => s.id === next.id) : rest.length;
   const start = story.scenes.findIndex(moving);
-  const visibleIds = new Set(active.map((s) => s.id));
-  if (
-    start !== -1 &&
-    story.scenes.slice(0, start).filter((s) => visibleIds.has(s.id)).length ===
-      index
-  )
-    return ok(Math.min(start, rest.length));
-  const before = visibleRest[index];
-  return ok(
-    before === undefined
-      ? rest.length
-      : rest.findIndex((s) => s.id === before.id),
-  );
+  const original = story.scenes[start];
+  const book =
+    command.type === "moveBook"
+      ? undefined
+      : command.bookId === undefined
+        ? original?.bookId
+        : (command.bookId ?? undefined);
+  const chapter =
+    command.type !== "moveScene"
+      ? undefined
+      : command.chapterId === undefined
+        ? original?.chapterId
+        : (command.chapterId ?? undefined);
+  const inside = (key: "bookId" | "chapterId", target: string | undefined) => {
+    const populated =
+      target !== undefined && rest.some((s) => s[key] === target);
+    return (at: number) => {
+      const a = rest[at - 1]?.[key],
+        b = rest[at]?.[key];
+      return populated
+        ? a === target || b === target
+        : a === undefined || a !== b;
+    };
+  };
+  const inBook = inside("bookId", book);
+  const inChapter = inside("chapterId", chapter);
+  if (start >= left && start <= right && inBook(start) && inChapter(start))
+    return ok(start);
+  for (let at = right; at >= left; at--)
+    if (inBook(at) && inChapter(at)) return ok(at);
+  // Let the canonical command explain an invalid destination.
+  return ok(right);
 }

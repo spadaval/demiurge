@@ -229,7 +229,17 @@ export function createMemoryStorage(): StorageAdapter {
     snapshots,
     outlines: keyed("outlines", (record) => record.id, outlineRecords),
     timelines: keyed("timelines", (record) => record.id, timelineRecords),
-    storyRecords: keyed("storyRecords", (record) => record.id, storyRecords),
+    storyRecords: {
+      ...keyed<StoredStoryRecord>(
+        "storyRecords",
+        (record) => record.id,
+        storyRecords,
+      ),
+      listOfKind: (kind) =>
+        run({ operation: "list", collection: "storyRecords" }, () =>
+          structuredClone(sorted(storyRecords).filter((r) => r.kind === kind)),
+        ),
+    },
     agentRecords,
     talkRecords,
     batch: (writes) =>

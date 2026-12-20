@@ -297,45 +297,52 @@ test("resolution rejects a default removed after the initial registry read", asy
   registry.close();
 });
 
-test("a new reader leaves a v6 writer connected, then v6 cannot open the upgraded world as ordinary drafts", async () => {
-  const { factory, registry, start } = await fixture();
-  const name = worldDatabaseName("default");
-  let disconnected = false;
-  const writer = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = factory.open(name, 6);
-    open.onupgradeneeded = () => upgrade(open.result, 0, 6);
-    open.onsuccess = () => {
-      open.result.onversionchange = () => {
-        disconnected = true;
-        open.result.close();
+for (const version of [6, 7]) {
+  test(`a new reader leaves a v${version} writer connected, then v${version} cannot open upgraded documents`, async () => {
+    const { factory, registry, start } = await fixture();
+    const name = worldDatabaseName("default");
+    let disconnected = false;
+    const writer = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = factory.open(name, version);
+      open.onupgradeneeded = () => upgrade(open.result, 0, version);
+      open.onsuccess = () => {
+        open.result.onversionchange = () => {
+          disconnected = true;
+          open.result.close();
+        };
+        resolve(open.result);
       };
-      resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    expect((await start("", "reader")).isErr()).toBe(true);
+    expect(disconnected).toBe(false);
+    const record = {
+      id: "open",
+      title: "Last edit",
+      content: [],
+      updatedAt: 3,
     };
-    open.onerror = () => reject(open.error);
+    const transaction = writer.transaction("documents", "readwrite");
+    transaction.objectStore("documents").add(record);
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    writer.close();
+    const { storage } = (await start())._unsafeUnwrap();
+    expect((await storage.documents.load(record.id))._unsafeUnwrap()).toEqual(
+      record,
+    );
+    const error = await new Promise<string | undefined>((resolve, reject) => {
+      const open = factory.open(name, version);
+      open.onerror = () => resolve(open.error?.name);
+      open.onsuccess = () => {
+        open.result.close();
+        reject(new Error("Older build opened private prose"));
+      };
+    });
+    expect(error).toBe("VersionError");
+    storage.close();
+    registry.close();
   });
-  expect((await start("", "reader")).isErr()).toBe(true);
-  expect(disconnected).toBe(false);
-  const record = { id: "open", title: "Last edit", content: [], updatedAt: 3 };
-  const transaction = writer.transaction("documents", "readwrite");
-  transaction.objectStore("documents").add(record);
-  await new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-  });
-  writer.close();
-  const { storage } = (await start())._unsafeUnwrap();
-  expect((await storage.documents.load(record.id))._unsafeUnwrap()).toEqual(
-    record,
-  );
-  const error = await new Promise<string | undefined>((resolve, reject) => {
-    const open = factory.open(name, 6);
-    open.onerror = () => resolve(open.error?.name);
-    open.onsuccess = () => {
-      open.result.close();
-      reject(new Error("Older build opened private prose"));
-    };
-  });
-  expect(error).toBe("VersionError");
-  storage.close();
-  registry.close();
-});
+}

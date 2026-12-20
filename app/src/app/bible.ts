@@ -10,6 +10,7 @@ import {
 import type { Story } from "~/story/story";
 import { runStoryCommand, type StoryToolResult } from "~/story/tools";
 import { createStore, type Store } from "~/workspace/store";
+import { activeStory } from "../story/trash";
 import { describeStorageError } from "./environment";
 import { createPendingEdits } from "./pending-edits";
 
@@ -28,6 +29,7 @@ export type BibleState =
 export interface Bible {
   /** Direct record, scene and citation changes outside document autosave. */
   readonly edits: ReturnType<typeof createPendingEdits>;
+  /** The active view only. Commands load and edit the complete stored graph. */
   readonly state: Store<BibleState>;
   /**
    * Reads the bible again. A failed read keeps the last story shown, if
@@ -77,7 +79,7 @@ export function createBible(base: StorageAdapter): Bible {
       const loaded = await loadStory(storage);
       if (loaded.isOk()) {
         error.set(null);
-        state.set({ kind: "ready", story: loaded.value });
+        state.set({ kind: "ready", story: activeStory(loaded.value) });
         continue;
       }
       const message = describeBibleError(loaded.error);
@@ -143,6 +145,7 @@ export function watchStoryWrites(
       save: (record) => records.save(record).map(after),
       load: (key) => records.load(key),
       list: () => records.list(),
+      listOfKind: (kind) => records.listOfKind(kind),
       delete: (key) => records.delete(key).map(after),
       listTombstones: () => records.listTombstones(),
     },

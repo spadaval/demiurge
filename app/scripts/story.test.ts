@@ -1843,6 +1843,14 @@ test("CLI article removal preserves inbound links until restored", () => {
   expect(saved().scenes[0]?.actors).toEqual(["mara"]);
   expect(saved().scenes[0]?.plants).toEqual([{ kind: "object", id: "lamp" }]);
   expect(ok("show", "scene:arrival")).not.toContain("actor:mara");
+  ok("add-actor", "ivo", "Ivo");
+  ok("set-scene-actors", "arrival", "--add", "ivo");
+  ok("set-scene-links", "arrival", "plants", "--add", "actor:ivo");
+  expect(saved().scenes[0]?.actors).toEqual(["ivo", "mara"]);
+  expect(saved().scenes[0]?.plants).toEqual([
+    { kind: "actor", id: "ivo" },
+    { kind: "object", id: "lamp" },
+  ]);
   ok("restore-object", "lamp");
   ok("restore-actor", "mara");
   expect(ok("show", "scene:arrival")).toContain("Mara");

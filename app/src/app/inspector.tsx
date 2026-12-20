@@ -128,6 +128,7 @@ function resolveAt(story: Story, at: InspectorAt): InspectorAt {
 export function worldTabTitle(story: Story | null, at: InspectorAt): string {
   if (at.kind === "view") return viewTitle(at.view);
   if (at.kind === "unknown" || story === null) return "World";
+  story = activeStory(story);
   const ref = resolveRef(story, at.ref);
   return refExists(story, ref) ? recordName(story, ref) : "Removed record";
 }

@@ -302,6 +302,11 @@ export interface AgentRecordCollection extends Collection<StoredAgentRecord> {
   ): ResultAsync<StoredAgentRecord[], StorageError>;
 }
 
+export interface StoryRecordCollection extends Collection<StoredStoryRecord> {
+  /** Read ownership markers without loading the whole bible on every save. */
+  listOfKind(kind: string): ResultAsync<StoredStoryRecord[], StorageError>;
+}
+
 export interface TalkRecordCollection extends Collection<StoredTalkRecord> {
   /** The records of one topic, ascending by ID. */
   listForTopic(topicId: string): ResultAsync<StoredTalkRecord[], StorageError>;
@@ -400,7 +405,7 @@ export interface StorageAdapter {
    * Keyed by `id`. The world's story bible, one record per item; saved
    * through `src/story/store.ts`, which writes only the records that changed.
    */
-  readonly storyRecords: Collection<StoredStoryRecord>;
+  readonly storyRecords: StoryRecordCollection;
   /**
    * Keyed by `id`. Story agent sessions and their steps, written through
    * `src/agent/records.ts`, kept so a session can be inspected and replayed.

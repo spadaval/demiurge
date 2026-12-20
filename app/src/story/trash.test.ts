@@ -1,12 +1,21 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { prepareSuggestionCommand } from "../agent/bookkeeping";
 import { buildContextPacket } from "../agent/context";
+import { createBible } from "../app/bible";
+import { worldTabTitle } from "../app/inspector";
 import { createLayerSource } from "../app/layers";
 import { manuscriptView } from "../app/manuscript";
 import { createAppServices } from "../app/services";
+import {
+  detectProseSuggestions,
+  listInternalSources,
+  resolveInternalSource,
+} from "../app/sources-model";
 import { gatherWorldContext } from "../context/gather";
 import { draft, Repository } from "../history/repository";
+import { bibleScene } from "../layers/bible";
 import {
   openIndexedDbStorage,
   openRevisionStorage,
@@ -14,6 +23,7 @@ import {
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { exportWorld, importWorld } from "../storage/world-file";
+import { scopeName, topicScopeProblem } from "../talk/scope";
 import { createTimelineStore } from "../time/store";
 import { createStorageConnection } from "../workspace/connection";
 import { createWorkspace } from "../workspace/workspace";
@@ -32,7 +42,9 @@ import {
 import {
   addArticleDocument,
   executeStoryCommand,
+  executeStoryCommands,
   loadStory,
+  registerTrashGuard,
   saveStory,
   startSceneDocument,
   storyToRecords,
@@ -724,12 +736,13 @@ test("a removed legacy scene no longer discloses its facts to generation", async
     title: "Opening",
     summary: "",
   });
-  story = run(story, {
-    type: "setSceneDocument",
-    id: "opening",
-    documentId: "old-prose",
-  });
   story = run(story, { type: "removeScene", id: "opening" });
+  // The owner record can arrive with a link newer than the removal.
+  story = {
+    ...story,
+    scenes: story.scenes.map((s) => ({ ...s, documentId: "old-prose" })),
+  };
+  expect(trashedDocuments(activeStory(story)).has("old-prose")).toBe(true);
   (await saveStory(storage, story))._unsafeUnwrap();
   const world = createWorldStore(storage, {
     renameDocument: directRenameDocument(storage),
@@ -790,4 +803,258 @@ test("malformed Trash kinds refuse without coercing source data", () => {
       { kind: "actor", id: "a" },
     ]).isErr(),
   ).toBe(true);
+});
+
+test("a Trash backup refuses a downgrade and validates marker identities", async () => {
+  const storage = createMemoryStorage();
+  (
+    await executeStoryCommand(storage, {
+      type: "addScene",
+      id: "arrival",
+      title: "Arrival",
+      summary: "",
+    })
+  )._unsafeUnwrap();
+  (
+    await executeStoryCommand(storage, { type: "removeScene", id: "arrival" })
+  )._unsafeUnwrap();
+  const { parseWorldFile } = await import("../storage/world-file");
+  const records = (await storage.dump())._unsafeUnwrap();
+  const marker = records.storyRecords.find((r) => r.kind === "trash");
+  if (!marker) throw Error("Missing marker");
+  const { checkRecordKey } = await import("../sync/protocol");
+  expect(marker.id).toBe("trash/scene/arrival");
+  expect(checkRecordKey("storyRecords", marker.id, marker, "").isOk()).toBe(
+    true,
+  );
+  const file = JSON.parse((await exportWorld(storage))._unsafeUnwrap());
+  expect(file.version).toBe(5);
+  for (const version of [3, 4])
+    expect(parseWorldFile(JSON.stringify({ ...file, version })).isErr()).toBe(
+      true,
+    );
+  for (const record of [
+    { ...marker, id: "trash/scene/different" },
+    { ...marker, kind: "actor" },
+    {
+      ...marker,
+      data: { kind: "document", id: "arrival", documentId: "other" },
+    },
+  ]) {
+    const text = JSON.stringify({
+      ...file,
+      records: { ...records, storyRecords: [record] },
+    });
+    expect(parseWorldFile(text).isErr()).toBe(true);
+    expect(checkRecordKey("storyRecords", record.id, record, "").isErr()).toBe(
+      true,
+    );
+  }
+});
+
+test("editing visible scene relationships cannot drop or change suspended records", async () => {
+  const storage = createMemoryStorage();
+  (await saveStory(storage, lighthouse))._unsafeUnwrap();
+  (
+    await executeStoryCommand(storage, { type: "removeActor", id: "mara" })
+  )._unsafeUnwrap();
+  for (const [name, input] of [
+    ["removeDrive", { id: "keep-light" }],
+    ["updateDrive", { id: "keep-light", want: "Changed" }],
+    ["setScenePressures", { id: "arrival", pressures: ["keep-light"] }],
+    ["removeKnowledge", { id: "mara-knows" }],
+  ] as const)
+    expect(
+      (await executeStoryTool(storage, name, input))._unsafeUnwrap().ok,
+    ).toBe(false);
+  (
+    await executeStoryCommand(storage, {
+      type: "setSceneActors",
+      id: "arrival",
+      actors: ["ivo", "guild"],
+    })
+  )._unsafeUnwrap();
+  const after = (await loadStory(storage))._unsafeUnwrap();
+  expect(activeStory(after).scenes[0]?.actors).toEqual(["ivo", "guild"]);
+  expect(
+    run(after, { type: "restoreActor", id: "mara" }).scenes[0]?.actors,
+  ).toEqual(["ivo", "mara", "guild"]);
+});
+
+test("Gloss, Sources, Talk, stale titles and pending suggestions see only active records", async () => {
+  const story = run(run(lighthouse, { type: "removeActor", id: "mara" }), {
+    type: "removeScene",
+    id: "arrival",
+  });
+  const storage = createMemoryStorage();
+  (await saveStory(storage, story))._unsafeUnwrap();
+  const bible = createBible(storage);
+  await bible.refresh();
+  const state = bible.state.get();
+  if (state.kind !== "ready") throw Error(state.kind);
+  expect(state.story.scenes.some((s) => s.id === "arrival")).toBe(false);
+  expect(state.story.actors.some((a) => a.id === "mara")).toBe(false);
+  expect(bibleScene(story, "doc-arrival")).toBeNull();
+  expect(bibleScene(story, "doc-storm-night")?.position).toBe(1);
+  for (const ref of ["actor:mara", "scene:arrival"]) {
+    expect(listInternalSources(story).some((s) => s.key === ref)).toBe(false);
+    expect(resolveInternalSource(story, ref)).toBeNull();
+    expect(topicScopeProblem(story, { kind: "record", ref })).toBeDefined();
+    expect(scopeName(story, { kind: "record", ref }).removed).toBe(true);
+  }
+  expect(detectProseSuggestions(story, "doc-confession", "Mara")).toEqual([]);
+  expect(
+    worldTabTitle(story, {
+      kind: "record",
+      ref: { kind: "actor", id: "mara" },
+    }),
+  ).toBe("Removed record");
+  expect(
+    prepareSuggestionCommand(
+      {
+        kind: "summary",
+        id: "s",
+        title: "Mara",
+        text: "New",
+        subjects: [],
+        rationale: "",
+        command: { type: "updateActor", id: "mara", notes: "New" },
+      },
+      story,
+    ).isErr(),
+  ).toBe(true);
+  expect(
+    applyStoryCommand(story, {
+      type: "setSceneChapter",
+      id: "arrival",
+      book: "Book",
+      chapter: "Chapter",
+    }).isErr(),
+  ).toBe(true);
+});
+
+test("visible moves keep leading removed members inside their original book and chapter", () => {
+  let story = newStory("");
+  for (const command of [
+    { type: "addBook", id: "b1", title: "One" },
+    { type: "addBook", id: "b2", title: "Two" },
+    { type: "addChapter", id: "c1", title: "First", bookId: "b1" },
+    { type: "addChapter", id: "c2", title: "Second", bookId: "b2" },
+    { type: "addScene", id: "s1", title: "One", summary: "" },
+    { type: "addScene", id: "s2", title: "Two", summary: "" },
+    { type: "addScene", id: "s3", title: "Three", summary: "" },
+    { type: "moveScene", id: "s1", index: 0, bookId: "b1", chapterId: "c1" },
+    { type: "moveScene", id: "s2", index: 1, bookId: "b1", chapterId: "c1" },
+    { type: "moveScene", id: "s3", index: 2, bookId: "b2", chapterId: "c2" },
+    { type: "removeScene", id: "s1" },
+  ] satisfies import("./commands").StoryCommand[])
+    story = run(story, command);
+  for (const command of [
+    { type: "moveBook", id: "b2", index: 0 },
+    { type: "moveScene", id: "s3", index: 0, bookId: null, chapterId: null },
+    { type: "moveChapter", id: "c2", index: 0, bookId: "b1" },
+  ] satisfies import("./commands").StoryCommand[]) {
+    const restored = run(run(story, command), {
+      type: "restoreScene",
+      id: "s1",
+    });
+    expect(restored.scenes.map((s) => s.id)).toEqual(["s3", "s1", "s2"]);
+  }
+  const inside = run(story, {
+    type: "moveScene",
+    id: "s3",
+    index: 0,
+    bookId: "b1",
+    chapterId: "c1",
+  });
+  expect(inside.scenes.map((s) => s.id)).toEqual(["s1", "s3", "s2"]);
+});
+
+test("an editor refusing to close rolls back earlier guards before any batch writes", async () => {
+  const storage = createMemoryStorage();
+  (await saveStory(storage, lighthouse))._unsafeUnwrap();
+  const events: string[] = [];
+  registerTrashGuard(storage, (command) => {
+    if (command.type !== "removeActor" || command.id === "guild")
+      return errAsync({
+        kind: "invalid_command",
+        command: command.type,
+        message: "busy",
+      });
+    events.push(command.id);
+    return okAsync({
+      async afterCommit() {
+        events.push("commit");
+      },
+      async rollback() {
+        events.push(`reopen ${command.id}`);
+      },
+    });
+  });
+  const result = await executeStoryCommands(
+    storage,
+    ["mara", "ivo", "guild"].map((id) => ({ type: "removeActor", id })),
+  );
+  expect(result.isErr()).toBe(true);
+  expect(events).toEqual(["mara", "ivo", "reopen ivo", "reopen mara"]);
+  expect((await loadStory(storage))._unsafeUnwrap().trash).toEqual(
+    lighthouse.trash,
+  );
+});
+
+test("hidden drives and facts suspend event gaps and dependent facts regardless of storage order", () => {
+  let story = newStory("");
+  for (const command of [
+    { type: "addActor", id: "m", kind: "person", name: "M", notes: "" },
+    {
+      type: "addDrive",
+      id: "d",
+      actorId: "m",
+      want: "Stay",
+      stakes: "Home",
+      method: "Wait",
+    },
+    { type: "addEvent", id: "origin", label: "Origin", summary: "" },
+    { type: "addEvent", id: "claim", label: "Claim", summary: "" },
+    { type: "setDriveOrigins", id: "d", origins: ["origin"] },
+    {
+      type: "addFact",
+      id: "fact",
+      text: "Secret",
+      about: [
+        { kind: "actor", id: "m" },
+        { kind: "event", id: "claim" },
+      ],
+    },
+    {
+      type: "addFact",
+      id: "child",
+      text: "Dependent",
+      about: [{ kind: "fact", id: "fact" }],
+    },
+    { type: "removeActor", id: "m" },
+  ] satisfies import("./commands").StoryCommand[])
+    story = run(story, command);
+  story = { ...story, facts: [...story.facts].reverse() };
+  expect(activeStory(story).facts).toEqual([]);
+  expect(
+    applyStoryCommand(story, { type: "removeFact", id: "child" }).isErr(),
+  ).toBe(true);
+  expect(
+    storyGaps(story).filter((g) => g.kind === "event_unreferenced"),
+  ).toEqual([]);
+});
+
+test("editing an answer does not unlink the removed opening scene", () => {
+  const hidden = run(lighthouse, { type: "removeScene", id: "arrival" });
+  const edited = run(hidden, {
+    type: "setReaderQuestionScenes",
+    id: "why-ivo",
+    opensAt: null,
+    answeredAt: "storm-night",
+  });
+  const restored = run(edited, { type: "restoreScene", id: "arrival" });
+  expect(
+    restored.readerQuestions.find((q) => q.id === "why-ivo"),
+  ).toMatchObject({ opensAt: "arrival", answeredAt: "storm-night" });
 });
