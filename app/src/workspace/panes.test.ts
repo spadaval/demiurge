@@ -6,6 +6,7 @@ import {
   fitPaneWidths,
   focusPane,
   type KeyValueStore,
+  keepTab,
   loadTabs,
   mergePanes,
   moveTab,
@@ -35,8 +36,10 @@ function memoryKeyValue(): KeyValueStore & { data: Map<string, string> } {
 }
 
 /** a and b open in the one pane, b active. */
-const twoTabs = (): PanesState =>
-  openTabInPane(openTabInPane(NO_PANES, "a"), "b");
+function twoTabs(): PanesState {
+  const first = keepTab(openTabInPane(NO_PANES, "a"), "a");
+  return keepTab(openTabInPane(first, "b"), "b");
+}
 
 describe("panes", () => {
   test("split right opens the active tab in a new pane, which takes half the width and focus", () => {
@@ -138,18 +141,45 @@ describe("panes", () => {
     expect(again.activePaneId).toBe("p2");
   });
 
-  test("reports and individual records stay open for comparison", () => {
-    let state = openTabInPane(NO_PANES, "a");
-    state = openTabInPane(state, worldTab("cast"));
-    state = openTabInPane(state, "b");
+  test("the next page replaces the preview in its slot even after selecting a kept tab", () => {
+    let state = openTabInPane(selectTab(twoTabs(), "a"), worldTab("cast"));
+    state = selectTab(state, "b");
+    expect(state.panes[0]?.preview).toBe(worldTab("cast"));
+    state = openTabInPane(state, "c");
+    expect(state.panes[0]).toMatchObject({
+      open: ["a", "c", "b"],
+      active: "c",
+      preview: "c",
+    });
+    state = keepTab(state, "c");
     state = openTabInPane(state, worldTab("event:wreck"));
     expect(state.panes[0]?.open).toEqual([
       "a",
-      worldTab("cast"),
-      "b",
+      "c",
       worldTab("event:wreck"),
+      "b",
     ]);
-    expect(activeTab(state)).toBe(worldTab("event:wreck"));
+    expect(
+      closeTabInPanes(state, worldTab("event:wreck")).panes[0]?.preview,
+    ).toBeUndefined();
+  });
+
+  test("each pane restores its own preview and moving it keeps it", () => {
+    const store = memoryKeyValue();
+    const left = openTabInPane(twoTabs(), "c");
+    const split = openToSide(left, "d", { canSplit: true });
+    saveTabs(store, "w", split);
+    const restored = loadTabs(store, "w");
+    expect(restored.panes.map((p) => p.preview)).toEqual(["c", "d"]);
+    const moved = transferTab(restored, {
+      from: "p1",
+      to: "p2",
+      id: "c",
+      slot: 0,
+    });
+    expect(moved.panes.map((p) => p.preview)).toEqual([undefined, "d"]);
+    expect(openTabInPane(moved, "e").panes[1]?.open).toEqual(["c", "e"]);
+    expect(moveTab(left, "p1", "c", 0).panes[0]?.preview).toBeUndefined();
   });
 
   test("merged, the panes read as one group: left pane's tabs first, the focused pane's active tab active", () => {

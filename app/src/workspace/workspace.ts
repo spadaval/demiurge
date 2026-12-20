@@ -17,12 +17,14 @@ import {
   focusPane,
   isSheetTab,
   type KeyValueStore,
+  keepTab,
   loadTabs,
   moveTab,
   openElsewhere,
   openTabInPane,
   openToSide,
   type PanesState,
+  paneOf,
   resizePanes,
   saveTabs,
   selectTab,
@@ -108,6 +110,8 @@ export interface WorkspaceCommands {
    * (`selectTab`).
    */
   selectTab(tab: string): void;
+  /** Keep a preview open after the writer interacts with it. */
+  keepTab(tab: string, paneId?: string): void;
   transferTab(transfer: TabTransfer): void;
   moveTab(paneId: string, id: string, index: number): void;
   /**
@@ -248,6 +252,16 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   const setTabs = (next: PanesState) => {
     if (next === tabs.get()) return;
+    // A preview can disappear before its editor finishes loading. Detach
+    // its hold now so the stale load cannot put it back. An explicit close
+    // already took the hold and handles its own save and release.
+    for (const { preview } of tabs.get().panes) {
+      if (preview === undefined) continue;
+      const held = tabHolds.get(preview);
+      if (!held || next.panes.some((p) => p.open.includes(preview))) continue;
+      tabHolds.delete(preview);
+      held.release();
+    }
     tabs.set(next);
     // The tab list in storage is the writer tab's; a read-only tab keeps its
     // own in memory only.
@@ -285,6 +299,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     }).map((session) => {
       // Taken: a later session of the document loads what this one saves.
       if (session.editor === editor) provided.delete(documentId);
+      // Includes edits outside the page, such as a rename from the sidebar.
+      session.status.subscribe(() => {
+        if (session.hasUnsavedChanges()) commands.keepTab(documentId);
+      });
       sessions.set(documentId, session);
       syncLoaded();
       options.onSessionLoaded?.(session);
@@ -311,7 +329,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
    * open during the close's save takes a lease of its own, and the close then
    * leaves the tab alone.
    */
-  const tabLeases = new Map<string, Lease>();
+  const tabHolds = new Map<string, ReturnType<typeof hold>>();
 
   const takeLease = (documentId: string): Lease => {
     holds.set(documentId, (holds.get(documentId) ?? 0) + 1);
@@ -364,10 +382,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     }
   };
 
-  const hold = (documentId: string): DocumentHold => {
+  const hold = (documentId: string) => {
     const { lease, session } = acquire(documentId);
     let released = false;
     return {
+      lease,
       session,
       release() {
         if (released) return;
@@ -414,14 +433,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     openDocument(documentId, paneOptions = {}) {
-      const existing = tabLeases.get(documentId);
-      const acquired = existing ? null : acquire(documentId);
-      const lease = existing ?? acquired?.lease;
-      if (acquired) tabLeases.set(documentId, acquired.lease);
-      const current = () => tabLeases.get(documentId) === lease;
-      return (acquired ? acquired.session : loadSession(documentId))
+      const target = paneOf(tabs.get(), paneOptions.paneId);
+      const loadingTab =
+        paneOptions.background && target.open.includes(documentId);
+      const held = tabHolds.get(documentId) ?? hold(documentId);
+      tabHolds.set(documentId, held);
+      const current = () => tabHolds.get(documentId) === held;
+      return held.session
         .mapErr((error): CommandError => {
-          if (acquired && current()) tabLeases.delete(documentId);
+          if (current()) tabHolds.delete(documentId);
           // A tab whose document is gone is dropped rather than kept broken.
           if (error.kind === "not_found") {
             setTabs(closeTabInPanes(tabs.get(), documentId));
@@ -433,7 +453,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (!current()) {
             return errAsync({ kind: "closed" as const, documentId });
           }
-          setTabs(openTabInPane(tabs.get(), documentId, paneOptions));
+          // An existing tab may have moved or been replaced in just one pane.
+          if (!loadingTab)
+            setTabs(openTabInPane(tabs.get(), documentId, paneOptions));
           return okAsync(session);
         });
     },
@@ -452,6 +474,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
     selectTab(tab) {
       setTabs(selectTab(tabs.get(), tab));
+    },
+
+    keepTab(tab, paneId) {
+      setTabs(keepTab(tabs.get(), tab, paneId));
     },
 
     moveTab(paneId, id, index) {
@@ -489,8 +515,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         setTabs(closeTabInPanes(tabs.get(), documentId, paneId));
         return okAsync(tabs.get());
       }
-      const lease = tabLeases.get(documentId);
-      tabLeases.delete(documentId);
+      const held = tabHolds.get(documentId);
+      tabHolds.delete(documentId);
       // Let a load in progress finish first, so its session is released too.
       const loaded = (loading.get(documentId) ?? okAsync(undefined))
         .map(() => undefined)
@@ -501,8 +527,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           return session ? flushed(session) : okAsync(undefined);
         })
         .andThen(() => {
-          lease?.release();
-          if (tabLeases.has(documentId)) {
+          held?.lease.release();
+          if (tabHolds.has(documentId)) {
             return errAsync({ kind: "still_open" as const, documentId });
           }
           setTabs(closeTabInPanes(tabs.get(), documentId));
@@ -512,9 +538,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (error.kind === "still_open") return error;
           // Not closed: give the tab its lease back, unless it was reopened
           // meanwhile with a lease of its own.
-          if (lease) {
-            if (tabLeases.has(documentId)) lease.release();
-            else tabLeases.set(documentId, lease);
+          if (held) {
+            if (tabHolds.has(documentId)) held.lease.release();
+            else tabHolds.set(documentId, held);
           }
           return error;
         });

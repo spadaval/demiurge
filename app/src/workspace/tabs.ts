@@ -18,6 +18,8 @@ export interface TabsState {
 /** A pane: a tab group with an ID and its share of the main area's width. */
 export interface PaneGroup extends TabsState {
   readonly id: string;
+  /** The one tab the next new page may replace. Older saved tabs are kept. */
+  readonly preview?: string | undefined;
   /**
    * The pane's width as a weight: panes share the main area in proportion
    * to their sizes. Any positive number; only the ratios matter.
@@ -73,7 +75,7 @@ export const worldTab = (at: string) => `${WORLD_PREFIX}${at}`;
 export const worldTabAt = (id: string) =>
   id.startsWith(WORLD_PREFIX) ? id.slice(WORLD_PREFIX.length) : null;
 
-/** Keep each open record and report available for comparison. */
+/** Insert after the active tab, or activate a tab already in the strip. */
 export function openTab(state: TabsState, id: string): TabsState {
   if (state.open.includes(id)) {
     return state.active === id ? state : { ...state, active: id };
@@ -139,18 +141,34 @@ export const mergePanes = (state: PanesState): TabsState => ({
 const replacePane = (
   state: PanesState,
   paneId: string,
-  update: (pane: PaneGroup) => TabsState,
+  update: (pane: PaneGroup) => PaneGroup,
 ): PanesState => {
   const pane = paneOf(state, paneId);
   const next = update(pane);
-  if (next.open === pane.open && next.active === pane.active) return state;
+  if (next === pane) return state;
   return {
     ...state,
-    panes: state.panes.map((p) =>
-      p.id === pane.id ? { ...p, open: next.open, active: next.active } : p,
-    ),
+    panes: state.panes.map((p) => (p === pane ? next : p)),
   };
 };
+
+const clearPreview = (pane: PaneGroup, id: string): PaneGroup =>
+  pane.preview === id ? { ...pane, preview: undefined } : pane;
+
+/** Keep a preview in its pane, or in every pane for a shared document edit. */
+export function keepTab(
+  state: PanesState,
+  id: string,
+  paneId?: string,
+): PanesState {
+  let next = state;
+  for (const pane of state.panes) {
+    if (pane.preview === id && (paneId === undefined || paneId === pane.id)) {
+      next = replacePane(next, pane.id, (p) => clearPreview(p, id));
+    }
+  }
+  return next;
+}
 
 /** Reordering never closes a document, changes focus or mounts another editor. */
 export function moveTab(
@@ -172,7 +190,10 @@ export function moveTab(
   const open = [...pane.open];
   open.splice(from, 1);
   open.splice(index, 0, id);
-  return replacePane(state, paneId, () => ({ ...pane, open }));
+  return replacePane(state, paneId, (p) => ({
+    ...clearPreview(p, id),
+    open,
+  }));
 }
 
 /** Gives focus to `paneId`. */
@@ -184,8 +205,8 @@ export function focusPane(state: PanesState, paneId: string): PanesState {
 
 /**
  * Opens `id` in a pane (the focused one by default) and makes it that
- * pane's active tab. With `background`, a tab already open there is left as
- * it is, and a tab that isn't is added without becoming active.
+ * pane's active tab. A new page replaces its preview. With `background`,
+ * leave an existing tab alone and add a missing one without selecting it.
  */
 export function openTabInPane(
   state: PanesState,
@@ -193,13 +214,20 @@ export function openTabInPane(
   options: { readonly paneId?: string; readonly background?: boolean } = {},
 ): PanesState {
   return replacePane(state, paneOf(state, options.paneId).id, (pane) => {
-    if (!options.background) return openTab(pane, id);
-    if (pane.open.includes(id)) return pane;
-    const opened = openTab(pane, id);
-    return {
-      open: opened.open,
-      active: pane.active === null ? id : pane.active,
-    };
+    if (pane.open.includes(id)) {
+      return options.background || pane.active === id
+        ? pane
+        : { ...pane, active: id };
+    }
+    if (options.background) {
+      return { ...pane, ...openTab(pane, id), active: pane.active ?? id };
+    }
+    // Reuse the slot even when the writer switched to a kept tab meanwhile.
+    const open =
+      pane.preview === undefined
+        ? openTab(pane, id).open
+        : pane.open.map((tab) => (tab === pane.preview ? id : tab));
+    return { ...pane, open, active: id, preview: id };
   });
 }
 
@@ -251,7 +279,10 @@ export function closeTabInPanes(
   for (const pane of state.panes) {
     if (paneId !== undefined && pane.id !== paneId) continue;
     if (!pane.open.includes(id)) continue;
-    next = replacePane(next, pane.id, (p) => closeTab(p, id));
+    next = replacePane(next, pane.id, (p) => ({
+      ...clearPreview(p, id),
+      ...closeTab(p, id),
+    }));
     if (paneOf(next, pane.id).open.length === 0)
       next = closePane(next, pane.id);
   }
@@ -273,7 +304,12 @@ const newPaneId = (state: PanesState) => {
  * A new pane to the right of `paneId` holding `tab`, taking half that
  * pane's width and the focus.
  */
-function paneRightOf(state: PanesState, paneId: string, tab: string) {
+function paneRightOf(
+  state: PanesState,
+  paneId: string,
+  tab: string,
+  preview = false,
+) {
   const source = paneOf(state, paneId);
   const id = newPaneId(state);
   const half = source.size / 2;
@@ -281,7 +317,13 @@ function paneRightOf(state: PanesState, paneId: string, tab: string) {
     pane.id === source.id
       ? [
           { ...pane, size: half },
-          { id, open: [tab], active: tab, size: half },
+          {
+            id,
+            open: [tab],
+            active: tab,
+            size: half,
+            preview: preview ? tab : undefined,
+          },
         ]
       : [pane],
   );
@@ -316,7 +358,11 @@ export function transferTab(
   if (from === to) return moveTab(state, from, id, index);
   const open = dest.open.filter((t) => t !== id);
   open.splice(index, 0, id);
-  const next = replacePane(state, to, () => ({ open, active: id }));
+  const next = replacePane(state, to, (p) => ({
+    ...clearPreview(p, id),
+    open,
+    active: id,
+  }));
   return focusPane(closeTabInPanes(next, id, from), to);
 }
 
@@ -328,7 +374,11 @@ export function transferTab(
 export function splitRight(state: PanesState, paneId?: string): PanesState {
   const source = paneOf(state, paneId);
   if (source.active === null) return state;
-  return paneRightOf(state, source.id, source.active);
+  return paneRightOf(
+    keepTab(state, source.active, source.id),
+    source.id,
+    source.active,
+  );
 }
 
 /**
@@ -356,7 +406,7 @@ export function openToSide(
   const source = paneOf(state, options.paneId).id;
   const beside = paneBeside(state, source);
   if (beside === null && options.canSplit) {
-    return paneRightOf(state, source, tab);
+    return paneRightOf(state, source, tab, true);
   }
   const target = beside ?? source;
   return focusPane(openTabInPane(state, tab, { paneId: target }), target);
@@ -517,6 +567,9 @@ export function loadTabs(store: KeyValueStore, worldId: string): PanesState {
     panes.push({
       id,
       open: group.open,
+      ...(typeof pane.preview === "string" && group.open.includes(pane.preview)
+        ? { preview: pane.preview }
+        : {}),
       active: group.active ?? group.open[0] ?? null,
       size,
     });

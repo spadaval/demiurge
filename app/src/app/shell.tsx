@@ -677,6 +677,10 @@ function Pane({
     editorKey === null ||
     merged ||
     livePane(state, story, editorKey) === pane.id;
+  const keep = () => {
+    if (tab !== null && (merged || pane.preview === tab))
+      workspace.commands.keepTab(tab, merged ? undefined : pane.id);
+  };
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = () => {
     if (!merged) workspace.commands.focusPane(pane.id);
@@ -702,7 +706,7 @@ function Pane({
             onMessage={setMessage}
           />
           {documentId && <StoryTimeStamp active={documentId} />}
-          <div className="masthead-controls">
+          <div className="masthead-controls" onClickCapture={keep}>
             {topic && <NextTurnAction id={topic} className="button" />}
             <TalkAction tab={tab} />
             {documentId && live && <LayersControl documentId={documentId} />}
@@ -757,7 +761,17 @@ function Pane({
             )}
           </div>
         )}
-        <div className="page">
+        <div
+          className="page"
+          onPointerDownCapture={keep}
+          onClickCapture={keep}
+          onInputCapture={keep}
+          onChangeCapture={keep}
+          onKeyDownCapture={(event) => {
+            if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key))
+              keep();
+          }}
+        >
           <SheetView
             tab={tab}
             paneId={merged ? undefined : pane.id}
@@ -824,6 +838,7 @@ function TabStrip({
 }) {
   const { workspace, manuscript, generation, talk, bible } = useServices();
   const topics = useStore(talk.topics);
+  const panes = useStore(workspace.tabs).panes;
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const story = useStore(bible.state);
@@ -861,7 +876,8 @@ function TabStrip({
     const elsewhere =
       paneId !== undefined && openElsewhere(workspace.tabs.get(), id, paneId);
     if (topic !== null && !elsewhere) {
-      // A topic never sent is discarded with its tab; a running turn stops.
+      // Only an explicit close discards a draft. After a preview is replaced,
+      // Back and Talk about the same subject can still return to it.
       talk.stop(topic);
       talk.discardDraft(topic);
     }
@@ -973,6 +989,13 @@ function TabStrip({
                     ? `World › ${articleKindLabel(story.story, article.ref)}`
                     : "";
         const current = isActive && focused;
+        const preview = panes.some(
+          (p) => p.preview === id && (paneId === undefined || p.id === paneId),
+        );
+        const keep = () => workspace.commands.keepTab(id, paneId);
+        const hint = preview
+          ? "Preview. Double-click or press Enter to keep open."
+          : undefined;
         return (
           <div
             key={id}
@@ -987,6 +1010,7 @@ function TabStrip({
                 )
               : {})}
             data-active={isActive}
+            data-preview={preview ? "" : undefined}
             data-current={current ? "" : undefined}
           >
             <Link
@@ -994,13 +1018,17 @@ function TabStrip({
               {...(!paneId || !dnd
                 ? { draggable: false }
                 : dnd.drag({ id, from: paneId }))}
+              onDoubleClick={preview ? keep : undefined}
+              aria-description={hint}
               title={
                 [crumb, titleOf(id)].filter(Boolean).join(" › ") +
+                (hint ? ` · ${hint}` : "") +
                 (paneId
                   ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
                   : "")
               }
               onKeyDown={(e) => {
+                if (preview && e.key === "Enter") keep();
                 if (
                   !paneId ||
                   !e.altKey ||
