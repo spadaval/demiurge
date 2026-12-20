@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-8ry7
 title: Choose providers and models together on one Settings page
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
