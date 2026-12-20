@@ -360,8 +360,12 @@ test("model selection expands inline, returns focus and leaves other Settings co
   expect(writing?.getAttribute("aria-expanded")).toBe("true");
   const search = query<HTMLInputElement>(".model-search input");
   expect(document.activeElement).toBe(search);
+  // Clicks on the heading or padding can focus the panel itself.
+  expect(panel?.getAttribute("tabindex")).toBe("-1");
+  panel?.focus();
+  expect(document.activeElement).toBe(panel);
   await act(async () => {
-    search?.dispatchEvent(
+    document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "Escape",
         bubbles: true,

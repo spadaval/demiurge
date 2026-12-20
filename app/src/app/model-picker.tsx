@@ -139,6 +139,7 @@ function ModelMenu({
       className="model-menu"
       ref={panel}
       id={id}
+      tabIndex={-1}
       aria-label={`${label} model`}
     >
       <div className="model-browser">
