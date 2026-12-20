@@ -48,11 +48,13 @@ Reproduced directly against `47d92e6a6a7d` via `bun -e`. Fix by advancing follow
 ## Finding 2: Useful: `StartSceneProse` keeps stale error and pending state across scene-to-scene navigation
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed at 1789e0a and verified in c335476. Keying StartSceneProse by scene ID keeps an aborted first save on Quiet from showing an error on Arrival.
 
 In `app/src/app/inspector.tsx:2023`, `<StartSceneProse sceneId={subject.id} />` is not keyed by `subject.id` (unlike `RecordEdits` at line 2040). Navigating directly from one planned scene whose `Start writing` failed (or is still pending) to another planned scene reuses the mounted component, leaving the previous scene's error alert or `"Opening…"` state visible on the new scene. Keying it by `subject.id` isolates per-scene state.
 
 ## Finding 3: Useful: `ManuscriptPlan` lists Book and Chapter parent options in storage order rather than outline order
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed at 1789e0a and verified in c335476. Both destination menus follow the outline after reordering, with regression coverage in sidebar.app.test.tsx.
 
 In `app/src/app/manuscript-plan.tsx:246-250` and `app/src/app/manuscript-plan.tsx:265-271`, the `Book` and `Chapter` selects iterate `story.books` and `story.chapters.filter(...)` in storage/creation order instead of `containersInOrder(...)` (already imported on line 4 and used for `peers` on line 99). After reordering books or chapters—especially with repeated titles—the `· 1` / `· 2` suffixes in the parent dropdowns can disagree with the order displayed in the sidebar.

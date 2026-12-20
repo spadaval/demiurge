@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zqqn
 title: Article backlinks number scenes 1, 2 where the sidebar, tab and margin say 1.1, 2.1
-status: open
+status: done
 mission: null
 labels:
 - ui
@@ -29,3 +29,7 @@ The sidebar, a scene's tab and its margin number a scene inside a chaptered book
 ## Scope
 
 In: `app/src/app/inspector.tsx`, `app/src/app/manuscript.ts`, `DESIGN.md` and tests.
+
+## Report
+
+Fixed in worldcrafter-1p7u at c335476. DESIGN.md specifies one manuscript number for each scene across views. sidebar.app.test.tsx checks 2.1 in the sidebar and on the article backlink in a two-chapter book.
