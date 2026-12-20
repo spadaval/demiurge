@@ -13,7 +13,9 @@ import { errAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
+import { streamed, streamedToolCalls } from "~/agent/stub-llm";
 import { createProviderStore } from "~/generate/providers";
+import type { ChatMessage, Fetch, JsonObject } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { createStorageConnection } from "~/workspace/connection";
@@ -92,6 +94,7 @@ async function render(
   path: string,
   options: {
     settings?: KeyValueStore;
+    fetch?: Fetch;
     storage?: StorageAdapter;
     readOnly?: boolean;
   } = {},
@@ -117,6 +120,7 @@ async function render(
   const services: AppServices = await createAppServices({
     workspace,
     keyValue: settings,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
     layerSource: createLayerSource(),
     environment: {
       role: options.readOnly ? "reader" : "writer",
@@ -311,6 +315,84 @@ async function choose(
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
+
+test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
+  const baseUrl = "https://api.nano-gpt.com/api/v1";
+  const model = "deepseek/deepseek-v4.1-flash-1214-uncensored";
+  const replies = [
+    streamedToolCalls({ name: "wiki", args: {}, id: "lookup" }),
+    streamed(["No articles yet."]),
+    streamed(["Try the lighthouse."]),
+  ];
+  const requests: { url: string; headers: Headers; body: JsonObject }[] = [];
+  const { services, settings } = await render("/settings", {
+    fetch: async (url, init) => {
+      const body = JSON.parse(String(init.body)) as JsonObject;
+      requests.push({ url, headers: new Headers(init.headers), body });
+      const respond = replies.shift();
+      if (!respond) throw new Error("Unexpected request");
+      return respond(body);
+    },
+  });
+  const providers = section("models");
+  await choose(providers?.querySelector("select"), "NanoGPT");
+  expect(field("API key", providers)?.required).toBe(true);
+  await type(field("API key", providers), "test-nano-key");
+  await click(button("Save", providers));
+  const restored = createProviderStore(settings, "w1");
+  for (const role of Object.values(restored.profiles)) {
+    expect(role.get()).toMatchObject({
+      label: "NanoGPT",
+      baseUrl,
+      kind: "generic",
+      model,
+    });
+    expect(role.get()?.layout ?? "chat").toBe("chat");
+  }
+
+  const { talk } = services;
+  await act(async () => {
+    const id = talk.draft({ kind: "world" });
+    expect(await talk.start(id, "The coast", "Check the wiki.")).toBe(true);
+    expect(await talk.send(id, "Where should we start?")).toBe(true);
+  });
+  expect(requests).toHaveLength(3);
+  const bodies = requests.map((request) => {
+    expect(request.url).toBe(`${baseUrl}/chat/completions`);
+    expect(request.headers.get("authorization")).toBe("Bearer test-nano-key");
+    const { body } = request;
+    expect(body.model).toBe(model);
+    expect(body.provider).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain("test-nano-key");
+    return body;
+  });
+  const [first, second, third] = bodies.map((b) => b.messages as ChatMessage[]);
+  if (!first || !second || !third) throw new Error("Missing chat");
+  expect(bodies[0]?.tools).toContainEqual(
+    expect.objectContaining({
+      function: expect.objectContaining({ name: "wiki" }),
+    }),
+  );
+  expect(bodies[1]?.tools).toEqual(bodies[0]?.tools);
+  expect(second.slice(0, first.length)).toEqual(first);
+  expect(second.slice(first.length)).toMatchObject([
+    {
+      role: "assistant",
+      tool_calls: [{ id: "lookup", function: { name: "wiki" } }],
+    },
+    { role: "tool", tool_call_id: "lookup" },
+  ]);
+  expect(third.slice(0, second.length)).toEqual(second);
+  expect(third.at(-1)?.content).toEndWith("Where should we start?");
+  await click(button("Writing", query(".settings-index")));
+  await type(field("Model override", section("writing")), "another/model");
+  await click(button("Save", section("writing")));
+  expect(services.generation.profile.get()?.model).toBe("another/model");
+  expect(services.models.agent.get()?.model).toBe(model);
+  await click(button("Providers", query(".settings-index")));
+  await choose(providers?.querySelector("select"), "OpenRouter");
+  expect(field("API key", providers)?.value).toBe("");
+});
 
 test("add a second provider to two roles, activate it for one, and keep their assignments on reload", async () => {
   const settings = withProfile();
