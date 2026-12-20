@@ -74,3 +74,7 @@ In disposable Chromium worlds at 320, 860 and 1,400 pixels:
 - Held the first prose link refresh, typed a second sentence and verified the document transaction committed both sentences before releasing the read. Reload returned both in the same linked document.
 
 The final `bun run check` passed TypeScript, Biome and 2,502 tests across 129 files. Existing React act warnings remain in other suites. These local trials do not verify physical devices, live sync or deployed service workers.
+
+### Responses
+
+- 1-sw9j.1: fixed in 25a5157b11c630bb3cf6d11cdaf06a9fd010e125
