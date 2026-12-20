@@ -55,5 +55,6 @@ Fix: include each article's authored `aliases` alongside `legacyAliases` in `ent
 ## Finding 2: Useful: Chapter types and validation accept book-only `CraftMetadata` fields
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in bc2c1dd. Only Book carries craft metadata. The reader rejects those fields on chapters and metadata.test.ts covers this. Review 2-zjte verified the fix.
 
 `app/src/story/containers.ts:6-21` intersects `CraftMetadata` onto `Container` (which `Chapter` inherits via `Container & { bookId?: string }`), and `checkContainer()` in `app/src/story/story.ts:850-910` accepts `CRAFT_FIELDS` on both books and chapters (`chapter = true`). However, `setBookMetadata`, `render --section craft`, and `docs/rebuild/authored-metadata.md` define `summary`, `genre`, `style`, `tense`, `pov`, and `eraNotes` solely for the world and books (chapters already carry `synopsis`, `notes`, `status`, and `wordTarget`). Narrowing `CraftMetadata` to `Book` (`Book = Container & CraftMetadata`, omitting `CRAFT_FIELDS` in `checkContainer` when `chapter` is true) would keep the persisted schema aligned with the documented contract.
