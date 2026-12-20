@@ -271,8 +271,8 @@ function Drafts({ active }: { active: string | null }) {
 function WorldSection() {
   return (
     <WikiTree>
-      {({ actions, body }) => (
-        <SidebarSection id="world" title="World Wiki" actions={actions}>
+      {(body) => (
+        <SidebarSection id="world" title="World Wiki">
           {body}
         </SidebarSection>
       )}

@@ -1,15 +1,3 @@
-import {
-  FilePlus2,
-  FileText,
-  Folder,
-  FolderInput,
-  FolderOpen,
-  FolderPlus,
-  Pencil,
-  Trash2,
-} from "lucide-react";
-import { useReloadGuard } from "~/workspace/reload-guard";
-import { useRowDrag } from "./drag";
 /**
  * The World Wiki's folder tree in the sidebar's World section (DESIGN.md,
  * Sidebar, "World"): folders in their order, each with its articles, and articles in
@@ -33,6 +21,7 @@ import { nanoid } from "platejs";
 import {
   type CSSProperties,
   type FormEvent,
+  type HTMLAttributes,
   type ReactNode,
   useEffect,
   useMemo,
@@ -42,14 +31,22 @@ import {
 import type { StoryCommand } from "~/story/commands";
 import { formatRef } from "~/story/refs";
 import type { StoryStoreError } from "~/story/store";
-import type { Ref, Story, WikiFolder } from "~/story/story";
+import {
+  type Ref,
+  refExists,
+  type Story,
+  type WikiFolder,
+} from "~/story/story";
 import {
   type ArticleKind,
+  defaultFolder,
   type WikiArticle,
   type WikiTreeFolder,
   wikiTree,
 } from "~/story/wiki";
+import { useReloadGuard } from "~/workspace/reload-guard";
 import { Chevron } from "./chevron";
+import { useRowDrag } from "./drag";
 import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 
@@ -72,13 +69,18 @@ type Target =
   | { kind: "folder"; folder: WikiFolder }
   | { kind: "article"; ref: Ref; name: string };
 
-/** The one form open in the tree, if any. */
+type Draft = {
+  kind: "create";
+  inside: string | null;
+  name: string;
+  article: ArticleKind | null;
+  // Undefined follows the type until the writer specifies a destination.
+  destination: string | null | undefined;
+};
+
 type Mode =
-  | { kind: "newFolder" }
-  | { kind: "newArticle" }
-  | { kind: "rename"; target: Target }
-  | { kind: "move"; target: Target }
-  | { kind: "delete"; target: Target };
+  | Draft
+  | { kind: "actions" | "rename" | "move" | "delete"; target: Target };
 
 /** What the last action came to, shown above the tree until dismissed. */
 type Outcome = { kind: "done" | "error"; text: string; lines?: string[] };
@@ -92,15 +94,60 @@ export function articleRef(article: WikiArticle): Ref {
   return { kind: article.kind, id: article.record.id };
 }
 
-/** Folders in tree order, each with its depth, for the move and new forms. */
+type Destination = {
+  folder: WikiFolder;
+  path: string;
+  ancestors: string[];
+};
+
 function flatFolders(
   folders: readonly WikiTreeFolder[],
-  depth = 0,
-): { folder: WikiFolder; depth: number }[] {
-  return folders.flatMap((node) => [
-    { folder: node.folder, depth },
-    ...flatFolders(node.folders, depth + 1),
-  ]);
+  ancestors: string[] = [],
+  prefix = "",
+): Destination[] {
+  return folders.flatMap(({ folder, folders }) => {
+    const path = prefix + folder.name;
+    return [
+      { folder, path, ancestors },
+      ...flatFolders(folders, [...ancestors, folder.id], `${path} / `),
+    ];
+  });
+}
+
+function suggestedKind(
+  story: Story,
+  folders: Destination[],
+  inside: string,
+): ArticleKind {
+  const ancestors =
+    folders.find((f) => f.folder.id === inside)?.ancestors ?? [];
+  for (const id of [inside, ...ancestors.slice().reverse()]) {
+    const match = ARTICLE_KINDS.find(
+      (k) => defaultFolder(story, k.kind) === id,
+    );
+    if (match) return match.kind;
+  }
+  return "note";
+}
+
+function targetName(target: Target) {
+  return target.kind === "folder" ? target.folder.name : target.name;
+}
+
+function parentOf(target: Target, story: Story) {
+  return target.kind === "folder"
+    ? target.folder.parentId
+    : articleFolder(story, target.ref);
+}
+
+function canMove(target: Target, to: Destination | null, story: Story) {
+  if (parentOf(target, story) === (to?.folder.id ?? null)) return false;
+  return (
+    target.kind !== "folder" ||
+    !to ||
+    (target.folder.id !== to.folder.id &&
+      !to.ancestors.includes(target.folder.id))
+  );
 }
 
 function describeError(error: StoryStoreError): string {
@@ -114,47 +161,165 @@ function describeError(error: StoryStoreError): string {
   }
 }
 
-/**
- * The tree, given to `children` in two parts so the sidebar can set them in
- * its World section: the heading's "+ Folder" and "+ Article" (null when
- * the world can't be written), and the body under it.
- */
 export function WikiTree({
   children,
 }: {
-  children: (parts: { actions: ReactNode; body: ReactNode }) => ReactNode;
+  children(body: ReactNode): ReactNode;
 }) {
   const { bible, workspace, sidebar } = useServices();
   const state = useStore(bible.state);
   const story = state.kind === "ready" ? state.story : null;
   const tree = useMemo(() => (story ? wikiTree(story) : null), [story]);
   const navigate = useNavigate();
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<Target | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [pending, setPending] = useState(false);
   const writable = !workspace.readOnly && story !== null;
+  const folders = useMemo(
+    () => (tree ? flatFolders(tree.folders) : []),
+    [tree],
+  );
+  const wiki = useRef<HTMLFieldSetElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const draft = mode?.kind === "create" ? mode : null;
+  useReloadGuard(
+    draft?.name ? "Save or cancel the new Wiki item before reloading." : null,
+  );
 
-  // Home's "New article" opens the form here.
+  useEffect(() => {
+    if (outcome?.kind === "error")
+      wiki.current
+        ?.querySelector(".wiki-outcome")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [outcome]);
+
+  // A command can finish before the bible has read its writes back from
+  // IndexedDB. Focus the row in the refreshed tree, never its old location.
+  const [focus, setFocus] = useState<{
+    key: string;
+    before: Story | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!focus || mode || focus.before === story) return;
+    const row = Array.from(
+      wiki.current?.querySelectorAll<HTMLElement>("[data-wiki-key]") ?? [],
+    ).find((el) => el.dataset.wikiKey === focus.key);
+    const opener =
+      focus.key === "trigger" && trigger.current?.isConnected
+        ? trigger.current
+        : null;
+    (
+      row ??
+      opener ??
+      wiki.current?.querySelector<HTMLButtonElement>(".wiki-toolbar button")
+    )?.focus();
+    setFocus(null);
+  }, [focus, mode, story]);
+
+  function change(next: Mode | null) {
+    setOutcome(null);
+    if (!mode || mode.kind === "actions") {
+      if (
+        next &&
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest(".wiki-tools")
+      )
+        trigger.current = document.activeElement;
+    }
+    setFocus(next ? null : { key: "trigger", before: null });
+    setMode(next);
+  }
+
+  function create(article: boolean, inside: string | null) {
+    if (!story) return;
+    const type =
+      inside === null ? "person" : suggestedKind(story, folders, inside);
+    change({
+      kind: "create",
+      inside,
+      name: "",
+      article: article ? type : null,
+      destination: inside === null && article ? undefined : inside,
+    });
+  }
+
+  // Home also unfolds the section. Keep an unfinished name on a repeat request.
   const { newArticle } = useStore(sidebar);
   const seen = useRef(newArticle);
   useEffect(() => {
-    if (newArticle === seen.current) return;
+    if (newArticle === seen.current || !writable || pending) return;
     seen.current = newArticle;
-    setOutcome(null);
-    setMode({ kind: "newArticle" });
-  }, [newArticle]);
+    setFocus(null);
+    if (mode && mode.kind !== "actions") {
+      wiki.current
+        ?.querySelector<HTMLElement>(".wiki-form :is(input,select,button)")
+        ?.focus();
+    } else {
+      setOutcome(null);
+      trigger.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      setMode({
+        kind: "create",
+        article: "person",
+        destination: undefined,
+        inside: null,
+        name: "",
+      });
+    }
+  }, [newArticle, writable, pending, mode]);
 
-  // A selected folder that was removed selects nothing.
-  const selectedFolder =
-    selected !== null && story?.folders.some((f) => f.id === selected)
-      ? selected
-      : null;
+  // Sync can remove the row being edited. Don't strand a hidden form that
+  // locks every other action. Keep an unfinished name for a new destination.
+  useEffect(() => {
+    if (!story || !mode || pending) return;
+    if (mode.kind === "create") {
+      const id = mode.destination;
+      if (id != null && !folders.some((f) => f.folder.id === id)) {
+        setMode({ ...mode, inside: null, destination: null });
+        setOutcome({
+          kind: "error",
+          text: "The folder was removed. Choose where to save.",
+        });
+      }
+      return;
+    }
+    const target = mode.target;
+    if (
+      target.kind === "folder"
+        ? !folders.some((f) => f.folder.id === target.folder.id)
+        : !refExists(story, target.ref)
+    ) {
+      setMode(null);
+    }
+  }, [story, folders, mode, pending]);
+
+  function reveal(id: string | null) {
+    const to = folders.find((f) => f.folder.id === id);
+    if (!to) return;
+    setFolded((old) => {
+      const next = new Set(old);
+      for (const parent of [...to.ancestors, to.folder.id]) next.delete(parent);
+      return next;
+    });
+  }
+
+  function focusParent() {
+    setFocus({
+      key: editingPath ? `folder:${editingPath.folder.id}` : "toolbar",
+      before: null,
+    });
+  }
 
   /** Runs a command; resolves true when it was saved. */
-  const run = async (command: StoryCommand, done: string) => {
+  const run = async (
+    command: StoryCommand,
+    done: string,
+    options: { keepDraft?: boolean; focusKey?: string } = {},
+  ) => {
     setPending(true);
     const result = await bible.execute(command);
     setPending(false);
@@ -163,60 +328,76 @@ export function WikiTree({
       return false;
     }
     setOutcome({ kind: "done", text: done });
-    setMode(null);
+    if (!options.keepDraft) {
+      const key =
+        options.focusKey ??
+        (mode?.kind === "rename" ? targetKey(mode.target) : null);
+      if (key) {
+        // Unchanged names write no records, so no refresh will follow.
+        setFocus({ key, before: result.value.changes.length ? story : null });
+      } else if (mode?.kind === "delete") focusParent();
+      setMode(null);
+    }
     return true;
   };
 
-  const drag = useRowDrag<Target>((item) => setDragging(item !== null));
-  const movable = writable && !pending && !mode;
-  function dropIn(folder: WikiFolder | null) {
-    return movable
-      ? drag.drop("inside", async (target) => {
-          const id = folder?.id ?? null;
-
-          if (
-            target.kind === "folder" &&
-            (target.folder.id === id || target.folder.parentId === id)
-          )
-            return;
-          if (
-            target.kind === "article" &&
-            story &&
-            articleFolder(story, target.ref) === id
-          )
-            return;
-          if (await moveTo(target, id, context)) {
-            if (id)
-              setFolded((old) => {
-                const next = new Set(old);
-                next.delete(id);
-                return next;
-              });
-          }
-        })
-      : {};
+  const drag = useRowDrag<Target>(setDragging);
+  const movable =
+    writable && !pending && (!mode || mode.kind === "actions" || !!draft);
+  function move(target: Target, id: string | null) {
+    const to = folders.find((f) => f.folder.id === id);
+    const where = to ? `“${to.path}”` : "the top level";
+    return run(
+      target.kind === "folder"
+        ? { type: "moveFolder", id: target.folder.id, parentId: id }
+        : { type: "fileArticle", ref: target.ref, folderId: id },
+      `Moved “${targetName(target)}” to ${where}.`,
+      { keepDraft: !!draft, focusKey: targetKey(target) },
+    ).then((saved) => {
+      if (saved) reveal(id);
+    });
+  }
+  function dropIn(id: string | null) {
+    if (
+      !dragging ||
+      !story ||
+      !canMove(dragging, folders.find((f) => f.folder.id === id) ?? null, story)
+    )
+      return {};
+    return {
+      "data-accept": true,
+      ...drag.drop("inside", (target) => void move(target, id)),
+    };
   }
 
+  // Keep the active form reachable until it is submitted or cancelled.
+  const editingIn =
+    !mode || mode.kind === "actions" || !story
+      ? null
+      : mode.kind === "create"
+        ? mode.inside
+        : parentOf(mode.target, story);
+  const editingPath = folders.find((f) => f.folder.id === editingIn);
   const context: TreeContext = {
+    editingPath,
     drag: (target) => (movable ? drag.drag(target) : { draggable: false }),
     dropIn,
+    move,
+    create,
     story,
     folded,
-    selected: selectedFolder,
     mode,
     pending,
     writable,
-    toggle: (id) =>
+    toggle: (id) => {
+      if (mode?.kind === "actions") setMode(null);
       setFolded((was) => {
         const next = new Set(was);
         if (!next.delete(id)) next.add(id);
         return next;
-      }),
-    select: (id) => setSelected((was) => (was === id ? null : id)),
-    setMode: (next) => {
-      setOutcome(null);
-      setMode(next);
+      });
     },
+    setMode: change,
     run,
     remove: async (ref, name) => {
       const command: StoryCommand =
@@ -247,85 +428,103 @@ export function WikiTree({
         text: `Deleted “${name}”. Its prose document is kept.`,
         lines: also.length > 0 ? [`Also removed: ${also.join(", ")}.`] : [],
       });
+      focusParent();
       setMode(null);
     },
-    folders: tree ? flatFolders(tree.folders) : [],
-  };
+    folders,
+    saveDraft: async (draft, folderId) => {
+      const name = draft.name.trim();
+      if (!name || pending) return;
+      const id = nanoid(10);
+      if (!draft.article) {
+        if (
+          await run(
+            { type: "addFolder", id, name, parentId: folderId },
+            `Added folder “${name}”.`,
+            { focusKey: `folder:${id}` },
+          )
+        ) {
+          reveal(folderId);
+        }
+        return;
+      }
+      const kind = draft.article;
 
-  const createArticle = async (
-    name: string,
-    kind: ArticleKind,
-    folder: FolderChoice,
-  ) => {
-    const id = nanoid(10);
-    const filed =
-      folder.kind === "default"
-        ? {}
-        : { folderId: folder.kind === "top" ? null : folder.id };
-    const command: StoryCommand =
-      kind === "person" || kind === "organization"
-        ? { type: "addActor", id, name, kind, notes: "", ...filed }
-        : kind === "object"
-          ? { type: "addObject", id, name, notes: "", ...filed }
-          : { type: "addEntity", id, name, kind, notes: "", ...filed };
-    const ref: Ref = {
-      kind:
+      const command: StoryCommand =
         kind === "person" || kind === "organization"
-          ? "actor"
+          ? { type: "addActor", id, name, kind, notes: "", folderId }
           : kind === "object"
-            ? "object"
-            : "entity",
-      id,
-    };
-    if (await run(command, `Added “${name}”.`)) {
-      await navigate({ to: "/world", search: { at: formatRef(ref) } });
-    }
+            ? { type: "addObject", id, name, notes: "", folderId }
+            : { type: "addEntity", id, name, kind, notes: "", folderId };
+      const ref: Ref = {
+        kind:
+          kind === "person" || kind === "organization"
+            ? "actor"
+            : kind === "object"
+              ? "object"
+              : "entity",
+        id,
+      };
+      if (await run(command, `Added “${name}”.`)) {
+        reveal(folderId);
+        await navigate({ to: "/world", search: { at: formatRef(ref) } });
+      }
+    },
   };
 
-  const actions = writable ? (
-    <>
-      <button
-        type="button"
-        className="rail-action"
-        onClick={() => context.setMode({ kind: "newArticle" })}
-      >
-        <FilePlus2 size={16} aria-hidden="true" />
-        New article
-      </button>
-      <button
-        type="button"
-        className="rail-action"
-        onClick={() => context.setMode({ kind: "newFolder" })}
-      >
-        <FolderPlus size={16} aria-hidden="true" />
-        New folder
-      </button>
-    </>
-  ) : null;
-
+  const quiet = outcome?.kind === "done" && !outcome.lines;
   const body = (
-    <div className="wiki">
-      {dragging && (
-        <div className="wiki-root-drop" {...dropIn(null)}>
-          Move to Wiki root
+    <fieldset
+      disabled={pending}
+      className="wiki"
+      aria-label="Wiki files"
+      ref={wiki}
+      onKeyDown={(event) => {
+        if (
+          mode &&
+          event.key === "Escape" &&
+          !event.nativeEvent.isComposing &&
+          !pending
+        ) {
+          event.preventDefault();
+          change(null);
+        }
+      }}
+    >
+      {writable && (
+        <div className="wiki-toolbar">
+          {dragging ? (
+            <div className="wiki-root-drop" {...dropIn(null)}>
+              {parentOf(dragging, story) === null
+                ? "Drop onto a folder"
+                : "Move to wiki root"}
+            </div>
+          ) : (
+            <CreateButtons context={context} inside={null} />
+          )}
         </div>
+      )}
+      {draft && draft.inside === null && (
+        <CreateForm draft={draft} context={context} />
       )}
       <div aria-live="polite">
         {outcome && (
           <div
-            className="wiki-outcome"
+            className={quiet ? "visually-hidden" : "wiki-outcome"}
             role={outcome.kind === "error" ? "alert" : undefined}
             data-error={outcome.kind === "error" || undefined}
           >
             <p>
               {outcome.text}{" "}
-              <button
-                type="button"
-                className="rail-action"
-                onClick={() => setOutcome(null)}
-              >
-                Dismiss
-              </button>
+              {!quiet && (
+                <button
+                  type="button"
+                  className="rail-action"
+                  onClick={() => setOutcome(null)}
+                >
+                  Dismiss
+                </button>
+              )}
             </p>
             {outcome.lines?.map((line) => (
               <p key={line}>{line}</p>
@@ -337,20 +536,6 @@ export function WikiTree({
         <p className="rail-empty" role="alert">
           {state.message}
         </p>
-      )}
-      {mode?.kind === "newFolder" && (
-        <NewFolderForm
-          context={context}
-          onSubmit={(name, parentId) =>
-            run(
-              { type: "addFolder", id: nanoid(10), name, parentId },
-              `Added folder “${name}”.`,
-            )
-          }
-        />
-      )}
-      {mode?.kind === "newArticle" && (
-        <NewArticleForm context={context} onSubmit={createArticle} />
       )}
       {tree && (
         <ul className="wiki-tree" aria-label="World articles">
@@ -372,30 +557,82 @@ export function WikiTree({
           ))}
         </ul>
       )}
-    </div>
+      {writable && tree && tree.folders.length > 0 && (
+        <p className="wiki-hint">Drag to a folder or choose More</p>
+      )}
+    </fieldset>
   );
 
-  return children({ actions, body });
+  return children(body);
 }
 
 type TreeContext = {
-  drag(target: Target): React.HTMLAttributes<HTMLElement>;
-  dropIn(folder: WikiFolder | null): React.HTMLAttributes<HTMLElement>;
+  editingPath: Destination | undefined;
+  drag(target: Target): HTMLAttributes<HTMLElement>;
+  dropIn(id: string | null): HTMLAttributes<HTMLElement>;
+  move(target: Target, id: string | null): Promise<void>;
+  create(article: boolean, inside: string | null): void;
+  saveDraft(draft: Draft, id: string | null): Promise<void>;
   story: Story | null;
   folded: ReadonlySet<string>;
-  selected: string | null;
   mode: Mode | null;
   pending: boolean;
   writable: boolean;
   toggle(id: string): void;
-  select(id: string): void;
   setMode(mode: Mode | null): void;
   run(command: StoryCommand, done: string): Promise<boolean>;
   remove(ref: Ref, name: string): Promise<void>;
-  folders: { folder: WikiFolder; depth: number }[];
+  folders: Destination[];
 };
 
-const indent = (depth: number) => ({ paddingLeft: `${20 + depth * 14}px` });
+const indent = (depth: number) => ({
+  paddingLeft: `${6 + Math.min(depth, 6) * 15}px`,
+});
+
+function busy(context: TreeContext) {
+  return (
+    context.pending ||
+    (context.mode !== null && context.mode.kind !== "actions")
+  );
+}
+
+function CreateButtons({
+  context,
+  inside,
+}: {
+  context: TreeContext;
+  inside: WikiFolder | null;
+}) {
+  return (
+    <div className="sidebar-actions">
+      <button
+        type="button"
+        className="rail-action"
+        disabled={busy(context)}
+        aria-label={inside ? `New article in ${inside.name}` : undefined}
+        onClick={() => context.create(true, inside?.id ?? null)}
+      >
+        New article
+      </button>
+      <button
+        type="button"
+        className="rail-action"
+        disabled={busy(context)}
+        aria-label={inside ? `New folder in ${inside.name}` : undefined}
+        onClick={() => context.create(false, inside?.id ?? null)}
+      >
+        New folder
+      </button>
+    </div>
+  );
+}
+
+function activeRow(mode: Mode | null, target: Target) {
+  if (!mode) return false;
+  if (mode.kind === "create")
+    return target.kind === "folder" && target.folder.id === mode.inside;
+  return targetKey(mode.target) === targetKey(target);
+}
 
 function FolderRow({
   node,
@@ -403,47 +640,50 @@ function FolderRow({
   ...context
 }: TreeContext & { node: WikiTreeFolder; depth: number }) {
   const { folder, folders, articles } = node;
-  const empty = folders.length === 0 && articles.length === 0;
-  const open = !context.folded.has(folder.id);
+  const count = folders.length + articles.length;
+  const empty = count === 0;
   const target: Target = { kind: "folder", folder };
-  const isSelected = context.selected === folder.id;
+  const active = activeRow(context.mode, target);
+  const containsForm =
+    context.editingPath?.folder.id === folder.id ||
+    context.editingPath?.ancestors.includes(folder.id) === true;
+  const open = empty ? active : containsForm || !context.folded.has(folder.id);
+  const locked = empty ? !context.writable || busy(context) : containsForm;
   return (
-    <li className="wiki-folder">
+    <li
+      className="wiki-folder"
+      style={
+        { "--branch": `${15 + Math.min(depth, 6) * 15}px` } as CSSProperties
+      }
+    >
       <div
         className="wiki-row"
         style={indent(depth)}
-        {...context.dropIn(folder)}
+        data-active={active || undefined}
+        {...context.dropIn(folder.id)}
       >
-        {empty ? (
-          <span className="wiki-chevron" aria-hidden="true" />
-        ) : (
-          <button
-            type="button"
-            className="wiki-chevron"
-            aria-expanded={open}
-            aria-label={`${open ? "Fold" : "Unfold"} ${folder.name}`}
-            onClick={() => context.toggle(folder.id)}
-          >
-            <Chevron />
-          </button>
-        )}
         <button
           type="button"
           className="wiki-name"
+          title={folder.name}
+          data-wiki-key={targetKey(target)}
           {...context.drag(target)}
-          aria-pressed={isSelected}
-          onClick={() => context.select(folder.id)}
+          aria-disabled={locked}
+          aria-expanded={open}
+          onClick={() => {
+            if (locked) return;
+            if (empty)
+              context.setMode(active ? null : { kind: "actions", target });
+            else context.toggle(folder.id);
+          }}
         >
-          {!empty && open ? (
-            <FolderOpen aria-hidden="true" size={16} />
-          ) : (
-            <Folder aria-hidden="true" size={16} />
-          )}
+          <Chevron />
           <span>{folder.name}</span>
         </button>
+        {count > 0 && <span className="wiki-count">{count}</span>}
         <RowActions target={target} {...context} />
       </div>
-      <RowForm target={target} depth={depth} {...context} />
+      <RowForm target={target} {...context} />
       {open && !empty && (
         <ul>
           {folders.map((child) => (
@@ -484,15 +724,15 @@ function ArticleRow({
   return (
     <li className="wiki-article">
       <div className="wiki-row" style={indent(depth)}>
-        <span className="wiki-chevron" aria-hidden="true" />
         <Link
           to="/world"
           search={{ at }}
           className="wiki-name"
+          title={target.name}
+          data-wiki-key={targetKey(target)}
           {...context.drag(target)}
           aria-current={current ? "page" : undefined}
         >
-          <FileText size={15} aria-hidden="true" />
           <span>
             {article.record.name.trim() === ""
               ? "Untitled"
@@ -501,60 +741,63 @@ function ArticleRow({
         </Link>
         <RowActions target={target} {...context} />
       </div>
-      <RowForm target={target} depth={depth} {...context} />
+      <RowForm target={target} {...context} />
     </li>
   );
 }
 
 function RowActions({ target, ...context }: TreeContext & { target: Target }) {
   if (!context.writable) return null;
-  const name = target.kind === "folder" ? target.folder.name : target.name;
+  const open = activeRow(context.mode, target);
   return (
-    <span className="wiki-row-actions">
-      {(["rename", "move", "delete"] as const).map((kind) => (
-        <button
-          key={kind}
-          type="button"
-          className="rail-action"
-          title={`${kind[0]?.toUpperCase()}${kind.slice(1)} ${name}`}
-          aria-label={`${kind[0]?.toUpperCase()}${kind.slice(1)} ${name}`}
-          onClick={() => context.setMode({ kind, target })}
-        >
-          {kind === "rename" ? (
-            <Pencil size={13} />
-          ) : kind === "move" ? (
-            <FolderInput size={14} />
-          ) : (
-            <Trash2 size={13} />
-          )}
-        </button>
-      ))}
-    </span>
+    <button
+      type="button"
+      className="wiki-more"
+      aria-label={`More actions for ${targetName(target)}`}
+      disabled={busy(context)}
+      aria-expanded={open}
+      onClick={() => context.setMode(open ? null : { kind: "actions", target })}
+    >
+      More
+    </button>
   );
 }
 
-/** The rename, move or delete form open on this row, if any. */
-function RowForm({
-  target,
-  depth,
-  ...context
-}: TreeContext & { target: Target; depth: number }) {
+function RowForm({ target, ...context }: TreeContext & { target: Target }) {
   const { mode } = context;
-  if (
-    mode === null ||
-    mode.kind === "newFolder" ||
-    mode.kind === "newArticle" ||
-    targetKey(mode.target) !== targetKey(target)
-  ) {
-    return null;
-  }
+  if (!mode || !activeRow(mode, target)) return null;
+  if (mode.kind === "create")
+    return <CreateForm draft={mode} context={context} />;
   const close = () => context.setMode(null);
-  const style = indent(depth + 1);
+  if (mode.kind === "actions") {
+    return (
+      <div className="wiki-tools">
+        {target.kind === "folder" && (
+          <CreateButtons context={context} inside={target.folder} />
+        )}
+        <div className="wiki-form-buttons">
+          {(["rename", "move", "delete"] as const).map((kind) => {
+            const label = kind[0]?.toUpperCase() + kind.slice(1);
+            return (
+              <button
+                key={kind}
+                type="button"
+                className="rail-action"
+                aria-label={`${label} ${targetName(target)}`}
+                onClick={() => context.setMode({ kind, target })}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   if (mode.kind === "rename") {
     return (
       <RenameForm
         target={target}
-        style={style}
         pending={context.pending}
         onCancel={close}
         onSubmit={(name) =>
@@ -564,14 +807,7 @@ function RowForm({
     );
   }
   if (mode.kind === "move") {
-    return (
-      <MoveForm
-        target={target}
-        style={style}
-        context={context}
-        onCancel={close}
-      />
-    );
+    return <MoveForm target={target} context={context} onCancel={close} />;
   }
   const story = context.story;
   if (target.kind === "folder") {
@@ -581,7 +817,6 @@ function RowForm({
         : (story?.folders.find((f) => f.id === target.folder.parentId) ?? null);
     return (
       <Confirm
-        style={style}
         pending={context.pending}
         label={`Yes, delete folder ${target.folder.name}`}
         onCancel={close}
@@ -600,7 +835,6 @@ function RowForm({
   }
   return (
     <Confirm
-      style={style}
       pending={context.pending}
       label={`Yes, delete ${target.name}`}
       onCancel={close}
@@ -626,13 +860,11 @@ function renameCommand(target: Target, name: string): StoryCommand {
 
 function RenameForm({
   target,
-  style,
   pending,
   onCancel,
   onSubmit,
 }: {
   target: Target;
-  style: CSSProperties;
   pending: boolean;
   onCancel(): void;
   onSubmit(name: string): Promise<boolean>;
@@ -648,16 +880,14 @@ function RenameForm({
     void onSubmit(name.trim());
   };
   return (
-    <form className="wiki-form" style={style} onSubmit={submit}>
+    <form className="wiki-form" onSubmit={submit}>
       <input
         aria-label={`New name for ${was}`}
         value={name}
+        disabled={pending}
         // biome-ignore lint/a11y/noAutofocus: the writer just asked to rename this row
         autoFocus
         onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") onCancel();
-        }}
       />
       <FormButtons
         submit="Rename"
@@ -668,81 +898,60 @@ function RenameForm({
   );
 }
 
-/**
- * A folder select's values. A folder's option is `folder:<id>`, so no
- * folder ID, whatever it is, reads as "Top level" or "Its kind's folder".
- */
 const TOP = "top";
-const DEFAULT = "default";
 const folderValue = (id: string | null) => (id === null ? TOP : `folder:${id}`);
-/** The folder a select's value names: null for the top level. */
 const chosenFolder = (value: string): string | null =>
   value.startsWith("folder:") ? value.slice("folder:".length) : null;
 
-function FolderOptions({
-  folders,
-}: {
-  folders: { folder: WikiFolder; depth: number }[];
-}) {
-  return folders.map(({ folder, depth }) => (
+function FolderOptions({ folders }: { folders: Destination[] }) {
+  return folders.map(({ folder, path }) => (
     <option key={folder.id} value={folderValue(folder.id)}>
-      {" ".repeat(depth)}
-      {folder.name}
+      {path}
     </option>
   ));
 }
 
-function moveTo(target: Target, folderId: string | null, context: TreeContext) {
-  const name = target.kind === "folder" ? target.folder.name : target.name;
-  const where =
-    folderId === null
-      ? "the top level"
-      : `“${context.folders.find((f) => f.folder.id === folderId)?.folder.name ?? folderId}”`;
-  return context.run(
-    target.kind === "folder"
-      ? { type: "moveFolder", id: target.folder.id, parentId: folderId }
-      : { type: "fileArticle", ref: target.ref, folderId },
-    `Moved “${name}” to ${where}.`,
-  );
-}
-
 function MoveForm({
   target,
-  style,
   context,
   onCancel,
 }: {
   target: Target;
-  style: CSSProperties;
   context: TreeContext;
   onCancel(): void;
 }) {
-  const at =
-    target.kind === "folder"
-      ? target.folder.parentId
-      : context.story === null
-        ? null
-        : articleFolder(context.story, target.ref);
-  const [to, setTo] = useState<string>(folderValue(at));
-  const name = target.kind === "folder" ? target.folder.name : target.name;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const folderId = chosenFolder(to);
-    void moveTo(target, folderId, context);
-  };
+  const { story, folders } = context;
+  const [to, setTo] = useState("");
+  if (!story) return null;
+  const choices = folders.filter((f) => canMove(target, f, story));
+  const top = canMove(target, null, story);
+  const valid =
+    (top && to === TOP) || choices.some((f) => folderValue(f.folder.id) === to);
   return (
-    <form className="wiki-form" style={style} onSubmit={submit}>
+    <form
+      className="wiki-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) void context.move(target, chosenFolder(to));
+      }}
+    >
       <select
-        aria-label={`Move ${name} to`}
+        aria-label={`Move ${targetName(target)} to`}
         value={to}
-        onChange={(event) => setTo(event.target.value)}
+        disabled={context.pending}
+        // biome-ignore lint/a11y/noAutofocus: the writer just requested a move
+        autoFocus
+        onChange={(e) => setTo(e.target.value)}
       >
-        <option value={TOP}>Top level</option>
-        <FolderOptions folders={context.folders} />
+        <option disabled value="">
+          {top || choices.length ? "Move to…" : "No other folders"}
+        </option>
+        {top && <option value={TOP}>Wiki root</option>}
+        <FolderOptions folders={choices} />
       </select>
       <FormButtons
         submit="Move"
-        pending={context.pending}
+        pending={context.pending || !valid}
         onCancel={onCancel}
       />
     </form>
@@ -764,14 +973,12 @@ function articleFolder(story: Story, ref: Ref): string | null {
 }
 
 function Confirm({
-  style,
   pending,
   label,
   onCancel,
   onConfirm,
   children,
 }: {
-  style: CSSProperties;
   pending: boolean;
   label: string;
   onCancel(): void;
@@ -779,7 +986,7 @@ function Confirm({
   children: ReactNode;
 }) {
   return (
-    <div className="wiki-form wiki-confirm" style={style}>
+    <div className="wiki-form wiki-confirm">
       <p>{children}</p>
       <span className="wiki-form-buttons">
         <button
@@ -791,7 +998,13 @@ function Confirm({
         >
           Delete
         </button>
-        <button type="button" className="rail-action" onClick={onCancel}>
+        <button
+          type="button"
+          className="rail-action"
+          // biome-ignore lint/a11y/noAutofocus: focus the safe choice in the confirmation
+          autoFocus
+          onClick={onCancel}
+        >
           Cancel
         </button>
       </span>
@@ -820,136 +1033,85 @@ function FormButtons({
   );
 }
 
-function NewFolderForm({
+function CreateForm({
   context,
-  onSubmit,
+  draft,
 }: {
   context: TreeContext;
-  onSubmit(name: string, parentId: string | null): Promise<boolean>;
+  draft: Draft;
 }) {
-  const [name, setName] = useState("");
-  useReloadGuard(
-    name ? "Save or cancel the new Wiki item before reloading." : null,
-  );
-  const [parent, setParent] = useState<string>(folderValue(context.selected));
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() === "") return;
-    void onSubmit(name.trim(), chosenFolder(parent));
-  };
-  const cancel = () => context.setMode(null);
+  const { article, name, inside, destination } = draft;
+  const folderId =
+    destination === undefined && article && context.story
+      ? defaultFolder(context.story, article)
+      : (destination ?? null);
+  const label = article ? "Article name" : "Folder name";
   return (
-    <form className="wiki-form" style={indent(0)} onSubmit={submit}>
+    <form
+      className="wiki-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void context.saveDraft(draft, folderId);
+      }}
+    >
       <input
-        aria-label="Folder name"
-        placeholder="Folder name"
+        aria-label={label}
+        placeholder={label}
         value={name}
-        // biome-ignore lint/a11y/noAutofocus: the writer just asked for a new folder
+        disabled={context.pending}
+        // biome-ignore lint/a11y/noAutofocus: the writer just asked to name this item
         autoFocus
-        onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") cancel();
-        }}
+        onChange={(e) => context.setMode({ ...draft, name: e.target.value })}
       />
-      <select
-        aria-label="New folder in"
-        value={parent}
-        onChange={(event) => setParent(event.target.value)}
-      >
-        <option value={TOP}>Top level</option>
-        <FolderOptions folders={context.folders} />
-      </select>
+      {(article || inside === null) && (
+        <div className="wiki-details">
+          {article && (
+            <label>
+              {inside !== null && "Type"}
+              <select
+                aria-label="Article kind"
+                value={article}
+                disabled={context.pending}
+                onChange={(e) => {
+                  const type = ARTICLE_KINDS.find(
+                    (k) => k.kind === e.target.value,
+                  );
+                  if (type) context.setMode({ ...draft, article: type.kind });
+                }}
+              >
+                {ARTICLE_KINDS.map(({ kind, label }) => (
+                  <option key={kind} value={kind}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {inside === null && (
+            <label>
+              {article ? "in" : "In"}
+              <select
+                aria-label={article ? "New article in" : "New folder in"}
+                value={folderValue(folderId)}
+                disabled={context.pending}
+                onChange={(e) =>
+                  context.setMode({
+                    ...draft,
+                    destination: chosenFolder(e.target.value),
+                  })
+                }
+              >
+                <option value={TOP}>Wiki root</option>
+                <FolderOptions folders={context.folders} />
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       <FormButtons
-        submit="Add folder"
-        pending={context.pending || name.trim() === ""}
-        onCancel={cancel}
-      />
-    </form>
-  );
-}
-
-/** Where a new article is filed: its kind's folder, the top, or a folder. */
-type FolderChoice =
-  | { kind: "default" }
-  | { kind: "top" }
-  | { kind: "folder"; id: string };
-
-function NewArticleForm({
-  context,
-  onSubmit,
-}: {
-  context: TreeContext;
-  onSubmit(
-    name: string,
-    kind: ArticleKind,
-    folder: FolderChoice,
-  ): Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  useReloadGuard(
-    name ? "Save or cancel the new Wiki item before reloading." : null,
-  );
-  const [kind, setKind] = useState<ArticleKind>("person");
-  const [folder, setFolder] = useState<string>(
-    context.selected === null ? DEFAULT : folderValue(context.selected),
-  );
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (name.trim() === "") return;
-    const chosen = chosenFolder(folder);
-    void onSubmit(
-      name.trim(),
-      kind,
-      folder === DEFAULT
-        ? { kind: "default" }
-        : chosen === null
-          ? { kind: "top" }
-          : { kind: "folder", id: chosen },
-    );
-  };
-  const cancel = () => context.setMode(null);
-  return (
-    <form className="wiki-form" style={indent(0)} onSubmit={submit}>
-      <input
-        aria-label="Article name"
-        placeholder="Name"
-        value={name}
-        // biome-ignore lint/a11y/noAutofocus: the writer just asked for a new article
-        autoFocus
-        onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") cancel();
-        }}
-      />
-      <select
-        aria-label="Article kind"
-        value={kind}
-        onChange={(event) => {
-          const chosen = ARTICLE_KINDS.find(
-            (k) => k.kind === event.target.value,
-          );
-          if (chosen) setKind(chosen.kind);
-        }}
-      >
-        {ARTICLE_KINDS.map(({ kind, label }) => (
-          <option key={kind} value={kind}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="New article in"
-        value={folder}
-        onChange={(event) => setFolder(event.target.value)}
-      >
-        <option value={DEFAULT}>Its kind’s folder</option>
-        <option value={TOP}>Top level</option>
-        <FolderOptions folders={context.folders} />
-      </select>
-      <FormButtons
-        submit="Add article"
-        pending={context.pending || name.trim() === ""}
-        onCancel={cancel}
+        submit={article ? "Add article" : "Add folder"}
+        pending={context.pending || !name.trim()}
+        onCancel={() => context.setMode(null)}
       />
     </form>
   );
