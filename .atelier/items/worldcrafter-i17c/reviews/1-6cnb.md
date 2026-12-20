@@ -42,11 +42,13 @@ Fix: only wait for a refreshed `story` when the executed command actually wrote 
 ## Finding 2: Useful: Deleting a folder or article drops focus to `document.body`
 
 Recommendation: defer
+Dropped by 9473af46-af10-48d7-9ca7-ef92ea6840e3: Fixed in 342befa and verified in round 2. Deletion focuses the parent folder or the wiki toolbar.
 
 When deleting a folder (`wiki-tree.tsx`, lines 806-810), `run()` sets `focusAfterWrite(targetKey(mode.target))`; after the row is removed from the DOM, both `row` and `trigger.current` (the deleted row's `More` or folder button) are detached, so `.focus()` is a no-op and focus falls to `document.body`. Deleting an article (`remove`, lines 387-417) similarly calls `setMode(null)` without moving focus. This predates the change, so it does not need to block merge, but falling back to a connected element in `.wiki` (such as the parent folder or the toolbar's `New article` button) when `row` and `trigger.current` are gone would keep keyboard navigation inside the tree.
 
 ## Finding 3: Useful: Folder-scoped creation buttons share generic accessible names with the top toolbar
 
 Recommendation: defer
+Dropped by 9473af46-af10-48d7-9ca7-ef92ea6840e3: Fixed in 342befa and verified in round 2. Folder creation controls now name their destination for screen readers.
 
 When `.wiki-tools` is open on a folder (`wiki-tree.tsx`, lines 756-759), `CreateButtons` renders `New article` and `New folder` without the folder name in `aria-label`, unlike the adjacent `Rename`, `Move`, and `Delete` buttons (`aria-label="${label} ${targetName(target)}"`). Adding `aria-label` such as `New article in ${name}` / `New folder in ${name}` when `inside !== null` would distinguish them from the top `.wiki-toolbar` buttons for screen-reader users without changing the visible labels.
