@@ -681,6 +681,25 @@ function Pane({
     if (tab !== null && (merged || pane.preview === tab))
       workspace.commands.keepTab(tab, merged ? undefined : pane.id);
   };
+  // A link can be inside editable prose. Following it is still browsing,
+  // as are Overview's buttons. Keyboard activation also dispatches a click.
+  const interact = (event: ReactMouseEvent) => {
+    const target = event.target;
+    if (
+      tab === OVERVIEW_TAB ||
+      !(target instanceof Element) ||
+      target.closest("a[href]")
+    )
+      return;
+    if (
+      target.closest(
+        "input, textarea, select, [contenteditable=true], .prose, .mirror-prose",
+      ) ||
+      (event.type === "click" &&
+        target.closest("button, summary, [role=button]"))
+    )
+      keep();
+  };
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = () => {
     if (!merged) workspace.commands.focusPane(pane.id);
@@ -763,14 +782,13 @@ function Pane({
         )}
         <div
           className="page"
-          onPointerDownCapture={keep}
-          onClickCapture={keep}
+          onPointerDownCapture={(event) => {
+            // A touch may turn into a scroll. Wait for a tap's click.
+            if (event.pointerType !== "touch") interact(event);
+          }}
+          onClickCapture={interact}
           onInputCapture={keep}
           onChangeCapture={keep}
-          onKeyDownCapture={(event) => {
-            if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key))
-              keep();
-          }}
         >
           <SheetView
             tab={tab}
@@ -994,7 +1012,7 @@ function TabStrip({
         );
         const keep = () => workspace.commands.keepTab(id, paneId);
         const hint = preview
-          ? "Preview. Double-click or press Enter to keep open."
+          ? "Preview. Double-click or press Enter on the active tab to keep open."
           : undefined;
         return (
           <div
@@ -1028,7 +1046,8 @@ function TabStrip({
                   : "")
               }
               onKeyDown={(e) => {
-                if (preview && e.key === "Enter") keep();
+                if (preview && isActive && e.key === "Enter" && !e.repeat)
+                  keep();
                 if (
                   !paneId ||
                   !e.altKey ||
@@ -1352,7 +1371,7 @@ function GenerationShortcuts({
   active: string;
   onInfo: (text: string) => void;
 }) {
-  const { generation } = useServices();
+  const { generation, workspace } = useServices();
   const { fire, unavailable } = useGenerateActions(active);
   // The listener stays; what it acts on is read when a key is pressed.
   const latest = useRef({ fire, unavailable, onInfo });
@@ -1382,6 +1401,7 @@ function GenerationShortcuts({
             return;
           }
           if (unavailable) return onInfo(unavailable);
+          workspace.commands.keepTab(active, workspace.tabs.get().activePaneId);
           void fire();
           return;
         }
@@ -1405,7 +1425,7 @@ function GenerationShortcuts({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [generation, active]);
+  }, [generation, active, workspace]);
   return null;
 }
 

@@ -210,6 +210,68 @@ test("browsing replaces a preview, double-click keeps it, and typing keeps the n
   expect(tabsOf(panes(view)[0])).toHaveLength(3);
 });
 
+test("following Overview actions and in-page links reuses the preview", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, router } = await render(workspace, "/overview");
+  const settings = view.querySelector<HTMLButtonElement>(
+    ".page .home-ways button:last-child",
+  );
+  if (!settings) throw Error("Missing Settings action");
+  await pointerDown(settings);
+  await act(async () => settings.click());
+  await until(() => router.state.location.pathname === "/settings");
+  expect(tabsOf(panes(view)[0])).toEqual(["Settings"]);
+
+  await act(() => router.navigate({ to: "/topics" }));
+  const link = view.querySelector<HTMLAnchorElement>(
+    '.page a[href="/topics/closed"]',
+  );
+  if (!link) throw Error("Missing resolved topics link");
+  await pointerDown(link);
+  await act(async () => {
+    link.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    link.click();
+  });
+  await until(() => router.state.location.pathname === "/topics/closed");
+  expect(tabsOf(panes(view)[0])).toEqual(["Resolved and archived"]);
+  expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
+});
+
+test("scrolling, shortcuts and clicking empty space leave a preview temporary", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  const page = view.querySelector<HTMLElement>(".page");
+  const prose = view.querySelector<HTMLElement>(".prose");
+  if (!page || !prose) throw Error("Missing page");
+  for (const init of [
+    { key: "PageDown" },
+    { key: "ArrowUp" },
+    { key: "Escape" },
+    { key: "b", metaKey: true },
+    { key: "c", ctrlKey: true },
+  ]) {
+    await act(async () => {
+      prose.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          ...init,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(workspace.tabs.get().panes[0]?.preview).toBe("doc1");
+  }
+  await pointerDown(page);
+  await act(async () => page.click());
+  expect(workspace.tabs.get().panes[0]?.preview).toBe("doc1");
+  await act(async () =>
+    view.querySelector<HTMLButtonElement>(".layers-button")?.click(),
+  );
+  expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+});
+
 test("a merged strip keeps previews from either pane by keyboard or page interaction", async () => {
   mainWidth = 800;
   const workspace = await open(await storageWithDocuments(), keyValue());
@@ -230,9 +292,18 @@ test("a merged strip keeps previews from either pane by keyboard or page interac
     "doc1",
     undefined,
   ]);
-  await act(async () =>
-    view.querySelector<HTMLAnchorElement>(".tab[data-preview] a")?.click(),
+  const inactive = view.querySelector<HTMLAnchorElement>(
+    ".tab[data-preview] a",
   );
+  if (!inactive) throw Error("Missing inactive preview");
+  await act(async () => {
+    inactive.focus();
+    inactive.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    inactive.click();
+  });
+  expect(view.querySelector(".tab[data-current][data-preview]")).not.toBeNull();
   await until(
     () => view.querySelector(".prose")?.textContent === "The wheel turned.",
   );
