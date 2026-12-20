@@ -405,7 +405,7 @@ export function RoleSettings({
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
-  const hasModelDraft = Object.entries(drafts).some(([name, modelDraft]) => {
+  const changedModels = Object.entries(drafts).filter(([name, modelDraft]) => {
     const item = catalog.providers.find((p) => p.name === name);
     if (!item) return false;
     const itemOption =
@@ -424,7 +424,7 @@ export function RoleSettings({
   });
   const hasUnsaved =
     !workspace.readOnly &&
-    (hasModelDraft ||
+    (changedModels.length > 0 ||
       (selected !== null && provider?.name !== active) ||
       (instructions !== undefined &&
         instructions !== (defaults?.systemPrompt ?? settings.guidance)) ||
@@ -496,7 +496,9 @@ export function RoleSettings({
         return feedback.report(`Model saved. ${stored.error}`, true);
     }
     setSelected(null);
-    if (provider) setDrafts({ ...drafts, [provider.name]: {} });
+    // Switching back before Save restores the draft. Saving commits only
+    // the selected provider (or Off) and finishes the whole role edit.
+    setDrafts({});
     setInstructions(undefined);
     setResetOverrides(false);
     setLimit(undefined);
@@ -525,7 +527,7 @@ export function RoleSettings({
           <span>
             <strong>
               {labels[role]}
-              {hasUnsaved && <small className="unsaved">Unsaved</small>}
+              {hasUnsaved && <small className="unsaved"> Unsaved</small>}
             </strong>
             <small>{form.model.trim() || descriptions[role]}</small>
           </span>
@@ -690,6 +692,12 @@ export function RoleSettings({
               )}
           </div>
         </fieldset>
+        {changedModels.some(([name]) => name !== provider?.name) && (
+          <p className="settings-hint">
+            Saving discards unsaved model edits for other providers in this
+            role.
+          </p>
+        )}
         <Actions
           feedback={feedback}
           {...(provider ? { test: () => void feedback.test(validate()) } : {})}

@@ -749,6 +749,14 @@ describe("UpdateNotice and safe reload guards", () => {
     await act(async () =>
       writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click(),
     );
+    // A provider draft left behind when switching Off must not keep the guard alive.
+    await typeField(field("Model override", writing), "unfinished");
+    const picker = writing?.querySelector("select");
+    if (!picker) throw new Error("No Writing provider picker");
+    await act(async () => {
+      picker.value = "";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await act(async () => {
       button("Save", writing)?.click();
     });

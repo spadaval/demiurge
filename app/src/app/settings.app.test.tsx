@@ -434,8 +434,17 @@ test("choose a second provider for one role and remember both models on reload",
   expect(section("ideas")?.querySelector("select")?.options).toHaveLength(3);
   expect(restored.get().roles.agent.models).toHaveLength(2);
   expect(restored.profiles.agent.get()).toEqual(services.models.agent.get());
+  await type(field("Temperature", agent), "0.9");
+  expect(agent?.querySelector("strong")?.textContent).toBe(
+    "Agent & Talk Unsaved",
+  );
+  await choose(picker, "prose");
+  expect(agent?.textContent).toContain("Saving discards");
+  await choose(picker, other.name);
+  expect(field("Temperature", agent)?.value).toBe("0.9");
   await choose(picker, "prose");
   await click(button("Save", agent));
+  expect(agent?.querySelector(".unsaved")).toBeNull();
   expect(services.models.agent.get()?.model).toBe(PROFILE.model);
   expect(field("System prompt", agent)?.value).toBe("Explain changes.");
   await choose(picker, other.name);
@@ -467,8 +476,13 @@ test("Off survives reload, keeps overrides and allows removing an unused provide
   await click(query('[data-section="defaults"] .role-toggle'));
   await type(field("Model override", agent), "tools");
   await click(button("Save", agent));
+  await type(field("Model override", agent), "temporary");
   await choose(agent?.querySelector("select"), "");
   await click(button("Save", agent));
+  await click(query('[data-section="defaults"] .role-toggle'));
+  expect(agent?.querySelector<HTMLElement>(".role-details")?.hidden).toBe(true);
+  expect(agent?.querySelector(".unsaved")).toBeNull();
+  await click(query('[data-section="defaults"] .role-toggle'));
   expect(createProviderStore(settings, "w1").profiles.agent.get()).toBeNull();
   expect(services.generation.profile.get()?.apiKey).toBe("right-key");
   await choose(agent?.querySelector("select"), "prose");
