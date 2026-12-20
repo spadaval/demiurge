@@ -50,6 +50,8 @@ Not yet earned. An earlier positioning around a typed story model the app checks
 
 ## Capabilities and Constraints
 
+- **World identity:** the original world opens from its existing database through a device-local registry. URLs pin the world ID, and names live outside story history. Missing registered storage reports an error rather than silently opening an empty world. The world switcher and new-world import flow are separate upcoming changes; the existing single-world import page still refuses worlds with writing. See the [storage contract](docs/rebuild/world-registry.md).
+
 - The content schema is restricted to node types whose AI projections are defined: paragraphs, headings, lists, quotes, rules, basic marks, links, AI segments and placeholders. Tables, media and callouts are excluded for now. The TypeScript model is the source of truth, and a world round-trips exactly through every storage and export adapter. It also exports to readable markdown, one-way.
 - **AI segments** are AI-written content that is visibly marked. You can accept it, which turns it into ordinary text, or regenerate it. Its provenance (the request, model and sampler) is kept alongside it.
 - **AI presence in the app: a quiet colleague.** AI work is always visible and attributed, and its interface stays in the background: margins, underlines, an inbox, talk-page topics. It never crowds the story being worked on.

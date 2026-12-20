@@ -177,6 +177,8 @@ export interface IndexedDbStorageOptions {
   readonly name: string;
   /** Defaults to the browser's `indexedDB`. Tests pass `fake-indexeddb`. */
   readonly factory?: IDBFactory;
+  /** Only first use or deliberate creation may initialize missing storage. */
+  readonly create?: boolean;
 }
 
 /** Opens (creating or upgrading as needed) the database behind the adapter. */
@@ -184,17 +186,27 @@ export function openIndexedDbStorage(
   options: IndexedDbStorageOptions,
 ): ResultAsync<StorageAdapter, StorageError> {
   const context: FailureContext = { operation: "open", id: options.name };
-  return ResultAsync.fromPromise(
-    openDatabase(options.factory ?? globalThis.indexedDB, options.name),
-    (cause) => failure(context, cause),
+  return ResultAsync.fromPromise(openDatabase(options), (cause) =>
+    failure(context, cause),
   ).map(createAdapter);
 }
 
-function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+function openDatabase(options: IndexedDbStorageOptions): Promise<IDBDatabase> {
+  const { name, create = true } = options;
+  const factory = options.factory ?? globalThis.indexedDB;
   return new Promise((resolve, reject) => {
     let blocked = false;
     const request = factory.open(name, DB_VERSION);
     request.onupgradeneeded = (event) => {
+      if (event.oldVersion === 0 && !create) {
+        request.transaction?.abort();
+        reject(
+          new Error(
+            `World storage ${name} is missing. Restore a backup or create a separate world.`,
+          ),
+        );
+        return;
+      }
       upgrade(request.result, event.oldVersion);
     };
     request.onsuccess = () => {
@@ -729,7 +741,7 @@ export function openRevisionStorage(
   const failed = (cause: unknown) =>
     failure({ operation: "open", id: options.name }, cause);
   return ResultAsync.fromPromise(
-    openDatabase(options.factory ?? globalThis.indexedDB, options.name),
+    openDatabase({ ...options, create: options.create ?? false }),
     failed,
   ).map((db): RevisionStorage => {
     function inspect(tx: IDBTransaction) {

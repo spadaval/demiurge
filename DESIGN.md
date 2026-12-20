@@ -523,7 +523,9 @@ The left navigation holds **Models** and **World File**. It moves above the cont
 - **Agent & Talk** (`section=defaults`) controls Talk and bookkeeping. The prompt and step limit for new Talk sessions can be saved before connecting a provider. When there is no model, the Talk composer links here.
 - **Brainstorm** (`section=ideas`) controls suggestions and variations.
 
-**World File** (`section=file`) exports a backup and opens the import flow. Import fills an empty world and preserves existing writing.
+**World File** (`section=file`) exports a backup and opens the import flow. The current single-world page fills only an empty world or its starter records and refuses existing writing. For the multi-world release, every JSON import creates a separate world after preview, even when the current world is empty (decision `worldcrafter-58ir`). There is no in-place import or merging files into an existing world. Removing the old world is a separate choice. The switcher and import-preview items deliver that behavior.
+
+World identity is independent of its display name. Startup registers the existing default database in place, pins the selected ID in `?world=`, and refuses missing registered storage instead of creating an empty replacement. Display names live outside Story and history, so an old checkout cannot rename a world. See the [storage contract](docs/rebuild/world-registry.md).
 
 ### Home
 

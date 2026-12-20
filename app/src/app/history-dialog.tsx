@@ -212,11 +212,14 @@ export default function HistoryDialog({
       throw new Error(
         "New work was saved after this view opened. Refresh and review it before switching.",
       );
-    requestCheckout({
-      action,
-      version: current.version,
-      working: current.working,
-    });
+    requestCheckout(
+      {
+        action,
+        version: current.version,
+        working: current.working,
+      },
+      services.workspace.worldId,
+    );
   };
   const active = view ? draft(view.state.catalog) : null;
   const selected = view?.selected;
