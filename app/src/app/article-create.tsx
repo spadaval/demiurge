@@ -26,9 +26,11 @@ export function ArticleCreateActions({
     if (choices) first.current?.focus();
   }, [choices]);
   if (workspace.readOnly) return null;
+  // Disabling the focused button during a write strands keyboard users on
+  // the page body if it fails. Keep the trigger focused but reject repeats.
   const locked = disabled || creating.pending;
   const className = rail ? "rail-action" : "button";
-  const cancel = () => {
+  const closeChoices = () => {
     setChoices(false);
     trigger.current?.focus();
   };
@@ -37,13 +39,15 @@ export function ArticleCreateActions({
       <button
         type="button"
         className={className}
-        disabled={locked}
+        disabled={disabled}
+        aria-disabled={creating.pending || undefined}
         aria-label={
           inside
             ? `New article in ${state.kind === "ready" ? state.story.folders.find((f) => f.id === inside)?.name : "folder"}`
             : undefined
         }
         onClick={() => {
+          if (locked) return;
           onCreate?.();
           void articles.create({ inside });
         }}
@@ -54,9 +58,11 @@ export function ArticleCreateActions({
         type="button"
         ref={trigger}
         className={className}
-        disabled={locked}
+        disabled={disabled}
+        aria-disabled={creating.pending || undefined}
         aria-expanded={choices}
         onClick={() => {
+          if (locked) return;
           setChoices(!choices);
           setDestination("default");
         }}
@@ -71,7 +77,7 @@ export function ArticleCreateActions({
             if (event.key === "Escape" && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.stopPropagation();
-              cancel();
+              closeChoices();
             }
           }}
         >
@@ -108,7 +114,7 @@ export function ArticleCreateActions({
                 className={className}
                 disabled={locked}
                 onClick={() => {
-                  setChoices(false);
+                  closeChoices();
                   onCreate?.();
                   void articles.create({
                     inside,
@@ -130,7 +136,7 @@ export function ArticleCreateActions({
             type="button"
             className={className}
             disabled={creating.pending}
-            onClick={cancel}
+            onClick={closeChoices}
           >
             Cancel
           </button>

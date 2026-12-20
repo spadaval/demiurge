@@ -668,19 +668,17 @@ a {
   z-index: 1;
 }
 .wiki .sidebar-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   margin: 0;
-  gap: 0;
 }
 .wiki .sidebar-actions .rail-action {
   min-width: 0;
   color: var(--accent);
-  border-radius: 5px 0 0 5px;
+  border-radius: 5px;
   background: #17292b;
   border-color: #2c4948;
-}
-.wiki .sidebar-actions .rail-action + .rail-action {
-  border-radius: 0 5px 5px 0;
-  border-left: 0;
 }
 .wiki .sidebar-actions .rail-action:hover {
   background: var(--wash);
@@ -5663,6 +5661,11 @@ form.settings .settings-actions {
   gap: 6px;
   position: relative;
 }
+.article-create button[aria-disabled="true"],
+:is(.report-add, .report-start) button[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.6;
+}
 .article-choices {
   flex-basis: 100%;
   padding: 10px;
@@ -5692,11 +5695,11 @@ form.settings .settings-actions {
   gap: 6px;
   margin: 8px 0;
 }
-.wiki .sidebar-actions {
-  flex-wrap: wrap;
-}
-.wiki .article-create {
-  max-width: 100%;
+/* The sidebar's flex: 1 buttons would otherwise squeeze all ten
+   choices into one line, leaving the longest labels overlapping. */
+.wiki .article-kind-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .former-summary {
   padding-bottom: 0;

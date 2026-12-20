@@ -588,3 +588,26 @@ test("an explicit folder default suggests new article kinds without changing exi
     description: "Coastal things",
   });
 });
+
+test("a failed toolbar action does not send focus back to a closed row menu", async () => {
+  const { view, storage } = await renderWorld();
+  await openWorldTab(view);
+  const more = labelled<HTMLButtonElement>(view, "More actions for Places");
+  more.focus();
+  await actions(view, "Places");
+  await act(async () => more.click());
+  const start = controlByText(view, "New article");
+  start.focus();
+  const batch = storage.batch;
+  storage.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "Disk full",
+      cause: null,
+    });
+  await act(async () => start.click());
+  storage.batch = batch;
+  expect(view.textContent).toContain("Disk full");
+  expect(document.activeElement).toBe(start);
+});

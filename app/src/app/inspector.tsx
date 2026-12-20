@@ -593,7 +593,8 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
           <button
             type="button"
             className={empty ? "button button-primary" : "button"}
-            disabled={pending || (view === "cast" && creating.pending)}
+            disabled={pending}
+            aria-disabled={(view === "cast" && creating.pending) || undefined}
             onClick={() =>
               view === "cast"
                 ? void articles.create({ kind: "person" })

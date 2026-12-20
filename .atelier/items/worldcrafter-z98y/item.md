@@ -57,3 +57,20 @@ Evidence:
 Validation: the final app `bun run check` passed TypeScript, Biome (371 files) and all 2,496 tests across 129 files. The 36 article app tests pass. `git diff --check`, `atelier check`, `git diff --cached --check` and `atelier check --staged` passed. The 21 staged files are only this item, PRODUCT.md, DESIGN.md and the relevant app source and tests; there are no unstaged changes.
 
 Limits: automated interaction tests use happy-dom, memory storage and editor transforms. Chromium geometry and native key dispatch are the lead's verification, as requested; physical phone behavior, IndexedDB scheduling, live sync and deployed service-worker behavior are not established here. No server, watch command, heavy build, deployment, merge, push or delegation was run. Independent review remains required before landing.
+
+### Review fixes and keyboard trials
+
+Add character reopened an earlier organization after the writer left during a delayed creation. The saved article offer now stays separate from new requests. Only a matching request after a failed read retries that identity. Ordinary visits and removal clear the offer. Leaving during recovery keeps the writer on the chosen page without reporting the saved record as missing.
+
+The sidebar gave each of ten kinds as little as 17px in a single row and left New folder only 26px at 320px. Two columns now keep the kind labels separate, with New folder on its own row. Starting from the toolbar no longer returns focus to a closed menu. Disabling the focused button during a failed write left focus on the document body in Chromium. The triggers now retain focus and reject repeat activation during the write.
+
+Seven regression checks failed on the first submission and passed after the fixes. They cover a different kind and destination after a failed refresh, removal before refresh or recovery, ordinary navigation, leaving during recovery, Cast after a delayed creation and the closed menu focus issue.
+
+In disposable Chromium worlds at 320, 860 and 1,400 pixels:
+
+- Started from World home, the Wiki toolbar, a nested folder and Cast. The selected title accepted the first character, Enter saved it, and reload reopened it without selecting the title. Double activation created one record. Leaving a held organization write preserved focus on World home. Add character then made a separate person in People.
+- Created all ten kinds, alternating explicit root with a folder whose ID contains a slash, Unicode, spaces and URL punctuation. All ten survived reload without new prose. At 320px the kind buttons measured 111px wide in the toolbar and 99px in the folder menu. Measured creation controls met 44px in both dimensions across all three touch widths. Escape after changing placement returned focus to the local chooser. Also checked the layout at 1,410px with a fine pointer.
+- Aborted writes from the Wiki toolbar, Cast, a folder page and a kind choice. Each left the writer on the relevant control for keyboard retry. A failed read after a successful creation reopened the saved identity. A rejected summary remained available through World home after closing the article. Retrying updated the folder card. Clearing and reloading preserved the original notes.
+- Held the first prose link refresh, typed a second sentence and verified the document transaction committed both sentences before releasing the read. Reload returned both in the same linked document.
+
+The final `bun run check` passed TypeScript, Biome and 2,502 tests across 129 files. Existing React act warnings remain in other suites. These local trials do not verify physical devices, live sync or deployed service workers.

@@ -151,6 +151,7 @@ export function WikiTree({
 
   function change(next: Mode | null) {
     setOutcome(null);
+    if (!next && !mode) return;
     if (!mode || mode.kind === "actions") {
       if (
         next &&

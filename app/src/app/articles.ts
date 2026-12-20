@@ -19,6 +19,13 @@ import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 const message = (error: StoryStoreError) =>
   "message" in error ? error.message : describeStorageError(error);
 
+interface CreationRequest {
+  inside?: string | undefined;
+  kind?: ArticleKind;
+  destination?: string | null | undefined;
+  paneId?: string;
+}
+
 /** Creation and summaries belong to records, including while no pane shows them. */
 export function createArticles(bible: Bible, workspace: Workspace) {
   const drafts = new Map<
@@ -31,11 +38,22 @@ export function createArticles(bible: Bible, workspace: Workspace) {
     problem: null as string | null,
     saved: null as ArticleSubject | null,
   });
+  // Only a failed read can turn a repeated request into a retry. A writer
+  // who simply left the page can still explicitly open their saved article.
+  let retry: CreationRequest | null = null;
+  const dismissCreated = () => {
+    if (creation.get().pending) return;
+    retry = null;
+    creation.set({ pending: false, problem: null, saved: null });
+  };
   const titleFocus = createStore<{ tab: string; paneId: string } | null>(null);
   workspace.tabs.subscribe(() => {
+    const tabs = workspace.tabs.get();
+    const { saved, pending } = creation.get();
+    if (saved && !pending && paneOf(tabs).active === worldTab(formatRef(saved)))
+      dismissCreated();
     const focus = titleFocus.get();
     if (!focus) return;
-    const tabs = workspace.tabs.get();
     const pane = tabs.panes.find((p) => p.id === focus.paneId);
     if (tabs.activePaneId !== focus.paneId || pane?.active !== focus.tab)
       titleFocus.set(null);
@@ -69,26 +87,17 @@ export function createArticles(bible: Bible, workspace: Workspace) {
   bible.state.subscribe(() => {
     const state = bible.state.get();
     if (state.kind !== "ready") return;
+    const { saved, pending } = creation.get();
+    if (saved && !pending && !refExists(state.story, saved)) dismissCreated();
     for (const { subject, draft } of drafts.values()) {
       const record = articleRecord(state.story, subject);
       if (record) draft.observe(record.summary ?? "");
     }
   });
-  const open = (subject: ArticleSubject, paneId?: string) => {
-    const state = bible.state.get();
-    if (state.kind !== "ready" || !refExists(state.story, subject))
-      return false;
-    const pane = paneOf(workspace.tabs.get(), paneId);
-    const tab = worldTab(formatRef(subject));
-    workspace.commands.openSheet(tab, { paneId: pane.id });
-    workspace.commands.keepTab(tab, pane.id);
-    titleFocus.set({ tab, paneId: pane.id });
-    return true;
-  };
-  const reopen = async () => {
-    const saved = creation.get().saved;
-    if (!saved || creation.get().pending) return;
-    const origin = paneOf(workspace.tabs.get());
+  // Observe the entire write and refresh. Returning to the same tab still
+  // counts as leaving, so a late completion cannot steal the writer's focus.
+  const watchOrigin = (paneId?: string) => {
+    const origin = paneOf(workspace.tabs.get(), paneId);
     let departed = false;
     const stop = workspace.tabs.subscribe(() => {
       const tabs = workspace.tabs.get();
@@ -98,17 +107,51 @@ export function createArticles(bible: Bible, workspace: Workspace) {
       )
         departed = true;
     });
-    creation.set({ ...creation.get(), pending: true });
+    return { stop, destination: () => (departed ? null : origin.id) };
+  };
+  const refreshSaved = async (
+    subject: ArticleSubject,
+    origin: ReturnType<typeof watchOrigin>,
+    request: CreationRequest | null,
+  ) => {
+    creation.set({ pending: true, problem: null, saved: subject });
     await bible.refresh();
-    stop();
-    const opened = !departed && open(saved, origin.id);
-    creation.set({
-      pending: false,
-      saved: opened ? null : saved,
-      problem: opened
-        ? null
-        : (bible.error.get() ?? "The saved article is unavailable."),
-    });
+    origin.stop();
+    const problem = bible.error.get();
+    retry = problem === null ? null : request;
+    if (problem !== null) {
+      creation.set({ pending: false, problem, saved: subject });
+      return;
+    }
+    const state = bible.state.get();
+    if (state.kind !== "ready" || !refExists(state.story, subject)) {
+      creation.set({
+        pending: false,
+        problem: "The saved article is unavailable.",
+        saved: null,
+      });
+      return;
+    }
+    const paneId = origin.destination();
+    const tab = worldTab(formatRef(subject));
+    if (paneId === null) {
+      const alreadyOpen = paneOf(workspace.tabs.get()).active === tab;
+      creation.set({
+        pending: false,
+        problem: null,
+        saved: alreadyOpen ? null : subject,
+      });
+      return;
+    }
+    workspace.commands.openSheet(tab, { paneId });
+    workspace.commands.keepTab(tab, paneId);
+    titleFocus.set({ tab, paneId });
+    creation.set({ pending: false, problem: null, saved: null });
+  };
+  const reopen = async () => {
+    const { saved, pending } = creation.get();
+    if (!saved || pending) return;
+    await refreshSaved(saved, watchOrigin(), retry);
   };
   return {
     summary,
@@ -131,32 +174,21 @@ export function createArticles(bible: Bible, workspace: Workspace) {
         await bible.refresh();
         return ok(bible.error.get() === null);
       }),
-    async create({
-      inside,
-      kind,
-      destination,
-      paneId,
-    }: {
-      inside?: string | undefined;
-      kind?: ArticleKind;
-      destination?: string | null | undefined;
-      paneId?: string;
-    } = {}) {
+    async create(request: CreationRequest = {}) {
       if (workspace.readOnly || creation.get().pending) return;
-      if (creation.get().saved) {
+      const { inside, kind, destination, paneId } = request;
+      if (
+        retry &&
+        retry.inside === inside &&
+        retry.kind === kind &&
+        retry.destination === destination &&
+        retry.paneId === paneId
+      ) {
         await reopen();
         return;
       }
-      const origin = paneOf(workspace.tabs.get(), paneId);
-      let departed = false;
-      const stop = workspace.tabs.subscribe(() => {
-        const tabs = workspace.tabs.get();
-        if (
-          tabs.activePaneId !== origin.id ||
-          tabs.panes.find((p) => p.id === origin.id)?.active !== origin.active
-        )
-          departed = true;
-      });
+      retry = null;
+      const origin = watchOrigin(paneId);
       creation.set({ pending: true, problem: null, saved: null });
       try {
         const loaded = await loadStory(bible.storage);
@@ -220,27 +252,13 @@ export function createArticles(bible: Bible, workspace: Workspace) {
                 : "entity",
           id,
         };
-        creation.set({ pending: true, problem: null, saved: subject });
-        await bible.refresh();
-        stop();
-        const opened =
-          !departed &&
-          workspace.tabs.get().panes.some((p) => p.id === origin.id) &&
-          open(subject, origin.id);
-        creation.set({
-          pending: false,
-          problem: opened ? null : bible.error.get(),
-          saved: opened ? null : subject,
-        });
+        await refreshSaved(subject, origin, request);
       } finally {
-        stop();
+        origin.stop();
       }
     },
     reopen,
-    dismissCreated() {
-      if (!creation.get().pending)
-        creation.set({ pending: false, saved: null, problem: null });
-    },
+    dismissCreated,
   };
 }
 
