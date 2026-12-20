@@ -9,21 +9,31 @@ a scene can belong directly to a book, and a scene can belong to neither.
 `Story.scenes` is the sole telling order. Populated containers must be contiguous.
 Their order always comes from that array. Readers retain missing parent IDs when
 sync has delivered children first; they never clear membership to repair a partial
-arrival. Commands reject unknown destinations and chapter/book mismatches.
+arrival. A scene with a book or chapter ID can load before the Story v2
+marker arrives. Explicit versions still reject mixed membership formats.
+Commands reject unknown destinations and chapter/book mismatches.
 
 ## Empty placement
 
-`beforeSceneId` anchors an empty container to a scene boundary; absent means the
-end. A chapter's boundary is within its parent book. An anchor outside that book
-means its end, so an empty end chapter stays at the end when the book moves. If
-the book has no scenes, its empty chapters share its placement. At one boundary,
-`order` orders empty siblings, with ID as the tie breaker. If a scene anchor becomes an interior scene after a move, resolve it to the start of the containing direct sibling run. Populated containers
-ignore `order`. An empty move changes placement without changing scene order or
-reader disclosure. Empty books cannot split a book or a root chapter.
+`beforeSceneId` places an empty book or chapter before a scene. Without
+an anchor, it goes at the end of its parent. A chapter at the end of a
+book keeps that position even if the next book moves. It never needs an
+anchor in the next book. When a book has no scenes, its empty chapters
+share its placement.
+
+At the same boundary, `order` sorts empty siblings, with ID as the tie breaker.
+If an anchor moves inside a sibling, placement follows the start of that
+sibling. Removing an anchor keeps the order of surrounding containers,
+including a book or chapter that just lost its last scene. Populated
+containers ignore `order`. Moving an empty container leaves scene order and
+reader disclosure intact. Empty books cannot split a book or a root chapter.
 
 ## Shared commands
 
-The CLI, agent and storage writer all use `StoryCommand`.
+The CLI, agent and storage writer all use `StoryCommand`. Use `list book` or
+`list chapter` to find an ID before editing. The agent's `list` tool takes the
+same kind. The list includes empty containers, each chapter's parent and the
+first scene of each populated run so repeated titles can be distinguished.
 
 | Command | Behavior |
 | --- | --- |

@@ -646,7 +646,17 @@ test("CLI and agent register all container commands and persist only v2 IDs", as
         error: result.stderr.toString(),
       }).toEqual({ code: 0, error: "" });
     }
-    const story = parseStory(await Bun.file(path).text())._unsafeUnwrap();
+    const original = await Bun.file(path).text();
+    const story = parseStory(original)._unsafeUnwrap();
+    for (const [kind, line] of [
+      ["book", 'book "empty" "Renamed" (empty)'],
+      ["chapter", 'chapter "new" "New" (book "empty", empty)'],
+    ] as const) {
+      const listed = Bun.spawnSync(["bun", script, path, "list", kind]);
+      expect(listed.exitCode).toBe(0);
+      expect(listed.stdout.toString()).toContain(line);
+    }
+    expect(await Bun.file(path).text()).toBe(original);
     expect(story.version).toBe(2);
     expect(story.books.find((b) => b.id === "empty")?.title).toBe("Renamed");
     expect(story.chapters.find((c) => c.id === "new")?.notes).toBe("Plan");
@@ -683,6 +693,25 @@ test("CLI and agent register all container commands and persist only v2 IDs", as
       ),
     ).toBe(true);
     expect(withoutMembership(saved)).toEqual(withoutMembership(story));
+    const beforeList = (await storage.dump())._unsafeUnwrap();
+    const result = (
+      await executeStoryTool(storage, "list", {})
+    )._unsafeUnwrap();
+    if (!result.ok || result.kind !== "query") throw Error("List failed");
+    const lines = result.lines.map((line) => line.trim());
+    expect(lines).toContain('book "agent-book" "Agent" (empty)');
+    expect(lines).toContain(
+      'chapter "agent-chapter" "Agent" (book "agent-book", empty)',
+    );
+    for (const id of ["a", "c"]) {
+      expect(lines).toContain(
+        `book "${migrationId("book", id)}" "Same" (starts at scene:${id})`,
+      );
+    }
+    expect(lines).toContain(
+      `chapter "${migrationId("chapter", "f")}" "Ashore" (root, starts at scene:f)`,
+    );
+    expect((await storage.dump())._unsafeUnwrap()).toEqual(beforeList);
   } finally {
     await rm(dir, { force: true, recursive: true });
   }
@@ -795,4 +824,152 @@ test("empty books and chapters stay before their direct sibling when its first s
       "chapter",
     ),
   ).toBe(0);
+});
+
+test("an empty chapter at book end stays there when the next chapter moves into the book", () => {
+  const story = parseStory(
+    JSON.stringify({
+      ...legacy,
+      scenes: [scene("a", "One", "First"), scene("b", "Two", "Second")],
+    }),
+  )._unsafeUnwrap();
+  const bookId = migrationId("book", "a");
+  const first = migrationId("chapter", "a");
+  const second = migrationId("chapter", "b");
+  const planned = run(
+    story,
+    ...["start", "end", "last"].map(
+      (id): StoryCommand => ({ type: "addChapter", id, title: id, bookId }),
+    ),
+    { type: "moveChapter", id: "start", bookId, index: 0 },
+    { type: "moveChapter", id: "end", bookId, index: 1 },
+    { type: "moveChapter", id: "last", bookId, index: 1 },
+    { type: "moveChapter", id: second, bookId, index: 0 },
+  );
+  expect(
+    containersInOrder(planned, "chapter", bookId).map((c) => c.id),
+  ).toEqual([second, "start", first, "end", "last"]);
+  const empty = run(
+    planned,
+    { type: "addBook", id: "empty", title: "Empty" },
+    { type: "moveChapter", id: "last", bookId: "empty", index: 0 },
+  );
+  expect(empty.chapters.find((c) => c.id === "last")).not.toHaveProperty(
+    "beforeSceneId",
+  );
+});
+
+test("v2 membership survives scene-first sync without metadata or parents", () => {
+  for (const membership of [
+    { bookId: "b" },
+    { chapterId: "c" },
+    { bookId: "b", chapterId: "c" },
+  ]) {
+    const record = {
+      id: "scene/a",
+      kind: "scene",
+      data: { ...scene("a"), ...membership },
+    };
+    const partial = storyFromRecords([record])._unsafeUnwrap();
+    expect(partial.scenes[0]).toMatchObject(membership);
+    expect(partial.books).toEqual([]);
+    expect(partial.chapters).toEqual([]);
+    expect(
+      storyFromRecords([
+        record,
+        { id: "story", kind: "story", data: { version: 1, premise: "" } },
+      ]).isErr(),
+    ).toBe(true);
+    expect(
+      storyFromRecords([
+        record,
+        { id: "scene/b", kind: "scene", data: scene("b", "Legacy") },
+      ]).isErr(),
+    ).toBe(true);
+  }
+  const legacyScene = {
+    id: "scene/b",
+    kind: "scene",
+    data: scene("b", "Legacy"),
+  };
+  expect(
+    storyFromRecords([
+      legacyScene,
+      { id: "story", kind: "story", data: { premise: "" } },
+    ])._unsafeUnwrap().books[0]?.title,
+  ).toBe("Legacy");
+});
+
+test("removing an anchor keeps empty siblings before the surviving run through reload", () => {
+  const story = parseStory(
+    JSON.stringify({
+      ...legacy,
+      scenes: [
+        scene("a", "One", "First"),
+        scene("b", "One", "First"),
+        scene("c", "One", "Next"),
+        scene("d", "Two"),
+      ],
+    }),
+  )._unsafeUnwrap();
+  const bookId = migrationId("book", "a");
+  const planned = run(
+    story,
+    { type: "addBook", id: "prologue", title: "Prologue" },
+    { type: "moveBook", id: "prologue", index: 0 },
+    { type: "addChapter", id: "intro", title: "Intro", bookId },
+    { type: "moveChapter", id: "intro", index: 0, bookId },
+    { type: "addChapter", id: "root", title: "Root", bookId: null },
+    { type: "moveChapter", id: "root", index: 0, bookId: null },
+    { type: "removeScene", id: "a" },
+  );
+  const loaded = parseStory(serializeStory(planned))._unsafeUnwrap();
+  expect(containersInOrder(loaded, "book").map((b) => b.id)).toEqual([
+    "prologue",
+    bookId,
+    migrationId("book", "d"),
+  ]);
+  expect(containersInOrder(loaded, "chapter", bookId).map((c) => c.id)).toEqual(
+    ["intro", migrationId("chapter", "a"), migrationId("chapter", "c")],
+  );
+  expect(loaded.chapters.find((c) => c.id === "root")?.beforeSceneId).toBe("b");
+  const last = run(
+    loaded,
+    { type: "removeScene", id: "c" },
+    { type: "removeScene", id: "b" },
+  );
+  expect(last.chapters.find((c) => c.id === "intro")).not.toHaveProperty(
+    "beforeSceneId",
+  );
+  expect(last.books.find((b) => b.id === "prologue")?.beforeSceneId).toBe("d");
+});
+
+test("removing the only scene leaves the newly empty book and chapter in place", () => {
+  const story = parseStory(
+    JSON.stringify({
+      ...legacy,
+      scenes: [scene("a", "One", "First"), scene("root"), scene("b", "Two")],
+    }),
+  )._unsafeUnwrap();
+  const bookId = migrationId("book", "a");
+  const planned = run(
+    story,
+    { type: "addBook", id: "prologue", title: "Prologue" },
+    { type: "moveBook", id: "prologue", index: 0 },
+    { type: "addChapter", id: "intro", title: "Intro", bookId },
+    { type: "moveChapter", id: "intro", index: 0, bookId },
+    { type: "addChapter", id: "outro", title: "Outro", bookId },
+  );
+  const after = run(planned, { type: "removeScene", id: "a" });
+  expect(containersInOrder(after, "book").map((b) => b.id)).toEqual([
+    "prologue",
+    bookId,
+    migrationId("book", "b"),
+  ]);
+  expect(containersInOrder(after, "chapter", bookId).map((c) => c.id)).toEqual([
+    "intro",
+    migrationId("chapter", "a"),
+    "outro",
+  ]);
+  expect(after.books.find((b) => b.id === bookId)?.beforeSceneId).toBe("root");
 });

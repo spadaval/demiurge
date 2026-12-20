@@ -342,7 +342,14 @@ export function applyContainerCommand(
   }
   if (left?.chapterId !== undefined && left.chapterId === right?.chapterId)
     return err("Choose a boundary outside the neighboring chapter.");
-  const anchor = rest[command.index]?.id;
+  // At book end, the next scene belongs to a different parent.
+  // Linking it here would move this chapter if that scene joined the book.
+  const anchor =
+    command.type === "moveChapter" &&
+    command.bookId !== null &&
+    right?.bookId !== command.bookId
+      ? undefined
+      : right?.id;
   const { beforeSceneId: _anchor, ...withoutAnchor } = found;
   const placed = {
     ...withoutAnchor,
@@ -384,6 +391,68 @@ export function applyContainerCommand(
   };
   const problem = containerProblem(next);
   return problem ? err(problem) : ok(next);
+}
+
+/** Removing a scene merges the boundaries on either side. Keep the local
+ * sibling order, including a book or chapter losing its only scene. */
+export function removeSceneFromManuscript(story: Story, id: string) {
+  const index = story.scenes.findIndex((s) => s.id === id);
+  const scenes = story.scenes.filter((s) => s.id !== id);
+  const repair = (kind: "book" | "chapter", items: Chapter[]) => {
+    const key = kind === "book" ? "bookId" : "chapterId";
+    const populated = new Set(scenes.map((s) => s[key]));
+    const emptied = story.scenes[index]?.[key];
+    const changed = new Set<string>();
+    const placed = items.map((item) => {
+      const lostLast = item.id === emptied && !populated.has(item.id);
+      if (!lostLast && item.beforeSceneId !== id) return item;
+      // The anchor may have become an interior scene after a reorder.
+      const position = Math.min(index, containerPosition(story, item, kind));
+      const next = scenes[position];
+      const { beforeSceneId: _anchor, ...rest } = item;
+      changed.add(item.id);
+      return next && (item.bookId === undefined || next.bookId === item.bookId)
+        ? { ...rest, beforeSceneId: next.id }
+        : rest;
+    });
+    if (!changed.size) return placed;
+    // Only empty siblings that now share a boundary need their order
+    // compared. Their previous ranks keep the two groups in sequence.
+    const after = { ...story, scenes };
+    const ranked = new Map<string, number>();
+    for (const item of placed) {
+      if (
+        !changed.has(item.id) ||
+        populated.has(item.id) ||
+        ranked.has(item.id)
+      )
+        continue;
+      const boundary = containerPosition(after, item, kind);
+      const peers = new Set(
+        placed
+          .filter(
+            (c) =>
+              c.bookId === item.bookId &&
+              !populated.has(c.id) &&
+              containerPosition(after, c, kind) === boundary,
+          )
+          .map((c) => c.id),
+      );
+      if (peers.size < 2) continue;
+      containersInOrder(story, kind, item.bookId).forEach((c, i) => {
+        if (peers.has(c.id)) ranked.set(c.id, i);
+      });
+    }
+    return placed.map((item) => {
+      const order = ranked.get(item.id);
+      return order === undefined ? item : { ...item, order };
+    });
+  };
+  return {
+    scenes,
+    books: repair("book", story.books),
+    chapters: repair("chapter", story.chapters),
+  };
 }
 
 /** Compatibility command: reuse only the current or adjacent titled run. */

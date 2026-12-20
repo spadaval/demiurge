@@ -767,6 +767,18 @@ describe("direct edits in the World inspector", () => {
     expect(report(view)).not.toContain("moveScene");
   });
 
+  test("the scene inspector distinguishes unnamed and unavailable containers", async () => {
+    const { view } = await render(
+      await setup({
+        ...lighthouse,
+        books: lighthouse.books.map((b) => ({ ...b, title: " " })),
+        chapters: [],
+      }),
+      "/world?at=scene:storm-night",
+    );
+    expect(view.textContent).toContain("Untitled book › Chapter unavailable");
+  });
+
   test("a scene's viewpoint is chosen from the cast", async () => {
     const { view } = await render(await setup(), "/world?at=scene:storm-night");
     const viewpoint = () =>

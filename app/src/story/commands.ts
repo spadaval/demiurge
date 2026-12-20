@@ -25,6 +25,7 @@ import {
   applyContainerCommand,
   type ContainerCommand,
   containerProblem,
+  removeSceneFromManuscript,
   sceneMembership,
   setLegacySceneChapter,
 } from "./containers";
@@ -943,7 +944,7 @@ export function applyStoryCommand(
           withoutRefs(
             {
               ...story,
-              scenes: story.scenes.filter((scene) => scene.id !== id),
+              ...removeSceneFromManuscript(story, id),
               readerQuestions: story.readerQuestions.map(
                 ({ opensAt, answeredAt, ...q }) => ({
                   ...q,

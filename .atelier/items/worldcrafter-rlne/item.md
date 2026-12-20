@@ -85,3 +85,41 @@ and write boundaries, unsupported/mixed records, empty parent/sibling placement
 after moves, atomic memberships/order, disclosure, both adapters, CLI/agent/demo
 and old/new checkout and bundle compatibility. Record findings and atelier verdict.
 Do not implement planning UI, merge, push or deploy; return the review to the lead.
+
+### Changes after round one
+
+The mission lead took over to fix the three review findings together and
+verify their effects on the inspector and stored writing. Four focused
+regressions reproduced all three findings and the deferred label problem
+before the fixes.
+
+A chapter placed at book end no longer takes an anchor outside its parent.
+Removing an anchor keeps the following boundary in the same parent and
+preserves sibling order when a book or chapter loses its only scene.
+A synthetic seven-scene trial exercised 3,655 accepted moves. None put an
+empty sibling inside another run. Across 259 sequences of one to three
+scene removals, the order of books and chapters survived serialization
+and reload.
+
+A v2 scene can now arrive before the marker and both parents. Its membership
+IDs survive. An explicit v1 marker still rejects v2 membership. The inspector
+distinguishes an untitled container from an unavailable one. Empty books and
+chapters used to be impossible to discover with the CLI or agent after
+creation. The shared list query now reports IDs, titles, chapter parents and
+the first scene of each populated run. Querying leaves storage unchanged.
+
+The lead also tested the app in headless Chromium with synthetic worlds,
+intercepted requests, native IndexedDB and Web Locks. A second tab read v1
+without changing timestamps. Aborting migration during chapter writes left
+all the v1 records and prose intact. Reload migrated successfully. The prior
+app reported the new record kind and left v2 intact. An unsupported future
+kind survived startup and reload along with all 50 original story records.
+The inspector showed both unavailable parents on a partial import and
+retained their IDs on reload. A keyboard move across a planned separator
+failed without writes, and a move within a repeated chapter succeeded.
+The CLI matched pre-migration telling order and reader knowledge across two
+saves. These checks used local fixtures and did not exercise live sync.
+
+After these fixes, `bun run check` passed TypeScript, Biome and 2,259 tests
+across 121 files. The staged diff and Atelier checks passed. A fresh
+reviewer should run `atelier review worldcrafter-rlne`.

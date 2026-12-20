@@ -284,18 +284,24 @@ export function storyFromRecords(
             "Story v1 has v2 container records. Reload to finish syncing before editing; no data was rewritten.",
           );
         const scenes = inTellingOrder(all("scene"), order ?? []);
+        // Record sync can deliver a v2 child before its parents and marker.
+        // An explicit version still wins so mixed formats fail validation.
+        const version =
+          meta?.version ??
+          (all("book").length ||
+          all("chapter").length ||
+          scenes.some((s) => isRecord(s) && ("bookId" in s || "chapterId" in s))
+            ? STORY_VERSION
+            : 1);
         return storyFromJson({
-          version:
-            meta?.version ??
-            (all("book").length || all("chapter").length ? STORY_VERSION : 1),
+          version,
           premise: meta?.premise ?? "",
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
           readerQuestions: all("readerQuestion"),
           scenes,
-          ...(meta?.version === 1 ||
-          (meta === null && !all("book").length && !all("chapter").length)
+          ...(version === 1
             ? {}
             : { books: all("book"), chapters: all("chapter") }),
           openQuestions: all("openQuestion"),

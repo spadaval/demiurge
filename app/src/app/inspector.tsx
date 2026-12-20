@@ -2682,22 +2682,31 @@ function recordFields(story: Story, ref: Ref): Field[][] {
       const s = story.scenes[index];
       if (!s) return [];
       const position = scenePosition(story, s);
+      const packaging = [];
+      if (s.bookId !== undefined) {
+        const book = story.books.find((b) => b.id === s.bookId);
+        packaging.push(
+          book ? book.title.trim() || "Untitled book" : "Book unavailable",
+        );
+      }
+      if (s.chapterId !== undefined) {
+        const chapter = story.chapters.find((c) => c.id === s.chapterId);
+        packaging.push(
+          chapter
+            ? chapter.title.trim() || "Untitled chapter"
+            : "Chapter unavailable",
+        );
+      }
       return [
         [
           { label: "Summary", value: text(s.summary), wide: true },
           {
             label: "Packaging",
-            value:
-              s.bookId || s.chapterId ? (
-                [
-                  story.books.find((b) => b.id === s.bookId)?.title,
-                  story.chapters.find((c) => c.id === s.chapterId)?.title,
-                ]
-                  .filter((title) => title !== undefined)
-                  .join(" › ")
-              ) : (
-                <span className="gap">no book or chapter</span>
-              ),
+            value: packaging.length ? (
+              packaging.join(" › ")
+            ) : (
+              <span className="gap">no book or chapter</span>
+            ),
           },
           {
             label: "Story time",

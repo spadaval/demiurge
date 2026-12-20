@@ -1090,7 +1090,7 @@ const QUERIES: readonly StoryTool[] = [
   ),
   query(
     "list",
-    `List records with their refs: one kind (${LIST_KINDS.join(", ")}), or everything.`,
+    `List records with their IDs or refs: one kind (${LIST_KINDS.join(", ")}), or everything.`,
     object({}, { kind: oneOf(LIST_KINDS) }),
     ({ story }, { kind }) => ok(listQuery(story, kind)),
   ),

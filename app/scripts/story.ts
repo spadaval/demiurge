@@ -1842,7 +1842,7 @@ export const READS: Record<ReadName, Spec> = {
   list: {
     group: "Start and read",
     args: ["[kind]"],
-    summary: `List records with their refs: ${LIST_KINDS.join(", ")}, or everything.`,
+    summary: `List records with their IDs or refs: ${LIST_KINDS.join(", ")}, or everything.`,
     example: ["list", "drive"],
   },
   touches: {
