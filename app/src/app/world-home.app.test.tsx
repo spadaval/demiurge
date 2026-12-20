@@ -201,6 +201,91 @@ for (const path of ["/", "/overview"]) {
   });
 }
 
+test("the first edit reaches its input before keeping a World home preview", async () => {
+  const f = await render({ named: true });
+  const input = field(f.view, "World name");
+  // A native input event permits React to render between capture and bubble.
+  // Keeping a preview during capture restores the old controlled value before
+  // onChange can read the first character or paste. act batches those renders.
+  let previewAtTarget: string | undefined;
+  input.addEventListener(
+    "input",
+    () => {
+      previewAtTarget = f.workspace.tabs.get().panes[0]?.preview;
+    },
+    { once: true },
+  );
+  await type(input, "Pasted name");
+  expect(previewAtTarget).toBe("sheet:overview");
+  expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+  expect(f.services.home.field("name").state.get().text).toBe("Pasted name");
+});
+
+test("World home resumes a started scene while the first link refresh is held", async () => {
+  const base = createMemoryStorage();
+  const release = deferred();
+  let hold = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      base.batch(writes).map((result) => {
+        if (writes.some((w) => w.kind === "saveDocument")) hold = true;
+        return result;
+      }),
+    storyRecords: {
+      ...base.storyRecords,
+      list: () =>
+        hold
+          ? ResultAsync.fromSafePromise(release.promise).andThen(() =>
+              base.storyRecords.list(),
+            )
+          : base.storyRecords.list(),
+    },
+  };
+  const f = await render({ storage });
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addScene",
+        id: "planned",
+        title: "Quiet",
+        summary: "",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  try {
+    let id = "";
+    await act(async () => {
+      id = (await f.services.manuscript.startProse("planned"))._unsafeUnwrap()
+        .documentId;
+      (await f.workspace.refreshDocuments())._unsafeUnwrap();
+    });
+    await act(() => f.router.navigate({ to: "/overview" }));
+    await until(() => !!f.view.querySelector(".home"));
+    const stale = f.services.bible.state.get();
+    expect(
+      stale.kind === "ready" && stale.story.scenes[0]?.documentId,
+    ).toBeUndefined();
+    expect(f.view.querySelector(".home-next a")?.getAttribute("href")).toBe(
+      `/doc/${id}`,
+    );
+    expect(f.view.querySelector(".home-next a")?.textContent).toBe(
+      "Continue Quiet",
+    );
+    expect(
+      f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
+    ).toBe("QuietScene");
+  } finally {
+    hold = false;
+    release.resolve();
+    await act(async () => {
+      await f.services.bible.refresh();
+    });
+  }
+});
+
 test("every authored field saves, clears and reloads independently", async () => {
   const f = await render();
   expect(f.workspace.tabs.get().panes[0]?.preview).toBe("sheet:overview");
@@ -579,6 +664,11 @@ test("an initial failed bible read keeps actions and notes unavailable until a s
     },
   };
   const f = await render({ storage });
+  expect(
+    [...f.view.querySelectorAll("[role=alert]")].filter((el) =>
+      el.textContent?.includes("Cannot read ownership"),
+    ),
+  ).toHaveLength(1);
   expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
     "Cannot read ownership",
   );

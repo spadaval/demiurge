@@ -190,7 +190,8 @@ function StorySection({
   active: string | null;
   onError: (error: CommandError) => void;
 }) {
-  const { manuscript, workspace } = useServices();
+  const { bible, manuscript, workspace } = useServices();
+  const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
   const view = state.kind === "ready" ? state.view : null;
   const newScene = useNewScene(onError);
@@ -241,7 +242,11 @@ function StorySection({
       }
     >
       {state.kind === "error" && (
-        <p className="rail-empty" role="alert">
+        // The focused page already announces a shared bible read error.
+        <p
+          className="rail-empty"
+          role={state.message === readProblem ? undefined : "alert"}
+        >
           {state.message}
         </p>
       )}

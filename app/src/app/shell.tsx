@@ -773,7 +773,7 @@ function Pane({
           <div className="notices" aria-live="polite">
             <UpdateNotice />
             <Notices />
-            <BibleNotice />
+            {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
             <GenerationNotice />
             {message && (
               <p
@@ -803,8 +803,10 @@ function Pane({
             if (event.pointerType !== "touch") interact(event);
           }}
           onClickCapture={interact}
-          onInputCapture={keep}
-          onChangeCapture={keep}
+          // A capture-phase tab update can re-render a controlled input
+          // before React reads its new value, dropping the first edit.
+          onInput={keep}
+          onChange={keep}
         >
           <SheetView
             tab={tab}
@@ -1002,7 +1004,9 @@ function TabStrip({
       {!group.open.length && (
         <span className="overview-tab">
           <House size={16} aria-hidden="true" />
-          {worldName}
+          <span className="tab-title" title={worldName}>
+            {worldName}
+          </span>
         </span>
       )}
       {group.open.map((id, index) => {

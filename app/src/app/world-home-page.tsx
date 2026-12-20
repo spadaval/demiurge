@@ -41,8 +41,14 @@ export function HomePage() {
   const newTopic = useNewTopic();
   const story = reading.kind === "ready" ? reading.story : null;
   const recent =
-    story && readProblem === null ? homeRecents(story, documents, links) : null;
+    story && readProblem === null && state.kind === "ready"
+      ? homeRecents(story, documents, links, state.view.allScenes)
+      : null;
   const resume = recent?.writing.find((w) => w.kind === "Scene");
+  const lastScene =
+    resume && state.kind === "ready"
+      ? state.view.scenes.get(resume.id)
+      : undefined;
   const writable = !workspace.readOnly;
   return (
     <article className="home" aria-label="World home">
@@ -55,8 +61,14 @@ export function HomePage() {
           <h1 className="home-title">{name}</h1>
         )}
         <p className="home-state">
-          {resume
-            ? "Pick up the thread. Your world is here when you need it."
+          {lastScene
+            ? [
+                lastScene.bookTitle,
+                lastScene.chapterTitle,
+                `Scene ${lastScene.position}`,
+              ]
+                .filter(Boolean)
+                .join(" › ")
             : "Begin with a scene or build the world around it."}
         </p>
         <div className="home-next">
@@ -137,9 +149,16 @@ export function HomePage() {
           </button>
         </p>
       )}
-      {state.kind === "error" && (
+      {state.kind === "error" && state.message !== readProblem && (
         <p className="save-problem" role="alert">
-          {state.message}
+          {state.message}{" "}
+          <button
+            type="button"
+            className="button"
+            onClick={() => void manuscript.refresh()}
+          >
+            Try again
+          </button>
         </p>
       )}
       <div className="home-body">

@@ -4923,6 +4923,7 @@ form.settings .settings-actions {
   letter-spacing: -0.045em;
 }
 .home-state {
+  overflow-wrap: anywhere;
   margin: 8px 0 0;
   color: var(--ink-2);
   font-size: 17px;
@@ -4934,6 +4935,9 @@ form.settings .settings-actions {
   justify-content: flex-start;
   gap: 12px;
   margin: 22px 0 0;
+}
+.home-next a.button {
+  text-decoration: none;
 }
 .home-next .button,
 .report-start .button {

@@ -526,7 +526,7 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
   await until(() => openTabs(workspace.tabs.get()).length === 0, "no tabs");
   await until(() => view.querySelector(".home") !== null, "Home");
   expect(homeState(view)).toMatchObject({
-    line: "Pick up the thread. Your world is here when you need it.",
+    line: "Scene 1",
     next: "Continue Untitled",
   });
   await click(control(view, "Continue Untitled", ".home"));

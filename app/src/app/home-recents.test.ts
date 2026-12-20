@@ -159,6 +159,45 @@ test("a temporary first link colliding with an existing owner stays out of recen
   ).toEqual([]);
 });
 
+test("a first link and its confirmed owner count once and use the prose edit time", () => {
+  const story = {
+    ...newStory(""),
+    entities: [
+      entity("Above", "article"),
+      { ...entity("Below"), updatedAt: 10 },
+    ],
+  };
+  const result = homeRecents(
+    story,
+    [document("article", 20)],
+    new Map([["article", { kind: "entity", id: "Above" }]]),
+  );
+  expect(result.writing.map((w) => w.title)).toEqual(["Above"]);
+  expect(result.articles.map((a) => a.record.name)).toEqual(["Above", "Below"]);
+});
+
+test("pending scene links obey active ownership and collision rules", () => {
+  const story = {
+    ...newStory(""),
+    scenes: [scene("Quiet"), scene("Other"), scene("Gone")],
+    entities: [entity("Place", "shared")],
+    trash: [{ kind: "scene" as const, id: "Gone", documentId: "removed" }],
+  };
+  const links = new Map([
+    ["Quiet", { documentId: "shared" }],
+    ["Other", { documentId: "pending" }],
+    ["Gone", { documentId: "removed" }],
+  ]);
+  const docs = ["shared", "pending", "removed"].map((id) => document(id));
+  expect(homeRecents(story, docs, new Map(), links).writing).toMatchObject([
+    { kind: "Scene", title: "Other" },
+  ]);
+  const firstArticle = new Map([
+    ["pending", { kind: "entity" as const, id: "Place" }],
+  ]);
+  expect(homeRecents(story, docs, firstArticle, links).writing).toEqual([]);
+});
+
 test("writing and Wiki follow both prose recency and authored edits with current owner titles", () => {
   const story = {
     ...newStory(""),
