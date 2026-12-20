@@ -60,3 +60,7 @@ At 320, 860 and 1400 pixels, I followed the planning, continuity, Scratchpad, Ta
 The original demo test inferred outline depth from fixed pixels. It now reads the level used by both layouts and checks the same sequence. A stylesheet test checks the single chart gutter, Edit column and full-width title on phones and coarse pointers. The separate Chromium measurements check actual dimensions.
 
 The revised branch passed `bun run check` with TypeScript, Biome and 2,460 tests in 128 files. These trials used disposable local worlds. They do not establish physical phone behavior, deployed service-worker behavior or live sync. The owner can judge title density and Versions discoverability. Trash belongs to worldcrafter-u9cg.
+
+### Responses
+
+- 1-d4dk.1: fixed in 3090dfefa37a96359defedc50cdbc9f8b2240c2b
