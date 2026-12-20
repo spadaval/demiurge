@@ -684,9 +684,7 @@ describe("UpdateNotice and safe reload guards", () => {
     );
 
     const section = (id: string) =>
-      container?.querySelector<HTMLElement>(
-        `.settings-section[data-section="${id}"]`,
-      ) ?? null;
+      container?.querySelector<HTMLElement>(`[data-section="${id}"]`) ?? null;
     const field = (label: string, within: HTMLElement | null) => {
       const labelled = [
         ...(within?.querySelectorAll<HTMLLabelElement>("label[for]") ?? []),
@@ -702,53 +700,36 @@ describe("UpdateNotice and safe reload guards", () => {
         (b) => b.textContent === label,
       ) ?? null;
 
-    // 1. Edit Provider API key without saving, then switch to World File section.
-    const providers = section("models");
-    await typeField(field("API key", providers), "unsaved-key");
-    await act(async () => {
-      button(
-        "World File",
-        container?.querySelector(".settings-index") ?? null,
-      )?.click();
-    });
+    // A provider dialog holds a draft until Save or Cancel.
     await act(async () => {
       container
-        ?.querySelector<HTMLButtonElement>(".update-notice .notice-action")
+        ?.querySelector<HTMLButtonElement>(".provider-list button")
         ?.click();
     });
-    await until(
-      () =>
-        container?.querySelector(".update-notice")?.getAttribute("role") ===
-        "alert",
-      "Settings provider draft alert",
-    );
+    const dialog = container?.querySelector("dialog") ?? null;
+    await typeField(field("API key", dialog), "unsaved-key");
+    await act(async () => {
+      expect(await update.reload()).toBe(false);
+    });
     expect(reloads).toBe(0);
-    expect(container?.querySelector(".update-notice")?.textContent).toContain(
-      "Settings",
-    );
-
-    // Save Provider changes -> no longer blocked by Providers.
+    expect(update.state.get().blockedReason).toContain("Settings");
     await act(async () => {
-      button(
-        "Providers",
-        container?.querySelector(".settings-index") ?? null,
-      )?.click();
+      button("Save", dialog)?.click();
     });
-    await act(async () => {
-      button("Save", providers)?.click();
-    });
-
-    // 2. Edit Writing guidance without saving -> blocked!
+    expect(container?.querySelector("dialog")).toBeNull();
     const writing = section("writing");
     await act(async () => {
-      button(
-        "Writing",
-        container?.querySelector(".settings-index") ?? null,
-      )?.click();
+      writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click();
     });
     await typeField(
       field("Writing guidance", writing),
       "Keep sentences spare.",
+    );
+    await act(async () =>
+      button(
+        "World File",
+        container?.querySelector(".settings-index") ?? null,
+      )?.click(),
     );
     let reloaded = true;
     await act(async () => {
@@ -759,6 +740,23 @@ describe("UpdateNotice and safe reload guards", () => {
     expect(reloads).toBe(0);
 
     // Save Writing changes -> reload succeeds!
+    await act(async () =>
+      button(
+        "Models",
+        container?.querySelector(".settings-index") ?? null,
+      )?.click(),
+    );
+    await act(async () =>
+      writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click(),
+    );
+    // A provider draft left behind when switching Off must not keep the guard alive.
+    await typeField(field("Model override", writing), "unfinished");
+    const picker = writing?.querySelector("select");
+    if (!picker) throw new Error("No Writing provider picker");
+    await act(async () => {
+      picker.value = "";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await act(async () => {
       button("Save", writing)?.click();
     });

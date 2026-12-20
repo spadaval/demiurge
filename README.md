@@ -31,11 +31,11 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 ## Choose models
 
-In **Settings → Providers**, save a connection and its default model once. Check the roles that can use it. A role can have several providers. The table shows which one is active for each role. Adding a provider to a role that already has one keeps the current choice active.
+Open **Settings → Models** and choose **Add provider**. Save a connection and its default model in the dialog. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
 
-For **NanoGPT**, choose the preset, paste your API key and choose **Save**. Your first connection starts active for all three roles. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can change the default model or override it for one role. Keep a tool-capable model for Agent & Talk.
+For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can change the default model or override it for one role. Keep a tool-capable model for Agent & Talk.
 
-Open a role, select a provider and choose **Save** to switch. For example, Writing and Agent & Talk can share one OpenRouter key and use different models. Each role remembers its model override, temperature, output limit and additional parameters for each provider. Instructions stay with the role when you switch.
+Under **Model roles**, choose a provider beside a role and select **Save**. Choose **Off** to disconnect that role. Expand a row to change its model, sampling settings or instructions. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
 - **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.

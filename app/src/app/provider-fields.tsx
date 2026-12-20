@@ -232,6 +232,18 @@ export function ProviderFields({
         </span>
       </div>
 
+      <div className="settings-field settings-wide">
+        <label className="settings-label" htmlFor={`${id}-model-id`}>
+          Default model
+        </label>
+        <input
+          id={`${id}-model-id`}
+          value={form.model}
+          placeholder="Server default"
+          spellCheck={false}
+          onChange={(e) => change({ model: e.target.value })}
+        />
+      </div>
       <details className="settings-disclosure settings-wide">
         <summary className="settings-disclosure-toggle">
           Advanced options

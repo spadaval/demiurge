@@ -2608,155 +2608,269 @@ a {
   margin: 0 auto;
   padding: clamp(32px, 5cqw, 72px) clamp(24px, 6cqw, 86px) 96px;
 }
-.settings-sheet {
-  width: min(100%, 1320px);
-  margin: auto;
-  padding: clamp(20px, 3cqw, 42px) clamp(18px, 5cqw, 68px) 32px;
-  overflow-wrap: anywhere;
-}
-.settings-title,
 .report-head .sheet-title {
   font: 400 clamp(34px, 4.7cqw, 46px) / 1.12 var(--font-prose);
   letter-spacing: -0.035em;
   margin: 0;
 }
+.settings-sheet {
+  display: grid;
+  grid-template-columns: clamp(166px, 19cqw, 222px) minmax(0, 1fr);
+  align-content: start;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+  background: linear-gradient(
+    to right,
+    var(--rail) clamp(166px, 19cqw, 222px),
+    var(--ground) 0
+  );
+}
+.settings-head {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  padding: 26px 12px;
+}
+.settings-title {
+  margin: 0 10px 14px;
+  color: var(--ink-2);
+  font: 600 15px / 1.4 var(--font-apparatus);
+}
 .settings-index {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 clamp(16px, 3cqw, 42px);
-  margin-top: 18px;
-  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 4px;
 }
 .settings-index-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: none;
-  padding: 11px 0;
-  color: var(--ink-2);
-  font-size: 16px;
+  gap: 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 10px;
   font-weight: 500;
+  font-size: 15px;
+  color: var(--ink-2);
   cursor: pointer;
 }
-.settings-index-link:last-child {
-  margin-left: auto;
-}
-.settings-index-link:hover {
+.settings-index-link:hover,
+.dialog-close:hover {
+  background: var(--raised);
   color: var(--ink);
 }
 .settings-index-link[aria-current] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.settings-section {
-  margin-top: clamp(18px, 2.1cqw, 28px);
-}
-.settings-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-bottom: 26px;
-}
-.settings-section h2 {
-  margin: 0;
-  font-size: 23px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-}
-.settings-heading p,
-.settings-lede {
-  margin: 4px 0 0;
-  color: var(--ink-2);
-  font-size: 15px;
-  line-height: 1.45;
-  max-width: 72ch;
-}
-.settings-section h3 {
-  margin: 0 0 18px;
-  font-size: 18px;
-  font-weight: 500;
-  color: var(--ink);
-}
-.provider-list {
-  margin: 0 0 28px;
-  display: grid;
-  gap: 4px;
-  border-block: 1px solid var(--rule);
-  padding: 5px 0;
-}
-.provider-list button,
-.provider-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: var(--ink-2);
-  font-size: 14px;
-}
-.provider-columns {
-  color: var(--ink-3);
-  padding-block: 4px;
-  font-size: 13px;
-}
-.provider-list button {
-  cursor: pointer;
-}
-.provider-list small {
-  display: block;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--ink-2);
-}
-.provider-status {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  color: var(--ink-3);
-}
-.provider-status[data-active="true"] {
-  color: var(--accent);
-  font-weight: 500;
-}
-.provider-role-name {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-}
-.provider-list button:hover {
-  background: var(--raised);
-}
-.provider-list button[aria-pressed="true"] {
   background: var(--wash);
   color: var(--accent);
 }
-.provider-list strong {
-  font-size: 16px;
+.settings-section {
+  min-width: 0;
+  width: min(100%, 1000px);
+  padding: 23px clamp(20px, 3.5cqw, 46px) 50px;
+}
+.settings-section h2 {
+  margin: 0 0 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
   font-weight: 600;
 }
-
+.settings-section h3 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.settings-heading h3 {
+  margin: 0;
+}
+.settings-heading .button {
+  color: var(--accent);
+  padding: 6px 10px;
+}
+.settings-lede {
+  margin: 0 0 15px;
+  max-width: 72ch;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.provider-list,
+.model-roles {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--raised) 62%, var(--ground));
+}
+.provider-list {
+  margin-bottom: 25px;
+}
+.provider-list p {
+  margin: 0;
+  padding: 18px;
+  color: var(--ink-2);
+}
+.provider-list + output {
+  display: block;
+  margin: -17px 0 20px;
+  color: var(--accent);
+}
+.model-role + .model-role,
+.provider-list button + button {
+  border-top: 1px solid var(--rule);
+}
+.provider-list button,
+.role-toggle {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-width: 0;
+  padding: 15px 17px;
+  background: none;
+  text-align: left;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.provider-list button:hover,
+.role-toggle:hover {
+  background: var(--raised);
+}
+.provider-list strong,
+.role-toggle strong {
+  font-weight: 600;
+  font-size: 16px;
+}
+.provider-list small,
+.role-toggle small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+.role-toggle .unsaved {
+  display: inline;
+  margin-left: 8px;
+  color: var(--brass);
+  font-weight: 400;
+}
+.provider-list svg,
+.role-toggle svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.edit-connection,
+.role-toggle svg:last-child {
+  margin-left: auto;
+}
+.edit-connection {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.role-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.role-toggle[aria-expanded="true"] strong,
+.role-toggle[aria-expanded="true"] svg,
+.provider-list button:hover .edit-connection {
+  color: var(--accent);
+}
+.role-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 16px;
+}
+.settings.model-role .role-row select {
+  flex: none;
+  width: clamp(130px, 20cqw, 208px);
+  height: 35px;
+}
+.role-details {
+  padding: 0 18px 16px;
+}
+.role-details .settings-actions .settings-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--brass);
+}
+.role-details .settings-columns[hidden] + .settings-actions {
+  margin-top: 0;
+  border: none;
+  padding-top: 0;
+}
+.role-details .settings-columns:not([hidden]) + .settings-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--raised) 62%, var(--ground));
+  padding-bottom: 12px;
+  margin-bottom: -12px;
+}
+.role-details :is(input, textarea, select, summary) {
+  scroll-margin-bottom: 96px;
+}
+.provider-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--ground);
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  box-shadow: 0 20px 70px #0008;
+  overflow-wrap: anywhere;
+}
+.provider-dialog::backdrop {
+  background: rgb(4 10 14 / 72%);
+}
+.provider-dialog form {
+  padding: 21px 24px 0;
+}
+.provider-dialog .settings-heading {
+  margin-bottom: 18px;
+}
+.provider-dialog h2 {
+  border: none;
+  margin: 0;
+  padding: 0;
+  font-size: 20px;
+}
+.dialog-close {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--ink-2);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 6px;
+}
 .settings-columns,
 .settings-field,
-.provider-roles {
+fieldset.settings-fields {
   border: none;
   padding: 0;
   margin: 0;
   min-width: 0;
 }
-.settings-columns {
+.settings-columns:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(32px, 5cqw, 76px);
+  gap: 24px;
 }
 .settings-columns > div {
   min-width: 0;
@@ -2764,7 +2878,7 @@ a {
 .settings-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 14px;
   min-width: 0;
 }
 .settings-wide {
@@ -2789,8 +2903,8 @@ a {
 .settings :is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
   width: 100%;
   min-width: 0;
-  padding: 9px 11px;
-  font: 400 15px / 1.45 var(--font-apparatus);
+  padding: 7px 10px;
+  font: 400 14px / 1.45 var(--font-apparatus);
   border: 1px solid var(--rule-strong);
   border-radius: 5px;
   color: var(--ink);
@@ -2798,7 +2912,7 @@ a {
 }
 .settings select {
   cursor: pointer;
-  height: 42px;
+  height: 36px;
 }
 .settings textarea {
   resize: vertical;
@@ -2839,50 +2953,16 @@ a {
 .settings-limit input {
   max-width: 110px;
 }
-.provider-roles {
-  margin: 24px 0 18px;
-}
-.provider-roles label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 0;
-  border-top: 1px solid var(--rule);
-  cursor: pointer;
-  font-size: 15px;
-}
-.provider-roles label:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-.provider-roles small {
-  margin-left: auto;
-  text-align: right;
-  font-size: 13px;
-  color: var(--ink-3);
-  max-width: 54%;
-}
-.provider-roles input[type="checkbox"] {
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-  flex: none;
-}
 form.settings .settings-actions {
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.provider-dialog form.settings .settings-actions {
   position: sticky;
-  bottom: 0;
   z-index: 1;
+  bottom: 0;
   background: var(--ground);
-  padding-block: 14px;
-  margin-top: 20px;
-}
-.settings :is(input, textarea, select, summary) {
-  scroll-margin-bottom: 88px;
-}
-.settings-actions {
-  padding-top: 20px;
-  border-top: 1px solid var(--rule);
+  padding-bottom: 18px;
 }
 .settings-actions .settings-outcome {
   color: var(--accent);
@@ -2891,78 +2971,80 @@ form.settings .settings-actions {
 .settings-actions .settings-problem {
   color: var(--brass);
 }
-@container pane (max-width: 819px) {
-  .settings-columns {
+.provider-dialog :is(input, textarea, select, summary) {
+  scroll-margin-bottom: 96px;
+}
+@container pane (max-width: 920px) {
+  .settings-columns:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-  }
-  .settings-columns > div + div {
-    border-top: 1px solid var(--rule);
-    padding-top: 20px;
-  }
-  .settings-index-link {
-    font-size: 14px;
-    gap: 5px;
-  }
-  .settings-index-link:last-child {
-    margin-left: 0;
+    gap: 16px;
   }
 }
-@container pane (max-width: 630px) {
-  .provider-columns {
-    display: none;
+@container pane (max-width: 720px) {
+  .settings-sheet {
+    display: block;
+    background: var(--ground);
   }
-  .provider-list button {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
-  }
-  .provider-role-name {
+  .settings-head {
     position: static;
-    clip-path: none;
-    width: auto;
-    height: auto;
-    flex: 1;
-    color: var(--ink-2);
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--rail);
   }
-
+  .settings-title {
+    margin: 0 auto 0 0;
+  }
   .settings-index {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px 8px;
-    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
   }
   .settings-index-link {
-    padding: 8px;
-    font-size: 15px;
+    padding: 7px;
+    gap: 5px;
+    font-size: 14px;
   }
-  .settings-index-link[aria-current] {
-    background: var(--wash);
-    border-color: transparent;
-    border-radius: 5px;
-  }
-  .settings-index-link:last-child {
-    grid-column: 1 / -1;
-  }
-  .settings-fields {
-    gap: 14px;
+  .settings-section {
+    padding: 18px 16px 32px;
   }
 }
-@container pane (max-width: 400px) {
-  .settings-fields {
+@container pane (max-width: 525px) {
+  .role-row {
+    display: block;
+    padding: 0;
+  }
+  .settings.model-role .role-row select {
+    width: calc(100% - 32px);
+    margin: 0 16px 14px;
+  }
+  .provider-list button,
+  .role-toggle {
+    padding: 12px 16px;
+    gap: 10px;
+  }
+  .role-details {
+    padding: 0 14px 14px;
+  }
+  .settings-columns .settings-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .settings-parameters {
     grid-row: auto;
   }
-  .settings-index-link {
-    font-size: 14px;
-    padding: 8px 3px;
+}
+@media (max-width: 475px) {
+  .provider-dialog form {
+    padding: 14px 16px 0;
   }
-  .settings-index-link svg {
-    width: 15px;
+  .provider-dialog .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .provider-dialog .settings-actions {
+    gap: 8px;
   }
 }
-
 /* The server kind: the view switch's strip, the choice inverted. */
 .settings-switch {
   display: inline-flex;

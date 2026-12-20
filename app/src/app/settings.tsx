@@ -1,30 +1,20 @@
 import { useNavigate } from "@tanstack/react-router";
-import {
-  Cable,
-  Database,
-  Download,
-  Feather,
-  Lightbulb,
-  MessagesSquare,
-  Upload,
-} from "lucide-react";
+import { Database, Download, SlidersHorizontal, Upload } from "lucide-react";
 import { useId, useState } from "react";
 import { useServices } from "./hooks";
 import { ProviderSettings, RoleSettings } from "./model-settings";
-import { SETTINGS_SECTIONS, type SettingsSection } from "./settings-sections";
+import {
+  ROLE_SECTIONS,
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+} from "./settings-sections";
 import { describeExportError } from "./world-file";
 
-const icons = {
-  models: Cable,
-  writing: Feather,
-  defaults: MessagesSquare,
-  ideas: Lightbulb,
-  file: Database,
-};
-const jobs = { writing: "prose", defaults: "agent", ideas: "ideas" } as const;
+const icons = { models: SlidersHorizontal, file: Database };
 
 export function SettingsPage({ inView }: { inView: SettingsSection }) {
   const id = useId();
+  const active = inView === "file" ? "file" : "models";
   const navigate = useNavigate();
   const show = (section: SettingsSection) => {
     void navigate({ to: "/settings", search: { section } });
@@ -42,7 +32,7 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
                 type="button"
                 className="settings-index-link"
                 id={id + which}
-                aria-current={inView === which ? "true" : undefined}
+                aria-current={active === which ? "true" : undefined}
                 onClick={() => show(which)}
               >
                 <Icon size={17} aria-hidden="true" />
@@ -58,17 +48,33 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
           className="settings-section"
           aria-labelledby={id + which}
           data-section={which}
-          hidden={inView !== which}
+          hidden={active !== which}
         >
           {which === "models" ? (
-            <ProviderSettings visible={inView === which} />
-          ) : which === "file" ? (
-            <WorldFileSettings />
+            <>
+              <h2>Models</h2>
+              <ProviderSettings visible={active === "models"} />
+              <h3>Model roles</h3>
+              <div className="model-roles">
+                {Object.entries(ROLE_SECTIONS).map(([section, role]) => (
+                  <RoleSettings
+                    key={role}
+                    role={role}
+                    section={section}
+                    expanded={inView === section}
+                    expand={(open) =>
+                      show(
+                        open
+                          ? (section as keyof typeof ROLE_SECTIONS)
+                          : "models",
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </>
           ) : (
-            <RoleSettings
-              role={jobs[which]}
-              openProviders={() => show("models")}
-            />
+            <WorldFileSettings />
           )}
         </section>
       ))}

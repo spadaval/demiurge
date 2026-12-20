@@ -1,6 +1,15 @@
-import { Check, Plus } from "lucide-react";
+import {
+  Cable,
+  ChevronDown,
+  Feather,
+  Lightbulb,
+  MessagesSquare,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
 import type { Result } from "neverthrow";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { isMaxSteps } from "~/agent/defaults";
 import { DEFAULT_MAX_STEPS } from "~/agent/runner";
 import {
@@ -11,6 +20,7 @@ import {
   profileFromForm,
 } from "~/generate/profile";
 import {
+  activeModel,
   assignment,
   connection,
   initialModel,
@@ -35,7 +45,7 @@ import {
 const labels = { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" };
 const descriptions = {
   prose: "Draft, continue and revise passages.",
-  agent: "Use a chat model with tool support for Talk and bookkeeping.",
+  agent: "Discuss the story and check the bible with a tool-capable model.",
   ideas: "Suggest names, explore variations and develop your world.",
 };
 
@@ -65,16 +75,19 @@ function useFeedback() {
 function Actions({
   feedback,
   test,
+  warning,
   extra,
 }: {
   feedback: ReturnType<typeof useFeedback>;
   test?: () => void;
+  warning?: string;
   extra?: React.ReactNode;
 }) {
   const { workspace } = useServices();
   const { message, testing } = feedback;
   return (
     <div className="settings-actions">
+      {warning && <p className="settings-hint">{warning}</p>}
       <button
         type="submit"
         className="button button-primary"
@@ -124,123 +137,90 @@ function Actions({
 export function ProviderSettings({ visible }: { visible: boolean }) {
   const { models, workspace } = useServices();
   const catalog = useStore(models.providers);
-  const [selection, select] = useState<string | null>(null);
-  const feedback = useFeedback();
-  const chosen =
-    selection === ""
-      ? undefined
-      : (catalog.providers.find((p) => p.name === selection) ??
-        catalog.providers[0]);
-  function pick(id: string) {
-    feedback.report();
-    select(id);
-  }
+  const [editing, edit] = useState<string | null>(null);
+  const [notice, report] = useState("");
+  const current = catalog.providers.find((p) => p.name === editing);
+  const open = (id: string) => {
+    report("");
+    edit(id);
+  };
   return (
     <>
       <div className="settings-heading">
-        <div>
-          <h2>Providers</h2>
-          <p>Save a connection once, then choose which roles can use it.</p>
-        </div>
-        {catalog.providers.length > 0 && (
+        <h3>Providers</h3>
+        <button
+          type="button"
+          className="button"
+          disabled={workspace.readOnly}
+          onClick={() => open("")}
+        >
+          <Plus size={16} aria-hidden="true" />
+          Add provider
+        </button>
+      </div>
+      <div className="provider-list">
+        {catalog.providers.length === 0 && (
+          <p>
+            Add a provider to use it for all three roles. You can change each
+            role below.
+          </p>
+        )}
+        {catalog.providers.map((p) => (
           <button
             type="button"
-            className="button"
-            disabled={!chosen || workspace.readOnly}
-            onClick={() => pick("")}
+            key={p.name}
+            onClick={() => open(p.name)}
+            aria-label={`Edit ${labelOf(p)}`}
           >
-            <Plus size={16} />
-            Add provider
+            <Cable size={19} aria-hidden="true" />
+            <span>
+              <strong>{labelOf(p)}</strong>
+              <small>{p.model ?? "Server default"}</small>
+            </span>
+            <span className="edit-connection">
+              <Pencil size={14} aria-hidden="true" />
+              Edit
+            </span>
           </button>
-        )}
+        ))}
       </div>
-      {catalog.providers.length > 0 && (
-        <nav className="provider-list" aria-label="Saved providers">
-          <div className="provider-columns" aria-hidden="true">
-            <span>Connection</span>
-            {ROLES.map((r) => (
-              <span key={r}>{labels[r]}</span>
-            ))}
-          </div>
-          {catalog.providers.map((p) => (
-            <button
-              key={p.name}
-              type="button"
-              aria-pressed={p === chosen}
-              onClick={() => pick(p.name)}
-            >
-              <strong>
-                {labelOf(p)}
-                <small>{p.model ?? "Server default"}</small>
-              </strong>
-              {ROLES.map((r) => {
-                const index = catalog.roles[r].models.findIndex(
-                  (m) => m.provider === p.name,
-                );
-                return (
-                  <span
-                    key={r}
-                    className="provider-status"
-                    data-active={index === 0}
-                  >
-                    <span className="provider-role-name">{labels[r]} </span>
-                    {index === 0 ? (
-                      <>
-                        <Check size={14} aria-hidden="true" />
-                        Active
-                      </>
-                    ) : index > 0 ? (
-                      "Available"
-                    ) : (
-                      "Unassigned"
-                    )}
-                  </span>
-                );
-              })}
-            </button>
-          ))}
-        </nav>
-      )}
-      {/* Keep drafts when switching providers. Only the selected editor mounts its fields. */}
-      {[...catalog.providers, undefined].map((provider) => (
+      {notice && <output className="settings-outcome">{notice}</output>}
+      {(editing === "" || current) && (
         <ProviderEditor
-          key={provider?.name ?? "new"}
-          provider={provider}
-          selected={provider === chosen}
+          provider={current}
           visible={visible}
-          feedback={feedback}
-          onCreate={select}
-          onDelete={() =>
-            pick(catalog.providers.find((p) => p !== provider)?.name ?? "")
-          }
+          close={(message) => {
+            edit(null);
+            report(message ?? "");
+          }}
         />
-      ))}
+      )}
     </>
   );
 }
 
 function ProviderEditor({
-  provider,
   visible,
-  selected,
-  feedback,
-  onCreate,
-  onDelete,
+  provider,
+  close,
 }: {
-  provider: Provider | undefined;
   visible: boolean;
-  selected: boolean;
-  feedback: ReturnType<typeof useFeedback>;
-  onCreate: (id: string) => void;
-  onDelete: () => void;
+  provider: Provider | undefined;
+  close: (message?: string) => void;
 }) {
   const { models, workspace } = useServices();
   const catalog = useStore(models.providers);
+  const feedback = useFeedback();
   const id = useId();
+  const modal = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = modal.current;
+    if (visible) dialog?.showModal();
+    return () => dialog?.close();
+  }, [visible]);
   const [draft, setDraft] = useState<
     Partial<ProfileForm> & { keyFor?: string }
   >({});
-  const [roles, setRoles] = useState<Partial<Record<ModelRole, boolean>>>({});
   const [confirm, setConfirm] = useState(false);
   const existing = provider ? { ...provider, sampler: {} } : null;
   const base = formOf(existing);
@@ -248,20 +228,6 @@ function ProviderEditor({
   // A different pane can change the saved destination under a draft key.
   if (draft.keyFor !== undefined && draft.keyFor !== form.baseUrl)
     form.apiKey = form.baseUrl === base.baseUrl ? base.apiKey : "";
-  const assigned = (role: ModelRole) =>
-    provider
-      ? catalog.roles[role].models.some((m) => m.provider === provider.name)
-      : !catalog.providers.length;
-  const enabled = ROLES.filter((r) => {
-    const options = catalog.roles[r].models;
-    if (
-      provider &&
-      options[0]?.provider === provider.name &&
-      options.length > 1
-    )
-      return true;
-    return roles[r] ?? assigned(r);
-  });
   const hasUnsaved =
     !workspace.readOnly &&
     (form.name !== base.name ||
@@ -269,14 +235,12 @@ function ProviderEditor({
       form.baseUrl !== base.baseUrl ||
       form.apiKey !== base.apiKey ||
       form.model !== base.model ||
-      form.proxied !== base.proxied ||
-      ROLES.some((r) => enabled.includes(r) !== assigned(r)));
+      form.proxied !== base.proxied);
   useReloadGuard(
     hasUnsaved
       ? "Save or discard your unsaved Settings changes before reloading this tab."
       : null,
   );
-  if (!selected) return null;
   const change = (patch: Partial<ProfileForm>) => {
     setDraft((d) => ({
       ...d,
@@ -310,127 +274,91 @@ function ProviderEditor({
         "Choose a different name to distinguish these providers.",
         true,
       );
-    const stored = models.providers.save(
-      updateProvider(catalog, next, enabled),
-    );
+    const stored = models.providers.save(updateProvider(catalog, next));
     if (stored.isErr()) return feedback.report(stored.error, true);
-    setDraft({});
-    setRoles({});
-    feedback.report("Saved for this world.");
-    setConfirm(false);
-    if (!provider) onCreate(next.name);
+    close("Saved for this world.");
   }
-  const inUse = ROLES.some(assigned);
+  const usedBy = ROLES.filter(
+    (r) =>
+      provider && activeModel(catalog.roles[r])?.provider === provider.name,
+  );
   function remove() {
-    if (!provider || inUse) return;
+    if (!provider || usedBy.length) return;
     if (!confirm) return setConfirm(true);
     const result = models.providers.save({
-      ...catalog,
+      ...updateProvider(catalog, provider, []),
       providers: catalog.providers.filter((p) => p !== provider),
     });
     if (result.isErr()) return feedback.report(result.error, true);
-    onDelete();
+    close("Provider removed.");
   }
   return (
-    <form
-      className="settings"
-      aria-label={provider ? "Edit provider" : "Add provider"}
-      onSubmit={(event) => {
-        event.preventDefault();
-        save();
+    <dialog
+      className="provider-dialog"
+      ref={modal}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
       }}
     >
-      <fieldset disabled={workspace.readOnly} className="settings-columns">
-        <div>
-          <h3>{provider ? "Connection" : "New connection"}</h3>
-          <div className="settings-fields">
-            <ProviderFields key={String(visible)} form={form} change={change} />
-          </div>
-        </div>
-        <div>
-          <h3>Model &amp; roles</h3>
-          <div className="settings-field">
-            <label className="settings-label" htmlFor={`${id}-model-id`}>
-              Default model
-            </label>
-            <input
-              id={`${id}-model-id`}
-              value={form.model}
-              placeholder="Server default"
-              spellCheck={false}
-              onChange={(e) => change({ model: e.target.value })}
-            />
-            <span className="settings-hint">
-              Use the provider’s model ID. Each role can choose a different
-              model.
-            </span>
-          </div>
-          <fieldset className="provider-roles">
-            <legend className="settings-label">Available to</legend>
-            {ROLES.map((r) => {
-              const options = catalog.roles[r].models;
-              const active = options[0];
-              const current = active
-                ? catalog.providers.find((p) => p.name === active.provider)
-                : undefined;
-              const activeHere = !!provider && current === provider;
-              const replacing = activeHere && options.length > 1;
-              return (
-                <label key={r}>
-                  <input
-                    type="checkbox"
-                    checked={enabled.includes(r)}
-                    disabled={replacing}
-                    onChange={(e) => {
-                      setRoles({ ...roles, [r]: e.target.checked });
-                      reset();
-                    }}
-                  />
-                  <span>{labels[r]}</span>
-                  <small>
-                    {replacing
-                      ? "Switch active provider in this role first"
-                      : current && !activeHere
-                        ? `Using ${labelOf(current)}`
-                        : enabled.includes(r)
-                          ? activeHere
-                            ? "Active"
-                            : "Use on save"
-                          : activeHere
-                            ? "Disconnect on save"
-                            : "Unassigned"}
-                  </small>
-                </label>
-              );
-            })}
-          </fieldset>
-          <p className="settings-hint">
-            Direct API keys stay in this browser for this world. Backups and
-            saved requests exclude them.
-          </p>
-        </div>
-      </fieldset>
-      <Actions
-        feedback={feedback}
-        test={() => {
-          reset();
-          void feedback.test(profileFromForm(form, existing));
+      <form
+        className="settings"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
         }}
-        extra={
-          provider &&
-          !inUse && (
-            <button
-              type="button"
-              className="text-action"
-              disabled={workspace.readOnly}
-              onClick={remove}
-            >
-              {confirm ? "Confirm removal" : "Remove provider"}
-            </button>
-          )
-        }
-      />
-    </form>
+      >
+        <header className="settings-heading">
+          <h2 id={id}>{provider ? "Edit provider" : "Add provider"}</h2>
+          <button
+            type="button"
+            className="dialog-close"
+            aria-label="Close"
+            onClick={() => close()}
+          >
+            <X size={19} />
+          </button>
+        </header>
+        <fieldset disabled={workspace.readOnly} className="settings-fields">
+          <ProviderFields key={String(visible)} form={form} change={change} />
+        </fieldset>
+        <p className="settings-hint">
+          Direct API keys stay in this browser. Backups and saved requests
+          exclude them.
+        </p>
+        {usedBy.length > 0 && (
+          <p className="settings-hint">
+            To remove this provider, switch or turn off{" "}
+            {usedBy.map((role) => labels[role]).join(", ")}.
+          </p>
+        )}
+        <Actions
+          feedback={feedback}
+          test={() => {
+            reset();
+            void feedback.test(profileFromForm(form, existing));
+          }}
+          extra={
+            <>
+              <button type="button" className="button" onClick={() => close()}>
+                Cancel
+              </button>
+              {provider && !usedBy.length && (
+                <button
+                  type="button"
+                  className="text-action"
+                  disabled={workspace.readOnly}
+                  onClick={remove}
+                >
+                  {confirm ? "Confirm removal" : "Remove provider"}
+                </button>
+              )}
+            </>
+          }
+        />
+      </form>
+    </dialog>
   );
 }
 
@@ -438,13 +366,20 @@ type ModelDraft = Partial<
   Pick<ProfileForm, "model" | "layout" | "contextTokens">
 > &
   SamplerDraft;
+const icons = { prose: Feather, agent: MessagesSquare, ideas: Lightbulb };
+
 export function RoleSettings({
   role,
-  openProviders,
+  section,
+  expanded,
+  expand,
 }: {
   role: ModelRole;
-  openProviders: () => void;
+  section: string;
+  expanded: boolean;
+  expand: (open: boolean) => void;
 }) {
+  const Icon = icons[role];
   const { models, talk, workspace } = useServices();
   const catalog = useStore(models.providers);
   const settings = catalog.roles[role];
@@ -456,10 +391,12 @@ export function RoleSettings({
   const [limit, setLimit] = useState<string>();
   const [resetOverrides, setResetOverrides] = useState(false);
   const feedback = useFeedback();
-  const active = settings.models[0]?.provider;
+  const active = activeModel(settings)?.provider;
   const provider =
-    catalog.providers.find((p) => p.name === selected) ??
-    catalog.providers.find((p) => p.name === active);
+    selected === ""
+      ? undefined
+      : (catalog.providers.find((p) => p.name === selected) ??
+        catalog.providers.find((p) => p.name === active));
   const option = provider
     ? (settings.models.find((m) => m.provider === provider.name) ??
       initialModel(provider.name, role))
@@ -471,7 +408,7 @@ export function RoleSettings({
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
-  const hasModelDraft = Object.entries(drafts).some(([name, modelDraft]) => {
+  const changedModels = Object.entries(drafts).filter(([name, modelDraft]) => {
     const item = catalog.providers.find((p) => p.name === name);
     if (!item) return false;
     const itemOption =
@@ -490,7 +427,7 @@ export function RoleSettings({
   });
   const hasUnsaved =
     !workspace.readOnly &&
-    (hasModelDraft ||
+    (changedModels.length > 0 ||
       (selected !== null && provider?.name !== active) ||
       (instructions !== undefined &&
         instructions !== (defaults?.systemPrompt ?? settings.guidance)) ||
@@ -517,22 +454,34 @@ export function RoleSettings({
     );
   }
   function save() {
-    if (agent && !isMaxSteps(Number(steps)))
+    if (agent && !isMaxSteps(Number(steps))) {
+      if (!expanded) expand(true);
       return feedback.report(
         "The step limit must be a whole number from 1 to 100.",
         true,
       );
+    }
     let next = catalog;
     if (provider) {
       const result = validate();
-      if (result.isErr()) return feedback.report(result.error, true);
+      if (result.isErr()) {
+        if (!expanded) expand(true);
+        return feedback.report(result.error, true);
+      }
       const model = assignment(provider.name, result.value);
       if (!form.model.trim()) delete model.model;
       next = selectModel(catalog, role, model, agent ? "" : prompt);
-    } else if (!agent) {
+    } else {
       next = {
         ...catalog,
-        roles: { ...catalog.roles, [role]: { ...settings, guidance: prompt } },
+        roles: {
+          ...catalog.roles,
+          [role]: {
+            ...settings,
+            ...(agent ? {} : { guidance: prompt }),
+            ...(selected === "" ? { disabled: true } : {}),
+          },
+        },
       };
     }
     const saved = models.providers.save(next);
@@ -550,7 +499,9 @@ export function RoleSettings({
         return feedback.report(`Model saved. ${stored.error}`, true);
     }
     setSelected(null);
-    if (provider) setDrafts({ ...drafts, [provider.name]: {} });
+    // Switching back before Save restores the draft. Saving commits only
+    // the selected provider (or Off) and finishes the whole role edit.
+    setDrafts({});
     setInstructions(undefined);
     setResetOverrides(false);
     setLimit(undefined);
@@ -558,7 +509,8 @@ export function RoleSettings({
   }
   return (
     <form
-      className="settings"
+      className="settings model-role"
+      data-section={section}
       aria-label={labels[role]}
       noValidate
       onSubmit={(e) => {
@@ -566,58 +518,53 @@ export function RoleSettings({
         save();
       }}
     >
-      <div className="settings-heading">
-        <div>
-          <h2>{labels[role]}</h2>
-          <p>{descriptions[role]}</p>
-        </div>
-        <button type="button" className="button" onClick={openProviders}>
-          {catalog.providers.length ? "Manage providers" : "Set up a provider"}
+      <div className="role-row">
+        <button
+          type="button"
+          className="role-toggle"
+          onClick={() => expand(!expanded)}
+          aria-expanded={expanded}
+          aria-controls={id}
+        >
+          <Icon size={19} aria-hidden="true" />
+          <span>
+            <strong>
+              {labels[role]}
+              {hasUnsaved && <small className="unsaved"> Unsaved</small>}
+            </strong>
+            <small>{form.model.trim() || descriptions[role]}</small>
+          </span>
+          <ChevronDown size={17} aria-hidden="true" />
         </button>
+        {catalog.providers.length > 0 && (
+          <select
+            aria-label={`${labels[role]} provider`}
+            disabled={workspace.readOnly}
+            value={provider?.name ?? ""}
+            onChange={(e) => {
+              setSelected(e.target.value);
+              feedback.report();
+            }}
+          >
+            <option value="">Off</option>
+            {catalog.providers.map((p) => (
+              <option key={p.name} value={p.name}>
+                {labelOf(p)}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
-      <fieldset className="settings-columns" disabled={workspace.readOnly}>
-        <div>
-          <h3>Model</h3>
-          <div className="settings-fields">
-            {catalog.providers.length > 0 ? (
-              <div className="settings-field settings-wide">
-                <label className="settings-label" htmlFor={`${id}-provider`}>
-                  Provider
-                </label>
-                <select
-                  id={`${id}-provider`}
-                  value={provider?.name ?? ""}
-                  onChange={(e) => {
-                    setSelected(e.target.value);
-                    feedback.report();
-                  }}
-                >
-                  {!active && <option value="">Choose a provider</option>}
-                  {catalog.providers.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {labelOf(p)}
-                      {active === p.name
-                        ? " · Active"
-                        : settings.models.some((m) => m.provider === p.name)
-                          ? " · Assigned"
-                          : " · Add to role"}
-                    </option>
-                  ))}
-                </select>
-                {provider && provider.name !== active && (
-                  <span className="settings-hint">
-                    Save to use {labelOf(provider)} for {labels[role]}. Other
-                    assignments stay available.
-                  </span>
-                )}
-              </div>
-            ) : (
-              <p className="settings-lede settings-wide">
-                No providers yet. Save a connection to use a model here.
-              </p>
-            )}
-            {provider && (
-              <>
+      <div className="role-details" hidden={!expanded && !hasUnsaved}>
+        <fieldset
+          id={id}
+          hidden={!expanded}
+          className="settings-columns"
+          disabled={workspace.readOnly}
+        >
+          {provider && (
+            <div>
+              <div className="settings-fields">
                 <div className="settings-field settings-wide">
                   <label className="settings-label" htmlFor={`${id}-override`}>
                     Model override
@@ -675,85 +622,107 @@ export function RoleSettings({
                     </select>
                   </div>
                 )}
-              </>
-            )}
-          </div>
-        </div>
-        <div>
-          <h3>{agent ? "New Talk sessions" : "Instructions"}</h3>
-          <div className="settings-field">
-            <label className="settings-label" htmlFor={`${id}-prompt`}>
-              {agent ? "System prompt" : "Writing guidance"}
-            </label>
-            <textarea
-              id={`${id}-prompt`}
-              value={prompt}
-              rows={agent ? 11 : 8}
-              onChange={(e) => {
-                setInstructions(e.target.value);
-                feedback.report();
-              }}
-              placeholder={
-                role === "ideas"
-                  ? "What kinds of ideas should the model suggest?"
-                  : "Style, point of view, tone…"
-              }
-            />
-            <span className="settings-hint">
-              {agent
-                ? "Talk adds the topic after this prompt. Existing sessions keep their instructions."
-                : "Applies across providers for this role. You can still edit individual requests."}
-            </span>
-          </div>
-          {agent && (
-            <div className="settings-field settings-limit">
-              <label className="settings-label" htmlFor={`${id}-steps`}>
-                Step limit
-              </label>
-              <input
-                id={`${id}-steps`}
-                type="number"
-                min="1"
-                max="100"
-                value={steps}
-                onChange={(e) => {
-                  setLimit(e.target.value);
-                  feedback.report();
-                }}
-              />
-              <span className="settings-hint">
-                Maximum model calls per turn, from 1 to 100.
-              </span>
+              </div>
             </div>
           )}
-          {defaults &&
-            (defaults.model ||
-              Object.keys(defaults.sampler ?? {}).length > 0) && (
-              <p className="settings-hint">
-                Talk has profile defaults from the request editor.{" "}
-                {defaults.model && `New sessions use ${defaults.model}. `}
-                {Object.keys(defaults.sampler ?? {}).length > 0 &&
-                  "Saved sampling values take precedence."}{" "}
-                <button
-                  className="text-action"
-                  type="button"
-                  onClick={() => {
-                    setResetOverrides(!resetOverrides);
+          <div className={provider ? undefined : "settings-wide"}>
+            <div className="settings-field">
+              <label className="settings-label" htmlFor={`${id}-prompt`}>
+                {agent ? "System prompt" : "Writing guidance"}
+              </label>
+              <textarea
+                id={`${id}-prompt`}
+                value={prompt}
+                rows={agent ? 8 : 6}
+                onChange={(e) => {
+                  setInstructions(e.target.value);
+                  feedback.report();
+                }}
+                placeholder={
+                  role === "ideas"
+                    ? "What kinds of ideas should the model suggest?"
+                    : "Style, point of view, tone…"
+                }
+              />
+              <span className="settings-hint">
+                {agent
+                  ? "Talk adds the topic after this prompt. Existing sessions keep their instructions."
+                  : "Applies across providers for this role. You can still edit individual requests."}
+              </span>
+            </div>
+            {agent && (
+              <div className="settings-field settings-limit">
+                <label className="settings-label" htmlFor={`${id}-steps`}>
+                  Step limit
+                </label>
+                <input
+                  id={`${id}-steps`}
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={steps}
+                  onChange={(e) => {
+                    setLimit(e.target.value);
                     feedback.report();
                   }}
-                >
-                  {resetOverrides
-                    ? "Clear on save · Undo"
-                    : "Clear Talk overrides"}
-                </button>
-              </p>
+                />
+                <span className="settings-hint">
+                  Maximum model calls per turn, from 1 to 100.
+                </span>
+              </div>
             )}
-        </div>
-      </fieldset>
-      <Actions
-        feedback={feedback}
-        {...(provider ? { test: () => void feedback.test(validate()) } : {})}
-      />
+            {defaults &&
+              (defaults.model ||
+                Object.keys(defaults.sampler ?? {}).length > 0) && (
+                <p className="settings-hint">
+                  Talk has profile defaults from the request editor.{" "}
+                  {defaults.model && `New sessions use ${defaults.model}. `}
+                  {Object.keys(defaults.sampler ?? {}).length > 0 &&
+                    "Saved sampling values take precedence."}{" "}
+                  <button
+                    className="text-action"
+                    type="button"
+                    onClick={() => {
+                      setResetOverrides(!resetOverrides);
+                      feedback.report();
+                    }}
+                  >
+                    {resetOverrides
+                      ? "Clear on save · Undo"
+                      : "Clear Talk overrides"}
+                  </button>
+                </p>
+              )}
+          </div>
+        </fieldset>
+        <Actions
+          feedback={feedback}
+          warning={
+            changedModels.some(([name]) => name !== provider?.name)
+              ? "Saving discards unsaved model edits for other providers in this role."
+              : ""
+          }
+          {...(provider ? { test: () => void feedback.test(validate()) } : {})}
+          extra={
+            hasUnsaved && (
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => {
+                  setSelected(null);
+                  setDrafts({});
+                  setInstructions(undefined);
+                  setResetOverrides(false);
+                  setLimit(undefined);
+                  feedback.report();
+                }}
+              >
+                Discard changes
+              </button>
+            )
+          }
+        />
+      </div>
     </form>
   );
 }

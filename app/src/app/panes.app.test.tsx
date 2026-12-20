@@ -374,16 +374,23 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   };
   const save = async (pane: HTMLElement | undefined) => {
     const submit = pane?.querySelector<HTMLButtonElement>(
-      "form.settings button[type=submit]",
+      "dialog form.settings button[type=submit]",
     );
     await act(async () => submit?.click());
   };
 
+  const edit = async (pane: HTMLElement | undefined) => {
+    await act(async () =>
+      pane?.querySelector<HTMLButtonElement>(".provider-list button")?.click(),
+    );
+  };
+  await edit(right);
   await type(field(right, "Name"), "Renamed on right");
   await save(right);
   // The form's Name is the profile's label.
   expect(services.generation.profile.get()?.label).toBe("Renamed on right");
   // The other form follows the save.
+  await edit(left);
   expect(field(left, "Name")?.value).toBe("Renamed on right");
 
   await type(field(left, "Default model"), "changed-on-left");
@@ -392,13 +399,30 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
     label: "Renamed on right",
     model: "changed-on-left",
   });
+  await edit(right);
   expect(field(right, "Default model")?.value).toBe("changed-on-left");
 
   // An unsaved key belongs to the server the writer entered it for.
   // Changing the destination in the other pane must never carry it over.
+  await act(async () =>
+    right?.querySelector<HTMLButtonElement>(".dialog-close")?.click(),
+  );
+  await edit(left);
   await type(field(left, "API key"), "draft-for-first-server");
-  await type(field(right, "Base URL"), "https://another.example/v1");
-  await save(right);
+  // A native modal makes the other pane inert. Simulate an external store update.
+  const providers = services.models.providers;
+  const catalog = providers.get();
+  await act(async () => {
+    providers
+      .save({
+        ...catalog,
+        providers: catalog.providers.map(({ apiKey: _, ...p }) => ({
+          ...p,
+          baseUrl: "https://another.example/v1",
+        })),
+      })
+      ._unsafeUnwrap();
+  });
   expect(field(left, "Base URL")?.value).toBe("https://another.example/v1");
   expect(field(left, "API key")?.value).toBe("");
   await save(left);
