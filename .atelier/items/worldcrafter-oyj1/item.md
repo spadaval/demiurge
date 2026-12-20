@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oyj1
 title: Restore scenes, articles and loose documents with their prose and references
-status: open
+status: building
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-vuq8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3Aecea2353-d72e-4a2e-bade-66fbb48de37c
 ready: null
 trivial: null
 caused_by: null
