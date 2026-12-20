@@ -363,6 +363,129 @@ test("concurrent imports get independent worlds, and a storage failure leaves a 
   f.registry.close();
 });
 
+test("repeated imports preserve snapshots but start independent Git history while a source tab keeps writing", async () => {
+  const f = await fixture();
+  const source = (await f.worlds.create("Original"))._unsafeUnwrap();
+  const storage = (
+    await f.open({ name: worldDatabaseName(source.id), create: false })
+  )._unsafeUnwrap();
+  (await storage.documents.save(doc))._unsafeUnwrap();
+  (
+    await storage.snapshots.save({
+      documentId: doc.id,
+      content: doc.content,
+      reason: "periodic",
+    })
+  )._unsafeUnwrap();
+  const text = (await exportWorld(storage))._unsafeUnwrap();
+  const history = (
+    await openRevisionStorage({
+      name: worldDatabaseName(source.id),
+      factory: f.factory,
+    })
+  )._unsafeUnwrap();
+  const originalState = (await history.state())._unsafeUnwrap();
+  const catalog = {
+    active: "draft-source",
+    drafts: [
+      {
+        id: "draft-source",
+        name: "Original draft",
+        head: "original-head",
+        base: "original-base",
+      },
+    ],
+  };
+  (
+    await history.publish(
+      originalState,
+      catalog,
+      new Map([["source-object", new Uint8Array([1, 2, 3])]]),
+      "Source checkpoint",
+    )
+  )._unsafeUnwrap();
+  const historyBefore = (await history.state())._unsafeUnwrap();
+  const lease = await acquireWriterLease(f.locks, source.id);
+  f.lock.names.length = 0;
+  const firstPromise = f.worlds.import("Same name", text);
+  (
+    await storage.documents.save({
+      ...doc,
+      title: "Concurrent edit",
+      updatedAt: 2,
+    })
+  )._unsafeUnwrap();
+  const first = (await firstPromise)._unsafeUnwrap();
+  const second = (await f.worlds.import("Same name", text))._unsafeUnwrap();
+  expect(new Set([source.id, first.id, second.id]).size).toBe(3);
+  expect(f.lock.names).toEqual([
+    `worldcrafter:${first.id}:writer`,
+    `worldcrafter:${second.id}:writer`,
+  ]);
+  expect((await storage.documents.load(doc.id))._unsafeUnwrap()?.title).toBe(
+    "Concurrent edit",
+  );
+  // The working token changes with the edit; refs and objects remain the source's.
+  expect((await history.state())._unsafeUnwrap().catalog).toEqual(
+    historyBefore.catalog,
+  );
+  expect((await history.object("source-object"))._unsafeUnwrap()).toEqual(
+    new Uint8Array([1, 2, 3]),
+  );
+  for (const imported of [first, second]) {
+    const copy = (
+      await f.open({ name: worldDatabaseName(imported.id), create: false })
+    )._unsafeUnwrap();
+    expect((await copy.documents.load(doc.id))._unsafeUnwrap()).toEqual(doc);
+    expect((await copy.snapshots.list(doc.id))._unsafeUnwrap()).toHaveLength(1);
+    const versions = (
+      await openRevisionStorage({
+        name: worldDatabaseName(imported.id),
+        factory: f.factory,
+      })
+    )._unsafeUnwrap();
+    expect((await versions.state())._unsafeUnwrap().catalog.drafts).toEqual([]);
+    expect((await versions.objects())._unsafeUnwrap().size).toBe(0);
+    expect(
+      (await versions.object("source-object"))._unsafeUnwrap(),
+    ).toBeUndefined();
+    versions.close();
+    copy.close();
+  }
+  await lease.release();
+  history.close();
+  storage.close();
+  f.registry.close();
+});
+
+test("a failed restore leaves only its fresh intent and recovery never retries the file", async () => {
+  const f = await fixture();
+  const worlds = createWorldManagement({
+    ...f,
+    open: (options) =>
+      f
+        .open(options)
+        .map((storage) => ({ ...storage, restore: () => errAsync(failure) })),
+  });
+  expect((await worlds.import("Failed copy", await file())).isErr()).toBe(true);
+  const row = (await f.registry.list())._unsafeUnwrap()[0];
+  if (!row) throw Error("Missing import intent");
+  expect(row).toMatchObject({ state: "initializing", creation: "import" });
+  const storage = (
+    await f.open({ name: worldDatabaseName(row.id), create: false })
+  )._unsafeUnwrap();
+  expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
+  storage.close();
+  expect((await f.worlds.recover(row.id))._unsafeUnwrap().state).toBe("active");
+  const recovered = (
+    await f.open({ name: worldDatabaseName(row.id), create: false })
+  )._unsafeUnwrap();
+  expect((await recovered.documents.list())._unsafeUnwrap()).toEqual([]);
+  expect(f.lock.held.size).toBe(0);
+  recovered.close();
+  f.registry.close();
+});
+
 for (const creation of ["empty", "import"] as const) {
   test(`${creation} cannot claim another world's empty database, even on recovery`, async () => {
     const f = await fixture();

@@ -79,14 +79,25 @@ planned scenes, prose, links, CLI and agent commands, demo isolation and old
 checkpoint restoration. Inputs are fixed files, independently of today's
 serializer.
 
-Every JSON import allocates a fresh identity after file validation. Its isolated
-page opens no source world, not even to check whether that world is empty, and
+Every JSON import allocates a fresh identity after file validation and explicit
+Create separate world confirmation. Choosing a file only validates and previews
+the record counts for every collection and an editable suggested name. It does
+not allocate an intent, acquire a writer lease or open any world database. File
+replacement clears the prior preview before validation; cancellation invalidates
+an unfinished read so its completion cannot restore the cancelled preview.
+The exact previewed text is validated again by world management before allocation.
+The name is local registry metadata; it never rewrites records inside the file.
+The isolated page opens no source world, not even to check whether it is empty, and
 takes only the new destination's writer lease. Old `?import` links and removed
 source identities follow the same path. Cancelling or invalid input allocates
 nothing. The source address is only a return address; it cannot select an import
 destination. The empty-store restore transaction remains a collision defense.
-There is no in-place import or merge. Inventory preview belongs to the next
-import item. Git bundle import continues to add drafts without replacing Main.
+There is no in-place import or merge. JSON includes document snapshots but no
+Git objects, checkpoints, branches, registry metadata, tabs or provider settings.
+The copy starts independent Git history when opened; it cannot attach the source's
+history. Structural validation does not interpret content trees or story data;
+their owning modules still check them on load. Git bundle import continues to
+add drafts without replacing Main.
 
 World departures use the app update controller's live guards before and after
 flushing the workspace, including tracked article drafts. Any failed save or
