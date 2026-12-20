@@ -75,3 +75,7 @@ Review the entire item against the mission and decisions. Reproduce the existing
 
 - 1-lgc7.1: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
 - 1-lgc7.2: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
+
+## Rulings
+
+- Round 3: fix, by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-20T10:18:39.124Z: Selecting a world can still disconnect an older writer. Protect every destination open, including selection from recovery and the sidebar, and prove the original writer can still save before upgrading.
