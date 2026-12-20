@@ -55,3 +55,4 @@ The owner authorized local implementation, independent review, Atelier merges an
 - 1-pil8.1: fixed in 36ad0a2f30af43fa77ddc64f65ca6d8818abcb3c
 - 1-pil8.2: fixed in 36ad0a2f30af43fa77ddc64f65ca6d8818abcb3c
 - 1-800y.1: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
+- 1-800y.2: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
