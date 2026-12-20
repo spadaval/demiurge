@@ -60,5 +60,6 @@ Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verifi
 ## Finding 5: Useful: World home renders an empty "Wiki folders" section when a world has no folders
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. The World home test removes the last folder and checks the empty list is gone.
 
 In `app/src/app/world-home-page.tsx:262-276`, the `Wiki folders` section renders unconditionally whenever `story && readProblem === null`, leaving a bare `Wiki folders` heading above an empty `<ul className="home-list">` if all folders have been deleted. Hiding the section when `wikiTree(story).folders.length === 0` (or rendering an empty-state caption matching the neighboring sections) would avoid an empty list.
