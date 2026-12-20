@@ -1,7 +1,10 @@
-import { useId, useState } from "react";
+import { Plus, X } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BACKEND_KINDS, type ProfileForm } from "~/generate/profile";
 import { normalizeBaseUrl } from "~/llm/proxy";
 import type { BackendKind } from "~/llm/types";
+
+export type ModelRow = { key: string; value: string };
 
 interface ProviderPreset {
   readonly label: string;
@@ -80,12 +83,22 @@ const ROUTES: readonly { readonly proxied: boolean; readonly label: string }[] =
  */
 export function ProviderFields({
   form,
+  extraModels,
+  setModels,
   change,
 }: {
   form: ProfileForm;
+  extraModels: readonly ModelRow[];
+  setModels: (models: ModelRow[]) => void;
   change: (patch: Partial<ProfileForm>) => void;
 }) {
   const id = useId();
+  const lastModel = useRef<HTMLInputElement>(null);
+  const adding = useRef(false);
+  useLayoutEffect(() => {
+    if (adding.current) lastModel.current?.focus();
+    adding.current = false;
+  });
   const [showKey, setShowKey] = useState(false);
   // Tracks an explicit "Custom" selection for the current URL so choosing
   // Custom doesn't snap back to a matching preset.
@@ -233,9 +246,25 @@ export function ProviderFields({
       </div>
 
       <div className="settings-field settings-wide">
-        <label className="settings-label" htmlFor={`${id}-model-id`}>
-          Default model
-        </label>
+        <div className="settings-heading">
+          <label className="settings-label" htmlFor={`${id}-model-id`}>
+            Default model
+          </label>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              adding.current = true;
+              setModels([
+                ...extraModels,
+                { key: crypto.randomUUID(), value: "" },
+              ]);
+            }}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Add model
+          </button>
+        </div>
         <input
           id={`${id}-model-id`}
           value={form.model}
@@ -243,6 +272,57 @@ export function ProviderFields({
           spellCheck={false}
           onChange={(e) => change({ model: e.target.value })}
         />
+        {extraModels.map(({ value: model, key }, index) => (
+          <div key={key} className="provider-model">
+            <input
+              ref={index === extraModels.length - 1 ? lastModel : null}
+              aria-label={`Additional model ${index + 1}`}
+              value={model}
+              spellCheck={false}
+              placeholder="Model ID"
+              onChange={(e) =>
+                setModels(
+                  extraModels.map((item, i) =>
+                    i === index ? { ...item, value: e.target.value } : item,
+                  ),
+                )
+              }
+            />
+            <button
+              type="button"
+              className="text-action"
+              disabled={!model.trim()}
+              onClick={() => {
+                change({ model });
+                setModels(
+                  extraModels.flatMap((item, i) =>
+                    i !== index
+                      ? [item]
+                      : form.model.trim()
+                        ? [{ ...item, value: form.model }]
+                        : [],
+                  ),
+                );
+              }}
+            >
+              Make default
+            </button>
+            <button
+              type="button"
+              className="dialog-close"
+              aria-label={`Remove model ${model || index + 1}`}
+              onClick={() =>
+                setModels(extraModels.filter((_, i) => i !== index))
+              }
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ))}
+        <span className="settings-hint">
+          Use the provider’s model IDs. Roles using the default follow it when
+          it changes.
+        </span>
       </div>
       <details className="settings-disclosure settings-wide">
         <summary className="settings-disclosure-toggle">

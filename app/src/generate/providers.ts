@@ -16,7 +16,7 @@ export const ROLES = ["prose", "agent", "ideas"] as const;
 export type Provider = Pick<
   BackendProfile,
   "name" | "label" | "kind" | "baseUrl" | "apiKey" | "proxied" | "model"
->;
+> & { extraModels?: readonly string[] };
 export type Assignment = Pick<
   BackendProfile,
   "sampler" | "model" | "layout" | "contextTokens"
@@ -88,7 +88,30 @@ export function resolveProfile(
   const source = catalog.providers.find((p) => p.name === provider);
   if (!source) return null;
   const { name, guidance } = catalog.roles[role];
-  return { ...source, ...model, name, ...(guidance ? { guidance } : {}) };
+  const { extraModels: _ids, ...backend } = source;
+  return { ...backend, ...model, name, ...(guidance ? { guidance } : {}) };
+}
+
+/** The first entry follows the provider default, including a server
+ * that chooses its own model. Older catalogs only have role overrides. */
+export function modelIds(provider: Provider): string[] {
+  return [provider.model ?? "", ...(provider.extraModels ?? [])];
+}
+
+function includeOverrides(catalog: Catalog): Catalog {
+  const providers = catalog.providers.map((provider) => {
+    const ids = new Set(modelIds(provider));
+    for (const role of ROLES) {
+      const choice = catalog.roles[role].models.find(
+        (m) => m.provider === provider.name,
+      );
+      if (choice?.model) ids.add(choice.model);
+    }
+    return ids.size > 1
+      ? { ...provider, extraModels: [...ids].slice(1) }
+      : provider;
+  });
+  return { ...catalog, providers };
 }
 
 /** Keep remembered choices on edit. Only the first connection starts active. */
@@ -108,7 +131,21 @@ export function updateProvider(
   const next = { ...catalog.roles };
   for (const role of ROLES) {
     const current = next[role];
-    const has = current.models.some((m) => m.provider === provider.name);
+    // A removed model can also be remembered by a role that is Off or
+    // using another provider. Keep its sampling settings on the default.
+    const remembered = current.models.find((m) => m.provider === provider.name);
+    if (
+      remembered?.model &&
+      !modelIds(provider).includes(remembered.model) &&
+      roles.includes(role)
+    ) {
+      const { model, ...fallback } = remembered;
+      next[role] = {
+        ...current,
+        models: current.models.map((m) => (m === remembered ? fallback : m)),
+      };
+    }
+    const has = !!remembered;
     if (has === roles.includes(role)) continue;
     next[role] = {
       ...current,
@@ -128,7 +165,7 @@ export function selectModel(
   guidance: string,
 ): Catalog {
   const current = catalog.roles[role];
-  return {
+  return includeOverrides({
     ...catalog,
     roles: {
       ...catalog.roles,
@@ -142,7 +179,7 @@ export function selectModel(
         ],
       },
     },
-  };
+  });
 }
 
 function read(keyValue: KeyValueStore, key: string): unknown {
@@ -162,7 +199,20 @@ function parseCatalog(value: unknown): Catalog | null {
   for (const raw of value.providers) {
     const p = record(raw) && parseProfile({ ...raw, sampler: {} });
     if (!p || providers.some((s) => s.name === p.name)) return null;
-    providers.push(connection(p));
+    const provider = connection(p);
+    if (record(raw) && Array.isArray(raw.extraModels)) {
+      const ids = new Set<string>();
+      for (const value of raw.extraModels) {
+        if (
+          typeof value === "string" &&
+          value.trim() &&
+          value.trim() !== p.model
+        )
+          ids.add(value.trim());
+      }
+      if (ids.size) provider.extraModels = [...ids];
+    }
+    providers.push(provider);
   }
   const roles = {} as Catalog["roles"];
   for (const role of ROLES) {
@@ -193,7 +243,7 @@ function parseCatalog(value: unknown): Catalog | null {
         : {}),
     };
   }
-  return { providers, roles };
+  return includeOverrides({ providers, roles });
 }
 
 /** Turn the old implicit Writing fallback into explicit assignments. Never

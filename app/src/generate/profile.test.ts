@@ -241,3 +241,40 @@ test("legacy roles retain identity, credentials and effective defaults across mi
   expect(restored.get()).toEqual(store.get());
   expect(kv.data.get(`${key}:ideas`)).toBe("null");
 });
+
+test("a catalog from before model lists keeps role overrides as reusable choices", () => {
+  const key = "worldcrafter:w:backend-profile";
+  const role = (model?: string) => ({
+    name: "p",
+    guidance: "",
+    models: [{ provider: "p", sampler: {}, model }],
+  });
+  const kv = memory({
+    [key]: JSON.stringify({
+      providers: [
+        {
+          name: "p",
+          kind: "generic",
+          baseUrl: "https://example.com/v1",
+          apiKey: "one-key",
+        },
+      ],
+      roles: {
+        prose: role(),
+        agent: role("tools"),
+        ideas: { ...role("creative"), disabled: true },
+      },
+    }),
+  });
+  const store = createProviderStore(kv, "w");
+  expect(store.profiles.prose.get()?.model).toBeUndefined();
+  expect(store.profiles.agent.get()?.model).toBe("tools");
+  expect(store.get().providers[0]?.extraModels).toEqual(["tools", "creative"]);
+  store
+    .save(selectModel(store.get(), "agent", { provider: "p", sampler: {} }, ""))
+    ._unsafeUnwrap();
+  const again = createProviderStore(kv, "w");
+  expect(again.profiles.agent.get()?.model).toBeUndefined();
+  expect(again.profiles.ideas.get()).toBeNull();
+  expect(again.get().providers[0]?.extraModels).toEqual(["tools", "creative"]);
+});

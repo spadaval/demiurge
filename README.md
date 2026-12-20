@@ -31,11 +31,15 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 ## Choose models
 
-Open **Settings → Models** and choose **Add provider**. Save a connection and its default model in the dialog. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
+Open **Settings → Models** and choose **Add provider**. Enter the connection details and default model. Use **Add model** for each additional model ID, then **Save**. You can share one API key across all of them. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
 
-For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can change the default model or override it for one role. Keep a tool-capable model for Agent & Talk.
+For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can add other model IDs alongside the preset. Keep a tool-capable model for Agent & Talk.
 
-Under **Model roles**, choose a provider beside a role and select **Save**. Choose **Off** to disconnect that role. Expand a row to change its model, sampling settings or instructions. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
+Under **Model roles**, click the model beside a role. Select a provider or **All providers**, search for a model, choose it and select **Save**. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
+
+Roles marked **Default** follow changes to the provider’s default model. To change that default, edit the provider and choose **Make default** beside any added model. Switch a role away from a specific model before removing that model. Existing role overrides appear in the provider’s list automatically.
+
+Expand a role to change its sampling settings or instructions. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
 - **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.

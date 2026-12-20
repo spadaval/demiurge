@@ -269,7 +269,9 @@ test("Agent & Talk edits the defaults for new sessions with the selected provide
   const { services } = await render("/settings", { settings });
   const defaults = section("defaults");
   await click(query('[data-section="defaults"] .role-toggle'));
-  expect(defaults?.querySelector("select")?.value).toBe("prose");
+  expect(defaults?.querySelector(".model-picker")?.textContent).toContain(
+    "Fake",
+  );
   expect(field("Step limit", defaults)?.value).toBe(String(DEFAULT_MAX_STEPS));
 
   await type(field("Step limit", defaults), "0");
@@ -317,6 +319,29 @@ async function choose(
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
+}
+
+async function addModel(value: string) {
+  await click(button("Add model", query("dialog")));
+  await type(
+    query<HTMLInputElement>(".provider-model:last-of-type input"),
+    value,
+  );
+}
+async function pick(
+  role: HTMLElement | null,
+  provider?: string,
+  model?: string,
+) {
+  if (!role) throw new Error("missing role");
+  await click(role.querySelector(".model-picker"));
+  if (!provider) return click(button("Off", role));
+  const byLabel = (selector: string, value: string) =>
+    [...role.querySelectorAll<HTMLButtonElement>(selector)].find(
+      (b) => b.querySelector("span")?.textContent === value,
+    ) ?? null;
+  await click(byLabel(".model-sources button", provider));
+  await click(byLabel(".model-results button", model ?? "Server default"));
 }
 
 test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
@@ -389,13 +414,95 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   expect(third.slice(0, second.length)).toEqual(second);
   expect(third.at(-1)?.content).toEndWith("Where should we start?");
   await click(query('[data-section="writing"] .role-toggle'));
-  await type(field("Model override", section("writing")), "another/model");
+  await click(query(".provider-list button"));
+  await addModel("another/model");
+  await click(button("Save", query("dialog")));
+  await pick(section("writing"), "NanoGPT", "another/model");
   await click(button("Save", section("writing")));
   expect(services.generation.profile.get()?.model).toBe("another/model");
   expect(services.models.agent.get()?.model).toBe(model);
   await click(query(".provider-list button"));
   await choose(query<HTMLSelectElement>("dialog select"), "OpenRouter");
   expect(field("API key", query("dialog"))?.value).toBe("");
+});
+
+test("one key serves three searchable models independently, with guarded edits and removals", async () => {
+  const settings = withProfile();
+  const requests: JsonObject[] = [];
+  const { services } = await render("/settings", {
+    settings,
+    fetch: async (_, init) => {
+      requests.push(JSON.parse(String(init.body)));
+      return Response.json({
+        model: "alpha/tools",
+        choices: [{ index: 0, message: { role: "assistant", content: "OK" } }],
+      });
+    },
+  });
+  await click(query(".provider-list button"));
+  const dialog = query("dialog");
+  await addModel("  alpha/tools ");
+  await addModel("alpha/tools");
+  await click(button("Save", dialog));
+  expect(dialog?.querySelector("[role=alert]")?.textContent).toContain(
+    "unique",
+  );
+  await type(
+    query<HTMLInputElement>(".provider-model:last-of-type input"),
+    "beta/ideas",
+  );
+  await click(button("Save", dialog));
+  const agent = section("defaults");
+  await click(query('[data-section="defaults"] .model-picker'));
+  const search = query<HTMLInputElement>(".model-search input");
+  await type(search, "absent");
+  expect(query(".model-results output")?.textContent).toContain("No matching");
+  await type(search, "TOOLS");
+  expect(query(".model-results button")?.textContent).toBe("alpha/tools");
+  await act(async () => {
+    search?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(query("dialog")).toBeNull();
+  expect(services.models.agent.get()?.model).toBe("fake-model");
+  await click(button("Test connection", agent));
+  await until(() => requests.length > 0, "model probe");
+  expect(requests[0]?.model).toBe("alpha/tools");
+  expect(requests[0]).not.toHaveProperty("extraModels");
+  await click(button("Save", agent));
+  await pick(section("ideas"), "Fake", "beta/ideas");
+  await click(button("Save", section("ideas")));
+  await pick(section("writing"), "Fake", "alpha/tools");
+  await click(button("Discard changes", section("writing")));
+  const restored = createProviderStore(settings, "w1");
+  expect(restored.get().providers).toHaveLength(1);
+  expect(restored.profiles.prose.get()?.model).toBe("fake-model");
+  expect(restored.profiles.agent.get()?.model).toBe("alpha/tools");
+  expect(restored.profiles.ideas.get()?.model).toBe("beta/ideas");
+  expect(restored.profiles.agent.get()).not.toHaveProperty("extraModels");
+  expect(
+    settings.getItem("worldcrafter:w1:backend-profile")?.split("right-key"),
+  ).toHaveLength(2);
+  await click(query(".provider-list button"));
+  await click(query('.provider-model [aria-label="Remove model alpha/tools"]'));
+  await click(button("Save", query("dialog")));
+  expect(query("dialog [role=alert]")?.textContent).toContain("Agent & Talk");
+  await click(button("Cancel", query("dialog")));
+  await pick(agent);
+  await click(button("Save", agent));
+  await click(query(".provider-list button"));
+  await click(query('.provider-model [aria-label="Remove model alpha/tools"]'));
+  await click(button("Make default", query("dialog")));
+  await click(button("Save", query("dialog")));
+  const updated = createProviderStore(settings, "w1");
+  expect(updated.profiles.prose.get()?.model).toBe("beta/ideas");
+  expect(updated.profiles.agent.get()).toBeNull();
+  expect(updated.get().providers[0]?.extraModels).toEqual(["fake-model"]);
 });
 
 test("choose a second provider for one role and remember both models on reload", async () => {
@@ -408,6 +515,7 @@ test("choose a second provider for one role and remember both models on reload",
   const providers = query<HTMLDialogElement>("dialog[open]");
   await type(field("Name", providers), "Second");
   await type(field("Default model", providers), "alternate");
+  await addModel("tools");
   await click(button("Save", providers));
   const other = services.models.providers
     .get()
@@ -416,9 +524,7 @@ test("choose a second provider for one role and remember both models on reload",
   expect(services.models.agent.get()?.model).toBe(PROFILE.model);
   expect(query("dialog")).toBeNull();
   expect(field("System prompt", agent)?.value).toBe("Explain changes.");
-  const picker = agent?.querySelector("select");
-  await choose(picker, other.name);
-  await type(field("Model override", agent), "tools");
+  await pick(agent, "Second", "tools");
   await type(field("Temperature", agent), "0.4");
   await type(field("Sampler JSON", agent), '{"top_p":0.6}');
   await click(button("Save", agent));
@@ -431,26 +537,26 @@ test("choose a second provider for one role and remember both models on reload",
   expect(services.generation.profile.get()?.model).toBe(PROFILE.model);
   const restored = createProviderStore(settings, "w1");
   expect(restored.get().roles.ideas.models).toHaveLength(1);
-  expect(section("ideas")?.querySelector("select")?.options).toHaveLength(3);
+  expect(restored.get().providers[1]?.extraModels).toEqual(["tools"]);
   expect(restored.get().roles.agent.models).toHaveLength(2);
   expect(restored.profiles.agent.get()).toEqual(services.models.agent.get());
   await type(field("Temperature", agent), "0.9");
   expect(agent?.querySelector("strong")?.textContent).toBe(
     "Agent & Talk Unsaved",
   );
-  await choose(picker, "prose");
+  await pick(agent, "Fake", "fake-model");
   expect(agent?.querySelector(".settings-actions")?.textContent).toContain(
     "Saving discards",
   );
-  await choose(picker, other.name);
+  await pick(agent, "Second", "tools");
   expect(field("Temperature", agent)?.value).toBe("0.9");
-  await choose(picker, "prose");
+  await pick(agent, "Fake", "fake-model");
   await click(button("Save", agent));
   expect(agent?.querySelector(".unsaved")).toBeNull();
   expect(services.models.agent.get()?.model).toBe(PROFILE.model);
   expect(field("System prompt", agent)?.value).toBe("Explain changes.");
-  await choose(picker, other.name);
-  expect(field("Model override", agent)?.value).toBe("tools");
+  await pick(agent, "Second", "tools");
+  expect(agent?.querySelector(".model-picker")?.textContent).toContain("tools");
   expect(field("Temperature", agent)?.value).toBe("0.4");
 });
 
@@ -476,10 +582,13 @@ test("Off survives reload, keeps overrides and allows removing an unused provide
   });
   const agent = section("defaults");
   await click(query('[data-section="defaults"] .role-toggle'));
-  await type(field("Model override", agent), "tools");
+  await click(query(".provider-list button"));
+  await addModel("tools");
+  await click(button("Save", query("dialog")));
+  await pick(agent, "Fake", "tools");
   await click(button("Save", agent));
-  await type(field("Model override", agent), "temporary");
-  await choose(agent?.querySelector("select"), "");
+  await type(field("Temperature", agent), "0.6");
+  await pick(agent);
   await click(button("Save", agent));
   await click(query('[data-section="defaults"] .role-toggle'));
   expect(agent?.querySelector<HTMLElement>(".role-details")?.hidden).toBe(true);
@@ -487,15 +596,15 @@ test("Off survives reload, keeps overrides and allows removing an unused provide
   await click(query('[data-section="defaults"] .role-toggle'));
   expect(createProviderStore(settings, "w1").profiles.agent.get()).toBeNull();
   expect(services.generation.profile.get()?.apiKey).toBe("right-key");
-  await choose(agent?.querySelector("select"), "prose");
-  expect(field("Model override", agent)?.value).toBe("tools");
+  await pick(agent, "Fake", "tools");
+  expect(agent?.querySelector(".model-picker")?.textContent).toContain("tools");
   await click(button("Save", agent));
   expect(services.models.agent.get()?.model).toBe("tools");
   await click(query(".provider-list button"));
   expect(button("Remove provider", query("dialog"))).toBeNull();
   await click(button("Cancel", query("dialog")));
   for (const id of ["writing", "defaults", "ideas"]) {
-    await choose(section(id)?.querySelector("select"), "");
+    await pick(section(id));
     expect(
       section(id)?.querySelector<HTMLElement>(".role-details")?.hidden,
     ).toBe(false);
@@ -523,6 +632,9 @@ test("read-only settings show assignments but cannot save providers or roles", a
   expect(button("Save", query("dialog"))?.disabled).toBe(true);
   await click(button("Cancel", query("dialog")));
   for (const id of ["defaults", "ideas", "writing"]) {
+    expect(
+      section(id)?.querySelector<HTMLButtonElement>(".model-picker")?.disabled,
+    ).toBe(true);
     expect(button("Save", section(id))?.disabled).toBe(true);
     expect(section(id)?.querySelector("fieldset")?.disabled).toBe(true);
   }
