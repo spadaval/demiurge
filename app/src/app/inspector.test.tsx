@@ -275,16 +275,20 @@ describe("the World inspector", () => {
     await follow(view, "2 The night the light failed", ".record-touches");
     expect(router.state.location.pathname).toBe("/doc/doc-storm-night");
     await until(() => view.querySelector(".prose") !== null);
-    // The World tab stays, showing what it last showed.
-    const worldTab = [...view.querySelectorAll(".tab")].find((t) =>
-      t.textContent?.includes("The wreck"),
+    // The report, records and prose all use the same preview slot.
+    expect(view.querySelectorAll(".tab")).toHaveLength(1);
+    expect(view.querySelector(".tab[data-preview]")?.textContent).toContain(
+      "The night the light failed",
     );
-    expect(worldTab?.getAttribute("data-active")).toBe("false");
 
     // Back returns to the record the reference came from.
     await act(async () => router.history.back());
     await until(() => title(view) === "The wreck");
     expect(router.state.location.search).toEqual({ at: "event:wreck" });
+    expect(view.querySelectorAll(".tab")).toHaveLength(1);
+    expect(view.querySelector(".tab[data-preview]")?.textContent).toBe(
+      "The wreck",
+    );
   });
 
   test("an actor's article links to its document, and to the groups it joins", async () => {
