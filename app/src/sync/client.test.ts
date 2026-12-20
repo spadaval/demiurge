@@ -732,6 +732,42 @@ for (const [adapter, makeStorage] of ADAPTERS) {
 }
 
 for (const [adapter, makeStorage] of ADAPTERS) {
+  test(`${adapter}: after syncing the deletion of unrelated prose, a new Scratchpad reaches other devices`, async () => {
+    const { laptop, phone, worker } = await devices(makeStorage);
+    const offline = await device(worker, "offline", makeStorage);
+    const legacy = { ...scene("Unrelated old draft"), id: SCRATCHPAD_ID };
+    await ok(phone.storage.documents.save(legacy));
+    await ok(phone.sync());
+    await ok(laptop.sync());
+    await ok(offline.sync());
+    await ok(phone.storage.documents.delete(SCRATCHPAD_ID));
+    await ok(phone.sync());
+    await ok(laptop.sync());
+
+    const pad = {
+      ...scene("After repair"),
+      id: SCRATCHPAD_ID,
+      purpose: "world-scratchpad" as const,
+    };
+    await ok(addScratchpadDocument(phone.storage, pad));
+    expect((await ok(phone.sync())).rejected).toEqual([]);
+    await ok(laptop.sync());
+    expect(await ok(loadScratchpad(laptop.storage))).toEqual(pad);
+
+    // A device that missed the deletion still owns its legacy prose.
+    expect((await offline.sync())._unsafeUnwrapErr().kind).toBe(
+      "ownership_collision",
+    );
+    expect(await ok(offline.storage.documents.load(SCRATCHPAD_ID))).toEqual(
+      legacy,
+    );
+    expect(
+      (await ok(offline.storage.storyRecords.list())).some(
+        (r) => r.id === "scratchpad",
+      ),
+    ).toBe(false);
+  });
+
   test(`${adapter}: an older unrelated deletion cannot remove an independently created Scratchpad`, async () => {
     const { laptop, phone } = await devices(makeStorage);
     await ok(

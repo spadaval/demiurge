@@ -33,6 +33,9 @@ The document at `demiurge:world-scratchpad` carries the purpose
 world. Push sends documents first. The Worker accepts this owner only if the
 marked document is present, even when an earlier change in the push met a
 conflict. A deletion or a change of purpose cannot replace the marked copy.
+Once a device has synced the deletion of an unrelated legacy document, it
+can create a Scratchpad at that revision. A device that missed the deletion
+keeps its legacy writing and reports the collision.
 
 On pull, a later edit can put the owner ahead of the document. Check the local
 document before accepting the owner and check the owner before accepting

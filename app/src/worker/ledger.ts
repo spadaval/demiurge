@@ -158,10 +158,10 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
       return collision();
     if (collection === "documents" && isScratchpadId(key)) {
       const pad = hasScratchpadPurpose(change.record);
-      if (
-        heldRev !== null &&
-        hasScratchpadPurpose(heldRecord(collection, key)) !== pad
-      )
+      // The revision check above still protects a deletion the sender has
+      // not seen. Only a live document has an owner to preserve.
+      const held = heldRecord(collection, key);
+      if (held !== null && hasScratchpadPurpose(held) !== pad)
         return collision();
       if (!pad && heldRecord("storyRecords", "scratchpad") !== null)
         return collision();

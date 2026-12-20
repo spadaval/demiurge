@@ -61,11 +61,15 @@ Three further trials changed the implementation.
 
 Reserved-ID collisions need backups and explicit repair. Physical phones, live sync, deployed service workers and recovery from a device wipe remain unverified. The mixed-version trial used Web Locks. Browsers without them still cannot coordinate two writers. Visual judgment remains with the owner.
 
-The final `bun run check` passed TypeScript, Biome and 2,368 tests across 125 files.
+### Sync after repairing a legacy collision
+
+The second review found that the Worker rejected a new Scratchpad even after the device synced the deletion of the conflicting legacy document. I reproduced both rejected records in memory and IndexedDB. A deletion has a revision but no live owner. The Worker now checks the revision first and compares ownership only for a live document. A three-device regression confirms that the two devices which synced the deletion share the new Scratchpad. The offline third device keeps its unrelated prose, reports the conflict and receives no owner record. These tests use synthetic data and the in-process Worker.
+
+A separate ledger trial covered 27 combinations of stored and incoming records (legacy prose, Scratchpad or deletion) and base revisions (absent, stale or current). All preserved the expected owner and conflict behavior. The final `bun run check` passed TypeScript, Biome and 2,370 tests across 125 files.
 
 ### Reviewer task
 
-Review the entire item against the mission and decisions. Reproduce the existing-pad snapshot retry, stale push and owner-first pull. Check both clients and the Worker for collisions, including a legacy deletion. Verify v6 writer protection, token-checked recovery, marker validation and mixed Git history. Check automatic context, failure paths and phone controls. Run `bun run check` in `app` and the Atelier checks. Record the verdict only. Leave merge, push and backlog decisions to the lead.
+Review the entire item against the mission and decisions. Reproduce the existing-pad snapshot retry, stale push and owner-first pull. Check both clients and the Worker for collisions, including both a stale deletion and successful creation after syncing a legacy deletion (2-66wq.3). Verify v6 writer protection, token-checked recovery, marker validation and mixed Git history. Check automatic context, failure paths and phone controls. Run `bun run check` in `app` and the Atelier checks. Record the verdict only. Leave merge, push and backlog decisions to the lead.
 
 ### Responses
 
