@@ -36,3 +36,7 @@ The first connection starts active for all three roles. Every saved provider is 
 I rendered the Settings components with synthetic data in an isolated Chromium fixture. I checked desktop and phone layouts, switched to NanoGPT, saved a dummy key and checked Escape and focus return. The first layout let a general field rule stretch the role selectors and squeeze the labels. After adjusting the selector, the sheet and dialog fit widths from 320px to 1,090px without horizontal overflow. App tests cover multiple panes, guard checks on reload, deep links, switching providers, key clearing, removal, Off and read-only behavior.
 
 From `app/`, `bun run check` passed TypeScript, Biome and 2,160 tests across 113 files.
+
+### Responses
+
+- 1-7s1k.1: fixed in 0036d762f5c33e41ade03157578993e7ee3f0e36
