@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-22q8
 title: Read and edit a book or chapter before it has prose
-status: changes_requested
+status: in_review
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
