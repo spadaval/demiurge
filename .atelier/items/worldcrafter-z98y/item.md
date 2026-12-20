@@ -78,3 +78,4 @@ The final `bun run check` passed TypeScript, Biome and 2,502 tests across 129 fi
 ### Responses
 
 - 1-sw9j.1: fixed in 25a5157b11c630bb3cf6d11cdaf06a9fd010e125
+- 1-sw9j.2: fixed in 25a5157b11c630bb3cf6d11cdaf06a9fd010e125
