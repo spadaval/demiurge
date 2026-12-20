@@ -78,7 +78,6 @@ function ModelMenu({
   }
   function browse(name: string) {
     setSource(name);
-    setQuery("");
     search.current?.focus();
   }
   return (

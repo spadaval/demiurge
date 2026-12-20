@@ -524,7 +524,14 @@ test("choose a second provider for one role and remember both models on reload",
   expect(services.models.agent.get()?.model).toBe(PROFILE.model);
   expect(query("dialog")).toBeNull();
   expect(field("System prompt", agent)?.value).toBe("Explain changes.");
-  await pick(agent, "Second", "tools");
+  await click(query('[data-section="defaults"] .model-picker'));
+  const search = query<HTMLInputElement>(".model-search input");
+  await type(search, "tools");
+  expect(query(".model-results button")).toBeNull();
+  await click(button("All providers", query(".model-sources")));
+  expect(search?.value).toBe("tools");
+  expect(texts(".model-results button")).toEqual(["tools"]);
+  await click(query(".model-results button"));
   await type(field("Temperature", agent), "0.4");
   await type(field("Sampler JSON", agent), '{"top_p":0.6}');
   await click(button("Save", agent));
