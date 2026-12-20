@@ -123,3 +123,7 @@ saves. These checks used local fixtures and did not exercise live sync.
 After these fixes, `bun run check` passed TypeScript, Biome and 2,259 tests
 across 121 files. The staged diff and Atelier checks passed. A fresh
 reviewer should run `atelier review worldcrafter-rlne`.
+
+### Responses
+
+- 1-5gie.1: fixed in a11d4a46bcf93a213665303fbcfc1d745f7574f2
