@@ -41,8 +41,8 @@ export function HomePage() {
   const newTopic = useNewTopic();
   const story = reading.kind === "ready" ? reading.story : null;
   const recent =
-    story && readProblem === null && state.kind === "ready"
-      ? homeRecents(story, documents, links, state.view.allScenes)
+    story && readProblem === null
+      ? homeRecents(story, documents, links, manuscript.storedProseId)
       : null;
   const resume = recent?.writing.find((w) => w.kind === "Scene");
   const lastScene =
@@ -69,7 +69,9 @@ export function HomePage() {
               ]
                 .filter(Boolean)
                 .join(" › ")
-            : "Begin with a scene or build the world around it."}
+            : resume
+              ? "Return to your most recently edited scene."
+              : "Begin with a scene or build the world around it."}
         </p>
         <div className="home-next">
           {resume && (

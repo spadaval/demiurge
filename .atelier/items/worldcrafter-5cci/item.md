@@ -68,6 +68,14 @@ Browser trials used synthetic data and local IndexedDB. Physical phones, live sy
 
 The revised `bun run check` passed TypeScript, Biome on 362 files and 2,443 tests across 128 files. The staged diff and Atelier checks passed.
 
+### Timeline recovery
+
+I reproduced 2-h2ni.2 by aborting only timeline reads in Chromium. The story still loaded, but Continue and all six recent writing and Wiki links disappeared. The first-save fix had tied ownership to the assembled manuscript view. World home now checks the manuscript’s committed first links directly for active scenes that lack a document in the last story read. It still withholds links when the story itself cannot be read.
+
+At 320, 860 and 1,400 pixels the same document and all six links stayed available through the failure. Retry restored the book, chapter and scene number. The app test also holds the first story refresh during a timeline failure and confirms that Quiet remains a scene, Old Port remains in the Wiki and retry restores the position.
+
+I repeated the browser checks on the revised branch. At each width a checkout refused an unfinished summary and left its text intact. After I discarded the field, checkout restored the earlier work and kept the registry name. The full `bun run check` passed TypeScript, Biome and 2,444 tests across 128 files.
+
 ### Responses
 
 - 1-vym8.1: fixed in 382b7ae2411a9aef471303be7641118d01a70d57

@@ -221,13 +221,32 @@ test("the first edit reaches its input before keeping a World home preview", asy
   expect(f.services.home.field("name").state.get().text).toBe("Pasted name");
 });
 
-test("World home resumes a started scene while the first link refresh is held", async () => {
+test("World home resumes a started scene while the first link refresh is held", () =>
+  checkFirstLink(false));
+
+test("a timeline failure preserves the Wiki and a started scene before and after retry", () =>
+  checkFirstLink(true));
+
+async function checkFirstLink(timelineFails: boolean) {
   const base = createMemoryStorage();
+  let fail = timelineFails;
   const release = deferred();
   let hold = false;
   const storage: StorageAdapter = {
     ...base,
     close() {},
+    timelines: {
+      ...base.timelines,
+      load: (id) =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "load",
+              message: "Timeline offline",
+              cause: null,
+            })
+          : base.timelines.load(id),
+    },
     batch: (writes) =>
       base.batch(writes).map((result) => {
         if (writes.some((w) => w.kind === "saveDocument")) hold = true;
@@ -245,6 +264,15 @@ test("World home resumes a started scene while the first link refresh is held", 
   };
   const f = await render({ storage });
   await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addEntity",
+        id: "port",
+        name: "Old Port",
+        kind: "place",
+        notes: "",
+      })
+    )._unsafeUnwrap();
     (
       await f.services.bible.execute({
         type: "addScene",
@@ -277,6 +305,17 @@ test("World home resumes a started scene while the first link refresh is held", 
     expect(
       f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
     ).toBe("QuietScene");
+    expect(
+      f.view.querySelector('[aria-label="World Wiki entries"] a')?.textContent,
+    ).toContain("Old Port");
+    if (fail) {
+      expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
+        "Timeline offline",
+      );
+      expect(f.view.querySelector(".home-state")?.textContent).not.toContain(
+        "Begin with",
+      );
+    }
   } finally {
     hold = false;
     release.resolve();
@@ -284,7 +323,16 @@ test("World home resumes a started scene while the first link refresh is held", 
       await f.services.bible.refresh();
     });
   }
-});
+  if (fail) {
+    fail = false;
+    await act(async () => button(f.view, "Try again").click());
+    await until(() => !f.view.querySelector(".home [role=alert]"));
+    expect(f.view.querySelector(".home-state")?.textContent).toBe("Scene 1");
+    expect(f.view.querySelector(".home-next a")?.textContent).toBe(
+      "Continue Quiet",
+    );
+  }
+}
 
 test("every authored field saves, clears and reloads independently", async () => {
   const f = await render();

@@ -20,7 +20,7 @@ export function homeRecents(
   source: Story,
   documents: readonly DocumentSummary[],
   pending: ReadonlyMap<string, ArticleRef>,
-  manuscript?: ReadonlyMap<string, { readonly documentId?: string }>,
+  storedProseId?: (sceneId: string) => string | undefined,
 ) {
   const story = activeStory(source);
   const owned = ownedDocuments(story);
@@ -42,7 +42,7 @@ export function homeRecents(
   for (const scene of story.scenes) {
     // After startProse commits, the manuscript can know the new document
     // before the bible refresh finishes. Only active scenes can claim it.
-    const id = scene.documentId ?? manuscript?.get(scene.id)?.documentId;
+    const id = scene.documentId ?? storedProseId?.(scene.id);
     if (id !== undefined) claim(id, scene);
   }
   const byRef = new Map<string, WikiArticle>();

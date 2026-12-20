@@ -184,18 +184,21 @@ test("pending scene links obey active ownership and collision rules", () => {
     trash: [{ kind: "scene" as const, id: "Gone", documentId: "removed" }],
   };
   const links = new Map([
-    ["Quiet", { documentId: "shared" }],
-    ["Other", { documentId: "pending" }],
-    ["Gone", { documentId: "removed" }],
+    ["Quiet", "shared"],
+    ["Other", "pending"],
+    ["Gone", "removed"],
   ]);
+  const storedProseId = (id: string) => links.get(id);
   const docs = ["shared", "pending", "removed"].map((id) => document(id));
-  expect(homeRecents(story, docs, new Map(), links).writing).toMatchObject([
-    { kind: "Scene", title: "Other" },
-  ]);
+  expect(
+    homeRecents(story, docs, new Map(), storedProseId).writing,
+  ).toMatchObject([{ kind: "Scene", title: "Other" }]);
   const firstArticle = new Map([
     ["pending", { kind: "entity" as const, id: "Place" }],
   ]);
-  expect(homeRecents(story, docs, firstArticle, links).writing).toEqual([]);
+  expect(homeRecents(story, docs, firstArticle, storedProseId).writing).toEqual(
+    [],
+  );
 });
 
 test("writing and Wiki follow both prose recency and authored edits with current owner titles", () => {
