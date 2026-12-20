@@ -5,7 +5,7 @@ import type { StorageError, WorldRecords } from "./types";
 export class RevisionConflict extends Error {
   constructor() {
     super(
-      "The world changed during this operation. Refresh history and try again.",
+      "The world changed during this operation. Refresh Versions and try again.",
     );
   }
 }

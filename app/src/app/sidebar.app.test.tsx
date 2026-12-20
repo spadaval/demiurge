@@ -457,7 +457,7 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
       ),
     ].map(
       (row) =>
-        `${"  ".repeat((Number.parseInt(row.style.paddingLeft, 10) - 20) / 14)}${
+        `${"  ".repeat(Number(row.style.getPropertyValue("--depth")))}${
           row.classList.contains("tree-fold")
             ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
             : row.querySelector(".scene-position")?.textContent
@@ -907,7 +907,7 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   expect(loadSidebarState(keyValue, "real").folded.has("check")).toBe(true);
   const books = () =>
     [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].filter(
-      (b) => b.style.paddingLeft === "20px",
+      (b) => b.style.getPropertyValue("--depth") === "0",
     );
   await click(required(books()[0]));
   expect(books().map((b) => b.getAttribute("aria-expanded"))).toEqual([
@@ -1027,7 +1027,7 @@ test("rename and move empty and populated containers; backlinks use manuscript n
   await savePlan(view);
   expect(
     [...view.querySelectorAll<HTMLElement>(".tree-fold")]
-      .filter((b) => b.style.paddingLeft === "20px")
+      .filter((b) => b.style.getPropertyValue("--depth") === "0")
       .map((b) => b.textContent)
       .slice(-2),
   ).toEqual(["Tail", "Empty book"]);
@@ -1180,7 +1180,13 @@ for (const width of [320, 860, 1180, 1400])
     expect(
       [...view.querySelectorAll(".rail h2")].map((h) => h.textContent),
     ).toEqual(["Manuscript", "World"]);
-    expect(view.querySelector("#sidebar-story #sidebar-plan")).not.toBeNull();
+    expect(heading(view, "world").closest("h2")).toBeNull();
+    expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(1);
+    expect(
+      view.querySelector(
+        "#sidebar-story .sidebar-actions + .sidebar-section #sidebar-plan",
+      ),
+    ).not.toBeNull();
     expect(view.querySelector("#sidebar-world #sidebar-check")).not.toBeNull();
     expect(
       view.querySelector("#sidebar-world .scratchpad-link"),
@@ -1211,6 +1217,23 @@ for (const width of [320, 860, 1180, 1400])
     expect(services.sidebar.get().folded.has("world")).toBe(true);
   });
 
+test("Versions and the drawer return focus to a visible control across a resize", async () => {
+  viewport(1400);
+  const { view } = await renderWorld(await versionStorage());
+  const toggle = findElement(view, ".rail-toggle");
+  await openVersions(view);
+  await act(async () => viewport(320));
+  await pressEscape();
+  expect(document.activeElement).toBe(toggle);
+  await click(toggle);
+  await openVersions(view);
+  await pressEscape();
+  expect(document.activeElement).toBe(view.querySelector(".history-open"));
+  await pressEscape();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+});
+
 test("one writer checkpoint clock survives dialog, drawer, collapse and split changes; none after unmount", async () => {
   viewport(1400);
   const clock = checkpointClock();
@@ -1233,11 +1256,9 @@ test("one writer checkpoint clock survives dialog, drawer, collapse and split ch
   expect(publish.mock.calls).toHaveLength(1);
   for (const width of [320, 860, 1400, 320]) {
     await act(async () => viewport(width));
-    if (
-      width <= 1180 &&
-      !view.querySelector(".workspace")?.hasAttribute("data-rail-open")
-    )
-      await click(findElement(view, ".rail-toggle"));
+    const toggle = findElement(view, ".rail-toggle");
+    if (toggle.getAttribute("aria-expanded") === "false") await click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await openVersions(view);
     // Loading disables the initially focused control in Chromium; reproduce BODY focus.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -1453,6 +1474,22 @@ for (const [width, coarse] of [
         (await services.bible.execute(command))._unsafeUnwrap();
       await services.bible.refresh();
     });
+    const items = [
+      ...view.querySelectorAll(".reading-order:has(.spark) .manuscript-item"),
+    ];
+    expect(
+      items.map((item) => [
+        item.querySelector(".scene-title")?.textContent,
+        item
+          .querySelector<HTMLElement>(".tree-fold, .scene-row")
+          ?.style.getPropertyValue("--depth"),
+        !!item.querySelector(":scope > .manuscript-edit"),
+      ]),
+    ).toEqual([
+      ["Book", "0", true],
+      ["Chapter", "1", true],
+      ["Scene", "2", true],
+    ]);
     const row = width <= 860 || coarse ? 44 : 32;
     expect(view.querySelector(".spark")?.getAttribute("height")).toBe(
       String(3 * row),

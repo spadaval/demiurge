@@ -488,8 +488,22 @@ a {
   white-space: nowrap;
 }
 
+/* The chart occupies one gutter for the whole list. Each row gives Edit
+   its own column only when present, leaving the rest for the title. */
+.reading-order:has(.spark) .scene-list {
+  padding-right: 72px;
+}
+.manuscript-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.manuscript-item :is(.scene-row, .tree-fold) {
+  min-width: 0;
+  padding-left: calc(20px + var(--depth) * 14px);
+}
 .reading-order:has(.spark) :is(.scene-row, .tree-fold) {
-  padding-right: 78px;
+  padding-left: calc(8px + var(--depth) * 9px);
+  padding-right: 4px;
 }
 .scene-row:hover {
   color: var(--ink);
@@ -5396,20 +5410,7 @@ form.settings .settings-actions {
   color: var(--accent);
 }
 
-/* Planning keeps the manuscript's 32px rows, including chronology points. */
-.manuscript-item {
-  position: relative;
-}
-.manuscript-item :is(.scene-row, .tree-fold) {
-  padding-right: 36px;
-}
-.reading-order:has(.spark) .manuscript-item :is(.scene-row, .tree-fold) {
-  padding-right: 106px;
-}
 .manuscript-edit {
-  position: absolute;
-  top: 0;
-  right: 2px;
   width: 32px;
   height: 32px;
   display: grid;
@@ -5418,9 +5419,6 @@ form.settings .settings-actions {
   background: none;
   color: var(--ink-3);
   cursor: pointer;
-}
-.reading-order:has(.spark) .manuscript-edit {
-  right: 72px;
 }
 .manuscript-edit:hover,
 .manuscript-edit:focus-visible {
@@ -5492,11 +5490,13 @@ form.settings .settings-actions {
   justify-content: center;
   padding-inline: 0;
 }
+.sidebar-place-heading h2 {
+  flex: 1;
+  min-width: 0;
+}
 .sidebar-home {
   display: flex;
   align-items: center;
-  flex: 1;
-  min-width: 0;
   padding: 7px 9px;
   color: var(--ink-3);
   text-decoration: none;
@@ -5557,27 +5557,28 @@ form.settings .settings-actions {
     height: 44px;
     flex: none;
   }
-  .rail .manuscript-edit {
-    right: 0;
+  /* With a chart alongside, keep the number and any flashback date above
+     the title within the same 44px hit target. */
+  .reading-order:has(.spark) .scene-row {
+    display: grid;
+    grid-template-columns: 14px max-content minmax(0, 1fr);
+    grid-template-rows: 16px 20px;
+    align-content: center;
+    gap: 0 5px;
   }
-  .rail .manuscript-item :is(.scene-row, .tree-fold) {
-    margin-right: 44px;
-    padding-right: 8px;
+  .reading-order:has(.spark) .scene-row svg {
+    width: 13px;
+    height: 13px;
   }
-  .rail .reading-order:has(.spark) .manuscript-edit {
-    right: 72px;
+  .reading-order:has(.spark) .scene-row .scene-title {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
-  .rail
-    .reading-order:has(.spark)
-    .manuscript-item
-    :is(.scene-row, .tree-fold) {
-    margin-right: 116px;
-  }
-  .rail .tree-fold {
-    width: calc(100% - 44px);
-  }
-  .rail .reading-order:has(.spark) .tree-fold {
-    width: calc(100% - 116px);
+  .reading-order:has(.spark) .scene-year {
+    grid-row: 1;
+    grid-column: 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .rail-toggle {
     min-width: 44px;

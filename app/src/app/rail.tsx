@@ -15,7 +15,14 @@ import {
   Plus,
   Settings2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
@@ -108,13 +115,11 @@ export function Rail({
 
 /**
  * A project section: its heading folds it (a button, so a
- * click, Enter or Space), and its body folds away. Its
- * actions unfold it, so what they open shows.
+ * click, Enter or Space), and its body folds away.
  */
 function SidebarSection({
   id,
   title,
-  actions,
   children,
   locked = false,
   home,
@@ -122,7 +127,6 @@ function SidebarSection({
 }: {
   id: SidebarSectionId;
   title: string;
-  actions?: ReactNode;
   children: ReactNode;
   locked?: boolean;
   home?: boolean;
@@ -140,7 +144,7 @@ function SidebarSection({
     >
       <div className="rail-label sidebar-heading">
         {home !== undefined ? (
-          <h2 className="sidebar-place-heading">
+          <div className="sidebar-place-heading">
             <button
               type="button"
               className="sidebar-fold sidebar-place-fold"
@@ -151,17 +155,19 @@ function SidebarSection({
             >
               <Chevron />
             </button>
-            <Link
-              to="/overview"
-              id={`${bodyId}-heading`}
-              className="sidebar-home"
-              data-current={home || undefined}
-              aria-current={home ? "page" : undefined}
-              activeProps={{ "aria-current": home ? "page" : undefined }}
-            >
-              {title}
-            </Link>
-          </h2>
+            <h2>
+              <Link
+                to="/overview"
+                id={`${bodyId}-heading`}
+                className="sidebar-home"
+                data-current={home || undefined}
+                aria-current={home ? "page" : undefined}
+                activeProps={{ "aria-current": home ? "page" : undefined }}
+              >
+                {title}
+              </Link>
+            </h2>
+          </div>
         ) : nested ? (
           <h3>
             <button
@@ -197,14 +203,6 @@ function SidebarSection({
         <div className="sidebar-body" id={bodyId}>
           {children}
         </div>
-      )}
-      {actions && open && (
-        <span
-          className="sidebar-actions"
-          onClickCapture={() => sidebar.unfold(id)}
-        >
-          {actions}
-        </span>
       )}
     </section>
   );
@@ -243,35 +241,7 @@ function StorySection({
     }
   }, [editing]);
   return (
-    <SidebarSection
-      id="story"
-      title="Manuscript"
-      locked={editing !== null}
-      actions={
-        workspace.readOnly ? null : (
-          <>
-            <button
-              type="button"
-              className="rail-action"
-              disabled={view === null}
-              onClick={() => edit({ kind: "book" })}
-            >
-              <Plus size={16} aria-hidden="true" />
-              Plan
-            </button>
-            <button
-              type="button"
-              className="rail-action"
-              onClick={() => void newScene()}
-              disabled={view === null}
-            >
-              <FilePlus2 size={16} aria-hidden="true" />
-              New scene
-            </button>
-          </>
-        )
-      }
-    >
+    <SidebarSection id="story" title="Manuscript" locked={editing !== null}>
       {state.kind === "error" && (
         // The focused page already announces a shared bible read error.
         <p
@@ -298,6 +268,28 @@ function StorySection({
         <BookSection key={book.id} book={book} active={active} onEdit={edit} />
       ))}
       <Drafts active={active} />
+      {!workspace.readOnly && (
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="rail-action"
+            disabled={view === null}
+            onClick={() => edit({ kind: "book" })}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Plan
+          </button>
+          <button
+            type="button"
+            className="rail-action"
+            onClick={() => void newScene()}
+            disabled={view === null}
+          >
+            <FilePlus2 size={16} aria-hidden="true" />
+            New scene
+          </button>
+        </div>
+      )}
       <SidebarSection id="plan" title="Story planning" nested>
         <Lenses
           ids={["reader-order", "timeline", "cast"]}
@@ -468,8 +460,7 @@ export function treeRows(
   return rows;
 }
 
-/** Indents a nested row 14px a level (DESIGN.md, Sidebar, Rows). */
-const indent = (depth: number) => ({ paddingLeft: 20 + depth * 14 });
+const indent = (depth: number) => ({ "--depth": depth }) as CSSProperties;
 
 function BookSection({
   book,
@@ -841,7 +832,7 @@ const lensTitle = (id: InspectorView) =>
  * only while something there needs the writer.
  */
 function SidebarFoot() {
-  const { talk, environment } = useServices();
+  const { talk, environment, history } = useServices();
   const topics = useStore(talk.topics);
   const story = useStore(talk.story);
   const waiting = useMemo(
@@ -881,9 +872,11 @@ function SidebarFoot() {
         className="foot-list workspace-controls"
         aria-label="Workspace controls"
       >
-        <li>
-          <HistoryTrigger />
-        </li>
+        {history && (
+          <li>
+            <HistoryTrigger />
+          </li>
+        )}
         <li>
           <Link to="/settings" className="foot-row">
             <Settings2 size={17} aria-hidden="true" />

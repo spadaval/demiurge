@@ -140,6 +140,7 @@ export function Shell() {
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
+  const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
   const followRailLink = () => {
     focusPage.current = true;
@@ -159,8 +160,10 @@ export function Shell() {
         !e.isComposing &&
         !document.querySelector("dialog[open]") &&
         !(e.target instanceof Element && e.target.closest("form, dialog"))
-      )
+      ) {
         setRailOpen(false);
+        railToggle.current?.focus();
+      }
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
@@ -196,6 +199,7 @@ export function Shell() {
             railToggle={
               <button
                 type="button"
+                ref={railToggle}
                 className="rail-toggle"
                 aria-expanded={shown}
                 aria-controls="sidebar"

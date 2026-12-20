@@ -11,7 +11,7 @@ To try a new ending that changes a character's motives, fork the whole World. To
 
 **Restore** beside a checkpoint copies its contents into a new checkpoint. **Activity → Restore** returns the entire version list, current version and proposal states to an earlier point. This can hide versions created since that point. Later activity remains available, so another restore can bring them back. Archiving a version keeps its contents.
 
-A writer tab checks for saved changes every minute while visible, outside Versions and idle from generation. Opening Versions also checkpoints saved changes. **Name checkpoint** records a milestone even if the text is unchanged. Ordinary editor autosave continues between checkpoints. The demo uses temporary storage and has no World versions. History requires the browser's exclusive writer lock.
+A writer tab checks for saved changes every minute while visible, outside Versions and idle from generation. Opening Versions also checkpoints saved changes. **Name checkpoint** records a milestone even if the text is unchanged. Ordinary editor autosave continues between checkpoints. The demo uses temporary storage and has no World versions. Opening Versions requires the browser's exclusive writer lock.
 
 ## Backups and external editing
 

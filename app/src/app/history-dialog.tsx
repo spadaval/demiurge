@@ -592,7 +592,7 @@ export default function HistoryDialog({
                 <div className="history-confirm">
                   <p>
                     {confirm.label}? The workspace will reload. Saved work stays
-                    in history. Unsaved form entries will close.
+                    in Versions. Unsaved form entries will close.
                   </p>
                   <div className="history-actions">
                     <button

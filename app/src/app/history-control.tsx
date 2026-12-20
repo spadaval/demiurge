@@ -98,7 +98,12 @@ function WriterHistory({
   useEffect(() => {
     if (!open && restoreFocus.current) {
       restoreFocus.current = false;
-      trigger.current?.focus();
+      // A resize while Versions is open can put its trigger inside a closed
+      // drawer or a collapsed sidebar. Return to the visible opener then.
+      const opener = document.querySelector<HTMLButtonElement>(
+        '.rail-toggle[aria-expanded="false"]',
+      );
+      (opener ?? trigger.current)?.focus();
     }
   }, [open]);
   useEffect(() => {

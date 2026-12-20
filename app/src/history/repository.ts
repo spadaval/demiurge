@@ -79,7 +79,7 @@ export interface Ticket {
 function clean(state: RevisionState) {
   if (state.captured !== state.working)
     throw new Error(
-      "There are newer edits. Refresh history before continuing.",
+      "There are newer edits. Refresh Versions before continuing.",
     );
 }
 function label(text: string) {
@@ -225,7 +225,7 @@ export class Repository {
       clean(state);
       if (ticket.version !== state.version || ticket.working !== state.working)
         throw new Error(
-          "The world changed since review. Reopen history to compare again.",
+          "The world changed since review. Reopen Versions to compare again.",
         );
       const action = ticket.action;
       let catalog = structuredClone(state.catalog);
