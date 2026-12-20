@@ -70,3 +70,4 @@ Review the entire item against the mission and decisions. Reproduce the existing
 ### Responses
 
 - 1-lgc7.1: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
+- 1-lgc7.2: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
