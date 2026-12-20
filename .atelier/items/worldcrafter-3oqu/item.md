@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-3oqu
 title: Open a Wiki folder as a collection without losing tree controls
-status: in_review
+status: changes_requested
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
