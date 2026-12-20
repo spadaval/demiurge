@@ -25,7 +25,6 @@ export interface SidebarState {
 
 export interface SidebarStore extends Store<SidebarState> {
   toggleSection(section: SidebarSectionId): void;
-  unfold(section: SidebarSectionId): void;
   /** Folds or unfolds a book or chapter of the manuscript. */
   toggleTree(key: string): void;
   setCollapsed(collapsed: boolean): void;
@@ -108,10 +107,6 @@ export function createSidebarStore(
     ...store,
     toggleSection(section) {
       set(withFold(section, !store.get().folded.has(section)));
-    },
-    unfold(section) {
-      const next = withFold(section, false);
-      if (next !== store.get()) set(next);
     },
     toggleTree(key) {
       const foldedTree = new Set(store.get().foldedTree);

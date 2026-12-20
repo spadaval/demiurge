@@ -725,7 +725,7 @@ test("Import JSON… can create another world from a read-only source", async ()
   expect(file?.textContent).toContain("creates a new world");
   expect(file?.textContent).toContain("review the file and name a copy");
   expect(file?.textContent).toContain(
-    "JSON does not include Git checkpoints or branches",
+    "JSON does not include Git checkpoints or versions",
   );
   expect(file?.textContent).toContain("starts its own Git history");
 });

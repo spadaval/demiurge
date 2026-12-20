@@ -159,7 +159,7 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
         </p>
         <p className="world-detail">
           Writing, records and document snapshots come with the file. Git
-          checkpoints, branches and provider connections do not. The copy starts
+          checkpoints, versions and provider connections do not. The copy starts
           its own Git history.
         </p>
         {preview && (

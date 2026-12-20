@@ -524,7 +524,7 @@ test("an unchanged rename returns focus immediately and never steals it on a lat
   await type(labelled(view, "New name for Places"), " Places ");
   await submit(view, "Rename");
   expect(document.activeElement).toBe(button(view, "Places"));
-  const overview = view.querySelector<HTMLElement>(".overview-link");
+  const overview = view.querySelector<HTMLElement>(".sidebar-home");
   if (!overview) throw Error("No Overview link");
   overview.focus();
   await act(async () => {

@@ -488,8 +488,22 @@ a {
   white-space: nowrap;
 }
 
+/* The chart occupies one gutter for the whole list. Each row gives Edit
+   its own column only when present, leaving the rest for the title. */
+.reading-order:has(.spark) .scene-list {
+  padding-right: 72px;
+}
+.manuscript-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.manuscript-item :is(.scene-row, .tree-fold) {
+  min-width: 0;
+  padding-left: calc(20px + var(--depth) * 14px);
+}
 .reading-order:has(.spark) :is(.scene-row, .tree-fold) {
-  padding-right: 78px;
+  padding-left: calc(8px + var(--depth) * 9px);
+  padding-right: 4px;
 }
 .scene-row:hover {
   color: var(--ink);
@@ -5396,20 +5410,7 @@ form.settings .settings-actions {
   color: var(--accent);
 }
 
-/* Planning keeps the manuscript's 32px rows, including chronology points. */
-.manuscript-item {
-  position: relative;
-}
-.manuscript-item :is(.scene-row, .tree-fold) {
-  padding-right: 36px;
-}
-.reading-order:has(.spark) .manuscript-item :is(.scene-row, .tree-fold) {
-  padding-right: 106px;
-}
 .manuscript-edit {
-  position: absolute;
-  top: 0;
-  right: 2px;
   width: 32px;
   height: 32px;
   display: grid;
@@ -5418,9 +5419,6 @@ form.settings .settings-actions {
   background: none;
   color: var(--ink-3);
   cursor: pointer;
-}
-.reading-order:has(.spark) .manuscript-edit {
-  right: 72px;
 }
 .manuscript-edit:hover,
 .manuscript-edit:focus-visible {
@@ -5478,4 +5476,112 @@ form.settings .settings-actions {
 }
 .scene-prose-action {
   margin-bottom: 16px;
+}
+
+/* Two primary places, with independent World navigation and disclosure. */
+.sidebar-heading .sidebar-place-heading {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+.sidebar-place-fold {
+  width: 32px;
+  flex: none;
+  justify-content: center;
+  padding-inline: 0;
+}
+.sidebar-place-heading h2 {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-home {
+  display: flex;
+  align-items: center;
+  padding: 7px 9px;
+  color: var(--ink-3);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.sidebar-home[data-current] {
+  color: var(--accent);
+  background: var(--wash);
+}
+.sidebar-nested {
+  margin: 8px 0 0 10px;
+  border-top: 1px solid var(--rule);
+}
+.sidebar-nested h3 {
+  margin: 0;
+}
+.sidebar-nested .sidebar-heading {
+  position: static;
+}
+.workspace-controls {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+.foot-list li:last-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Keep the spark's 44px geometry in rail.tsx matched to every tree row. */
+@media (max-width: 860px), (any-pointer: coarse) {
+  .rail
+    :is(
+      .sidebar-fold,
+      .sidebar-home,
+      .overview-link,
+      .inspect-row,
+      .foot-row,
+      .foot-count,
+      .rail-action,
+      .document-list a,
+      .wiki-name,
+      .wiki-more,
+      .wiki input,
+      .wiki select,
+      .manuscript-plan input,
+      .manuscript-plan select
+    ) {
+    min-height: 44px;
+  }
+  .rail :is(.scene-row, .tree-fold, .wiki-row) {
+    height: 44px;
+  }
+  .rail
+    :is(.sidebar-place-fold, .sidebar-collapse, .wiki-more, .manuscript-edit) {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  /* With a chart alongside, keep the number and any flashback date above
+     the title within the same 44px hit target. */
+  .reading-order:has(.spark) .scene-row {
+    display: grid;
+    grid-template-columns: 14px max-content minmax(0, 1fr);
+    grid-template-rows: 16px 20px;
+    align-content: center;
+    gap: 0 5px;
+  }
+  .reading-order:has(.spark) .scene-row svg {
+    width: 13px;
+    height: 13px;
+  }
+  .reading-order:has(.spark) .scene-row .scene-title {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .reading-order:has(.spark) .scene-year {
+    grid-row: 1;
+    grid-column: 3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rail-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

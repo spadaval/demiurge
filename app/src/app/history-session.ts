@@ -52,7 +52,7 @@ export async function openHistory(
       sessionStorage.removeItem(prefix + nonce);
       if (!raw || role !== "writer")
         throw new Error(
-          "Cannot switch drafts without the original tab and the writer lock.",
+          "Cannot switch versions without the original tab and the writer lock.",
         );
       const { Repository } = await import("~/history/repository");
       const repo = new Repository(store, storage, {

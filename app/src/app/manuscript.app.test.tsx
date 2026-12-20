@@ -259,7 +259,7 @@ const storyTree = (view: HTMLElement) =>
       ".scene-list > li > .tree-fold, .scene-list > li > .scene-row",
     ),
   ].map((row) => {
-    const level = (Number.parseInt(row.style.paddingLeft, 10) - 20) / 14;
+    const level = Number.parseInt(row.style.getPropertyValue("--depth"), 10);
     const text = row.classList.contains("tree-fold")
       ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
       : `${row.querySelector(".scene-position")?.textContent} ${row.querySelector(".scene-title")?.textContent}`;

@@ -253,7 +253,7 @@ export function importBundle(
         state,
         catalog,
         git.files,
-        `Imported ${heads.length} Git drafts`,
+        `Imported ${heads.length} Git versions`,
       ),
     );
   });

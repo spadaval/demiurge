@@ -28,7 +28,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
 import { shortcutOf } from "~/generate/shortcuts";
@@ -63,10 +62,12 @@ import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { useGenerateActions } from "./generation-ui";
+import { HistoryControl } from "./history-control";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
 import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
+import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
@@ -139,57 +140,80 @@ export function Shell() {
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
+  const railToggle = useRef<HTMLButtonElement>(null);
+  const focusPage = useRef(false);
+  const followRailLink = () => {
+    focusPage.current = true;
+    setRailOpen(false);
+  };
+  useEffect(() => {
+    if (railOpen || !focusPage.current) return;
+    focusPage.current = false;
+    document.querySelector<HTMLElement>('.pane[data-focused="true"]')?.focus();
+  }, [railOpen]);
   useEffect(() => {
     if (!narrow || !railOpen) return;
     const onEscape = (e: KeyboardEvent) => {
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
+        !e.isComposing &&
+        !document.querySelector("dialog[open]") &&
         !(e.target instanceof Element && e.target.closest("form, dialog"))
-      )
+      ) {
         setRailOpen(false);
+        railToggle.current?.focus();
+      }
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [railOpen, narrow]);
   const onError = (error: CommandError) => setMessage({ kind: "error", error });
   return (
-    <div
-      className="workspace"
-      inert={departing || undefined}
-      data-rail-open={railOpen ? "" : undefined}
-      data-rail-collapsed={collapsed ? "" : undefined}
-    >
-      {narrow && railOpen && (
-        <button
-          type="button"
-          className="drawer-shade"
-          aria-label="Close sidebar"
-          onClick={toggleSidebar}
+    <HistoryControl>
+      <div
+        className="workspace"
+        inert={departing || undefined}
+        data-rail-open={railOpen ? "" : undefined}
+        data-rail-collapsed={collapsed ? "" : undefined}
+      >
+        {narrow && railOpen && (
+          <button
+            type="button"
+            className="drawer-shade"
+            aria-label="Close sidebar"
+            onClick={toggleSidebar}
+          />
+        )}
+        <Rail
+          active={active}
+          onError={onError}
+          onCollapse={toggleSidebar}
+          onNavigate={narrow ? followRailLink : undefined}
         />
-      )}
-      <Rail active={active} onError={onError} onCollapse={toggleSidebar} />
-      <SettingsSectionContext value={section}>
-        <Panes
-          followSettingsLink={followSettingsLink}
-          message={message}
-          setMessage={setMessage}
-          railToggle={
-            <button
-              type="button"
-              className="rail-toggle"
-              aria-expanded={shown}
-              aria-controls="sidebar"
-              aria-label="Story and world"
-              title="Show the sidebar (⌘B)"
-              onClick={toggleSidebar}
-            >
-              <PanelLeftOpen size={18} aria-hidden="true" />
-            </button>
-          }
-        />
-      </SettingsSectionContext>
-    </div>
+        <SettingsSectionContext value={section}>
+          <Panes
+            followSettingsLink={followSettingsLink}
+            message={message}
+            setMessage={setMessage}
+            railToggle={
+              <button
+                type="button"
+                ref={railToggle}
+                className="rail-toggle"
+                aria-expanded={shown}
+                aria-controls="sidebar"
+                aria-label="Story and world"
+                title="Show the sidebar (⌘B)"
+                onClick={toggleSidebar}
+              >
+                <PanelLeftOpen size={18} aria-hidden="true" />
+              </button>
+            }
+          />
+        </SettingsSectionContext>
+      </div>
+    </HistoryControl>
   );
 }
 
@@ -206,8 +230,7 @@ function useSidebarShortcut(toggle: () => void) {
   latest.current = toggle;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof Element && event.target.closest("dialog"))
-        return;
+      if (document.querySelector("dialog[open]")) return;
       if (event.key.toLowerCase() !== "b") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
         return;
@@ -287,8 +310,7 @@ function useUrlSync() {
 function useSplitShortcut() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target instanceof Element && event.target.closest("dialog"))
-        return;
+      if (document.querySelector("dialog[open]")) return;
       if (event.defaultPrevented || event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const split = document.querySelector<HTMLButtonElement>(
@@ -301,28 +323,6 @@ function useSplitShortcut() {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
-}
-
-const subscribeNothing = () => () => {};
-
-/** Whether `query` matches, following changes. False where unsupported. */
-function useMediaQuery(query: string): boolean {
-  const list = useMemo(
-    () =>
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia(query)
-        : null,
-    [query],
-  );
-  return useSyncExternalStore(
-    list
-      ? (listener) => {
-          list.addEventListener("change", listener);
-          return () => list.removeEventListener("change", listener);
-        }
-      : subscribeNothing,
-    () => list?.matches ?? false,
-  );
 }
 
 /** An element's width, following resizes; 0 before layout or unsupported. */
@@ -724,6 +724,7 @@ function Pane({
     <PaneIdContext value={merged ? undefined : pane.id}>
       <section
         className="pane"
+        tabIndex={-1}
         aria-label={single ? "Sheets" : `Pane ${state.panes.indexOf(pane) + 1}`}
         data-pane-id={pane.id}
         data-focused={focused}

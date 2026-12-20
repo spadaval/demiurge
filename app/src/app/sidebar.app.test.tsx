@@ -5,19 +5,25 @@
  * inbox count only when something waits, `⌘B`, and Home's next step for
  * each state with the other ways in beneath it.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { IDBFactory } from "fake-indexeddb";
+import { FormData as DOMFormData } from "happy-dom";
 import { okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { draft } from "~/history/repository";
 import type { BackendProfile } from "~/llm/types";
+import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import type { StoryCommand } from "~/story/commands";
 import { loadStory } from "~/story/store";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
 import { openTabs } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
+import type { HistorySession } from "./history-session";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
@@ -28,12 +34,14 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+const cleanups: (() => void)[] = [];
 let root: Root | undefined;
 let container: HTMLElement | undefined;
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
   viewport(1024);
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
 /** Sets happy-dom's window width (1024px unless a test changes it). */
@@ -76,11 +84,13 @@ async function renderWorld({
   keyValue = memoryKeyValue(),
   model = false,
   readOnly = false,
+  history,
 }: {
   storage?: StorageAdapter;
   keyValue?: ReturnType<typeof memoryKeyValue>;
   model?: boolean;
   readOnly?: boolean;
+  history?: HistorySession;
 } = {}) {
   if (model) {
     keyValue.setItem(
@@ -99,9 +109,10 @@ async function renderWorld({
   const services = await createAppServices({
     workspace,
     keyValue,
+    ...(history ? { history } : {}),
     layerSource: createLayerSource(),
     environment: {
-      role: "writer",
+      role: readOnly ? "reader" : "writer",
       persistence: "granted",
       storage: "indexeddb",
       worldName: null,
@@ -147,7 +158,9 @@ const click = (element: HTMLElement) => act(async () => element.click());
 
 const heading = (view: HTMLElement, section: "story" | "world") => {
   const found = view.querySelector<HTMLButtonElement>(
-    `#sidebar-${section}-heading`,
+    section === "world"
+      ? '[aria-label="Fold World"]'
+      : `#sidebar-${section}-heading`,
   );
   if (!found) throw new Error(`No ${section} heading`);
   return found;
@@ -162,11 +175,13 @@ test("a fresh world shows Story and World together, with no view switch", async 
   expect(view.querySelector(".rail-views")).toBeNull();
   expect(view.querySelector(".rail [role=tablist]")).toBeNull();
   expect(heading(view, "story").textContent).toBe("Manuscript");
-  expect(heading(view, "world").textContent).toBe("World Wiki");
+  expect(view.querySelector("#sidebar-world-heading")?.textContent).toBe(
+    "World",
+  );
   expect(sectionOpen(view, "story")).toBe(true);
   expect(sectionOpen(view, "world")).toBe(true);
 
-  expect(view.querySelector("#sidebar-story .inspect-row")).toBeNull();
+  expect(view.querySelectorAll(".rail h2").length).toBe(2);
   const tools = (section: string) =>
     [...view.querySelectorAll(`#sidebar-${section} .inspect-row`)].map(
       (row) => row.textContent,
@@ -183,7 +198,7 @@ test("a fresh world shows Story and World together, with no view switch", async 
   expect(view.querySelector(".rail-empty")).toBeNull();
 
   const world = view.querySelector("#sidebar-world") as HTMLElement;
-  expect(world.querySelector(".inspect-row")).toBeNull();
+  expect(world.querySelectorAll(".inspect-row")).toHaveLength(2);
   expect(
     [...world.querySelectorAll(".wiki-tree > li .wiki-name")].map(
       (name) => name.textContent,
@@ -442,7 +457,7 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
       ),
     ].map(
       (row) =>
-        `${"  ".repeat((Number.parseInt(row.style.paddingLeft, 10) - 20) / 14)}${
+        `${"  ".repeat(Number(row.style.getPropertyValue("--depth")))}${
           row.classList.contains("tree-fold")
             ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
             : row.querySelector(".scene-position")?.textContent
@@ -673,11 +688,11 @@ test("create a character and a motivation from planning, then file the Wiki entr
   expect(after.drives).toEqual(before.drives);
 });
 
-test("Overview replaces the report preview and history returns to it", async () => {
+test("World home replaces the report preview and Back returns to it", async () => {
   const { view, router } = await renderWorld();
   await click(control(view, "Scene order", ".rail"));
   await until(() => view.querySelector(".report-head") !== null);
-  await click(control(view, "World home", ".rail"));
+  await click(control(view, "World", ".rail"));
   await until(() => view.querySelector(".home") !== null);
   expect(
     [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
@@ -892,7 +907,7 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   expect(loadSidebarState(keyValue, "real").folded.has("check")).toBe(true);
   const books = () =>
     [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].filter(
-      (b) => b.style.paddingLeft === "20px",
+      (b) => b.style.getPropertyValue("--depth") === "0",
     );
   await click(required(books()[0]));
   expect(books().map((b) => b.getAttribute("aria-expanded"))).toEqual([
@@ -1012,7 +1027,7 @@ test("rename and move empty and populated containers; backlinks use manuscript n
   await savePlan(view);
   expect(
     [...view.querySelectorAll<HTMLElement>(".tree-fold")]
-      .filter((b) => b.style.paddingLeft === "20px")
+      .filter((b) => b.style.getPropertyValue("--depth") === "0")
       .map((b) => b.textContent)
       .slice(-2),
   ).toEqual(["Tail", "Empty book"]);
@@ -1071,4 +1086,528 @@ test("read-only manuscript shows plans and folds without creation, move or first
     false,
   );
   expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
+});
+
+/** Advance only checkpoint intervals; DOM and router tasks retain their clock. */
+function checkpointClock() {
+  const schedule = globalThis.setInterval;
+  const cancel = globalThis.clearInterval;
+  const timers = new Map<ReturnType<typeof setInterval>, () => void>();
+  let starts = 0;
+  const scheduled = spyOn(globalThis, "setInterval").mockImplementation(((
+    handler: TimerHandler,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
+    if (delay !== 60000 || typeof handler !== "function")
+      return schedule(handler, delay, ...args);
+    const id = schedule(() => {}, delay);
+    timers.set(id, () => handler(...args));
+    starts++;
+    return id;
+  }) as typeof setInterval);
+  const cancelled = spyOn(globalThis, "clearInterval").mockImplementation(
+    (id) => {
+      timers.delete(id as ReturnType<typeof setInterval>);
+      cancel(id as ReturnType<typeof setInterval> | undefined);
+    },
+  );
+  cleanups.push(() => {
+    for (const id of timers.keys()) cancel(id);
+    scheduled.mockRestore();
+    cancelled.mockRestore();
+  });
+  return {
+    timers,
+    starts: () => starts,
+    tick: () =>
+      act(async () => {
+        for (const tick of timers.values()) tick();
+      }),
+  };
+}
+
+async function versionStorage() {
+  const factory = new IDBFactory();
+  const name = crypto.randomUUID();
+  const storage = (
+    await openIndexedDbStorage({ name, factory })
+  )._unsafeUnwrap();
+  const store = (await openRevisionStorage({ name, factory }))._unsafeUnwrap();
+  cleanups.push(() => {
+    store.close();
+    storage.close();
+  });
+  return {
+    storage,
+    store,
+    history: {
+      store,
+      active: "main",
+      name: "Main",
+      warning: "Checkout stopped. Review your saved work.",
+    },
+  };
+}
+
+const pressEscape = () =>
+  act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+const versionsDialog = () =>
+  required(document.querySelector<HTMLElement>(".history-dialog") ?? undefined);
+async function openVersions(view: HTMLElement) {
+  await click(findElement(view, ".history-open"));
+  await until(
+    () =>
+      !!document.querySelector(".history-body") &&
+      !document.querySelector(".history-dialog progress"),
+    "idle Versions dialog",
+  );
+  return versionsDialog();
+}
+
+for (const width of [320, 860, 1180, 1400])
+  test(`two primary places and current-page navigation at ${width}px`, async () => {
+    viewport(width);
+    const { view, router, services } = await renderWorld();
+    expect(
+      [...view.querySelectorAll(".rail h2")].map((h) => h.textContent),
+    ).toEqual(["Manuscript", "World"]);
+    expect(heading(view, "world").closest("h2")).toBeNull();
+    expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(1);
+    expect(
+      view.querySelector(
+        "#sidebar-story .sidebar-actions + .sidebar-section #sidebar-plan",
+      ),
+    ).not.toBeNull();
+    expect(view.querySelector("#sidebar-world #sidebar-check")).not.toBeNull();
+    expect(
+      view.querySelector("#sidebar-world .scratchpad-link"),
+    ).not.toBeNull();
+    expect(view.querySelectorAll('.rail a[href="/overview"]')).toHaveLength(1);
+    const home = findElement(view, ".sidebar-home");
+    expect(home.getAttribute("aria-current")).toBe("page");
+    await act(async () => router.navigate({ to: "/overview" }));
+    if (width <= 1180) {
+      await click(findElement(view, ".rail-toggle"));
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(true);
+      home.focus();
+      // Native Enter on an anchor dispatches click, even for the current URL.
+      await click(home);
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(false);
+      expect(document.activeElement).toBe(
+        view.querySelector('.pane[data-focused="true"]'),
+      );
+    }
+    await click(heading(view, "world"));
+    expect(sectionOpen(view, "world")).toBe(false);
+    await click(home);
+    expect(sectionOpen(view, "world")).toBe(false);
+    expect(services.sidebar.get().folded.has("world")).toBe(true);
+  });
+
+test("Versions and the drawer return focus to a visible control across a resize", async () => {
+  viewport(1400);
+  const { view } = await renderWorld(await versionStorage());
+  const toggle = findElement(view, ".rail-toggle");
+  await openVersions(view);
+  await act(async () => viewport(320));
+  await pressEscape();
+  expect(document.activeElement).toBe(toggle);
+  await click(toggle);
+  await openVersions(view);
+  await pressEscape();
+  expect(document.activeElement).toBe(view.querySelector(".history-open"));
+  await pressEscape();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+});
+
+test("one writer checkpoint clock survives dialog, drawer, collapse and split changes; none after unmount", async () => {
+  viewport(1400);
+  const clock = checkpointClock();
+  const fixture = await versionStorage();
+  const { view, workspace, services } = await renderWorld(fixture);
+  const publish = spyOn(fixture.store, "publish");
+  cleanups.push(() => publish.mockRestore());
+  expect(clock.timers.size).toBe(1);
+  await clock.tick();
+  await until(() => publish.mock.calls.length === 1, "automatic checkpoint");
+  await until(
+    () =>
+      !view.querySelector(".history-alert")?.textContent?.includes("Cannot"),
+  );
+  expect(view.querySelector(".history-alert")?.textContent).toContain(
+    "Checkout stopped",
+  );
+  await clock.tick();
+  await settle();
+  expect(publish.mock.calls).toHaveLength(1);
+  for (const width of [320, 860, 1400, 320]) {
+    await act(async () => viewport(width));
+    const toggle = findElement(view, ".rail-toggle");
+    if (toggle.getAttribute("aria-expanded") === "false") await click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await openVersions(view);
+    // Loading disables the initially focused control in Chromium; reproduce BODY focus.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    await pressEscape();
+    expect(document.querySelector(".history-dialog")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector(".history-open"));
+    if (width <= 1180)
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(true);
+    await act(async () => {
+      services.sidebar.setCollapsed(true);
+      workspace.commands.splitRight(workspace.tabs.get().activePaneId);
+    });
+    expect(clock.timers.size).toBe(1);
+    expect(clock.starts()).toBe(1);
+  }
+  await act(async () => {
+    (
+      await fixture.storage.documents.save({
+        id: "saved",
+        title: "Saved",
+        content: [],
+        updatedAt: 2,
+      })
+    )._unsafeUnwrap();
+  });
+  const before = publish.mock.calls.length;
+  await clock.tick();
+  await until(
+    () => publish.mock.calls.length === before + 1,
+    "split writer checkpoint",
+  );
+  unmount();
+  expect(clock.timers.size).toBe(0);
+});
+
+test("readers have a Versions warning and zero checkpoint clocks", async () => {
+  const clock = checkpointClock();
+  const fixture = await versionStorage();
+  const { view } = await renderWorld({ ...fixture, readOnly: true });
+  expect(clock.timers.size).toBe(0);
+  expect(view.querySelector(".history-open")).toBeNull();
+  expect(view.querySelector(".history-muted")?.textContent).toContain(
+    "Versions",
+  );
+  expect(view.querySelectorAll(".history-muted")).toHaveLength(1);
+});
+
+test("Versions pins its checkpoint, names milestones, guards checkout, and retries a failed flush", async () => {
+  const fixture = await versionStorage();
+  const { view, services, workspace } = await renderWorld(fixture);
+  let dialog = await openVersions(view);
+  const state = async () => (await fixture.store.state())._unsafeUnwrap();
+  const initial = await state();
+  await click(control(dialog, "Name checkpoint"));
+  const input = required(
+    dialog.querySelector<HTMLInputElement>('input[name="name"]') ?? undefined,
+  );
+  input.value = "Milestone";
+  const nativeFormData = globalThis.FormData;
+  // happy-dom form elements require its FormData implementation.
+  Object.assign(globalThis, { FormData: DOMFormData });
+  try {
+    await act(async () =>
+      input.form?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+  } finally {
+    Object.assign(globalThis, { FormData: nativeFormData });
+  }
+  await until(() => !document.querySelector(".history-dialog progress"));
+  const named = await state();
+  expect(draft(named.catalog).head).not.toBe(draft(initial.catalog).head);
+  expect(dialog.textContent).toContain("Milestone");
+  await click(control(dialog, "New version"));
+  await until(
+    () => !!dialog.querySelector('input[name="name"]'),
+    "new version form",
+  );
+  const fork = required(
+    dialog.querySelector<HTMLInputElement>('input[name="name"]') ?? undefined,
+  );
+  fork.value = "Existing named draft";
+  Object.assign(globalThis, { FormData: DOMFormData });
+  try {
+    await act(async () =>
+      fork.form?.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      ),
+    );
+  } finally {
+    Object.assign(globalThis, { FormData: nativeFormData });
+  }
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect((await state()).catalog.drafts[1]?.name).toBe("Existing named draft");
+  await click(control(dialog, "Switch version"));
+  await act(async () =>
+    services.home.field("summary").type("Unfinished World home"),
+  );
+  await click(control(dialog, "Continue"));
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "World home",
+  );
+  expect((await state()).catalog.active).toBe("main");
+  await act(async () => services.home.field("summary").discard());
+  await act(async () =>
+    services.talk.setUnsent("topic", {
+      title: "Unsent",
+      text: "Keep this message",
+    }),
+  );
+  await click(control(dialog, "Continue"));
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "unsent discussion drafts",
+  );
+  expect(services.talk.unsent.get().get("topic")?.text).toBe(
+    "Keep this message",
+  );
+  await act(async () =>
+    services.talk.setUnsent("topic", { title: "", text: "" }),
+  );
+  const flush = spyOn(workspace, "flushAll").mockRejectedValue(
+    new Error("Test save failed"),
+  );
+  await click(control(dialog, "Continue"));
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "Test save failed",
+  );
+  expect((await state()).catalog.active).toBe("main");
+  flush.mockRestore();
+  const afterSave = spyOn(workspace, "flushAll").mockImplementationOnce(
+    async () => {
+      services.home.field("summary").type("Typed during checkpoint");
+    },
+  );
+  await click(control(dialog, "Continue"));
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "World home",
+  );
+  afterSave.mockRestore();
+  await act(async () => services.home.field("summary").discard());
+  await click(control(dialog, "Refresh"));
+  await until(() => !document.querySelector(".history-dialog progress"));
+  expect(dialog.querySelector('[role="alert"]')).toBeNull();
+  await pressEscape();
+  dialog = await openVersions(view);
+  expect(dialog.textContent).toContain("Existing named draft");
+  await click(control(dialog, "Activity"));
+  await click(control(dialog, "Restore"));
+  expect(dialog.textContent).toContain("Restore these versions and proposals");
+  const replace = spyOn(location, "replace").mockImplementation(() => {});
+  try {
+    await click(control(dialog, "Continue"));
+    await until(() => replace.mock.calls.length === 1, "recovery handoff");
+    const url = new URL(String(replace.mock.calls[0]?.[0]));
+    expect(url.hash).toBe("#/overview");
+    expect(url.searchParams.get("world")).toBe("real");
+    const nonce = url.searchParams.get("checkout");
+    const handoff = JSON.parse(
+      sessionStorage.getItem(`worldcrafter:checkout:${nonce}`) ?? "null",
+    );
+    expect(handoff.ticket.action.kind).toBe("operation");
+    sessionStorage.removeItem(`worldcrafter:checkout:${nonce}`);
+  } finally {
+    replace.mockRestore();
+  }
+  await pressEscape();
+});
+
+for (const [width, coarse] of [
+  [320, false],
+  [860, false],
+  [1400, false],
+  [1400, true],
+] as const)
+  test(`chronology points keep their row centres across container folds at ${width}px${coarse ? " with a coarse pointer" : ""}`, async () => {
+    viewport(width);
+    if (coarse) {
+      const match = window.matchMedia.bind(window);
+      const pointer = spyOn(window, "matchMedia").mockImplementation(
+        (query) => {
+          const media = match(query);
+          if (query === "(any-pointer: coarse)")
+            Object.defineProperty(media, "matches", { value: true });
+          return media;
+        },
+      );
+      cleanups.push(() => pointer.mockRestore());
+    }
+    const { view, services } = await renderWorld();
+    await act(async () => {
+      for (const command of [
+        { type: "addBook", id: "b", title: "Book" },
+        { type: "addChapter", id: "c", title: "Chapter", bookId: "b" },
+        { type: "addScene", id: "s", title: "Scene", summary: "" },
+        { type: "moveScene", id: "s", index: 0, bookId: "b", chapterId: "c" },
+        { type: "addEvent", id: "e", label: "Event", summary: "" },
+        {
+          type: "setPosition",
+          event: "e",
+          frame: "world",
+          position: { start: 10, end: 11 },
+        },
+        { type: "setSceneEvents", id: "s", depicts: ["e"] },
+      ] satisfies StoryCommand[])
+        (await services.bible.execute(command))._unsafeUnwrap();
+      await services.bible.refresh();
+    });
+    const items = [
+      ...view.querySelectorAll(".reading-order:has(.spark) .manuscript-item"),
+    ];
+    expect(
+      items.map((item) => [
+        item.querySelector(".scene-title")?.textContent,
+        item
+          .querySelector<HTMLElement>(".tree-fold, .scene-row")
+          ?.style.getPropertyValue("--depth"),
+        !!item.querySelector(":scope > .manuscript-edit"),
+      ]),
+    ).toEqual([
+      ["Book", "0", true],
+      ["Chapter", "1", true],
+      ["Scene", "2", true],
+    ]);
+    const row = width <= 860 || coarse ? 44 : 32;
+    expect(view.querySelector(".spark")?.getAttribute("height")).toBe(
+      String(3 * row),
+    );
+    expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
+      String(2.5 * row),
+    );
+    await click(control(view, "Chapter", ".scene-list"));
+    expect(view.querySelector(".spark")).toBeNull();
+    await click(control(view, "Chapter", ".scene-list"));
+    expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
+      String(2.5 * row),
+    );
+  });
+
+test("the checkpoint clock skips unsaved work, generation and an open dialog, and recovers after failure", async () => {
+  const clock = checkpointClock();
+  const fixture = await versionStorage();
+  // No checkout warning, so this test can observe the automatic failure itself.
+  fixture.history.warning = "";
+  const { view, workspace, services } = await renderWorld(fixture);
+  const publish = spyOn(fixture.store, "publish");
+  const dirty = spyOn(workspace, "hasUnsavedChanges").mockReturnValue(true);
+  const flush = spyOn(workspace, "flushAll");
+  cleanups.push(() => {
+    publish.mockRestore();
+    dirty.mockRestore();
+    flush.mockRestore();
+  });
+  await clock.tick();
+  await settle();
+  expect(publish.mock.calls).toHaveLength(0);
+  dirty.mockReturnValue(false);
+  const running = spyOn(services.talk.running, "get").mockReturnValue(
+    new Map([
+      [
+        "running",
+        { message: null, after: 0, status: "Running", text: "", calls: [] },
+      ],
+    ]),
+  );
+  cleanups.push(() => running.mockRestore());
+  await clock.tick();
+  await settle();
+  expect(publish.mock.calls).toHaveLength(0);
+  running.mockReturnValue(new Map());
+  flush.mockRejectedValueOnce(new Error("Automatic save failed"));
+  await clock.tick();
+  await until(() => !!view.querySelector(".history-alert"));
+  expect(view.querySelector(".history-alert")?.textContent).toContain(
+    "Automatic save failed",
+  );
+  expect(publish.mock.calls).toHaveLength(0);
+  await clock.tick();
+  await until(() => publish.mock.calls.length === 1);
+  await until(() => !view.querySelector(".history-alert"));
+  await openVersions(view);
+  await act(async () => {
+    (
+      await fixture.storage.documents.save({
+        id: "later",
+        title: "Later",
+        content: [],
+        updatedAt: 3,
+      })
+    )._unsafeUnwrap();
+  });
+  const before = publish.mock.calls.length;
+  await clock.tick();
+  await settle();
+  expect(publish.mock.calls).toHaveLength(before);
+  await pressEscape();
+  await clock.tick();
+  await until(() => publish.mock.calls.length === before + 1);
+});
+
+test("busy Versions consumes BODY Escape and workspace shortcuts until its checkpoint finishes", async () => {
+  viewport(320);
+  const fixture = await versionStorage();
+  const { view, workspace, services } = await renderWorld(fixture);
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const flush = spyOn(workspace, "flushAll").mockImplementationOnce(
+    () => pending,
+  );
+  try {
+    await click(findElement(view, ".rail-toggle"));
+    await click(findElement(view, ".history-open"));
+    await until(() => !!document.querySelector(".history-dialog progress"));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await pressEscape();
+    expect(document.querySelector(".history-dialog")).not.toBeNull();
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "b",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(services.sidebar.get().collapsed).toBe(false);
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(true);
+    await act(async () => release());
+    await until(() => !document.querySelector(".history-dialog progress"));
+    await pressEscape();
+    expect(document.querySelector(".history-dialog")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector(".history-open"));
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(true);
+  } finally {
+    release();
+    flush.mockRestore();
+  }
 });
