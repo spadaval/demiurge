@@ -1,5 +1,11 @@
 import { Check, ChevronsUpDown, Layers, Power, Search, X } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { labelOf } from "~/generate/profile";
 import { modelIds, type Provider } from "~/generate/providers";
 
@@ -15,6 +21,36 @@ interface PickerProps {
 export function ModelPicker(props: PickerProps) {
   const { label, current, override, disabled } = props;
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    if (!open) return;
+    const inside = (target: EventTarget | null) =>
+      target instanceof Node &&
+      (trigger.current?.contains(target) || panel.current?.contains(target));
+    function onEscape(event: KeyboardEvent) {
+      if (
+        event.key === "Escape" &&
+        !event.isComposing &&
+        inside(event.target)
+      ) {
+        event.preventDefault();
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }
+    // Collapsing on pointerdown would move the next role before its click.
+    function dismiss(event: MouseEvent) {
+      if (!inside(event.target)) setOpen(false);
+    }
+    document.addEventListener("click", dismiss, true);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("click", dismiss, true);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [open]);
   const title = current ? override || current.model || "Server default" : "Off";
   const subtitle = current
     ? labelOf(current) + (current.model && !override ? " · Default" : "")
@@ -26,10 +62,11 @@ export function ModelPicker(props: PickerProps) {
         className="model-picker"
         aria-label={`${label} model, ${title}${subtitle ? `, ${subtitle}` : ""}`}
         title={title}
-        aria-haspopup="dialog"
+        ref={trigger}
+        aria-controls={open ? id : undefined}
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen(!open)}
       >
         <span>
           <strong>{title}</strong>
@@ -37,30 +74,47 @@ export function ModelPicker(props: PickerProps) {
         </span>
         <ChevronsUpDown size={16} aria-hidden="true" />
       </button>
-      {open && <ModelMenu {...props} close={() => setOpen(false)} />}
+      {open && (
+        <ModelMenu
+          {...props}
+          panel={panel}
+          id={id}
+          close={() => {
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+        />
+      )}
     </>
   );
 }
 
 function ModelMenu({
+  panel,
+  id,
   label,
   providers,
   current,
   override,
   select,
   close,
-}: PickerProps & { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+}: PickerProps & {
+  panel: RefObject<HTMLElement | null>;
+  id: string;
+  close: () => void;
+}) {
   const search = useRef<HTMLInputElement>(null);
-  const id = useId();
   const [source, setSource] = useState(current?.name ?? "");
   const [query, setQuery] = useState("");
+  // The rail starts with All providers, then one button per connection.
+  const sourceIndex = providers.findIndex((p) => p.name === source) + 1;
   useLayoutEffect(() => {
-    const el = dialog.current;
-    el?.showModal();
-    search.current?.focus();
-    return () => el?.close();
-  }, []);
+    search.current?.focus({ preventScroll: true });
+    panel.current
+      ?.querySelectorAll(".model-sources button")
+      [sourceIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, [panel, sourceIndex]);
   const term = query.trim().toLowerCase();
   const visible = providers.flatMap((provider) => {
     if (source && source !== provider.name) return [];
@@ -78,27 +132,16 @@ function ModelMenu({
   }
   function browse(name: string) {
     setSource(name);
-    search.current?.focus();
+    if (name === source) search.current?.focus();
   }
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={id}
+    <section
       className="model-menu"
-      closedby="any"
-      onCancel={close}
+      ref={panel}
+      id={id}
+      tabIndex={-1}
+      aria-label={`${label} model`}
     >
-      <header>
-        <h3 id={id}>{label} model</h3>
-        <button
-          className="dialog-close"
-          aria-label="Close"
-          type="button"
-          onClick={close}
-        >
-          <X size={18} />
-        </button>
-      </header>
       <div className="model-browser">
         <div className="model-sources">
           <button
@@ -127,7 +170,7 @@ function ModelMenu({
             <input
               ref={search}
               type="text"
-              placeholder="Search models…"
+              placeholder="Search…"
               aria-label="Search models"
               autoComplete="off"
               spellCheck={false}
@@ -142,12 +185,29 @@ function ModelMenu({
                 }
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
-                  dialog.current
+                  panel.current
                     ?.querySelector<HTMLButtonElement>(".model-results button")
                     ?.focus();
                 }
               }}
             />
+            <button
+              type="button"
+              aria-pressed={!current}
+              onClick={() => choose("", "")}
+            >
+              <Power size={15} aria-hidden="true" />
+              Off{!current && <Check size={15} aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              className="dialog-close"
+              aria-label="Close model picker"
+              onClick={close}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
           <div className="model-results" key={source}>
             {visible.length === 0 && <output>No matching models.</output>}
@@ -169,7 +229,7 @@ function ModelMenu({
                           return;
                         e.preventDefault();
                         const buttons = [
-                          ...(dialog.current?.querySelectorAll<HTMLButtonElement>(
+                          ...(panel.current?.querySelectorAll<HTMLButtonElement>(
                             ".model-results button",
                           ) ?? []),
                         ];
@@ -193,16 +253,6 @@ function ModelMenu({
           </div>
         </div>
       </div>
-      <footer>
-        <button
-          type="button"
-          aria-pressed={!current}
-          onClick={() => choose("", "")}
-        >
-          <Power size={15} aria-hidden="true" />
-          Off{!current && <Check size={15} aria-hidden="true" />}
-        </button>
-      </footer>
-    </dialog>
+    </section>
   );
 }

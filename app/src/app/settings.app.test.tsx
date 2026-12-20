@@ -344,6 +344,50 @@ async function pick(
   await click(byLabel(".model-results button", model ?? "Server default"));
 }
 
+test("model selection expands inline, returns focus and leaves other Settings controls usable", async () => {
+  await render("/settings", { settings: withProfile() });
+  const writing = query<HTMLButtonElement>(
+    '[data-section="writing"] .model-picker',
+  );
+  const agent = query<HTMLButtonElement>(
+    '[data-section="defaults"] .model-picker',
+  );
+  await click(writing);
+  expect(query("dialog")).toBeNull();
+  const panel = query('[data-section="writing"] .role-row .model-menu');
+  expect(panel).not.toBeNull();
+  expect(writing?.getAttribute("aria-controls")).toBe(panel?.id);
+  expect(writing?.getAttribute("aria-expanded")).toBe("true");
+  const search = query<HTMLInputElement>(".model-search input");
+  expect(document.activeElement).toBe(search);
+  // Clicks on the heading or padding can focus the panel itself.
+  expect(panel?.getAttribute("tabindex")).toBe("-1");
+  panel?.focus();
+  expect(document.activeElement).toBe(panel);
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(writing);
+  expect(query(".model-menu")).toBeNull();
+  await click(writing);
+  await click(agent);
+  expect(writing?.getAttribute("aria-expanded")).toBe("false");
+  expect(agent?.getAttribute("aria-expanded")).toBe("true");
+  expect(texts(".model-menu")).toHaveLength(1);
+  await click(agent);
+  expect(query(".model-menu")).toBeNull();
+  await click(agent);
+  await click(query(".provider-list button"));
+  expect(query(".model-menu")).toBeNull();
+  expect(query("dialog.provider-dialog[open]")).not.toBeNull();
+});
+
 test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   const baseUrl = "https://api.nano-gpt.com/api/v1";
   const model = "deepseek/deepseek-v4.1-flash-1214-uncensored";
@@ -468,7 +512,10 @@ test("one key serves three searchable models independently, with guarded edits a
       }),
     );
   });
-  expect(query("dialog")).toBeNull();
+  expect(query(".model-menu")).toBeNull();
+  expect(document.activeElement).toBe(
+    query('[data-section="defaults"] .model-picker'),
+  );
   expect(services.models.agent.get()?.model).toBe("fake-model");
   await click(button("Test connection", agent));
   await until(() => requests.length > 0, "model probe");

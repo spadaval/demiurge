@@ -2886,9 +2886,10 @@ a {
   color: var(--accent);
 }
 .role-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  column-gap: 12px;
   padding-right: 16px;
 }
 .provider-model {
@@ -2949,36 +2950,25 @@ a {
   flex: none;
   color: var(--ink-3);
 }
-.model-menu[open] {
-  width: min(616px, calc(100vw - 24px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-.model-menu header,
-.model-menu footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px 10px 18px;
-  border-bottom: 1px solid var(--rule);
-}
-.model-menu h3 {
-  margin: 0;
-}
-.model-menu footer {
-  border: 0;
-  border-top: 1px solid var(--rule);
-  padding: 7px;
+.model-menu {
+  grid-column: 1 / -1;
+  margin: 0 0 16px 16px;
+  container: picker / inline-size;
+  background: var(--ground);
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  overflow: clip;
+  scroll-margin-block: 14px;
 }
 .model-browser {
   display: grid;
-  grid-template-columns: 30% minmax(0, 1fr);
-  height: min(340px, calc(100dvh - 150px));
+  grid-template-columns: min(30%, 205px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  max-height: clamp(180px, 40dvh, 320px);
 }
 .model-sources,
 .model-results {
   overflow: auto;
-  overscroll-behavior: contain;
   padding: 8px;
 }
 .model-sources {
@@ -3004,7 +2994,8 @@ a {
   font-weight: 500;
   color: var(--ink-2);
 }
-.model-browser button {
+.model-sources button,
+.model-results button {
   width: 100%;
 }
 .model-menu button[aria-pressed]:hover {
@@ -3026,7 +3017,10 @@ a {
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid var(--rule);
-  margin: 0 16px;
+  margin: 0 10px 0 16px;
+}
+.model-search button {
+  flex: none;
 }
 .model-search:focus-within {
   border-color: var(--accent);
@@ -3048,11 +3042,11 @@ a {
 .model-results > div + div {
   margin-top: 14px;
 }
-@media (max-width: 540px) {
+@container picker (max-width: 490px) {
   .model-browser {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    height: min(410px, calc(100dvh - 150px));
+    max-height: clamp(210px, 48dvh, 360px);
   }
   .model-sources {
     display: flex;
@@ -3089,7 +3083,6 @@ a {
 .role-details :is(input, textarea, select, summary) {
   scroll-margin-bottom: 96px;
 }
-.model-menu,
 .provider-dialog {
   width: min(540px, calc(100vw - 24px));
   max-width: none;
@@ -3102,7 +3095,6 @@ a {
   box-shadow: 0 20px 70px #0008;
   overflow-wrap: anywhere;
 }
-.model-menu::backdrop,
 .provider-dialog::backdrop {
   background: rgb(4 10 14 / 72%);
 }
@@ -3283,6 +3275,9 @@ form.settings .settings-actions {
   .role-row {
     display: block;
     padding: 0;
+  }
+  .model-menu {
+    margin-right: 16px;
   }
   .model-picker {
     width: calc(100% - 32px);
