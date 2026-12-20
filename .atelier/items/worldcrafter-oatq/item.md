@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oatq
 title: Set up NanoGPT with one key and reuse more of each story prompt
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
