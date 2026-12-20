@@ -128,3 +128,4 @@ reviewer should run `atelier review worldcrafter-rlne`.
 
 - 1-5gie.1: fixed in a11d4a46bcf93a213665303fbcfc1d745f7574f2
 - 1-5gie.2: fixed in a11d4a46bcf93a213665303fbcfc1d745f7574f2
+- 1-5gie.3: fixed in a11d4a46bcf93a213665303fbcfc1d745f7574f2
