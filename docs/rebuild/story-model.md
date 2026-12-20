@@ -56,6 +56,8 @@ A building takes months of framing, wiring and plumbing that look ugly, then bec
 
 ## Arrangement
 
+Story v2 implements durable books and chapters, including empty containers, while `Story.scenes` remains the only telling order. Migration, placement and the shared CLI/agent command contract are in [Durable books and chapters](manuscript-containers.md).
+
 The model is film editing, not a compiler. Footage is shot against a script, but the film is made in the edit.
 
 - **The structure is the script**: who wants what, what happens, what the reader is waiting for.

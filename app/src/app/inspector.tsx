@@ -2688,8 +2688,13 @@ function recordFields(story: Story, ref: Ref): Field[][] {
           {
             label: "Packaging",
             value:
-              s.book || s.chapter ? (
-                [s.book, s.chapter].filter(Boolean).join(" › ")
+              s.bookId || s.chapterId ? (
+                [
+                  story.books.find((b) => b.id === s.bookId)?.title,
+                  story.chapters.find((c) => c.id === s.chapterId)?.title,
+                ]
+                  .filter((title) => title !== undefined)
+                  .join(" › ")
               ) : (
                 <span className="gap">no book or chapter</span>
               ),

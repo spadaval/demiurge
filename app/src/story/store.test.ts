@@ -366,7 +366,8 @@ describe("story records", () => {
       ])._unsafeUnwrapErr(),
     ).toEqual({
       kind: "invalid_story",
-      message: "record spell/x has unknown kind spell",
+      message:
+        "record spell/x has unsupported kind spell. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.",
     });
     expect(
       storyFromRecords(
@@ -420,17 +421,22 @@ describe("scene documents and chapters", () => {
       chapter: "The Lamp",
     });
     expect(grouped.scenes[0]).toMatchObject({
-      book: "One",
-      chapter: "The Lamp",
+      bookId: grouped.books[0]?.id,
+      chapterId: grouped.chapters[0]?.id,
     });
+    expect(grouped.books[0]?.title).toBe("One");
+    expect(grouped.chapters[0]?.title).toBe("The Lamp");
     const cleared = run(grouped, {
       type: "setSceneChapter",
       id: "a",
       book: null,
       chapter: "Ashore",
     });
-    expect(cleared.scenes[0]).not.toHaveProperty("book");
-    expect(cleared.scenes[0]?.chapter).toBe("Ashore");
+    expect(cleared.scenes[0]).not.toHaveProperty("bookId");
+    expect(
+      cleared.chapters.find((c) => c.id === cleared.scenes[0]?.chapterId)
+        ?.title,
+    ).toBe("Ashore");
     expect(
       applyStoryCommand(base, {
         type: "setSceneChapter",
@@ -488,8 +494,13 @@ describe("addSceneWithDocument", () => {
       }),
     );
     await value(addSceneWithDocument(storage, document("d2"), 6));
-    const [, added] = (await value(loadStory(storage))).scenes;
-    expect([added?.book, added?.chapter]).toEqual(["Book One", "Chapter I"]);
+    const [first, added] = (await value(loadStory(storage))).scenes;
+    expect([added?.bookId, added?.chapterId]).toEqual([
+      first?.bookId,
+      first?.chapterId,
+    ]);
+    expect(added?.bookId).toBeDefined();
+    expect(added?.chapterId).toBeDefined();
   });
 
   test("writes neither the document nor the scene when the batch fails", async () => {

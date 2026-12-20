@@ -43,8 +43,8 @@ function scene(
     summary: "",
     actors: [],
     documentId: id,
-    book: "Book One",
-    chapter: `Chapter ${chapter}`,
+    bookId: "ninefold:book-one",
+    chapterId: `ninefold:chapter-${chapter}`,
     depicts: [],
     pressures: [],
     reveals: [],
@@ -116,6 +116,23 @@ export function ninefoldStory(): Story {
   return {
     ...empty,
     version: STORY_VERSION,
+    books: [
+      {
+        id: "ninefold:book-one",
+        title: "Book One",
+        synopsis: "",
+        notes: "",
+        order: 0,
+      },
+    ],
+    chapters: CHAPTERS.map((chapter, order) => ({
+      id: `ninefold:chapter-${chapter}`,
+      title: `Chapter ${chapter}`,
+      synopsis: "",
+      notes: "",
+      order,
+      bookId: "ninefold:book-one",
+    })),
     actors: [
       { id: "ardelia", kind: "person", name: "Ardelia Vane", notes: "" },
       { id: "kesh", kind: "person", name: "Kesh", notes: "" },

@@ -375,7 +375,7 @@ describe("parseStory", () => {
   }
 
   test.each<[string, (string | number)[], JsonValue | undefined, string]>([
-    ["a wrong version", ["version"], 2, "version"],
+    ["a wrong version", ["version"], 3, "version"],
     ["a missing premise", ["premise"], undefined, "premise"],
     ["a list that isn't one", ["actors"], {}, "actors must be a list"],
     ["a missing timeline", ["timeline"], undefined, "timeline"],
@@ -662,6 +662,8 @@ describe("serializeStory", () => {
       "facts",
       "readerQuestions",
       "scenes",
+      "books",
+      "chapters",
       "openQuestions",
       "timeline",
     ]);

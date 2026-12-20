@@ -369,7 +369,9 @@ function BookSection({
     // by another chapter are distinct, even in the same book.
     const span = scenes.slice(Math.min(from, to), Math.max(from, to) + 1);
     if (
-      span.some((s) => s.book !== scene.book || s.chapter !== scene.chapter)
+      span.some(
+        (s) => s.bookId !== scene.bookId || s.chapterId !== scene.chapterId,
+      )
     ) {
       setProblem(
         "Move scenes within their chapter. Scene order shows the full manuscript.",

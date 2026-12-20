@@ -732,20 +732,39 @@ describe("direct edits in the World inspector", () => {
     expect(rail(view, "Open questions")).toBe("1");
   });
 
-  test("a scene moves one place in the telling order", async () => {
+  test("a scene moves one place within its book in the telling order", async () => {
+    const { view } = await render(await setup(), "/world?at=reader-order");
+    await edit(view, button(view, "Move “The night the light failed” earlier"));
+    expect((await stored()).scenes.map((s) => s.id)).toEqual([
+      "storm-night",
+      "arrival",
+      "confession",
+    ]);
+    expect(rows(view, "Reading order")).toEqual([
+      "1The night the light failedtouches 6",
+      "2Arrivaltouches 63",
+      "3Confessiontouches 5",
+    ]);
+    expect(report(view)).toStartWith(
+      "Moved “The night the light failed” to 1.",
+    );
+  });
+
+  test("a positional scene move refuses to split a book and explains how to move safely", async () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
     await edit(view, button(view, "Move “Confession” earlier"));
     expect((await stored()).scenes.map((s) => s.id)).toEqual([
       "arrival",
-      "confession",
       "storm-night",
+      "confession",
     ]);
-    expect(rows(view, "Reading order")).toEqual([
-      "1Arrivaltouches 63",
-      "2Confessiontouches 5",
-      "3The night the light failedtouches 6",
-    ]);
-    expect(report(view)).toStartWith("Moved “Confession” to 2.");
+    expect(report(view)).toContain(
+      "This would split the book “The Salt Light”",
+    );
+    expect(report(view)).toContain("Move the whole book");
+    expect(report(view)).not.toContain("bookId");
+    expect(report(view)).not.toContain("demiurge:");
+    expect(report(view)).not.toContain("moveScene");
   });
 
   test("a scene's viewpoint is chosen from the cast", async () => {

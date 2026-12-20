@@ -56,7 +56,9 @@ test("runs of a book and chapter number scenes chapter.scene within the book", (
     { title: "Two", scenes: ["1.1 doc-d"] },
   ]);
   expect(view.scenes.get("doc-c")?.chapterTitle).toBe("II");
-  expect(view.books.map((book) => book.id)).toEqual(["book-1", "book-2"]);
+  expect(view.books.map((book) => book.id)).toEqual(
+    story.books.map((book) => book.id),
+  );
 });
 
 test("a scene with no prose yet has no row", () => {

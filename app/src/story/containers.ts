@@ -1,0 +1,469 @@
+/** Durable manuscript containers. Only Story.scenes determines telling order. */
+import { err, ok, type Result } from "neverthrow";
+import type { Scene, Story } from "./story";
+
+export type Container = {
+  id: string;
+  title: string;
+  synopsis: string;
+  notes: string;
+  status?: string;
+  wordTarget?: number;
+  /** Empty containers sit before this scene, or at the end if absent. */
+  beforeSceneId?: string;
+  /** Orders empty siblings sharing a boundary, never populated containers. */
+  order: number;
+};
+export type LegacyScene = Scene & { book?: string; chapter?: string };
+export type Book = Container;
+export type Chapter = Container & { bookId?: string };
+
+export const migrationId = (kind: "book" | "chapter", sceneId: string) =>
+  `demiurge:legacy-${kind}:${encodeURIComponent(sceneId)}`;
+
+/** A pure, complete-run migration. Never call it on a v2 story. */
+export function migrateContainers(
+  story: Omit<Story, "scenes"> & { scenes: LegacyScene[] },
+): Story {
+  const books: Book[] = [];
+  const chapters: Chapter[] = [];
+  let book: Book | undefined;
+  let chapter: Chapter | undefined;
+  let previous: LegacyScene | undefined;
+  const scenes = story.scenes.map((scene, index) => {
+    if (index === 0 || scene.book !== previous?.book) {
+      book =
+        scene.book === undefined
+          ? undefined
+          : {
+              id: migrationId("book", scene.id),
+              title: scene.book,
+              synopsis: "",
+              notes: "",
+              order: index,
+            };
+      if (book) books.push(book);
+      chapter = undefined;
+    }
+    if (
+      index === 0 ||
+      scene.book !== previous?.book ||
+      scene.chapter !== previous?.chapter
+    ) {
+      chapter =
+        scene.chapter === undefined
+          ? undefined
+          : {
+              id: migrationId("chapter", scene.id),
+              title: scene.chapter,
+              synopsis: "",
+              notes: "",
+              order: index,
+              ...(book ? { bookId: book.id } : {}),
+            };
+      if (chapter) chapters.push(chapter);
+    }
+    previous = scene;
+    const { book: _book, chapter: _chapter, ...rest } = scene;
+    return {
+      ...rest,
+      ...(book ? { bookId: book.id } : {}),
+      ...(chapter ? { chapterId: chapter.id } : {}),
+    };
+  });
+  return { ...story, books, chapters, scenes };
+}
+
+/** Dangling parent IDs may arrive in a later sync batch. Do not repair them. */
+export function containerProblem(story: Story): string | undefined {
+  for (const key of ["bookId", "chapterId"] as const) {
+    const finished = new Set<string>();
+    let previous: string | undefined;
+    for (const scene of story.scenes) {
+      const id = scene[key];
+      if (id !== previous) {
+        if (previous !== undefined) finished.add(previous);
+        if (id !== undefined && finished.has(id))
+          return `This would split the ${key === "bookId" ? "book" : "chapter"} “${(key === "bookId" ? story.books : story.chapters).find((c) => c.id === id)?.title || "Untitled"}”. Move the whole ${key === "bookId" ? "book" : "chapter"}, or use the story agent to move this scene with a destination book and chapter.`;
+        previous = id;
+      }
+      if (key === "chapterId" && id !== undefined) {
+        const chapter = story.chapters.find((c) => c.id === id);
+        if (chapter && chapter.bookId !== scene.bookId)
+          return `The scene “${scene.title || "Untitled"}” and chapter “${chapter.title || "Untitled"}” must belong to the same book.`;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function sceneMembership(
+  story: Story,
+  scene: Scene,
+  bookId: string | null,
+  chapterId: string | null,
+): Result<Scene, string> {
+  if (bookId !== null && !story.books.some((b) => b.id === bookId))
+    return err(`book ${bookId} does not exist`);
+  const chapter =
+    chapterId === null
+      ? undefined
+      : story.chapters.find((c) => c.id === chapterId);
+  if (chapterId !== null && !chapter)
+    return err(`chapter ${chapterId} does not exist`);
+  if (chapter && chapter.bookId !== (bookId ?? undefined))
+    return err(`chapter ${chapter.id} belongs to another book`);
+  const { bookId: _b, chapterId: _c, ...rest } = scene;
+  return ok({
+    ...rest,
+    ...(bookId === null ? {} : { bookId }),
+    ...(chapterId === null ? {} : { chapterId }),
+  });
+}
+
+function siblingBoundary(story: Story, index: number, bookId?: string): number {
+  const anchor = story.scenes[index];
+  if (!anchor) return story.scenes.length;
+  if (bookId === undefined && anchor.bookId !== undefined)
+    return story.scenes.findIndex((s) => s.bookId === anchor.bookId);
+  if (anchor.chapterId !== undefined)
+    return story.scenes.findIndex((s) => s.chapterId === anchor.chapterId);
+  return index;
+}
+
+/** Resolve empty placement without ever sorting populated scenes by order. */
+export function containerPosition(
+  story: Story,
+  container: Container,
+  kind: "book" | "chapter",
+): number {
+  const key = kind === "book" ? "bookId" : "chapterId";
+  const first = story.scenes.findIndex((s) => s[key] === container.id);
+  if (first !== -1) return first;
+  if (kind === "chapter") {
+    const parent = story.chapters.find((c) => c.id === container.id)?.bookId;
+    const book = story.books.find((b) => b.id === parent);
+    if (book) {
+      const first = story.scenes.findIndex((s) => s.bookId === parent);
+      if (first === -1) return containerPosition(story, book, "book");
+      const anchor = story.scenes.findIndex(
+        (s) => s.id === container.beforeSceneId && s.bookId === parent,
+      );
+      return anchor === -1
+        ? story.scenes.reduce(
+            (last, s, index) => (s.bookId === parent ? index : last),
+            -1,
+          ) + 1
+        : siblingBoundary(story, anchor, parent);
+    }
+  }
+  const anchor = story.scenes.findIndex(
+    (s) => s.id === container.beforeSceneId,
+  );
+  return anchor === -1 ? story.scenes.length : siblingBoundary(story, anchor);
+}
+
+/** Sibling containers for a view: scene order wins, order breaks empty ties only. */
+export function containersInOrder(
+  story: Story,
+  kind: "book" | "chapter",
+  bookId?: string,
+): Container[] {
+  const key = kind === "book" ? "bookId" : "chapterId";
+  const items =
+    kind === "book"
+      ? story.books
+      : story.chapters.filter((c) => c.bookId === bookId);
+  const populated = new Set(story.scenes.map((s) => s[key]));
+  return [...items].sort((a, b) => {
+    const position =
+      containerPosition(story, a, kind) - containerPosition(story, b, kind);
+    if (position) return position;
+    const hasA = populated.has(a.id);
+    const hasB = populated.has(b.id);
+    if (hasA !== hasB) return hasA ? 1 : -1;
+    return (
+      (!hasA ? a.order - b.order : 0) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    );
+  });
+}
+
+export type ContainerFields = {
+  title?: string;
+  synopsis?: string;
+  notes?: string;
+  status?: string | null;
+  wordTarget?: number | null;
+};
+export type ContainerCommand =
+  | ({ type: "addBook"; id: string; title: string } & ContainerFields)
+  | ({
+      type: "addChapter";
+      id: string;
+      title: string;
+      bookId: string | null;
+    } & ContainerFields)
+  | ({ type: "updateBook"; id: string } & ContainerFields)
+  | ({ type: "updateChapter"; id: string } & ContainerFields)
+  | { type: "moveBook"; id: string; index: number; order?: number }
+  | {
+      type: "moveChapter";
+      id: string;
+      bookId: string | null;
+      index: number;
+      order?: number;
+    };
+
+function fields(container: Container, change: ContainerFields): Container {
+  const { status: oldStatus, wordTarget: oldTarget, ...rest } = container;
+  const status = change.status === undefined ? oldStatus : change.status;
+  const wordTarget =
+    change.wordTarget === undefined ? oldTarget : change.wordTarget;
+  return {
+    ...rest,
+    title: change.title ?? container.title,
+    synopsis: change.synopsis ?? container.synopsis,
+    notes: change.notes ?? container.notes,
+    ...(status == null ? {} : { status }),
+    ...(wordTarget == null ? {} : { wordTarget }),
+  };
+}
+
+export function applyContainerCommand(
+  story: Story,
+  command: ContainerCommand,
+): Result<Story, string> {
+  if (
+    "wordTarget" in command &&
+    command.wordTarget != null &&
+    (!Number.isInteger(command.wordTarget) || command.wordTarget < 0)
+  )
+    return err("wordTarget must be a nonnegative integer");
+  const isBook = command.type.endsWith("Book");
+  const items = isBook ? story.books : story.chapters;
+  const found = items.find((c) => c.id === command.id);
+  if (command.type === "addBook" || command.type === "addChapter") {
+    if (command.id.trim() === "" || found)
+      return err(`container ID ${command.id} is empty or already exists`);
+    if (
+      command.type === "addChapter" &&
+      command.bookId !== null &&
+      !story.books.some((b) => b.id === command.bookId)
+    )
+      return err(`book ${command.bookId} does not exist`);
+    const added = fields(
+      {
+        id: command.id,
+        title: command.title,
+        synopsis: "",
+        notes: "",
+        order: items.length,
+      },
+      command,
+    );
+    return ok(
+      command.type === "addBook"
+        ? { ...story, books: [...story.books, added] }
+        : {
+            ...story,
+            chapters: [
+              ...story.chapters,
+              {
+                ...added,
+                ...(command.bookId === null ? {} : { bookId: command.bookId }),
+              },
+            ],
+          },
+    );
+  }
+  if (!found) return err(`container ${command.id} does not exist`);
+  if (command.type === "updateBook")
+    return ok({
+      ...story,
+      books: story.books.map((c) =>
+        c.id === found.id ? fields(c, command) : c,
+      ),
+    });
+  if (command.type === "updateChapter")
+    return ok({
+      ...story,
+      chapters: story.chapters.map((c) =>
+        c.id === found.id
+          ? {
+              ...fields(c, command),
+              ...(c.bookId === undefined ? {} : { bookId: c.bookId }),
+            }
+          : c,
+      ),
+    });
+  if (command.type !== "moveBook" && command.type !== "moveChapter")
+    return err("unknown container command");
+  if (
+    command.type === "moveChapter" &&
+    command.bookId !== null &&
+    !story.books.some((b) => b.id === command.bookId)
+  )
+    return err(`book ${command.bookId} does not exist`);
+  if (command.order !== undefined && !Number.isFinite(command.order))
+    return err("order must be finite");
+  const key = isBook ? "bookId" : "chapterId";
+  const moving = story.scenes.filter((s) => s[key] === command.id);
+  const rest = story.scenes.filter((s) => s[key] !== command.id);
+  if (
+    !Number.isInteger(command.index) ||
+    command.index < 0 ||
+    command.index > rest.length
+  )
+    return err(
+      `index must be a whole number from 0 to ${rest.length} after removing the container's scenes`,
+    );
+  const left = rest[command.index - 1];
+  const right = rest[command.index];
+  if (isBook || (command.type === "moveChapter" && command.bookId === null)) {
+    if (left?.bookId !== undefined && left.bookId === right?.bookId)
+      return err(
+        "Choose a boundary outside the neighboring book, or move the chapter into that book.",
+      );
+  } else if (command.type === "moveChapter") {
+    const first = rest.findIndex((s) => s.bookId === command.bookId);
+    const last = rest.reduce(
+      (last, s, index) => (s.bookId === command.bookId ? index : last),
+      -1,
+    );
+    if (first !== -1 && (command.index < first || command.index > last + 1))
+      return err("The chapter's destination must lie within its book.");
+    if (
+      first === -1 &&
+      left?.bookId !== undefined &&
+      left.bookId === right?.bookId
+    )
+      return err("The empty destination book cannot split another book.");
+  }
+  if (left?.chapterId !== undefined && left.chapterId === right?.chapterId)
+    return err("Choose a boundary outside the neighboring chapter.");
+  const anchor = rest[command.index]?.id;
+  const { beforeSceneId: _anchor, ...withoutAnchor } = found;
+  const placed = {
+    ...withoutAnchor,
+    ...(anchor === undefined ? {} : { beforeSceneId: anchor }),
+    order: command.order ?? found.order,
+  };
+  if (command.type === "moveChapter") {
+    const { bookId: _book, ...chapter } = placed as Chapter;
+    const movedChapter = {
+      ...chapter,
+      ...(command.bookId === null ? {} : { bookId: command.bookId }),
+    };
+    const scenes = moving.map(({ bookId: _b, ...s }) => ({
+      ...s,
+      ...(command.bookId === null ? {} : { bookId: command.bookId }),
+    }));
+    const next = {
+      ...story,
+      chapters: story.chapters.map((c) =>
+        c.id === found.id ? movedChapter : c,
+      ),
+      scenes: [
+        ...rest.slice(0, command.index),
+        ...scenes,
+        ...rest.slice(command.index),
+      ],
+    };
+    const problem = containerProblem(next);
+    return problem ? err(problem) : ok(next);
+  }
+  const next = {
+    ...story,
+    books: story.books.map((b) => (b.id === found.id ? placed : b)),
+    scenes: [
+      ...rest.slice(0, command.index),
+      ...moving,
+      ...rest.slice(command.index),
+    ],
+  };
+  const problem = containerProblem(next);
+  return problem ? err(problem) : ok(next);
+}
+
+/** Compatibility command: reuse only the current or adjacent titled run. */
+export function setLegacySceneChapter(
+  story: Story,
+  id: string,
+  book: string | null,
+  chapter: string | null,
+): Result<Story, string> {
+  const index = story.scenes.findIndex((s) => s.id === id);
+  const scene = story.scenes[index];
+  if (!scene) return err(`scene ${id} does not exist`);
+  if ([book, chapter].some((s) => s !== null && s.trim() === ""))
+    return err("a book or chapter name is empty");
+  const neighbors = [
+    scene,
+    story.scenes[index - 1],
+    story.scenes[index + 1],
+  ].filter((s): s is Scene => s !== undefined);
+  let next = story;
+  const freshId = (kind: "book" | "chapter") => {
+    const items = kind === "book" ? next.books : next.chapters;
+    const base = `demiurge:${kind}:${encodeURIComponent(id)}`;
+    let candidate = base;
+    for (let n = 2; items.some((c) => c.id === candidate); n++)
+      candidate = `${base}:${n}`;
+    return candidate;
+  };
+  let bookId: string | null = null;
+  if (book !== null) {
+    bookId =
+      neighbors
+        .map((s) =>
+          next.books.find((b) => b.id === s.bookId && b.title === book),
+        )
+        .find((b) => b !== undefined)?.id ?? freshId("book");
+    if (!next.books.some((b) => b.id === bookId))
+      next = {
+        ...next,
+        books: [
+          ...next.books,
+          { id: bookId, title: book, synopsis: "", notes: "", order: index },
+        ],
+      };
+  }
+  let chapterId: string | null = null;
+  if (chapter !== null) {
+    chapterId =
+      neighbors
+        .map((s) =>
+          next.chapters.find(
+            (c) =>
+              c.id === s.chapterId &&
+              c.bookId === (bookId ?? undefined) &&
+              c.title === chapter,
+          ),
+        )
+        .find((c) => c !== undefined)?.id ?? freshId("chapter");
+    if (!next.chapters.some((c) => c.id === chapterId))
+      next = {
+        ...next,
+        chapters: [
+          ...next.chapters,
+          {
+            id: chapterId,
+            title: chapter,
+            synopsis: "",
+            notes: "",
+            order: index,
+            ...(bookId === null ? {} : { bookId }),
+          },
+        ],
+      };
+  }
+  return sceneMembership(next, scene, bookId, chapterId).andThen((changed) => {
+    const result = {
+      ...next,
+      scenes: next.scenes.map((s) => (s.id === id ? changed : s)),
+    };
+    const problem = containerProblem(result);
+    return problem ? err(problem) : ok(result);
+  });
+}

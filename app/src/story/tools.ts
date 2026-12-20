@@ -452,7 +452,50 @@ const fromOne = (what: string) =>
   );
 
 /** Every command, by type: the mapped type makes leaving one out an error. */
+const containerFields = {
+  synopsis: string(),
+  notes: string(),
+  status: nullable(string()),
+  wordTarget: nullable(integer()),
+};
+
 const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
+  addBook: mutation(
+    "addBook",
+    "Create an empty durable book.",
+    object({ id: id("book"), title: string() }, containerFields),
+  ),
+  addChapter: mutation(
+    "addChapter",
+    "Create an empty durable chapter; bookId null puts it at the root.",
+    object(
+      { id: id("chapter"), title: string(), bookId: nullable(string()) },
+      containerFields,
+    ),
+  ),
+  updateBook: mutation(
+    "updateBook",
+    "Edit a book without changing its identity or scene order.",
+    object({ id: id("book") }, { title: string(), ...containerFields }),
+  ),
+  updateChapter: mutation(
+    "updateChapter",
+    "Edit a chapter without changing its identity or scene order.",
+    object({ id: id("chapter") }, { title: string(), ...containerFields }),
+  ),
+  moveBook: mutation(
+    "moveBook",
+    "Move all of a book's scenes atomically. index is a zero-based insertion boundary after removing those scenes. For an empty book only placement changes; order breaks ties between empty siblings.",
+    object({ id: id("book"), index: integer() }, { order: number() }),
+  ),
+  moveChapter: mutation(
+    "moveChapter",
+    "Move a chapter and all its scenes atomically to bookId (null for root). index is a zero-based insertion boundary after removing its scenes; order breaks ties between empty siblings.",
+    object(
+      { id: id("chapter"), index: integer(), bookId: nullable(string()) },
+      { order: number() },
+    ),
+  ),
   setPremise: mutation(
     "setPremise",
     "Replace the story's premise.",
@@ -620,10 +663,14 @@ const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
   ),
   moveScene: mutation(
     "moveScene",
-    "Move a scene to a place in the telling order.",
+    "Move a scene to a place in the telling order. Supply both bookId and chapterId (null clears) to change membership; otherwise the existing membership must remain contiguous.",
     convert(
-      object({ id: id("scene"), position: fromOne("The place") }),
-      ({ id: scene, position }) => ok({ id: scene, index: position }),
+      object(
+        { id: id("scene"), position: fromOne("The place") },
+        { bookId: nullable(string()), chapterId: nullable(string()) },
+      ),
+      ({ id: scene, position, ...membership }) =>
+        ok({ id: scene, index: position, ...membership }),
     ),
   ),
   setSceneActors: mutation(

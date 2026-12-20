@@ -66,8 +66,12 @@ for (const adapter of ["memory", "IndexedDB"]) {
       expect(
         story.scenes.filter((s) => s.documentId).map((s) => s.documentId),
       ).toEqual(["doc-arrival", "doc-storm-night", "doc-confession"]);
-      expect(story.scenes.filter((s) => s.id !== "quiet")).toEqual(
-        baselineStory.scenes,
+      expect(
+        story.scenes
+          .filter((s) => s.id !== "quiet")
+          .map(({ bookId: _b, chapterId: _c, ...s }) => s),
+      ).toEqual(
+        baselineStory.scenes.map(({ bookId: _b, chapterId: _c, ...s }) => s),
       );
       expect(story.timeline).toEqual(baselineStory.timeline);
       expect(expected.outlines[0]?.books[0]?.chapters[0]?.scenes).toEqual([]);
