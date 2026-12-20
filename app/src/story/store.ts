@@ -53,6 +53,12 @@ import {
 } from "./commands";
 import { CRAFT_FIELDS, TIME_FIELDS } from "./metadata";
 import {
+  isScratchpadId,
+  SCRATCHPAD_ID,
+  SCRATCHPAD_PURPOSE,
+  validScratchpadOwnerKey,
+} from "./scratchpad-id";
+import {
   newStory,
   type Ref,
   type Scene,
@@ -68,6 +74,7 @@ export type StoryStoreError = StorageError | StoryError;
 export const STORY_RECORD_KINDS = [
   "story",
   "worldMetadata",
+  "scratchpad",
   "actor",
   "drive",
   "fact",
@@ -175,6 +182,7 @@ export function storyToRecords(
       .map((key) => [key, Reflect.get(story, key)]),
   );
   if (Object.keys(world).length) add("worldMetadata", [], world);
+  if (story.scratchpad) add("scratchpad", [], story.scratchpad);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
   each("fact", story.facts, byId);
@@ -262,6 +270,8 @@ export function storyFromRecords(
         `record ${record.id} has unsupported kind ${record.kind}. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.`,
       );
     }
+    if (!validScratchpadOwnerKey(record.id, record.kind))
+      return invalid("The Scratchpad owner must use its reserved record key.");
     lists.get(record.kind)?.push(record.data);
   }
   const all = (kind: StoryRecordKind) => lists.get(kind) ?? [];
@@ -274,6 +284,9 @@ export function storyFromRecords(
     return ok(found[0] ?? null);
   };
 
+  const [scratchpad, duplicatePad] = all("scratchpad");
+  if (duplicatePad !== undefined)
+    return invalid("duplicate scratchpad records");
   const [world, duplicate] = all("worldMetadata");
   if (duplicate !== undefined)
     return invalid("duplicate worldMetadata records");
@@ -322,6 +335,7 @@ export function storyFromRecords(
           version,
           premise: meta?.premise ?? "",
           ...world,
+          ...(scratchpad === undefined ? {} : { scratchpad }),
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
@@ -464,6 +478,19 @@ function saveNow(
   now: number,
   alongside: readonly BatchWrite[] = [],
 ) {
+  if (
+    alongside.some(
+      (w) =>
+        w.kind === "saveDocument" &&
+        w.record.purpose !== undefined &&
+        !isScratchpadId(w.record.id),
+    )
+  ) {
+    return errAsync<StorySaved, StoryStoreError>({
+      kind: "invalid_story",
+      message: "Scratchpad prose cannot become scene or article text.",
+    });
+  }
   return storyToRecords(story)
     .asyncAndThen((next) =>
       storage.storyRecords.list().andThen((stored) =>
@@ -665,6 +692,12 @@ export function startSceneDocument(
             command: "setSceneDocument",
             message: `scene ${sceneId} does not exist`,
           });
+        if (isScratchpadId(scene.documentId))
+          return errAsync<string, StoryStoreError>({
+            kind: "invalid_story",
+            message:
+              "Scene links the reserved Scratchpad. Unlink it before writing prose.",
+          });
         if (scene.documentId !== undefined) return okAsync(scene.documentId);
         return storage.documents.list().andThen((documents) => {
           if (documents.some((d) => d.id === document.id))
@@ -847,7 +880,8 @@ export function sceneDocuments(
   return ResultAsync.combine(
     story.scenes.map((scene): ResultAsync<SceneProse, StorageError> => {
       const { documentId } = scene;
-      if (documentId === undefined) return okAsync({ kind: "unlinked", scene });
+      if (documentId === undefined || isScratchpadId(documentId))
+        return okAsync({ kind: "unlinked", scene });
       return storage.documents
         .load(documentId)
         .map((document): SceneProse => ({ kind: "linked", scene, document }))
@@ -862,4 +896,130 @@ export function sceneDocuments(
         );
     }),
   ).map((scenes) => ({ scenes, shared }));
+}
+
+/** True when unrelated canonical records already reserve this ID. */
+export function scratchpadHasOtherOwner(story: Story): boolean {
+  return [
+    ...story.scenes,
+    ...story.actors,
+    ...story.objects,
+    ...story.entities,
+  ].some((record) => isScratchpadId(record.documentId));
+}
+
+/** Both halves must be present and agree. Missing halves are unknown, not empty. */
+export function loadScratchpad(
+  storage: StorageAdapter,
+): ResultAsync<StoredDocument | null, StorageError> {
+  return serialised(storage, () => loadScratchpadNow(storage), onThrow).mapErr(
+    scratchpadError,
+  );
+}
+
+function loadScratchpadNow(
+  storage: StorageAdapter,
+): ResultAsync<StoredDocument | null, StoryStoreError> {
+  return loadNow(storage).andThen((story) =>
+    storage.documents
+      .load(SCRATCHPAD_ID)
+      .map((doc): StoredDocument | null => doc)
+      .orElse((error) =>
+        error.kind === "not_found"
+          ? okAsync<StoredDocument | null, StorageError>(null)
+          : errAsync(error),
+      )
+      .andThen((doc) =>
+        storage.worldEntries.list().andThen((entries) => {
+          const collision =
+            scratchpadHasOtherOwner(story) ||
+            entries.some((e) => isScratchpadId(e.documentId));
+          if (!collision && !story.scratchpad && doc === null)
+            return okAsync(null);
+          if (
+            !collision &&
+            story.scratchpad &&
+            doc?.purpose === SCRATCHPAD_PURPOSE
+          )
+            return okAsync(doc);
+          return errAsync<StoredDocument | null, StoryStoreError>({
+            kind: "invalid_story",
+            message:
+              "The Scratchpad owner and document do not agree, or its reserved ID is in use. Finish syncing or restore a complete backup. Existing prose was kept.",
+          });
+        }),
+      ),
+  );
+}
+
+/** First edit: never claim or overwrite an existing document, including a partial sync. */
+export function addScratchpadDocument(
+  storage: StorageAdapter,
+  document: StoredDocument,
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((story) =>
+        ResultAsync.combine([
+          storage.documents.list(),
+          storage.worldEntries.list(),
+        ]).andThen(([documents, entries]) => {
+          if (
+            document.id !== SCRATCHPAD_ID ||
+            document.purpose !== SCRATCHPAD_PURPOSE ||
+            story.scratchpad ||
+            scratchpadHasOtherOwner(story) ||
+            documents.some((d) => isScratchpadId(d.id)) ||
+            entries.some((e) => isScratchpadId(e.documentId))
+          ) {
+            return errAsync<void, StoryStoreError>({
+              kind: "invalid_story",
+              message:
+                "The Scratchpad reserved ID is already in use or awaiting sync. Existing prose was kept.",
+            });
+          }
+          return saveNow(
+            storage,
+            { ...story, scratchpad: { documentId: SCRATCHPAD_ID } },
+            document.updatedAt,
+            [{ kind: "saveDocument", record: document }],
+          ).map(() => undefined);
+        }),
+      ),
+    onThrow,
+  );
+}
+
+/** Recheck ownership under the writer queue before a held session saves. */
+export function saveScratchpadWrites(
+  storage: StorageAdapter,
+  writes: readonly BatchWrite[],
+): ResultAsync<void, StorageError> {
+  return serialised(
+    storage,
+    () =>
+      loadScratchpadNow(storage).andThen((doc) =>
+        doc === null
+          ? errAsync<void, StoryStoreError>({
+              kind: "invalid_story",
+              message:
+                "Scratchpad ownership is missing. Existing prose was kept.",
+            })
+          : storage.batch(writes).map(() => undefined),
+      ),
+    onThrow,
+  ).mapErr(scratchpadError);
+}
+
+function scratchpadError(error: StoryStoreError): StorageError {
+  switch (error.kind) {
+    case "failure":
+    case "not_found":
+    case "read_only":
+    case "ownership_conflict":
+      return error;
+    default:
+      return { kind: "ownership_conflict", message: error.message };
+  }
 }

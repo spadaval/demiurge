@@ -12,7 +12,7 @@ import { createAppUpdate } from "./app-update";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
-import { WorldChooser, WorldSwitcher } from "./world-chooser";
+import { WorldChooser, WorldRecovery, WorldSwitcher } from "./world-chooser";
 import { createWorldManagement } from "./world-management";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -258,5 +258,40 @@ test("import waits for the departure flush and refuses competing chooser actions
     "could not be saved",
   );
   expect(navigated).toEqual([]);
+  f.registry.close();
+});
+
+test("retrying recovery after lock denial shows one current error and opens no storage", async () => {
+  const f = await fixture();
+  (await f.worlds.create("Harbor"))._unsafeUnwrap();
+  let opened = false;
+  const worlds = createWorldManagement({
+    registry: f.registry,
+    locks: {
+      async request() {
+        throw new Error("Denied");
+      },
+    },
+    open: () => {
+      opened = true;
+      return okAsync(createMemoryStorage());
+    },
+  });
+  await act(async () =>
+    root?.render(<WorldRecovery worlds={worlds} problem="Initial failure" />),
+  );
+  await until(() => !!container?.querySelector(".world-open"));
+  expect(container?.textContent).toContain("Initial failure");
+  await act(async () => button("Harbor").click());
+  await until(
+    () =>
+      container?.querySelector(".world-chooser")?.getAttribute("aria-busy") ===
+      "false",
+  );
+  expect(opened).toBe(false);
+  expect(container?.querySelectorAll("[role=alert]")).toHaveLength(1);
+  expect(container?.textContent).not.toContain("Initial failure");
+  expect(container?.textContent).toContain("couldn’t check");
+  expect((await f.registry.lastSelected())._unsafeUnwrap()).toBeNull();
   f.registry.close();
 });

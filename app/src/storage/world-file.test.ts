@@ -215,7 +215,7 @@ describe.each(stores)("the world file over %s storage", (_, open) => {
     const file = await value(exportWorld(source));
     expect(JSON.parse(file)).toEqual({
       format: "demiurge-world",
-      version: WORLD_FILE_VERSION,
+      version: 3,
       records: emptyWorld,
     });
     const target = await open();
@@ -303,8 +303,8 @@ describe("reading a world file", () => {
 
   test("refuses a version it does not read", () => {
     expect(
-      parseWorldFile(file(world, { version: 4 }))._unsafeUnwrapErr(),
-    ).toEqual({ kind: "unsupported_world_version", version: 4 });
+      parseWorldFile(file(world, { version: 5 }))._unsafeUnwrapErr(),
+    ).toEqual({ kind: "unsupported_world_version", version: 5 });
     expect(
       parseWorldFile(file(world, { version: undefined }))._unsafeUnwrapErr(),
     ).toEqual({ kind: "unsupported_world_version", version: undefined });

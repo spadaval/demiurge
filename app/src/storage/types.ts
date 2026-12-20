@@ -105,9 +105,15 @@ export interface ReadOnlyError {
   readonly id?: string;
 }
 
-export type StorageError = NotFoundError | StorageFailure | ReadOnlyError;
+export type StorageError =
+  | NotFoundError
+  | StorageFailure
+  | ReadOnlyError
+  | { readonly kind: "ownership_conflict"; readonly message: string };
 
 export interface StoredDocument {
+  /** Identifies genuine Scratchpad prose independently of its owner record. */
+  readonly purpose?: "world-scratchpad";
   readonly id: string;
   readonly title: string;
   /** The content tree: an array of `{ type, id, children }` blocks. */

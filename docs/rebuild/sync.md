@@ -26,6 +26,23 @@ history. A record is matched across devices by collection and key
 (`SYNC_FIELDS` in `storage/types.ts`), and a delete travels as the tombstone
 `worldcrafter-4t98` added.
 
+### Scratchpad ownership
+
+The document at `demiurge:world-scratchpad` carries the purpose
+`world-scratchpad`. The singleton story record `scratchpad` links it to the
+world. Push sends documents first. The Worker accepts this owner only if the
+marked document is present, even when an earlier change in the push met a
+conflict. A deletion or a change of purpose cannot replace the marked copy.
+Once a device has synced the deletion of an unrelated legacy document, it
+can create a Scratchpad at that revision. A device that missed the deletion
+keeps its legacy writing and reports the collision.
+
+On pull, a later edit can put the owner ahead of the document. Check the local
+document before accepting the owner and check the owner before accepting
+unmarked prose. An incomplete pair stays out of Drafts and automatic requests.
+A collision stops sync for backup and repair. Two marked offline copies use
+the usual local conflict snapshot.
+
 ## Revisions, not clocks
 
 The Worker numbers every accepted write or delete with the next value of one

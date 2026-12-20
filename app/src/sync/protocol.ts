@@ -31,6 +31,11 @@ import {
   SYNC_FIELDS,
   type SyncedCollectionName,
 } from "../storage/types";
+import {
+  isScratchpadId,
+  SCRATCHPAD_PURPOSE,
+  validScratchpadOwnerKey,
+} from "../story/scratchpad-id";
 
 export const SYNC_API_PREFIX = "/api/sync/";
 
@@ -202,6 +207,18 @@ export function checkRecordKey(
   if (record[fields.key] !== key) {
     return invalid(`${path}.${fields.key}`, `expected the key ${key}`);
   }
+  if (
+    collection === "documents" &&
+    record.purpose !== undefined &&
+    (!isScratchpadId(key) || record.purpose !== SCRATCHPAD_PURPOSE)
+  ) {
+    return invalid(`${path}.purpose`, "invalid Scratchpad identity");
+  }
+  if (
+    collection === "storyRecords" &&
+    !validScratchpadOwnerKey(key, record.kind)
+  )
+    return invalid(`${path}.id`, "invalid Scratchpad owner key");
   if (!isTime(record[fields.changedAt])) {
     return invalid(`${path}.${fields.changedAt}`, "expected a finite number");
   }

@@ -123,6 +123,7 @@ import type {
   StorageAdapter,
   StorageError,
 } from "~/storage/types";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import type { TimelineStoreError } from "~/time/store";
 import type {
   DocumentSession,
@@ -350,6 +351,8 @@ export function createGenerator(options: GeneratorOptions): Generator {
     validateDocument(canonicalize(editor.children));
 
   const refuse = (): GenerateError | null => {
+    if (isScratchpadId(documentId))
+      return { kind: "private_document", documentId };
     if (session.readOnlyReason) {
       return { kind: "read_only", documentId, reason: session.readOnlyReason };
     }
@@ -448,6 +451,8 @@ export function createGenerator(options: GeneratorOptions): Generator {
   function prepare(
     input: PrepareInput,
   ): ResultAsync<AssembledRecord, GenerateError> {
+    if (isScratchpadId(documentId))
+      return errAsync({ kind: "private_document", documentId });
     const profile = options.profile(input.profile);
     if (!profile) {
       return errAsync({ kind: "unknown_profile", profile: input.profile });

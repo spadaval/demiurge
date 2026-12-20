@@ -546,3 +546,51 @@ test("fresh-world allocation and recovery leave a colliding older database at it
     expect(await factory.databases()).toEqual([{ name, version: 5 }]);
   }
 });
+
+test("recovery upgrades a v6 creation only with its original token and keeps its documents", async () => {
+  const factory = new IDBFactory();
+  const name = "worldcrafter-interrupted";
+  const document = {
+    id: "legacy",
+    title: "Draft",
+    content: contentFixture,
+    updatedAt: 2,
+  };
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.open(name, 6);
+    request.onupgradeneeded = () => {
+      upgrade(request.result, 0, 6);
+      request.transaction
+        ?.objectStore("revisions")
+        .add("original", "creationToken");
+      request.transaction?.objectStore("documents").add(document);
+    };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      request.result.close();
+      resolve();
+    };
+  });
+  for (const initialization of [
+    { token: "original", recovery: false },
+    { token: "other", recovery: true },
+  ]) {
+    expect(
+      (await openIndexedDbStorage({ factory, name, initialization })).isErr(),
+    ).toBe(true);
+    expect(await factory.databases()).toEqual([{ name, version: 6 }]);
+  }
+  const storage = (
+    await openIndexedDbStorage({
+      factory,
+      name,
+      create: false,
+      initialization: { token: "original", recovery: true },
+    })
+  )._unsafeUnwrap();
+  expect((await storage.documents.load(document.id))._unsafeUnwrap()).toEqual(
+    document,
+  );
+  storage.close();
+  expect(await factory.databases()).toEqual([{ name, version: DB_VERSION }]);
+});

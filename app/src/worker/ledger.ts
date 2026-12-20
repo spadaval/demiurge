@@ -11,6 +11,11 @@
 
 import type { SyncedCollectionName } from "../storage/types";
 import {
+  hasScratchpadPurpose,
+  isScratchpadId,
+  SCRATCHPAD_ID,
+} from "../story/scratchpad-id";
+import {
   MAX_PULL_BYTES,
   MAX_PULL_CHANGES,
   MAX_RECORD_BYTES,
@@ -98,6 +103,20 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
     return integer(row?.rev);
   };
 
+  const heldRecord = (
+    collection: SyncedCollectionName,
+    key: string,
+  ): unknown => {
+    const [held] = [
+      ...sql.exec(
+        "SELECT record FROM records WHERE collection = ? AND key = ?",
+        collection,
+        key,
+      ),
+    ];
+    return typeof held?.record === "string" ? JSON.parse(held.record) : null;
+  };
+
   const apply = (
     deviceId: string,
     change: PushChange,
@@ -120,6 +139,32 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
     // newer to lose, and refusing would strand its edit.
     if (heldRev !== null && heldRev !== change.baseRev) {
       return { status: "conflict", collection, key, serverRev: heldRev };
+    }
+    // Each change gets its own result, even in one push. The document
+    // comes first. Its conflict must not let a later owner claim legacy prose.
+    const collision = (): PushResult => ({
+      status: "rejected",
+      collection,
+      key,
+      reason:
+        "The World Scratchpad ownership conflicts with stored writing. The server copy was kept. Export backups before resolving this collision.",
+    });
+    if (
+      collection === "storyRecords" &&
+      key === "scratchpad" &&
+      change.record !== null &&
+      !hasScratchpadPurpose(heldRecord("documents", SCRATCHPAD_ID))
+    )
+      return collision();
+    if (collection === "documents" && isScratchpadId(key)) {
+      const pad = hasScratchpadPurpose(change.record);
+      // The revision check above still protects a deletion the sender has
+      // not seen. Only a live document has an owner to preserve.
+      const held = heldRecord(collection, key);
+      if (held !== null && hasScratchpadPurpose(held) !== pad)
+        return collision();
+      if (!pad && heldRecord("storyRecords", "scratchpad") !== null)
+        return collision();
     }
     const serverRev = nextRev();
     [

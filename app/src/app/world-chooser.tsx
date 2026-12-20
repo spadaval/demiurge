@@ -105,6 +105,7 @@ function WorldDialog({
 
 interface ChooserProps {
   worlds: WorldManagement;
+  initialProblem?: string;
   currentId?: string;
   guard?: AppUpdate;
   navigate?: (href: string) => void;
@@ -126,12 +127,7 @@ export function WorldRecovery({
         <p className="world-lede">
           Open a world, begin another, or bring one back.
         </p>
-        {problem && (
-          <p className="notice notice-error" role="alert">
-            {problem}
-          </p>
-        )}
-        <WorldChooser worlds={worlds} />
+        <WorldChooser worlds={worlds} initialProblem={problem ?? ""} />
       </div>
     </main>
   );
@@ -139,12 +135,13 @@ export function WorldRecovery({
 
 export function WorldChooser({
   worlds,
+  initialProblem = "",
   currentId,
   guard,
   navigate = (href) => window.location.assign(href),
 }: ChooserProps) {
   const [rows, setRows] = useState<RegisteredWorld[]>([]);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(initialProblem);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);

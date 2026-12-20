@@ -64,6 +64,20 @@ empty replacement. Existing older databases may still upgrade in place. Only
 first use and deliberate creation may initialize storage. Missing storage is
 reported in startup, import, connection status or History, as appropriate.
 
+IndexedDB version 7 keeps the version 6 stores and data in place. Opening a
+world in this build prevents an older build from treating private Scratchpad
+writing as an ordinary draft. Startup, the recovery page and the sidebar check
+the destination's writer lock before upgrading. A reader can open version 7
+without upgrading. If an older writer is still editing, save and close that
+tab, then select the world again. Reconnects and ordinary History opens never
+request an upgrade. Recovering an interrupted creation checks its token inside
+the upgrade transaction, so a mismatch rolls back the version change too.
+
+If the browser rejects a lock request, startup and selection stop before
+opening world storage. A browser without Web Locks still allows an unguarded
+startup with the single-tab warning. It cannot coordinate an upgrade with an
+older writer.
+
 Checkout handoffs store `{ worldId, ticket }` in sessionStorage and pin that ID
 in the URL. Startup consumes them once and rejects another world's ticket
 before checkout writes. Old unbound tickets are accepted only for default.

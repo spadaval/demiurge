@@ -32,6 +32,7 @@ import type { StorageAdapter } from "../storage/types";
 import type { ArticleRef, StoryCommand } from "../story/commands";
 import { describe, formatRef, parseRef } from "../story/refs";
 import { wordCount } from "../story/render";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { articleOfDocument, loadStory } from "../story/store";
 import { type Ref, refExists, type Story } from "../story/story";
 import { executeStoryTool, storyTool } from "../story/tools";
@@ -156,7 +157,12 @@ export interface BookkeepingResult {
 }
 
 export interface BookkeepingError {
-  readonly kind: "aborted" | "storage" | "model" | "empty_prose";
+  readonly kind:
+    | "aborted"
+    | "storage"
+    | "model"
+    | "empty_prose"
+    | "private_document";
   readonly message: string;
 }
 
@@ -1055,6 +1061,11 @@ export async function runBookkeeping(
       message: "Bookkeeping review was cancelled.",
     });
   }
+  if (isScratchpadId(snapshot.documentId))
+    return err({
+      kind: "private_document",
+      message: "The World Scratchpad is excluded from model requests.",
+    });
   if (snapshot.prose === "") {
     return err({
       kind: "empty_prose",

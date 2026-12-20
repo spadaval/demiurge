@@ -379,6 +379,12 @@ The 280px sidebar has a pinned brand, a single scrolling project tree and a fixe
 
 World Talk and Open topics share the footer, with Settings below a divider. Icons accompany the labels. A sea-green background and brighter text mark the selected page. Creation and mutation controls are absent in a read-only world.
 
+### World Scratchpad
+
+A quiet World Scratchpad row below the Wiki opens `/scratchpad` in the normal preview slot. The sheet has a fixed title, one Plate editor and the normal save status and failure text. Viewing it creates nothing. Its first text edit commits the reserved document and its owner together. Failed first writes keep the editor and warn before leaving. Try saving again retries the same writing. If a recovery copy fails on open, the saved text remains read-only with a single alert and a retry action. Try opening again retries a failed load. Later edits use normal autosave and recovery snapshots. Split panes share one editor and show a prose mirror elsewhere. At 860px and below the sheet uses one pane. The sidebar link and retry button have a minimum height of 44px.
+
+The reserved ID never appears in Drafts or ordinary document tabs, even before its owner arrives. Old saved tabs and direct document links open the Scratchpad sheet. An incomplete owner/document pair or unrelated content at that ID shows a refusal and keeps the original data. There are no generation, Process or discussion controls on this sheet.
+
 ### Tabs
 
 Each pane has a scrollable strip. Every record, planning view and document has its own tab with an icon, title and visible close button. The selected tab meets the page, with a sea-green top edge in the focused pane. Drag between tabs to reorder them, onto another strip to move between panes, or to the right edge to split. A drop changes the layout without closing the document. When panes are temporarily combined on a narrow screen, the saved order stays intact.
@@ -538,6 +544,8 @@ The modal uses the browser's focus containment, Escape closes only the modal, an
 **Departure and recovery.** Switching, creation, current-world rename/removal and import entry flush prose and new article drafts, and check live editor guards both before and after that save. Generation, bible saves, unfinished titles, edited requests, unsent Talk and failed prose saves keep the editor mounted and explain what to finish. The workspace is inert while a departure saves. Failed registry or lock operations keep the current world in place. A full-page switch starts at the destination's own tabs, with no carried document route or checkout ticket.
 
 Startup pins a resolved identity in `?world=` before taking its lock. Invalid or removed explicit links, missing storage and a launch without any active selection lead to the same creation and recovery chooser, without opening another writable world automatically. A registry failure shows a storage explanation and Try again. Recovery of an interrupted empty creation can finish it; recovery of an import opens only what committed and never replays the file. Restoring a removed active world requires its original storage. Read-only tabs may switch or create another world but cannot rename or remove the world held by another tab. Lifecycle writes require Web Locks.
+
+If an older tab is writing, selecting that world leaves the writer connected and asks the user to save and close it before upgrading. If the browser refuses to check the lock, Demiurge stops before opening the world. Recovery shows one current error and focuses it after a failed attempt.
 
 World identity is independent of its display name. Startup registers the existing default database in place and never revives a removed default. Names live outside Story and history, so an old checkout cannot rename a world. Removal preserves storage, Git history, settings and tabs under the same ID. See the [storage contract](docs/rebuild/world-registry.md).
 

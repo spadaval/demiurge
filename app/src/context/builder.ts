@@ -82,6 +82,7 @@ import type {
   LlmRequest,
   Sampler,
 } from "../llm/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { type ContextEntry, renderCardAt, type StoryPosition } from "./cards";
 
 export type { ContextEntry, StoryPosition } from "./cards";
@@ -219,6 +220,7 @@ export type AssembledRequest = {
 };
 
 export type BuildContextError =
+  | { kind: "private_document"; documentId: string }
   | ContentError
   | { kind: "cursor_not_found"; documentId: string; blockId: string }
   | {
@@ -268,6 +270,12 @@ export function buildContext(
   input: BuildContextInput,
 ): Result<AssembledRequest, BuildContextError> {
   const { documentId, budget } = input;
+  if (isScratchpadId(documentId))
+    return err({ kind: "private_document", documentId });
+  input = {
+    ...input,
+    entries: input.entries.filter((e) => !isScratchpadId(e.documentId)),
+  };
   const measure = budget.measure ?? CHARACTERS;
   const windowSize = input.window ?? DEFAULT_WINDOW;
   const instruction =

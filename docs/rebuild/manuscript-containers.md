@@ -78,8 +78,8 @@ remain unchanged.
 Reads derive migration without writing. Writer startup's serialized `prepareWiki`
 batch persists the Story v2 marker, all memberships and containers together with
 Wiki preparation. The first successful CLI edit saves v2. Migration IDs are never
-recomputed in v2, including when all containers have been removed. World JSON
-stays v3; the outer collections and old checkpoint manifests are unchanged.
+recomputed in v2, including when all containers have been removed. Container migration
+alone keeps world JSON at v3. [Scratchpad backups](history.md) use v4.
 
 Keep an export made by the old app before opening an old world in the updated
 app if an old-format backup is needed. An export after migration contains Story

@@ -36,6 +36,7 @@ import type {
   WorldEntry,
 } from "../storage/types";
 import { redirectArticle } from "./commands";
+import { isScratchpadId } from "./scratchpad-id";
 import { canonical, storyToRecords, updateStory } from "./store";
 import {
   type Actor,
@@ -195,7 +196,12 @@ export function migrateWorldEntries(
     a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0,
   );
   for (const entry of sorted) {
-    if (entry.kind === "scene" || migrated.has(entry.documentId)) continue;
+    if (
+      isScratchpadId(entry.documentId) ||
+      entry.kind === "scene" ||
+      migrated.has(entry.documentId)
+    )
+      continue;
     migrated.add(entry.documentId);
     next = migrateEntry(next, entry);
   }
@@ -310,7 +316,8 @@ function pendingEntries(
   return storage.worldEntries.list().andThen((stored) => {
     const pending = stored.flatMap((entry) => {
       const read = legacyEntryKind(entry);
-      return read === null ||
+      return isScratchpadId(entry.documentId) ||
+        read === null ||
         read.kind === "scene" ||
         migrated.has(entry.documentId)
         ? []
@@ -448,7 +455,8 @@ function duplicate<T extends Identity>(
 ): { from: T; into: T } | null {
   const byDocument = new Map<string, T[]>();
   for (const record of records) {
-    if (record.documentId === undefined) continue;
+    if (record.documentId === undefined || isScratchpadId(record.documentId))
+      continue;
     const linked = byDocument.get(record.documentId) ?? [];
     linked.push(record);
     byDocument.set(record.documentId, linked);

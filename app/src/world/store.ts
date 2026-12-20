@@ -42,6 +42,7 @@ import type {
   StorageError,
   WorldEntry,
 } from "../storage/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { type CardRelation, renderCard } from "./card";
 import {
   type Authority,
@@ -650,6 +651,17 @@ export function createWorldStore(
 
   function execute(command: WorldCommand): ResultAsync<Entry, WorldError> {
     const { documentId } = command.payload;
+    if (
+      isScratchpadId(documentId) ||
+      (command.name === "addRelation" && isScratchpadId(command.payload.target))
+    )
+      return errAsync(
+        invalid(
+          command.name,
+          documentId,
+          "The World Scratchpad cannot be a world entry.",
+        ),
+      );
     return serialised(
       storage,
       () => run(command),

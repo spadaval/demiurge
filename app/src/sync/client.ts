@@ -29,6 +29,11 @@ import type {
 import { SYNC_FIELDS } from "~/storage/types";
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import {
+  hasScratchpadPurpose,
+  isScratchpadId,
+  SCRATCHPAD_ID,
+} from "../story/scratchpad-id";
+import {
   MAX_PUSH_CHANGES,
   type ProtocolError,
   type PullRequest,
@@ -66,6 +71,8 @@ export type SyncError =
   /** A record from the Worker doesn't have its collection's fields. */
   | { readonly kind: "invalid_record"; readonly error: WorldFileError }
   | { readonly kind: "storage"; readonly error: StorageError }
+  /** Different owners used the reserved document ID. Neither local prose nor the server is overwritten. */
+  | { readonly kind: "ownership_collision"; readonly message: string }
   /** The sync state could not be saved. */
   | { readonly kind: "state"; readonly message: string };
 
@@ -258,6 +265,36 @@ async function runSync({
     const localResult = await loadLocal(collection, key);
     if (localResult.isErr()) return err(localResult.error);
     const local = localResult.value;
+    const collision: SyncError = {
+      kind: "ownership_collision",
+      message:
+        "Sync stopped because a change conflicts with the World Scratchpad. Local writing was kept. Export backups before resolving the collision.",
+    };
+    // Owner and document have independent revisions. Either can arrive
+    // first, including on separate pull pages after a later edit.
+    if (
+      collection === "storyRecords" &&
+      key === "scratchpad" &&
+      change.record !== null
+    ) {
+      const doc = await loadLocal("documents", SCRATCHPAD_ID);
+      if (doc.isErr()) return err(doc.error);
+      if (
+        doc.value.kind === "record" &&
+        !hasScratchpadPurpose(doc.value.record)
+      )
+        return err(collision);
+    }
+    if (collection === "documents" && isScratchpadId(key)) {
+      const pad = hasScratchpadPurpose(change.record);
+      if (local.kind === "record" && hasScratchpadPurpose(local.record) !== pad)
+        return err(collision);
+      if (!pad) {
+        const owner = await loadLocal("storyRecords", "scratchpad");
+        if (owner.isErr()) return err(owner.error);
+        if (owner.value.kind === "record") return err(collision);
+      }
+    }
     const localHash = hashOfLocal(local);
     if (localHash === serverHash) {
       // Already the same here (an earlier sync wrote it, or both devices

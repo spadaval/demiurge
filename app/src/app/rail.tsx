@@ -18,7 +18,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { storyContradictions } from "~/story/contradictions";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import { worldInbox } from "~/talk/inbox";
+import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
@@ -90,6 +92,13 @@ export function Rail({
         <HistoryControl />
         <StorySection active={active} onError={onError} />
         <WorldSection />
+        <Link
+          to="/scratchpad"
+          className="overview-link scratchpad-link"
+          data-current={active === SCRATCHPAD_TAB || undefined}
+        >
+          <FileText size={17} aria-hidden="true" /> World Scratchpad
+        </Link>
         <SidebarSection id="plan" title="Story planning">
           <Lenses
             ids={["reader-order", "timeline", "cast"]}
@@ -273,6 +282,7 @@ function Drafts({ active }: { active: string | null }) {
   const state = useStore(manuscript.state);
   const documents = useStore(workspace.documents);
   const bibleState = useStore(bible.state);
+  const ownershipProblem = useStore(bible.error);
   const story = bibleState.kind === "ready" ? bibleState.story : null;
   const articles = useMemo(
     () =>
@@ -287,9 +297,15 @@ function Drafts({ active }: { active: string | null }) {
     [story],
   );
   const view = state.kind === "ready" ? state.view : null;
-  const loose = documents.filter(
-    (document) => !view?.scenes.has(document.id) && !articles.has(document.id),
-  );
+  const loose =
+    story === null || view === null || ownershipProblem !== null
+      ? []
+      : documents.filter(
+          (document) =>
+            !isScratchpadId(document.id) &&
+            !view.scenes.has(document.id) &&
+            !articles.has(document.id),
+        );
   if (loose.length === 0) return null;
   return (
     <div className="sidebar-group">

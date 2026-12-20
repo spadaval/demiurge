@@ -153,6 +153,10 @@ a {
   .split-right {
     display: none;
   }
+  .rail .scratchpad-link,
+  .save-problem .scratchpad-retry {
+    min-height: 44px;
+  }
 }
 
 /* "Talk" or "Talk (N)" in a document sheet's head row (DESIGN.md, Talk

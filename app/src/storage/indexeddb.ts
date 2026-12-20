@@ -42,8 +42,10 @@ import {
  *    sessions (`agentRecords`). 4: tombstones of deleted records
  *    (`tombstones`). 5: talk-page topics and messages (`talkRecords`).
  * 6: Git object store, refs and working-copy token.
+ * 7: Same stores. Older tabs must fail to open instead of treating private
+ * Scratchpad prose as a draft when they cannot read its owner.
  */
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 const REVISIONS = "revisions";
 const OBJECTS = "gitObjects";
 
@@ -179,6 +181,8 @@ export interface IndexedDbStorageOptions {
   readonly factory?: IDBFactory;
   /** Only first use or deliberate creation may initialize missing storage. */
   readonly create?: boolean;
+  /** A reader must never disconnect an older writer to upgrade its database. */
+  readonly allowUpgrade?: boolean;
   /** New worlds require fresh storage. Recovery must match the original intent. */
   readonly initialization?: { token: string; recovery: boolean };
 }
@@ -205,16 +209,30 @@ async function openDatabase(
   const factory = options.factory ?? globalThis.indexedDB;
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     let blocked = false;
-    const request = factory.open(name, DB_VERSION);
+    // Asking for a higher version would already send versionchange to the
+    // writer before we could abort the upgrade. Readers inspect in place.
+    const request =
+      options.allowUpgrade === false
+        ? factory.open(name)
+        : factory.open(name, DB_VERSION);
     request.onupgradeneeded = (event) => {
       // A blocked request can still upgrade after the caller saw a failure.
       // Never upgrade an unrelated database to try to initialize a new world.
-      if (blocked || (initialization && event.oldVersion !== 0)) {
+      if (
+        blocked ||
+        (initialization &&
+          event.oldVersion !== 0 &&
+          (!initialization.recovery ||
+            !request.result.objectStoreNames.contains(REVISIONS)))
+      ) {
         request.transaction?.abort();
         reject(collision());
         return;
       }
-      if (event.oldVersion === 0 && !create) {
+      if (
+        event.oldVersion === 0 &&
+        (!create || options.allowUpgrade === false)
+      ) {
         request.transaction?.abort();
         reject(
           new Error(
@@ -223,9 +241,21 @@ async function openDatabase(
         );
         return;
       }
+      // An interrupted v6 creation already has its token. Verify it in this
+      // transaction so a collision rolls back even the version change.
+      const transaction = request.transaction;
+      if (initialization && event.oldVersion !== 0 && transaction) {
+        const token = transaction.objectStore(REVISIONS).get("creationToken");
+        token.onsuccess = () => {
+          if (token.result !== initialization.token) {
+            transaction.abort();
+            reject(collision());
+          }
+        };
+      }
       upgrade(request.result, event.oldVersion);
       created = event.oldVersion === 0;
-      if (initialization) {
+      if (initialization && created) {
         // This local marker commits with the schema, outside JSON and checkout.
         request.transaction
           ?.objectStore(REVISIONS)
@@ -237,6 +267,15 @@ async function openDatabase(
       if (blocked) {
         // The caller already got an error; don't leak the connection.
         db.close();
+        return;
+      }
+      if (db.version !== DB_VERSION) {
+        db.close();
+        reject(
+          new Error(
+            "This world needs a different app version. Save and close the other tab, then reload Demiurge.",
+          ),
+        );
         return;
       }
       // Another tab wants a newer schema. Step aside rather than block it;
@@ -777,7 +816,13 @@ export function openRevisionStorage(
   const failed = (cause: unknown) =>
     failure({ operation: "open", id: options.name }, cause);
   return ResultAsync.fromPromise(
-    openDatabase({ ...options, create: options.create ?? false }),
+    // Opening history follows the primary open. Never upgrade an older
+    // writer's database merely to inspect its revision journal.
+    openDatabase({
+      ...options,
+      create: options.create ?? false,
+      allowUpgrade: options.allowUpgrade ?? options.create ?? false,
+    }),
     failed,
   ).map((db): RevisionStorage => {
     function inspect(tx: IDBTransaction) {
