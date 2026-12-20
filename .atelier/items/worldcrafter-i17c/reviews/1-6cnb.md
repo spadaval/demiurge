@@ -49,5 +49,6 @@ When deleting a folder (`wiki-tree.tsx`, lines 806-810), `run()` sets `focusAfte
 ## Finding 3: Useful: Folder-scoped creation buttons share generic accessible names with the top toolbar
 
 Recommendation: defer
+Dropped by 9473af46-af10-48d7-9ca7-ef92ea6840e3: Fixed in 342befa and verified in round 2. Folder creation controls now name their destination for screen readers.
 
 When `.wiki-tools` is open on a folder (`wiki-tree.tsx`, lines 756-759), `CreateButtons` renders `New article` and `New folder` without the folder name in `aria-label`, unlike the adjacent `Rename`, `Move`, and `Delete` buttons (`aria-label="${label} ${targetName(target)}"`). Adding `aria-label` such as `New article in ${name}` / `New folder in ${name}` when `inside !== null` would distinguish them from the top `.wiki-toolbar` buttons for screen-reader users without changing the visible labels.
