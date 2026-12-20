@@ -57,6 +57,7 @@ In `app/src/app/world-chooser.tsx:400-417`, clicking `Import JSON…` calls `gua
 ## Finding 4: Useful: Interrupted-import rows with missing storage cannot be removed in the UI, and missing Web Locks allocates before refusing
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Missing Web Locks leave no intent. Interrupted worlds can be removed and restored.
 
 Two small recovery rough edges interact when an import fails before IndexedDB creates its database:
 
