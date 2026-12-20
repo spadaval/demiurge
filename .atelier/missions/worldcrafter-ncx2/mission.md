@@ -51,3 +51,4 @@ The owner approved the [authoring direction](../../../docs/shaping/demiurge-ia-a
 ## Plan responses
 
 - 1-ikz9.1: fixed in 9f69ad67e041be018dd8c4827e252f67e328cb08
+- 1-ikz9.2: fixed in 9f69ad67e041be018dd8c4827e252f67e328cb08
