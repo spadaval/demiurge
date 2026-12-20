@@ -11,11 +11,12 @@ import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
+import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
-import { useDocumentName, useSessionName, useTitleKey } from "./names";
+import { useArticleOwner, useDocumentName, useSessionName } from "./names";
 import { useNewScene } from "./rail";
 import { useNewTopic } from "./topics";
 
@@ -299,13 +300,20 @@ function TitleField({ session }: { session: DocumentSession }) {
   const { manuscript, bible, titleDrafts } = useServices();
   const name = useSessionName(session);
   // An article's document shares its Article sheet's draft.
-  const draft = titleDrafts.of(useTitleKey(session.documentId));
+  const article = useArticleOwner(session.documentId);
+  const draft = titleDrafts.of(
+    article === undefined ? session.documentId : articleDraftKey(article),
+  );
   const { text, problem } = useStore(draft.state);
   // Each read of the bible, even one showing the same name.
   const reading = useStore(bible.state);
   useEffect(() => draft.observe(reading), [draft, reading]);
   const commit = () =>
-    draft.commit((title) => manuscript.rename(session.documentId, title));
+    draft.commit((title) =>
+      article === undefined
+        ? manuscript.rename(session.documentId, title)
+        : manuscript.renameArticle(article, title),
+    );
   const latestCommit = useRef(commit);
   latestCommit.current = commit;
   useEffect(() => () => latestCommit.current(), []);
