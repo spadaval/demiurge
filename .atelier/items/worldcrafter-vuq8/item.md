@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-vuq8
 title: Give the World Scratchpad an isolated owner through save and restore
-status: in_review
+status: changes_requested
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
