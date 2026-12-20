@@ -132,8 +132,9 @@ export function Shell() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
   useEffect(() => setRailOpen(false), [href]);
   useEffect(() => {
-    if (folderAction || planTarget) setRailOpen(true);
-  }, [folderAction, planTarget]);
+    if (!narrow) setRailOpen(false);
+    else if (folderAction || planTarget) setRailOpen(true);
+  }, [folderAction, planTarget, narrow]);
   const { section, followSettingsLink } = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
@@ -143,6 +144,15 @@ export function Shell() {
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
+  // A form mounted in a closed drawer cannot take keyboard focus until
+  // the drawer itself becomes visible. Also focus a resumed plan.
+  useEffect(() => {
+    if (shown && planTarget) {
+      document
+        .querySelector<HTMLInputElement>("#sidebar .manuscript-plan input")
+        ?.focus();
+    }
+  }, [shown, planTarget]);
   const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
   const followRailLink = () => {
@@ -177,7 +187,7 @@ export function Shell() {
       <div
         className="workspace"
         inert={departing || undefined}
-        data-rail-open={railOpen ? "" : undefined}
+        data-rail-open={narrow && railOpen ? "" : undefined}
         data-rail-collapsed={collapsed ? "" : undefined}
       >
         {narrow && railOpen && (
@@ -906,16 +916,13 @@ function TabStrip({
     }
     const container = containerOfTab(id);
     if (container) {
+      if (story.kind !== "ready")
+        return container.kind === "book" ? "Book" : "Chapter";
       const records =
-        story.kind === "ready"
-          ? container.kind === "book"
-            ? story.story.books
-            : story.story.chapters
-          : [];
-      return (
-        records.find((r) => r.id === container.id)?.title ||
-        `Untitled ${container.kind}`
-      );
+        container.kind === "book" ? story.story.books : story.story.chapters;
+      const record = records.find((r) => r.id === container.id);
+      if (!record) return `Missing ${container.kind}`;
+      return record.title || `Untitled ${container.kind}`;
     }
     const folderId = folderOfTab(id);
     if (folderId !== null)

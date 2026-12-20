@@ -111,8 +111,16 @@ export function createSidebarStore(
   return {
     ...store,
     requestPlan(target) {
-      // A page action must not replace the unfinished form already in the rail.
-      if (target && store.get().planTarget) return;
+      // Reopen the same keyed form when the writer hid it mid-edit.
+      const existing = store.get().planTarget;
+      if (target && existing) {
+        set({
+          ...withFold("story", false),
+          collapsed: false,
+          planTarget: { ...existing },
+        });
+        return;
+      }
       if (target) {
         planOpener =
           document.activeElement instanceof HTMLElement

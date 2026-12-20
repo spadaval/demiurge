@@ -532,6 +532,7 @@ a {
   color: var(--ink);
 }
 
+.container-title:focus-visible,
 .tree-fold:focus-visible {
   outline-offset: -3px;
 }
@@ -5525,6 +5526,11 @@ form.settings .settings-actions {
     ) {
     min-height: 44px;
   }
+  .rail .foot-count {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+  }
   .rail :is(.scene-row, .tree-fold, .wiki-row) {
     height: 44px;
   }
@@ -5747,6 +5753,7 @@ form.settings .settings-actions {
 }
 .container-title {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   min-width: 0;
   flex: 1;

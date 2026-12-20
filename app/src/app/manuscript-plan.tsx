@@ -1,10 +1,9 @@
 import { nanoid } from "platejs";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { containerPosition, containersInOrder } from "~/story/containers";
 import { executeStoryCommands } from "~/story/store";
 import { activeStory } from "~/story/trash";
-import { useReloadGuard } from "~/workspace/reload-guard";
 import { useServices, useStore } from "./hooks";
 
 export type PlanTarget = {
@@ -35,7 +34,12 @@ export function ManuscriptPlan({
     ).find((c) => c.id === target.id);
   const [kind, setKind] = useState(target.kind);
   const [id] = useState(() => target.id ?? nanoid());
-  const [title, setTitle] = useState(original?.title ?? "");
+  // Placement and the page can stay open together. Untouched titles follow
+  // the page and never issue a rename when saving a move.
+  const [rename, setRename] = useState<{ from: string; to: string } | null>(
+    null,
+  );
+  const title = rename?.to ?? original?.title ?? "";
   const [book, setBook] = useState(
     original && "bookId" in original
       ? (original.bookId ?? "")
@@ -49,14 +53,6 @@ export function ManuscriptPlan({
   const [before, setBefore] = useState(target.id ? "keep" : "end");
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
-  // A form can contain an unfinished title or move even before it is submitted.
-  useReloadGuard(
-    () => "Save or cancel the manuscript plan before leaving this world.",
-  );
   if (!story || workspace.readOnly) return null;
   const moving = story.scenes.filter((s) =>
     kind === "book"
@@ -115,6 +111,17 @@ export function ManuscriptPlan({
         );
   const submit = async () => {
     if (pending || workspace.readOnly) return;
+    if (
+      original &&
+      rename &&
+      rename.from !== original.title &&
+      title !== original.title
+    ) {
+      setProblem(
+        `The title changed to “${original.title}”. Edit the title here to confirm a rename, or cancel the plan.`,
+      );
+      return;
+    }
     setPending(true);
     setProblem("");
     let index =
@@ -150,7 +157,9 @@ export function ManuscriptPlan({
     }
     const commands: StoryCommand[] = [];
     if (kind === "book") {
-      commands.push({ type: target.id ? "updateBook" : "addBook", id, title });
+      if (!target.id) commands.push({ type: "addBook", id, title });
+      else if (title !== original?.title)
+        commands.push({ type: "updateBook", id, title });
       commands.push({
         type: "moveBook",
         id,
@@ -158,11 +167,10 @@ export function ManuscriptPlan({
         ...(order === undefined ? {} : { order }),
       });
     } else if (kind === "chapter") {
-      commands.push(
-        target.id
-          ? { type: "updateChapter", id, title }
-          : { type: "addChapter", id, title, bookId: book || null },
-      );
+      if (!target.id)
+        commands.push({ type: "addChapter", id, title, bookId: book || null });
+      else if (title !== original?.title)
+        commands.push({ type: "updateChapter", id, title });
       commands.push({
         type: "moveChapter",
         id,
@@ -171,11 +179,10 @@ export function ManuscriptPlan({
         ...(order === undefined ? {} : { order }),
       });
     } else {
-      commands.push(
-        target.id
-          ? { type: "updateScene", id, title }
-          : { type: "addScene", id, title, summary: "" },
-      );
+      if (!target.id)
+        commands.push({ type: "addScene", id, title, summary: "" });
+      else if (title !== original?.title)
+        commands.push({ type: "updateScene", id, title });
       commands.push({
         type: "moveScene",
         id,
@@ -241,9 +248,11 @@ export function ManuscriptPlan({
         <label>
           Title
           <input
-            ref={field}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              setRename({ from: original?.title ?? "", to: e.target.value });
+              setProblem("");
+            }}
           />
         </label>
         {kind !== "book" && (
@@ -257,6 +266,9 @@ export function ManuscriptPlan({
                 setBefore("end");
               }}
             >
+              {book && !story.books.some((b) => b.id === book) && (
+                <option value={book}>Unavailable book</option>
+              )}
               <option value="">No book</option>
               {containersInOrder(story, "book").map((b, i) => (
                 <option key={b.id} value={b.id}>
@@ -276,6 +288,10 @@ export function ManuscriptPlan({
                 setBefore("end");
               }}
             >
+              {chapter &&
+                !story.chapters.some(
+                  (c) => c.id === chapter && (c.bookId ?? "") === book,
+                ) && <option value={chapter}>Unavailable chapter</option>}
               <option value="">No chapter</option>
               {containersInOrder(story, "chapter", book || undefined).map(
                 (c, i) => (

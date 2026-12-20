@@ -50,6 +50,21 @@ export function ContainerPage({
         allowEmptyTitle
       />
     );
+  const problem =
+    readProblem ||
+    (manuscriptState.kind === "error" ? manuscriptState.message : null);
+  const retry = problem && (
+    <p role="alert">
+      {problem} Contents are unavailable until the manuscript can be read.{" "}
+      <button
+        type="button"
+        className="button"
+        onClick={() => void manuscript.refresh()}
+      >
+        Try again
+      </button>
+    </p>
+  );
   if (!record || !story)
     return (
       <article className="collection-page" aria-label={`${kind} unavailable`}>
@@ -58,7 +73,7 @@ export function ContainerPage({
             ? `Reading ${kind}…`
             : `This ${kind} is unavailable.`}
         </h1>
-        {readProblem && <p role="alert">{readProblem}</p>}
+        {retry}
         {pending.has(containerTab(kind, id)) && (
           <>
             <p>
@@ -184,22 +199,7 @@ export function ContainerPage({
           their placement.
         </output>
       )}
-      {readProblem || manuscriptState.kind === "error" ? (
-        <p role="alert">
-          {readProblem ||
-            (manuscriptState.kind === "error"
-              ? manuscriptState.message
-              : "")}{" "}
-          Contents are unavailable until the manuscript can be read.{" "}
-          <button
-            type="button"
-            className="button"
-            onClick={() => void bible.refresh()}
-          >
-            Try again
-          </button>
-        </p>
-      ) : (
+      {retry ?? (
         <section aria-label={`${kind} contents`}>
           <h2>In this {kind}</h2>
           {entries.length === 0 ? (

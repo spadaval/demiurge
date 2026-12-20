@@ -116,6 +116,7 @@ export async function createAppServices(
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
   const manuscriptPages = createManuscriptPages(bible, workspace);
+  const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
   registerTrashGuard(bible.storage, (command) => {
@@ -206,6 +207,7 @@ export async function createAppServices(
       return "Save or finish the edited title before leaving this world.";
     }
     const pending = pendingPageFields({
+      sidebar,
       folders,
       home,
       articles,
@@ -233,7 +235,7 @@ export async function createAppServices(
     legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
-    sidebar: createSidebarStore(keyValue, workspace.worldId),
+    sidebar,
     layerSource: input.layerSource,
     environment: input.environment,
     ...(input.history ? { history: input.history } : {}),

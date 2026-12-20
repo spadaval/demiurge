@@ -217,6 +217,7 @@ test("book pages use active manuscript order and numbering, including direct and
   expect(text).not.toContain("SECRET");
   expect(text).not.toContain("Unassigned");
   expect(text.indexOf("Direct")).toBeLessThan(text.indexOf("Empty"));
+  expect(view.querySelector(".tab .lucide-book-open")).not.toBeNull();
   const before = f.router.state.location.href;
   const folds = [
     ...view.querySelectorAll<HTMLButtonElement>(
@@ -238,6 +239,7 @@ test("book pages use active manuscript order and numbering, including direct and
     containerTab("chapter", CHAPTER),
   );
   expect(control<HTMLInputElement>(page(), "Chapter title").value).toBe("Same");
+  expect(view.querySelector(".tab .lucide-list-ordered")).not.toBeNull();
   expect(f.workspace.tabs.get().panes[0]?.preview).toBe(
     containerTab("chapter", CHAPTER),
   );
@@ -393,6 +395,65 @@ test("invalid, failed and pending field saves retain newer input after the last 
   expect(pendingPageFields(f.services)).toBeNull();
 });
 
+test("saving placement keeps a newer page title, and an explicit plan rename still works", async () => {
+  const f = await render();
+  const edit = async () => {
+    await act(async () => button(page(), "Edit placement").click());
+    const form = view.querySelector<HTMLElement>(".manuscript-plan");
+    if (!form) throw Error("Missing placement form");
+    return form;
+  };
+  const name = async () =>
+    (await loadStory(f.storage))._unsafeUnwrap().books.find((b) => b.id === ID)
+      ?.title;
+  const placement = await edit();
+  await type(control(page(), "Book title"), "Keeper");
+  await save("Book title");
+  expect(await name()).toBe("Keeper");
+  await act(async () => button(placement, "Save plan").click());
+  expect(await name()).toBe("Keeper");
+
+  const rename = await edit();
+  await type(control(rename, "Title"), "Harbour");
+  await act(async () => button(rename, "Save plan").click());
+  expect(await name()).toBe("Harbour");
+});
+
+test("a competing rename keeps both versions available until the writer chooses", async () => {
+  const f = await render();
+  await act(async () => button(page(), "Edit placement").click());
+  const form = view.querySelector<HTMLElement>(".manuscript-plan");
+  if (!form) throw Error("Missing placement form");
+  await type(control(form, "Title"), "New plan title");
+  await type(control(page(), "Book title"), "New page title");
+  await save("Book title");
+  await act(async () => button(form, "Save plan").click());
+  expect(form.querySelector('[role="alert"]')?.textContent).toContain("title");
+  expect(control<HTMLInputElement>(form, "Title").value).toBe("New plan title");
+  expect((await loadStory(f.storage))._unsafeUnwrap().books[0]?.title).toBe(
+    "New page title",
+  );
+  await type(control(form, "Title"), "Reconciled title");
+  await act(async () => button(form, "Save plan").click());
+  expect((await loadStory(f.storage))._unsafeUnwrap().books[0]?.title).toBe(
+    "Reconciled title",
+  );
+});
+
+test("an unfinished placement survives closing its page and blocks checkout until cancellation", async () => {
+  const f = await render();
+  await act(async () => button(page(), "Plan chapter").click());
+  const form = view.querySelector<HTMLElement>(".manuscript-plan");
+  if (!form) throw Error("Missing plan");
+  await type(control(form, "Title"), "Keep this plan");
+  await act(async () => f.router.navigate({ to: "/overview" }));
+  expect(preventSwitch(f.services)).toContain("manuscript planning edits");
+  expect(pendingPageFields(f.services)).toBe("manuscript planning edits");
+  await act(async () => button(form, "Cancel").click());
+  expect(preventSwitch(f.services)).toBeNull();
+  expect(pendingPageFields(f.services)).toBeNull();
+});
+
 test("plan three empty chapters from a book, move one and start one existing scene exactly once", async () => {
   const f = await render({ seed: false });
   await act(async () => {
@@ -472,6 +533,9 @@ test("missing containers and missing parents remain useful, and readers cannot w
     f.router.navigate({ to: "/chapter", search: { id: "missing" } }),
   );
   expect(view.textContent).toContain("This chapter is unavailable");
+  expect(view.querySelector(".tab-title")?.textContent).toContain(
+    "Missing chapter",
+  );
   expect(
     f.workspace.session(containerTab("chapter", "missing")),
   ).toBeUndefined();
@@ -492,6 +556,128 @@ test("missing containers and missing parents remain useful, and readers cannot w
     await f.router.navigate({ to: "/chapter", search: { id: CHAPTER } });
   });
   expect(page().textContent).toContain("The parent book is unavailable");
+});
+
+test("placement shows a missing parent and allows a direct move to No book", async () => {
+  const f = await render({ path: "/chapter?id=empty" });
+  const original = (await loadStory(f.storage))._unsafeUnwrap();
+  (
+    await saveStory(f.storage, {
+      ...original,
+      chapters: original.chapters.map((c) =>
+        c.id === "empty" ? { ...c, bookId: "lost" } : c,
+      ),
+    })
+  )._unsafeUnwrap();
+  await act(async () => f.services.bible.refresh());
+  await act(async () => button(page(), "Edit placement").click());
+  const form = view.querySelector<HTMLElement>(".manuscript-plan");
+  if (!form) throw Error("Missing form");
+  const book = control<HTMLSelectElement>(form, "Book");
+  expect(book.value).toBe("lost");
+  expect(book.selectedOptions[0]?.textContent).toBe("Unavailable book");
+  await choose(book, "");
+  await choose(control(form, "Place"), "end");
+  await act(async () => button(form, "Save plan").click());
+  expect(view.querySelector(".manuscript-plan")).toBeNull();
+  const story = (await loadStory(f.storage))._unsafeUnwrap();
+  expect(story.chapters.find((c) => c.id === "empty")?.bookId).toBeUndefined();
+  expect(story.scenes).toEqual(original.scenes);
+});
+
+test("Try again reads the timeline as well as the story", async () => {
+  const base = createMemoryStorage();
+  let fail = true;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    timelines: {
+      ...base.timelines,
+      load: (id) =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "load",
+              message: "Timeline offline",
+              cause: null,
+            })
+          : base.timelines.load(id),
+    },
+  };
+  await render({ storage });
+  expect(page().textContent).toContain("Timeline offline");
+  fail = false;
+  await act(async () => button(page(), "Try again").click());
+  await until(() => !!page().querySelector('[aria-label="book contents"]'));
+  expect(page().textContent).toContain("Scene 4.1");
+});
+
+test("the first failed story read offers a retry on the unavailable sheet", async () => {
+  const base = createMemoryStorage();
+  await render({ storage: base });
+  let fail = true;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    storyRecords: {
+      ...base.storyRecords,
+      list: () =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "list",
+              message: "Cannot read manuscript",
+              cause: null,
+            })
+          : base.storyRecords.list(),
+    },
+  };
+  await render({ storage, seed: false });
+  const sheet = view.querySelector<HTMLElement>(
+    '[aria-label="book unavailable"]',
+  );
+  if (!sheet) throw Error("Missing recovery sheet");
+  expect(sheet.textContent).toContain("Cannot read manuscript");
+  fail = false;
+  await act(async () => button(sheet, "Try again").click());
+  await until(() => !!page().querySelector('[aria-label="book contents"]'));
+});
+
+test("desktop plans return focus to the page and resume the same draft after collapsing", async () => {
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setViewport(size: { width: number; height: number }): void };
+  };
+  happyDOM.setViewport({ width: 1400, height: 900 });
+  const f = await render();
+  const trigger = button(page(), "Plan chapter");
+  await act(async () => {
+    trigger.focus();
+    trigger.click();
+  });
+  expect(view.querySelector(".workspace")?.hasAttribute("data-rail-open")).toBe(
+    false,
+  );
+  const title = view.querySelector<HTMLInputElement>(".manuscript-plan input");
+  if (!title) throw Error("Missing plan");
+  await type(title, "Keep me");
+  await act(async () => f.services.sidebar.setCollapsed(true));
+  await act(async () => {
+    trigger.focus();
+    trigger.click();
+  });
+  expect(f.services.sidebar.get().collapsed).toBe(false);
+  expect(document.activeElement).toBe(title);
+  expect(title.value).toBe("Keep me");
+  await act(async () =>
+    title.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  expect(document.activeElement).toBe(trigger);
 });
 
 test("conflicting assignments keep manuscript reading order visible on the page", async () => {
@@ -596,6 +782,23 @@ for (const width of [320, 860]) {
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(true);
       await type(control(form, "Title"), "Keep this pending plan");
+      expect(document.activeElement).toBe(control(form, "Title"));
+      const close = view.querySelector<HTMLButtonElement>(".drawer-shade");
+      if (!close) throw Error("Missing drawer");
+      await act(async () => close.click());
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(false);
+      const resume = button(page(), "Plan scene");
+      await act(async () => {
+        resume.focus();
+        resume.click();
+      });
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(true);
+      expect(document.activeElement).toBe(control(form, "Title"));
+      expect(control<HTMLSelectElement>(form, "Kind").value).toBe("chapter");
       await act(async () => button(page(), "Plan scene").click());
       expect(control<HTMLInputElement>(form, "Title").value).toBe(
         "Keep this pending plan",
