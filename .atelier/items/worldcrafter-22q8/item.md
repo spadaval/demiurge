@@ -61,3 +61,7 @@ Chromium trials used disposable local JSON worlds at 320, 860 and 1,400 pixels. 
 At 320 pixels the long book label occupied 120 pixels vertically in a 44-pixel row before the fix and 20 pixels after it. All seven chronology points stayed aligned, and all 90 visible sidebar targets met 44 pixels with touch enabled at each width. A split book and chapter reopened on desktop and both copies of a book shared a rename. At 320 pixels a missing parent could be cleared directly. Simulated split runs, missing books and mismatched parent records retained the matching active scenes in order. Physical phones, live sync and deployed service workers remain unverified.
 
 The focused page and sidebar suites passed 54 tests. The full app check passed TypeScript, Biome and 2,525 tests across 130 files.
+
+### Responses
+
+- 1-fylj.1: fixed in 11ab3393ea0d97c843639790890c72a1ece30d02
