@@ -37,6 +37,8 @@ I rendered the Settings components with synthetic data in an isolated Chromium f
 
 From `app/`, `bun run check` passed TypeScript, Biome and 2,160 tests across 113 files.
 
+I reproduced both stale draft paths in round 1. A successful role save now clears that role's drafts, including when switching Off. Switching back before saving restores the draft. A warning explains which edits Save will discard. The checks cover both cases and reloading after saving. The same fix (0036d76) addresses the deferred label finding 1-7s1k.2. Chromium now reads “Writing Unsaved” with a space and drops the status after Save.
+
 ### Responses
 
 - 1-7s1k.1: fixed in 0036d762f5c33e41ade03157578993e7ee3f0e36
