@@ -153,8 +153,7 @@ const query = <T extends Element = HTMLElement>(selector: string) =>
   container?.querySelector<T>(selector) ?? null;
 const texts = (selector: string) =>
   [...(container?.querySelectorAll(selector) ?? [])].map((e) => e.textContent);
-const section = (id: string) =>
-  query<HTMLElement>(`.settings-section[data-section="${id}"]`);
+const section = (id: string) => query<HTMLElement>(`[data-section="${id}"]`);
 const button = (label: string, within: HTMLElement | null) =>
   [...(within?.querySelectorAll("button") ?? [])].find(
     (b) => b.textContent === label,
@@ -193,17 +192,19 @@ async function type(
 test("/settings opens one Settings sheet with its head and sections in order", async () => {
   await render("/settings");
   expect(query(".settings-title")?.textContent).toBe("Settings");
-  const sections = [
-    "Providers",
+  const sections = ["Models", "World File"];
+  expect(texts(".role-toggle strong")).toEqual([
     "Writing",
     "Agent & Talk",
     "Brainstorm",
-    "World File",
-  ];
+  ]);
+  expect(query("dialog")).toBeNull();
+  expect(field("API key", section("models"))).toBeNull();
+  expect(section("models")?.textContent).not.toContain("Available to");
   expect(texts(".settings-index-link")).toEqual(sections);
 
   expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
-    "Providers",
+    "Models",
   );
   expect(texts(".tab-strip [aria-current], .tab-strip .tab-title")).toContain(
     "Settings",
@@ -226,7 +227,8 @@ test("/model redirects to Settings at Providers", async () => {
 
 test("Test connection checks the form as shown, unsaved edits included, and says what it hit", async () => {
   const { services } = await render("/settings", { settings: withProfile() });
-  const models = section("models");
+  await click(query(".provider-list button"));
+  const models = query<HTMLDialogElement>("dialog[open]");
   await click(button("Test connection", models));
   await until(
     () => (models?.textContent ?? "").includes("Connected."),
@@ -266,7 +268,8 @@ test("Agent & Talk edits the defaults for new sessions with the selected provide
   const settings = withProfile();
   const { services } = await render("/settings", { settings });
   const defaults = section("defaults");
-  expect(defaults?.textContent).toContain("Fake · Active");
+  await click(query('[data-section="defaults"] .role-toggle'));
+  expect(defaults?.querySelector("select")?.value).toBe("prose");
   expect(field("Step limit", defaults)?.value).toBe(String(DEFAULT_MAX_STEPS));
 
   await type(field("Step limit", defaults), "0");
@@ -291,7 +294,7 @@ test("agent instructions can be saved before adding any providers", async () => 
   const settings = keyValue();
   const { services } = await render("/settings?section=defaults", { settings });
   const defaults = section("defaults");
-  expect(defaults?.hidden).toBe(false);
+  expect(defaults?.querySelector("fieldset")?.hidden).toBe(false);
   await type(field("System prompt", defaults), "Keep it short.");
   await click(button("Save", defaults));
   const again = createProviderStore(settings, "w1");
@@ -299,9 +302,9 @@ test("agent instructions can be saved before adding any providers", async () => 
     services.talk.defaults.get(again.get().roles.agent.name, "plan")
       .systemPrompt,
   ).toBe("Keep it short.");
-  await click(button("Set up a provider", defaults));
+  await click(button("Add provider", section("models")));
   expect(section("models")?.hidden).toBe(false);
-  await click(button("Save", section("models")));
+  await click(button("Save", query("dialog")));
   expect(services.models.agent.get()?.name).toBe(again.get().roles.agent.name);
 });
 
@@ -334,7 +337,8 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
       return respond(body);
     },
   });
-  const providers = section("models");
+  await click(button("Add provider", section("models")));
+  const providers = query<HTMLDialogElement>("dialog[open]");
   await choose(providers?.querySelector("select"), "NanoGPT");
   expect(field("API key", providers)?.required).toBe(true);
   await type(field("API key", providers), "test-nano-key");
@@ -384,38 +388,33 @@ test("NanoGPT needs only a key to save and run a Talk tool loop", async () => {
   ]);
   expect(third.slice(0, second.length)).toEqual(second);
   expect(third.at(-1)?.content).toEndWith("Where should we start?");
-  await click(button("Writing", query(".settings-index")));
+  await click(query('[data-section="writing"] .role-toggle'));
   await type(field("Model override", section("writing")), "another/model");
   await click(button("Save", section("writing")));
   expect(services.generation.profile.get()?.model).toBe("another/model");
   expect(services.models.agent.get()?.model).toBe(model);
-  await click(button("Providers", query(".settings-index")));
-  await choose(providers?.querySelector("select"), "OpenRouter");
-  expect(field("API key", providers)?.value).toBe("");
+  await click(query(".provider-list button"));
+  await choose(query<HTMLSelectElement>("dialog select"), "OpenRouter");
+  expect(field("API key", query("dialog"))?.value).toBe("");
 });
 
-test("add a second provider to two roles, activate it for one, and keep their assignments on reload", async () => {
+test("choose a second provider for one role and remember both models on reload", async () => {
   const settings = withProfile();
   const { services } = await render("/settings", { settings });
-  const providers = section("models");
   const agent = section("defaults");
-  const nav = query(".settings-index");
-  await click(button("Agent & Talk", nav));
+  await click(query('[data-section="defaults"] .role-toggle'));
   await type(field("System prompt", agent), "Explain changes.");
-  await click(button("Providers", nav));
-  await click(button("Add provider", providers));
+  await click(button("Add provider", section("models")));
+  const providers = query<HTMLDialogElement>("dialog[open]");
   await type(field("Name", providers), "Second");
   await type(field("Default model", providers), "alternate");
-  const checks = queryAllRoles(providers);
-  await click(checks?.[1] ?? null);
-  await click(checks?.[2] ?? null);
   await click(button("Save", providers));
   const other = services.models.providers
     .get()
     .providers.find((p) => p.label === "Second");
   if (!other) throw new Error("missing provider");
   expect(services.models.agent.get()?.model).toBe(PROFILE.model);
-  await click(button("Agent & Talk", nav));
+  expect(query("dialog")).toBeNull();
   expect(field("System prompt", agent)?.value).toBe("Explain changes.");
   const picker = agent?.querySelector("select");
   await choose(picker, other.name);
@@ -431,7 +430,8 @@ test("add a second provider to two roles, activate it for one, and keep their as
   expect(services.models.ideas.get()?.model).toBe(PROFILE.model);
   expect(services.generation.profile.get()?.model).toBe(PROFILE.model);
   const restored = createProviderStore(settings, "w1");
-  expect(restored.get().roles.ideas.models).toHaveLength(2);
+  expect(restored.get().roles.ideas.models).toHaveLength(1);
+  expect(section("ideas")?.querySelector("select")?.options).toHaveLength(3);
   expect(restored.get().roles.agent.models).toHaveLength(2);
   expect(restored.profiles.agent.get()).toEqual(services.models.agent.get());
   await choose(picker, "prose");
@@ -443,34 +443,70 @@ test("add a second provider to two roles, activate it for one, and keep their as
   expect(field("Temperature", agent)?.value).toBe("0.4");
 });
 
-test("provider drafts stay separate and unassigning a role never silently uses Writing", async () => {
+test("Cancel and Escape discard only the provider dialog draft", async () => {
   const { services } = await render("/settings", { settings: withProfile() });
-  const connections = section("models");
-  await type(field("API key", connections), "draft-key");
-  await click(button("Add provider", connections));
-  expect(field("API key", connections)?.value).toBe("");
-  await type(field("Name", connections), "Another");
   await click(query(".provider-list button"));
-  expect(field("API key", connections)?.value).toBe("draft-key");
-  await click(button("Add provider", connections));
-  expect(field("Name", connections)?.value).toBe("Another");
-  await click(query(".provider-list button"));
-  await click(queryAllRoles(connections)[1] ?? null);
-  await click(queryAllRoles(connections)[2] ?? null);
-  await click(button("Save", connections));
-  expect(services.models.agent.get()).toBeNull();
-  expect(services.models.ideas.get()).toBeNull();
-  expect(services.generation.profile.get()?.apiKey).toBe("draft-key");
+  await type(field("API key", query("dialog")), "draft-key");
+  await click(button("Cancel", query("dialog")));
+  expect(query("dialog")).toBeNull();
+  await click(button("Add provider", section("models")));
+  expect(field("API key", query("dialog"))?.value).toBe("");
+  await act(async () => {
+    query("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true }));
+  });
+  expect(query("dialog")).toBeNull();
+  expect(services.generation.profile.get()?.apiKey).toBe("right-key");
+  expect(services.models.providers.get().providers).toHaveLength(1);
 });
-function queryAllRoles(scope: HTMLElement | null) {
-  return (
-    scope?.querySelectorAll<HTMLInputElement>("input[type=checkbox]") ?? []
+
+test("Off survives reload, keeps overrides and allows removing an unused provider", async () => {
+  const { settings, services } = await render("/settings", {
+    settings: withProfile(),
+  });
+  const agent = section("defaults");
+  await click(query('[data-section="defaults"] .role-toggle'));
+  await type(field("Model override", agent), "tools");
+  await click(button("Save", agent));
+  await choose(agent?.querySelector("select"), "");
+  await click(button("Save", agent));
+  expect(createProviderStore(settings, "w1").profiles.agent.get()).toBeNull();
+  expect(services.generation.profile.get()?.apiKey).toBe("right-key");
+  await choose(agent?.querySelector("select"), "prose");
+  expect(field("Model override", agent)?.value).toBe("tools");
+  await click(button("Save", agent));
+  expect(services.models.agent.get()?.model).toBe("tools");
+  await click(query(".provider-list button"));
+  expect(button("Remove provider", query("dialog"))).toBeNull();
+  await click(button("Cancel", query("dialog")));
+  for (const id of ["writing", "defaults", "ideas"]) {
+    await choose(section(id)?.querySelector("select"), "");
+    expect(
+      section(id)?.querySelector<HTMLElement>(".role-details")?.hidden,
+    ).toBe(false);
+    await click(button("Save", section(id)));
+  }
+  await click(query(".provider-list button"));
+  await click(button("Remove provider", query("dialog")));
+  await click(button("Confirm removal", query("dialog")));
+  expect(createProviderStore(settings, "w1").get().providers).toHaveLength(0);
+  expect(settings.getItem("worldcrafter:w1:backend-profile")).not.toContain(
+    "right-key",
   );
-}
+  await click(button("Add provider", section("models")));
+  await click(button("Save", query("dialog")));
+  for (const role of Object.values(
+    createProviderStore(settings, "w1").profiles,
+  ))
+    expect(role.get()?.label).toBe("Local model");
+});
 
 test("read-only settings show assignments but cannot save providers or roles", async () => {
   await render("/settings", { settings: withProfile(), readOnly: true });
-  for (const id of ["models", "defaults", "ideas", "writing"]) {
+  await click(query(".provider-list button"));
+  expect(query("dialog fieldset")?.hasAttribute("disabled")).toBe(true);
+  expect(button("Save", query("dialog"))?.disabled).toBe(true);
+  await click(button("Cancel", query("dialog")));
+  for (const id of ["defaults", "ideas", "writing"]) {
     expect(button("Save", section(id))?.disabled).toBe(true);
     expect(section(id)?.querySelector("fieldset")?.disabled).toBe(true);
   }
@@ -487,8 +523,8 @@ test("invalid sampler edits stay visible across sections without changing the sa
   expect(writing?.querySelector("[role=alert]")?.textContent).toContain(
     "valid JSON",
   );
-  await click(button("Brainstorm", query(".settings-index")));
-  await click(button("Writing", query(".settings-index")));
+  await click(query('[data-section="ideas"] .role-toggle'));
+  await click(query('[data-section="writing"] .role-toggle'));
   expect(field("Sampler JSON", writing)?.value).toBe("{");
   expect(services.generation.profile.get()?.sampler).toEqual(PROFILE.sampler);
 });

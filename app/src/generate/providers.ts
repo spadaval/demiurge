@@ -25,6 +25,8 @@ export type RoleSettings = {
   name: string;
   guidance: string;
   models: readonly Assignment[];
+  /** Keep the per-provider settings when a writer switches this role off. */
+  disabled?: boolean;
 };
 export type Catalog = {
   providers: readonly Provider[];
@@ -72,10 +74,14 @@ export function initialModel(provider: string, role: ModelRole): Assignment {
   };
 }
 
+export function activeModel(role: RoleSettings) {
+  return role.disabled ? undefined : role.models[0];
+}
+
 export function resolveProfile(
   catalog: Catalog,
   role: ModelRole,
-  choice = catalog.roles[role].models[0],
+  choice = activeModel(catalog.roles[role]),
 ): BackendProfile | null {
   if (!choice) return null;
   const { provider, ...model } = choice;
@@ -85,12 +91,15 @@ export function resolveProfile(
   return { ...source, ...model, name, ...(guidance ? { guidance } : {}) };
 }
 
-/** Updating a connection keeps the per-role choices. Checking a new role
- * makes it available there without displacing the writer's current model. */
+/** Keep remembered choices on edit. Only the first connection starts active. */
 export function updateProvider(
   catalog: Catalog,
   provider: Provider,
-  roles: readonly ModelRole[],
+  roles: readonly ModelRole[] = catalog.providers.length === 0
+    ? ROLES
+    : ROLES.filter((role) =>
+        catalog.roles[role].models.some((m) => m.provider === provider.name),
+      ),
 ): Catalog {
   const providers = [...catalog.providers];
   const index = providers.findIndex((p) => p.name === provider.name);
@@ -103,6 +112,7 @@ export function updateProvider(
     if (has === roles.includes(role)) continue;
     next[role] = {
       ...current,
+      ...(catalog.providers.length === 0 ? { disabled: false } : {}),
       models: has
         ? current.models.filter((m) => m.provider !== provider.name)
         : [...current.models, initialModel(provider.name, role)],
@@ -125,6 +135,7 @@ export function selectModel(
       [role]: {
         ...current,
         guidance,
+        disabled: false,
         models: [
           model,
           ...current.models.filter((m) => m.provider !== model.provider),
@@ -173,7 +184,14 @@ function parseCatalog(value: unknown): Catalog | null {
       if (!p) return null;
       models.push(assignment(provider.name, p));
     }
-    roles[role] = { name: data.name, guidance: data.guidance, models };
+    roles[role] = {
+      name: data.name,
+      guidance: data.guidance,
+      models,
+      ...(typeof data.disabled === "boolean"
+        ? { disabled: data.disabled }
+        : {}),
+    };
   }
   return { providers, roles };
 }
