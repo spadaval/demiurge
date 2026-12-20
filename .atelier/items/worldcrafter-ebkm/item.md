@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ebkm
 title: Preview imports and open a backup in a separate world
-status: in_review
+status: changes_requested
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
