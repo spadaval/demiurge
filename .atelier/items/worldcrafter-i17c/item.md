@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-i17c
 title: Create and move articles and folders directly in the World wiki tree
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
