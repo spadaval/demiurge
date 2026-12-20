@@ -227,6 +227,7 @@ describe("workspace commands", () => {
     const ws = workspace({ storage, tabStore });
 
     const first = (await ws.commands.createDocument())._unsafeUnwrap();
+    ws.commands.keepTab(first.documentId);
     const second = (
       await ws.commands.createDocument({ title: "Old Mill" })
     )._unsafeUnwrap();
@@ -263,7 +264,9 @@ describe("workspace commands", () => {
     const topic = sheetTab("topic/t1");
     expect(sheetName(topic)).toBe("topic/t1");
     expect(sheetName(doc.documentId)).toBeNull();
+    ws.commands.keepTab(doc.documentId);
     ws.commands.openSheet(topic);
+    ws.commands.keepTab(topic);
     ws.commands.openSheet(sheetTab("inbox"));
     expect(mergePanes(ws.tabs.get())).toEqual({
       open: [doc.documentId, topic, sheetTab("inbox")],
@@ -278,6 +281,34 @@ describe("workspace commands", () => {
       open: [doc.documentId, sheetTab("inbox")],
       active: sheetTab("inbox"),
     });
+  });
+
+  test("replacing a loading preview neither reopens it nor leaks its session", async () => {
+    const storage = createMemoryStorage();
+    const writer = workspace({ storage });
+    const { documentId } = (
+      await writer.commands.createDocument()
+    )._unsafeUnwrap();
+    const ws = workspace({ storage });
+    ws.commands.showTab(documentId);
+    const pending = ws.commands.openDocument(documentId, { background: true });
+    ws.commands.showTab(sheetTab("inbox"));
+    expect((await pending)._unsafeUnwrapErr().kind).toBe("closed");
+    expect(openTabs(ws.tabs.get())).toEqual([sheetTab("inbox")]);
+    expect(ws.session(documentId)).toBeUndefined();
+  });
+
+  test("document edits keep a preview even after it saves", async () => {
+    const ws = workspace();
+    const session = (await ws.commands.createDocument())._unsafeUnwrap();
+    session.editor.tf.insertText("Edited", { at: { path: [0, 0], offset: 0 } });
+    await session.flush();
+    ws.commands.showTab(sheetTab("inbox"));
+    expect(openTabs(ws.tabs.get())).toEqual([
+      session.documentId,
+      sheetTab("inbox"),
+    ]);
+    expect(ws.session(session.documentId) === session).toBe(true);
   });
 
   test("closing a tab saves it first", async () => {
@@ -652,6 +683,7 @@ describe("workspace commands", () => {
     const tabStore = memoryKeyValue();
     const writer = workspace({ storage, tabStore });
     const a = (await writer.commands.createDocument())._unsafeUnwrap();
+    writer.commands.keepTab(a.documentId);
     const b = (await writer.commands.createDocument())._unsafeUnwrap();
     (await writer.commands.openDocument(a.documentId))._unsafeUnwrap();
     const persisted = tabStore.data.get("worldcrafter:w1:tabs");

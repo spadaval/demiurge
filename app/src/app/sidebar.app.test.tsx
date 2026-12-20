@@ -588,6 +588,7 @@ async function dragOnto(source: HTMLElement, target: HTMLElement) {
 test("a scene drop changes reading order while a tab drop only changes the strip", async () => {
   const { view, storage, workspace } = await renderWorld();
   for (const count of [1, 2]) {
+    if (count === 2) await click(findElement(view, ".page .prose"));
     await click(control(view, "New scene", ".rail"));
     await until(
       () =>
@@ -666,7 +667,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
   expect(after.drives).toEqual(before.drives);
 });
 
-test("the overview link keeps the current report open and history returns to it", async () => {
+test("Overview replaces the report preview and history returns to it", async () => {
   const { view, router } = await renderWorld();
   await click(control(view, "Scene order", ".rail"));
   await until(() => view.querySelector(".report-head") !== null);
@@ -674,7 +675,7 @@ test("the overview link keeps the current report open and history returns to it"
   await until(() => view.querySelector(".home") !== null);
   expect(
     [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
-  ).toEqual(["Scene order", "Overview"]);
+  ).toEqual(["Overview"]);
   await act(async () => router.history.back());
   await until(() => view.querySelector(".report-head") !== null);
   expect(router.state.location.search.at).toBe("reader-order");

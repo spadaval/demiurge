@@ -677,6 +677,29 @@ function Pane({
     editorKey === null ||
     merged ||
     livePane(state, story, editorKey) === pane.id;
+  const keep = () => {
+    if (tab !== null && (merged || pane.preview === tab))
+      workspace.commands.keepTab(tab, merged ? undefined : pane.id);
+  };
+  // A link can be inside editable prose. Following it is still browsing,
+  // as are Overview's buttons. Keyboard activation also dispatches a click.
+  const interact = (event: ReactMouseEvent) => {
+    const target = event.target;
+    if (
+      tab === OVERVIEW_TAB ||
+      !(target instanceof Element) ||
+      target.closest("a[href]")
+    )
+      return;
+    if (
+      target.closest(
+        "input, textarea, select, [contenteditable=true], .prose, .mirror-prose",
+      ) ||
+      (event.type === "click" &&
+        target.closest("button, summary, [role=button]"))
+    )
+      keep();
+  };
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = () => {
     if (!merged) workspace.commands.focusPane(pane.id);
@@ -702,7 +725,7 @@ function Pane({
             onMessage={setMessage}
           />
           {documentId && <StoryTimeStamp active={documentId} />}
-          <div className="masthead-controls">
+          <div className="masthead-controls" onClickCapture={keep}>
             {topic && <NextTurnAction id={topic} className="button" />}
             <TalkAction tab={tab} />
             {documentId && live && <LayersControl documentId={documentId} />}
@@ -757,7 +780,16 @@ function Pane({
             )}
           </div>
         )}
-        <div className="page">
+        <div
+          className="page"
+          onPointerDownCapture={(event) => {
+            // A touch may turn into a scroll. Wait for a tap's click.
+            if (event.pointerType !== "touch") interact(event);
+          }}
+          onClickCapture={interact}
+          onInputCapture={keep}
+          onChangeCapture={keep}
+        >
           <SheetView
             tab={tab}
             paneId={merged ? undefined : pane.id}
@@ -824,6 +856,7 @@ function TabStrip({
 }) {
   const { workspace, manuscript, generation, talk, bible } = useServices();
   const topics = useStore(talk.topics);
+  const panes = useStore(workspace.tabs).panes;
   const nameOf = useDocumentName();
   const state = useStore(manuscript.state);
   const story = useStore(bible.state);
@@ -861,7 +894,8 @@ function TabStrip({
     const elsewhere =
       paneId !== undefined && openElsewhere(workspace.tabs.get(), id, paneId);
     if (topic !== null && !elsewhere) {
-      // A topic never sent is discarded with its tab; a running turn stops.
+      // Only an explicit close discards a draft. After a preview is replaced,
+      // Back and Talk about the same subject can still return to it.
       talk.stop(topic);
       talk.discardDraft(topic);
     }
@@ -973,6 +1007,13 @@ function TabStrip({
                     ? `World › ${articleKindLabel(story.story, article.ref)}`
                     : "";
         const current = isActive && focused;
+        const preview = panes.some(
+          (p) => p.preview === id && (paneId === undefined || p.id === paneId),
+        );
+        const keep = () => workspace.commands.keepTab(id, paneId);
+        const hint = preview
+          ? "Preview. Double-click or press Enter on the active tab to keep open."
+          : undefined;
         return (
           <div
             key={id}
@@ -987,6 +1028,7 @@ function TabStrip({
                 )
               : {})}
             data-active={isActive}
+            data-preview={preview ? "" : undefined}
             data-current={current ? "" : undefined}
           >
             <Link
@@ -994,13 +1036,18 @@ function TabStrip({
               {...(!paneId || !dnd
                 ? { draggable: false }
                 : dnd.drag({ id, from: paneId }))}
+              onDoubleClick={preview ? keep : undefined}
+              aria-description={hint}
               title={
                 [crumb, titleOf(id)].filter(Boolean).join(" › ") +
+                (hint ? ` · ${hint}` : "") +
                 (paneId
                   ? " · Drag or use Alt + ← / → to reorder. Add Shift to move between panes."
                   : "")
               }
               onKeyDown={(e) => {
+                if (preview && isActive && e.key === "Enter" && !e.repeat)
+                  keep();
                 if (
                   !paneId ||
                   !e.altKey ||
@@ -1324,7 +1371,7 @@ function GenerationShortcuts({
   active: string;
   onInfo: (text: string) => void;
 }) {
-  const { generation } = useServices();
+  const { generation, workspace } = useServices();
   const { fire, unavailable } = useGenerateActions(active);
   // The listener stays; what it acts on is read when a key is pressed.
   const latest = useRef({ fire, unavailable, onInfo });
@@ -1354,6 +1401,7 @@ function GenerationShortcuts({
             return;
           }
           if (unavailable) return onInfo(unavailable);
+          workspace.commands.keepTab(active, workspace.tabs.get().activePaneId);
           void fire();
           return;
         }
@@ -1377,7 +1425,7 @@ function GenerationShortcuts({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [generation, active]);
+  }, [generation, active, workspace]);
   return null;
 }
 

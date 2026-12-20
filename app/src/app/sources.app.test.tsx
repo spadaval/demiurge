@@ -254,6 +254,7 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     const sceneSession: DocumentSession = (
       await workspace.commands.openDocument("ferry")
     )._unsafeUnwrap();
+    workspace.commands.keepTab("ferry");
     const articleSession: DocumentSession = (
       await workspace.commands.openDocument("doc-ardelia")
     )._unsafeUnwrap();

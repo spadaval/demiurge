@@ -939,6 +939,9 @@ a {
   text-overflow: ellipsis;
   overflow: hidden;
 }
+.tab[data-preview] .tab-title {
+  font-style: italic;
+}
 .tab:hover {
   color: var(--ink);
   background: var(--raised);

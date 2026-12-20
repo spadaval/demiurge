@@ -281,6 +281,7 @@ Margin cues and the scene number hang right-aligned in the left margin, 22px cle
 ### Panes
 Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page, Settings. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
 - **Tab strip.** Each pane has a 52px header. The split icon at the right opens the active tab again in a new pane. Closing the last tab of a split removes that pane.
+- **Preview tabs.** Each pane has one italic preview. Opening another page replaces that preview in place. Selecting a tab, scrolling and following links leave previews temporary. Double-click a preview’s title or press Enter on the active tab to keep it open in regular type. Working in the prose, using a field or page control, moving the tab or splitting it also keeps it open. Saved panes remember which tabs are previews.
 - **Active pane.** The pane the writer most recently used receives links opened from the sidebar. Its active tab has an accent line.
 - **Dividers.** Panes are separated by a 1px `rule` line with a 6px invisible hit area; it strengthens to `rule-strong` while hovered or dragged, and dragging it resizes the panes on either side. While there are two or more panes, none gets narrower than 420px (`pane-min-width`); "Split right" is disabled when a split would make one narrower, and dragging stops there. A single pane has no minimum and takes whatever the window gives it, down to a phone's width.
 - **Moving tabs.** Use drag and drop or focus a tab and press Alt with Left or Right. Add Shift to move to an adjacent pane.
@@ -367,7 +368,7 @@ A reference is a link to a record, scene, entry or topic, set in the surrounding
 
 The 280px sidebar has a pinned brand, a single scrolling project tree and a fixed footer. At 1180px and below, a drawer opens over the page. Its backdrop and Escape close it. The sidebar toggle and ⌘B work at any width.
 
-**Overview** reopens the front page without closing the writer’s tabs. Below it, four sections fold independently. Fold state belongs to the local workspace.
+**Overview** opens the front page in the preview slot, preserving kept tabs. Below it, four sections fold independently. Fold state belongs to the local workspace.
 
 - **Manuscript** holds books, chapters, their scenes in reading order, and any loose drafts. The scene chronology stays aligned to 32px rows. Drag a scene within its chapter or use Alt with Up or Down on the focused row. New scene follows the list.
 - **World Wiki** holds folders and articles. Drop a folder or article on a folder to move it, or on the root target to remove its parent. The Move action works with the keyboard. New article and New folder follow the tree.

@@ -234,6 +234,7 @@ async function setupWorld(): Promise<{
   const sceneSession = (
     await workspace.commands.openDocument("dock")
   )._unsafeUnwrap();
+  workspace.commands.keepTab("dock");
   const articleSession = (
     await workspace.commands.openDocument("doc-mara")
   )._unsafeUnwrap();

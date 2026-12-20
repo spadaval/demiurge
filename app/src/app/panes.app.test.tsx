@@ -170,6 +170,149 @@ const pointerDown = (element: Element) =>
     element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   });
 
+test("browsing replaces a preview, double-click keeps it, and typing keeps the next one", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, router } = await render(workspace, "/doc/doc1");
+  const preview = () =>
+    view.querySelector<HTMLAnchorElement>(".tab[data-preview] a");
+  expect(preview()?.textContent).toBe("The Mill");
+  await act(async () => preview()?.click());
+  expect(preview()?.textContent).toBe("The Mill");
+  await act(() =>
+    router.navigate({ to: "/doc/$documentId", params: { documentId: "doc2" } }),
+  );
+  await until(() => preview()?.textContent === "The Ford");
+  expect(tabsOf(panes(view)[0])).toEqual(["The Ford"]);
+  expect(workspace.session("doc1")).toBeUndefined();
+  await act(async () => {
+    preview()?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(preview()).toBeNull();
+  await act(() =>
+    router.navigate({ to: "/doc/$documentId", params: { documentId: "doc1" } }),
+  );
+  await until(
+    () =>
+      view.querySelector<HTMLInputElement>(".title-field")?.value ===
+      "The Mill",
+  );
+  expect(tabsOf(panes(view)[0])).toEqual(["The Ford", "The Mill"]);
+  expect(preview()?.textContent).toBe("The Mill");
+  await type(
+    view.querySelector<HTMLInputElement>(".title-field"),
+    "The Old Mill",
+  );
+  expect(preview()).toBeNull();
+  await act(async () =>
+    view.querySelector<HTMLElement>(".overview-link")?.click(),
+  );
+  await until(() => preview()?.textContent === "Overview");
+  expect(tabsOf(panes(view)[0])).toHaveLength(3);
+});
+
+test("following Overview actions and in-page links reuses the preview", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view, router } = await render(workspace, "/overview");
+  const settings = view.querySelector<HTMLButtonElement>(
+    ".page .home-ways button:last-child",
+  );
+  if (!settings) throw Error("Missing Settings action");
+  await pointerDown(settings);
+  await act(async () => settings.click());
+  await until(() => router.state.location.pathname === "/settings");
+  expect(tabsOf(panes(view)[0])).toEqual(["Settings"]);
+
+  await act(() => router.navigate({ to: "/topics" }));
+  const link = view.querySelector<HTMLAnchorElement>(
+    '.page a[href="/topics/closed"]',
+  );
+  if (!link) throw Error("Missing resolved topics link");
+  await pointerDown(link);
+  await act(async () => {
+    link.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    link.click();
+  });
+  await until(() => router.state.location.pathname === "/topics/closed");
+  expect(tabsOf(panes(view)[0])).toEqual(["Resolved and archived"]);
+  expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
+});
+
+test("scrolling, shortcuts and clicking empty space leave a preview temporary", async () => {
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  const { view } = await render(workspace, "/doc/doc1");
+  const page = view.querySelector<HTMLElement>(".page");
+  const prose = view.querySelector<HTMLElement>(".prose");
+  if (!page || !prose) throw Error("Missing page");
+  for (const init of [
+    { key: "PageDown" },
+    { key: "ArrowUp" },
+    { key: "Escape" },
+    { key: "b", metaKey: true },
+    { key: "c", ctrlKey: true },
+  ]) {
+    await act(async () => {
+      prose.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          ...init,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(workspace.tabs.get().panes[0]?.preview).toBe("doc1");
+  }
+  await pointerDown(page);
+  await act(async () => page.click());
+  expect(workspace.tabs.get().panes[0]?.preview).toBe("doc1");
+  await act(async () =>
+    view.querySelector<HTMLButtonElement>(".layers-button")?.click(),
+  );
+  expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+});
+
+test("a merged strip keeps previews from either pane by keyboard or page interaction", async () => {
+  mainWidth = 800;
+  const workspace = await open(await storageWithDocuments(), keyValue());
+  workspace.commands.showTab("doc1");
+  workspace.commands.openToSide("doc2", { canSplit: true });
+  const { view } = await render(workspace, "/doc/doc2");
+  expect(panes(view)).toHaveLength(1);
+  expect(view.querySelectorAll(".tab[data-preview]")).toHaveLength(2);
+  const link = view.querySelector<HTMLAnchorElement>(".tab[data-current] a");
+  if (!link) throw Error("Missing active link");
+  await act(async () => {
+    link.focus();
+    link.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  });
+  expect(workspace.tabs.get().panes.map((p) => p.preview)).toEqual([
+    "doc1",
+    undefined,
+  ]);
+  const inactive = view.querySelector<HTMLAnchorElement>(
+    ".tab[data-preview] a",
+  );
+  if (!inactive) throw Error("Missing inactive preview");
+  await act(async () => {
+    inactive.focus();
+    inactive.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    inactive.click();
+  });
+  expect(view.querySelector(".tab[data-current][data-preview]")).not.toBeNull();
+  await until(
+    () => view.querySelector(".prose")?.textContent === "The wheel turned.",
+  );
+  const prose = view.querySelector(".prose");
+  if (!prose) throw Error("Missing prose");
+  await pointerDown(prose);
+  expect(view.querySelector(".tab[data-preview]")).toBeNull();
+});
+
 test("Split right opens the sheet again beside it; one pane edits, the other mirrors the one session", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
@@ -460,6 +603,7 @@ test("cross-pane drag keeps unsaved document content and its session", async () 
   const storage = await storageWithDocuments();
   const workspace = await open(storage, keyValue());
   const { view } = await render(workspace, "/doc/doc1");
+  await act(async () => workspace.commands.keepTab("doc1"));
   await act(async () => workspace.commands.openDocument("doc2"));
   await act(async () => splitButton(panes(view)[0])?.click());
   await until(() => panes(view).length === 2);
@@ -509,6 +653,7 @@ test("Overview gets a selection marker after navigation", async () => {
 test("keyboard transfer keeps focus on the moved tab", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view } = await render(workspace, "/doc/doc1");
+  await act(async () => workspace.commands.keepTab("doc1"));
   await act(async () => workspace.commands.openDocument("doc2"));
   await act(async () => splitButton(panes(view)[0])?.click());
   await until(() => panes(view).length === 2);
