@@ -1,5 +1,5 @@
 /** Isolated import: no source storage, services, workspace or writer lock. */
-import { StrictMode, useEffect, useRef, useState } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { COLLECTION_NAMES, type CollectionName } from "~/storage/types";
 import { parseWorldFile } from "~/storage/world-file";
@@ -41,16 +41,15 @@ export function importUrl(href: string, importing: boolean): string {
   return url.href;
 }
 
+type ImportActivity = "reading" | "importing" | "leaving" | null;
+
 export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
   const picker = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
-  const running = useRef<"reading" | "importing" | null>(null);
+  const running = useRef<ImportActivity>(null);
   const mounted = useRef(true);
-  const request = useRef(0);
-  const [activity, setActivity] = useState<"reading" | "importing" | null>(
-    null,
-  );
+  const [activity, setActivity] = useState<ImportActivity>(null);
   const [preview, setPreview] = useState<{
     fileName: string;
     text: string;
@@ -69,20 +68,30 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
     else if (preview) nameInput.current?.focus();
   }, [preview, problem]);
 
-  const cancel = () => {
-    if (running.current === "importing") return;
-    // File reads cannot be aborted. Invalidate their result before returning.
-    request.current++;
-    running.current = null;
-    setActivity(null);
+  const cancel = useCallback(() => {
+    if (running.current === "importing" || running.current === "leaving")
+      return false;
+    // A pending file read can still finish before the browser navigates.
+    running.current = "leaving";
+    setActivity("leaving");
     setPreview(null);
     leave();
-  };
+    return true;
+  }, [leave]);
+  useEffect(() => {
+    // Disabling the file picker while reading can move focus to the body.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+        return;
+      if (cancel()) event.preventDefault();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [cancel]);
   const readFile = async (file: File) => {
     if (running.current) return;
     running.current = "reading";
-    const reading = ++request.current;
-    const isCurrent = () => mounted.current && reading === request.current;
+    const isCurrent = () => mounted.current && running.current === "reading";
     setActivity("reading");
     setPreview(null);
     setProblem("");
@@ -122,33 +131,25 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
     running.current = "importing";
     setActivity("importing");
     setProblem("");
-    try {
-      // Revalidate the exact previewed file through the guarded fresh-world path.
-      const imported = await worlds.import(name.trim(), preview.text);
-      if (imported.isErr()) {
-        setProblem(
-          imported.error.kind === "world_unavailable"
-            ? imported.error.message
-            : describeImportError(imported.error),
-        );
-        return;
-      }
-      open(imported.value.id);
-    } finally {
+    // Revalidate the exact previewed file through the guarded fresh-world path.
+    const imported = await worlds.import(name.trim(), preview.text);
+    if (imported.isErr()) {
       running.current = null;
       setActivity(null);
+      setProblem(
+        imported.error.kind === "world_unavailable"
+          ? imported.error.message
+          : describeImportError(imported.error),
+      );
+      return;
     }
+    // Navigation can outlast the write. Never submit the same preview twice.
+    running.current = "leaving";
+    setActivity("leaving");
+    open(imported.value.id);
   };
   return (
-    <main
-      className="world-landing"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && activity !== "importing") {
-          event.preventDefault();
-          cancel();
-        }
-      }}
-    >
+    <main className="world-landing">
       <div className="world-landing-inner">
         <p className="world-eyebrow">Demiurge · World file</p>
         <h1>Bring another world.</h1>
@@ -228,17 +229,19 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
           <button
             type="button"
             className="button"
-            disabled={activity === "importing"}
+            disabled={activity === "importing" || activity === "leaving"}
             onClick={cancel}
           >
             {preview ? "Cancel" : "Back to Demiurge"}
           </button>
         </div>
-        {activity && (
+        {activity === "reading" && <output>Reading file…</output>}
+        {activity === "importing" && (
+          <output>Importing into a new world…</output>
+        )}
+        {activity === "leaving" && (
           <output>
-            {activity === "reading"
-              ? "Reading file…"
-              : "Importing into a new world…"}
+            {preview ? "Opening world…" : "Returning to Demiurge…"}
           </output>
         )}
         {problem && (

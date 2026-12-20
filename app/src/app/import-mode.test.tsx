@@ -112,6 +112,51 @@ test("import page allocates nothing on visit or cancellation", async () => {
   f.registry.close();
 });
 
+test("Escape on the initial page returns once without creating a world", async () => {
+  const f = await fixture();
+  const escapeEvent = () =>
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+  const first = escapeEvent();
+  await act(async () => {
+    document.body.dispatchEvent(first);
+    document.body.dispatchEvent(escapeEvent());
+  });
+  expect(first.defaultPrevented).toBe(true);
+  expect(f.backs()).toBe(1);
+  expect(f.names).toEqual([]);
+  expect((await f.registry.list())._unsafeUnwrap()).toEqual([]);
+  f.registry.close();
+});
+
+test("Escape belongs to the input method or a control that already handled it", async () => {
+  const f = await fixture();
+  await pick(JSON.stringify(lighthouse));
+  await until(() => !!container?.querySelector("form"));
+  const options = { key: "Escape", bubbles: true, cancelable: true };
+  const composing = new KeyboardEvent("keydown", {
+    ...options,
+    isComposing: true,
+  });
+  const handled = new KeyboardEvent("keydown", options);
+  handled.preventDefault();
+  await act(async () => {
+    document.activeElement?.dispatchEvent(composing);
+    document.activeElement?.dispatchEvent(handled);
+  });
+  expect(composing.defaultPrevented).toBe(false);
+  expect(f.backs()).toBe(0);
+  expect(container?.querySelector("form")).not.toBeNull();
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.dispatchEvent(new KeyboardEvent("keydown", options));
+  expect(f.backs()).toBe(0);
+  f.registry.close();
+});
+
 test("invalid files show a useful error before allocating an identity or lock", async () => {
   const f = await fixture();
   await pick("not json");
@@ -294,6 +339,24 @@ test("cancelling an in-flight file read ignores its late result and allocates no
   f.registry.close();
 });
 
+test("Escape cancels a pending read even after the file button loses focus", async () => {
+  const f = await fixture();
+  const read = Promise.withResolvers<string>();
+  const slow = new File([], "slow.json");
+  slow.text = () => read.promise;
+  await pickFile(slow);
+  await act(async () =>
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  await act(async () => read.resolve(JSON.stringify(lighthouse)));
+  expect(f.backs()).toBe(1);
+  expect(container?.querySelector("form")).toBeNull();
+  expect(f.names).toEqual([]);
+  f.registry.close();
+});
+
 test("creation is explicit, single-flight and cannot be cancelled after allocation starts", async () => {
   let complete!: () => void;
   let calls = 0;
@@ -309,6 +372,11 @@ test("creation is explicit, single-flight and cannot be cancelled after allocati
   }));
   await pick(JSON.stringify(lighthouse));
   await until(() => !!container?.querySelector("form"));
+  const escapeEvent = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
   await act(async () => {
     const form = container?.querySelector("form");
     form?.dispatchEvent(
@@ -317,15 +385,26 @@ test("creation is explicit, single-flight and cannot be cancelled after allocati
     form?.dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
-    form?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
+    form?.dispatchEvent(escapeEvent);
   });
+  expect(escapeEvent.defaultPrevented).toBe(false);
   expect(button("Cancel").disabled).toBe(true);
   expect(calls).toBe(1);
   expect(f.backs()).toBe(0);
   await act(async () => complete());
   await until(() => f.opened.length === 1);
+  // Navigation is asynchronous. A second activation can still reach this page.
+  expect(button("Cancel").disabled).toBe(true);
+  await act(async () => {
+    container
+      ?.querySelector("form")
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(calls).toBe(1);
+  expect(f.backs()).toBe(0);
   expect((await f.registry.list())._unsafeUnwrap()).toHaveLength(1);
   f.registry.close();
 });

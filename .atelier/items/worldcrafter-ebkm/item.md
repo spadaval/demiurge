@@ -98,5 +98,31 @@ recovery were exercised with fake IndexedDB in the automated suite. Physical
 phones, deployed service workers and live cross-device sync were not exercised.
 Visual judgment remains with the owner.
 
-Independent review and landing remain with the mission lead. The next reviewer
-starts with `atelier review worldcrafter-ebkm` in a fresh thread.
+### Changes after round one
+
+The mission lead took over to fix both findings from review 1-m93h after
+reproducing them in Chromium. Disabling the picker while reading moved
+focus to the body. The document now handles Escape while the import page
+is mounted. It ignores events during composition, events another control
+handled and requests to cancel after creation starts.
+
+With navigation held open, clicking again as soon as the submit button
+became available created two copies. Import now keeps the preview locked
+after a successful write until the browser changes pages. A failed write
+still lets the writer retry. The same test on the recovery page created two
+blank worlds. The chooser now clears the submitted name on success so the
+same click cannot be repeated while the new world opens.
+
+The lead exercised the app entry point in headless Chromium with intercepted
+requests, native IndexedDB and Web Locks, and synthetic files. All ten counts
+matched the Lighthouse backups at versions 1, 2 and 3. The preview fit at
+320, 375, 440, 441, 768 and 860px. Preview opened only the registry and
+requested no writer lock. Escape on initial load, after blur and during a
+pending read returned to World File settings with unchanged registry rows
+and selection. Synthetic composition and previously handled Escape events
+left the preview open. Delayed navigation produced one new ID each for
+import and blank creation. The 21 focused chooser and import tests passed.
+
+After the fixes, `bun run check` passed TypeScript, Biome and all 2,242
+tests across 120 files. A fresh reviewer should run `atelier review
+worldcrafter-ebkm` before landing.
