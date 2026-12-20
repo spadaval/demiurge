@@ -1838,8 +1838,14 @@ test("CLI article removal preserves inbound links until restored", () => {
   ok("add-scene", "arrival", "Arrival");
   ok("set-scene-actors", "arrival", "mara");
   ok("set-scene-links", "arrival", "plants", "object:lamp");
+  ok("add-event", "storm", "Storm");
+  ok("set-participant", "storm", "actor:mara", "--role", "witness");
+  const participants = saved().participants;
   ok("remove-actor", "mara");
   ok("remove-object", "lamp");
+  expect(cli(file, "remove-participant", "storm", "actor:mara").code).not.toBe(
+    0,
+  );
   expect(saved().scenes[0]?.actors).toEqual(["mara"]);
   expect(saved().scenes[0]?.plants).toEqual([{ kind: "object", id: "lamp" }]);
   expect(ok("show", "scene:arrival")).not.toContain("actor:mara");
@@ -1853,5 +1859,8 @@ test("CLI article removal preserves inbound links until restored", () => {
   ]);
   ok("restore-object", "lamp");
   ok("restore-actor", "mara");
+  expect(saved().participants).toEqual(participants);
+  ok("remove-participant", "storm", "actor:mara");
+  expect(saved().participants).toEqual([]);
   expect(ok("show", "scene:arrival")).toContain("Mara");
 });

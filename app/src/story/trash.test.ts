@@ -475,6 +475,15 @@ test.each([
   const ref = { kind: kind.toLowerCase() as "actor" | "object" | "entity", id };
   if (existing) (await storage.documents.save(doc))._unsafeUnwrap();
   else (await addArticleDocument(storage, ref, doc))._unsafeUnwrap();
+  const participant = { event: "storm", who: `${ref.kind}:${id}` };
+  expect(
+    (
+      await executeStoryTool(storage, "setParticipant", {
+        ...participant,
+        role: "witness",
+      })
+    )._unsafeUnwrap().ok,
+  ).toBe(true);
   const before = (await loadStory(storage))._unsafeUnwrap();
   expect(
     (await executeStoryTool(storage, `remove${kind}`, { id }))._unsafeUnwrap()
@@ -483,6 +492,11 @@ test.each([
   expect(
     (
       await executeStoryTool(storage, "show", { ref: `${ref.kind}:${id}` })
+    )._unsafeUnwrap().ok,
+  ).toBe(false);
+  expect(
+    (
+      await executeStoryTool(storage, "removeParticipant", participant)
     )._unsafeUnwrap().ok,
   ).toBe(false);
   expect(
@@ -498,6 +512,11 @@ test.each([
   expect(restored.scenes).toEqual(before.scenes);
   expect(restored.knowledge).toEqual(before.knowledge);
   expect(restored.participants).toEqual(before.participants);
+  expect(
+    (
+      await executeStoryTool(storage, "removeParticipant", participant)
+    )._unsafeUnwrap().ok,
+  ).toBe(true);
   expect(restored.premise).toBe("New premise");
   expect((await storage.documents.load(doc.id))._unsafeUnwrap()).toEqual(doc);
 });

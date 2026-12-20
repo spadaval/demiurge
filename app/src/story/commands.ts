@@ -2073,7 +2073,7 @@ function applyCanonicalCommand(
 
     case "removeParticipant": {
       const key = JSON.stringify(PARTICIPANT_KEY(command));
-      return story.participants.some(
+      return active.participants.some(
         (p) => JSON.stringify(PARTICIPANT_KEY(p)) === key,
       )
         ? kept({

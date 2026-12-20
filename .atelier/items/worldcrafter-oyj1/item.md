@@ -72,6 +72,12 @@ The final `bun run check` passed TypeScript, Biome and 2,410 tests across 126 fi
 
 These trials use synthetic local worlds. They do not cover physical phones, deployed service workers, real providers or live cross-device sync with older devices. Update all clients before syncing. There is no purge operation or Trash page.
 
+### Event links after review
+
+I took over the item to carry the reviewed fixes through the shared command, storage and app paths. The second review identified one remaining way to erase an event link. I reproduced it for actors, objects and entities through the agent and for an actor through the CLI. All four cases failed before the fix. The shared `removeParticipant` command now checks for an active participant, as the reviewer suggested. The tests verify that removal fails while the article is in Trash, the link returns on restore and explicit unlinking works again.
+
+I also exported a Chromium world containing a removed article and a Scratchpad, then imported a separate copy. All document and story records matched. The Scratchpad opened and the removed document stayed unavailable at its direct link. With that same v5 file on memory and IndexedDB, restoring the last article kept its prose, scene links, knowledge and Scratchpad. The next export used v4.
+
 ### Reviewer task
 
 Review the full item against every Done when line and recheck 1-vhym. Include the six regressions, independent offline removals and restores, marker validation, the v7 writer and mixed v3 through v5 history. Check active and restored content through the Wiki, CLI and agent, failed saves and closes, late owner links and stale model requests. Run `bun run check` in app and `atelier check`, then record the verdict. Leave merge, push and mission closure to the lead.
