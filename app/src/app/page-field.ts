@@ -68,7 +68,9 @@ export function pendingPageFields({
   folders,
   home,
   articles,
-}: Pick<AppServices, "folders" | "home" | "articles">) {
+  manuscriptPages,
+}: Pick<AppServices, "folders" | "home" | "articles" | "manuscriptPages">) {
+  if (manuscriptPages.hasPending()) return "manuscript fields";
   if (articles.hasPending()) return "article fields";
   if (folders.hasPending()) return "folder fields";
   if (home.hasPending()) return "World home fields";

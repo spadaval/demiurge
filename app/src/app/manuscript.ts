@@ -64,6 +64,7 @@ export type ManuscriptEntry =
       readonly kind: "chapter";
       readonly id: string;
       readonly title: string;
+      readonly position: string;
       readonly scenes: readonly SceneRow[];
     };
 
@@ -520,6 +521,7 @@ export function manuscriptView(
         direct = false;
         return {
           kind: "chapter",
+          position: String(chapter),
           id: node.id,
           title: story.chapters.find((c) => c.id === node.id)?.title ?? "",
           scenes: story.scenes

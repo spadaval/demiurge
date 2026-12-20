@@ -453,13 +453,13 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
   const tree = () =>
     [
       ...view.querySelectorAll<HTMLElement>(
-        ".scene-list > li > .tree-fold, .scene-list > li > .scene-row",
+        ".scene-list > li > .container-row, .scene-list > li > .scene-row",
       ),
     ].map(
       (row) =>
         `${"  ".repeat(Number(row.style.getPropertyValue("--depth")))}${
-          row.classList.contains("tree-fold")
-            ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
+          row.classList.contains("container-row")
+            ? `${row.textContent}${row.querySelector(".tree-fold")?.getAttribute("aria-expanded") === "false" ? " +" : ""}`
             : row.querySelector(".scene-position")?.textContent
         }`,
     );
@@ -477,7 +477,7 @@ test("a fresh world's Story groups its scenes by book and chapter, each folding"
   const row = (title: string) => {
     const found = [
       ...view.querySelectorAll<HTMLButtonElement>(".tree-fold"),
-    ].find((b) => b.textContent === title);
+    ].find((b) => b.getAttribute("aria-label") === `Show contents of ${title}`);
     if (!found) throw new Error(`No ${title} row`);
     return found;
   };
@@ -814,7 +814,7 @@ for (const width of [375, 600, 860])
     expect(story.chapters).toHaveLength(3);
     expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
     expect(
-      [...view.querySelectorAll(".tree-fold")].map((b) => b.textContent),
+      [...view.querySelectorAll(".container-row")].map((b) => b.textContent),
     ).toEqual(["One", "I", "II", "III"]);
     await click(control(view, "Plan", ".rail"));
     await planField(view, "Kind", "scene");
@@ -912,7 +912,10 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   expect(loadSidebarState(keyValue, "real").folded.has("check")).toBe(true);
   const books = () =>
     [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].filter(
-      (b) => b.style.getPropertyValue("--depth") === "0",
+      (b) =>
+        (b.closest<HTMLElement>(".container-row") ?? b).style.getPropertyValue(
+          "--depth",
+        ) === "0",
     );
   await click(required(books()[0]));
   expect(books().map((b) => b.getAttribute("aria-expanded"))).toEqual([
@@ -922,7 +925,7 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   ]);
   const lastChapter = required(
     [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")]
-      .filter((b) => b.textContent === "Same")
+      .filter((b) => b.getAttribute("aria-label") === "Show contents of Same")
       .at(-1),
   );
   await click(lastChapter);
@@ -930,7 +933,10 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   await command({ type: "addBook", id: "inserted", title: "One" });
   await command({ type: "moveBook", id: "inserted", index: 0, order: -1 });
   expect(
-    books().map((b) => [b.textContent, b.getAttribute("aria-expanded")]),
+    books().map((b) => [
+      b.closest(".container-row")?.textContent,
+      b.getAttribute("aria-expanded"),
+    ]),
   ).toEqual([
     ["One", "true"],
     ["Renamed", "false"],
@@ -945,7 +951,7 @@ test("same-titled books and chapters fold independently after old keys, rename, 
   expect(
     [...again.view.querySelectorAll(".tree-fold")]
       .filter((b) => b.getAttribute("aria-expanded") === "false")
-      .map((b) => b.textContent),
+      .map((b) => b.closest(".container-row")?.textContent),
   ).toEqual(["Renamed", "Same"]);
 });
 
@@ -1023,7 +1029,7 @@ test("rename and move empty and populated containers; backlinks use manuscript n
   await edit("Edit book Empty book");
   await planField(view, "Place", "s:b");
   await savePlan(view);
-  expect([...view.querySelectorAll(".tree-fold")][0]?.textContent).toBe(
+  expect([...view.querySelectorAll(".container-row")][0]?.textContent).toBe(
     "Empty book",
   );
   await command({ type: "addBook", id: "tail", title: "Tail" });
@@ -1031,8 +1037,13 @@ test("rename and move empty and populated containers; backlinks use manuscript n
   await planField(view, "Place", "end");
   await savePlan(view);
   expect(
-    [...view.querySelectorAll<HTMLElement>(".tree-fold")]
-      .filter((b) => b.style.getPropertyValue("--depth") === "0")
+    [...view.querySelectorAll<HTMLElement>(".container-row")]
+      .filter(
+        (b) =>
+          (
+            b.closest<HTMLElement>(".container-row") ?? b
+          ).style.getPropertyValue("--depth") === "0",
+      )
       .map((b) => b.textContent)
       .slice(-2),
   ).toEqual(["Tail", "Empty book"]);
@@ -1486,7 +1497,7 @@ for (const [width, coarse] of [
       items.map((item) => [
         item.querySelector(".scene-title")?.textContent,
         item
-          .querySelector<HTMLElement>(".tree-fold, .scene-row")
+          .querySelector<HTMLElement>(".container-row, .scene-row")
           ?.style.getPropertyValue("--depth"),
         !!item.querySelector(":scope > .manuscript-edit"),
       ]),
@@ -1502,9 +1513,21 @@ for (const [width, coarse] of [
     expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
       String(2.5 * row),
     );
-    await click(control(view, "Chapter", ".scene-list"));
+    await click(
+      required(
+        view.querySelector<HTMLButtonElement>(
+          '[aria-label="Show contents of Chapter"]',
+        ) ?? undefined,
+      ),
+    );
     expect(view.querySelector(".spark")).toBeNull();
-    await click(control(view, "Chapter", ".scene-list"));
+    await click(
+      required(
+        view.querySelector<HTMLButtonElement>(
+          '[aria-label="Show contents of Chapter"]',
+        ) ?? undefined,
+      ),
+    );
     expect(view.querySelector(".spark-point")?.getAttribute("cy")).toBe(
       String(2.5 * row),
     );

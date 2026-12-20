@@ -7,7 +7,12 @@ import { activeStory } from "~/story/trash";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { useServices, useStore } from "./hooks";
 
-export type PlanTarget = { kind: "book" | "chapter" | "scene"; id?: string };
+export type PlanTarget = {
+  kind: "book" | "chapter" | "scene";
+  id?: string;
+  bookId?: string;
+  chapterId?: string;
+};
 
 /** A small sidebar form, shared by empty and populated manuscript rows. */
 export function ManuscriptPlan({
@@ -32,10 +37,14 @@ export function ManuscriptPlan({
   const [id] = useState(() => target.id ?? nanoid());
   const [title, setTitle] = useState(original?.title ?? "");
   const [book, setBook] = useState(
-    original && "bookId" in original ? (original.bookId ?? "") : "",
+    original && "bookId" in original
+      ? (original.bookId ?? "")
+      : (target.bookId ?? ""),
   );
   const [chapter, setChapter] = useState(
-    original && "chapterId" in original ? (original.chapterId ?? "") : "",
+    original && "chapterId" in original
+      ? (original.chapterId ?? "")
+      : (target.chapterId ?? ""),
   );
   const [before, setBefore] = useState(target.id ? "keep" : "end");
   const [pending, setPending] = useState(false);

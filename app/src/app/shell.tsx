@@ -60,6 +60,7 @@ import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
+import { ContainerPage } from "./container-page";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { FolderPage } from "./folder-page";
@@ -78,6 +79,7 @@ import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
 import {
   CLOSED_TOPICS_TAB,
+  containerOfTab,
   folderOfTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
@@ -120,7 +122,7 @@ export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   const { sidebar, appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, folderAction } = useStore(sidebar);
+  const { collapsed, folderAction, planTarget } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
   const narrow = useMediaQuery(DRAWER_QUERY);
@@ -130,8 +132,8 @@ export function Shell() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
   useEffect(() => setRailOpen(false), [href]);
   useEffect(() => {
-    if (folderAction) setRailOpen(true);
-  }, [folderAction]);
+    if (folderAction || planTarget) setRailOpen(true);
+  }, [folderAction, planTarget]);
   const { section, followSettingsLink } = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
@@ -830,6 +832,8 @@ function SheetView({
 }) {
   if (tab === null) return <HomePage />;
   if (tab === SCRATCHPAD_TAB) return <ScratchpadPage live={live} />;
+  const container = containerOfTab(tab);
+  if (container) return <ContainerPage key={tab} {...container} />;
   const folderId = folderOfTab(tab);
   if (folderId !== null)
     return <FolderPage key={folderId} id={folderId} paneId={paneId} />;
@@ -899,6 +903,19 @@ function TabStrip({
     const topic = topicOfTab(id);
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
+    }
+    const container = containerOfTab(id);
+    if (container) {
+      const records =
+        story.kind === "ready"
+          ? container.kind === "book"
+            ? story.story.books
+            : story.story.chapters
+          : [];
+      return (
+        records.find((r) => r.id === container.id)?.title ||
+        `Untitled ${container.kind}`
+      );
     }
     const folderId = folderOfTab(id);
     if (folderId !== null)
@@ -1024,8 +1041,9 @@ function TabStrip({
           story.kind === "ready"
             ? articleOfDocument(story.story, id)
             : undefined;
-        const crumb =
-          worldTabAt(id) !== null || folderOfTab(id) !== null
+        const crumb = containerOfTab(id)
+          ? "Manuscript"
+          : worldTabAt(id) !== null || folderOfTab(id) !== null
             ? "World"
             : id === SETTINGS_TAB ||
                 id === OVERVIEW_TAB ||

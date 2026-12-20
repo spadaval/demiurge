@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import {
   CLOSED_TOPICS_TAB,
+  containerOfTab,
+  containerTab,
   folderOfTab,
   folderTab,
   INBOX_TAB,
@@ -80,4 +82,20 @@ for (const id of ["west/α %#?+", "lost:maps"]) {
     expect(tabOfPath("/folder", { id })).toBe(tab);
     expect(folderOfTab(worldTab(`entity:${id}`))).toBeNull();
   });
+}
+
+for (const kind of ["book", "chapter"] as const) {
+  for (const id of [
+    "demiurge:legacy-book:west/α %#?+",
+    "true",
+    "chapter/book:0",
+  ]) {
+    test(`${kind} routes retain complete IDs: ${id}`, () => {
+      const tab = containerTab(kind, id);
+      expect(containerOfTab(tab)).toEqual({ kind, id });
+      expect(tabRoute(tab)).toEqual({ to: `/${kind}`, search: { id } });
+      expect(tabOfPath(`/${kind}`, { id })).toBe(tab);
+      expect(containerOfTab(folderTab(id))).toBeNull();
+    });
+  }
 }

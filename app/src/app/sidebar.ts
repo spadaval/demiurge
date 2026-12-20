@@ -1,5 +1,7 @@
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
+import type { PlanTarget } from "./manuscript-plan";
+import { containerTab } from "./tab-routes";
 
 /**
  * The sidebar's own UI state (DESIGN.md, Sidebar): which of its
@@ -15,6 +17,7 @@ export interface SidebarState {
   /** Folded books and chapters, by `treeKey`. */
   readonly foldedTree: ReadonlySet<string>;
   readonly collapsed: boolean;
+  readonly planTarget: PlanTarget | null;
   readonly folderAction: {
     id: string;
     kind: "move" | "reveal" | "delete";
@@ -22,6 +25,7 @@ export interface SidebarState {
 }
 
 export interface SidebarStore extends Store<SidebarState> {
+  requestPlan(target: PlanTarget | null): void;
   toggleSection(section: SidebarSectionId): void;
   /** Folds or unfolds a book or chapter of the manuscript. */
   toggleTree(key: string): void;
@@ -46,6 +50,7 @@ export function loadSidebarState(
     folded: new Set(),
     foldedTree: new Set(),
     collapsed: false,
+    planTarget: null,
     folderAction: null,
   };
   let parsed: unknown;
@@ -67,6 +72,7 @@ export function loadSidebarState(
         : [],
     ),
     collapsed: collapsed === true,
+    planTarget: null,
     folderAction: null,
   };
 }
@@ -76,6 +82,8 @@ export function createSidebarStore(
   worldId: string,
 ): SidebarStore {
   const store = createStore(loadSidebarState(keyValue, worldId));
+  let planOpener: HTMLElement | null = null;
+  let planOrigin: string | null = null;
   const set = (next: SidebarState) => {
     store.set(next);
     try {
@@ -102,6 +110,47 @@ export function createSidebarStore(
   };
   return {
     ...store,
+    requestPlan(target) {
+      // A page action must not replace the unfinished form already in the rail.
+      if (target && store.get().planTarget) return;
+      if (target) {
+        planOpener =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        planOrigin =
+          target.id && target.kind !== "scene"
+            ? containerTab(target.kind, target.id)
+            : target.chapterId
+              ? containerTab("chapter", target.chapterId)
+              : target.bookId
+                ? containerTab("book", target.bookId)
+                : null;
+      }
+      set({
+        ...withFold("story", false),
+        collapsed: false,
+        planTarget: target,
+      });
+      if (!target) {
+        const opener = planOpener;
+        const origin = planOrigin;
+        planOpener = null;
+        planOrigin = null;
+        queueMicrotask(() => {
+          const row =
+            document.querySelector(".workspace[data-rail-open]") && origin
+              ? [
+                  ...document.querySelectorAll<HTMLAnchorElement>(
+                    ".container-title",
+                  ),
+                ].find((link) => link.dataset.containerTab === origin)
+              : null;
+          if (row) row.focus();
+          else if (opener?.isConnected) opener.focus();
+        });
+      }
+    },
     toggleSection(section) {
       set(withFold(section, !store.get().folded.has(section)));
     },

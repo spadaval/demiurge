@@ -44,7 +44,7 @@ import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
 import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
-import { OVERVIEW_TAB } from "./tab-routes";
+import { containerTab, OVERVIEW_TAB, tabRoute } from "./tab-routes";
 import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
@@ -219,12 +219,13 @@ function StorySection({
   active: string | null;
   onError: (error: CommandError) => void;
 }) {
-  const { bible, manuscript, workspace } = useServices();
+  const { bible, manuscript, workspace, sidebar } = useServices();
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
   const view = state.kind === "ready" ? state.view : null;
   const newScene = useNewScene(onError);
-  const [editing, setEditing] = useState<PlanTarget | null>(null);
+  const editing = useStore(sidebar).planTarget;
+  const setEditing = (target: PlanTarget | null) => sidebar.requestPlan(target);
   const returnFocus = useRef<HTMLElement | null>(null);
   const edit = (target: PlanTarget) => {
     if (editing) return;
@@ -533,17 +534,33 @@ function BookSection({
           {rows.map((row) =>
             row.kind === "fold" ? (
               <li key={row.key} className="manuscript-item">
-                <button
-                  type="button"
-                  className="tree-fold"
-                  style={indent(row.depth)}
-                  title={row.title}
-                  aria-expanded={row.open}
-                  onClick={() => sidebar.toggleTree(row.key)}
-                >
-                  <Chevron />
-                  <span className="scene-title">{row.title}</span>
-                </button>
+                <div className="container-row" style={indent(row.depth)}>
+                  <button
+                    type="button"
+                    className="tree-fold"
+                    aria-label={`Show contents of ${row.title}`}
+                    aria-expanded={row.open}
+                    onClick={() => sidebar.toggleTree(row.key)}
+                  >
+                    <Chevron />
+                  </button>
+                  <Link
+                    {...tabRoute(
+                      containerTab(
+                        row.target.kind as "book" | "chapter",
+                        row.target.id ?? "",
+                      ),
+                    )}
+                    data-container-tab={containerTab(
+                      row.target.kind as "book" | "chapter",
+                      row.target.id ?? "",
+                    )}
+                    className="container-title"
+                    title={row.title}
+                  >
+                    <span className="scene-title">{row.title}</span>
+                  </Link>
+                </div>
                 {!workspace.readOnly && (
                   <button
                     type="button"

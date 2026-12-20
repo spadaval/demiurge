@@ -26,6 +26,7 @@ import type { AppServices } from "./hooks";
 import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
+import { createManuscriptPages } from "./manuscript-pages";
 import { pendingPageFields } from "./page-field";
 import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
@@ -114,6 +115,7 @@ export async function createAppServices(
     bible,
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
+  const manuscriptPages = createManuscriptPages(bible, workspace);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
   registerTrashGuard(bible.storage, (command) => {
@@ -203,7 +205,12 @@ export async function createAppServices(
     if (titleDrafts.hasPending()) {
       return "Save or finish the edited title before leaving this world.";
     }
-    const pending = pendingPageFields({ folders, home, articles });
+    const pending = pendingPageFields({
+      folders,
+      home,
+      articles,
+      manuscriptPages,
+    });
     if (pending)
       return `Save or discard unfinished ${pending} before leaving this world.`;
     if (
@@ -220,6 +227,7 @@ export async function createAppServices(
     ...(home.worlds ? { worlds: home.worlds } : {}),
     home,
     folders,
+    manuscriptPages,
     articles,
     world,
     legacyAliases,

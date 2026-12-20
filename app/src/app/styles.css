@@ -5725,3 +5725,57 @@ form.settings .settings-actions {
     font-size: 16px;
   }
 }
+
+/* Container titles navigate independently of their disclosure and edit controls.
+   Keep one fixed-height row so chronology points stay beside their scenes. */
+.container-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding-left: calc(8px + var(--depth) * 14px);
+}
+.reading-order:has(.spark) .container-row {
+  padding-left: calc(var(--depth) * 9px);
+}
+.manuscript-item .container-row .tree-fold {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.container-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  height: 32px;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.container-title:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+.container-title[aria-current="page"] {
+  color: var(--accent);
+}
+.manuscript-page .collection-list .collection-list {
+  margin-left: 16px;
+}
+.manuscript-page .collection-list > li > .button {
+  margin: 0 0 12px 12px;
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .container-row,
+  .container-title {
+    height: 44px;
+  }
+  .manuscript-item .container-row .tree-fold {
+    width: 44px;
+    height: 44px;
+  }
+}
