@@ -31,6 +31,7 @@ The value clearly justifies the complexity and risk, and all Done when criteria 
 ## Finding 1: Useful: Modal Close and registry-failure Try again buttons miss the 44px phone target height
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Close and Try again now use 44px controls and the same focus styling.
 
 `DESIGN.md` states that all world-management actions have visible focus and phone targets at least 44px high. In `app/src/app/worlds.css:184-188`, `min-height: 44px` is scoped to `.world-chooser .button, .world-actions .button`, which misses two buttons outside those containers:
 
@@ -42,18 +43,21 @@ Widening those selectors in `worlds.css` to `.world-dialog .button, .world-landi
 ## Finding 2: Useful: Narrow-screen Escape inside the world modal also closes the sidebar drawer
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Escape leaves the phone drawer open and returns focus to the switcher.
 
 On viewports `<= 860px`, opening the world switcher from the sidebar drawer leaves `railOpen` true in `app/src/app/shell.tsx:139-151`, so `Shell`'s `document` `keydown` listener remains active. Pressing Escape from any non-form control inside `<WorldDialog>` fires that listener (`!e.defaultPrevented && !e.target.closest("form")`) and sets `railOpen` to `false` at the same time `<dialog>`'s `cancel` event closes the modal and returns focus to `.world-switch`. Because `.rail` transitions to `visibility: hidden` when `data-rail-open` clears (`app/src/app/styles.css:4529-4538`), both the modal and drawer collapse together and focus lands in a hidden drawer. Checking `e.target.closest("form, dialog")` in `shell.tsx:145` prevents Escape in a modal dialog from dismissing the underlying drawer.
 
 ## Finding 3: Useful: Import JSON… in WorldChooser bypasses busy state and notice clearing during departure flush
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Import shares the busy state and departure guards. Keep world returns focus to Remove.
 
 In `app/src/app/world-chooser.tsx:400-417`, clicking `Import JSON…` calls `guard.leave(go)` directly instead of going through the busy/running lifecycle used by `run()`. While `guard.leave` is flushing prose and article drafts, `busy` stays `false` (`aria-busy="false"`), leaving other chooser actions clickable, and an earlier `notice` (such as `"World saved."`) is not cleared when import entry is blocked by a guard. Routing `Import JSON…` through the same busy/notice-clearing state—and disabling `WorldDialog`'s close button / `onCancel` while a departure flush is in flight—keeps the modal consistent with the `inert` workspace behind it. (Similarly, clicking `Keep world` at `world-chooser.tsx:365` drops focus instead of returning it to the row's `Remove` button the way rename's `Cancel` does.)
 
 ## Finding 4: Useful: Interrupted-import rows with missing storage cannot be removed in the UI, and missing Web Locks allocates before refusing
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Missing Web Locks leave no intent. Interrupted worlds can be removed and restored.
 
 Two small recovery rough edges interact when an import fails before IndexedDB creates its database:
 
@@ -65,5 +69,6 @@ Checking Web Locks availability before `registry.allocate` (and adjusting the mi
 ## Finding 5: Useful: acquireWriterLease.release() awaits an uncaught locks.request promise
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Temporary lease release awaits the handled lock request even after a late rejection.
 
 In `app/src/workspace/writer-lock.ts:45-64`, `void request.catch(() => resolve(unlocked("unguarded")))` suppresses an unhandled rejection on `request`, but `release()` awaits the raw `request` promise. If `navigator.locks.request` rejects after granting the lock (for example, if a browser aborts the lock), `await lease.release()` in `finally` blocks (`world-management.ts:72`, `main.tsx:134`) will reject and throw rather than completing cleanup cleanly. Storing `const settled = request.catch(() => { resolve(unlocked("unguarded")); })` and awaiting `settled` in `release()` keeps `release()` non-throwing.
