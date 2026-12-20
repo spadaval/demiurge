@@ -2,12 +2,18 @@ import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
+import {
+  containerPosition,
+  containerProblem,
+  containersInOrder,
+} from "~/story/containers";
 import { sceneNow } from "~/story/learning";
 import { sceneOfDocument } from "~/story/scenes";
 import {
   addSceneWithDocument,
   articleOfDocument,
   type StoryStoreError,
+  startSceneDocument,
 } from "~/story/store";
 import type { Story } from "~/story/story";
 import type { Chronology } from "~/time/chronology";
@@ -29,7 +35,9 @@ import type { Renamed } from "./title-drafts";
 
 /** A scene as the rail and header show it. */
 export interface SceneRow {
-  readonly documentId: string;
+  readonly id: string;
+  readonly title: string;
+  readonly documentId?: string;
   /** "4.2", or "3" in a book without chapters. */
   readonly position: string;
   readonly bookTitle: string;
@@ -45,10 +53,23 @@ export interface ManuscriptBook {
   /** Null for scenes no book is named for. */
   readonly title: string | null;
   readonly scenes: readonly SceneRow[];
+  readonly entries: readonly ManuscriptEntry[];
 }
 
+export type ManuscriptEntry =
+  | SceneRow
+  | {
+      readonly kind: "chapter";
+      readonly id: string;
+      readonly title: string;
+      readonly scenes: readonly SceneRow[];
+    };
+
 export interface ManuscriptView {
+  /** Grouping the current records would change the telling order. */
+  readonly ungrouped: boolean;
   readonly books: readonly ManuscriptBook[];
+  readonly allScenes: ReadonlyMap<string, SceneRow>;
   /** The scenes with prose, by document ID. */
   readonly scenes: ReadonlyMap<string, SceneRow>;
 }
@@ -63,6 +84,10 @@ export interface Manuscript {
   readonly state: Store<ManuscriptState>;
   /** Reloads the story bible and the timeline. */
   refresh(): Promise<void>;
+  /** Opens the scene's one document, creating its link atomically if needed. */
+  startProse(
+    sceneId: string,
+  ): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
    * Creates an empty document and a scene of the bible whose prose it is, at
    * the end of the reading order, and opens it as the active tab. Both are
@@ -119,6 +144,17 @@ export function createAppManuscript(
   let chronology: Chronology | null = null;
   let timelineError: string | null = null;
 
+  // Reserve per scene before any asynchronous work. Keep successful identities
+  // independently of the bible read, including failed session opens and retries.
+  const prose = new Map<
+    string,
+    {
+      id: string;
+      stored?: boolean;
+      pending?: ResultAsync<{ documentId: string }, CommandError>;
+    }
+  >();
+
   const show = () => {
     const story = bible.state.get();
     if (timelineError !== null) {
@@ -128,11 +164,34 @@ export function createAppManuscript(
     } else if (story.kind === "ready" && chronology !== null) {
       state.set({
         kind: "ready",
-        view: manuscriptView(story.story, chronology),
+        view: manuscriptView(
+          {
+            ...story.story,
+            scenes: story.story.scenes.map((scene) => {
+              const pending = prose.get(scene.id);
+              return !scene.documentId && pending?.stored
+                ? { ...scene, documentId: pending.id }
+                : scene;
+            }),
+          },
+          chronology,
+        ),
       });
     }
   };
-  bible.state.subscribe(show);
+  bible.state.subscribe(() => {
+    const reading = bible.state.get();
+    if (reading.kind === "ready")
+      for (const [sceneId, identity] of prose) {
+        if (
+          identity.stored &&
+          reading.story.scenes.find((s) => s.id === sceneId)?.documentId !==
+            identity.id
+        )
+          prose.delete(sceneId);
+      }
+    show();
+  });
 
   const refresh = async () => {
     const [loaded] = await Promise.all([timeline.load(), bible.refresh()]);
@@ -169,6 +228,45 @@ export function createAppManuscript(
       )
       .andThen(() => workspace.commands.openDocument(document.id))
       .map(() => ({ documentId: document.id }));
+  };
+
+  const startProse = (
+    sceneId: string,
+  ): ResultAsync<{ documentId: string }, CommandError> => {
+    if (workspace.readOnly) return errAsync({ kind: "read_only" });
+    let reserved = prose.get(sceneId);
+    if (!reserved) {
+      reserved = { id: nanoid() };
+      prose.set(sceneId, reserved);
+    }
+    if (reserved.pending) return reserved.pending;
+    const identity = reserved;
+    const document: StoredDocument = {
+      id: identity.id,
+      title: UNTITLED,
+      content: [{ type: "p", id: nanoid(), children: [{ text: "" }] }],
+      updatedAt: Date.now(),
+    };
+    const saved = identity.stored
+      ? ResultAsync.fromSafePromise(Promise.resolve(identity.id))
+      : bible.edits
+          .track(startSceneDocument(storage, sceneId, document))
+          .mapErr(describeSceneError);
+    const pending = saved.andThen((id) => {
+      identity.id = id;
+      identity.stored = true;
+      show();
+      // Do not wait for a bible refresh to open this known document.
+      void workspace.refreshDocuments();
+      return workspace.commands
+        .openDocument(id)
+        .map(() => ({ documentId: id }));
+    });
+    identity.pending = pending;
+    void pending.then(() => {
+      delete identity.pending;
+    });
+    return pending;
   };
 
   /**
@@ -212,10 +310,14 @@ export function createAppManuscript(
     const story = bible.state.get();
     const ready = story.kind === "ready" ? story.story : undefined;
     const scene = ready && sceneOfDocument(ready, documentId);
-    if (scene) {
+    const pendingScene = [...prose].find(
+      ([, value]) => value.stored && value.id === documentId,
+    )?.[0];
+    const sceneId = scene?.id ?? pendingScene;
+    if (sceneId) {
       return renameRecord({
         type: "updateScene",
-        id: scene.id,
+        id: sceneId,
         title: title.trim() || UNTITLED,
       });
     }
@@ -253,87 +355,175 @@ export function createAppManuscript(
     state,
     refresh,
     createScene,
+    startProse,
     rename,
     renameArticle,
     segmentModels,
   };
 }
 
-/**
- * The bible's scenes with prose, in telling order, as books of chapters. A
- * run of scenes naming the same book ID is one book, and within it a run naming
- * the same chapter ID is one chapter: a scene is numbered "chapter.scene" within
- * its book, or just by its place in the book when the book has no chapters.
- * A scene with no prose yet has no row: there is nothing to open.
- */
+/** All scenes and durable empty containers, ordered only by telling boundaries.
+ * Number empty chapters as well as populated ones, before filtering any prose. */
 export function manuscriptView(
   story: Story,
   chronology: Pick<Chronology, "position">,
 ): ManuscriptView {
-  const withProse = story.scenes.flatMap((scene) =>
-    scene.documentId === undefined
-      ? []
-      : [{ scene, documentId: scene.documentId }],
-  );
-  const books: { id: string; title: string | null; scenes: SceneRow[] }[] = [];
+  // Concurrent moves can leave a split run or mismatched parents. Never
+  // gather scenes by those IDs: that can reorder, omit or repeat a scene.
+  // Render the original sequence until the memberships agree again.
+  const ungrouped = containerProblem(story) !== undefined;
+  type Node = {
+    kind: "book" | "chapter" | "scene";
+    id: string;
+    position: number;
+    order: number;
+    empty: boolean;
+  };
+  const nodes = (bookId?: string): Node[] => {
+    const chapters = containersInOrder(story, "chapter", bookId);
+    return [
+      ...chapters.map(
+        (c): Node => ({
+          kind: "chapter",
+          id: c.id,
+          position: containerPosition(story, c, "chapter"),
+          order: c.order,
+          empty: !story.scenes.some((s) => s.chapterId === c.id),
+        }),
+      ),
+      ...story.scenes.flatMap((s, i): Node[] =>
+        s.bookId === bookId &&
+        (s.chapterId === undefined ||
+          !story.chapters.some((c) => c.id === s.chapterId))
+          ? [{ kind: "scene", id: s.id, position: i, order: 0, empty: false }]
+          : [],
+      ),
+    ];
+  };
+  const sort = (a: Node, b: Node) =>
+    a.position - b.position ||
+    Number(b.empty) - Number(a.empty) ||
+    (a.empty ? a.order - b.order : 0) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  type Group = { id: string; title: string | null; nodes: Node[] };
+  const grouped = (): Group[] => {
+    const roots: Node[] = [
+      ...nodes(),
+      ...containersInOrder(story, "book").map(
+        (b): Node => ({
+          kind: "book",
+          id: b.id,
+          position: containerPosition(story, b, "book"),
+          order: b.order,
+          empty: !story.scenes.some((s) => s.bookId === b.id),
+        }),
+      ),
+    ];
+    // Missing parents are shown in place while sync delivers their records.
+    for (const [i, s] of story.scenes.entries()) {
+      if (s.bookId && !story.books.some((b) => b.id === s.bookId))
+        roots.push({
+          kind: "scene",
+          id: s.id,
+          position: i,
+          order: 0,
+          empty: false,
+        });
+    }
+    roots.sort(sort);
+    const groups: Group[] = [];
+    for (const node of roots) {
+      if (node.kind === "book") {
+        const book = story.books.find((b) => b.id === node.id);
+        if (!book) throw new Error(`Missing book ${node.id}`);
+        groups.push({
+          id: book.id,
+          title: book.title,
+          nodes: nodes(book.id).sort(sort),
+        });
+      } else {
+        let last = groups.at(-1);
+        if (!last || last.title !== null) {
+          last = { id: `unassigned:${node.id}`, title: null, nodes: [] };
+          groups.push(last);
+        }
+        last.nodes.push(node);
+      }
+    }
+    return groups;
+  };
+  const groups: Group[] = ungrouped
+    ? [
+        {
+          id: "ungrouped",
+          title: null,
+          nodes: story.scenes.map(({ id }, position) => ({
+            kind: "scene",
+            id,
+            position,
+            order: 0,
+            empty: false,
+          })),
+        },
+      ]
+    : grouped();
+  const allScenes = new Map<string, SceneRow>();
   const scenes = new Map<string, SceneRow>();
   let previous: Position | null = null;
-  let chapterRun = 0;
-  let inChapter = 0;
-  let lastChapter: string | undefined;
-  let lastBook: string | undefined;
-  for (const { scene, documentId } of withProse) {
-    const title = story.books.find((b) => b.id === scene.bookId)?.title ?? null;
-    let book = books.at(-1);
-    if (book === undefined || scene.bookId !== lastBook) {
-      book = {
-        id: scene.bookId ?? `unassigned:${scene.id}`,
-        title,
-        scenes: [],
+  const books = groups.map((group): ManuscriptBook => {
+    const chaptered = group.nodes.some((n) => n.kind === "chapter");
+    let chapter = 0;
+    let inChapter = 0;
+    let direct = false;
+    const rows: SceneRow[] = [];
+    const row = (id: string): SceneRow => {
+      const scene = story.scenes.find((s) => s.id === id);
+      if (!scene) throw new Error(`Missing scene ${id}`);
+      const time = sceneTime(story, scene, chronology);
+      const value: SceneRow = {
+        id,
+        title: scene.title,
+        ...(scene.documentId ? { documentId: scene.documentId } : {}),
+        position: chaptered
+          ? `${chapter}.${++inChapter}`
+          : String(rows.length + 1),
+        bookTitle: group.title ?? "",
+        chapterTitle:
+          story.chapters.find((c) => c.id === scene.chapterId)?.title ?? "",
+        time,
+        flashback:
+          time !== null && previous !== null && time.end <= previous.start,
       };
-      books.push(book);
-      lastBook = scene.bookId;
-      chapterRun = 0;
-      lastChapter = undefined;
-    }
-    if (chapterRun === 0 || scene.chapterId !== lastChapter) {
-      chapterRun += 1;
-      inChapter = 0;
-      lastChapter = scene.chapterId;
-    }
-    inChapter += 1;
-    const time = sceneTime(story, scene, chronology);
-    const row: SceneRow = {
-      documentId,
-      // Filled in below, once the book's chapters are known.
-      position: `${chapterRun}.${inChapter}`,
-      bookTitle: title ?? "",
-      chapterTitle:
-        story.chapters.find((c) => c.id === scene.chapterId)?.title ?? "",
-      time,
-      flashback:
-        time !== null && previous !== null && time.end <= previous.start,
+      if (time) previous = time;
+      rows.push(value);
+      allScenes.set(id, value);
+      if (scene.documentId) scenes.set(scene.documentId, value);
+      return value;
     };
-    if (time !== null) previous = time;
-    book.scenes.push(row);
-  }
-  const view = books.map((book) => {
-    const chaptered = book.scenes.some((row) => row.chapterTitle !== "");
-    return {
-      id: book.id,
-      title: book.title,
-      scenes: book.scenes.map((row, s) =>
-        chaptered ? row : { ...row, position: String(s + 1) },
-      ),
-    };
+    const entries = group.nodes.map((node): ManuscriptEntry => {
+      if (node.kind === "chapter") {
+        chapter++;
+        inChapter = 0;
+        direct = false;
+        return {
+          kind: "chapter",
+          id: node.id,
+          title: story.chapters.find((c) => c.id === node.id)?.title ?? "",
+          scenes: story.scenes
+            .filter((s) => s.chapterId === node.id)
+            .map((s) => row(s.id)),
+        };
+      }
+      if (!direct) {
+        chapter++;
+        inChapter = 0;
+        direct = true;
+      }
+      return row(node.id);
+    });
+    return { id: group.id, title: group.title, entries, scenes: rows };
   });
-  for (const book of view) {
-    for (const row of book.scenes) {
-      // A document is the prose of one scene at most.
-      if (!scenes.has(row.documentId)) scenes.set(row.documentId, row);
-    }
-  }
-  return { books: view, scenes };
+  return { books, scenes, allScenes, ungrouped };
 }
 
 /**

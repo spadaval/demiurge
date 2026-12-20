@@ -256,7 +256,10 @@ describe("the World inspector", () => {
     ]);
     // Mara is its actor, but her record doesn't name it: only Touches.
     expect(touchList(view, "Touched by")).toEqual([
-      { kind: "Scenes", refs: ["1 Arrival 3", "2 The night the light failed"] },
+      {
+        kind: "Scenes",
+        refs: ["1.1 Arrival 3", "1.2 The night the light failed"],
+      },
     ]);
 
     // To an event, and from it to a scene, which opens its prose tab.
@@ -272,7 +275,7 @@ describe("the World inspector", () => {
       kind: "Drives",
       refs: ["Leave the island", "Keep the lamp lit"],
     });
-    await follow(view, "2 The night the light failed", ".record-touches");
+    await follow(view, "1.2 The night the light failed", ".record-touches");
     expect(router.state.location.pathname).toBe("/doc/doc-storm-night");
     await until(() => view.querySelector(".prose") !== null);
     // The report, records and prose all use the same preview slot.
@@ -357,9 +360,9 @@ describe("the World inspector", () => {
     expect(title(view)).toBe("Timeline");
     const placed = view.querySelectorAll(".ledger-group")[0];
     expect(placed?.querySelector(".ledger-number.time")?.textContent).toBe("3");
-    expect(rows(view, "Timeline")[0]).toContain("depicted in 1 Arrival 3");
+    expect(rows(view, "Timeline")[0]).toContain("depicted in 1.1 Arrival 3");
     expect(rows(view, "Not placed in time")).toEqual([
-      "The wreckdepicted in 2 The night the light failed · caused by The storm",
+      "The wreckdepicted in 1.2 The night the light failed · caused by The storm",
       "The spring tide",
     ]);
     expect(rows(view, "Counts")).toEqual([
@@ -375,18 +378,18 @@ describe("the World inspector", () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
     expect(title(view)).toBe("Scene order");
     expect(rows(view, "Reading order")).toEqual([
-      "1Arrivaltouches 63",
-      "2The night the light failedtouches 6",
-      "3Confessiontouches 5",
+      "1.1Arrivaltouches 63",
+      "1.2The night the light failedtouches 6",
+      "1.1Confessiontouches 5",
     ]);
     expect(view.querySelector(".sheet-spark circle")).not.toBeNull();
     expect(rows(view, "Reader questions")).toEqual([
       "Will the light go out?never opens · not answered",
-      "Why does Ivo come back?opens in 1 · answered in 3",
+      "Why does Ivo come back?opens in 1.1 Arrival · answered in 1.1 Confession",
     ]);
     // A scene's title opens its prose; its reach opens its bible record.
     await follow(view, "touches 5");
-    expect(title(view)).toBe("3 Confession");
+    expect(title(view)).toBe("1.1 Confession");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Scene");
     expect(touchList(view, "Touches")).toContainEqual({
       kind: "Objects",
@@ -411,7 +414,7 @@ describe("the World inspector", () => {
     };
     const { view } = await render(await setup(story), "/world?at=reader-order");
     expect(rows(view, "Breaks")).toEqual([
-      "Answered in 1 before it opens in 3Who rows in?",
+      "Answered in 1.1 Arrival before it opens in 1.1 ConfessionWho rows in?",
     ]);
   });
 
@@ -741,9 +744,9 @@ describe("direct edits in the World inspector", () => {
       "confession",
     ]);
     expect(rows(view, "Reading order")).toEqual([
-      "1The night the light failedtouches 6",
-      "2Arrivaltouches 63",
-      "3Confessiontouches 5",
+      "1.1The night the light failedtouches 6",
+      "1.2Arrivaltouches 63",
+      "1.1Confessiontouches 5",
     ]);
     expect(report(view)).toStartWith(
       "Moved “The night the light failed” to 1.",
@@ -879,11 +882,11 @@ describe("direct edits in the World inspector", () => {
       ],
     );
     expect(unread[0]).toEqual([
-      "2 The night the light failed",
+      "1.2 The night the light failed",
       expect.stringMatching(/^document doc-storm-night is not valid content: /),
     ]);
     expect(unread[1]).toEqual([
-      "3 Confession",
+      "1.1 Confession",
       "document doc-confession does not exist",
     ]);
   });
@@ -915,7 +918,7 @@ describe("direct edits in the World inspector", () => {
     );
     expect(view.querySelector(".edit-report-unread")?.textContent).toContain(
       // The workspace's reconnect after the failure is what fails last.
-      "3 Confessiondocument doc-confession could not be read: no reopen",
+      "1.1 Confessiondocument doc-confession could not be read: no reopen",
     );
     const question = (await stored()).openQuestions.find(
       (q) => q.id === "why-leave",

@@ -1076,3 +1076,339 @@ test("changing only a scene's chapter keeps the placement of its book's siblings
     migrationId("book", "b"),
   ]);
 });
+
+test("in-place root chapter changes and new books keep empty root siblings before the anchor", () => {
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [scene("a", undefined, "Root"), scene("b", "Next")],
+      }),
+    )._unsafeUnwrap(),
+    { type: "addBook", id: "empty", title: "Before" },
+    { type: "moveBook", id: "empty", index: 0 },
+    { type: "addChapter", id: "root-empty", title: "Before", bookId: null },
+    { type: "moveChapter", id: "root-empty", bookId: null, index: 0 },
+  );
+  const commands: StoryCommand[] = [
+    { type: "moveScene", id: "a", index: 0, bookId: null, chapterId: null },
+    { type: "setSceneChapter", id: "a", book: null, chapter: "Changed" },
+    { type: "setSceneChapter", id: "a", book: null, chapter: null },
+    { type: "setSceneChapter", id: "a", book: "New book", chapter: null },
+  ];
+  for (const command of commands) {
+    const after = parseStory(
+      serializeStory(run(initial, command)),
+    )._unsafeUnwrap();
+    expect(after.scenes.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(
+      containerPosition(
+        after,
+        required(after.books.find((b) => b.id === "empty")),
+        "book",
+      ),
+    ).toBe(0);
+    expect(
+      containerPosition(
+        after,
+        required(after.chapters.find((c) => c.id === "root-empty")),
+        "chapter",
+      ),
+    ).toBe(0);
+  }
+});
+
+test("a book-direct scene assigned to an empty chapter leaves the prologue before it", () => {
+  const initial = run(
+    parseStory(
+      JSON.stringify({
+        ...legacy,
+        scenes: [scene("a", "One"), scene("b", "Two")],
+      }),
+    )._unsafeUnwrap(),
+    {
+      type: "addChapter",
+      id: "before",
+      title: "Before",
+      bookId: migrationId("book", "a"),
+    },
+    {
+      type: "moveChapter",
+      id: "before",
+      bookId: migrationId("book", "a"),
+      index: 0,
+    },
+    {
+      type: "addChapter",
+      id: "destination",
+      title: "Destination",
+      bookId: migrationId("book", "a"),
+    },
+  );
+  const after = parseStory(
+    serializeStory(
+      run(initial, {
+        type: "moveScene",
+        id: "a",
+        index: 0,
+        bookId: migrationId("book", "a"),
+        chapterId: "destination",
+      }),
+    ),
+  )._unsafeUnwrap();
+  expect(
+    containersInOrder(after, "chapter", migrationId("book", "a")).map(
+      (c) => c.id,
+    ),
+  ).toEqual(["before", "destination"]);
+  expect(after.chapters.find((c) => c.id === "before")?.beforeSceneId).toBe(
+    "a",
+  );
+});
+
+test("filling the middle of three empty chapters preserves their outline order", () => {
+  const story = run(
+    newStory(""),
+    { type: "addBook", id: "book", title: "Book" },
+    ...["one", "two", "three"].map(
+      (id): StoryCommand => ({
+        type: "addChapter",
+        id,
+        title: id,
+        bookId: "book",
+      }),
+    ),
+    { type: "addScene", id: "new", title: "Planned", summary: "" },
+    {
+      type: "moveScene",
+      id: "new",
+      index: 0,
+      bookId: "book",
+      chapterId: "two",
+    },
+  );
+  const reloaded = parseStory(serializeStory(story))._unsafeUnwrap();
+  expect(
+    containersInOrder(reloaded, "chapter", "book").map((c) => c.id),
+  ).toEqual(["one", "two", "three"]);
+});
+
+test("filling a middle empty book keeps its empty siblings on their respective sides", () => {
+  const story = run(
+    newStory(""),
+    ...["before", "middle", "after"].map(
+      (id): StoryCommand => ({ type: "addBook", id, title: id }),
+    ),
+    { type: "addScene", id: "new", title: "Plan", summary: "" },
+    {
+      type: "moveScene",
+      id: "new",
+      index: 0,
+      bookId: "middle",
+      chapterId: null,
+    },
+  );
+  expect(
+    containersInOrder(
+      parseStory(serializeStory(story))._unsafeUnwrap(),
+      "book",
+    ).map((c) => c.id),
+  ).toEqual(["before", "middle", "after"]);
+});
+
+for (const kind of ["book", "chapter"] as const) {
+  test(`filling a ${kind} at its anchor keeps both neighbors in outline order`, () => {
+    const parent = kind === "chapter" ? "parent" : null;
+    let story = run(
+      newStory(""),
+      { type: "addScene", id: "direct", title: "Direct", summary: "" },
+      { type: "addScene", id: "next", title: "Next", summary: "" },
+    );
+    if (parent)
+      story = run(
+        story,
+        { type: "addBook", id: parent, title: parent },
+        {
+          type: "moveScene",
+          id: "direct",
+          index: 0,
+          bookId: parent,
+          chapterId: null,
+        },
+        {
+          type: "moveScene",
+          id: "next",
+          index: 1,
+          bookId: parent,
+          chapterId: null,
+        },
+      );
+    const names = ["left", "middle", "right", "last"];
+    for (const id of names) {
+      const index = id === "last" ? 1 : 0;
+      const order = id === "last" ? -1 : names.indexOf(id);
+      story =
+        kind === "book"
+          ? run(
+              story,
+              { type: "addBook", id, title: id },
+              { type: "moveBook", id, index, order },
+            )
+          : run(
+              story,
+              { type: "addChapter", id, title: id, bookId: parent },
+              { type: "moveChapter", id, bookId: parent, index, order },
+            );
+    }
+    const filled = run(story, {
+      type: "moveScene",
+      id: "direct",
+      index: 0,
+      bookId: parent ?? "middle",
+      chapterId: parent ? "middle" : null,
+    });
+    const result = containersInOrder(
+      parseStory(serializeStory(filled))._unsafeUnwrap(),
+      kind,
+      parent ?? undefined,
+    );
+    expect(result.map((c) => c.id)).toEqual(names);
+    expect(result[0]?.beforeSceneId).toBe("direct");
+    expect(result[2]?.beforeSceneId).toBe("next");
+  });
+}
+
+test("filling a book elsewhere leaves its former neighbors at their own boundary", () => {
+  const story = run(
+    newStory(""),
+    ...["existing", "left", "middle", "right"].map(
+      (id): StoryCommand => ({ type: "addBook", id, title: id }),
+    ),
+    { type: "addScene", id: "a", title: "Existing", summary: "" },
+    {
+      type: "moveScene",
+      id: "a",
+      index: 0,
+      bookId: "existing",
+      chapterId: null,
+    },
+    { type: "addScene", id: "b", title: "New", summary: "" },
+    { type: "moveScene", id: "b", index: 0, bookId: "middle", chapterId: null },
+  );
+  expect(containersInOrder(story, "book").map((b) => b.id)).toEqual([
+    "middle",
+    "existing",
+    "left",
+    "right",
+  ]);
+});
+
+test("transferring first or last scenes keeps intervening headings in place", () => {
+  // Each outline starts with A (empty or populated), an empty heading,
+  // then B. Move B's first scene into A without changing scene order.
+  const cases = [
+    { kind: "book", first: scene("a", "A"), later: scene("b", "B") },
+    { kind: "book", first: scene("a", "A"), later: scene("b", "B", "Whole") },
+    {
+      kind: "chapter",
+      first: scene("a", "Book", "A"),
+      later: scene("b", "Book", "B"),
+    },
+    {
+      kind: "chapter",
+      first: scene("a", undefined, "A"),
+      later: scene("b", undefined, "B"),
+    },
+  ] as const;
+  for (const { kind, first, later } of cases) {
+    const whole = later.chapter === "Whole";
+    for (const earlierFilled of [true, false]) {
+      for (const keepsScene of whole ? [false] : [true, false]) {
+        const scenes = [
+          ...(earlierFilled ? [first] : []),
+          later,
+          ...(keepsScene ? [{ ...later, id: "c" }] : []),
+        ];
+        let outlined = parseStory(
+          JSON.stringify({ ...legacy, scenes }),
+        )._unsafeUnwrap();
+        const index = earlierFilled ? 1 : 0;
+        const parent = kind === "chapter" ? outlined.books[0]?.id : undefined;
+        for (const id of earlierFilled ? ["between"] : ["start", "between"]) {
+          outlined =
+            kind === "book"
+              ? run(
+                  outlined,
+                  { type: "addBook", id, title: id },
+                  { type: "moveBook", id, index },
+                )
+              : run(
+                  outlined,
+                  { type: "addChapter", id, title: id, bookId: parent ?? null },
+                  { type: "moveChapter", id, index, bookId: parent ?? null },
+                );
+        }
+        const order = (s: Story) =>
+          containersInOrder(s, kind, parent).map((c) => c.id);
+        const before = order(outlined);
+        const dest = required(before[0]);
+        const moved = run(
+          outlined,
+          whole
+            ? {
+                type: "moveChapter",
+                id: migrationId("chapter", "b"),
+                index,
+                bookId: dest,
+              }
+            : {
+                type: "moveScene",
+                id: "b",
+                index,
+                bookId: kind === "book" ? dest : (parent ?? null),
+                chapterId: kind === "book" ? null : dest,
+              },
+        );
+        const after = parseStory(serializeStory(moved))._unsafeUnwrap();
+        expect(ids(after)).toEqual(ids(outlined));
+        expect(order(after)).toEqual(before);
+      }
+    }
+  }
+});
+
+test("empty chapters travel with a book when its first scene is placed elsewhere", () => {
+  const outlined = run(
+    parseStory(
+      JSON.stringify({ ...legacy, scenes: [scene("a", "Existing")] }),
+    )._unsafeUnwrap(),
+    { type: "addBook", id: "new", title: "New" },
+    ...["one", "two", "three"].map(
+      (id): StoryCommand => ({
+        type: "addChapter",
+        id,
+        title: id,
+        bookId: "new",
+      }),
+    ),
+    { type: "addScene", id: "b", title: "Plan", summary: "" },
+  );
+  const moved = run(outlined, {
+    type: "moveScene",
+    id: "b",
+    index: 0,
+    bookId: "new",
+    chapterId: "two",
+  });
+  const after = parseStory(serializeStory(moved))._unsafeUnwrap();
+  expect(ids(after)).toEqual(["b", "a"]);
+  expect(containersInOrder(after, "chapter", "new").map((c) => c.id)).toEqual([
+    "one",
+    "two",
+    "three",
+  ]);
+  expect(after.chapters.find((c) => c.id === "one")?.beforeSceneId).toBe("b");
+  expect(
+    after.chapters.find((c) => c.id === "three")?.beforeSceneId,
+  ).toBeUndefined();
+});

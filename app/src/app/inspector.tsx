@@ -12,7 +12,7 @@ import { ReportMark, viewIcons } from "./view-icons";
  * agent's.
  */
 
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { nanoid } from "platejs";
 import {
   createContext,
@@ -85,6 +85,7 @@ import {
   viewTitle,
   worldPosition,
 } from "./inspector-model";
+import { manuscriptView, type SceneRow } from "./manuscript";
 
 // ── The World tab ────────────────────────────────────────────────────────
 
@@ -133,6 +134,7 @@ export function worldTabTitle(story: Story | null, at: InspectorAt): string {
 type InspectorData = {
   readonly story: Story;
   readonly contradictions: readonly Contradiction[];
+  readonly sceneNumbers: ReadonlyMap<string, SceneRow>;
 };
 
 const InspectorContext = createContext<InspectorData | null>(null);
@@ -153,7 +155,12 @@ function Inspector({
   live: boolean;
 }) {
   const data = useMemo(
-    () => ({ story, contradictions: storyContradictions(story) }),
+    () => ({
+      story,
+      contradictions: storyContradictions(story),
+      sceneNumbers: manuscriptView(story, { position: () => undefined })
+        .allScenes,
+    }),
     [story],
   );
   return (
@@ -218,8 +225,7 @@ const plural = (n: number, one: string, many = `${one}s`) =>
 /** A record's name as the inspector says it: a scene with its position. */
 function recordName(story: Story, ref: Ref): string {
   if (ref.kind === "scene") {
-    const index = story.scenes.findIndex((s) => s.id === ref.id);
-    return `${index + 1} ${refLabel(story, ref)}`;
+    return `${manuscriptView(story, { position: () => undefined }).allScenes.get(ref.id)?.position ?? ""} ${refLabel(story, ref)}`;
   }
   return refLabel(story, ref);
 }
@@ -299,14 +305,15 @@ function RecordRef({
 
 /** A record's label; a scene's with its tabular position and year. */
 function RefLabel({ subject }: { subject: Ref }) {
-  const { story } = useInspector();
+  const { story, sceneNumbers } = useInspector();
   if (subject.kind !== "scene") return <>{refLabel(story, subject)}</>;
   const index = story.scenes.findIndex((s) => s.id === subject.id);
   const scene = story.scenes[index];
   const time = scene && scenePosition(story, scene);
   return (
     <>
-      <span className="num">{index + 1}</span> {refLabel(story, subject)}
+      <span className="num">{sceneNumbers.get(subject.id)?.position}</span>{" "}
+      {refLabel(story, subject)}
       {time && (
         <>
           {" "}
@@ -1728,7 +1735,7 @@ function CountsLedger() {
 }
 
 function ReaderOrderView() {
-  const { story } = useInspector();
+  const { story, sceneNumbers } = useInspector();
   const rows = sceneRows(story);
   const questions = readerQuestionRows(story);
   const breaks = questions.filter(breaksOrder);
@@ -1736,7 +1743,8 @@ function ReaderOrderView() {
     const s = position === undefined ? undefined : story.scenes[position - 1];
     return s === undefined ? null : (
       <RecordRef subject={{ kind: "scene", id: s.id }}>
-        <span className="num">{position}</span>
+        <span className="num">{sceneNumbers.get(s.id)?.position}</span>{" "}
+        {s.title || "Untitled"}
       </RecordRef>
     );
   };
@@ -1832,13 +1840,15 @@ function ReaderOrderView() {
 }
 
 function SceneLedgerRow({ row }: { row: SceneRowData }) {
-  const { story } = useInspector();
+  const { story, sceneNumbers } = useInspector();
   const subject: Ref = { kind: "scene", id: row.scene.id };
   return (
     <li className="ledger-row scene-ledger-row">
       <div className="ledger-body">
         <p className="ledger-lead">
-          <span className="ledger-number num">{row.position}</span>
+          <span className="ledger-number num">
+            {sceneNumbers.get(row.scene.id)?.position}
+          </span>
           <RecordRef subject={subject}>{refLabel(story, subject)}</RecordRef>
         </p>
       </div>
@@ -2010,6 +2020,9 @@ function RecordSheet({ subject }: { subject: Ref }) {
         }
       />
       <div className="record-fields">
+        {subject.kind === "scene" && (
+          <StartSceneProse key={subject.id} sceneId={subject.id} />
+        )}
         {recordFields(story, subject).map((group, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: groups are fixed per kind
           <dl key={i} className="record-group">
@@ -2045,6 +2058,42 @@ function RecordSheet({ subject }: { subject: Ref }) {
         </aside>
       )}
     </>
+  );
+}
+
+/** Opening a plan never creates prose. The explicit action is retryable. */
+function StartSceneProse({ sceneId }: { sceneId: string }) {
+  const { manuscript, workspace } = useServices();
+  const navigate = useNavigate();
+  const { story } = useInspector();
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (workspace.readOnly) return null;
+  const written =
+    story.scenes.find((s) => s.id === sceneId)?.documentId !== undefined;
+  return (
+    <div className="scene-prose-action">
+      <button
+        type="button"
+        className="button"
+        disabled={pending}
+        onClick={async () => {
+          setPending(true);
+          setProblem("");
+          const opened = await manuscript.startProse(sceneId);
+          setPending(false);
+          if (opened.isErr()) setProblem(describeCommandError(opened.error));
+          else
+            await navigate({
+              to: "/doc/$documentId",
+              params: { documentId: opened.value.documentId },
+            });
+        }}
+      >
+        {pending ? "Opening…" : written ? "Open prose" : "Start writing"}
+      </button>
+      {problem && <p role="alert">{problem}</p>}
+    </div>
   );
 }
 
