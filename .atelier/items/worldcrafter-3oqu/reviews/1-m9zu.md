@@ -46,6 +46,7 @@ Discard drafts for a folder that no longer exists in `story.folders` once it is 
 ## Finding 3: Useful: `page-field.ts` `observe()` is unreachable after a failed refresh, leaving confirmed writes dirty
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. A matching read after a failed refresh clears a saved field while newer typing stays pending.
 
 When `createPageField` was extracted from `world-home.ts`, `save()` changed `dirty` from `result.isErr() || newer` to `result.isErr() || !result.value || newer` (`app/src/app/page-field.ts:43`). Because `observe()` only discards when `!state.get().dirty && !state.get().saving` (`app/src/app/page-field.ts:32`), and `text` is now only non-null while `dirty` or `saving` is `true`, `observe()` is dead code. After a successful write whose `bible.refresh()` failed, clicking `Try again` refreshes the story with the saved value, yet the field stays `dirty` with Save/Discard buttons and continues blocking departure until the user clicks Save a second time (or Discard). Tracking an unconfirmed-refresh state separately from `dirty` would let `hasPending()` block until confirmed while allowing `observe()` to clear automatically on a successful refresh.
 
