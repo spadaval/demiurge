@@ -48,6 +48,7 @@ Pass pending planned-scene links into `homeRecents` (applying the same active-ow
 ## Finding 2: Useful: Primary Continue link inherits browser underline inside .button
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 382b7ae. The Continue link uses the button styling without an underline. Round 2 verified the change.
 
 `app/src/app/world-home-page.tsx:64-71` changed the primary `Continue` control from a `<button>` (in the previous `pages.tsx:171`) to `<Link className="button button-primary">`, making it the only `<a>` element styled with `.button` in the app. In `app/src/app/styles.css`, the base `a` rule (`styles.css:71`) only sets `color: inherit` without `text-decoration: none`, and neither `.button` (`styles.css:1297`) nor `.home-next .button` (`styles.css:4938`) removes underlines. In a real browser, the primary `Continue` button text will render underlined. Adding `text-decoration: none` to `.button` (or `.home-next .button`) fixes it.
 
