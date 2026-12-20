@@ -22,6 +22,7 @@ import type { Generation } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
+import type { ManuscriptPages } from "./manuscript-pages";
 import type { createScratchpad } from "./scratchpad";
 import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
@@ -37,6 +38,7 @@ export interface AppServices {
   readonly worlds?: WorldManagement;
   readonly home: WorldHome;
   readonly folders: Folders;
+  readonly manuscriptPages: ManuscriptPages;
   readonly articles: Articles;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;

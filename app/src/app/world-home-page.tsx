@@ -16,6 +16,7 @@ import { homeRecents } from "./home-recents";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { useNewScene } from "./rail";
+import { tabRoute } from "./tab-routes";
 import { useNewTopic } from "./topics";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
 
@@ -23,6 +24,7 @@ export function HomePage() {
   const {
     home,
     folders,
+    manuscriptPages,
     bible,
     generation,
     manuscript,
@@ -33,6 +35,7 @@ export function HomePage() {
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
+  const unfinishedManuscript = useStore(manuscriptPages.pendingNames);
   const unfinished = useStore(folders.pendingNames);
   const unfinishedArticles = useStore(articles.pendingNames);
   const reading = useStore(bible.state);
@@ -161,6 +164,19 @@ export function HomePage() {
             Try again
           </button>
         </p>
+      )}
+      {unfinishedManuscript.size > 0 && (
+        <section
+          className="home-unfinished"
+          aria-label="Unfinished manuscript edits"
+        >
+          <h2>Unfinished manuscript edits</h2>
+          {[...unfinishedManuscript].map(([tab, name]) => (
+            <p key={tab}>
+              <Link {...tabRoute(tab)}>{name}</Link>
+            </p>
+          ))}
+        </section>
       )}
       {unfinishedArticles.size > 0 && (
         <section

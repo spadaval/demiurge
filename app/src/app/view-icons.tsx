@@ -14,6 +14,7 @@ import {
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { type InspectorView, parseAt } from "./inspector-model";
 import {
+  containerOfTab,
   folderOfTab,
   OVERVIEW_TAB,
   SETTINGS_TAB,
@@ -29,6 +30,11 @@ export const viewIcons = {
 
 export function TabIcon({ tab }: { tab: string }) {
   if (folderOfTab(tab) !== null) return <Folder size={16} aria-hidden="true" />;
+  const container = containerOfTab(tab);
+  if (container) {
+    const Icon = container.kind === "book" ? BookOpen : ListOrdered;
+    return <Icon size={16} aria-hidden="true" />;
+  }
   const at = worldTabAt(tab);
   const page = at === null ? null : parseAt(at);
   const Icon =

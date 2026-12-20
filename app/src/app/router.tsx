@@ -114,6 +114,14 @@ const worldRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
+  ...(["/book", "/chapter"] as const).map((path) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      validateSearch: (search: Record<string, unknown>): { id?: string } =>
+        typeof search.id === "string" ? { id: search.id } : {},
+    }),
+  ),
   homeRoute,
   createRoute({ getParentRoute: () => rootRoute, path: "/overview" }),
   createRoute({ getParentRoute: () => rootRoute, path: "/scratchpad" }),

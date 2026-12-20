@@ -11,6 +11,7 @@ export function PageFieldEditor({
   save,
   placeholder,
   title = false,
+  allowEmptyTitle = false,
   rows = 3,
   choices,
   inputRef,
@@ -22,6 +23,7 @@ export function PageFieldEditor({
   save(): Promise<void>;
   placeholder?: string;
   title?: boolean;
+  allowEmptyTitle?: boolean;
   rows?: number;
   choices?: readonly { value: string; label: string }[];
   inputRef?: RefObject<HTMLInputElement | null>;
@@ -89,7 +91,9 @@ export function PageFieldEditor({
           <button
             type="submit"
             className="button"
-            disabled={state.saving || (title && !text.trim())}
+            disabled={
+              state.saving || (title && !allowEmptyTitle && !text.trim())
+            }
           >
             {state.saving ? "Saving…" : `Save ${label.toLowerCase()}`}
           </button>

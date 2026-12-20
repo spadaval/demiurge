@@ -256,19 +256,19 @@ const DEMO_AFTER_FOLD = "Night Market";
 const storyTree = (view: HTMLElement) =>
   [
     ...view.querySelectorAll<HTMLElement>(
-      ".scene-list > li > .tree-fold, .scene-list > li > .scene-row",
+      ".scene-list > li > .container-row, .scene-list > li > .scene-row",
     ),
   ].map((row) => {
     const level = Number.parseInt(row.style.getPropertyValue("--depth"), 10);
-    const text = row.classList.contains("tree-fold")
-      ? `${row.textContent}${row.getAttribute("aria-expanded") === "false" ? " +" : ""}`
+    const text = row.classList.contains("container-row")
+      ? `${row.textContent}${row.querySelector(".tree-fold")?.getAttribute("aria-expanded") === "false" ? " +" : ""}`
       : `${row.querySelector(".scene-position")?.textContent} ${row.querySelector(".scene-title")?.textContent}`;
     return `${"  ".repeat(level)}${text}`;
   });
 
 const fold = (view: HTMLElement, title: string) => {
   const row = [...view.querySelectorAll<HTMLButtonElement>(".tree-fold")].find(
-    (b) => b.textContent === title,
+    (b) => b.getAttribute("aria-label") === `Show contents of ${title}`,
   );
   if (!row) throw new Error(`No ${title} row`);
   return row;
