@@ -72,5 +72,6 @@ Narrow the `.page` keep handlers so scrolling (`PageUp`/`PageDown`/arrows/`Home`
 ## Finding 3: Useful: Pressing Enter on an inactive preview tab keeps it instead of selecting it as a preview
 
 Recommendation: defer
+Dropped by f14f75f2-d3f7-4e9e-bd1d-0829daa18624: Fixed in a62833c and verified in review 2-sxsv. Enter selects an inactive preview and keeps an active one. The merged-strip test covers both cases.
 
 In `app/src/app/shell.tsx` (`TabStrip`, line 1031), `onKeyDown` runs `if (preview && e.key === "Enter") keep();` regardless of whether the preview tab is currently active (`isActive`). With a mouse, single-clicking an inactive preview selects it while keeping it temporary and double-clicking keeps it; with a keyboard, `Enter` is the only way to activate an `<a>` tab link, so a keyboard user cannot select an inactive preview tab without immediately pinning it. Gating the `Enter`-to-keep shortcut on `isActive` (so first `Enter` selects the preview and a second `Enter` on the active preview keeps it) would align keyboard and pointer behavior.
