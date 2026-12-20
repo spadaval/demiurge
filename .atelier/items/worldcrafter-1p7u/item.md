@@ -158,3 +158,7 @@ unverified.
 
 After these changes, `cd app && bun run check` passed TypeScript, Biome and
 2,281 tests across 122 files.
+
+### Responses
+
+- 1-c0eo.1: fixed in 1789e0af9e7b9ea6a0b0e0e7fd456e46bd69c8c2
