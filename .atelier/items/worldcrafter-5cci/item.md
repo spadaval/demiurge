@@ -67,3 +67,7 @@ I tested isolated local worlds in Chromium at 320, 860 and 1,400 pixels. Renamin
 Browser trials used synthetic data and local IndexedDB. Physical phones, live sync and deployed service workers remain untested. Drafts survive within the session. The browser decides whether to show a warning and only saved values survive an actual reload. The owner should judge the density of the notes and return column.
 
 The revised `bun run check` passed TypeScript, Biome on 362 files and 2,443 tests across 128 files. The staged diff and Atelier checks passed.
+
+### Responses
+
+- 1-vym8.1: fixed in 382b7ae2411a9aef471303be7641118d01a70d57
