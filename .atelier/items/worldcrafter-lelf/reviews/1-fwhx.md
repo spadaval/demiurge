@@ -31,6 +31,7 @@ The value clearly justifies the complexity and risk, and all Done when criteria 
 ## Finding 1: Useful: Modal Close and registry-failure Try again buttons miss the 44px phone target height
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Close and Try again now use 44px controls and the same focus styling.
 
 `DESIGN.md` states that all world-management actions have visible focus and phone targets at least 44px high. In `app/src/app/worlds.css:184-188`, `min-height: 44px` is scoped to `.world-chooser .button, .world-actions .button`, which misses two buttons outside those containers:
 
