@@ -26,6 +26,7 @@ Give books and chapters durable IDs, titles, synopsis or notes, status and optio
 - [ ] Verify that unsupported record kinds fail visibly without rewriting the story. Explain how to reload a stale tab and retain an old-format backup before migration.
 - [ ] Migrate complete legacy runs deterministically and idempotently. Test empty, unnamed, repeated and unassigned cases, including planned scenes, and atomic moves with membership, knowledge and disclosure checks.
 - [ ] Round-trip old and new data through both adapters, JSON, CLI, agent commands, demo, checkout and bundle import. Keep legacy outline and timeline records.
+- [ ] Exercise the story v1 to v2 boundary, including pure reads, atomic first persistence, empty containers and second load. Test setSceneChapter, moveScene and addSceneWithDocument as specified in decisions.md. Keep the world envelope at v3.
 
 ## Scope
 

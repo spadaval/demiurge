@@ -23,7 +23,7 @@ A writer working offline can keep the existing world, name a second one, bring a
 ## Success criteria
 
 - The compatibility suite opens the original database in place, loads historical world JSON and Git bundles, checks out old checkpoints and exercises the CLI, agent, lighthouse fixture and demo. Both memory and IndexedDB preserve legacy outlines, timelines, identifiers and prose.
-- Storage and app tests create, rename, switch, remove and restore worlds. Exercise competing tabs, interrupted creation and import, unavailable storage, failed writes and removal, stale checkout links, blocked reloads and independent settings, history and tabs. Invalid input and non-empty destinations survive unchanged.
+- Storage and app tests create, rename, switch, remove and restore worlds. Exercise competing tabs, interrupted creation and import, unavailable storage, failed writes and removal, stale checkout links, blocked reloads and independent settings, history and tabs. JSON import always creates a new world. Verify existing worlds stay untouched even when empty, including on cancellation, invalid input and failure.
 - Story and app tests outline three empty chapters, move populated and empty containers, display planned scenes and type first prose. Repeated titles, unassigned scenes and missing prose survive a second migration with unchanged identities, reader disclosure and telling order.
 - Command, context and persistence tests cover optional metadata, isolation of the Scratchpad, and Trash round trips for scenes, articles and loose prose. Restores keep links and ownership. Removed material cannot appear in active content or new model requests.
 - Run `bun run check` in app for every item and on the assembled base. Update PRODUCT.md and DESIGN.md with the delivered behavior. Check workspace controls at phone widths up to 860px. Record any visual judgment left to the owner. These checks do not prove live cross-device sync or recovery from a device wipe.
@@ -32,7 +32,7 @@ A writer working offline can keep the existing world, name a second one, bring a
 
 Enabler and first working path (1A): worldcrafter-wjxy protects existing files and opens the existing world through its registry identity.
 
-Delivery in dependency order:
+Delivery follows the order below when dependencies permit. Each item lands independently. The owner included 1D because new pages need shared ownership rules before they can safely list loose prose, change metadata or remove articles. The typed commands and existing delete actions exercise those rules before the new pages arrive.
 
 1. 1B · worldcrafter-lelf adds guarded world management and recoverable removal. worldcrafter-ebkm previews and imports a copy.
 2. 1C · worldcrafter-rlne introduces ordered containers and compatible commands. worldcrafter-1p7u exposes planning and first prose in the manuscript.
@@ -42,7 +42,7 @@ Later missions own the navigation redesign, container pages, Trash UI, Scratchpa
 
 ## Authority
 
-The owner authorized local implementation, independent review, Atelier merges and pushes to master. Preserve existing browser keys and locks. Never purge data, overwrite populated worlds, deploy, spend money, change credentials or enable external services. Leave worldcrafter-58ir and worldcrafter-54d6 to the owner. Escalate changes to product direction and irreversible operations. Use synthetic fixtures only.
+The owner authorized local implementation, independent review, Atelier merges and pushes to master. Preserve existing browser keys and locks. Never purge data, overwrite populated worlds, deploy, spend money, change credentials or enable external services. The owner ruled out all in-place JSON import and merging files into existing worlds (worldcrafter-58ir). Leave worldcrafter-54d6 to the owner. Escalate changes to product direction and irreversible operations. Use synthetic fixtures only.
 
 ## Result
 

@@ -25,6 +25,7 @@ Let a writer create, rename and switch worlds by guarded full-page navigation. M
 - [ ] Exercise guard checks before and after flush for generation, bible saves, titles, unsent Talk, article drafts and unsaved prose. Failure leaves the current editor in place.
 - [ ] Test two tabs, invalid and removed IDs, interrupted creation, failed removal, last-world recovery, restore, blocked storage and read-only roles. Bind checkout tickets, settings, history, import and tabs to their world.
 - [ ] Cover keyboard and phone access and update the product and design contracts.
+- [ ] When switching becomes available, replace the in-place import route with guarded creation of a fresh world. Test both empty and populated sources, read-only sources, old ?import links and removed default. Take only the new world’s writer lock for import.
 
 ## Scope
 

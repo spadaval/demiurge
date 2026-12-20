@@ -23,11 +23,15 @@ Settings → World File → Import JSON (`worldcrafter-ah3e`) reads a world file
 
 Replacing the writer's only world cannot be undone, so the mission lead left it out and put the choice to Sumeet. One way to do it safely: download an export of the current world first, ask for confirmation naming what goes, then clear and import in one atomic step.
 
+## Decision
+
+On 20 December 2026 the owner ruled out all in-place JSON import once multiple worlds are available. Always create a new world, even if the current world is empty. The writer can remove an old world separately. Merging imported material into existing worlds is out of scope.
+
 ## Done when
 
-- [ ] Sumeet has said whether Import may replace a world with content and under what safeguard, the answer is recorded in `DESIGN.md`, and `needs-human` is removed.
-- [ ] If yes: the replace is built as decided, atomic on both storage adapters, with a test that a failed import leaves the old world intact.
+- [x] Record the decision and remove the needs-human label.
+- [ ] Record it in DESIGN.md with worldcrafter-wjxy. The switcher and import items worldcrafter-lelf and worldcrafter-ebkm own implementation.
 
 ## Scope
 
-In: the decision, and then the import path in `app/src/storage/world-file.ts` and the Settings sheet. Out: several worlds and a world switcher.
+The decision rules out replacement. No destructive implementation is needed.

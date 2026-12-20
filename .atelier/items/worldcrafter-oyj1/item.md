@@ -26,6 +26,7 @@ Trash and restore scenes, articles and loose documents through typed commands wi
 - [ ] Reserve removed identities, suspend continuity warnings for removed targets and exclude legacy fallback matches. Refuse removal if the open document cannot flush and close.
 - [ ] Test repeated operations, failure rollback, linked and open documents, container moves, restore order, persistence, old backups and history.
 - [ ] Verify removed records stay out of drafts, active manuscript selection, context, generation and agent tools. Ensure backup still contains them.
+- [ ] Test activeStory across queries, agent reads, disclosure and continuity. Validate loose document ownership in the serialized store operation and guard workspace open and restore paths.
 
 ## Scope
 

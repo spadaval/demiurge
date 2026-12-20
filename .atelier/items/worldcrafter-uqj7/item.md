@@ -24,6 +24,7 @@ Expose optional metadata to writers and agents through the same typed commands w
 
 - [ ] Round-trip world and book summary, genre, style, tense and POV defaults, era notes, folder description and default kind, article summary and aliases, article and scene tags and status, and bible creation and update times.
 - [ ] Keep premise separate, preserve legacy matches and merge redirects, and test that bookkeeping targets summary while retaining notes.
+- [ ] Use explicit mutation times for authored records as specified in decisions.md. Test unchanged saves, legacy reads and pristine starter data for zero timestamp churn.
 
 ## Scope
 
