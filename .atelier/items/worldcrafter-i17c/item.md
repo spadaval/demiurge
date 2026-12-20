@@ -37,3 +37,7 @@ The World wiki now puts creation first and offers the same actions inside each f
 Dragging highlights valid folders and keeps a root target above the tree. Move offers those destinations by path. Both routes open the destination. Refiling keeps story order and does not change article type. A draft survives a drag and a disappearing destination. No persistent data changed format.
 
 The app passed bun run check with 2,171 tests. I exercised the real app with Chromium and IndexedDB, including keyboard creation, Escape, moving to a folded destination, dragging during creation, moving to the root and the touch drawer at 360px. The keyboard check exposed a focus race. After fixing it I repeated the keyboard walkthrough, type check, lint on the changed files and all nine wiki tree tests. Touch was emulated. Other browser engines were not tested.
+
+### Responses
+
+- 1-6cnb.1: fixed in 342befacbfc8752c0e24be09f716511b505fc224
