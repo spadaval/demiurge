@@ -48,6 +48,7 @@ Verified in `app/src/story/containers.ts:398-456` and `app/src/story/commands.ts
 
 ## Finding 4: Useful: Moving a populated chapter out of its book leaves empty siblings in the old book with a stale foreign `beforeSceneId`
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in f2f88a9 and verified in 3-e00j. When a scene leaves its book, empty chapters keep an anchor in the original book or stay at its end.
 
 In `app/src/story/containers.ts:359-382`, `moveChapter` updates the moved chapter and its scenes without re-anchoring empty chapters remaining in the source book whose `beforeSceneId` pointed to one of the moved scenes. Because `containerPosition` (`containers.ts:149-156`) ignores anchors with `s.bookId !== parent`, an empty chapter placed before the moved chapter falls to the end of the source book while retaining the now-foreign `beforeSceneId`. If that scene is later deleted from an index before the source book, `removeSceneFromManuscript` (`containers.ts:410`) clamps `Math.min(index, containerPosition(...))` down to `index` and can jump the empty chapter back to the start of the source book.
 

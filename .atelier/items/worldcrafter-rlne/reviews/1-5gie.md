@@ -101,6 +101,7 @@ Fix: in `removeScene`, re-anchor any book or root chapter whose `beforeSceneId =
 ## Finding 4: Useful: Inspector `Packaging` row renders a leading separator or blank value for unnamed or late-arriving containers
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in a11d4a4 and verified in 2-yzv6. The inspector distinguishes unavailable containers from blank titles.
 
 In `app/src/app/inspector.tsx:2688-2700`, `recordFields` formats a scene's packaging with:
 
