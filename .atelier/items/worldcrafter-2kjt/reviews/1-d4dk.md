@@ -50,12 +50,14 @@ Add `padding-right: 8px;` to `.rail .reading-order:has(.spark) .manuscript-item 
 ## Finding 2: Useful: Manuscript `Plan` and `New scene` buttons render below `Story planning`
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. The sidebar tests put Plan and New scene before Story planning. The second review confirmed the order.
 
 `StorySection` (`app/src/app/rail.tsx:246–308`) passes `Plan` and `New scene` through `SidebarSection`'s `actions` prop, which renders `.sidebar-actions` after `.sidebar-body`. Because `Story planning` (`Scene order`, `Timeline`, `Cast & motivations`) is now nested at the end of `StorySection`'s children, `Plan` and `New scene` sit below `Story planning` rather than directly following the manuscript and loose drafts (as described in `DESIGN.md`: "Plan follows the manuscript beside New scene").
 
 ## Finding 3: Useful: Residual `"history"` dialog references in error messages and help doc
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. The second review checked the Versions wording in the recovery messages and help.
 
 While history branches are consistently renamed to versions, a few user-visible error and help messages still refer to the `Versions` control/dialog by its old `"History"` name:
 - `app/src/history/repository.ts:82`: `"There are newer edits. Refresh history before continuing."`
@@ -66,6 +68,7 @@ While history branches are consistently renamed to versions, a few user-visible 
 ## Finding 4: Useful: `World` disclosure button inside `<h2>` and empty `<li>` in demo `Workspace controls`
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. Chromium announced World as the heading. The sidebar tests check the separate disclosure and the absence of an empty Versions row.
 
 1. In `app/src/app/rail.tsx:143–164`, `<button aria-label="Fold World">` is nested inside `<h2>` alongside `<Link>World</Link>`, so assistive technology computes the `<h2>` accessible name as `"Fold World World"` instead of `"World"`. Placing the fold button as a sibling before `<h2>` inside a flex wrapper keeps the heading name clean.
 2. In `app/src/app/rail.tsx:880–886`, `<li><HistoryTrigger /></li>` is rendered unconditionally even when `services.history` is absent (synthetic demo worlds), leaving an empty `<li></li>` in `<ul aria-label="Workspace controls">`.
