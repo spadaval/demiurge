@@ -30,6 +30,7 @@ import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
+import { createWorldHome } from "./world-home";
 import type { WorldManagement } from "./world-management";
 
 export interface AppServicesInput {
@@ -103,6 +104,13 @@ export async function createAppServices(
   const titleDrafts = createTitleDrafts();
   const articleDrafts = createArticleDrafts(bible, workspace);
   const scratchpad = createScratchpad(bible, workspace);
+  const home = createWorldHome({
+    name: input.environment.worldName,
+    worldId: workspace.worldId,
+    writable: !workspace.readOnly,
+    bible,
+    ...(input.worlds ? { worlds: input.worlds } : {}),
+  });
   registerTrashGuard(bible.storage, (command) => {
     if (generation.isBusy())
       return errAsync({
@@ -190,6 +198,9 @@ export async function createAppServices(
     if (titleDrafts.hasPending()) {
       return "Save or finish the edited title before leaving this world.";
     }
+    if (home.hasPending()) {
+      return "Save or discard unfinished World home fields before leaving this world.";
+    }
     if (
       [...talk.unsent.get().values()].some(
         (draft) => draft.text.trim() !== "" || draft.title.trim() !== "",
@@ -201,7 +212,8 @@ export async function createAppServices(
   });
   return {
     workspace,
-    ...(input.worlds ? { worlds: input.worlds } : {}),
+    ...(home.worlds ? { worlds: home.worlds } : {}),
+    home,
     world,
     legacyAliases,
     manuscript,
@@ -224,7 +236,7 @@ export async function createAppServices(
       storage: bible.storage,
       readOnly: workspace.readOnly,
       demo: input.environment.storage === "memory",
-      worldName: input.environment.worldName,
+      worldName: () => home.name.get(),
       saves: workspace,
       openImport: () => {
         void appUpdate.leave(() => {

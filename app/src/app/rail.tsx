@@ -21,7 +21,7 @@ import { storyContradictions } from "~/story/contradictions";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
 import { worldInbox } from "~/talk/inbox";
-import { SCRATCHPAD_TAB } from "~/workspace/tabs";
+import { activeTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
@@ -37,6 +37,7 @@ import type { ManuscriptBook, SceneRow } from "./manuscript";
 import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
+import { OVERVIEW_TAB } from "./tab-routes";
 import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
@@ -59,9 +60,9 @@ export function Rail({
   onError: (error: CommandError) => void;
   onCollapse: () => void;
 }) {
-  const activeHome = useRouterState({
-    select: (r) => r.location.pathname === "/",
-  });
+  const { workspace } = useServices();
+  const focusedTab = activeTab(useStore(workspace.tabs));
+  const activeHome = focusedTab === null || focusedTab === OVERVIEW_TAB;
   return (
     <nav className="rail" id="sidebar" aria-label="Story and world">
       <div className="rail-brand">
@@ -86,9 +87,11 @@ export function Rail({
           to="/overview"
           className="overview-link"
           data-current={activeHome || undefined}
+          activeOptions={{ exact: true }}
+          aria-current={activeHome ? "page" : undefined}
         >
           <House size={17} aria-hidden="true" />
-          Overview
+          World home
         </Link>
         <HistoryControl />
         <StorySection active={active} onError={onError} />

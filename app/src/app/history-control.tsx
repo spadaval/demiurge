@@ -19,6 +19,8 @@ export function preventSwitch(services: AppServices) {
   if (generating(services))
     return "Finish or stop generation before changing drafts.";
   const { talk } = services;
+  if (services.home.hasPending())
+    return "Save or discard unfinished World home fields before switching versions.";
   if (services.titleDrafts.hasPending())
     return "Save or correct the unfinished title before switching.";
   if ([...talk.unsent.get().values()].some((m) => m.text || m.title))

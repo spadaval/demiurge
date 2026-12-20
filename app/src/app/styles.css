@@ -4884,17 +4884,30 @@ form.settings .settings-actions {
   padding-top: 10px;
 }
 
-/* Overview and story planning */
+/* World home and story planning */
 .home {
-  display: grid;
-  place-items: center;
   min-height: 100%;
-  padding: clamp(22px, 5cqw, 60px) 20px 8cqh;
+  width: min(100%, 1100px);
+  margin-inline: auto;
+  padding: clamp(24px, 4cqw, 54px) clamp(16px, 4cqw, 48px) 64px;
 }
 .home-head {
+  position: relative;
   min-width: 0;
-  text-align: center;
-  width: min(100%, 820px);
+  padding-bottom: 30px;
+  border-bottom: 1px solid var(--rule-strong);
+}
+.home-head .nightscape {
+  max-height: 170px;
+  margin-bottom: 18px;
+  opacity: 0.8;
+}
+.home-eyebrow {
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .nightscape {
   aspect-ratio: 760 / 302;
@@ -4918,9 +4931,9 @@ form.settings .settings-actions {
 .home-ways {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
-  margin: 30px auto 0;
+  margin: 22px 0 0;
 }
 .home-next .button,
 .report-start .button {
@@ -4930,8 +4943,9 @@ form.settings .settings-actions {
   max-width: 100%;
 }
 .home-next .button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .home-ways {
   gap: 22px;
@@ -4953,6 +4967,168 @@ form.settings .settings-actions {
 }
 .home-ways button svg:last-child {
   color: var(--ink-3);
+}
+.home-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 38px;
+  padding-top: 30px;
+}
+.home-body h2 {
+  margin: 0 0 18px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.home-field {
+  min-width: 0;
+  margin-bottom: 20px;
+}
+.home-field label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.home-field textarea,
+.home-title input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font: 15px / 1.5 var(--font-apparatus);
+  resize: vertical;
+}
+.home-field textarea::placeholder {
+  color: var(--ink-3);
+}
+.home-title input {
+  border-color: transparent;
+  padding: 0;
+  border-radius: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+}
+.home-name {
+  margin-bottom: 0;
+}
+.home-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.home-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.home-fields .home-field:last-child {
+  grid-column: 1 / -1;
+}
+.home-craft {
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.home-craft summary {
+  cursor: pointer;
+  padding-block: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.home-craft summary span {
+  color: var(--ink-3);
+  font-size: 12px;
+  margin-left: 8px;
+}
+.home-caption {
+  color: var(--ink-3);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 18px;
+}
+.home-return {
+  min-width: 0;
+}
+.home-return section + section {
+  margin-top: 30px;
+}
+.home-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.home-list li {
+  border-top: 1px solid var(--rule);
+}
+.home-list a,
+.home-scratchpad {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 15px;
+}
+.home-list a span,
+.home-scratchpad span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home-list small,
+.home-scratchpad small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.home-scratchpad small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.home-scratchpad > svg {
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+.home-list a:hover,
+.home-scratchpad:hover {
+  color: var(--accent);
+}
+@container pane (max-width: 860px) {
+  .home-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .home .button,
+  .home-ways button,
+  .home-craft summary,
+  .home-list a,
+  .home-scratchpad {
+    min-height: 44px;
+  }
+  .home-field textarea,
+  .home-title input {
+    min-height: 44px;
+  }
+}
+@container pane (max-width: 440px) {
+  .home-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-craft summary span {
+    display: block;
+    margin: 4px 0 0 16px;
+  }
+  .home-list small {
+    max-width: 35%;
+    overflow-wrap: anywhere;
+  }
 }
 .report-head {
   position: relative;

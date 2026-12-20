@@ -1416,3 +1416,62 @@ test("the pending document title shares the article draft and renames its owner"
     "the renamed document after reload",
   );
 });
+
+for (const mode of ["held", "failed"] as const) {
+  test(`World home respects the first article link while its refresh is ${mode}`, async () => {
+    const slow = firstLinkRefresh(mode);
+    const { view, services, router, workspace } = await renderWorld(
+      slow.storage,
+    );
+    await createPlace(services);
+    await openArticle(view, router);
+    await act(async () =>
+      services.articleDrafts
+        .editor(PLACE)
+        .tf.insertText("Private article prose.", {
+          at: { path: [0, 0], offset: 0 },
+        }),
+    );
+    await act(() => slow.started);
+    try {
+      if (mode === "failed")
+        await until(
+          () => services.bible.error.get() !== null,
+          "the refresh failure",
+        );
+      await until(
+        () => workspace.documents.get().length === 1,
+        "the stored document",
+      );
+      expect(linkedDocument(services)).toBeUndefined();
+      await act(() => router.navigate({ to: "/overview" }));
+      await until(() => view.querySelector(".home") !== null, "World home");
+      const rows = view.querySelector('[aria-label="Recent writing"]');
+      if (mode === "held") {
+        expect(rows?.querySelector("a")?.textContent).toBe("SaltcombeArticle");
+        expect(rows?.querySelector("a")?.getAttribute("href")).toBe(
+          "/world?at=entity%3Asaltcombe",
+        );
+        expect(rows?.textContent).not.toContain("Draft");
+      } else {
+        expect(rows?.querySelector("a")).toBeNull();
+        expect(view.querySelector(".home [role=alert]")?.textContent).toContain(
+          "ownership",
+        );
+      }
+      expect(view.querySelector(".home")?.textContent).not.toContain(
+        "Private article prose.",
+      );
+    } finally {
+      slow.release();
+    }
+    await act(async () => {
+      await services.bible.refresh();
+      await workspace.flushAll();
+    });
+    expect(
+      view.querySelector('[aria-label="Recent writing"] a')?.textContent,
+    ).toBe("SaltcombeArticle");
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+  });
+}

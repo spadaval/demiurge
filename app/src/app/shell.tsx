@@ -871,7 +871,9 @@ function TabStrip({
   focused: boolean;
   onMessage: SetMessage;
 }) {
-  const { workspace, manuscript, generation, talk, bible } = useServices();
+  const { workspace, manuscript, generation, talk, bible, home } =
+    useServices();
+  const worldName = useStore(home.name) ?? "World home";
   const topics = useStore(talk.topics);
   const panes = useStore(workspace.tabs).panes;
   const nameOf = useDocumentName();
@@ -881,7 +883,7 @@ function TabStrip({
   const failedCloses = useRef(new Set<string>());
   const titleOf = (id: string) => {
     if (id === SCRATCHPAD_TAB) return "World Scratchpad";
-    if (id === OVERVIEW_TAB) return "Overview";
+    if (id === OVERVIEW_TAB) return worldName;
     if (id === INBOX_TAB) return "World inbox";
     if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";
     if (id === OPEN_TOPICS_TAB) return "Open topics";
@@ -1000,7 +1002,7 @@ function TabStrip({
       {!group.open.length && (
         <span className="overview-tab">
           <House size={16} aria-hidden="true" />
-          Overview
+          {worldName}
         </span>
       )}
       {group.open.map((id, index) => {
