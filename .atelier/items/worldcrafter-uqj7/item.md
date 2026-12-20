@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-uqj7
 title: Edit optional craft, folder and article metadata through typed commands
-status: in_review
+status: approved
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
