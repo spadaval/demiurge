@@ -38,6 +38,8 @@ Dragging highlights valid folders and keeps a root target above the tree. Move o
 
 The app passed bun run check with 2,171 tests. I exercised the real app with Chromium and IndexedDB, including keyboard creation, Escape, moving to a folded destination, dragging during creation, moving to the root and the touch drawer at 360px. The keyboard check exposed a focus race. After fixing it I repeated the keyboard walkthrough, type check, lint on the changed files and all nine wiki tree tests. Touch was emulated. Other browser engines were not tested.
 
+Round 1 found that a rename with no record changes waited indefinitely for a refresh. Focus now waits only when a command wrote records. I fixed both deferred findings in 342befa as well. Deleting an item focuses the parent or the toolbar, and creation buttons include their folder in the accessible name. I checked unchanged and changed names, deletion, moves and creation in Chromium, and bun run check passed all 2,172 tests.
+
 ### Responses
 
 - 1-6cnb.1: fixed in 342befacbfc8752c0e24be09f716511b505fc224
