@@ -49,3 +49,7 @@ The owner authorized local implementation, independent review, Atelier merges an
 ## Authorization
 
 - Go-ahead from owner for the plan at b461ddbae454f608c3b143c46ac21428c714732a, relayed by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-20T05:08:33.320Z: Implement the program. Start with world management, ordered books and chapters, and optional metadata. Keep removal reversible.
+
+## Plan responses
+
+- 1-pil8.1: fixed in 36ad0a2f30af43fa77ddc64f65ca6d8818abcb3c
