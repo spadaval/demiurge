@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
+import { lighthouse as story } from "../story/fixtures/lighthouse";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { STORY_RECORD_KINDS, saveStory } from "../story/store";
-import { parseStory } from "../story/story";
 import { contentFixture, emptyWorld } from "./contract";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
@@ -29,11 +29,6 @@ async function failure<T, E>(result: ResultAsync<T, E>): Promise<E> {
   return (await result)._unsafeUnwrapErr();
 }
 
-const story = parseStory(
-  await Bun.file(
-    new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
-  ).text(),
-)._unsafeUnwrap();
 const documents: StoredDocument[] = documentsFile;
 
 /**

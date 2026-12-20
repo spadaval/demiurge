@@ -656,12 +656,6 @@ describe("a model's tool call", () => {
     // The record it wrote, beside the result rather than in what the model reads.
     expect(changes).toEqual([
       {
-        id: "story",
-        kind: "story",
-        before: { version: 2, premise: fixture.premise },
-        after: { version: 2, premise: fixture.premise, updatedAt: 2000 },
-      },
-      {
         id: "cause/wreck/storm",
         kind: "cause",
         before: null,

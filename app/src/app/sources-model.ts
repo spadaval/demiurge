@@ -27,6 +27,7 @@ import type { ArticleRef, StoryCommand } from "~/story/commands";
 import { entityBacklinks, type SceneBacklink } from "~/story/queries";
 import { formatRef, parseRef } from "~/story/refs";
 import {
+  type Article,
   type Ref,
   refExists,
   resolveRef,
@@ -336,9 +337,12 @@ export function listWikiArticles(
 ): WikiArticleItem[] {
   const build = (
     ref: ArticleRef,
-    name: string,
-    notes: string,
-    documentId: string | undefined,
+    {
+      name,
+      notes,
+      documentId,
+      aliases,
+    }: Article & { name: string; notes: string },
   ): WikiArticleItem => {
     const legacy =
       documentId === undefined ? [] : (legacyAliases.get(documentId) ?? []);
@@ -349,21 +353,15 @@ export function listWikiArticles(
       name: name.trim() || ref.id,
       kindLabel: kindLabelOf(story, ref),
       ...(documentId === undefined ? {} : { documentId }),
-      aliases: mergeAliases(legacy, extracted, name),
+      aliases: mergeAliases([...legacy, ...(aliases ?? [])], extracted, name),
       sceneCount: entityBacklinks(story, ref).scenes.length,
     };
   };
 
   return [
-    ...story.actors.map((a) =>
-      build({ kind: "actor", id: a.id }, a.name, a.notes, a.documentId),
-    ),
-    ...story.objects.map((o) =>
-      build({ kind: "object", id: o.id }, o.name, o.notes, o.documentId),
-    ),
-    ...story.entities.map((e) =>
-      build({ kind: "entity", id: e.id }, e.name, e.notes, e.documentId),
-    ),
+    ...story.actors.map((a) => build({ kind: "actor", id: a.id }, a)),
+    ...story.objects.map((o) => build({ kind: "object", id: o.id }, o)),
+    ...story.entities.map((e) => build({ kind: "entity", id: e.id }, e)),
   ].sort(
     (a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) ||

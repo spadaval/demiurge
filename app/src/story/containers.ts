@@ -14,10 +14,9 @@ export type Container = {
   beforeSceneId?: string;
   /** Orders empty siblings sharing a boundary, never populated containers. */
   order: number;
-} & AuthoredTimes &
-  CraftMetadata;
+} & AuthoredTimes;
 export type LegacyScene = Scene & { book?: string; chapter?: string };
-export type Book = Container;
+export type Book = Container & CraftMetadata;
 export type Chapter = Container & { bookId?: string };
 
 export const migrationId = (kind: "book" | "chapter", sceneId: string) =>
@@ -344,6 +343,19 @@ export function applyContainerCommand(
   }
   if (left?.chapterId !== undefined && left.chapterId === right?.chapterId)
     return err("Choose a boundary outside the neighboring chapter.");
+  // Save plan sends a move even when the writer kept the same position.
+  // Avoid manufacturing a new anchor or rewriting an equivalent boundary.
+  const sameParent =
+    command.type === "moveBook" ||
+    (found as Chapter).bookId === (command.bookId ?? undefined);
+  if (
+    sameParent &&
+    (command.order === undefined || command.order === found.order) &&
+    command.index ===
+      containerPosition(story, found, isBook ? "book" : "chapter") &&
+    !containerProblem(story)
+  )
+    return ok(story);
   // At book end, the next scene belongs to a different parent.
   // Linking it here would move this chapter if that scene joined the book.
   const anchor =
@@ -353,9 +365,11 @@ export function applyContainerCommand(
       ? undefined
       : right?.id;
   const { beforeSceneId: _anchor, ...withoutAnchor } = found;
+  // Scene order alone places populated containers. Keep an existing record
+  // untouched on an order-only move so it can sync beside an offline rename.
   const placed = {
-    ...withoutAnchor,
-    ...(anchor === undefined ? {} : { beforeSceneId: anchor }),
+    ...(moving.length && sameParent ? found : withoutAnchor),
+    ...(moving.length || anchor === undefined ? {} : { beforeSceneId: anchor }),
     order: command.order ?? found.order,
   };
   if (command.type === "moveChapter") {

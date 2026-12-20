@@ -13,6 +13,7 @@ import type {
   StoredDocument,
   StoredStoryRecord,
 } from "~/storage/types";
+import { executeStoryCommand, loadStory } from "~/story/store";
 import { inProcessWorker } from "~/worker/testing";
 import { type SyncTransport, syncWorld } from "./client";
 import type { PushResult } from "./protocol";
@@ -139,6 +140,87 @@ async function startedTogether(makeStorage: MakeStorage) {
 }
 
 describe.each(ADAPTERS)("sync with %s storage", (_, makeStorage) => {
+  for (const articleFirst of [true, false]) {
+    test(`offline edits to the article, premise and world defaults stay independent (article syncs ${articleFirst ? "first" : "last"})`, async () => {
+      const { laptop, phone, worker } = await devices(makeStorage);
+      const tablet = await device(worker, "tablet", makeStorage);
+      await ok(
+        executeStoryCommand(
+          laptop.storage,
+          { type: "setPremise", premise: "Old" },
+          1,
+        ),
+      );
+      await ok(
+        executeStoryCommand(
+          laptop.storage,
+          { type: "setWorldMetadata", genre: "Fantasy" },
+          2,
+        ),
+      );
+      await ok(
+        executeStoryCommand(
+          laptop.storage,
+          {
+            type: "addActor",
+            id: "mara",
+            name: "Mara",
+            kind: "person",
+            notes: "Keep",
+          },
+          3,
+        ),
+      );
+      await ok(laptop.sync());
+      await ok(phone.sync());
+      await ok(tablet.sync());
+      await ok(
+        executeStoryCommand(
+          laptop.storage,
+          {
+            type: "setArticleMetadata",
+            ref: { kind: "actor", id: "mara" },
+            summary: "Keeper",
+          },
+          4,
+        ),
+      );
+      await ok(
+        executeStoryCommand(
+          phone.storage,
+          { type: "setPremise", premise: "New" },
+          5,
+        ),
+      );
+      await ok(
+        executeStoryCommand(
+          tablet.storage,
+          { type: "setWorldMetadata", genre: "Mystery" },
+          6,
+        ),
+      );
+      const order = articleFirst
+        ? [laptop, phone, tablet]
+        : [tablet, phone, laptop];
+      for (const d of [...order, ...order])
+        expect((await ok(d.sync())).conflicts).toEqual([]);
+      for (const d of order) {
+        const story = await ok(loadStory(d.storage));
+        expect(story).toMatchObject({
+          premise: "New",
+          genre: "Mystery",
+          updatedAt: 6,
+        });
+        expect(story.actors[0]).toMatchObject({
+          notes: "Keep",
+          summary: "Keeper",
+          updatedAt: 4,
+        });
+        d.storage.close();
+      }
+    });
+  }
+
   test("a record saved on one device reaches the other, and deletes follow", async () => {
     const { laptop, phone } = await startedTogether(makeStorage);
     await ok(laptop.storage.storyRecords.delete("actor/mara"));

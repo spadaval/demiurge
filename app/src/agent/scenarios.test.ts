@@ -298,12 +298,6 @@ describe("a multi-turn outline and rework session", () => {
     const [addEvent, addScene, readerOrder, refused] = step1.calls;
     expect(addEvent?.changes).toEqual([
       {
-        id: "story",
-        kind: "story",
-        before: { version: 2, premise: fixture.premise },
-        after: { version: 2, premise: fixture.premise, updatedAt: 1006 },
-      },
-      {
         id: "event/relight",
         kind: "event",
         before: null,
@@ -317,17 +311,12 @@ describe("a multi-turn outline and rework session", () => {
     expect(addScene?.changes.map((c) => c.id).sort()).toEqual([
       "scene/relight",
       "sceneOrder",
-      "story",
     ]);
     expect(readerOrder?.result).toMatchObject({ ok: true, kind: "query" });
     expect(readerOrder?.changes).toEqual([]);
     expect(refused?.result).toMatchObject({ ok: false });
     expect(refused?.changes).toEqual([]);
     expect(step4?.calls[0]?.changes).toEqual([
-      expect.objectContaining({
-        id: "story",
-        after: expect.objectContaining({ updatedAt: expect.any(Number) }),
-      }),
       expect.objectContaining({
         id: "event/storm",
         before: expect.objectContaining({ summary: "Three days of gale." }),

@@ -6,6 +6,7 @@ import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { applyStoryCommand, type StoryCommand } from "./commands";
+import { lighthouse as fixture } from "./fixtures/lighthouse";
 import documentsFile from "./fixtures/lighthouse.documents.json";
 import {
   addArticleDocument,
@@ -21,11 +22,6 @@ import {
 } from "./store";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
 
-const fixture: Story = parseStory(
-  await Bun.file(
-    new URL("./fixtures/lighthouse.story.json", import.meta.url),
-  ).text(),
-)._unsafeUnwrap();
 const documents: StoredDocument[] = documentsFile;
 
 async function value<T, E>(result: ResultAsync<T, E>): Promise<T> {

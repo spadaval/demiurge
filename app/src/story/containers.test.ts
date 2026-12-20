@@ -20,6 +20,7 @@ import { readerOrderQuery } from "./queries";
 import {
   addSceneWithDocument,
   executeStoryCommand,
+  executeStoryCommands,
   loadStory,
   saveStory,
   storyFromRecords,
@@ -1411,4 +1412,71 @@ test("empty chapters travel with a book when its first scene is placed elsewhere
   expect(
     after.chapters.find((c) => c.id === "three")?.beforeSceneId,
   ).toBeUndefined();
+});
+
+test("saving the same book and chapter positions leaves no new anchors or authored times", async () => {
+  const storage = createMemoryStorage();
+  (await importWorld(storage, source))._unsafeUnwrap();
+  (await prepareWiki(storage, 1))._unsafeUnwrap();
+  const before = (await exportWorld(storage))._unsafeUnwrap();
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  for (const book of story.books) {
+    const result = (
+      await executeStoryCommands(
+        storage,
+        [
+          { type: "updateBook", id: book.id, title: book.title },
+          {
+            type: "moveBook",
+            id: book.id,
+            index: containerPosition(story, book, "book"),
+          },
+        ],
+        2,
+      )
+    )._unsafeUnwrap();
+    expect(result.changes).toEqual([]);
+  }
+  for (const chapter of story.chapters) {
+    const result = (
+      await executeStoryCommands(
+        storage,
+        [
+          { type: "updateChapter", id: chapter.id, title: chapter.title },
+          {
+            type: "moveChapter",
+            id: chapter.id,
+            index: containerPosition(story, chapter, "chapter"),
+            bookId: chapter.bookId ?? null,
+          },
+        ],
+        3,
+      )
+    )._unsafeUnwrap();
+    expect(result.changes).toEqual([]);
+  }
+  expect((await exportWorld(storage))._unsafeUnwrap()).toEqual(before);
+  storage.close();
+});
+
+test("order-only moves do not publish stale copies of scenes, books or chapters", async () => {
+  const storage = createMemoryStorage();
+  const story = parseStory(JSON.stringify(legacy))._unsafeUnwrap();
+  (await saveStory(storage, story, 10))._unsafeUnwrap();
+  for (const command of [
+    { type: "moveScene", id: "b", index: 0 },
+    { type: "moveBook", id: required(story.books[0]).id, index: 1 },
+    {
+      type: "moveChapter",
+      id: required(story.chapters[2]).id,
+      index: 3,
+      bookId: required(story.books[1]).id,
+    },
+  ] satisfies StoryCommand[]) {
+    const result = (
+      await executeStoryCommand(storage, command, 20)
+    )._unsafeUnwrap();
+    expect(result.changes.map((c) => c.id)).toEqual(["sceneOrder"]);
+  }
+  storage.close();
 });

@@ -170,6 +170,7 @@ test("omission keeps metadata, null clears, empty strings and lists survive; inv
   expect(empty.actors[0]?.notes).toContain("Keep these notes");
   for (const invalid of [
     { ...before, genre: 3 },
+    { ...before, chapters: [{ ...before.chapters[0], ...craft }] },
     { ...before, updatedAt: -1 },
     { ...before, actors: [{ ...before.actors[0], aliases: [5] }] },
     { ...before, folders: [{ ...before.folders[0], defaultKind: "invalid" }] },
@@ -417,4 +418,37 @@ test("authored aliases stay separate from redirects and legacy label matching ke
   expect(
     reconciled.aliases.some((a) => a.from === "copy" && a.to === "a"),
   ).toBe(true);
+});
+
+test("world defaults live outside the legacy premise record and never shadow other story fields", () => {
+  const story = newStory("Original");
+  const saved = (value: Story) => storyToRecords(value)._unsafeUnwrap();
+  const records = saved(
+    apply(story, { type: "setWorldMetadata", summary: "New" }, 5),
+  );
+  const metadata = {
+    id: "worldMetadata",
+    kind: "worldMetadata" as const,
+    data: { summary: "New", updatedAt: 5 },
+  };
+  expect(records).toContainEqual(metadata);
+  expect(records.filter((r) => r.kind !== "worldMetadata")).toEqual(
+    saved(story),
+  );
+  expect(storyFromRecords([metadata])._unsafeUnwrap()).toMatchObject({
+    summary: "New",
+    premise: "",
+  });
+  for (const data of [
+    { premise: "Replace" },
+    { updatedAt: -1 },
+    { genre: 3 },
+    null,
+    [],
+  ]) {
+    expect(
+      storyFromRecords([...saved(story), { ...metadata, data }]).isErr(),
+    ).toBe(true);
+  }
+  expect(storyFromRecords([...records, metadata]).isErr()).toBe(true);
 });

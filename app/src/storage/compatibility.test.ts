@@ -241,10 +241,9 @@ test("the CLI reads and saves the original lighthouse story file", async () => {
       true,
     );
     expect(saved.scenes[0]?.updatedAt).toBeNumber();
-    expect(saved.updatedAt).toBe(saved.scenes[0]?.updatedAt);
+    expect(saved.updatedAt).toBeUndefined();
     expect(saved.scenes.slice(1)).toEqual(baselineStory.scenes.slice(1));
-    const { updatedAt: _authoredUpdate, ...rest } = saved;
-    expect(serializeStory({ ...rest, scenes: baselineStory.scenes })).toBe(
+    expect(serializeStory({ ...saved, scenes: baselineStory.scenes })).toBe(
       serializeStory(baselineStory),
     );
   } finally {

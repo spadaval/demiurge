@@ -852,6 +852,7 @@ function checkContainer(
   at: string,
   chapter: boolean,
 ): Check<Chapter> {
+  const fields = chapter ? TIME_FIELDS : { ...CRAFT_FIELDS, ...TIME_FIELDS };
   const known = checkKeys(v, at, [
     "id",
     "title",
@@ -862,8 +863,7 @@ function checkContainer(
     "beforeSceneId",
     "order",
     ...(chapter ? ["bookId"] : []),
-    ...Object.keys(CRAFT_FIELDS),
-    ...Object.keys(TIME_FIELDS),
+    ...Object.keys(fields),
   ]);
   if (known.isErr()) return err(known.error);
   return Result.combine([
@@ -871,10 +871,7 @@ function checkContainer(
     checkString(v.title, `${at}.title`),
     checkString(v.synopsis, `${at}.synopsis`),
     checkString(v.notes, `${at}.notes`),
-    readMetadata<CraftMetadata & AuthoredTimes>(v, at, {
-      ...CRAFT_FIELDS,
-      ...TIME_FIELDS,
-    }),
+    readMetadata<CraftMetadata & AuthoredTimes>(v, at, fields),
     checkNumber(v.order, `${at}.order`),
     checkOptionalString(v.status, `${at}.status`),
     checkOptionalString(v.beforeSceneId, `${at}.beforeSceneId`),
@@ -1948,6 +1945,14 @@ function withOrderedKeys(value: unknown): unknown {
   );
   return Object.fromEntries(
     keys.map((key) => [key, withOrderedKeys(value[key])]),
+  );
+}
+
+/** Object key order alone does not constitute an authored edit. */
+export function sameStoryRecord(a: object, b: object): boolean {
+  return (
+    a === b ||
+    JSON.stringify(withOrderedKeys(a)) === JSON.stringify(withOrderedKeys(b))
   );
 }
 

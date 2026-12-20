@@ -526,7 +526,7 @@ describe("tools", () => {
     const call = events[1];
     expect(
       call?.kind === "call" && call.call.changes.map((change) => change.id),
-    ).toEqual(["story", "actor/e"]);
+    ).toEqual(["actor/e"]);
   });
 });
 

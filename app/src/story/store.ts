@@ -7,7 +7,8 @@
  * keeps the same ID on every device and a sync can merge the bible record by
  * record: `actor/mara`, `cause/storm/wreck`, `position/storm/world`. Parts
  * are URI-encoded, so a `/` inside an ID can't make two items collide.
- * Four records are singletons: `story` (version and premise), `timeline`
+ * Singletons include `story` (version and premise), `worldMetadata`
+ * (optional craft defaults and authored times), `timeline`
  * (its version and world unit), `sceneOrder` (the scene IDs in telling
  * order, since scenes are kept one per record) and `wikiSeeded` (present
  * once the starter folders were made; `./wiki.ts`). A `migratedEntry`
@@ -66,6 +67,7 @@ export type StoryStoreError = StorageError | StoryError;
 /** Every kind of story record, in the order a story lists them. */
 export const STORY_RECORD_KINDS = [
   "story",
+  "worldMetadata",
   "actor",
   "drive",
   "fact",
@@ -116,6 +118,8 @@ export function storyRecordId(
   return [kind, ...parts.map(encodeURIComponent)].join("/");
 }
 
+const worldFields = { ...CRAFT_FIELDS, ...TIME_FIELDS };
+
 const refParts = (ref: Ref): string[] =>
   ref.kind === "candidate"
     ? [ref.kind, ref.questionId, ref.id]
@@ -162,15 +166,15 @@ export function storyToRecords(
   const byId = ({ id }: { id: string }) => [id];
   const { timeline } = story;
 
-  add("story", [], {
-    version: story.version,
-    premise: story.premise,
-    ...Object.fromEntries(
-      Object.keys({ ...CRAFT_FIELDS, ...TIME_FIELDS })
-        .filter((key) => key in story)
-        .map((key) => [key, Reflect.get(story, key)]),
-    ),
-  });
+  add("story", [], { version: story.version, premise: story.premise });
+  // Older writers discard extra fields on "story" during startup. A separate
+  // record makes them refuse the edit and leaves the original data intact.
+  const world = Object.fromEntries(
+    Object.keys(worldFields)
+      .filter((key) => Object.hasOwn(story, key))
+      .map((key) => [key, Reflect.get(story, key)]),
+  );
+  if (Object.keys(world).length) add("worldMetadata", [], world);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
   each("fact", story.facts, byId);
@@ -270,6 +274,17 @@ export function storyFromRecords(
     return ok(found[0] ?? null);
   };
 
+  const [world, duplicate] = all("worldMetadata");
+  if (duplicate !== undefined)
+    return invalid("duplicate worldMetadata records");
+  if (
+    world !== undefined &&
+    (!isRecord(world) ||
+      Object.keys(world).some((key) => !Object.hasOwn(worldFields, key)))
+  )
+    return invalid(
+      "record worldMetadata must contain only world metadata fields",
+    );
   return single("story").andThen((meta) =>
     single("timeline").andThen((timelineMeta) =>
       single("sceneOrder").andThen((order) => {
@@ -306,11 +321,7 @@ export function storyFromRecords(
         return storyFromJson({
           version,
           premise: meta?.premise ?? "",
-          ...Object.fromEntries(
-            Object.keys({ ...CRAFT_FIELDS, ...TIME_FIELDS })
-              .filter((key) => meta && key in meta)
-              .map((key) => [key, meta?.[key]]),
-          ),
+          ...world,
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),

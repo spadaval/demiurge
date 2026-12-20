@@ -475,10 +475,7 @@ export function applyStoryCommands(
     problems.push(...change.value.problems);
   }
   return ok({
-    story:
-      now === undefined
-        ? next
-        : stampAuthoredChange(story, next, commands, now),
+    story: now === undefined ? next : stampAuthoredChange(story, next, now),
     problems,
   });
 }
@@ -610,7 +607,7 @@ function applyCommand(
               ? SCENE_FIELDS
               : FOLDER_FIELDS;
       const patch = Object.fromEntries(
-        Object.entries(given).filter(([key]) => key in fields),
+        Object.entries(given).filter(([key]) => Object.hasOwn(fields, key)),
       );
       const valid = readMetadata(
         Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)),

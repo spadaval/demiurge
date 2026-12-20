@@ -38,8 +38,8 @@ World and book craft metadata, folder metadata and article/scene metadata now
 survive typed edits, record persistence, story JSON and world backups. The five
 new set-metadata commands are available to the CLI and story agent. Omission
 keeps a field, null clears it, and no setup form is required. The CLI exposes
-world and book values with `render --section craft`; article/scene `show` and
-the agent's `wiki` expose their respective metadata. Folder defaults suggest
+world and book values with `render --section craft`. Use `show` for articles
+and scenes and the agent’s `wiki` for folders. Folder defaults suggest
 the type for new Wiki articles while existing kinds stay unchanged.
 
 The premise, book synopsis and author notes remain separate from summaries.
@@ -53,10 +53,10 @@ Duplicate article reconciliation retains the new summaries, aliases and tags.
 An explicit command time stamps authored records. The direct UI bible API,
 agent, CLI and compound scene/plan commands share that implementation. Compound
 commands stamp their final result once, so edits that cancel each other write
-nothing. New records receive creation and update times; legacy creation times
-stay absent. The bible's update time follows material edits; explicit CLI init
-records its creation. Seeds, migration, readers, plain persistence, unchanged
-commands and second saves do not invent or churn authored times. An unchanged
+nothing. New records receive creation and update times. Legacy creation times
+stay absent. The world's authored time tracks edits to its own defaults and
+summary. CLI init records its creation. Seeds, migration, readers, ordinary
+saves and unchanged commands leave authored times alone. An unchanged
 CLI save also preserves the file's write time. Physical sync times stay outside
 the authored payload.
 
@@ -65,17 +65,41 @@ World names remain exclusively in the registry. No decision was made for
 worldcrafter-54d6 and no automatic annotations, Scratchpad, Trash or overview
 pages were added.
 
-Verification: `bun run check` passed TypeScript, Biome and all 2,295 tests
-across 123 files. Focused regressions also passed, including 93 tests covering
-legacy compatibility, the agent log/replay, tool schemas and record changes.
-The added coverage exercises both adapters and world import/export round trips, explicit UI/compound/CLI/agent mutation times,
-net no-ops and second saves, pristine starters, old reads, alias spellings and
-redirects, article-summary acceptance for all three article kinds, and the Wiki
-default-kind picker. The pinned v1/v2/v3 world files and old Git bundle remain
-unchanged. `git diff --cached --check`, `atelier check --staged` and
-`atelier check` passed before submission.
+The first submission passed TypeScript, Biome and 2,295 tests. They covered
+both adapters, world backups, CLI and agent changes, empty starters, alias
+spellings and redirects, summary approval for all three article kinds and
+the Wiki default picker. The pinned world files and Git bundle are unchanged.
 
-Risks and limits: craft values and statuses remain optional authored text, with
-no imposed workflow or inference. Historic creation times and pristine app
-seed times remain unknown. The item is ready for independent review; this
-implementation thread does not approve or land its own change.
+### Follow-up after review
+
+The mission lead took over for the review fixes and compatibility trials.
+Editor mentions and Sources suggestions now use authored and migrated names
+for actors, objects and entities. Tests check duplicate spellings, articles
+without documents and self-links. All six names in a migrated alias trial
+still matched after export and reimport. The reader rejects book craft
+fields on chapters.
+
+Opening a backup with the previous app in Chromium discarded the summary
+when it shared the premise record. With the separate `worldMetadata` record,
+that app refused bible edits and kept the complete record set unchanged.
+Both adapters returned the same starter and v1 to v3 fixture exports as
+before this item.
+
+An article edit used to rewrite the premise record just to stamp it. If it
+synced first, an offline premise edit was lost. Likewise a scene move could
+overwrite a concurrent title change. Both sync orders now keep both edits
+on memory and IndexedDB with the in-process Worker. Tests also cover a third
+device independently changing the world defaults. Edits to the same record
+still use the existing conflict policy.
+
+Saving an unchanged plan added anchors in five cases in a legacy outline.
+The same commands and the Chromium sidebar now write nothing. The ordering
+trials found no regressions in 6,816 transfers or 25,585 moves followed by
+removals. At 320 and 1,400 pixels the Keepers folder suggested Place and let
+the writer pick Object. Only the new object was written. These synthetic
+trials did not exercise live sync, service workers or physical phones.
+
+After adding worldMetadata to the shared record coverage fixture, `bun run check`
+passed TypeScript, Biome and 2,303 tests across 123 files. The pinned legacy
+fixtures stayed unchanged. Git verified the Lighthouse bundle. The staged
+diff and Atelier checks passed.

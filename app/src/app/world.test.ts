@@ -5,7 +5,7 @@ import { mentions } from "~/layers/model";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
-import { loadStory } from "~/story/store";
+import { executeStoryCommand, loadStory } from "~/story/store";
 import { prepareWiki } from "~/story/wiki";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
@@ -14,6 +14,7 @@ import {
   directRenameDocument,
   type WorldCommand,
 } from "~/world/store";
+import { detectProseSuggestions, listWikiArticles } from "./sources-model";
 import { createAppWorldStore, entryNames, loadLegacyAliases } from "./world";
 
 function memoryTabs() {
@@ -252,4 +253,72 @@ test("a migrated entry's aliases still mark its article in the prose", async () 
   ]);
   // Without the legacy aliases, only the article's name marks.
   expect(mentions("Ardelia stood.", entryNames(story))).toEqual([]);
+});
+
+test("editor and Sources match authored names alongside migrated and extracted aliases", async () => {
+  const storage = createMemoryStorage();
+  const edit = async (command: Parameters<typeof executeStoryCommand>[1]) =>
+    (await executeStoryCommand(storage, command, 1))._unsafeUnwrap();
+  await edit({
+    type: "addActor",
+    id: "a",
+    name: "Mara",
+    kind: "person",
+    notes: "AKA: Watcher",
+  });
+  await edit({
+    type: "setArticleDocument",
+    ref: { kind: "actor", id: "a" },
+    documentId: "doc",
+  });
+  await edit({ type: "addObject", id: "o", name: "Key", notes: "" });
+  await edit({
+    type: "addEntity",
+    id: "e",
+    name: "Harbour",
+    kind: "place",
+    notes: "",
+  });
+  await edit({
+    type: "setArticleMetadata",
+    ref: { kind: "actor", id: "a" },
+    aliases: ["Keeper", "MARE", "Mara"],
+  });
+  await edit({
+    type: "setArticleMetadata",
+    ref: { kind: "object", id: "o" },
+    aliases: ["Opener"],
+  });
+  await edit({
+    type: "setArticleMetadata",
+    ref: { kind: "entity", id: "e" },
+    aliases: ["Port"],
+  });
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  const legacy = new Map([["doc", ["Mare"]]]);
+  const names = entryNames(story, legacy);
+  expect(names.filter((n) => n.entryId === "doc").map((n) => n.name)).toEqual([
+    "Mara",
+    "Mare",
+    "Keeper",
+  ]);
+  expect(
+    listWikiArticles(story, legacy).find((a) => a.key === "actor:a")?.aliases,
+  ).toEqual(["Mare", "Keeper", "Watcher"]);
+  for (const [alias, id, key] of [
+    ["Keeper", "doc", "actor:a"],
+    ["Mare", "doc", "actor:a"],
+    ["Opener", "object:o", "object:o"],
+    ["Port", "entity:e", "entity:e"],
+  ] as const) {
+    const prose = `${alias} spoke.`;
+    expect(mentions(prose, names)).toEqual([
+      { start: 0, end: alias.length, entryId: id },
+    ]);
+    expect(detectProseSuggestions(story, "scene", prose, legacy)).toMatchObject(
+      [{ key, viaAlias: true }],
+    );
+  }
+  expect(detectProseSuggestions(story, "doc", "Keeper", legacy)).toEqual([]);
+  storage.close();
 });
