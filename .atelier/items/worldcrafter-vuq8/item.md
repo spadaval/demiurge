@@ -22,6 +22,7 @@ Keep one autosaved World Scratchpad outside ordinary drafts and automatic model 
 
 ## Done when
 
+- [ ] Create lazily to preserve empty-world import eligibility. Test concurrent offline creation, conflicting legacy document IDs, conflict snapshots, partial sync, direct routes and stale tabs.
 - [ ] Prove unique ownership, recovery after failed writes, sync record coverage, JSON and history round trips and exclusion from active manuscript and model inputs.
 
 ## Scope

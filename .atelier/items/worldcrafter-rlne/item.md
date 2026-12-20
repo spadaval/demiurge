@@ -22,6 +22,8 @@ Give books and chapters durable IDs, titles, synopsis or notes, status and optio
 
 ## Done when
 
+- [ ] Persist an empty book and three empty chapters without placeholder scenes. Move them around populated siblings and verify IDs and placement after migration of a neighboring legacy run, JSON round trip, checkout and a second load. Sibling placement orders empty containers only. A move updates membership and the affected Story.scenes range atomically, leaving telling order unchanged for an empty move.
+- [ ] Verify that unsupported record kinds fail visibly without rewriting the story. Explain how to reload a stale tab and retain an old-format backup before migration.
 - [ ] Migrate complete legacy runs deterministically and idempotently. Test empty, unnamed, repeated and unassigned cases, including planned scenes, and atomic moves with membership, knowledge and disclosure checks.
 - [ ] Round-trip old and new data through both adapters, JSON, CLI, agent commands, demo, checkout and bundle import. Keep legacy outline and timeline records.
 

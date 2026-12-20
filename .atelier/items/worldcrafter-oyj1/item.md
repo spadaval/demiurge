@@ -22,6 +22,8 @@ Trash and restore scenes, articles and loose documents through typed commands wi
 
 ## Done when
 
+- [ ] Route existing writer-facing removal through Trash. Cover the Wiki delete action, CLI and agent removals of scenes and articles (removeScene, removeActor, removeObject and removeEntity wherever exposed). Exercise those entry points and restore the original IDs, prose and inbound references. Do not call withoutRefs or delete the owned document.
+- [ ] Reserve removed identities, suspend continuity warnings for removed targets and exclude legacy fallback matches. Refuse removal if the open document cannot flush and close.
 - [ ] Test repeated operations, failure rollback, linked and open documents, container moves, restore order, persistence, old backups and history.
 - [ ] Verify removed records stay out of drafts, active manuscript selection, context, generation and agent tools. Ensure backup still contains them.
 

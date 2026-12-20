@@ -22,6 +22,7 @@ Let writers create, move and rename empty books and chapters, see planned scenes
 
 ## Done when
 
+- [ ] Use persistent container IDs for folds. Load old sidebar keys safely and verify that renaming or inserting a book cannot toggle a different same-titled book or chapter.
 - [ ] Test three empty chapters, repeated titles, unassigned scenes, first-save failures and duplicate opens. Preserve one document identity through first prose.
 - [ ] Verify independent folds and consistent scene numbering against worldcrafter-4uym and worldcrafter-zqqn, including old saved keys. Record overlap and settle only demonstrated results.
 
