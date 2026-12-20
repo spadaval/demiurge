@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-oyj1
 title: Restore scenes, articles and loose documents with their prose and references
-status: in_review
+status: approved
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
