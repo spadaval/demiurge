@@ -509,7 +509,9 @@ test("one key serves three searchable models independently, with guarded edits a
     );
   });
   expect(query(".model-menu")).toBeNull();
-  expect(document.activeElement).toBe(agent?.querySelector(".model-picker"));
+  expect(document.activeElement).toBe(
+    query('[data-section="defaults"] .model-picker'),
+  );
   expect(services.models.agent.get()?.model).toBe("fake-model");
   await click(button("Test connection", agent));
   await until(() => requests.length > 0, "model probe");
