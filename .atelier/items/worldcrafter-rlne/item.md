@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-rlne
 title: Migrate complete telling order to durable books and chapters
-status: open
+status: building
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-wjxy
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3A63831297-0464-4b71-89c7-56c8c82c68e5
 ready: null
 trivial: null
 caused_by: null
