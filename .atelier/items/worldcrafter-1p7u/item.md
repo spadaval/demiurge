@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-1p7u
 title: Outline empty chapters and start prose on planned scenes
-status: in_review
+status: changes_requested
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
