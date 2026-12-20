@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x5h8
 title: Start a scene on its page in the chosen book or chapter
-status: open
+status: building
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-m0mw
 - worldcrafter-22q8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3A0a1ae77d-6809-402d-9f5b-6e74563df9e2
 ready: null
 trivial: null
 caused_by: null
