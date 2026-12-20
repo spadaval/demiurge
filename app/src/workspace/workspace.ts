@@ -213,8 +213,9 @@ export interface UnsavedWork {
 
 export interface DocumentHold {
   readonly session: ResultAsync<DocumentSession, CommandError>;
-  /** Releasing twice has no effect. */
-  release(): void;
+  /** Resolves after the flush and release, or after scheduling release for
+   * a failed save. Releasing twice has no effect. */
+  release(): Promise<void>;
 }
 
 export interface WorkspaceOptions {
@@ -305,15 +306,6 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     if (scratchpad)
       return connection
         .run((storage) => loadScratchpad(storage))
-        .mapErr(
-          (error): StorageError =>
-            error.kind === "failure" ||
-            error.kind === "not_found" ||
-            error.kind === "read_only" ||
-            error.kind === "ownership_conflict"
-              ? error
-              : { kind: "not_found", collection: "documents", id: documentId },
-        )
         .andThen((doc) =>
           doc === null
             ? errAsync<DocumentSession, StorageError>({
@@ -424,19 +416,19 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   const hold = (documentId: string, scratchpad = false) => {
     const { lease, session } = acquire(documentId, scratchpad);
-    let released = false;
+    let releasing: Promise<void> | undefined;
+    const release = async () => {
+      const loaded = await session;
+      if (loaded.isErr()) return;
+      await loaded.value.flush();
+      releaseOnceSaved(loaded.value, lease);
+    };
     return {
       lease,
       session,
       release() {
-        if (released) return;
-        released = true;
-        void session.then((loaded) => {
-          if (loaded.isErr()) return;
-          void loaded.value.flush().then(() => {
-            releaseOnceSaved(loaded.value, lease);
-          });
-        });
+        releasing ??= release();
+        return releasing;
       },
     };
   };

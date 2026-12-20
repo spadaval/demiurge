@@ -80,6 +80,7 @@ export function openRegisteredWorld(
   open: (options: {
     name: string;
     create: boolean;
+    allowUpgrade?: boolean;
   }) => ResultAsync<StorageAdapter, StorageError> = openIndexedDbStorage,
 ) {
   // Resolution precedes the lock request. Another tab can finish registration
@@ -104,23 +105,25 @@ export function openRegisteredWorld(
       current.id === DEFAULT_WORLD_ID &&
       current.source === "legacy" &&
       current.state === "initializing";
-    const reopen = () => open({ name, create: false });
-    return open({ name, create: initializing && role !== "reader" }).andThen(
-      (storage) => {
-        const registered = initializing
-          ? registry.ready(current.id)
-          : okAsync(current);
-        return registered
-          .andThen((ready) =>
-            registry
-              .select(ready.id)
-              .map(() => ({ world: ready, storage, reopen })),
-          )
-          .mapErr((error) => {
-            storage.close();
-            return error;
-          });
-      },
-    );
+    const access = { name, allowUpgrade: role !== "reader" };
+    const reopen = () => open({ ...access, create: false });
+    return open({
+      ...access,
+      create: initializing && role !== "reader",
+    }).andThen((storage) => {
+      const registered = initializing
+        ? registry.ready(current.id)
+        : okAsync(current);
+      return registered
+        .andThen((ready) =>
+          registry
+            .select(ready.id)
+            .map(() => ({ world: ready, storage, reopen })),
+        )
+        .mapErr((error) => {
+          storage.close();
+          return error;
+        });
+    });
   });
 }

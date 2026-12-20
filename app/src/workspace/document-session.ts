@@ -168,29 +168,15 @@ export function openDocumentSession(
   return options.connection
     .run((storage) =>
       isScratchpadId(documentId)
-        ? loadScratchpad(storage)
-            .mapErr(
-              (error): StorageError =>
-                error.kind !== "failure" &&
-                error.kind !== "not_found" &&
-                error.kind !== "read_only" &&
-                error.kind !== "ownership_conflict"
-                  ? {
-                      kind: "not_found",
-                      collection: "documents",
-                      id: documentId,
-                    }
-                  : error,
-            )
-            .andThen((doc) =>
-              doc === null
-                ? errAsync<StoredDocument, StorageError>({
-                    kind: "not_found",
-                    collection: "documents",
-                    id: documentId,
-                  })
-                : okAsync(doc),
-            )
+        ? loadScratchpad(storage).andThen((doc) =>
+            doc === null
+              ? errAsync<StoredDocument, StorageError>({
+                  kind: "not_found",
+                  collection: "documents",
+                  id: documentId,
+                })
+              : okAsync(doc),
+          )
         : storage.documents.load(documentId),
     )
     .andThen((stored) =>

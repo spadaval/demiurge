@@ -10,7 +10,11 @@
  */
 
 import type { SyncedCollectionName } from "../storage/types";
-import { isScratchpadId } from "../story/scratchpad-id";
+import {
+  hasScratchpadPurpose,
+  isScratchpadId,
+  SCRATCHPAD_ID,
+} from "../story/scratchpad-id";
 import {
   MAX_PULL_BYTES,
   MAX_PULL_CHANGES,
@@ -99,6 +103,20 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
     return integer(row?.rev);
   };
 
+  const heldRecord = (
+    collection: SyncedCollectionName,
+    key: string,
+  ): unknown => {
+    const [held] = [
+      ...sql.exec(
+        "SELECT record FROM records WHERE collection = ? AND key = ?",
+        collection,
+        key,
+      ),
+    ];
+    return typeof held?.record === "string" ? JSON.parse(held.record) : null;
+  };
+
   const apply = (
     deviceId: string,
     change: PushChange,
@@ -122,38 +140,31 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
     if (heldRev !== null && heldRev !== change.baseRev) {
       return { status: "conflict", collection, key, serverRev: heldRev };
     }
-    // A current revision still cannot change which owner the reserved ID belongs to.
-    // This also protects against an older editor saving without the purpose marker.
+    // Each change gets its own result, even in one push. The document
+    // comes first. Its conflict must not let a later owner claim legacy prose.
+    const collision = (): PushResult => ({
+      status: "rejected",
+      collection,
+      key,
+      reason:
+        "The World Scratchpad ownership conflicts with stored writing. The server copy was kept. Export backups before resolving this collision.",
+    });
     if (
-      collection === "documents" &&
-      isScratchpadId(key) &&
+      collection === "storyRecords" &&
+      key === "scratchpad" &&
       change.record !== null &&
-      heldRev !== null
-    ) {
-      const [held] = [
-        ...sql.exec(
-          "SELECT record FROM records WHERE collection = ? AND key = ?",
-          collection,
-          key,
-        ),
-      ];
-      if (typeof held?.record === "string") {
-        const previous: unknown = JSON.parse(held.record);
-        if (
-          typeof previous === "object" &&
-          previous !== null &&
-          Reflect.get(previous, "purpose") !==
-            Reflect.get(change.record, "purpose")
-        ) {
-          return {
-            status: "rejected",
-            collection,
-            key,
-            reason:
-              "The World Scratchpad reserved ID belongs to different prose. The server copy was kept; export backups before resolving this collision.",
-          };
-        }
-      }
+      !hasScratchpadPurpose(heldRecord("documents", SCRATCHPAD_ID))
+    )
+      return collision();
+    if (collection === "documents" && isScratchpadId(key)) {
+      const pad = hasScratchpadPurpose(change.record);
+      if (
+        heldRev !== null &&
+        hasScratchpadPurpose(heldRecord(collection, key)) !== pad
+      )
+        return collision();
+      if (!pad && heldRecord("storyRecords", "scratchpad") !== null)
+        return collision();
     }
     const serverRev = nextRev();
     [

@@ -124,3 +124,33 @@ describe("Worker routing", () => {
     expect(two).toEqual({ changes: [], cursor: 0, more: false });
   });
 });
+
+test("sync refuses Scratchpad prose under an ordinary document key before it enters the ledger", async () => {
+  const { env } = inProcessWorker();
+  const result = await handleRequest(
+    post("/api/sync/default/push", {
+      deviceId: "a",
+      changes: [
+        {
+          collection: "documents",
+          key: "scene",
+          baseRev: 0,
+          deletedAt: null,
+          record: {
+            id: "scene",
+            purpose: "world-scratchpad",
+            title: "Ideas",
+            content: [],
+            updatedAt: 1,
+          },
+        },
+      ],
+    }),
+    env,
+    allowAll,
+  );
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({
+    error: "changes[0].record.purpose: invalid Scratchpad identity",
+  });
+});

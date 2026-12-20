@@ -94,7 +94,7 @@ export function Rail({
         <WorldSection />
         <Link
           to="/scratchpad"
-          className="overview-link"
+          className="overview-link scratchpad-link"
           data-current={active === SCRATCHPAD_TAB || undefined}
         >
           <FileText size={17} aria-hidden="true" /> World Scratchpad

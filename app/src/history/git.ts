@@ -20,6 +20,7 @@ import {
   parseWorldFile,
   WORLD_FILE_FORMAT,
   WORLD_FILE_VERSION,
+  worldFileVersion,
 } from "~/storage/world-file";
 
 const encoder = new TextEncoder();
@@ -116,7 +117,10 @@ export async function documentTree(
   previous?: string,
 ) {
   const root: TreeEntry[] = [];
-  const manifest = { format: WORLD_FILE_FORMAT, version: WORLD_FILE_VERSION };
+  const manifest = {
+    format: WORLD_FILE_FORMAT,
+    version: worldFileVersion(records),
+  };
   root.push(
     blob("world.json", await writeBlob({ ...git, blob: json(manifest) })),
   );
@@ -186,6 +190,7 @@ export async function readWorld(
     COLLECTION_NAMES.map((name) => [name, []]),
   );
   const names = new Set<string>();
+  let version: number | undefined;
   for (const dir of root) {
     if (names.has(dir.path)) throw new Error("Duplicate Git path");
     names.add(dir.path);
@@ -197,9 +202,10 @@ export async function readWorld(
         !("format" in manifest) ||
         manifest.format !== WORLD_FILE_FORMAT ||
         !("version" in manifest) ||
-        manifest.version !== WORLD_FILE_VERSION
+        (manifest.version !== 3 && manifest.version !== WORLD_FILE_VERSION)
       )
         throw new Error("Unsupported World manifest");
+      version = manifest.version;
       continue;
     }
     const name = COLLECTION_NAMES.find((n) => n === dir.path);
@@ -226,7 +232,7 @@ export async function readWorld(
   const result = parseWorldFile(
     JSON.stringify({
       format: WORLD_FILE_FORMAT,
-      version: WORLD_FILE_VERSION,
+      version,
       records,
     }),
   );

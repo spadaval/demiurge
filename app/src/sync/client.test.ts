@@ -631,6 +631,51 @@ for (const [adapter, makeStorage] of ADAPTERS) {
     expect(await ok(phone.storage.documents.load(SCRATCHPAD_ID))).toEqual(
       legacy,
     );
+
+    await ok(phone.sync());
+    expect(
+      (await ok(phone.storage.storyRecords.list())).some(
+        (r) => r.id === "scratchpad",
+      ),
+    ).toBe(false);
+    expect(laptop.pushResults).toContainEqual(
+      expect.objectContaining({
+        collection: "storyRecords",
+        key: "scratchpad",
+        status: "rejected",
+      }),
+    );
+  });
+
+  test(`${adapter}: an owner arriving before revised Scratchpad text never claims unrelated prose`, async () => {
+    const { laptop, phone } = await devices(makeStorage);
+    const pad = {
+      ...scene("Original"),
+      id: SCRATCHPAD_ID,
+      purpose: "world-scratchpad" as const,
+    };
+    const legacy = { ...scene("Legacy"), id: SCRATCHPAD_ID };
+    await ok(addScratchpadDocument(laptop.storage, pad));
+    await ok(phone.storage.documents.save(legacy));
+    await ok(laptop.sync());
+    await ok(
+      laptop.storage.documents.save({
+        ...pad,
+        content: scene("Edited").content,
+      }),
+    );
+    await ok(laptop.sync());
+    expect((await phone.sync())._unsafeUnwrapErr().kind).toBe(
+      "ownership_collision",
+    );
+    expect(
+      (await ok(phone.storage.storyRecords.list())).some(
+        (r) => r.id === "scratchpad",
+      ),
+    ).toBe(false);
+    expect(await ok(phone.storage.documents.load(SCRATCHPAD_ID))).toEqual(
+      legacy,
+    );
   });
 }
 
@@ -684,4 +729,47 @@ for (const [adapter, makeStorage] of ADAPTERS) {
       );
     });
   }
+}
+
+for (const [adapter, makeStorage] of ADAPTERS) {
+  test(`${adapter}: an older unrelated deletion cannot remove an independently created Scratchpad`, async () => {
+    const { laptop, phone } = await devices(makeStorage);
+    await ok(
+      phone.storage.documents.save({
+        ...scene("Legacy draft"),
+        id: SCRATCHPAD_ID,
+      }),
+    );
+    await ok(phone.sync());
+    await ok(phone.storage.documents.delete(SCRATCHPAD_ID));
+    await ok(phone.sync());
+    const pad = {
+      ...scene("New writing"),
+      id: SCRATCHPAD_ID,
+      purpose: "world-scratchpad" as const,
+    };
+    await ok(addScratchpadDocument(laptop.storage, pad));
+    expect((await laptop.sync())._unsafeUnwrapErr().kind).toBe(
+      "ownership_collision",
+    );
+    expect(await ok(loadScratchpad(laptop.storage))).toEqual(pad);
+    expect(await snapshotsOf(laptop.storage, SCRATCHPAD_ID)).toEqual([]);
+  });
+  test(`${adapter}: a current revision cannot delete a server Scratchpad`, async () => {
+    const { laptop, phone } = await devices(makeStorage);
+    const pad = {
+      ...scene("Keep this"),
+      id: SCRATCHPAD_ID,
+      purpose: "world-scratchpad" as const,
+    };
+    await ok(addScratchpadDocument(laptop.storage, pad));
+    await ok(laptop.sync());
+    await ok(phone.sync());
+    await ok(phone.storage.documents.delete(SCRATCHPAD_ID));
+    expect((await ok(phone.sync())).rejected).toMatchObject([
+      { key: SCRATCHPAD_ID },
+    ]);
+    await ok(laptop.sync());
+    expect(await ok(loadScratchpad(laptop.storage))).toEqual(pad);
+  });
 }

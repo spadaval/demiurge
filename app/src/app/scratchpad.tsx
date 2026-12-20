@@ -14,11 +14,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { createStore } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import {
-  describeCommandError,
-  describeReadOnly,
-  describeSaveStatus,
-} from "./environment";
+import { describeCommandError, describeSaveStatus } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 
@@ -45,17 +41,17 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
     hold ??= workspace.holdScratchpad();
     const loaded = await hold.session;
     if (loaded.isErr()) {
-      hold.release();
+      await hold.release();
       hold = null;
       problem(describeCommandError(loaded.error));
       return;
     }
     const session = loaded.value;
     if (draft && session.editor !== draft && !workspace.readOnly) {
-      hold.release();
+      await hold.release();
       hold = null;
       problem(
-        "The first edit is still in memory. The document could not take its editor. Close and reopen the Scratchpad after saving a backup.",
+        "Demiurge couldn’t start autosave. Keep this tab open. Copy your ideas somewhere safe or free up space and try again.",
       );
       return;
     }
@@ -66,18 +62,22 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
       session,
       problem:
         session.readOnlyReason?.kind === "no_snapshot"
-          ? describeReadOnly(session.readOnlyReason)
+          ? "The Scratchpad is read-only because a recovery copy couldn’t be saved. Free up space and try again."
           : null,
     });
     await session.flush();
   };
   const save = (): Promise<void> => {
     if (writing) return writing;
-    if (handed && state.get().session?.readOnlyReason?.kind === "no_snapshot") {
-      hold?.release();
-      hold = null;
-      handed = false;
-      writing = attach().finally(() => {
+    if (state.get().session?.readOnlyReason?.kind === "no_snapshot") {
+      // Dispose the failed session before acquiring a new lease. Otherwise
+      // the workspace returns the same read-only editor on every retry.
+      writing = (async () => {
+        await hold?.release();
+        hold = null;
+        handed = false;
+        await attach();
+      })().finally(() => {
         writing = null;
       });
       return writing;
@@ -107,7 +107,7 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
           problem(
             saved.error.kind === "invalid_story"
               ? saved.error.message
-              : "The Scratchpad was not saved. Try saving again.",
+              : "The Scratchpad was not saved. Keep this tab open.",
           );
           return;
         }
@@ -126,7 +126,7 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
       const loaded = await loadScratchpad(bible.storage);
       if (loaded.isErr()) {
         problem(
-          loaded.error.kind === "invalid_story"
+          loaded.error.kind === "ownership_conflict"
             ? loaded.error.message
             : "The Scratchpad could not be loaded. Try again.",
         );
@@ -157,7 +157,7 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
     hasUnsavedChanges: () =>
       writing !== null ||
       (!handed && draft !== null && (created || draftChanged())),
-    flush: save,
+    flush: () => writing ?? (handed ? Promise.resolve() : save()),
   });
   return { state, open, save };
 }
@@ -177,7 +177,7 @@ export function ScratchpadPage({ live }: { live: boolean }) {
         </p>
       </header>
       <div className="article-prose">
-        {session && (
+        {session && !problem && (
           <>
             <p className="article-status">
               <SaveStatusLine session={session} />
@@ -209,11 +209,12 @@ export function ScratchpadPage({ live }: { live: boolean }) {
             {problem}{" "}
             <button
               type="button"
+              className="button scratchpad-retry"
               onClick={() => {
                 void (editor ? scratchpad.save() : scratchpad.open());
               }}
             >
-              Try saving again
+              {editor ? "Try saving again" : "Try opening again"}
             </button>
           </p>
         )}

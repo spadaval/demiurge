@@ -56,6 +56,7 @@ import {
   isScratchpadId,
   SCRATCHPAD_ID,
   SCRATCHPAD_PURPOSE,
+  validScratchpadOwnerKey,
 } from "./scratchpad-id";
 import {
   newStory,
@@ -269,6 +270,8 @@ export function storyFromRecords(
         `record ${record.id} has unsupported kind ${record.kind}. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.`,
       );
     }
+    if (!validScratchpadOwnerKey(record.id, record.kind))
+      return invalid("The Scratchpad owner must use its reserved record key.");
     lists.get(record.kind)?.push(record.data);
   }
   const all = (kind: StoryRecordKind) => lists.get(kind) ?? [];
@@ -475,6 +478,19 @@ function saveNow(
   now: number,
   alongside: readonly BatchWrite[] = [],
 ) {
+  if (
+    alongside.some(
+      (w) =>
+        w.kind === "saveDocument" &&
+        w.record.purpose !== undefined &&
+        !isScratchpadId(w.record.id),
+    )
+  ) {
+    return errAsync<StorySaved, StoryStoreError>({
+      kind: "invalid_story",
+      message: "Scratchpad prose cannot become scene or article text.",
+    });
+  }
   return storyToRecords(story)
     .asyncAndThen((next) =>
       storage.storyRecords.list().andThen((stored) =>
@@ -895,8 +911,10 @@ export function scratchpadHasOtherOwner(story: Story): boolean {
 /** Both halves must be present and agree. Missing halves are unknown, not empty. */
 export function loadScratchpad(
   storage: StorageAdapter,
-): ResultAsync<StoredDocument | null, StoryStoreError> {
-  return serialised(storage, () => loadScratchpadNow(storage), onThrow);
+): ResultAsync<StoredDocument | null, StorageError> {
+  return serialised(storage, () => loadScratchpadNow(storage), onThrow).mapErr(
+    scratchpadError,
+  );
 }
 
 function loadScratchpadNow(
@@ -991,16 +1009,17 @@ export function saveScratchpadWrites(
           : storage.batch(writes).map(() => undefined),
       ),
     onThrow,
-  ).mapErr(
-    (error): StorageError =>
-      error.kind !== "failure" &&
-      error.kind !== "not_found" &&
-      error.kind !== "read_only" &&
-      error.kind !== "ownership_conflict"
-        ? {
-            kind: "ownership_conflict",
-            message: error.message,
-          }
-        : error,
-  );
+  ).mapErr(scratchpadError);
+}
+
+function scratchpadError(error: StoryStoreError): StorageError {
+  switch (error.kind) {
+    case "failure":
+    case "not_found":
+    case "read_only":
+    case "ownership_conflict":
+      return error;
+    default:
+      return { kind: "ownership_conflict", message: error.message };
+  }
 }

@@ -152,6 +152,9 @@ test("an orphan reserved document is quarantined from Drafts and the direct rout
   expect(view.querySelector('[aria-label="Scratchpad text"]')).toBeNull();
   expect(view.textContent).not.toContain("Private idea");
   expect(view.textContent).toContain("Existing prose was kept");
+  expect(
+    view.querySelector(".article-prose [role=alert] button")?.textContent,
+  ).toBe("Try opening again");
   expect(view.querySelector("#sidebar-drafts")).toBeNull();
   expect(
     (await storage.documents.load(SCRATCHPAD_ID))._unsafeUnwrap().purpose,

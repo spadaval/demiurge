@@ -42,16 +42,27 @@ Reserved IDs stay out of Drafts, manuscript prose and Wiki migration/reconciliat
 
 Two genuine offline pads converge through the existing conflict snapshot. A pad versus unrelated reserved-ID prose stops sync before either is replaced. The Worker also rejects purpose changes at a current revision, protecting the server copy against older editors that omit the marker. The in-process Worker tests cover both sync orders and a racing stale push; no live service was used.
 
-Validation:
+### Lead follow-up after round one
 
-- `bun run check` in `app` passes TypeScript, Biome and all 2,355 tests across 125 files.
-- Memory and IndexedDB tests cover atomic creation/refusal, failure recovery, partial ownership and JSON round trips. Git checkpoint restore keeps the owner, purpose, prose and conflict snapshot together.
-- Added app tests cover first-edit handoff, direct routes, orphan quarantine and one editor across panes at 400, 860 and 1600px. The existing sheet styles supply the phone layout.
-- The lighthouse TypeScript fixture and sync tests cover every current story record kind. The historical JSON, document fixtures and bundle remain unchanged.
-- `git diff --check`, the staged diff, `atelier check` and `atelier check --staged` were checked before committing.
+I took over after reproducing the two review failures and an ownership error that looked like a missing document. Six new regression cases failed on the submitted code. Retry now waits for the old read-only session to release before acquiring a new editor. A single alert explains how to retry. Reads and saves preserve the ownership error. The client checks for unrelated local prose before applying the owner, even if an edit puts the owner first in revision order. The Worker refuses an owner when its document lost a race to unrelated prose.
 
-Limits: reserved-ID collisions require backups and explicit repair; the app does not rename or combine unrelated prose. New Scratchpad backups contain an additive owner kind and document purpose that old builds must refuse rather than discard. Live cross-device sync, device-wipe recovery and visual taste were not tested. The owner should judge the reused sheet/sidebar styling; no browser or dev server was started. No Process, discussion UI or overview redesign was added. The lead owns independent review and landing.
+Three further trials changed the implementation.
 
-Exact reviewer task:
+- In a modified Lighthouse backup, marking the Arrival document as Scratchpad prose let its text reach a scene agent packet. File, history, sync and compound command checks now reject the wrong identity. A second owner key is also invalid.
+- A synced deletion of unrelated legacy prose could displace new writing into a local snapshot and leave the owner behind. Sync now stops before that deletion can replace a marked document.
+- A browser tab running the previous build refused a backup with a marked document but showed the same writing in Drafts when it opened the database directly. IndexedDB v7 keeps all stores intact and prevents v6 clients from opening an upgraded world. This affects every world opened in the updated build. Save an old-format export before upgrading if an older client still needs it. JSON and Git manifests use v4 for worlds containing either Scratchpad record. Other worlds continue writing v3.
 
-Review `worldcrafter-vuq8` independently with Gemini 4 Neon. Run `atelier status`, read `AGENTS.md`, run `atelier review worldcrafter-vuq8`, and read the item, the `worldcrafter-o2wm` mission and its decisions. Inspect the submitted diff and fact-check the report. Reproduce reserved-ID quarantine in Drafts, direct routes and legacy/split saved tabs; stale scene links through `storedProse`; valid legacy context before/after `prepareWiki` and through invalid-bible fallback; new attachments and stale held-session saves; two real offline pads with a conflict snapshot; pad-versus-legacy collisions in both sync orders, stale pushes and current revisions; partial owner arrivals, first-write/snapshot failures, JSON/history restore and all-record-kind sync. Confirm unrelated prose survives and no Scratchpad bytes reach automatic model requests or a stale generation resend. Run `bun run check` in `app` and Atelier checks. Record actionable findings and an Atelier verdict. Do not push, merge, deploy, delegate or close backlog items. The lead handles fixes and landing.
+### Evidence
+
+- In Chromium I opened an updated reader while a v6 writer held the lock. The writer saved one more edit and closed. The updated app upgraded in place with every document unchanged. In the reverse direction, v6 could open neither the upgraded world nor a direct document link. The previous app refused a v4 file before allocating another world.
+- At 320, 860 and 1400px, focusing created no records. Typing and reloading restored one document and owner. A second tab stayed read-only. Desktop split panes showed one writer with a live mirror. The link and retry action measured 44px high on narrow screens. Legacy and split tab restores kept a control draft visible and excluded orphaned Scratchpad prose.
+- At 320px I aborted first writes and recovery snapshots. The departure warning remained and retry preserved additional typing across reload. For an existing pad, a single alert cleared on retry and a subsequent edit reached storage. Holding the first transaction callback while leaving and reopening also kept all three edits.
+- Memory and IndexedDB trials covered both sync orders for independent pads and for a collision with unrelated prose. The former retained both texts across JSON restore, including the local conflict snapshot. The latter preserved both originals. Starter data and pinned v1, v2 and v3 imports matched their pre-change exports on both adapters. Git verified the pinned bundle. Tests also import one bundle containing checkpoints before and after Scratchpad creation.
+
+Reserved-ID collisions need backups and explicit repair. Physical phones, live sync, deployed service workers and recovery from a device wipe remain unverified. The mixed-version trial used Web Locks. Browsers without them still cannot coordinate two writers. Visual judgment remains with the owner.
+
+The final `bun run check` passed TypeScript, Biome and 2,368 tests across 125 files.
+
+### Reviewer task
+
+Review the entire item against the mission and decisions. Reproduce the existing-pad snapshot retry, stale push and owner-first pull. Check both clients and the Worker for collisions, including a legacy deletion. Verify v6 writer protection, token-checked recovery, marker validation and mixed Git history. Check automatic context, failure paths and phone controls. Run `bun run check` in `app` and the Atelier checks. Record the verdict only. Leave merge, push and backlog decisions to the lead.

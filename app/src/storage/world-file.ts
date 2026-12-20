@@ -30,6 +30,11 @@
 
 import { err, errAsync, ok, type Result, type ResultAsync } from "neverthrow";
 import {
+  isScratchpadId,
+  SCRATCHPAD_PURPOSE,
+  validScratchpadOwnerKey,
+} from "../story/scratchpad-id";
+import {
   type AnnotationRecord,
   COLLECTION_NAMES,
   type CollectionName,
@@ -56,9 +61,16 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
 /**
  * 1: every collection up to `storyRecords`. 2: adds `agentRecords`; a version
  * 1 file reads as having none. 3: adds `talkRecords`; an older file reads as
- * having none.
+ * having none. 4: Scratchpad ownership changes the document shape. Write
+ * v3 for ordinary worlds, including old checkpoints with no Scratchpad.
  */
-export const WORLD_FILE_VERSION = 3;
+export const WORLD_FILE_VERSION = 4;
+export function worldFileVersion(records: WorldRecords) {
+  return records.documents.some((d) => d.purpose !== undefined) ||
+    records.storyRecords.some((r) => r.kind === "scratchpad")
+    ? WORLD_FILE_VERSION
+    : 3;
+}
 
 /** The collections a file of each version holds. */
 const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
@@ -67,6 +79,7 @@ const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
   ),
   2: COLLECTION_NAMES.filter((name) => name !== "talkRecords"),
   3: COLLECTION_NAMES,
+  4: COLLECTION_NAMES,
 };
 
 /** A world file that can't be read: `path` locates the problem, e.g. `records.documents[2].title`. */
@@ -94,7 +107,7 @@ export function exportWorld(
 export function serializeWorldFile(records: WorldRecords): string {
   return JSON.stringify({
     format: WORLD_FILE_FORMAT,
-    version: WORLD_FILE_VERSION,
+    version: worldFileVersion(records),
     records,
   });
 }
@@ -161,7 +174,17 @@ export function parseWorldFile(
   }
   const keys = checkKeys(value, ["format", "version", "records"], "");
   if (keys.isErr()) return err(keys.error);
-  return checkRecords(value.records, names);
+  const records = checkRecords(value.records, names);
+  if (
+    records.isOk() &&
+    value.version !== WORLD_FILE_VERSION &&
+    worldFileVersion(records.value) === WORLD_FILE_VERSION
+  )
+    return invalid(
+      "version",
+      "Scratchpad records require world file version 4",
+    );
+  return records;
 }
 
 // ------------------------------------------------------------------ checks
@@ -273,6 +296,27 @@ const book = shape<OutlineBook>({
   chapters: arrayOf(chapter),
 });
 
+const documentShape = shape<StoredDocument>(
+  {
+    id: string,
+    title: string,
+    content: json,
+    purpose: expect(
+      (v) => v === undefined || v === SCRATCHPAD_PURPOSE,
+      "expected world-scratchpad or absent",
+    ),
+    updatedAt: time,
+  },
+  ["purpose"],
+);
+
+const storyRecordShape = shape<StoredStoryRecord>({
+  id: string,
+  kind: string,
+  data: json,
+  updatedAt: time,
+});
+
 /** Each collection's record check and key. */
 const COLLECTIONS: {
   readonly [Name in CollectionName]: {
@@ -281,19 +325,15 @@ const COLLECTIONS: {
   };
 } = {
   documents: {
-    check: shape<StoredDocument>(
-      {
-        id: string,
-        title: string,
-        content: json,
-        purpose: expect(
-          (v) => v === undefined || v === "world-scratchpad",
-          "expected world-scratchpad or absent",
-        ),
-        updatedAt: time,
-      },
-      ["purpose"],
-    ),
+    check: (value, path) =>
+      documentShape(value, path).andThen((doc) =>
+        doc.purpose === undefined || isScratchpadId(doc.id)
+          ? ok(doc)
+          : invalid(
+              join(path, "purpose"),
+              "only the reserved Scratchpad document can have a purpose",
+            ),
+      ),
     key: (record) => record.id,
   },
   worldEntries: {
@@ -350,12 +390,12 @@ const COLLECTIONS: {
     key: (record) => record.id,
   },
   storyRecords: {
-    check: shape<StoredStoryRecord>({
-      id: string,
-      kind: string,
-      data: json,
-      updatedAt: time,
-    }),
+    check: (value, path) =>
+      storyRecordShape(value, path).andThen((record) =>
+        validScratchpadOwnerKey(record.id, record.kind)
+          ? ok(record)
+          : invalid(join(path, "id"), "invalid Scratchpad owner key"),
+      ),
     key: (record) => record.id,
   },
   agentRecords: {

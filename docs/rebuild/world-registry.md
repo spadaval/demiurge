@@ -64,6 +64,13 @@ empty replacement. Existing older databases may still upgrade in place. Only
 first use and deliberate creation may initialize storage. Missing storage is
 reported in startup, import, connection status or History, as appropriate.
 
+IndexedDB version 7 keeps the version 6 stores and data in place. Opening a
+world in this build prevents an older build from treating private Scratchpad
+writing as an ordinary draft. An updated reader that finds an older writer
+leaves its connection open. Save and close the older tab, then reload to
+upgrade. Recovering an interrupted creation checks its token inside the upgrade
+transaction, so a mismatch rolls back the version change too.
+
 Checkout handoffs store `{ worldId, ticket }` in sessionStorage and pin that ID
 in the URL. Startup consumes them once and rejects another world's ticket
 before checkout writes. Old unbound tickets are accepted only for default.
