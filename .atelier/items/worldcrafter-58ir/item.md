@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-58ir
 title: Decide whether Import JSON may replace a world that already has content
-status: open
+status: done
 mission: null
 labels:
 - settings
@@ -30,8 +30,12 @@ On 20 December 2026 the owner ruled out all in-place JSON import once multiple w
 ## Done when
 
 - [x] Record the decision and remove the needs-human label.
-- [ ] Record it in DESIGN.md with worldcrafter-wjxy. The switcher and import items worldcrafter-lelf and worldcrafter-ebkm own implementation.
+- [x] Record it in DESIGN.md with worldcrafter-wjxy. The switcher and import items worldcrafter-lelf and worldcrafter-ebkm own implementation.
 
 ## Scope
 
 The decision rules out replacement. No destructive implementation is needed.
+
+## Report
+
+The owner ruled out all in-place JSON imports for multi-world. DESIGN.md records the decision at c95a650. The switcher (worldcrafter-lelf) must allocate a new world even when the current world is empty. Preview belongs to worldcrafter-ebkm.
