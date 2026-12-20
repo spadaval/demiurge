@@ -50,6 +50,7 @@ On viewports `<= 860px`, opening the world switcher from the sidebar drawer leav
 ## Finding 3: Useful: Import JSON… in WorldChooser bypasses busy state and notice clearing during departure flush
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Import shares the busy state and departure guards. Keep world returns focus to Remove.
 
 In `app/src/app/world-chooser.tsx:400-417`, clicking `Import JSON…` calls `guard.leave(go)` directly instead of going through the busy/running lifecycle used by `run()`. While `guard.leave` is flushing prose and article drafts, `busy` stays `false` (`aria-busy="false"`), leaving other chooser actions clickable, and an earlier `notice` (such as `"World saved."`) is not cleared when import entry is blocked by a guard. Routing `Import JSON…` through the same busy/notice-clearing state—and disabling `WorldDialog`'s close button / `onCancel` while a departure flush is in flight—keeps the modal consistent with the `inert` workspace behind it. (Similarly, clicking `Keep world` at `world-chooser.tsx:365` drops focus instead of returning it to the row's `Remove` button the way rename's `Cancel` does.)
 
