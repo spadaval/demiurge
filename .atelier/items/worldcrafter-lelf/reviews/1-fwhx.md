@@ -69,5 +69,6 @@ Checking Web Locks availability before `registry.allocate` (and adjusting the mi
 ## Finding 5: Useful: acquireWriterLease.release() awaits an uncaught locks.request promise
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Temporary lease release awaits the handled lock request even after a late rejection.
 
 In `app/src/workspace/writer-lock.ts:45-64`, `void request.catch(() => resolve(unlocked("unguarded")))` suppresses an unhandled rejection on `request`, but `release()` awaits the raw `request` promise. If `navigator.locks.request` rejects after granting the lock (for example, if a browser aborts the lock), `await lease.release()` in `finally` blocks (`world-management.ts:72`, `main.tsx:134`) will reject and throw rather than completing cleanup cleanly. Storing `const settled = request.catch(() => { resolve(unlocked("unguarded")); })` and awaiting `settled` in `release()` keeps `release()` non-throwing.
