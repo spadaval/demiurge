@@ -200,6 +200,9 @@ test("the labelled new-world form creates a named identity and navigates to its 
       container?.querySelector(".world-chooser")?.getAttribute("aria-busy") ===
       "false",
   );
+  // A second click while navigation is pending cannot create another copy.
+  expect(button("Create world").disabled).toBe(true);
+  expect(input.value).toBe("");
   const row = (await f.registry.list())._unsafeUnwrap()[0];
   expect(row).toMatchObject({ name: "A second sky", state: "active" });
   expect(new URL(navigated[0] ?? "").searchParams.get("world")).toBe(

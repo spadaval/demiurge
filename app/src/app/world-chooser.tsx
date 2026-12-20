@@ -224,6 +224,9 @@ export function WorldChooser({
         setEditing(null);
         setRemoving(null);
         if (leave) {
+          // The recovery page has no workspace guard. Consume a successful
+          // creation before enabling the form again during navigation.
+          setName("");
           navigate(worldUrl(window.location.href, result.value.id));
           return true;
         }

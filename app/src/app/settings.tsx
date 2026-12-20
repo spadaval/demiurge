@@ -126,9 +126,14 @@ function WorldFileSettings() {
     <div className="settings">
       <h2>World File</h2>
       <p className="settings-lede">
-        Export your writing and world records as one JSON backup. Import opens a
-        separate page and creates a new world. Existing worlds stay intact.
-        Provider credentials stay in this browser.
+        Export your writing, world records and document snapshots as one JSON
+        backup. Import lets you review the file and name a copy, then creates a
+        new world. Existing worlds stay intact.
+      </p>
+      <p className="settings-lede">
+        JSON does not include Git checkpoints or branches. An imported copy
+        starts its own Git history. Provider connections and credentials are
+        excluded.
       </p>
       <div className="settings-actions settings-file-actions">
         <button

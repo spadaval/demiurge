@@ -723,6 +723,11 @@ test("Import JSON… can create another world from a read-only source", async ()
   expect(button("Import JSON…", file)?.disabled).toBe(false);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
   expect(file?.textContent).toContain("creates a new world");
+  expect(file?.textContent).toContain("review the file and name a copy");
+  expect(file?.textContent).toContain(
+    "JSON does not include Git checkpoints or branches",
+  );
+  expect(file?.textContent).toContain("starts its own Git history");
 });
 
 test("Back restores the default Settings section", async () => {
