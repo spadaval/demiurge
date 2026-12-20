@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2kjt
 title: Keep Manuscript and World primary and give Versions a permanent workspace control
-status: building
+status: in_review
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
