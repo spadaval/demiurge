@@ -53,6 +53,7 @@ When `createPageField` was extracted from `world-home.ts`, `save()` changed `dir
 ## Finding 4: Useful: Folder tabs display the Talk `MessagesSquare` icon in the tab strip
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. The tab renders a folder icon with regression coverage in folder-page.app.test.tsx.
 
 `TabIcon` in `app/src/app/view-icons.tsx:24-42` falls through to `isSheetTab(tab) ? MessagesSquare : FileText` for sheet tabs that are not Settings, Overview, World, or Scratchpad. Because `folderTab(id)` is `sheet:folder/<id>`, every open Wiki folder tab shows the chat-bubbles Talk icon instead of a folder icon (e.g., `Folder` from `lucide-react`).
 
