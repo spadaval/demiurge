@@ -18,6 +18,12 @@ created_at: 2026-12-20T01:42:27.626Z
 
 ## Goal
 
+Save one connection and choose a different model from it for Writing, Agent & Talk and Brainstorm.
+
 ## Ready for review
+
+- [ ] The provider editor manages a list of model IDs and a default. Existing connections and assignments still work.
+- [ ] One searchable picker per role lets writers browse providers and choose models independently. Off, read-only settings, save and discard still work.
+- [ ] Check reloads, model removal, request selection, keyboard and narrow layouts. Update the guides and run the app checks.
 
 ## Scope
