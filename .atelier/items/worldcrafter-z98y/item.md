@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-z98y
 title: Start a character or article on its sheet in the chosen folder
-status: building
+status: in_review
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
