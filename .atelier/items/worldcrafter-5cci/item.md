@@ -17,6 +17,16 @@ created_at: 2026-12-20T11:49:14.098Z
 
 ## Goal
 
-## Ready for review
+The first page a writer sees should explain this world, offer a way back to the last scene and keep useful notes close. Reuse the existing Home sheet and Overview address.
+
+## Done when
+
+- [ ] Open an empty world, the demo and a populated world from the root and /overview. Cover restored panes, preview promotion on edit, Back and the old /world inspector routes. Check the current link against the focused page.
+- [ ] Rename through the world registry. The sheet, switcher and tab title agree after either rename path and after reload. Refusal leaves the old name intact. An older checkout leaves the local name alone. Preserve demo and reader restrictions.
+- [ ] Edit, clear and reload summary, premise, genre, style, tense, POV and era notes independently through existing commands. Verify two panes, a held write, a rejected edit, tab replacement and guarded departure to another world or version. Keep failed input visible and recoverable without overwriting newer fields.
+- [ ] Retain Continue and existing creation, Talk and settings paths. Link the World Scratchpad, active Wiki entries and recent writing. Handle empty, planned-only and failing reads. Exclude hidden material, loose ownership collisions and Scratchpad text. Check titles and recency after edits.
+- [ ] Exercise keyboard and narrow layouts through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
 
 ## Scope
+
+Establish page edit and focus behavior through this one working path. Keep the existing creation actions until their direct replacements land. Folder rows can link to their own sheets once worldcrafter-3oqu lands.

@@ -18,6 +18,16 @@ created_at: 2026-12-20T11:49:32.867Z
 
 ## Goal
 
-## Ready for review
+Give writers a visible way to undo removal of an article, a scene or an unattached draft.
+
+## Done when
+
+- [ ] Add a Trash utility sheet with stable saved tabs, typed titles, clear empty, loading, unavailable and failure states. Show missing owners honestly. Never open a hidden editor. Keep ordinary readers on the active view.
+- [ ] Offer clear, cancellable Move to Trash actions for all Wiki article kinds, planned and written scenes and loose drafts. Verify guards for generation, pending titles, failed saves, unresolved first prose, reader mode and another pane. Restore open work if removal fails.
+- [ ] Restore one identity through typed commands. Exercise a stale list, repeated clicks, remote changes, retry, reload and late-arriving prose. Preserve current prose, ownership, suspended references and placement. No edits to unrelated or newly changed records.
+- [ ] Check stale links, Drafts, recents, folder and container pages, lookup and model context while removed and after restore. Exclude Scratchpad and owned prose from loose actions. Keep world recovery separate.
+- [ ] Verify keyboard and phone use through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
 
 ## Scope
+
+Use per-identity markers and the existing removal guard. No live preview of removed prose, empty-Trash action, purge, folder removal redesign or world deletion.

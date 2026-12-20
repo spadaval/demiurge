@@ -19,6 +19,16 @@ created_at: 2026-12-20T11:50:39.775Z
 
 ## Goal
 
-## Ready for review
+Let a writer start a character or Wiki article with one action and type immediately in its title.
+
+## Done when
+
+- [ ] Replace the Cast character form and sidebar article form at all entry points, including World home and folder collections. Keep each existing kind reachable. Carry explicit kind, parent or root and inherited defaults. Verify repeated names and a moved or missing folder.
+- [ ] Open one kept article sheet with its title selected. Keep a usable untitled record if the writer moves away. Test Enter, immediate typing, drawer closing, no focus theft after navigating away and split panes. Ordinary navigation must not select the title.
+- [ ] Edit article summary, authored aliases, tags and status without changing notes, merge redirects or hidden links. Check clearing optional fields and a rejected save across tab changes.
+- [ ] Verify no duplicate identity or orphaned prose under double activation, storage failure, stale reads, retry and reload. Reuse the held-refresh checks from worldcrafter-m0mw. Respect reader restrictions.
+- [ ] Verify keyboard and phone use through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
 
 ## Scope
+
+Use the Wiki commands, current article editor and title ownership. Keep unrelated event, question and contradiction forms. No automatic kind conversion or proposed AI edits.
