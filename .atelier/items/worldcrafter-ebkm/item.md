@@ -126,3 +126,7 @@ import and blank creation. The 21 focused chooser and import tests passed.
 After the fixes, `bun run check` passed TypeScript, Biome and all 2,242
 tests across 120 files. A fresh reviewer should run `atelier review
 worldcrafter-ebkm` before landing.
+
+### Responses
+
+- 1-m93h.1: fixed in 9d761b9554ce45ca54f4691f1e81dfd3241c1574
