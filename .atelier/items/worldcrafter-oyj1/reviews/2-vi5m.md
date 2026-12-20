@@ -75,6 +75,7 @@ Verified: `executeStoryCommands` records each `PreparedRemoval` as it prepares a
 
 ## Finding 7: Useful: removeParticipant checks canonical participants instead of active participants
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in c99dcf6. removeParticipant checks active participants. The CLI regression and all three agent cases failed before the change and now preserve the event role through restore while allowing explicit unlinking afterwards.
 
 In `app/src/story/commands.ts:2074-2089`, `case "removeParticipant"` checks `story.participants` instead of `active.participants` (and does not check `available(command.who)`). As a result, explicitly calling `removeParticipant` via CLI or agent tool for an actor, object, or entity that is currently in Trash succeeds and removes its canonical participation link instead of refusing with `unknown_id` (unlike `setParticipant` and the other commands in `commands.ts`).
 
