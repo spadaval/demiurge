@@ -21,6 +21,11 @@ export interface SidebarState {
    * Not persisted.
    */
   readonly newArticle: number;
+  readonly newArticleIn: string | null;
+  readonly folderAction: {
+    id: string;
+    kind: "move" | "reveal" | "delete";
+  } | null;
 }
 
 export interface SidebarStore extends Store<SidebarState> {
@@ -29,7 +34,8 @@ export interface SidebarStore extends Store<SidebarState> {
   toggleTree(key: string): void;
   setCollapsed(collapsed: boolean): void;
   /** Shows the sidebar's World section with its new-article form open. */
-  requestNewArticle(): void;
+  requestNewArticle(inside?: string): void;
+  requestFolderAction(id: string, kind: "move" | "reveal" | "delete"): void;
 }
 
 // Keeps the old product name, as every key of this store does.
@@ -50,6 +56,8 @@ export function loadSidebarState(
     foldedTree: new Set(),
     collapsed: false,
     newArticle: 0,
+    newArticleIn: null,
+    folderAction: null,
   };
   let parsed: unknown;
   try {
@@ -71,6 +79,8 @@ export function loadSidebarState(
     ),
     collapsed: collapsed === true,
     newArticle: 0,
+    newArticleIn: null,
+    folderAction: null,
   };
 }
 
@@ -118,12 +128,20 @@ export function createSidebarStore(
         set({ ...store.get(), collapsed });
       }
     },
-    requestNewArticle() {
+    requestFolderAction(id, kind) {
+      set({
+        ...withFold("world", false),
+        collapsed: false,
+        folderAction: { id, kind },
+      });
+    },
+    requestNewArticle(inside) {
       const state = withFold("world", false);
       set({
         ...state,
         collapsed: false,
         newArticle: state.newArticle + 1,
+        newArticleIn: inside ?? null,
       });
     },
   };

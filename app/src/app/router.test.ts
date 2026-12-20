@@ -16,6 +16,12 @@ for (const [route, search, tab] of [
   ],
   ["/settings?section=file", { section: "file" }, "sheet:settings"],
   ["/doc/arrival", {}, "arrival"],
+  [
+    "/folder?id=west%2F%CE%B1%20%25%23%3F%2B",
+    { id: "west/α %#?+" },
+    "sheet:folder/west/α %#?+",
+  ],
+  ["/folder?id=lost%3Amaps", { id: "lost:maps" }, "sheet:folder/lost:maps"],
 ] as const) {
   test(`world selection stays outside the tab route on load and Back: ${route}`, async () => {
     const previous = window.location.href;

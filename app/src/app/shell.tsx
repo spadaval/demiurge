@@ -61,6 +61,7 @@ import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
+import { FolderPage } from "./folder-page";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
 import { useEnvironment, useServices, useStore, useWorkspace } from "./hooks";
@@ -76,6 +77,7 @@ import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
 import {
   CLOSED_TOPICS_TAB,
+  folderOfTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   OVERVIEW_TAB,
@@ -117,7 +119,7 @@ export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   const { sidebar, appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, newArticle } = useStore(sidebar);
+  const { collapsed, newArticle, folderAction } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
   const narrow = useMediaQuery(DRAWER_QUERY);
@@ -131,6 +133,9 @@ export function Shell() {
   useEffect(() => {
     if (newArticle !== firstRequest.current) setRailOpen(true);
   }, [newArticle]);
+  useEffect(() => {
+    if (folderAction) setRailOpen(true);
+  }, [folderAction]);
   const { section, followSettingsLink } = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
@@ -494,11 +499,13 @@ function targetOfHref(href: string) {
   const query = route.indexOf("?");
   const path = query === -1 ? route : route.slice(0, query);
   const params = new URLSearchParams(query === -1 ? "" : route.slice(query));
-  const search: { at?: string; about?: string } = {};
+  const search: { at?: string; about?: string; id?: string } = {};
   const at = params.get("at");
   const about = params.get("about");
+  const id = params.get("id");
   if (at !== null) search.at = at;
   if (about !== null) search.about = about;
+  if (id !== null) search.id = id;
   const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
   if (tab === null) return null;
   const section = params.get("section");
@@ -832,6 +839,9 @@ function SheetView({
 }) {
   if (tab === null) return <HomePage />;
   if (tab === SCRATCHPAD_TAB) return <ScratchpadPage live={live} />;
+  const folderId = folderOfTab(tab);
+  if (folderId !== null)
+    return <FolderPage key={folderId} id={folderId} paneId={paneId} />;
   const topic = topicOfTab(tab);
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
@@ -899,6 +909,12 @@ function TabStrip({
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
     }
+    const folderId = folderOfTab(id);
+    if (folderId !== null)
+      return story.kind === "ready"
+        ? (story.story.folders.find((f) => f.id === folderId)?.name ??
+            "Missing folder")
+        : "Folder";
     const at = worldTabAt(id);
     if (at !== null) {
       return worldTabTitle(
@@ -1018,7 +1034,7 @@ function TabStrip({
             ? articleOfDocument(story.story, id)
             : undefined;
         const crumb =
-          worldTabAt(id) !== null
+          worldTabAt(id) !== null || folderOfTab(id) !== null
             ? "World"
             : id === SETTINGS_TAB ||
                 id === OVERVIEW_TAB ||

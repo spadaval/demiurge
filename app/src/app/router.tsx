@@ -126,6 +126,12 @@ const routeTree = rootRoute.addChildren([
   talkRoute,
   modelRoute,
   worldRoute,
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/folder",
+    validateSearch: (search: Record<string, unknown>): { id?: string } =>
+      typeof search.id === "string" ? { id: search.id } : {},
+  }),
 ]);
 
 // The outer query selects the world and launch mode. TanStack's default

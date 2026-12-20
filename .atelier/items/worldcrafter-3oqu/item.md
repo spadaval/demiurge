@@ -23,12 +23,27 @@ Open a Wiki folder to read its description, browse its children and set the defa
 
 ## Done when
 
-- [ ] Give each folder a stable sheet and a title link separate from disclosure, drag and actions. Verify saved panes, old article links, empty folders, repeated names, nested moves, Back, renames, deletion and missing IDs. Link folders from World home.
-- [ ] Show direct child folders and active article summaries in tree order, including a useful empty state. Child links open the right page. Do not expose hidden entries or substitute notes for summaries.
-- [ ] Edit name, description and optional default kind. Test inherited suggestions, clearing a default, invalid moves, failed saves, readonly state, reload and changing tabs during an edit. Preserve Move, reveal and existing folder actions.
-- [ ] Create a child folder on its page with the correct parent and title focus. Replace the sidebar folder creation form. Keep article creation available with the folder selected pending worldcrafter-z98y.
-- [ ] Verify keyboard and phone use through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
+- [x] Give each folder a stable sheet and a title link separate from disclosure, drag and actions. Verify saved panes, old article links, empty folders, repeated names, nested moves, Back, renames, deletion and missing IDs. Link folders from World home.
+- [x] Show direct child folders and active article summaries in tree order, including a useful empty state. Child links open the right page. Do not expose hidden entries or substitute notes for summaries.
+- [x] Edit name, description and optional default kind. Test inherited suggestions, clearing a default, invalid moves, failed saves, readonly state, reload and changing tabs during an edit. Preserve Move, reveal and existing folder actions.
+- [x] Create a child folder on its page with the correct parent and title focus. Replace the sidebar folder creation form. Keep article creation available with the folder selected pending worldcrafter-z98y.
+- [x] Verify keyboard and phone use through 860px. Update PRODUCT.md and DESIGN.md and run `bun run check` in app.
 
 ## Scope
 
 Own folder pages and Wiki disclosure. Keep existing folder deletion semantics. Article creation and its contextual shortcuts finish in worldcrafter-z98y.
+
+## Report
+
+Folders now open as collection sheets without overloading their disclosure controls. World home links to root folders; each sheet reads direct children in Wiki order and uses authored summaries without exposing removed articles or substituting notes. Stable folder tabs and encoded query IDs preserve repeated names and the complete legacy IDs `west/α %#?+` and `lost:maps`, including an outer world-selection query and Back. Missing and deleted folders keep a return path and a way to discard unfinished fields.
+
+World home and folders share the existing guarded field model and editor. Name, description and optional default kind save independently, share typing across panes, retain failed saves and newer typing through held writes, and guard departure. A successful write whose refresh fails remains pending until it can be confirmed. Clearing a kind restores inherited suggestions. The sidebar keeps independent title links, disclosure, drag, Rename, Move and Delete; page actions reach Move, Delete and Reveal through the same controls. Folder creation saves one child at the requested parent and opens a kept page with the title selected in the initiating pane. Article creation still opens the existing form with that destination and its inherited kind, pending worldcrafter-z98y.
+
+Evidence:
+
+- `bun run check` in app passes typecheck, Biome and all 2,476 tests across 129 files, including the modifier-click regression (228,656 assertions). The final run used unchanged application and test files.
+- `folder-page.app.test.tsx` covers direct contents and summaries, hidden articles, repeated names, complete legacy links, independent disclosure, Back, root home links, first input before preview promotion, shared panes, rename/tab labels, saved panes and reload, tab changes, failed-save retry and departure guards, newer typing during held saves, inherited and cleared defaults, creation destination and title focus, Move, Reveal, deletion with unfinished fields, reader controls, creation failure and duplicate suppression, initiating-pane ownership, invalid moves, missing deep links and failed refresh recovery. A modifier-click regression opens the complete legacy ID beside the original pane.
+- `wiki-tree.app.test.tsx` continues to verify article creation, inherited starter defaults, drag, invalid descendants, Move, deletion moving children up, readonly behavior and focus. Route tests round-trip both complete legacy IDs while keeping world selection outside the hash.
+- Happy DOM keyboard trials at 320px and 860px verify field focus, form submission, discard and readonly controls. CSS gives page controls and touch disclosures 44px targets and wrapping actions. `PRODUCT.md` and `DESIGN.md` describe the delivered behavior.
+
+Limits: Chromium visual trials belong to the mission lead, as requested. Happy DOM does not prove layout geometry, physical phone behavior, live sync or deployed service-worker behavior. Unsaved fields stay in the current world session and warn on departure; reload restores saved values only. No server, watch command, build, deployment, delegation, merge or push was run. Independent review remains for the parent thread to start after submission.
