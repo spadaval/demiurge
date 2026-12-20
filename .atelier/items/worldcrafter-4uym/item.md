@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-4uym
 title: 'Sidebar: folding one book also folds another book with the same title'
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -31,3 +31,7 @@ In the sidebar's Story tree, a book's fold is saved under its title, and a chapt
 ## Scope
 
 `app/src/app/rail.tsx`, `app/src/app/sidebar.ts` and their tests. The localStorage key `worldcrafter:<world>:sidebar` keeps its name.
+
+## Report
+
+Fixed in worldcrafter-1p7u at c335476. Fold keys use the container kind and persistent ID. Old title folds are discarded under the same sidebar key. sidebar.app.test.tsx covers One, Two, One, same-titled chapters, renaming, inserting and reloading. The full check passed.
