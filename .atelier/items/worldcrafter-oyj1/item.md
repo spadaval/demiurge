@@ -75,3 +75,7 @@ These trials use synthetic local worlds. They do not cover physical phones, depl
 ### Reviewer task
 
 Review the full item against every Done when line and recheck 1-vhym. Include the six regressions, independent offline removals and restores, marker validation, the v7 writer and mixed v3 through v5 history. Check active and restored content through the Wiki, CLI and agent, failed saves and closes, late owner links and stale model requests. Run `bun run check` in app and `atelier check`, then record the verdict. Leave merge, push and mission closure to the lead.
+
+### Responses
+
+- 1-vhym.1: fixed in 4ba17130a394c51d0d6213dcbe7d46673cd9866b
