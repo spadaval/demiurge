@@ -55,3 +55,7 @@ The owner approved the [authoring direction](../../../docs/shaping/demiurge-ia-a
 - 1-u7n1.1: fixed in 99d8a9e285aa53cdce72919eec311f7188771365
 - 1-u7n1.2: fixed in 99d8a9e285aa53cdce72919eec311f7188771365
 - 1-u7n1.3: fixed in 99d8a9e285aa53cdce72919eec311f7188771365
+
+## Authorization
+
+- Go-ahead from owner for the plan at ff3cfba4de2f873796305d2eed17622a2d39534d, relayed by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-20T12:04:10.549Z: Execute the program across its five sequenced, bounded Atelier missions. Mission 2 covers Manuscript and World navigation, World, folder and chapter pages, Versions, direct page creation after worldcrafter-m0mw, and recoverable Trash controls.
