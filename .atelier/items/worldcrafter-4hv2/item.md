@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-4hv2
 title: Keep browsing to one italic preview tab per pane
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
