@@ -177,6 +177,21 @@ async function submit(view: HTMLElement, text: string) {
   await settle();
 }
 
+async function nameArticle(view: HTMLElement, name: string) {
+  const field = labelled<HTMLInputElement>(view, "Title");
+  await type(field, name);
+  await act(async () =>
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await settle();
+}
+
 /** Waits for the tree, which the sidebar's World section shows at once. */
 async function openWorldTab(view: HTMLElement) {
   await until(() => view.querySelector(".wiki-tree") !== null);
@@ -199,10 +214,9 @@ test("a fresh world's Wiki tree: a place made in Places, filed in a new folder, 
   expect(view.textContent).not.toContain("No world entries yet.");
 
   // A place with no folder chosen goes in Places, and opens.
-  await act(async () => controlByText(view, "New article").click());
-  await type(labelled(view, "Article name"), "Saltcombe");
-  await choose(labelled(view, "Article kind"), "place");
-  await submit(view, "Add article");
+  await act(async () => controlByText(view, "Choose article kind").click());
+  await act(async () => controlByText(view, "New place").click());
+  await nameArticle(view, "Saltcombe");
   await until(() => treeLines(view).includes("  Saltcombe"));
   const [place] = (await loadStory(storage))._unsafeUnwrap().entities;
   expect(place?.kind).toBe("place");
@@ -376,12 +390,10 @@ test("a folder whose ID reads like a choice is still that folder", async () => {
   });
   await openWorldTab(view);
   for (const id of ["default", "*default", "top"]) {
-    await act(async () => controlByText(view, "New article").click());
-    await type(labelled(view, "Article name"), `In ${JSON.stringify(id)}`);
-    await choose(labelled(view, "Article kind"), "place");
+    await act(async () => controlByText(view, "Choose article kind").click());
     await choose(labelled(view, "New article in"), `folder:${id}`);
-    await submit(view, "Add article");
-    await until(() => view.querySelector(".wiki-form") === null);
+    await act(async () => controlByText(view, "New place").click());
+    await nameArticle(view, `In ${JSON.stringify(id)}`);
   }
   const story = (await loadStory(storage))._unsafeUnwrap();
   expect(
@@ -404,18 +416,19 @@ test("a folder supplies the type even in a subfolder, and Escape cancels without
   await submit(view, "Save folder name");
   expect(document.activeElement).toBe(labelled(view, "Folder name"));
   await action(view, "Coast", "New article");
-  expect(labelled<HTMLSelectElement>(view, "Article kind").value).toBe("place");
-  expect(view.querySelector('[aria-label="New article in"]')).toBeNull();
-  await type(labelled(view, "Article name"), "Saltcombe");
-  await submit(view, "Add article");
+  expect(labelled<HTMLInputElement>(view, "Title").value).toBe(
+    "Untitled place",
+  );
+  await nameArticle(view, "Saltcombe");
   expect(treeLines(view)).toContain("    Saltcombe");
   const story = (await loadStory(storage))._unsafeUnwrap();
   expect(story.entities[0]?.folderId).toBe(
     story.folders.find((f) => f.name === "Coast")?.id,
   );
-  await action(view, "Coast", "New article");
-  const field = labelled<HTMLInputElement>(view, "Article name");
-  await type(field, "Unfinished");
+  // Optional kind choices cancel locally after changing the destination.
+  await action(view, "Coast", "Choose article kind");
+  const field = labelled<HTMLSelectElement>(view, "New article in");
+  await choose(field, "top");
   await act(async () => {
     field.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -425,8 +438,9 @@ test("a folder supplies the type even in a subfolder, and Escape cancels without
       }),
     );
   });
-  expect(view.querySelector(".wiki-form")).toBeNull();
-  expect(treeLines(view)).not.toContain("    Unfinished");
+  expect(view.querySelector(".article-choices")).toBeNull();
+  expect(document.activeElement?.closest(".wiki-tools")).not.toBeNull();
+  expect((await loadStory(storage))._unsafeUnwrap().entities).toHaveLength(1);
 });
 
 test("dragging a folder keeps a draft, excludes descendants and can move it back to the root", async () => {
@@ -491,11 +505,9 @@ test("a read-only wiki keeps the tree but exposes no edits or drag sources", asy
   expect(view.querySelector(".collection-page")).not.toBeNull();
 });
 
-test("losing a destination while typing keeps the name and offers another folder", async () => {
-  const { view, services } = await renderWorld();
+test("a missing destination refuses creation instead of silently filing at root", async () => {
+  const { view, services, storage } = await renderWorld();
   await openWorldTab(view);
-  await action(view, "People", "New article");
-  await type(labelled(view, "Article name"), "Anthea");
   await act(async () => {
     (
       await services.bible.execute({
@@ -504,13 +516,11 @@ test("losing a destination while typing keeps the name and offers another folder
       })
     )._unsafeUnwrap();
   });
-  expect(labelled<HTMLInputElement>(view, "Article name").value).toBe("Anthea");
-  expect(labelled<HTMLSelectElement>(view, "New article in").value).toBe("top");
-  expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
-    "folder was removed",
+  await act(() =>
+    services.articles.create({ inside: "starter-people", kind: "person" }),
   );
-  await submit(view, "Add article");
-  expect(treeLines(view)).toContain("Anthea");
+  expect(services.articles.creation.get().problem).toContain("does not exist");
+  expect((await loadStory(storage))._unsafeUnwrap().actors).toHaveLength(0);
 });
 
 test("an unchanged rename returns focus immediately and never steals it on a later write", async () => {
@@ -564,11 +574,10 @@ test("an explicit folder default suggests new article kinds without changing exi
     )._unsafeUnwrap();
   });
   await action(view, "Places", "New article");
-  expect(labelled<HTMLSelectElement>(view, "Article kind").value).toBe(
-    "object",
+  expect(labelled<HTMLInputElement>(view, "Title").value).toBe(
+    "Untitled object",
   );
-  await type(labelled(view, "Article name"), "Beacon");
-  await submit(view, "Add article");
+  await nameArticle(view, "Beacon");
   const after = (await loadStory(storage))._unsafeUnwrap();
   expect(after.objects[0]).toMatchObject({
     name: "Beacon",
@@ -578,4 +587,27 @@ test("an explicit folder default suggests new article kinds without changing exi
     defaultKind: "object",
     description: "Coastal things",
   });
+});
+
+test("a failed toolbar action does not send focus back to a closed row menu", async () => {
+  const { view, storage } = await renderWorld();
+  await openWorldTab(view);
+  const more = labelled<HTMLButtonElement>(view, "More actions for Places");
+  more.focus();
+  await actions(view, "Places");
+  await act(async () => more.click());
+  const start = controlByText(view, "New article");
+  start.focus();
+  const batch = storage.batch;
+  storage.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "Disk full",
+      cause: null,
+    });
+  await act(async () => start.click());
+  storage.batch = batch;
+  expect(view.textContent).toContain("Disk full");
+  expect(document.activeElement).toBe(start);
 });

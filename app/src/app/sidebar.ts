@@ -15,13 +15,6 @@ export interface SidebarState {
   /** Folded books and chapters, by `treeKey`. */
   readonly foldedTree: ReadonlySet<string>;
   readonly collapsed: boolean;
-  /**
-   * Counts the requests to open the Wiki's new-article form from outside
-   * the sidebar (Home's "New article"); the tree opens it on each change.
-   * Not persisted.
-   */
-  readonly newArticle: number;
-  readonly newArticleIn: string | null;
   readonly folderAction: {
     id: string;
     kind: "move" | "reveal" | "delete";
@@ -33,8 +26,6 @@ export interface SidebarStore extends Store<SidebarState> {
   /** Folds or unfolds a book or chapter of the manuscript. */
   toggleTree(key: string): void;
   setCollapsed(collapsed: boolean): void;
-  /** Shows the sidebar's World section with its new-article form open. */
-  requestNewArticle(inside?: string): void;
   requestFolderAction(id: string, kind: "move" | "reveal" | "delete"): void;
 }
 
@@ -55,8 +46,6 @@ export function loadSidebarState(
     folded: new Set(),
     foldedTree: new Set(),
     collapsed: false,
-    newArticle: 0,
-    newArticleIn: null,
     folderAction: null,
   };
   let parsed: unknown;
@@ -78,8 +67,6 @@ export function loadSidebarState(
         : [],
     ),
     collapsed: collapsed === true,
-    newArticle: 0,
-    newArticleIn: null,
     folderAction: null,
   };
 }
@@ -133,15 +120,6 @@ export function createSidebarStore(
         ...withFold("world", false),
         collapsed: false,
         folderAction: { id, kind },
-      });
-    },
-    requestNewArticle(inside) {
-      const state = withFold("world", false);
-      set({
-        ...state,
-        collapsed: false,
-        newArticle: state.newArticle + 1,
-        newArticleIn: inside ?? null,
       });
     },
   };

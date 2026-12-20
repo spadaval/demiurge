@@ -16,6 +16,7 @@ import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
+import { createArticles } from "./articles";
 import { createBible } from "./bible";
 import { describeCommandError, type Environment } from "./environment";
 import { createFolders } from "./folders";
@@ -114,6 +115,7 @@ export async function createAppServices(
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
   const folders = createFolders(bible, workspace);
+  const articles = createArticles(bible, workspace);
   registerTrashGuard(bible.storage, (command) => {
     if (generation.isBusy())
       return errAsync({
@@ -201,7 +203,7 @@ export async function createAppServices(
     if (titleDrafts.hasPending()) {
       return "Save or finish the edited title before leaving this world.";
     }
-    const pending = pendingPageFields({ folders, home });
+    const pending = pendingPageFields({ folders, home, articles });
     if (pending)
       return `Save or discard unfinished ${pending} before leaving this world.`;
     if (
@@ -218,6 +220,7 @@ export async function createAppServices(
     ...(home.worlds ? { worlds: home.worlds } : {}),
     home,
     folders,
+    articles,
     world,
     legacyAliases,
     manuscript,

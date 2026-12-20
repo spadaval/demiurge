@@ -16,11 +16,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
-import { loadStory, saveStory } from "~/story/store";
-import { reconcileArticles } from "~/story/wiki";
+import { ARTICLE_KINDS } from "~/story/metadata";
+import { formatRef } from "~/story/refs";
+import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
+import { defaultFolder, reconcileArticles, wikiTree } from "~/story/wiki";
 import { createStorageConnection } from "~/workspace/connection";
-import type { KeyValueStore } from "~/workspace/tabs";
+import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
+import { articleRecord } from "./articles";
+import { preventSwitch } from "./history-control";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
@@ -75,14 +79,14 @@ async function run(services: AppServices, command: StoryCommand) {
   });
 }
 
-async function renderWorld(storage: StorageAdapter) {
+async function renderWorld(storage: StorageAdapter, readOnly = false) {
   act(() => root?.unmount());
   container?.remove();
   const workspace = createWorkspace({
     worldId: "real",
     connection: createStorageConnection(storage, () => okAsync(storage)),
     tabStore: keyValue(),
-    readOnly: false,
+    readOnly,
     saveDelayMs: 60_000,
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
@@ -91,7 +95,7 @@ async function renderWorld(storage: StorageAdapter) {
     keyValue: keyValue(),
     layerSource: createLayerSource(),
     environment: {
-      role: "writer",
+      role: readOnly ? "reader" : "writer",
       persistence: "granted",
       storage: "indexeddb",
       worldName: null,
@@ -142,7 +146,10 @@ const link = (view: ParentNode, text: string) => {
   return found;
 };
 
-async function type(field: HTMLInputElement | null, value: string) {
+async function type(
+  field: HTMLInputElement | HTMLTextAreaElement | null,
+  value: string,
+) {
   if (!field) throw new Error("no field to type in");
   const setter = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(field),
@@ -1475,3 +1482,667 @@ for (const mode of ["held", "failed"] as const) {
     expect(workspace.hasUnsavedChanges()).toBe(false);
   });
 }
+
+const summaryField = (view: ParentNode) => {
+  const label = [...view.querySelectorAll<HTMLLabelElement>("label")].find(
+    (l) => l.textContent === "Summary",
+  );
+  const field = document.getElementById(label?.htmlFor ?? "");
+  if (!(field instanceof HTMLTextAreaElement)) throw Error("No summary");
+  return field;
+};
+const enterTitle = async (view: HTMLElement, value: string) => {
+  const title = titleField(view);
+  await type(title, value);
+  await act(async () =>
+    title?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await settle();
+};
+
+test("every article kind creates directly, keeps explicit root distinct from defaults, and repeated titles survive reload without prose", async () => {
+  const storage = createMemoryStorage();
+  const { view, services, router, workspace } = await renderWorld(storage);
+  const expected: { id: string; kind: string; folderId: string | undefined }[] =
+    [];
+  for (const [index, kind] of ARTICLE_KINDS.entries()) {
+    await act(() => router.navigate({ to: "/overview" }));
+    await act(async () =>
+      button(
+        view.querySelector(".home") ?? view,
+        "Choose article kind",
+      ).click(),
+    );
+    const destination = view.querySelector<HTMLSelectElement>(
+      '.home [aria-label="New article in"]',
+    );
+    if (!destination) throw Error("No placement choice");
+    if (index % 2 === 0)
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLSelectElement.prototype,
+          "value",
+        )?.set?.call(destination, "top");
+        destination.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    const label = kind.replaceAll("_", " ");
+    await act(async () =>
+      button(view.querySelector(".home") ?? view, `New ${label}`).click(),
+    );
+    const title = titleField(view);
+    expect(document.activeElement).toBe(title);
+    expect(title?.selectionStart).toBe(0);
+    expect(title?.selectionEnd).toBe(title?.value.length);
+    expect(view.querySelector('[aria-label="Article name"]')).toBeNull();
+    await enterTitle(view, "Same name");
+    const story = (await loadStory(storage))._unsafeUnwrap();
+    const record = [...story.actors, ...story.objects, ...story.entities].find(
+      (r) => !expected.some((e) => e.id === r.id),
+    );
+    if (!record) throw Error("No new record");
+    expect(record.name).toBe("Same name");
+    expect(record.folderId).toBe(
+      index % 2 === 0 ? undefined : (defaultFolder(story, kind) ?? undefined),
+    );
+    expect(
+      workspace.tabs
+        .get()
+        .panes.some(
+          (p) =>
+            p.preview === worldTab(String(router.state.location.search.at)),
+        ),
+    ).toBe(false);
+    expected.push({ id: record.id, kind, folderId: record.folderId });
+  }
+  expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
+  const again = await renderWorld(storage);
+  const state = again.services.bible.state.get();
+  expect(state.kind).toBe("ready");
+  if (state.kind !== "ready") throw Error("No bible");
+  const records = [
+    ...state.story.actors,
+    ...state.story.objects,
+    ...state.story.entities,
+  ];
+  expect(records).toHaveLength(ARTICLE_KINDS.length);
+  expect(records.every((r) => r.name === "Same name")).toBe(true);
+  expect(services.titleDrafts.hasPending()).toBe(false);
+});
+
+test("new article titles focus once, keep an untitled record on departure, and use the initiating split pane", async () => {
+  const { view, router, workspace, services } = await renderWorld(
+    createMemoryStorage(),
+  );
+  await act(async () => {
+    await services.articles.create({ kind: "place" });
+  });
+  const at = String(router.state.location.search.at);
+  const first = titleField(view);
+  expect(document.activeElement).toBe(first);
+  await act(() => router.navigate({ to: "/overview" }));
+  await act(() => router.navigate({ to: "/world", search: { at } }));
+  expect(document.activeElement).not.toBe(titleField(view));
+  expect(titleField(view)?.value).toBe("Untitled place");
+  const origin = workspace.tabs.get().activePaneId;
+  await act(async () => {
+    workspace.commands.splitRight(origin);
+  });
+  const other = workspace.tabs.get().activePaneId;
+  expect(other).not.toBe(origin);
+  await act(async () => {
+    await services.articles.create({ kind: "object", paneId: other });
+  });
+  const focused = view.querySelector<HTMLInputElement>(
+    '.pane[data-focused="true"] .article-title',
+  );
+  expect(focused?.value).toBe("Untitled object");
+  expect(document.activeElement).toBe(focused);
+  await type(focused ?? null, "First keys");
+  expect(view.querySelectorAll(".article-title")).toHaveLength(2);
+  expect(
+    [...view.querySelectorAll<HTMLInputElement>(".article-title")]
+      .map((t) => t.value)
+      .sort(),
+  ).toEqual(["First keys", "Untitled place"]);
+  await act(async () => focused?.blur());
+});
+
+test("summary failure survives tab and pane changes, saves and clears folder cards without rewriting authored data", async () => {
+  const memory = createMemoryStorage();
+  memory.close = () => {};
+  const { view, services, router, workspace } = await renderWorld(memory);
+  await createPlace(services);
+  await run(services, {
+    type: "updateEntity",
+    id: PLACE.id,
+    notes: "Author notes",
+  });
+  await run(services, {
+    type: "setArticleMetadata",
+    ref: PLACE,
+    aliases: ["Quay"],
+    tags: ["coast"],
+    status: "draft",
+    summary: "Earlier",
+  });
+  // Canonical links hidden from the active view and merge redirects must survive a summary patch.
+  (
+    await memory.documents.save({
+      id: "kept-prose",
+      title: "Kept prose",
+      content: [{ type: "p", children: [{ text: "Kept prose" }] }],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  await run(services, {
+    type: "setArticleDocument",
+    ref: PLACE,
+    documentId: "kept-prose",
+  });
+  await run(services, {
+    type: "addActor",
+    id: "hidden-keeper",
+    name: "Keeper",
+    kind: "person",
+    notes: "",
+  });
+  await run(services, {
+    type: "addFact",
+    id: "hidden-link",
+    text: "The Keeper knows this place.",
+    about: [PLACE, { kind: "actor", id: "hidden-keeper" }],
+  });
+  await run(services, { type: "removeActor", id: "hidden-keeper" });
+  const canonical = (await loadStory(memory))._unsafeUnwrap();
+  (
+    await saveStory(memory, {
+      ...canonical,
+      aliases: [{ kind: "entity", from: "old-quay", to: PLACE.id }],
+    })
+  )._unsafeUnwrap();
+  await act(() => services.bible.refresh());
+  const before = (await loadStory(memory))._unsafeUnwrap();
+  await openArticle(view, router);
+  await type(summaryField(view), "Keep this summary");
+  const batch = memory.batch;
+  memory.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "summary rejected",
+      cause: null,
+    });
+  await act(async () => button(view, "Save summary").click());
+  await until(
+    () => services.articles.summary(PLACE).state.get().problem !== null,
+    "summary refusal",
+  );
+  expect(await preventSwitch(services)).toContain("article fields");
+  await act(() => router.navigate({ to: "/overview" }));
+  expect(view.textContent).toContain("Unfinished article edits");
+  await openArticle(view, router);
+  expect(summaryField(view).value).toBe("Keep this summary");
+  await act(async () =>
+    workspace.commands.splitRight(workspace.tabs.get().activePaneId),
+  );
+  expect(
+    [
+      ...view.querySelectorAll<HTMLTextAreaElement>(
+        ".article-summary textarea",
+      ),
+    ].map((t) => t.value),
+  ).toEqual(["Keep this summary", "Keep this summary"]);
+  memory.batch = batch;
+  await act(async () => button(view, "Save summary").click());
+  await until(() => !services.articles.hasPending(), "summary retry");
+  const after = (await loadStory(memory))._unsafeUnwrap();
+  const record = after.entities.find((r) => r.id === PLACE.id);
+  expect(record).toMatchObject({
+    notes: "Author notes",
+    aliases: ["Quay"],
+    tags: ["coast"],
+    status: "draft",
+    summary: "Keep this summary",
+  });
+  expect(after.aliases).toEqual(before.aliases);
+  expect(record?.documentId).toBe("kept-prose");
+  expect(after.trash).toEqual(before.trash);
+  expect(after.facts).toEqual(before.facts);
+  expect(
+    wikiTree(after)
+      .folders.flatMap((f) => f.articles)
+      .find((a) => a.record.id === PLACE.id)?.record.summary,
+  ).toBe("Keep this summary");
+  await type(summaryField(view), "");
+  await act(async () => button(view, "Save summary").click());
+  await until(() => !services.articles.hasPending(), "cleared summary");
+  expect(
+    (await loadStory(memory))._unsafeUnwrap().entities[0]?.summary,
+  ).toBeUndefined();
+});
+
+test("summary patches refuse a record hidden since the last read and keep recoverable input", async () => {
+  const memory = createMemoryStorage();
+  const { view, services, router } = await renderWorld(memory);
+  await createPlace(services);
+  await openArticle(view, router);
+  await type(summaryField(view), "Do not write into Trash");
+  (
+    await executeStoryCommand(memory, { type: "removeEntity", id: PLACE.id })
+  )._unsafeUnwrap();
+  await act(async () => button(view, "Save summary").click());
+  expect(services.articles.summary(PLACE).state.get().problem).toContain(
+    "does not exist",
+  );
+  expect(
+    (await loadStory(memory))._unsafeUnwrap().entities[0]?.summary,
+  ).toBeUndefined();
+  await act(() => services.bible.refresh());
+  expect(summaryField(view).readOnly).toBe(true);
+  expect(summaryField(view).value).toBe("Do not write into Trash");
+  await act(async () => button(view, "Discard summary").click());
+  expect(services.articles.hasPending()).toBe(false);
+});
+
+for (const mode of ["held", "failed"] as const)
+  test(`a directly created article keeps immediate prose through a ${mode} first-link refresh and reload`, async () => {
+    const slow = firstLinkRefresh(mode);
+    const { view, services, router, workspace } = await renderWorld(
+      slow.storage,
+    );
+    await act(() => services.articles.create({ kind: "place" }));
+    const state = services.bible.state.get();
+    if (state.kind !== "ready" || !state.story.entities[0])
+      throw Error("No article");
+    const subject = { kind: "entity", id: state.story.entities[0].id } as const;
+    const at = formatRef(subject);
+    const draft = services.articleDrafts.editor(subject);
+    await act(async () =>
+      draft.tf.insertText("First.", { at: { path: [0, 0], offset: 0 } }),
+    );
+    await act(() => slow.started);
+    await until(
+      () => workspace.loaded.get().size === 1,
+      "first document session",
+    );
+    try {
+      await act(() => router.navigate({ to: "/overview" }));
+      await act(() => router.navigate({ to: "/world", search: { at } }));
+      await until(() => prose(view) === "First.", "reopened first writing");
+      const session = workspace.session(
+        [...workspace.loaded.get().keys()][0] ?? "",
+      );
+      await act(async () =>
+        session?.editor.tf.insertText(" More.", {
+          at: { path: [0, 0], offset: 6 },
+        }),
+      );
+    } finally {
+      slow.release();
+    }
+    await act(async () => {
+      await services.bible.refresh();
+      await workspace.flushAll();
+    });
+    const stored = (await loadStory(slow.memory))._unsafeUnwrap();
+    const doc = articleRecord(stored, subject)?.documentId ?? "";
+    expect(stored.entities).toHaveLength(1);
+    expect((await slow.memory.documents.list())._unsafeUnwrap()).toHaveLength(
+      1,
+    );
+    expect(await storedBlocks(slow.memory, doc)).toEqual(["First. More."]);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    const again = await renderWorld(slow.memory);
+    await act(() => again.router.navigate({ to: "/world", search: { at } }));
+    await until(
+      () => prose(again.view) === "First. More.",
+      "reloaded direct article",
+    );
+  });
+
+test("creation locks double activation, refuses storage failure, and retries once without documents", async () => {
+  const memory = createMemoryStorage();
+  memory.close = () => {};
+  const { services } = await renderWorld(memory);
+  const batch = memory.batch;
+  let fail = true;
+  memory.batch = (writes) =>
+    fail
+      ? errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "article rejected",
+          cause: null,
+        })
+      : batch(writes);
+  await act(async () =>
+    Promise.all([services.articles.create(), services.articles.create()]),
+  );
+  expect(services.articles.creation.get().problem).toContain(
+    "article rejected",
+  );
+  expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(0);
+  fail = false;
+  await act(async () =>
+    Promise.all([services.articles.create(), services.articles.create()]),
+  );
+  expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(1);
+  expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
+});
+
+test("a held creation never navigates or focuses after departure and offers its saved identity", async () => {
+  const memory = createMemoryStorage();
+  const { view, services, router, workspace } = await renderWorld(memory);
+  const batch = memory.batch;
+  const write = barrier();
+  memory.batch = (writes) =>
+    ResultAsync.fromSafePromise(write.wait()).andThen(() => batch(writes));
+  let creating: Promise<void> | undefined;
+  await act(async () => {
+    creating = services.articles.create({ kind: "person" });
+    await write.started;
+  });
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
+  const other = button(view, "Add event");
+  other.focus();
+  write.release();
+  await act(async () => {
+    await creating;
+  });
+  memory.batch = batch;
+  expect(router.state.location.search.at).toBe("timeline");
+  expect(document.activeElement).toBe(other);
+  const saved = services.articles.creation.get().saved;
+  expect(saved).not.toBeNull();
+  expect(services.articles.titleFocus.get()).toBeNull();
+  await act(() => services.articles.reopen());
+  expect(document.activeElement).toBe(titleField(view));
+  expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(1);
+  expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+});
+
+async function failedCreationRefresh() {
+  const memory = createMemoryStorage();
+  memory.close = () => {};
+  const { services, view, router } = await renderWorld(memory);
+  const list = memory.storyRecords.list;
+  const batch = memory.batch;
+  memory.batch = (writes) =>
+    batch(writes).map((result) => {
+      memory.storyRecords.list = () =>
+        errAsync({
+          kind: "failure",
+          operation: "list",
+          message: "new record refresh failed",
+          cause: null,
+        });
+      return result;
+    });
+  await act(() => services.articles.create());
+  expect(services.articles.creation.get().saved).not.toBeNull();
+  expect(services.articles.creation.get().problem).toContain(
+    "new record refresh failed",
+  );
+  memory.storyRecords.list = list;
+  memory.batch = batch;
+  const saved = services.articles.creation.get().saved;
+  if (!saved) throw Error("Missing saved article");
+  return { saved, services, memory, view, router };
+}
+
+test("retrying after a failed creation refresh opens the original article", async () => {
+  const { services, view, memory } = await failedCreationRefresh();
+  await act(() => services.articles.create());
+  expect(document.activeElement).toBe(titleField(view));
+  expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(1);
+});
+
+test("a normal visit clears the saved article offer without selecting the title", async () => {
+  const { services, saved, view, router } = await failedCreationRefresh();
+  await act(() => services.bible.refresh());
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: formatRef(saved) } }),
+  );
+  expect(services.articles.creation.get().saved).toBeNull();
+  expect(titleField(view)?.value).toBe("Untitled person");
+  expect(document.activeElement).not.toBe(titleField(view));
+});
+
+for (const next of [
+  "new request",
+  "removed before refresh",
+  "removed before reopen",
+] as const) {
+  test(`a different kind and folder still work after failed refresh: ${next}`, async () => {
+    const { services, saved, memory, view } = await failedCreationRefresh();
+    if (next !== "new request") {
+      (
+        await executeStoryCommand(memory, { type: "removeActor", id: saved.id })
+      )._unsafeUnwrap();
+      if (next === "removed before refresh")
+        await act(() => services.bible.refresh());
+      else await act(() => services.articles.reopen());
+      expect(services.articles.creation.get().saved).toBeNull();
+    }
+    await act(() =>
+      services.articles.create({ kind: "place", inside: "starter-places" }),
+    );
+    const story = (await loadStory(memory))._unsafeUnwrap();
+    expect(
+      story.entities.some(
+        (r) => r.kind === "place" && r.folderId === "starter-places",
+      ),
+    ).toBe(true);
+    expect(titleField(view)?.value).toBe("Untitled place");
+  });
+}
+
+test("creation derives inherited defaults from the stored folder after a move", async () => {
+  const memory = createMemoryStorage();
+  const { services } = await renderWorld(memory);
+  await run(services, {
+    type: "addFolder",
+    id: "keepers",
+    name: "Keepers",
+    parentId: "starter-people",
+  });
+  // A move outside the cached view must affect the inherited suggestion.
+  (
+    await executeStoryCommand(memory, {
+      type: "moveFolder",
+      id: "keepers",
+      parentId: "starter-organizations",
+    })
+  )._unsafeUnwrap();
+  await act(() => services.articles.create({ inside: "keepers" }));
+  const story = (await loadStory(memory))._unsafeUnwrap();
+  expect(story.actors[0]).toMatchObject({
+    kind: "organization",
+    folderId: "keepers",
+  });
+});
+
+test("readers can browse an article but cannot create identities or save summaries", async () => {
+  const memory = createMemoryStorage();
+  const first = await renderWorld(memory);
+  await createPlace(first.services);
+  const { view, services, router } = await renderWorld(memory, true);
+  await openArticle(view, router);
+  expect(titleField(view)?.readOnly).toBe(true);
+  expect(summaryField(view).readOnly).toBe(true);
+  expect(view.querySelector(".article-create")).toBeNull();
+  await act(() => services.articles.create());
+  await act(async () => services.articles.summary(PLACE).type("reader draft"));
+  await act(() => services.articles.saveSummary(PLACE));
+  expect(services.articles.summary(PLACE).state.get().problem).toContain(
+    "read-only",
+  );
+  expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(0);
+  expect(
+    (await loadStory(memory))._unsafeUnwrap().entities[0]?.summary,
+  ).toBeUndefined();
+});
+
+test("an older held summary save cannot replace newer typing in another tab", async () => {
+  const memory = createMemoryStorage();
+  const { view, services, router } = await renderWorld(memory);
+  await createPlace(services);
+  await openArticle(view, router);
+  await type(summaryField(view), "First save");
+  const write = barrier();
+  const batch = memory.batch;
+  memory.batch = (writes) =>
+    ResultAsync.fromSafePromise(write.wait()).andThen(() => batch(writes));
+  let saving: Promise<void> | undefined;
+  await act(async () => {
+    saving = services.articles.saveSummary(PLACE);
+    await write.started;
+  });
+  await act(() => router.navigate({ to: "/overview" }));
+  await openArticle(view, router);
+  await type(summaryField(view), "Newer typing");
+  write.release();
+  await act(async () => {
+    await saving;
+  });
+  memory.batch = batch;
+  expect(summaryField(view).value).toBe("Newer typing");
+  expect(services.articles.summary(PLACE).state.get().dirty).toBe(true);
+  expect((await loadStory(memory))._unsafeUnwrap().entities[0]?.summary).toBe(
+    "First save",
+  );
+  await act(async () => button(view, "Save summary").click());
+  expect((await loadStory(memory))._unsafeUnwrap().entities[0]?.summary).toBe(
+    "Newer typing",
+  );
+  expect(services.articles.hasPending()).toBe(false);
+});
+
+test("reopening a saved article respects navigation during its retry read", async () => {
+  const memory = createMemoryStorage();
+  const { services, router, view } = await renderWorld(memory);
+  const batch = memory.batch;
+  const write = barrier();
+  memory.batch = (writes) =>
+    ResultAsync.fromSafePromise(write.wait()).andThen(() => batch(writes));
+  let creating: Promise<void> | undefined;
+  await act(async () => {
+    creating = services.articles.create();
+    await write.started;
+  });
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "timeline" } }),
+  );
+  write.release();
+  await act(async () => {
+    await creating;
+  });
+  memory.batch = batch;
+  const list = memory.storyRecords.list;
+  const read = barrier();
+  memory.storyRecords.list = () =>
+    ResultAsync.fromSafePromise(read.wait()).andThen(list);
+  let reopening: Promise<void> | undefined;
+  await act(async () => {
+    reopening = services.articles.reopen();
+    await read.started;
+  });
+  await act(() =>
+    router.navigate({ to: "/world", search: { at: "questions" } }),
+  );
+  const trigger = button(view, "Add question");
+  trigger.focus();
+  read.release();
+  await act(async () => {
+    await reopening;
+  });
+  memory.storyRecords.list = list;
+  expect(router.state.location.search.at).toBe("questions");
+  expect(document.activeElement).toBe(trigger);
+  expect(services.articles.creation.get().saved).not.toBeNull();
+  expect(services.articles.creation.get().problem).toBeNull();
+});
+
+test("a merge redirect still opens its heir and leaves the former article summary recoverable", async () => {
+  const memory = createMemoryStorage();
+  const { services, router, view } = await renderWorld(memory);
+  await createPlace(services);
+  await run(services, {
+    type: "addEntity",
+    id: "heir",
+    kind: "place",
+    name: "The current quay",
+    notes: "",
+  });
+  await openArticle(view, router);
+  await type(summaryField(view), "A summary begun before the merge");
+  const story = (await loadStory(memory))._unsafeUnwrap();
+  (
+    await saveStory(memory, {
+      ...story,
+      entities: story.entities.filter((r) => r.id !== PLACE.id),
+      aliases: [{ kind: "entity", from: PLACE.id, to: "heir" }],
+    })
+  )._unsafeUnwrap();
+  await act(() => services.bible.refresh());
+  await act(() => router.navigate({ to: "/overview" }));
+  await act(async () => link(view, "Summary for Saltcombe").click());
+  expect(titleField(view)?.value).toBe("The current quay");
+  const recovery = view.querySelector(
+    '[aria-label="Unfinished former article summary"]',
+  );
+  if (!recovery) throw Error("No former summary recovery");
+  expect(summaryField(recovery).value).toBe("A summary begun before the merge");
+  expect(summaryField(recovery).readOnly).toBe(true);
+  await act(async () => button(recovery, "Discard summary").click());
+  expect(services.articles.hasPending()).toBe(false);
+  expect(titleField(view)?.value).toBe("The current quay");
+  expect((await loadStory(memory))._unsafeUnwrap().aliases).toEqual([
+    { kind: "entity", from: PLACE.id, to: "heir" },
+  ]);
+});
+test("Add character after leaving a pending organization creates a new person", async () => {
+  const memory = createMemoryStorage();
+  const { view, services, router } = await renderWorld(memory);
+  const batch = memory.batch;
+  const write = barrier();
+  memory.batch = (writes) =>
+    ResultAsync.fromSafePromise(write.wait()).andThen(() => batch(writes));
+  let creating: Promise<void> | undefined;
+  await act(async () => {
+    creating = services.articles.create({
+      kind: "organization",
+      destination: null,
+    });
+    await write.started;
+  });
+  await act(() => router.navigate({ to: "/world", search: { at: "cast" } }));
+  write.release();
+  await act(async () => {
+    await creating;
+  });
+  memory.batch = batch;
+  const organization = services.articles.creation.get().saved;
+  expect(organization).not.toBeNull();
+  await act(async () => button(view, "Add character").click());
+  const story = (await loadStory(memory))._unsafeUnwrap();
+  expect(story.actors).toHaveLength(2);
+  expect(story.actors.find((a) => a.id === organization?.id)?.kind).toBe(
+    "organization",
+  );
+  const person = story.actors.find((a) => a.kind === "person");
+  expect(person).toBeDefined();
+  expect(person?.folderId).toBe(defaultFolder(story, "person") ?? undefined);
+  expect(router.state.location.search.at).toBe(`actor:${person?.id}`);
+  expect(document.activeElement).toBe(titleField(view));
+  expect(services.articles.creation.get().saved).toBeNull();
+  expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
+});

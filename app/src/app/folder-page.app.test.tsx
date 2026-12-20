@@ -389,19 +389,22 @@ test("nested defaults inherit, clear and keep article creation at the chosen des
   await choose(control(page(), "Default article kind"), "object");
   await save("Default article kind");
   await act(async () => button(page(), "New article").click());
-  expect(control<HTMLSelectElement>(view, "Article kind").value).toBe("object");
-  expect(view.querySelector('[aria-label="New article in"]')).toBeNull();
-  await act(async () =>
-    button(view.querySelector(".wiki-form") ?? view, "Cancel").click(),
+  expect(control<HTMLInputElement>(view, "Title").value).toBe(
+    "Untitled object",
   );
+  await act(() => f.router.navigate(tabRoute(folderTab("lost:maps"))));
   await choose(control(page(), "Default article kind"), "");
   await save("Default article kind");
   expect(page().textContent).toContain("New articles start as place");
   await act(async () => button(page(), "New article").click());
-  await type(control(view, "Article name"), "Coast");
+  const title = control<HTMLInputElement>(view, "Title");
+  await type(title, "Coast");
   await act(async () =>
-    button(view.querySelector(".wiki-form") ?? view, "Add article").click(),
+    title.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ),
   );
+  await settle();
   expect(
     (await loadStory(f.storage))
       ._unsafeUnwrap()
@@ -779,8 +782,9 @@ test("local deletion waits for the folder draft and Cancel focuses its Wiki row"
   expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
     `folder:${ID}`,
   );
-  await act(async () => button(page(), "New article").click());
-  const input = control<HTMLInputElement>(view, "Article name");
+  await act(async () => button(page(), "Choose article kind").click());
+  const input = control<HTMLSelectElement>(page(), "New article in");
+  await choose(input, "top");
   await act(async () => {
     input.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -790,9 +794,7 @@ test("local deletion waits for the folder draft and Cancel focuses its Wiki row"
       }),
     );
   });
-  expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
-    `folder:${ID}`,
-  );
+  expect(document.activeElement).toBe(button(page(), "Choose article kind"));
 });
 
 test("World home omits the folder list after the last folder goes away", async () => {

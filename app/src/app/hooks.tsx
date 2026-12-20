@@ -14,6 +14,7 @@ import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
+import type { Articles } from "./articles";
 import type { Bible } from "./bible";
 import type { Environment } from "./environment";
 import type { Folders } from "./folders";
@@ -36,6 +37,7 @@ export interface AppServices {
   readonly worlds?: WorldManagement;
   readonly home: WorldHome;
   readonly folders: Folders;
+  readonly articles: Articles;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
   /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */
