@@ -32,11 +32,13 @@ Workspace tabs, their presentation and navigation, tests and design notes.
 
 ## Report
 
-Each pane reuses one italic preview. A single click on a tab selects it. Double-clicking its title, pressing Enter on its link, interacting with the page or its controls, moving it or splitting it keeps it open. Passive focus and scrolling leave it temporary. Existing saved tabs stay open and the workspace remembers new previews across reloads.
+Each pane reuses one italic preview. A single click on a tab selects it. Double-clicking its title, pressing Enter on the active tab, working in the prose or using a field or page control, moving it or splitting it keeps it open. Following links, using Overview actions, scrolling and clicking empty space leave it temporary. Existing saved tabs stay open and the workspace remembers new previews across reloads.
 
 Replacing a document preview releases its session after saving, even when the load was still in progress. Back can still reach an unsent Talk draft. Explicitly closing that topic discards it.
 
-From app/, `bun run check` passed TypeScript, Biome and 2,164 tests across 113 files. The rendered tests cover double-click, title input, single-click selection, keyboard and pointer interaction in merged panes and browsing history. The workspace tests cover preview replacement, movement, storage, edits and pending loads.
+From app/, `bun run check` passed TypeScript, Biome and 2,166 tests across 113 files. The rendered tests cover double-click, title input, single-click selection, keyboard and pointer interaction in merged panes and browsing history. The workspace tests cover preview replacement, movement, storage, edits and pending loads.
+
+Round 1 found that the page captured too many events. The new tests failed before the fix and pass after it. They cover links, Overview actions, scrolling, shortcuts and empty space. Commit `a62833c` also resolves 1-fez5.3. Enter selects an inactive preview and keeps an active one.
 
 ### Responses
 
