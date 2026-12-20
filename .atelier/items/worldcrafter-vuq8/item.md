@@ -83,6 +83,7 @@ Review the entire item against the mission and decisions. Verify selection from 
 
 - 1-lgc7.1: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
 - 1-lgc7.2: fixed in 46d20d691728ff5c9769e3f98ebd6fc045a51359
+- 3-6ofv.1: fixed in 2f9c220e9227841c8d8b8c77936ae25ae2440158
 
 ## Rulings
 
