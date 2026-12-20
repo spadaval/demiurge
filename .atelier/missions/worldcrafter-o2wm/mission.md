@@ -53,3 +53,4 @@ The owner authorized local implementation, independent review, Atelier merges an
 ## Plan responses
 
 - 1-pil8.1: fixed in 36ad0a2f30af43fa77ddc64f65ca6d8818abcb3c
+- 1-pil8.2: fixed in 36ad0a2f30af43fa77ddc64f65ca6d8818abcb3c
