@@ -8,6 +8,11 @@ mission: worldcrafter-ncx2
 labels: []
 priority: medium
 blocked_by:
+- worldcrafter-2kjt
+- worldcrafter-3oqu
+- worldcrafter-22q8
+- worldcrafter-z98y
+- worldcrafter-x5h8
 - worldcrafter-5cci
 implementers: []
 ready: null
