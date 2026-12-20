@@ -18,6 +18,12 @@ created_at: 2026-12-20T05:03:39.174Z
 
 ## Goal
 
-## Ready for review
+Keep one autosaved World Scratchpad outside ordinary drafts and automatic model context.
+
+## Done when
+
+- [ ] Prove unique ownership, recovery after failed writes, sync record coverage, JSON and history round trips and exclusion from active manuscript and model inputs.
 
 ## Scope
+
+Storage only. No Process or discussion UI.

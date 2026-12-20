@@ -18,6 +18,13 @@ created_at: 2026-12-20T05:03:38.661Z
 
 ## Goal
 
-## Ready for review
+Expose optional metadata to writers and agents through the same typed commands without requiring forms.
+
+## Done when
+
+- [ ] Round-trip world and book summary, genre, style, tense and POV defaults, era notes, folder description and default kind, article summary and aliases, article and scene tags and status, and bible creation and update times.
+- [ ] Keep premise separate, preserve legacy matches and merge redirects, and test that bookkeeping targets summary while retaining notes.
 
 ## Scope
+
+No identity semantics for worldcrafter-54d6 or automatic annotation work from worldcrafter-eh1z.

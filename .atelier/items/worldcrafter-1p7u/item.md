@@ -18,6 +18,13 @@ created_at: 2026-12-20T05:03:37.978Z
 
 ## Goal
 
-## Ready for review
+Let writers create, move and rename empty books and chapters, see planned scenes and begin prose in place.
+
+## Done when
+
+- [ ] Test three empty chapters, repeated titles, unassigned scenes, first-save failures and duplicate opens. Preserve one document identity through first prose.
+- [ ] Verify independent folds and consistent scene numbering against worldcrafter-4uym and worldcrafter-zqqn, including old saved keys. Record overlap and settle only demonstrated results.
 
 ## Scope
+
+Leave full overview pages and new navigation to the next mission.

@@ -18,6 +18,14 @@ created_at: 2026-12-20T05:03:36.409Z
 
 ## Goal
 
-## Ready for review
+Let a writer create, rename and switch worlds by guarded full-page navigation. Make removal reversible, including all versions.
+
+## Done when
+
+- [ ] Exercise guard checks before and after flush for generation, bible saves, titles, unsent Talk, article drafts and unsaved prose. Failure leaves the current editor in place.
+- [ ] Test two tabs, invalid and removed IDs, interrupted creation, failed removal, last-world recovery, restore, blocked storage and read-only roles. Bind checkout tickets, settings, history, import and tabs to their world.
+- [ ] Cover keyboard and phone access and update the product and design contracts.
 
 ## Scope
+
+Keep sync activation in worldcrafter-zvj0. No permanent deletion.
