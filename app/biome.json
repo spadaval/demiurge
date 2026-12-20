@@ -48,6 +48,10 @@
   },
   "overrides": [
     {
+      "includes": ["src/storage/fixtures/*.json"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["src/storage/**"],
       "linter": {
         "rules": {

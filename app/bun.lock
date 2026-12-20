@@ -13,6 +13,7 @@
         "@platejs/basic-nodes": "^52",
         "@platejs/link": "^52",
         "@platejs/list": "^52",
+        "@tanstack/history": "1.162.5",
         "@tanstack/react-router": "^1.170.45",
         "buffer": "^6.0.3",
         "isomorphic-git": "^1.45.12",

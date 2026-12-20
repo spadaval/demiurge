@@ -11,9 +11,11 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { exportWorld } from "~/storage/world-file";
+import { openWorldRegistry } from "~/storage/world-registry";
 import { prepareWiki } from "~/story/wiki";
 import { acquireWriterLock, type WriterRole } from "~/workspace/writer-lock";
 import { importUrl, startImport } from "./import-mode";
+import { openRegisteredWorld, resolveWorld } from "./world-startup";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -228,4 +230,47 @@ test("the import page's address, and the app's after it", () => {
   expect(importUrl("https://app.test/?x=1&import=", false)).toBe(
     "https://app.test/?x=1",
   );
+});
+
+test("import visibly refuses missing registered storage without creating an empty replacement", async () => {
+  const factory = new IDBFactory();
+  const registry = (await openWorldRegistry({ factory }))._unsafeUnwrap();
+  const world = (
+    await resolveWorld(
+      new URL("https://demiurge.test/?world=default&import"),
+      registry,
+    )
+  )._unsafeUnwrap();
+  const open = (options: { name: string; create: boolean }) =>
+    openIndexedDbStorage({ ...options, factory });
+  const first = (
+    await openRegisteredWorld(registry, world, "writer", open)
+  )._unsafeUnwrap();
+  first.storage.close();
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.deleteDatabase("worldcrafter-default");
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  const target = container;
+  await act(async () => {
+    root = await startImport(target, {
+      acquireRole: async () => "writer",
+      openStorage: () =>
+        openRegisteredWorld(registry, first.world, "writer", open).map(
+          ({ storage }) => storage,
+        ),
+      leave: () => {},
+    });
+  });
+  expect(alert()).toContain("is missing");
+  expect(container.querySelector("input[type=file]")).toBeNull();
+  expect(
+    (await factory.databases()).some(
+      (db) => db.name === "worldcrafter-default",
+    ),
+  ).toBe(false);
+  registry.close();
 });
