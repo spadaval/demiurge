@@ -50,6 +50,7 @@ Add `padding-right: 8px;` to `.rail .reading-order:has(.spark) .manuscript-item 
 ## Finding 2: Useful: Manuscript `Plan` and `New scene` buttons render below `Story planning`
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. The sidebar tests put Plan and New scene before Story planning. The second review confirmed the order.
 
 `StorySection` (`app/src/app/rail.tsx:246–308`) passes `Plan` and `New scene` through `SidebarSection`'s `actions` prop, which renders `.sidebar-actions` after `.sidebar-body`. Because `Story planning` (`Scene order`, `Timeline`, `Cast & motivations`) is now nested at the end of `StorySection`'s children, `Plan` and `New scene` sit below `Story planning` rather than directly following the manuscript and loose drafts (as described in `DESIGN.md`: "Plan follows the manuscript beside New scene").
 
