@@ -6,7 +6,6 @@ title: Decide whether Import JSON may replace a world that already has content
 status: open
 mission: null
 labels:
-- needs-human
 - settings
 priority: low
 blocked_by:
