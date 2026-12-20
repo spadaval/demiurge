@@ -46,17 +46,20 @@ Discard drafts for a folder that no longer exists in `story.folders` once it is 
 ## Finding 3: Useful: `page-field.ts` `observe()` is unreachable after a failed refresh, leaving confirmed writes dirty
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. A matching read after a failed refresh clears a saved field while newer typing stays pending.
 
 When `createPageField` was extracted from `world-home.ts`, `save()` changed `dirty` from `result.isErr() || newer` to `result.isErr() || !result.value || newer` (`app/src/app/page-field.ts:43`). Because `observe()` only discards when `!state.get().dirty && !state.get().saving` (`app/src/app/page-field.ts:32`), and `text` is now only non-null while `dirty` or `saving` is `true`, `observe()` is dead code. After a successful write whose `bible.refresh()` failed, clicking `Try again` refreshes the story with the saved value, yet the field stays `dirty` with Save/Discard buttons and continues blocking departure until the user clicks Save a second time (or Discard). Tracking an unconfirmed-refresh state separately from `dirty` would let `hasPending()` block until confirmed while allowing `observe()` to clear automatically on a successful refresh.
 
 ## Finding 4: Useful: Folder tabs display the Talk `MessagesSquare` icon in the tab strip
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. The tab renders a folder icon with regression coverage in folder-page.app.test.tsx.
 
 `TabIcon` in `app/src/app/view-icons.tsx:24-42` falls through to `isSheetTab(tab) ? MessagesSquare : FileText` for sheet tabs that are not Settings, Overview, World, or Scratchpad. Because `folderTab(id)` is `sheet:folder/<id>`, every open Wiki folder tab shows the chat-bubbles Talk icon instead of a folder icon (e.g., `Folder` from `lucide-react`).
 
 ## Finding 5: Useful: World home renders an empty "Wiki folders" section when a world has no folders
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0c02dd1 and verified in 2-nh17. The World home test removes the last folder and checks the empty list is gone.
 
 In `app/src/app/world-home-page.tsx:262-276`, the `Wiki folders` section renders unconditionally whenever `story && readProblem === null`, leaving a bare `Wiki folders` heading above an empty `<ul className="home-list">` if all folders have been deleted. Hiding the section when `wikiTree(story).folders.length === 0` (or rendering an empty-state caption matching the neighboring sections) would avoid an empty list.
