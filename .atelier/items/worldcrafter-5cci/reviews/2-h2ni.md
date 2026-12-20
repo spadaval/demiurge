@@ -32,5 +32,6 @@ Verified in `app/src/app/home-recents.ts:42-63`, `app/src/app/world-home-page.ts
 
 ## Finding 2: Useful: Timeline-only manuscript error hides Wiki and Recent writing with a loading caption
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in e45b21e and verified in round 3. A timeline failure leaves Continue, recent writing and the Wiki available through a pending first save.
 
 In `app/src/app/world-home-page.tsx:43-46`, `recent` now requires `state.kind === "ready"` in addition to `story && readProblem === null`. If `timeline.load()` fails while `bible.refresh()` succeeds (`readProblem === null`, `manuscript.state.kind === "error"`), `recent` becomes `null`: World home hides both Recent writing and From the Wiki and renders `"Recent writing is unavailable while the world is being read."` / `"Wiki entries are unavailable while the world is being read."` even though the bible read succeeded and reading is no longer in progress. The page does still surface the manuscript error alert with a `Try again` button, and a timeline-only failure while `storyRecords` succeeds is rare, so this does not block merge.
