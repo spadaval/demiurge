@@ -17,7 +17,12 @@ created_at: 2026-12-20T01:12:45.438Z
 ---
 
 ## Goal
+Make providers and role choices easy to scan and change in a single Settings flow.
 
 ## Ready for review
+- [ ] Settings has left navigation and a single Models view with saved providers and all three roles. World File and existing deep links still work.
+- [ ] Add and edit providers in an accessible modal. Remove the availability checklist. Preserve key handling, role overrides, opt-out, deletion and read-only behavior.
+- [ ] Check narrow panes, keyboard behavior, tests, guidance and documentation.
 
 ## Scope
+Keep the existing provider catalog and the app’s visual language.
