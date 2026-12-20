@@ -79,12 +79,31 @@ a complete history. `atelier check` passed all records and descriptors, and
 `git diff --check` passed. No dev server, watch command, heavy build, push or
 deployment was run.
 
+### Review fixes
+
+The mission lead took over the small review fixes after independently
+reproducing the broken links. TanStack's hash history appended the outer
+world query to tab parameters on initial load and history traversal. The
+app now parses just the fragment with TanStack's existing parser, preserving
+the world query when generating links. The parser's package is now a direct
+dependency at the same version already in the lockfile.
+
+Registration now checks the row returned by defaultIntent as well as the
+initial registry list. A tab that observes a concurrent removal stops before
+pinning the URL or requesting a writer lock.
+
+Five regression tests failed before these fixes and pass with them. The
+browser-history tests use happy-dom and simulate popstate after restoring
+the previous entry. They cover World, Talk, Settings and document routes.
+The registry test uses fake-indexeddb with a stale initial list. After the
+fixes, `bun run check` passed TypeScript, Biome and 2,214 tests in 117 files.
+
 ### Remaining work
 
 The world switcher, create/restore chooser and recoverable removal belong to
-worldcrafter-lelf. The inventory preview and always-new-world JSON import
-belong to worldcrafter-ebkm. This item deliberately keeps the current
-single-world import behavior. No Story or world-file format changed and no
+worldcrafter-lelf. The switcher must make JSON import create a fresh world
+from day one. The inventory preview belongs to worldcrafter-ebkm. This
+item keeps the current single-world import behavior. No Story or world-file format changed and no
 StorageAdapter collection was added; worldcrafter-a8v5 was checked before
 adding the separate registry. There are no visual layout changes in this
 item, and no browser or phone-layout judgment was made. Independent review

@@ -1,5 +1,6 @@
+import { parseHref } from "@tanstack/history";
 import {
-  createHashHistory,
+  createBrowserHistory,
   createRootRouteWithContext,
   createRoute,
   createRouter,
@@ -121,9 +122,20 @@ const routeTree = rootRoute.addChildren([
   worldRoute,
 ]);
 
+// The outer query selects the world and launch mode. TanStack's default
+// hash history appends it to the route query, changing e.g. a Talk subject.
+function createTabHistory() {
+  return createBrowserHistory({
+    parseLocation: () =>
+      parseHref(window.location.hash.slice(1) || "/", window.history.state),
+    createHref: (href) =>
+      `${window.location.pathname}${window.location.search}#${href}`,
+  });
+}
+
 export function createAppRouter(
   workspace: Workspace,
-  history: RouterHistory = createHashHistory(),
+  history: RouterHistory = createTabHistory(),
 ) {
   return createRouter({ routeTree, history, context: { workspace } });
 }

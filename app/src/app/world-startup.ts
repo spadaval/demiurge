@@ -18,6 +18,20 @@ export interface WorldUnavailable {
 const unavailable = (message: string) =>
   errAsync<never, WorldUnavailable>({ kind: "world_unavailable", message });
 
+function checkAvailability(row: RegisteredWorld | undefined) {
+  if (!row || row.state === "removed") {
+    return unavailable(
+      "This world is missing or removed. Restore it or open Demiurge without this world link.",
+    );
+  }
+  if (row.state === "initializing" && row.source !== "legacy") {
+    return unavailable(
+      "This world's creation did not finish. Recover it before opening it.",
+    );
+  }
+  return okAsync(row);
+}
+
 export function resolveWorld(
   url: URL,
   registry: WorldRegistry,
@@ -44,18 +58,10 @@ export function resolveWorld(
           : (rows.find((row) => row.id === last && row.state === "active")
               ?.id ?? DEFAULT_WORLD_ID));
       const row = rows.find((row) => row.id === id);
-      if (!row && id === DEFAULT_WORLD_ID) return registry.defaultIntent();
-      if (!row || row.state === "removed") {
-        return unavailable(
-          "This world is missing or removed. Restore it or open Demiurge without this world link.",
-        );
-      }
-      if (row.state === "initializing" && row.source !== "legacy") {
-        return unavailable(
-          "This world's creation did not finish. Recover it before opening it.",
-        );
-      }
-      return okAsync(row);
+      // Another tab can register and remove default between list and intent.
+      if (!row && id === DEFAULT_WORLD_ID)
+        return registry.defaultIntent().andThen(checkAvailability);
+      return checkAvailability(row);
     }),
   );
 }

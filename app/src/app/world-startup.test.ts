@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync } from "neverthrow";
+import { errAsync, okAsync } from "neverthrow";
 import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import type { StorageFailure } from "~/storage/types";
 import {
@@ -273,5 +273,22 @@ test("a stale initial intent cannot recreate storage after another tab finished 
       (db) => db.name === "worldcrafter-default",
     ),
   ).toBe(false);
+  registry.close();
+});
+
+test("resolution rejects a default removed after the initial registry read", async () => {
+  const { registry, factory } = await fixture();
+  const staleRows = (await registry.list())._unsafeUnwrap();
+  await setRow(factory, {
+    id: "default",
+    state: "removed",
+    name: null,
+    source: "legacy",
+  });
+  const result = await resolveWorld(url(), {
+    ...registry,
+    list: () => okAsync(staleRows),
+  });
+  expect(result._unsafeUnwrapErr().kind).toBe("world_unavailable");
   registry.close();
 });

@@ -32,7 +32,10 @@ A bare launch uses the last active selection, then active default. When neither
 is available, this foundation displays a recovery message; the lifecycle item
 adds the create/restore chooser. Old unscoped `#/doc/<id>` links and checkout
 handoffs remain bound to default. Startup pins the resolved ID in the URL so
-another tab's selection cannot retarget a reload.
+another tab's selection cannot retarget a reload. Browser history keeps the
+outer query when building links. Only the fragment after the first hash is
+a tab route. For example, `?world=default#/settings?section=file` opens
+World File settings in the original world.
 
 The database name remains `worldcrafter-<id>`, and the tab-lifetime lock remains
 `worldcrafter:<id>:writer`. Main tabs, draft tabs, provider settings and other
