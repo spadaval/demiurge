@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import type { Repository } from "~/history/repository";
 import type { RevisionStorage } from "~/storage/revisions";
 import { type AppServices, useServices } from "./hooks";
+import { pendingPageFields } from "./page-field";
 import "./history.css";
 
 type Dialog = typeof import("./history-dialog").default;
@@ -27,8 +28,9 @@ export function preventSwitch(services: AppServices) {
   if (generating(services))
     return "Finish or stop generation before switching versions.";
   const { talk } = services;
-  if (services.home.hasPending())
-    return "Save or discard unfinished World home fields before switching versions.";
+  const pending = pendingPageFields(services);
+  if (pending)
+    return `Save or discard unfinished ${pending} before switching versions.`;
   if (services.titleDrafts.hasPending())
     return "Save or correct the unfinished title before switching.";
   if ([...talk.unsent.get().values()].some((m) => m.text || m.title))

@@ -189,6 +189,9 @@ export function WikiTree({
   );
   const wiki = useRef<HTMLFieldSetElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  // Requests made on a sheet can open a drawer that covers the invoking
+  // button. On cancel, focus the corresponding row inside that drawer.
+  const requestedFrom = useRef<string | null>(null);
   const draft = mode?.kind === "create" ? mode : null;
   useReloadGuard(
     draft?.name ? "Save or cancel the new Wiki item before reloading." : null,
@@ -234,7 +237,10 @@ export function WikiTree({
       )
         trigger.current = document.activeElement;
     }
-    setFocus(next ? null : { key: "trigger", before: null });
+    if (next) requestedFrom.current = null;
+    setFocus(
+      next ? null : { key: requestedFrom.current ?? "trigger", before: null },
+    );
     setMode(next);
   }
 
@@ -269,6 +275,8 @@ export function WikiTree({
         ?.focus();
     } else {
       setOutcome(null);
+      requestedFrom.current =
+        newArticleIn === null ? "toolbar" : `folder:${newArticleIn}`;
       trigger.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -344,6 +352,7 @@ export function WikiTree({
         ?.focus();
       return;
     }
+    requestedFrom.current = `folder:${folder.id}`;
     setMode(
       folderAction.kind === "reveal"
         ? null
@@ -366,6 +375,13 @@ export function WikiTree({
     done: string,
     options: { keepDraft?: boolean; focusKey?: string } = {},
   ) => {
+    if (command.type === "removeFolder" && folderPages.pending(command.id)) {
+      setOutcome({
+        kind: "error",
+        text: "Save or discard this folder’s unfinished fields before deleting it.",
+      });
+      return false;
+    }
     setPending(true);
     const result = await bible.execute(command);
     setPending(false);
@@ -624,7 +640,7 @@ type TreeContext = {
 };
 
 const indent = (depth: number) => ({
-  paddingLeft: `${6 + Math.min(depth, 6) * 15}px`,
+  paddingLeft: `calc(6px + ${Math.min(depth, 6)} * var(--wiki-step))`,
 });
 
 function busy(context: TreeContext) {
@@ -692,7 +708,9 @@ function FolderRow({
     <li
       className="wiki-folder"
       style={
-        { "--branch": `${15 + Math.min(depth, 6) * 15}px` } as CSSProperties
+        {
+          "--branch": `calc(15px + ${Math.min(depth, 6)} * var(--wiki-step))`,
+        } as CSSProperties
       }
     >
       <div

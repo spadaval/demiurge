@@ -2,6 +2,7 @@ import {
   BookOpen,
   CircleHelp,
   FileText,
+  Folder,
   House,
   ListOrdered,
   MessagesSquare,
@@ -12,7 +13,12 @@ import {
 } from "lucide-react";
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { type InspectorView, parseAt } from "./inspector-model";
-import { OVERVIEW_TAB, SETTINGS_TAB, worldTabAt } from "./tab-routes";
+import {
+  folderOfTab,
+  OVERVIEW_TAB,
+  SETTINGS_TAB,
+  worldTabAt,
+} from "./tab-routes";
 export const viewIcons = {
   cast: Users,
   "reader-order": ListOrdered,
@@ -22,6 +28,7 @@ export const viewIcons = {
 } satisfies Record<InspectorView, typeof Users>;
 
 export function TabIcon({ tab }: { tab: string }) {
+  if (folderOfTab(tab) !== null) return <Folder size={16} aria-hidden="true" />;
   const at = worldTabAt(tab);
   const page = at === null ? null : parseAt(at);
   const Icon =

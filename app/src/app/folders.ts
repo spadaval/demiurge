@@ -18,6 +18,25 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     string,
     Map<FolderField, ReturnType<typeof createPageField>>
   >();
+  // Keep a route back to an unfinished edit even if another writer removes
+  // the folder and its original tab has been closed.
+  const pendingNames = createStore<ReadonlyMap<string, string>>(new Map());
+  const track = (id: string) => {
+    const pending = [...(drafts.get(id)?.values() ?? [])].some(
+      (d) => d.state.get().dirty || d.state.get().saving,
+    );
+    if (pending === pendingNames.get().has(id)) return;
+    const next = new Map(pendingNames.get());
+    const state = bible.state.get();
+    if (pending) {
+      const folder =
+        state.kind === "ready"
+          ? state.story.folders.find((f) => f.id === id)
+          : undefined;
+      next.set(id, folder?.name ?? "Unavailable folder");
+    } else next.delete(id);
+    pendingNames.set(next);
+  };
   const field = (id: string, key: FolderField) => {
     let fields = drafts.get(id);
     if (!fields) {
@@ -26,8 +45,11 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     }
     let draft = fields.get(key);
     if (!draft) {
-      draft = createPageField();
+      draft = createPageField(
+        key === "name" ? (text) => text.trim() : undefined,
+      );
       fields.set(key, draft);
+      draft.state.subscribe(() => track(id));
     }
     return draft;
   };
@@ -36,11 +58,15 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     problem: null as string | null,
   });
   const titleFocus = createStore<{ id: string; paneId: string } | null>(null);
-  const all = () =>
-    [...drafts.values()].flatMap((fields) => [...fields.values()]);
   bible.state.subscribe(() => {
-    if (bible.state.get().kind === "ready")
-      for (const draft of all()) draft.observe();
+    const state = bible.state.get();
+    if (state.kind !== "ready") return;
+    for (const id of pendingNames.get().keys()) {
+      const folder = state.story.folders.find((f) => f.id === id);
+      if (folder)
+        for (const [key, draft] of drafts.get(id) ?? [])
+          draft.observe(folder[key] ?? "");
+    }
   });
   return {
     field,
@@ -49,14 +75,9 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     discard(id: string) {
       for (const draft of drafts.get(id)?.values() ?? []) draft.discard();
     },
-    pending(id: string) {
-      return [...(drafts.get(id)?.values() ?? [])].some(
-        (d) => d.state.get().dirty || d.state.get().saving,
-      );
-    },
-    hasPending: () =>
-      creation.get().pending ||
-      all().some((d) => d.state.get().dirty || d.state.get().saving),
+    pendingNames,
+    pending: (id: string) => pendingNames.get().has(id),
+    hasPending: () => creation.get().pending || pendingNames.get().size > 0,
     save: (id: string, key: FolderField) =>
       field(id, key).save(async (text) => {
         if (workspace.readOnly) return err("This world is read-only.");
@@ -65,7 +86,7 @@ export function createFolders(bible: Bible, workspace: Workspace) {
           return err("Choose an article kind.");
         const command: StoryCommand =
           key === "name"
-            ? { type: "renameFolder", id, name: text.trim() }
+            ? { type: "renameFolder", id, name: text }
             : key === "description"
               ? {
                   type: "setFolderMetadata",

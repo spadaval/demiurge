@@ -22,6 +22,7 @@ import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
 export function HomePage() {
   const {
     home,
+    folders,
     bible,
     generation,
     manuscript,
@@ -32,6 +33,7 @@ export function HomePage() {
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
+  const unfinished = useStore(folders.pendingNames);
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
@@ -259,7 +261,22 @@ export function HomePage() {
               </p>
             )}
           </section>
-          {story && readProblem === null && (
+          {unfinished.size > 0 && (
+            <section aria-label="Unfinished folder edits">
+              <h2>Unfinished folder edits</h2>
+              <ul className="home-list">
+                {[...unfinished].map(([id, name]) => (
+                  <li key={id}>
+                    <Link to="/folder" search={{ id }}>
+                      <span>{name}</span>
+                      <small>Review edits</small>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {story && story.folders.length > 0 && readProblem === null && (
             <section aria-label="Wiki folders">
               <h2>Wiki folders</h2>
               <ul className="home-list">

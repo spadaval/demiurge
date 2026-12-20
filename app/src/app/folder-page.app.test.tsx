@@ -10,8 +10,10 @@ import { executeStoryCommand, loadStory } from "~/story/store";
 import { createStorageConnection } from "~/workspace/connection";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
+import { preventSwitch } from "./history-control";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
+import { pendingPageFields } from "./page-field";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { folderTab, tabRoute } from "./tab-routes";
@@ -184,6 +186,7 @@ async function save(label: string) {
 test("a folder's direct contents use tree order, authored summaries and complete identities", async () => {
   const f = await render();
   expect(control<HTMLInputElement>(page(), "Folder name").value).toBe("Maps");
+  expect(view.querySelector(".tab .lucide-folder")).not.toBeNull();
   expect(page().textContent).toContain("Where the stories happen");
   const children = [
     ...page().querySelectorAll<HTMLAnchorElement>(".collection-list a"),
@@ -302,6 +305,7 @@ test("failed saves keep typed fields, refuse departure, and retry without changi
   fail = true;
   await save("Description");
   expect(page().textContent).toContain("Disk full");
+  expect(preventSwitch(f.services)).toContain("folder fields");
   let left = false;
   await act(async () => {
     expect(
@@ -633,11 +637,31 @@ test("an unreadable refresh keeps a saved field pending until the stored value c
   failAfterWrite = false;
   failReads = false;
   await act(async () => f.services.bible.refresh());
-  await save("Description");
   expect(f.services.folders.hasPending()).toBe(false);
   expect(control<HTMLTextAreaElement>(page(), "Description").value).toBe(
     "Saved but not read",
   );
+
+  failAfterWrite = true;
+  await type(control(page(), "Folder name"), "  Old Maps  ");
+  await save("Folder name");
+  expect(f.services.folders.hasPending()).toBe(true);
+  failReads = false;
+  await act(async () => button(page(), "Try again").click());
+  await until(() => !f.services.folders.hasPending());
+  expect(control<HTMLInputElement>(page(), "Folder name").value).toBe(
+    "Old Maps",
+  );
+
+  await type(control(page(), "Description"), "Saved");
+  await save("Description");
+  await type(control(page(), "Description"), "Unsent revision");
+  failReads = false;
+  await act(async () => f.services.bible.refresh());
+  expect(control<HTMLTextAreaElement>(page(), "Description").value).toBe(
+    "Unsent revision",
+  );
+  expect(f.services.folders.hasPending()).toBe(true);
 });
 
 test("modifier-click opens a complete legacy folder ID beside the current folder", async () => {
@@ -663,4 +687,125 @@ test("modifier-click opens a complete legacy folder ID beside the current folder
   expect(
     view.querySelector(".tab[data-current] > a")?.getAttribute("title"),
   ).toStartWith("World › Maps");
+});
+
+test("an unfinished folder stays protected after closing its page until discard", async () => {
+  const f = await render();
+  expect(pendingPageFields(f.services)).toBeNull();
+  await type(control(page(), "Description"), "Keep until saved");
+  await act(async () => f.router.navigate({ to: "/overview" }));
+  expect(pendingPageFields(f.services)).toBe("folder fields");
+  expect(preventSwitch(f.services)).toContain("folder fields");
+  await act(async () => {
+    (await f.workspace.commands.closeTab(folderTab(ID)))._unsafeUnwrap();
+    (
+      await f.services.bible.execute({ type: "removeFolder", id: ID })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  expect(view.querySelector(".collection-page")).toBeNull();
+  const recovery = view.querySelector<HTMLAnchorElement>(
+    '[aria-label="Unfinished folder edits"] a',
+  );
+  if (!recovery) throw Error("No route back to folder edits");
+  await act(async () => recovery.click());
+  expect(f.router.state.location.search).toEqual({ id: ID });
+  expect(
+    view.querySelector<HTMLTextAreaElement>(".collection-page textarea")?.value,
+  ).toBe("Keep until saved");
+  expect(
+    view.querySelector<HTMLTextAreaElement>(".collection-page textarea")
+      ?.readOnly,
+  ).toBe(true);
+  await act(async () => button(view, "Discard folder edits").click());
+  expect(pendingPageFields(f.services)).toBeNull();
+  expect(preventSwitch(f.services)).toBeNull();
+});
+
+test("a modifier-click preserves a folder ID that looks like a JSON value", async () => {
+  const f = await render({ path: "/overview" });
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addFolder",
+        id: "true",
+        name: "Flags",
+        parentId: null,
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  const link = [...f.view.querySelectorAll<HTMLAnchorElement>(".pane a")].find(
+    (a) => a.textContent?.includes("Flags"),
+  );
+  if (!link) throw Error("Missing Flags link");
+  await act(async () => {
+    link.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+    );
+  });
+  expect(f.workspace.tabs.get().panes.at(-1)?.active).toBe(folderTab("true"));
+  expect(f.router.state.location.search).toEqual({ id: "true" });
+});
+
+test("local deletion waits for the folder draft and Cancel focuses its Wiki row", async () => {
+  const f = await render();
+  await type(control(page(), "Description"), "Keep my draft");
+  await act(async () => button(page(), "Delete folder").click());
+  const confirm = control<HTMLButtonElement>(view, "Yes, delete folder Maps");
+  await act(async () => confirm.click());
+  expect(view.textContent).toContain("unfinished fields before deleting");
+  expect(control<HTMLTextAreaElement>(page(), "Description").value).toBe(
+    "Keep my draft",
+  );
+  expect(
+    (await loadStory(f.storage))
+      ._unsafeUnwrap()
+      .folders.some((f) => f.id === ID),
+  ).toBe(true);
+  await act(async () => {
+    confirm.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
+    `folder:${ID}`,
+  );
+  await act(async () => button(page(), "New article").click());
+  const input = control<HTMLInputElement>(view, "Article name");
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
+    `folder:${ID}`,
+  );
+});
+
+test("World home omits the folder list after the last folder goes away", async () => {
+  const f = await render({ path: "/overview" });
+  await act(async () => {
+    for (const id of ["lost:maps", ID, "other"])
+      (
+        await f.services.bible.execute({ type: "removeFolder", id })
+      )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  expect(view.querySelector('[aria-label="Wiki folders"]')).toBeNull();
+  expect(
+    view.querySelector('[aria-label="World Wiki entries"]'),
+  ).not.toBeNull();
 });

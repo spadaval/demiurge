@@ -689,6 +689,9 @@ a {
   color: var(--ink-3);
   background: none;
 }
+.wiki-tree {
+  --wiki-step: 15px;
+}
 .wiki-tree,
 .wiki-tree ul {
   list-style: none;
@@ -5663,6 +5666,14 @@ form.settings .settings-actions {
   color: var(--ink-2);
 }
 @media (max-width: 860px), (any-pointer: coarse) {
+  /* Keep space for the title even at the sixth level, with disclosure,
+     count and More all visible. */
+  .wiki-tree {
+    --wiki-step: 8px;
+  }
+  .collection-breadcrumbs a {
+    min-width: 44px;
+  }
   .wiki-disclosure {
     width: 44px;
     height: 44px;

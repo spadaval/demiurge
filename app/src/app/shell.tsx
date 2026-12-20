@@ -1,4 +1,5 @@
 import {
+  defaultParseSearch,
   Link,
   useNavigate,
   useParams,
@@ -498,17 +499,12 @@ function targetOfHref(href: string) {
   const route = hash === -1 ? href : href.slice(hash + 1);
   const query = route.indexOf("?");
   const path = query === -1 ? route : route.slice(0, query);
-  const params = new URLSearchParams(query === -1 ? "" : route.slice(query));
-  const search: { at?: string; about?: string; id?: string } = {};
-  const at = params.get("at");
-  const about = params.get("about");
-  const id = params.get("id");
-  if (at !== null) search.at = at;
-  if (about !== null) search.about = about;
-  if (id !== null) search.id = id;
+  // Decode exactly as the router does on an ordinary click. It quotes
+  // strings that would otherwise parse as JSON (for example, the ID "true").
+  const search = defaultParseSearch(query === -1 ? "" : route.slice(query));
   const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
   if (tab === null) return null;
-  const section = params.get("section");
+  const section = "section" in search ? search.section : undefined;
   return {
     tab,
     section:

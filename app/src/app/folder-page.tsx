@@ -29,9 +29,11 @@ export function FolderPage({
   const state = useStore(bible.state);
   const problem = useStore(bible.error);
   const creating = useStore(folders.creation);
-  useStore(folders.field(id, "name").state);
-  useStore(folders.field(id, "description").state);
-  useStore(folders.field(id, "defaultKind").state);
+  const edits = [
+    ["Folder name", useStore(folders.field(id, "name").state)],
+    ["Description", useStore(folders.field(id, "description").state)],
+    ["Default article kind", useStore(folders.field(id, "defaultKind").state)],
+  ] as const;
   const focus = useStore(folders.titleFocus);
   const panes = useStore(workspace.tabs);
   const title = useRef<HTMLInputElement>(null);
@@ -74,8 +76,21 @@ export function FolderPage({
         )}
         {folders.pending(id) && (
           <>
-            <p>Your unfinished folder fields are kept in this session.</p>
+            <p>
+              Copy any unfinished text you want to keep before discarding these
+              edits.
+            </p>
+            {edits.map(
+              ([label, edit]) =>
+                edit.text !== null && (
+                  <label key={label}>
+                    {label}
+                    <textarea readOnly value={edit.text} />
+                  </label>
+                ),
+            )}
             <button
+              disabled={edits.some(([, edit]) => edit.saving)}
               type="button"
               className="button"
               onClick={() => folders.discard(id)}

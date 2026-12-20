@@ -48,8 +48,10 @@ export function createWorldHome(options: {
     },
   };
   bible.state.subscribe(() => {
-    if (bible.state.get().kind === "ready")
-      for (const [key, draft] of drafts) if (key !== "name") draft.observe();
+    const state = bible.state.get();
+    if (state.kind === "ready")
+      for (const [key, draft] of drafts)
+        if (key !== "name") draft.observe(homeValue(state.story, key));
   });
   return {
     name,
