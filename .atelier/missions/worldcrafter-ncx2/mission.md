@@ -53,3 +53,4 @@ The owner approved the [authoring direction](../../../docs/shaping/demiurge-ia-a
 - 1-ikz9.1: fixed in 9f69ad67e041be018dd8c4827e252f67e328cb08
 - 1-ikz9.2: fixed in 9f69ad67e041be018dd8c4827e252f67e328cb08
 - 1-u7n1.1: fixed in 99d8a9e285aa53cdce72919eec311f7188771365
+- 1-u7n1.2: fixed in 99d8a9e285aa53cdce72919eec311f7188771365
