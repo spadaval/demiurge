@@ -108,3 +108,7 @@ StorageAdapter collection was added; worldcrafter-a8v5 was checked before
 adding the separate registry. There are no visual layout changes in this
 item, and no browser or phone-layout judgment was made. Independent review
 and landing remain with the mission lead.
+
+### Responses
+
+- 1-6c6y.1: fixed in c67d8f5878c760aee8bf28302892622fbb9f5a62
