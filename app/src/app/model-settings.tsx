@@ -75,16 +75,19 @@ function useFeedback() {
 function Actions({
   feedback,
   test,
+  warning,
   extra,
 }: {
   feedback: ReturnType<typeof useFeedback>;
   test?: () => void;
+  warning?: string;
   extra?: React.ReactNode;
 }) {
   const { workspace } = useServices();
   const { message, testing } = feedback;
   return (
     <div className="settings-actions">
+      {warning && <p className="settings-hint">{warning}</p>}
       <button
         type="submit"
         className="button button-primary"
@@ -692,14 +695,13 @@ export function RoleSettings({
               )}
           </div>
         </fieldset>
-        {changedModels.some(([name]) => name !== provider?.name) && (
-          <p className="settings-hint">
-            Saving discards unsaved model edits for other providers in this
-            role.
-          </p>
-        )}
         <Actions
           feedback={feedback}
+          warning={
+            changedModels.some(([name]) => name !== provider?.name)
+              ? "Saving discards unsaved model edits for other providers in this role."
+              : ""
+          }
           {...(provider ? { test: () => void feedback.test(validate()) } : {})}
           extra={
             hasUnsaved && (

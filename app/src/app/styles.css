@@ -2801,6 +2801,11 @@ a {
 .role-details {
   padding: 0 18px 16px;
 }
+.role-details .settings-actions .settings-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--brass);
+}
 .role-details .settings-columns[hidden] + .settings-actions {
   margin-top: 0;
   border: none;

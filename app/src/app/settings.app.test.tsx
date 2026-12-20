@@ -439,7 +439,9 @@ test("choose a second provider for one role and remember both models on reload",
     "Agent & Talk Unsaved",
   );
   await choose(picker, "prose");
-  expect(agent?.textContent).toContain("Saving discards");
+  expect(agent?.querySelector(".settings-actions")?.textContent).toContain(
+    "Saving discards",
+  );
   await choose(picker, other.name);
   expect(field("Temperature", agent)?.value).toBe("0.9");
   await choose(picker, "prose");
