@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-m0mw
 title: Keep prose typed after reopening an article before its first link refreshes
-status: open
+status: building
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3Adf48cd37-388c-4492-9bc9-308b0a6ee4e9
 ready: null
 trivial: null
 caused_by: null
