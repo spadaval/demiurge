@@ -120,7 +120,7 @@ export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   const { sidebar, appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, newArticle, folderAction } = useStore(sidebar);
+  const { collapsed, folderAction } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
   const narrow = useMediaQuery(DRAWER_QUERY);
@@ -129,11 +129,6 @@ export function Shell() {
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
   useEffect(() => setRailOpen(false), [href]);
-  // Home's "New article" opens the drawer at the Wiki's form.
-  const firstRequest = useRef(newArticle);
-  useEffect(() => {
-    if (newArticle !== firstRequest.current) setRailOpen(true);
-  }, [newArticle]);
   useEffect(() => {
     if (folderAction) setRailOpen(true);
   }, [folderAction]);

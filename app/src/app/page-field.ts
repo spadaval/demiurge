@@ -67,7 +67,9 @@ export type PageField = ReturnType<typeof createPageField>;
 export function pendingPageFields({
   folders,
   home,
-}: Pick<AppServices, "folders" | "home">) {
+  articles,
+}: Pick<AppServices, "folders" | "home" | "articles">) {
+  if (articles.hasPending()) return "article fields";
   if (folders.hasPending()) return "folder fields";
   if (home.hasPending()) return "World home fields";
   return null;

@@ -3,9 +3,10 @@ import { useEffect, useRef } from "react";
 import type { WikiTreeFolder } from "~/story/wiki";
 import { wikiTree } from "~/story/wiki";
 import { paneOf } from "~/workspace/tabs";
+import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
-import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-tree";
+import { ARTICLE_KINDS, flatFolders, suggestedKind } from "./wiki-model";
 
 function findFolder(
   nodes: WikiTreeFolder[],
@@ -152,13 +153,7 @@ export function FolderPage({
       </p>
       {!workspace.readOnly && (
         <div className="collection-actions">
-          <button
-            type="button"
-            className="button"
-            onClick={() => sidebar.requestNewArticle(id)}
-          >
-            New article
-          </button>
+          <ArticleCreateActions inside={id} />
           <button
             type="button"
             className="button"
@@ -183,6 +178,7 @@ export function FolderPage({
           </button>
         </div>
       )}
+      <ArticleCreationProblem />
       <div className="collection-actions">
         <button
           type="button"

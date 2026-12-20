@@ -218,7 +218,7 @@ test("a fresh world shows Story and World together, with no view switch", async 
     [...(worldHead?.querySelectorAll(".sidebar-actions button") ?? [])].map(
       (b) => b.textContent,
     ),
-  ).toEqual(["New article", "New folder"]);
+  ).toEqual(["New article", "Choose article kind", "New folder"]);
 
   // The speakers panel is gone.
   expect(view.textContent).not.toContain("Speaking in this scene");
@@ -240,7 +240,7 @@ test("each section folds from its heading and keeps its fold for the world", asy
   // A folded section is its heading row; the other stays open.
   expect(sectionOpen(view, "world")).toBe(true);
 
-  // A folded Wiki hides its actions. Overview can still reveal the form.
+  // A folded Wiki hides its actions. Home creates directly without unfolding it.
   await click(heading(view, "world"));
   expect(sectionOpen(view, "world")).toBe(false);
   expect(
@@ -249,17 +249,17 @@ test("each section folds from its heading and keeps its fold for the world", asy
     ),
   ).toBeNull();
   await click(control(view, "New article", ".home"));
-  expect(sectionOpen(view, "world")).toBe(true);
-  expect(view.querySelector(".wiki-form")).not.toBeNull();
+  expect(sectionOpen(view, "world")).toBe(false);
+  expect(view.querySelector(".article-title")).not.toBeNull();
 
   // Kept per world, across a reload.
   unmount();
   const again = await renderWorld({ keyValue });
   expect(sectionOpen(again.view, "story")).toBe(false);
-  expect(sectionOpen(again.view, "world")).toBe(true);
+  expect(sectionOpen(again.view, "world")).toBe(false);
   expect(
     JSON.parse(keyValue.data.get("worldcrafter:real:sidebar") ?? "{}"),
-  ).toEqual({ folded: ["story"], tree: [], collapsed: false });
+  ).toEqual({ folded: ["story", "world"], tree: [], collapsed: false });
 });
 
 test("the foot: Settings, World Talk and Open topics, with no count at zero", async () => {
@@ -563,8 +563,7 @@ test("Home's text actions work in a fresh world", async () => {
   );
   await until(() => view.querySelector(".home") !== null, "Home");
 
-  // New article: the World section's form, open and in focus, even folded
-  // and collapsed.
+  // Creation selects the kept article title even with the rail folded and collapsed.
   await click(heading(view, "world"));
   await act(async () =>
     document.dispatchEvent(
@@ -572,20 +571,19 @@ test("Home's text actions work in a fresh world", async () => {
     ),
   );
   await click(control(view, "New article", ".home"));
-  expect(
-    view.querySelector(".workspace")?.hasAttribute("data-rail-collapsed"),
-  ).toBe(false);
-  expect(sectionOpen(view, "world")).toBe(true);
-  const name = view.querySelector<HTMLInputElement>(".wiki-form input");
+  const name = view.querySelector<HTMLInputElement>(".article-title");
   expect(name).not.toBeNull();
   expect(document.activeElement).toBe(name);
+  expect(name?.selectionStart).toBe(0);
+  expect(name?.selectionEnd).toBe(name?.value.length);
+  await act(() => router.navigate({ to: "/overview" }));
 
   // Start World Talk: a new world topic in its own tab.
   await click(control(view, "Start World Talk", ".home"));
   await until(() => view.querySelector(".topic-sheet") !== null, "the topic");
   expect(router.state.location.pathname).toStartWith("/topic/");
   expect(view.querySelector(".topic-scope")?.textContent).toBe("World");
-  expect(openTabs(workspace.tabs.get())).toHaveLength(1);
+  expect(openTabs(workspace.tabs.get())).toHaveLength(2);
 });
 
 function findElement(parent: HTMLElement, selector: string) {
@@ -651,7 +649,7 @@ test("a scene drop changes reading order while a tab drop only changes the strip
 });
 
 test("create a character and a motivation from planning, then file the Wiki entry by dragging", async () => {
-  const { view, storage } = await renderWorld();
+  const { view, storage, router } = await renderWorld();
   await click(control(view, "Cast & motivations", ".rail"));
   await until(() => view.querySelector(".report-start") !== null);
   await click(control(view, "Add character", ".report-start"));
@@ -665,8 +663,15 @@ test("create a character and a motivation from planning, then file the Wiki entr
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-  await write(".report-start input", "Tove");
-  await click(control(view, "Add character", ".report-start"));
+  await write(".article-title", "Tove");
+  await act(async () =>
+    view
+      .querySelector(".article-title")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      ),
+  );
+  await act(() => router.navigate({ to: "/world", search: { at: "cast" } }));
   await until(() => view.querySelector(".wiki-article") !== null);
   await click(findElement(view, '[aria-label="Add motivation for Tove"]'));
   await write(".motivation-row input", "Find a way home");
@@ -1611,3 +1616,56 @@ test("busy Versions consumes BODY Escape and workspace shortcuts until its check
     flush.mockRestore();
   }
 });
+
+for (const width of [320, 860])
+  test(`direct article creation closes the drawer and choice cancellation keeps focus inside it at ${width}px`, async () => {
+    viewport(width);
+    const { view, router, services } = await renderWorld();
+    await click(findElement(view, ".rail-toggle"));
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(true);
+    await click(control(view, "New article", ".wiki"));
+    const title = view.querySelector<HTMLInputElement>(".article-title");
+    expect(title).not.toBeNull();
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(false);
+    expect(document.activeElement).toBe(title);
+    expect(title?.selectionEnd).toBe(title?.value.length);
+    await act(() => router.navigate({ to: "/overview" }));
+    await click(findElement(view, ".rail-toggle"));
+    const trigger = control(view, "Choose article kind", ".wiki");
+    await click(trigger);
+    const destination = view.querySelector<HTMLSelectElement>(
+      '.wiki [aria-label="New article in"]',
+    );
+    if (!destination) throw Error("No destination");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        "value",
+      )?.set?.call(destination, "top");
+      destination.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () =>
+      destination.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(document.activeElement).toBe(trigger);
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(true);
+    await click(trigger);
+    await click(control(view, "Cancel", ".article-choices"));
+    expect(document.activeElement).toBe(trigger);
+    expect(
+      view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+    ).toBe(true);
+    expect(services.articles.creation.get().pending).toBe(false);
+  });

@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowUpRight,
-  BookOpen,
   Feather,
   FilePlus2,
   FileText,
@@ -11,6 +10,7 @@ import {
 import { useState } from "react";
 import { wikiTree } from "~/story/wiki";
 import type { CommandError } from "~/workspace/workspace";
+import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { describeCommandError } from "./environment";
 import { homeRecents } from "./home-recents";
 import { useServices, useStore } from "./hooks";
@@ -27,13 +27,14 @@ export function HomePage() {
     generation,
     manuscript,
     workspace,
-    sidebar,
+    articles,
     models,
     articleDrafts,
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
   const unfinished = useStore(folders.pendingNames);
+  const unfinishedArticles = useStore(articles.pendingNames);
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
@@ -99,17 +100,11 @@ export function HomePage() {
                 <FilePlus2 size={17} />
                 New scene
               </button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => sidebar.requestNewArticle()}
-              >
-                <BookOpen size={17} />
-                New article
-              </button>
+              <ArticleCreateActions />
             </>
           )}
         </div>
+        <ArticleCreationProblem />
         {writable && (
           <div className="home-ways">
             <button type="button" onClick={() => void newTopic()}>
@@ -166,6 +161,21 @@ export function HomePage() {
             Try again
           </button>
         </p>
+      )}
+      {unfinishedArticles.size > 0 && (
+        <section
+          className="home-unfinished"
+          aria-label="Unfinished article edits"
+        >
+          <h2>Unfinished article edits</h2>
+          {[...unfinishedArticles].map(([at, name]) => (
+            <p key={at}>
+              <Link to="/world" search={{ at }}>
+                {name}
+              </Link>
+            </p>
+          ))}
+        </section>
       )}
       <div className="home-body">
         <section className="home-about" aria-label="About this world">

@@ -60,9 +60,11 @@ import { RecordTalk } from "./anchored-talk";
 import {
   ArticleProse,
   type ArticleSubject,
+  ArticleSummary,
   ArticleTitle,
   isArticleSubject,
 } from "./article";
+import { ArticleCreationProblem } from "./article-create";
 import { BibleEditsProvider, useBibleEdits } from "./bible-edit";
 import { useServices, useStore } from "./hooks";
 import {
@@ -102,8 +104,9 @@ export function WorldPage({
    */
   live?: boolean;
 }) {
-  const { bible } = useServices();
+  const { bible, articles } = useServices();
   const state = useStore(bible.state);
+  const summaries = useStore(articles.pendingNames);
   const parsed = parseAt(text);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each visit reads the bible again
   useEffect(() => {
@@ -114,7 +117,32 @@ export function WorldPage({
   if (state.kind !== "ready") return null;
   // A link to a folded record opens the record it was folded into.
   const at = resolveAt(activeStory(state.story), parsed);
-  return <Inspector story={activeStory(state.story)} at={at} live={live} />;
+  const formerSummary =
+    parsed.kind === "record" &&
+    at.kind === "record" &&
+    isArticleSubject(parsed.ref) &&
+    formatRef(parsed.ref) !== formatRef(at.ref) &&
+    summaries.has(formatRef(parsed.ref))
+      ? parsed.ref
+      : null;
+  return (
+    <>
+      {formerSummary && (
+        <section
+          className="sheet former-summary"
+          aria-label="Unfinished former article summary"
+        >
+          <div className="sheet-head">
+            <h2 className="sheet-title">
+              Unfinished summary for the former article
+            </h2>
+            <ArticleSummary subject={formerSummary} />
+          </div>
+        </section>
+      )}
+      <Inspector story={activeStory(state.story)} at={at} live={live} />
+    </>
+  );
 }
 
 /** `at`, with a record ref that names a folded record followed to its heir. */
@@ -486,6 +514,8 @@ const reports = {
 
 function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
   const { writable, edit, pending } = useBibleEdits();
+  const { articles } = useServices();
+  const creating = useStore(articles.creation);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   useReloadGuard(
@@ -500,17 +530,15 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
     if (!name || pending) return;
     const id = nanoid(10);
     const command: StoryCommand =
-      view === "cast"
-        ? { type: "addActor", kind: "person", id, name, notes: "" }
-        : view === "timeline"
-          ? { type: "addEvent", id, label: name, summary: "" }
-          : {
-              type: "addOpenQuestion",
-              id,
-              question: name,
-              about: [],
-              conflict: view === "contradictions",
-            };
+      view === "timeline"
+        ? { type: "addEvent", id, label: name, summary: "" }
+        : {
+            type: "addOpenQuestion",
+            id,
+            question: name,
+            about: [],
+            conflict: view === "contradictions",
+          };
     if (await edit(command, `Added “${name}”.`)) {
       setText("");
       setAdding(false);
@@ -565,15 +593,20 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
           <button
             type="button"
             className={empty ? "button button-primary" : "button"}
-            disabled={pending}
+            disabled={pending || (view === "cast" && creating.pending)}
             onClick={() =>
-              view === "reader-order" ? void newScene() : setAdding(true)
+              view === "cast"
+                ? void articles.create({ kind: "person" })
+                : view === "reader-order"
+                  ? void newScene()
+                  : setAdding(true)
             }
           >
             <Icon size={17} aria-hidden="true" />
             {report.action}
           </button>
         ))}
+      {view === "cast" && <ArticleCreationProblem />}
       {error && <p role="alert">{describeCommandError(error)}</p>}
     </div>
   );
@@ -2004,9 +2037,12 @@ function RecordSheet({ subject }: { subject: Ref }) {
   const { story } = useInspector();
   if (!refExists(story, subject)) {
     return (
-      <SheetHead title="Removed record" kind={KIND_LABELS[subject.kind]}>
-        {formatRef(subject)} is no longer in the story bible.
-      </SheetHead>
+      <>
+        <SheetHead title="Removed record" kind={KIND_LABELS[subject.kind]}>
+          {formatRef(subject)} is no longer in the story bible.
+        </SheetHead>
+        {isArticleSubject(subject) && <ArticleSummary subject={subject} />}
+      </>
     );
   }
   const touches = recordTouches(story, subject);
@@ -2121,6 +2157,7 @@ function ArticleSheet({
           <span>{articleKindLabel(story, subject)}</span>
         </p>
         <ArticleTitle subject={subject} />
+        <ArticleSummary subject={subject} />
         <EditReport />
       </header>
       <div className="article-body">

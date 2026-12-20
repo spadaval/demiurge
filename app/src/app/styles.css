@@ -854,30 +854,6 @@ a {
   font: inherit;
   color: var(--ink);
 }
-.wiki-details {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  align-items: center;
-  color: var(--ink-3);
-}
-.wiki-details label {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-}
-.wiki-details select {
-  field-sizing: content;
-  width: auto;
-  flex: 1 1 auto;
-  padding-inline: 3px;
-  background: var(--rail);
-  border-color: var(--rule);
-  height: 28px;
-}
 .wiki-form input:focus-visible,
 .wiki-form select:focus-visible {
   outline: none;
@@ -5677,5 +5653,72 @@ form.settings .settings-actions {
   .wiki-disclosure {
     width: 44px;
     height: 44px;
+  }
+}
+
+/* Direct article creation keeps optional choices with their invoking control. */
+.article-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  position: relative;
+}
+.article-choices {
+  flex-basis: 100%;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--rail);
+  min-width: 0;
+}
+.article-choices label {
+  display: grid;
+  gap: 5px;
+}
+.article-choices select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+}
+.article-kind-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.wiki .sidebar-actions {
+  flex-wrap: wrap;
+}
+.wiki .article-create {
+  max-width: 100%;
+}
+.former-summary {
+  padding-bottom: 0;
+}
+.article-summary {
+  margin-top: 16px;
+  max-width: 60ch;
+}
+.article-summary .home-field {
+  margin-bottom: 0;
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .article-title,
+  .article-create :is(button, select),
+  .article-summary :is(button, textarea),
+  .article-saved .button,
+  .report-start .button,
+  .report-add .button {
+    min-height: 44px;
+  }
+  .article-create select,
+  .article-summary textarea {
+    font-size: 16px;
   }
 }

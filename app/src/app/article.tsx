@@ -19,10 +19,13 @@ import { Plate, PlateContent } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { SegmentActionsContext } from "~/editor/elements";
+import { formatRef } from "~/story/refs";
 import { articleDocument } from "~/story/store";
 import type { Ref, Story } from "~/story/story";
+import { refExists } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
+import { worldTab } from "~/workspace/tabs";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import {
   type ArticleSubject,
@@ -30,10 +33,12 @@ import {
   isArticleSubject,
   pendingArticleDocument,
 } from "./article-drafts";
+import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
+import { PageFieldEditor } from "./page-field-editor";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 
 export { type ArticleSubject, articleDraftKey, isArticleSubject };
@@ -63,7 +68,25 @@ export function editorKeyOf(
 
 /** The article's name, as its title field; it renames the record. */
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
-  const { bible, manuscript, titleDrafts, workspace } = useServices();
+  const { bible, manuscript, titleDrafts, workspace, articles } = useServices();
+  const title = useRef<HTMLInputElement>(null);
+  const focus = useStore(articles.titleFocus);
+  const panes = useStore(workspace.tabs);
+  useEffect(() => {
+    const ownPane =
+      title.current?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ??
+      panes.activePaneId;
+    if (
+      focus?.tab !== worldTab(formatRef(subject)) ||
+      focus.paneId !== ownPane ||
+      panes.activePaneId !== ownPane ||
+      !title.current
+    )
+      return;
+    title.current.focus();
+    title.current.select();
+    articles.titleFocus.set(null);
+  }, [articles, focus, panes, subject]);
   const state = useStore(bible.state);
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
@@ -78,6 +101,7 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   return (
     <>
       <input
+        ref={title}
         className="title-field sheet-title article-title"
         aria-label="Title"
         value={text ?? name}
@@ -85,7 +109,10 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
         onChange={(event) => draft.type(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
         }}
       />
       {problem !== null && (
@@ -94,6 +121,46 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
         </p>
       )}
     </>
+  );
+}
+
+/** A summary patch never rewrites notes or other authored metadata. */
+export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
+  const { articles, bible, workspace } = useServices();
+  const state = useStore(bible.state);
+  const draft = articles.summary(subject);
+  const edit = useStore(draft.state);
+  const story = state.kind === "ready" ? state.story : null;
+  const record = story ? articleRecord(story, subject) : undefined;
+  const available = story !== null && refExists(story, subject);
+  if (!available && !edit.dirty && !edit.saving) return null;
+  return (
+    <div className="article-summary">
+      <PageFieldEditor
+        draft={draft}
+        label="Summary"
+        value={record?.summary ?? ""}
+        readOnly={workspace.readOnly || !available}
+        save={() => articles.saveSummary(subject)}
+        placeholder="A short introduction for the folder card."
+      />
+      {!available && (
+        <>
+          <p>
+            This article is unavailable. Copy your unfinished summary before
+            discarding it.
+          </p>
+          <button
+            type="button"
+            className="button"
+            disabled={edit.saving}
+            onClick={() => draft.discard()}
+          >
+            Discard summary
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 
