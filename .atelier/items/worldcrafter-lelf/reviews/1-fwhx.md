@@ -43,6 +43,7 @@ Widening those selectors in `worlds.css` to `.world-dialog .button, .world-landi
 ## Finding 2: Useful: Narrow-screen Escape inside the world modal also closes the sidebar drawer
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Already fixed in b8e5876 and verified by review 2-be1h before merge 8dcc7fc. Escape leaves the phone drawer open and returns focus to the switcher.
 
 On viewports `<= 860px`, opening the world switcher from the sidebar drawer leaves `railOpen` true in `app/src/app/shell.tsx:139-151`, so `Shell`'s `document` `keydown` listener remains active. Pressing Escape from any non-form control inside `<WorldDialog>` fires that listener (`!e.defaultPrevented && !e.target.closest("form")`) and sets `railOpen` to `false` at the same time `<dialog>`'s `cancel` event closes the modal and returns focus to `.world-switch`. Because `.rail` transitions to `visibility: hidden` when `data-rail-open` clears (`app/src/app/styles.css:4529-4538`), both the modal and drawer collapse together and focus lands in a hidden drawer. Checking `e.target.closest("form, dialog")` in `shell.tsx:145` prevents Escape in a modal dialog from dismissing the underlying drawer.
 
