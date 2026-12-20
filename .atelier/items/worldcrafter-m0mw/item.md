@@ -21,11 +21,11 @@ Keep writing made after a writer reopens a new article while its first document 
 
 Review of `worldcrafter-tgoi` reproduced this both with its change and with `article.tsx` and `article-drafts.ts` from `6c0f69e`. Hold `storyRecords.list` after the first batch containing `saveDocument`, while allowing document loads and snapshots to finish. Type "Original.", wait for the first session to open, leave the article and reopen it, type "Stranded.", then release the bible read and flush. One document still holds "Original.", the sheet shows that text, `hasUnsavedChanges()` stays true, and the draft problem says "already links document". No second document is stored, contrary to the initial description in `worldcrafter-tgoi`'s Report: the guard in `addArticleDocument` prevents it.
 
-At 2a7e79a the original sequence passes. b09a829 added a temporary link in ArticleDrafts and a held-read test in article.app.test.tsx. Check the remaining gap when an earlier read returns a stale snapshot before the read that shows the new link. A ready snapshot alone clears the temporary link today.
+At 2a7e79a the original sequence passes. b09a829 added a temporary link in ArticleDrafts and a held-read test in article.app.test.tsx. A controlled trial showed that loadStory and addArticleDocument share a queue on the same adapter. A pre-link read blocks the save until it finishes. A post-write refresh can still stall or fail.
 
 ## Done when
 
-- [ ] A regression holds the first bible refresh while the first document session opens, leaves and reopens the article, types more, then releases the refresh and flushes. Every word reaches the article's one document, in order. Also finish an older pre-link snapshot while the fresh read is held and repeat the reopen. Use deterministic storage barriers.
+- [ ] A regression holds the first bible refresh while the first document session opens, leaves and reopens the article, types more, then releases the refresh and flushes. Every word reaches the article's one document, in order. Use deterministic storage barriers. Verify an earlier read completes before the write on the shared queue. Exercise a failed post-write refresh as well as a held one.
 - [ ] The pending writing counts as unsaved until stored, the final flush clears it, and reloading keeps the complete writing without a duplicate document or an "already links document" error.
 - [ ] The article's first-save tests and `cd app && bun run check` pass.
 

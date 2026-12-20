@@ -22,7 +22,8 @@ Give writers a visible way to undo removal of an article, a scene or an unattach
 
 ## Done when
 
-- [ ] Add a Trash utility sheet with stable saved tabs, typed titles, clear empty, loading, unavailable and failure states. Show missing owners honestly. Never open a hidden editor. Keep ordinary readers on the active view.
+- [ ] Add a permanent Trash link in the workspace utilities alongside Settings and Versions, reachable by keyboard and in the drawer even when Trash is empty. Remove a scene, close the Trash tab, reload and recover it from this link without entering a URL.
+- [ ] Give the Trash sheet stable saved tabs and show each record’s kind, title and availability. Cover empty, loading, unavailable and failure states. Show missing owners honestly. Never open a hidden editor. Keep ordinary readers on the active view.
 - [ ] Offer clear, cancellable Move to Trash actions for all Wiki article kinds, planned and written scenes and loose drafts. Verify guards for generation, pending titles, failed saves, unresolved first prose, reader mode and another pane. Restore open work if removal fails.
 - [ ] Restore one identity through typed commands. Exercise a stale list, repeated clicks, remote changes, retry, reload and late-arriving prose. Preserve current prose, ownership, suspended references and placement. No edits to unrelated or newly changed records.
 - [ ] Check stale links, Drafts, recents, folder and container pages, lookup and model context while removed and after restore. Exclude Scratchpad and owned prose from loose actions. Keep world recovery separate.
