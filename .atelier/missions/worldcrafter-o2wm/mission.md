@@ -58,3 +58,4 @@ The owner authorized local implementation, independent review, Atelier merges an
 - 1-800y.2: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
 - 1-800y.3: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
 - 1-800y.4: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
+- 1-800y.5: fixed in e7a3e85456021a4c7991ac8e04ec41bcec71af1e
