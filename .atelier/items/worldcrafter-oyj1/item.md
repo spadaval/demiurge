@@ -83,3 +83,4 @@ Review the full item against every Done when line and recheck 1-vhym. Include th
 - 1-vhym.3: fixed in 4ba17130a394c51d0d6213dcbe7d46673cd9866b
 - 1-vhym.4: fixed in 4ba17130a394c51d0d6213dcbe7d46673cd9866b
 - 1-vhym.5: fixed in 4ba17130a394c51d0d6213dcbe7d46673cd9866b
+- 1-vhym.6: fixed in 4ba17130a394c51d0d6213dcbe7d46673cd9866b
