@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync } from "neverthrow";
 import {
+  DB_VERSION,
   type IndexedDbStorageOptions,
   openIndexedDbStorage,
   openRevisionStorage,
+  upgrade,
 } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { exportWorld } from "~/storage/world-file";
@@ -148,6 +150,71 @@ test("two tabs cannot manage an open world, and temporary locks are released", a
   second.close();
   f.registry.close();
 });
+
+for (const entry of ["recovery", "switcher", "history"] as const) {
+  test(`${entry} leaves an older writer connected and preserves its final save`, async () => {
+    const f = await fixture();
+    const source = (await f.worlds.create("Other world"))._unsafeUnwrap();
+    (await f.registry.select(source.id))._unsafeUnwrap();
+    const { id } = (await f.registry.defaultIntent())._unsafeUnwrap();
+    (await f.registry.ready(id))._unsafeUnwrap();
+    const lease = await acquireWriterLease(f.locks, id);
+    const name = worldDatabaseName(id);
+    let disconnected = false;
+    const writer = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = f.factory.open(name, 6);
+      request.onupgradeneeded = () => upgrade(request.result, 0, 6);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          disconnected = true;
+          db.close();
+        };
+        resolve(db);
+      };
+    });
+    const chooser =
+      entry === "switcher"
+        ? createWorldManagement({
+            ...f,
+            current: { id: source.id, role: "writer" },
+          })
+        : f.worlds;
+    const result =
+      entry === "history"
+        ? await openRevisionStorage({ name, factory: f.factory })
+        : await chooser.select(id);
+    expect(disconnected).toBe(false);
+    expect(result._unsafeUnwrapErr()).toMatchObject({
+      kind: "failure",
+      message: expect.stringContaining("Save and close"),
+    });
+    expect((await f.registry.lastSelected())._unsafeUnwrap()).toBe(source.id);
+    expect(await f.factory.databases()).toContainEqual({ name, version: 6 });
+    const tx = writer.transaction("documents", "readwrite");
+    tx.objectStore("documents").add(doc);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    writer.close();
+    await lease.release();
+
+    (await chooser.select(id))._unsafeUnwrap();
+    expect(f.lock.held.size).toBe(0);
+    expect(await f.factory.databases()).toContainEqual({
+      name,
+      version: DB_VERSION,
+    });
+    const reopened = (await f.open({ name, create: false }))._unsafeUnwrap();
+    expect((await reopened.documents.load(doc.id))._unsafeUnwrap()).toEqual(
+      doc,
+    );
+    reopened.close();
+    f.registry.close();
+  });
+}
 
 test("a read-only or unguarded source can create and import, but cannot rename or remove itself", async () => {
   for (const role of ["reader", "unguarded"] as const) {
@@ -529,5 +596,19 @@ test("temporary lease cleanup settles even when the lock manager rejects after g
     "unavailable",
   );
   expect(lease.role).toBe("writer");
+  await lease.release();
+});
+
+test("a denied lock request cannot grant unguarded writer access", async () => {
+  const lease = await acquireWriterLease(
+    {
+      async request() {
+        throw new Error("Denied");
+      },
+    },
+    "default",
+  );
+  expect(lease.role).toBe("reader");
+  expect(lease.problem).toContain("couldn’t check");
   await lease.release();
 });

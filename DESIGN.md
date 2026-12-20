@@ -545,6 +545,8 @@ The modal uses the browser's focus containment, Escape closes only the modal, an
 
 Startup pins a resolved identity in `?world=` before taking its lock. Invalid or removed explicit links, missing storage and a launch without any active selection lead to the same creation and recovery chooser, without opening another writable world automatically. A registry failure shows a storage explanation and Try again. Recovery of an interrupted empty creation can finish it; recovery of an import opens only what committed and never replays the file. Restoring a removed active world requires its original storage. Read-only tabs may switch or create another world but cannot rename or remove the world held by another tab. Lifecycle writes require Web Locks.
 
+If an older tab is writing, selecting that world leaves the writer connected and asks the user to save and close it before upgrading. If the browser refuses to check the lock, Demiurge stops before opening the world. Recovery shows one current error and focuses it after a failed attempt.
+
 World identity is independent of its display name. Startup registers the existing default database in place and never revives a removed default. Names live outside Story and history, so an old checkout cannot rename a world. Removal preserves storage, Git history, settings and tabs under the same ID. See the [storage contract](docs/rebuild/world-registry.md).
 
 ### Home

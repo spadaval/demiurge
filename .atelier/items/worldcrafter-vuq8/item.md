@@ -65,11 +65,19 @@ Reserved-ID collisions need backups and explicit repair. Physical phones, live s
 
 The second review found that the Worker rejected a new Scratchpad even after the device synced the deletion of the conflicting legacy document. I reproduced both rejected records in memory and IndexedDB. A deletion has a revision but no live owner. The Worker now checks the revision first and compares ownership only for a live document. A three-device regression confirms that the two devices which synced the deletion share the new Scratchpad. The offline third device keeps its unrelated prose, reports the conflict and receives no owner record. These tests use synthetic data and the in-process Worker.
 
-A separate ledger trial covered 27 combinations of stored and incoming records (legacy prose, Scratchpad or deletion) and base revisions (absent, stale or current). All preserved the expected owner and conflict behavior. The final `bun run check` passed TypeScript, Biome and 2,370 tests across 125 files.
+A separate ledger trial covered 27 combinations of stored and incoming records (legacy prose, Scratchpad or deletion) and base revisions (absent, stale or current). All preserved the expected owner and conflict behavior. The check before round three passed TypeScript, Biome and 2,370 tests across 125 files.
+
+### Protect an older writer during selection
+
+The third review found a route around the startup check. I reproduced it through both the recovery page and the sidebar in Chromium. Selecting a world upgraded version 6 to 7 under its writer. A regression test also caught a direct History open requesting that upgrade. Selection now takes the destination lease and checks the registry again. Readers can still select version 7. Reconnects and ordinary History opens never upgrade.
+
+I also made Chromium reject the lock request. The previous fallback upgraded the database while another tab still held the lock. A refusal now stops the open. A browser with no Web Locks retains its single-tab warning. Retrying from recovery replaces the previous error.
+
+I repeated both selection trials at 320 and 1,400 pixels and the rejected request at 1,400 pixels. All three left version 6 intact. I saved new words in the older editor, closed it and waited for the browser to release the lock. Reopening upgraded the world in place. Every document matched the last save, including in a second version 7 reader. The final `bun run check` passed TypeScript, Biome and 2,375 tests across 125 files.
 
 ### Reviewer task
 
-Review the entire item against the mission and decisions. Reproduce the existing-pad snapshot retry, stale push and owner-first pull. Check both clients and the Worker for collisions, including both a stale deletion and successful creation after syncing a legacy deletion (2-66wq.3). Verify v6 writer protection, token-checked recovery, marker validation and mixed Git history. Check automatic context, failure paths and phone controls. Run `bun run check` in `app` and the Atelier checks. Record the verdict only. Leave merge, push and backlog decisions to the lead.
+Review the entire item against the mission and decisions. Verify selection from the recovery page and sidebar while an older writer holds the lock, including a rejected lock request and a second reader after upgrade. Reproduce the existing-pad snapshot retry, stale push and owner-first pull. Check both clients and the Worker for collisions, including both a stale deletion and successful creation after syncing a legacy deletion (2-66wq.3). Verify v6 writer protection, token-checked recovery, marker validation and mixed Git history. Check automatic context, failure paths and phone controls. Run `bun run check` in `app` and the Atelier checks. Record the verdict only. Leave merge, push and backlog decisions to the lead.
 
 ### Responses
 

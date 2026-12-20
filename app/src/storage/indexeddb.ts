@@ -816,7 +816,13 @@ export function openRevisionStorage(
   const failed = (cause: unknown) =>
     failure({ operation: "open", id: options.name }, cause);
   return ResultAsync.fromPromise(
-    openDatabase({ ...options, create: options.create ?? false }),
+    // Opening history follows the primary open. Never upgrade an older
+    // writer's database merely to inspect its revision journal.
+    openDatabase({
+      ...options,
+      create: options.create ?? false,
+      allowUpgrade: options.allowUpgrade ?? options.create ?? false,
+    }),
     failed,
   ).map((db): RevisionStorage => {
     function inspect(tx: IDBTransaction) {

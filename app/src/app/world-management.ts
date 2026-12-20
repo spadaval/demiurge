@@ -51,9 +51,9 @@ export function createWorldManagement(options: {
     const row = rows.value.find((r) => r.id === id);
     return row ? ok(row) : refused("This world is missing.");
   };
-  const locked = async <T>(
+  const withLease = async <T>(
     id: string,
-    work: () => WorldResult<T>,
+    work: (role: WriterRole) => WorldResult<T>,
   ): WorldResult<T> => {
     let lease: WriterLease;
     if (current?.id === id) {
@@ -61,20 +61,22 @@ export function createWorldManagement(options: {
     } else {
       lease = await acquireWriterLease(options.locks, id);
     }
-    if (lease.role !== "writer") {
-      await lease.release();
-      return refused(
-        lease.role === "reader"
-          ? "This world is open in another tab. Close that tab before changing it."
-          : lockUnavailable,
-      );
-    }
     try {
-      return await work();
+      if (lease.problem) return refused(lease.problem);
+      return await work(lease.role);
     } finally {
       await lease.release();
     }
   };
+  const locked = <T>(id: string, work: () => WorldResult<T>): WorldResult<T> =>
+    withLease<T>(id, async (role) => {
+      if (role === "writer") return work();
+      return refused(
+        role === "reader"
+          ? "This world is open in another tab. Close that tab before changing it."
+          : lockUnavailable,
+      );
+    });
   const initialize = async (
     row: RegisteredWorld,
     recovery: boolean,
@@ -161,18 +163,25 @@ export function createWorldManagement(options: {
         }
         return await registry.restore(id);
       }),
-    async select(id) {
-      const found = await rowOf(id);
-      if (found.isErr()) return found;
-      const row = found.value;
-      if (row.state !== "active")
-        return refused("This world is removed or awaiting recovery.");
-      const opened = await open({ name: worldDatabaseName(id), create: false });
-      if (opened.isErr()) return err(opened.error);
-      opened.value.close();
-      const selected = await registry.select(id);
-      return selected.isErr() ? err(selected.error) : ok(row);
-    },
+    // Even a probe for missing storage can send versionchange to an older
+    // writer. Hold the destination lease until the probe has closed.
+    select: (id) =>
+      withLease(id, async (role) => {
+        const found = await rowOf(id);
+        if (found.isErr()) return found;
+        const row = found.value;
+        if (row.state !== "active")
+          return refused("This world is removed or awaiting recovery.");
+        const opened = await open({
+          name: worldDatabaseName(id),
+          create: false,
+          allowUpgrade: role === "writer",
+        });
+        if (opened.isErr()) return err(opened.error);
+        opened.value.close();
+        const selected = await registry.select(id);
+        return selected.isErr() ? err(selected.error) : ok(row);
+      }),
   };
 }
 

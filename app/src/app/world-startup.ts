@@ -105,10 +105,10 @@ export function openRegisteredWorld(
       current.id === DEFAULT_WORLD_ID &&
       current.source === "legacy" &&
       current.state === "initializing";
-    const access = { name, allowUpgrade: role !== "reader" };
-    const reopen = () => open({ ...access, create: false });
+    const reopen = () => open({ name, create: false, allowUpgrade: false });
     return open({
-      ...access,
+      name,
+      allowUpgrade: role !== "reader",
       create: initializing && role !== "reader",
     }).andThen((storage) => {
       const registered = initializing

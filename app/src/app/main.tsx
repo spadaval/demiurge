@@ -128,6 +128,11 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     acquireWriterLease(navigator.locks, world.id),
     requestPersistentStorage(navigator.storage),
   ]);
+  if (lease.problem) {
+    await lease.release();
+    recovery(root, registry, lease.problem);
+    return null;
+  }
   const role = lease.role;
   const opened = await openRegisteredWorld(registry, world, role);
   if (opened.isErr()) {
