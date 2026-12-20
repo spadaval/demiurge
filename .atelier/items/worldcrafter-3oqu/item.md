@@ -63,3 +63,4 @@ A successful write followed by a failed refresh now settles on a matching read, 
 ### Responses
 
 - 1-m9zu.1: fixed in 0c02dd195722d263e0ac517b3fb6492068f4e4b8
+- 1-m9zu.2: fixed in 0c02dd195722d263e0ac517b3fb6492068f4e4b8
