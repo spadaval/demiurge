@@ -142,3 +142,36 @@ test("empty and blank chapters count before planned prose, without reordering ro
   expect(view.allScenes.get("root")?.position).toBe("1");
   expect(view.scenes.size).toBe(0);
 });
+
+test("split runs and mismatched parents never reorder or duplicate scenes during sync", () => {
+  const story = run(
+    ...scene("a"),
+    ...scene("b", false),
+    ...scene("c"),
+    { type: "addBook", id: "book", title: "Book" },
+    { type: "addChapter", id: "chapter", title: "Chapter", bookId: "book" },
+  );
+  const inBook = { bookId: "book" };
+  const inChapter = { ...inBook, chapterId: "chapter" };
+  for (const membership of [
+    [inBook, {}, inBook],
+    [inChapter, inBook, inChapter],
+    [{ chapterId: "chapter", bookId: "late" }, inBook, {}],
+  ]) {
+    const scenes = story.scenes.map((scene, i) => ({
+      ...scene,
+      ...membership[i],
+    }));
+    const incomplete = { ...story, scenes };
+    const view = manuscriptView(incomplete, unplaced);
+    expect(view.ungrouped).toBe(true);
+    expect(view.books.flatMap((b) => b.scenes.map((s) => s.id))).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect([...view.scenes.keys()]).toEqual(["doc-a", "doc-c"]);
+    expect(view.allScenes.get("b")?.position).toBe("2");
+  }
+  expect(manuscriptView(story, unplaced).ungrouped).toBe(false);
+});

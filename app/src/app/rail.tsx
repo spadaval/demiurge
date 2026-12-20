@@ -239,6 +239,12 @@ function StorySection({
           onClose={() => setEditing(null)}
         />
       )}
+      {view?.ungrouped && (
+        <output className="rail-empty">
+          Book and chapter assignments conflict. Showing scenes in reading order
+          without headings.
+        </output>
+      )}
       {view?.books.map((book) => (
         <BookSection key={book.id} book={book} active={active} onEdit={edit} />
       ))}

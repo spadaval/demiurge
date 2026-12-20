@@ -197,7 +197,12 @@ export function ManuscriptPlan({
         void submit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !pending) {
+        if (
+          e.key === "Escape" &&
+          !pending &&
+          !e.defaultPrevented &&
+          !e.nativeEvent.isComposing
+        ) {
           e.preventDefault();
           onClose();
         }
@@ -243,7 +248,7 @@ export function ManuscriptPlan({
               }}
             >
               <option value="">No book</option>
-              {story.books.map((b, i) => (
+              {containersInOrder(story, "book").map((b, i) => (
                 <option key={b.id} value={b.id}>
                   {b.title || "Untitled book"} · {i + 1}
                 </option>
@@ -262,13 +267,13 @@ export function ManuscriptPlan({
               }}
             >
               <option value="">No chapter</option>
-              {story.chapters
-                .filter((c) => c.bookId === (book || undefined))
-                .map((c, i) => (
+              {containersInOrder(story, "chapter", book || undefined).map(
+                (c, i) => (
                   <option key={c.id} value={c.id}>
                     {c.title || "Untitled chapter"} · {i + 1}
                   </option>
-                ))}
+                ),
+              )}
             </select>
           </label>
         )}

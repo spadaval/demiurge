@@ -1215,3 +1215,90 @@ test("filling a middle empty book keeps its empty siblings on their respective s
     ).map((c) => c.id),
   ).toEqual(["before", "middle", "after"]);
 });
+
+for (const kind of ["book", "chapter"] as const) {
+  test(`filling a ${kind} at its anchor keeps both neighbors in outline order`, () => {
+    const parent = kind === "chapter" ? "parent" : null;
+    let story = run(
+      newStory(""),
+      { type: "addScene", id: "direct", title: "Direct", summary: "" },
+      { type: "addScene", id: "next", title: "Next", summary: "" },
+    );
+    if (parent)
+      story = run(
+        story,
+        { type: "addBook", id: parent, title: parent },
+        {
+          type: "moveScene",
+          id: "direct",
+          index: 0,
+          bookId: parent,
+          chapterId: null,
+        },
+        {
+          type: "moveScene",
+          id: "next",
+          index: 1,
+          bookId: parent,
+          chapterId: null,
+        },
+      );
+    const names = ["left", "middle", "right", "last"];
+    for (const id of names) {
+      const index = id === "last" ? 1 : 0;
+      const order = id === "last" ? -1 : names.indexOf(id);
+      story =
+        kind === "book"
+          ? run(
+              story,
+              { type: "addBook", id, title: id },
+              { type: "moveBook", id, index, order },
+            )
+          : run(
+              story,
+              { type: "addChapter", id, title: id, bookId: parent },
+              { type: "moveChapter", id, bookId: parent, index, order },
+            );
+    }
+    const filled = run(story, {
+      type: "moveScene",
+      id: "direct",
+      index: 0,
+      bookId: parent ?? "middle",
+      chapterId: parent ? "middle" : null,
+    });
+    const result = containersInOrder(
+      parseStory(serializeStory(filled))._unsafeUnwrap(),
+      kind,
+      parent ?? undefined,
+    );
+    expect(result.map((c) => c.id)).toEqual(names);
+    expect(result[0]?.beforeSceneId).toBe("direct");
+    expect(result[2]?.beforeSceneId).toBe("next");
+  });
+}
+
+test("filling a book elsewhere leaves its former neighbors at their own boundary", () => {
+  const story = run(
+    newStory(""),
+    ...["existing", "left", "middle", "right"].map(
+      (id): StoryCommand => ({ type: "addBook", id, title: id }),
+    ),
+    { type: "addScene", id: "a", title: "Existing", summary: "" },
+    {
+      type: "moveScene",
+      id: "a",
+      index: 0,
+      bookId: "existing",
+      chapterId: null,
+    },
+    { type: "addScene", id: "b", title: "New", summary: "" },
+    { type: "moveScene", id: "b", index: 0, bookId: "middle", chapterId: null },
+  );
+  expect(containersInOrder(story, "book").map((b) => b.id)).toEqual([
+    "middle",
+    "existing",
+    "left",
+    "right",
+  ]);
+});

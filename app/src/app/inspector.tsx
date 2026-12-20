@@ -2020,7 +2020,9 @@ function RecordSheet({ subject }: { subject: Ref }) {
         }
       />
       <div className="record-fields">
-        {subject.kind === "scene" && <StartSceneProse sceneId={subject.id} />}
+        {subject.kind === "scene" && (
+          <StartSceneProse key={subject.id} sceneId={subject.id} />
+        )}
         {recordFields(story, subject).map((group, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: groups are fixed per kind
           <dl key={i} className="record-group">

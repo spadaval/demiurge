@@ -426,8 +426,47 @@ export function preserveSiblingPlacement(
     const populated = new Set(after.scenes.map((s) => s[key]));
     const emptied = first[key];
     const changed = new Set<string>();
+    // A first scene splits the empty siblings sharing its destination.
+    // Compare boundaries after extracting the moved range. In particular,
+    // a newly appended scene may itself be just before the old end.
+    const anchors = new Map<string, string | undefined>();
+    const filled = (kind === "book" ? story.books : story.chapters).find(
+      (c) => c.id === target?.[key],
+    );
+    if (target && filled && !story.scenes.some((s) => s[key] === filled.id)) {
+      const boundary = containerPosition(story, filled, kind);
+      const insertion = after.scenes.indexOf(target);
+      const original = story.scenes
+        .slice(0, boundary)
+        .filter((s) => !departed.has(s.id)).length;
+      if (insertion === original) {
+        const parent = kind === "chapter" ? target.bookId : undefined;
+        const next = after.scenes[insertion + leaving.length];
+        const following =
+          parent === undefined || next?.bookId === parent
+            ? next?.id
+            : undefined;
+        let anchor: string | undefined = target.id;
+        for (const peer of containersInOrder(story, kind, parent)) {
+          if (peer.id === filled.id) anchor = following;
+          else if (
+            !populated.has(peer.id) &&
+            !story.scenes.some((s) => s[key] === peer.id) &&
+            containerPosition(story, peer, kind) === boundary
+          ) {
+            anchors.set(peer.id, anchor);
+          }
+        }
+      }
+    }
     const placed = items.map((item) => {
       if (withinBook && item.bookId === undefined) return item;
+      if (anchors.has(item.id)) {
+        const beforeSceneId = anchors.get(item.id);
+        const { beforeSceneId: _old, ...rest } = item;
+        changed.add(item.id);
+        return beforeSceneId === undefined ? rest : { ...rest, beforeSceneId };
+      }
       const lostLast = item.id === emptied && !populated.has(item.id);
       if (
         !lostLast &&
@@ -481,41 +520,10 @@ export function preserveSiblingPlacement(
       return order === undefined ? item : { ...item, order };
     });
   };
-  // Filling an empty container must not put its preceding empty siblings
-  // after its first scene. They previously shared a boundary (often parent
-  // end), so give just the preceding siblings the new first-scene anchor.
-  const filled = (kind: "book" | "chapter", items: Chapter[]) => {
-    const key = kind === "book" ? "bookId" : "chapterId";
-    const previouslyPopulated = new Set(story.scenes.map((s) => s[key]));
-    const anchors = new Map<string, string>();
-    for (const item of items) {
-      if (previouslyPopulated.has(item.id)) continue;
-      const first = after.scenes.find((s) => s[key] === item.id);
-      if (!first) continue;
-      const old = (kind === "book" ? story.books : story.chapters).find(
-        (c) => c.id === item.id,
-      );
-      if (!old) continue;
-      const boundary = containerPosition(story, old, kind);
-      for (const peer of containersInOrder(story, kind, item.bookId)) {
-        if (peer.id === item.id) break;
-        if (
-          !previouslyPopulated.has(peer.id) &&
-          containerPosition(story, peer, kind) === boundary &&
-          !after.scenes.some((s) => s[key] === peer.id)
-        )
-          anchors.set(peer.id, first.id);
-      }
-    }
-    return items.map((item) => {
-      const beforeSceneId = anchors.get(item.id);
-      return beforeSceneId === undefined ? item : { ...item, beforeSceneId };
-    });
-  };
   return {
     ...after,
-    books: filled("book", repair("book", after.books)),
-    chapters: filled("chapter", repair("chapter", after.chapters)),
+    books: repair("book", after.books),
+    chapters: repair("chapter", after.chapters),
   };
 }
 

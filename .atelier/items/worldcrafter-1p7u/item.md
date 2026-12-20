@@ -114,3 +114,47 @@ sidebar CSS, not a rendered browser layout trial. The lead owns further Chromium
 trials, independent review, overlap settlement and landing. No live cross-device
 sync, device-wipe recovery or visual judgment is claimed. No server, watch,
 heavy build, deployment, push, merge, delegation or backlog closure was performed.
+
+### Lead verification after round 1
+
+I took over after review to fix empty sibling placement and two discrepancies
+between the displayed outline and saved order. All three placement regressions
+failed before the fix. Filling a container at its original boundary now splits
+its empty peers around the new run. Filling it elsewhere leaves those peers
+behind. Compare positions after extracting the moving scenes so an appended
+scene can still fill a container at the end. A synthetic trial varied four
+empty siblings, five boundaries, the source and destination of a direct scene
+and the chosen sibling across books, root chapters and chapters in a book.
+All 960 cases kept the expected order after serialization. The four in-place
+cases from worldcrafter-rlne/3-e00j.1 passed, as did the prior 3,655 move and
+25,585 move-then-remove checks.
+
+A split book or chapter could show A, C, B for the stored sequence A, B, C.
+When assignments conflict, the sidebar now explains why it temporarily lists
+scenes in telling order without headings. No data is rewritten. A synthetic
+four-scene trial varied three book choices and four chapter choices per scene,
+including missing parents. All 20,736 combinations now show each scene once in
+order. All 1,940 combinations accepted by containerProblem also passed before
+the change. These inputs model conflicting or partial records locally.
+
+Chromium showed the chapter selector numbering a moved chapter by storage order.
+Both parent selectors now use outline order. At 320, 375, 440, 441, 768, 860
+and 1,410 CSS pixels, the trial created a book and three empty chapters, renamed
+and moved the third to the middle, and reloaded. The menu matched the sidebar.
+Escape restored focus to Plan. The form fit without horizontal scrolling.
+Double-clicking Start writing on the middle chapter's planned scene opened one
+document numbered 2.1. The text survived leaving for import and returning.
+
+With the Lighthouse backup, aborting both the first save and the automatic
+retry left Quiet unlinked and existing documents intact. Keying the action by
+scene kept its error off Arrival. Returning to Quiet and retrying committed
+one document under the original candidate ID. A second, read-only tab could
+fold same-titled books independently and had no creation or editing controls.
+An unfinished plan blocked departure and remained editable after dismissal.
+
+These were isolated Chromium contexts with local test inputs, no deployed
+service worker or live sync. Physical phones and visual judgment remain
+unverified.
+
+After these changes, `cd app && bun run check` passed TypeScript, Biome and
+2,281 tests across 122 files.

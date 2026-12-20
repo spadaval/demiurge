@@ -2,7 +2,11 @@ import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
-import { containerPosition, containersInOrder } from "~/story/containers";
+import {
+  containerPosition,
+  containerProblem,
+  containersInOrder,
+} from "~/story/containers";
 import { sceneNow } from "~/story/learning";
 import { sceneOfDocument } from "~/story/scenes";
 import {
@@ -62,6 +66,8 @@ export type ManuscriptEntry =
     };
 
 export interface ManuscriptView {
+  /** Grouping the current records would change the telling order. */
+  readonly ungrouped: boolean;
   readonly books: readonly ManuscriptBook[];
   readonly allScenes: ReadonlyMap<string, SceneRow>;
   /** The scenes with prose, by document ID. */
@@ -362,6 +368,10 @@ export function manuscriptView(
   story: Story,
   chronology: Pick<Chronology, "position">,
 ): ManuscriptView {
+  // Concurrent moves can leave a split run or mismatched parents. Never
+  // gather scenes by those IDs: that can reorder, omit or repeat a scene.
+  // Render the original sequence until the memberships agree again.
+  const ungrouped = containerProblem(story) !== undefined;
   type Node = {
     kind: "book" | "chapter" | "scene";
     id: string;
@@ -395,49 +405,68 @@ export function manuscriptView(
     Number(b.empty) - Number(a.empty) ||
     (a.empty ? a.order - b.order : 0) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  const roots: Node[] = [
-    ...nodes(),
-    ...containersInOrder(story, "book").map(
-      (b): Node => ({
-        kind: "book",
-        id: b.id,
-        position: containerPosition(story, b, "book"),
-        order: b.order,
-        empty: !story.scenes.some((s) => s.bookId === b.id),
-      }),
-    ),
-  ].sort(sort);
-  // Missing parents are shown in place while sync delivers their records.
-  for (const [i, s] of story.scenes.entries()) {
-    if (s.bookId && !story.books.some((b) => b.id === s.bookId))
-      roots.push({
-        kind: "scene",
-        id: s.id,
-        position: i,
-        order: 0,
-        empty: false,
-      });
-  }
-  roots.sort(sort);
-  const groups: { id: string; title: string | null; nodes: Node[] }[] = [];
-  for (const node of roots) {
-    if (node.kind === "book") {
-      const book = story.books.find((b) => b.id === node.id);
-      if (!book) throw new Error(`Missing book ${node.id}`);
-      groups.push({
-        id: book.id,
-        title: book.title,
-        nodes: nodes(book.id).sort(sort),
-      });
-    } else {
-      let last = groups.at(-1);
-      if (!last || last.title !== null) {
-        last = { id: `unassigned:${node.id}`, title: null, nodes: [] };
-        groups.push(last);
-      }
-      last.nodes.push(node);
+  type Group = { id: string; title: string | null; nodes: Node[] };
+  const grouped = (): Group[] => {
+    const roots: Node[] = [
+      ...nodes(),
+      ...containersInOrder(story, "book").map(
+        (b): Node => ({
+          kind: "book",
+          id: b.id,
+          position: containerPosition(story, b, "book"),
+          order: b.order,
+          empty: !story.scenes.some((s) => s.bookId === b.id),
+        }),
+      ),
+    ];
+    // Missing parents are shown in place while sync delivers their records.
+    for (const [i, s] of story.scenes.entries()) {
+      if (s.bookId && !story.books.some((b) => b.id === s.bookId))
+        roots.push({
+          kind: "scene",
+          id: s.id,
+          position: i,
+          order: 0,
+          empty: false,
+        });
     }
-  }
+    roots.sort(sort);
+    const groups: Group[] = [];
+    for (const node of roots) {
+      if (node.kind === "book") {
+        const book = story.books.find((b) => b.id === node.id);
+        if (!book) throw new Error(`Missing book ${node.id}`);
+        groups.push({
+          id: book.id,
+          title: book.title,
+          nodes: nodes(book.id).sort(sort),
+        });
+      } else {
+        let last = groups.at(-1);
+        if (!last || last.title !== null) {
+          last = { id: `unassigned:${node.id}`, title: null, nodes: [] };
+          groups.push(last);
+        }
+        last.nodes.push(node);
+      }
+    }
+    return groups;
+  };
+  const groups: Group[] = ungrouped
+    ? [
+        {
+          id: "ungrouped",
+          title: null,
+          nodes: story.scenes.map(({ id }, position) => ({
+            kind: "scene",
+            id,
+            position,
+            order: 0,
+            empty: false,
+          })),
+        },
+      ]
+    : grouped();
   const allScenes = new Map<string, SceneRow>();
   const scenes = new Map<string, SceneRow>();
   let previous: Position | null = null;
@@ -494,7 +523,7 @@ export function manuscriptView(
     });
     return { id: group.id, title: group.title, entries, scenes: rows };
   });
-  return { books, scenes, allScenes };
+  return { books, scenes, allScenes, ungrouped };
 }
 
 /**

@@ -12,6 +12,10 @@ sync has delivered children first; they never clear membership to repair a parti
 arrival. A scene with a book or chapter ID can load before the Story v2
 marker arrives. Explicit versions still reject mixed membership formats.
 Commands reject unknown destinations and chapter/book mismatches.
+If concurrent changes split a run or disagree on a chapter's parent, the
+sidebar explains the conflict and lists scenes once in saved order without
+headings. It leaves stored records alone. Grouping returns when the assignments
+agree.
 
 ## Empty placement
 
@@ -26,9 +30,9 @@ If an anchor moves inside a sibling, placement follows the start of that
 sibling. When scenes leave a book or are removed, empty chapters that
 preceded them stay before the next scene in that book, or at its end.
 Siblings keep their order even when a book or chapter loses its last scene.
-An in-place membership change retains a still-valid anchor. When an empty
-container gains its first scene, preceding empty siblings at the same boundary
-stay before that new run; following siblings stay after it.
+An in-place membership change retains a still-valid anchor. When a container
+gains its first scene at its original boundary, empty siblings on either side
+keep their places. Filling it elsewhere leaves those siblings behind.
 Populated containers ignore `order`. Moving an empty container leaves scene order and
 reader disclosure intact. Empty books cannot split a book or a root chapter.
 

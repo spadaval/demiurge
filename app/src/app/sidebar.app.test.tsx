@@ -1016,6 +1016,17 @@ test("rename and move empty and populated containers; backlinks use manuscript n
       .map((b) => b.textContent)
       .slice(-2),
   ).toEqual(["Tail", "Empty book"]);
+  // IDs sort differently from the outline after moves. A repeated title
+  // must be distinguishable by its position in the visible manuscript.
+  await click(control(view, "Plan", ".rail"));
+  await planField(view, "Kind", "scene");
+  await planField(view, "Book", "one");
+  const destinations = [
+    ...view.querySelectorAll<HTMLSelectElement>(".manuscript-plan select"),
+  ].map((s) => [...s.options].map((o) => o.value));
+  expect(destinations[1]).toEqual(["", "two", "one", "tail", "empty-book"]);
+  expect(destinations[2]).toEqual(["", "empty", "first"]);
+  await click(control(view, "Cancel", ".manuscript-plan"));
   const before = view.querySelector(".article-scenes .num")?.textContent;
   await act(async () => {
     (await services.manuscript.startProse("b"))._unsafeUnwrap();
