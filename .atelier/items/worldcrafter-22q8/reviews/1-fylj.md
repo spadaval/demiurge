@@ -72,5 +72,6 @@ Guard `setRailOpen(true)` / `data-rail-open` with `narrow`, and when `requestPla
 ## Finding 6: Useful: Unavailable book/chapter tabs show "Untitled book"/"Untitled chapter" in the tab strip
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 11ab339. Missing records now have Missing book or Missing chapter labels distinct from intentionally blank titles. The missing-chapter tab regression passes and 2-dto3 verified the change.
 
 In `app/src/app/shell.tsx:906-918`, `TabStrip`'s `titleOf` returns `records.find((r) => r.id === container.id)?.title || \`Untitled ${container.kind}\`` both when a book/chapter has an intentional blank title and when the record is missing or still loading. Compare with `folderId` immediately below (`shell.tsx:920-925`), which distinguishes `"Missing folder"` and `"Folder"` from a blank name. Distinguishing `"Missing book"` / `"Missing chapter"` (and `"Book"` / `"Chapter"` while loading) would keep missing-container tabs consistent with folders and with the page heading (`"This book is unavailable."`).
