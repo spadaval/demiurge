@@ -18,6 +18,14 @@ created_at: 2026-12-20T02:13:53.189Z
 
 ## Goal
 
+Let writers choose a model beside its role and keep the rest of Settings available.
+
 ## Ready for review
 
+- [ ] Each role opens its provider and model picker inline. No modal, backdrop or focus trap covers Settings.
+- [ ] Search, keyboard navigation, dismissal, Off and draft handling still work. Add and edit provider remain modal.
+- [ ] Verify desktop, narrow and split layouts, add regression coverage and run the app checks.
+
 ## Scope
+
+Keep model assignments and storage unchanged.
