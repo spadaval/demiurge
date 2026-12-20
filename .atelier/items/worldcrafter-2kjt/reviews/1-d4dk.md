@@ -57,6 +57,7 @@ Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. The sideb
 ## Finding 3: Useful: Residual `"history"` dialog references in error messages and help doc
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 3090dfe. The second review checked the Versions wording in the recovery messages and help.
 
 While history branches are consistently renamed to versions, a few user-visible error and help messages still refer to the `Versions` control/dialog by its old `"History"` name:
 - `app/src/history/repository.ts:82`: `"There are newer edits. Refresh history before continuing."`
