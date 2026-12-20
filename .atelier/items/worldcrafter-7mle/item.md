@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-7mle
 title: Choose different models from one connection for each role
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
