@@ -69,5 +69,6 @@ Fix: when `departed` is true, set `problem: bible.error.get()` (matching `create
 ## Finding 3: Useful: Wiki toolbar creation restores focus to a previously used folder row when no tree mode is open
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 25a5157 and verified by 2-bhxm. The toolbar leaves closed menus alone and retains keyboard focus when a write fails, covered by the Wiki tree test and Chromium trials
 
 In `app/src/app/wiki-tree.tsx:495` and `503`, `CreateButtons` calls `context.setMode(null)` unconditionally on `New article` / `Choose article kind` creation and `New folder`. When `mode` is already `null` (top Wiki toolbar), `change(null)` (`wiki-tree.tsx:152-167`) still calls `setFocus({ key: requestedFrom.current ?? "trigger", before: null })`. After an earlier folder `More` menu or page-requested folder action, clicking `New article` or `New folder` in the top toolbar jumps focus back to that unrelated folder row or `More` trigger while creation is pending (and leaves focus there if creation fails). Guarding `if (context.mode) context.setMode(null)` (or making `change(null)` a no-op when `mode === null`) avoids the stray focus move.
