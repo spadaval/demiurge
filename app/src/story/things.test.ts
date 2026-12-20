@@ -5,6 +5,7 @@ import { renderStory } from "./render";
 import { scenesTouching } from "./scenes";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
 import { whatThisTouches } from "./touches";
+import { activeStory } from "./trash";
 
 function run(story: Story, ...commands: StoryCommand[]): Story {
   return commands.reduce(
@@ -103,7 +104,7 @@ describe("objects, planted and paid off", () => {
   });
 
   test("removing it removes its links and parts", () => {
-    const story = run(base, { type: "removeObject", id: "hook" });
+    const story = activeStory(run(base, { type: "removeObject", id: "hook" }));
     expect(story.scenes.flatMap((s) => [...s.plants, ...s.paysOff])).toEqual(
       [],
     );
@@ -144,9 +145,9 @@ describe("event participants", () => {
       run(base, { type: "removeEvent", id: "death" }).participants,
     ).toEqual([]);
     expect(
-      run(base, { type: "removeActor", id: "ada" }).participants.map(
-        (p) => p.who.id,
-      ),
+      activeStory(
+        run(base, { type: "removeActor", id: "ada" }),
+      ).participants.map((p) => p.who.id),
     ).toEqual(["hook"]);
     const touched = whatThisTouches(base, {
       kind: "actor",

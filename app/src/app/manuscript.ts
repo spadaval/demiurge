@@ -31,6 +31,7 @@ import {
   type Workspace,
 } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import { activeStory } from "../story/trash";
 import type { Bible } from "./bible";
 import type { Renamed } from "./title-drafts";
 
@@ -369,6 +370,7 @@ export function manuscriptView(
   story: Story,
   chronology: Pick<Chronology, "position">,
 ): ManuscriptView {
+  story = activeStory(story);
   // Concurrent moves can leave a split run or mismatched parents. Never
   // gather scenes by those IDs: that can reorder, omit or repeat a scene.
   // Render the original sequence until the memberships agree again.

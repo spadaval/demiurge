@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * What a record in a story is connected to, and what a candidate answer would
  * connect if it were taken (docs/rebuild/story-model.md, Fluidity). It
@@ -67,6 +68,7 @@ export function whatThisTouches(
   story: Story,
   ref: Ref,
 ): Result<Touches, UnknownRef> {
+  story = activeStory(story);
   if (!refExists(story, ref)) {
     return err({
       kind: "unknown_ref",
@@ -101,6 +103,7 @@ const sameRef = (a: Ref, b: Ref) => key(a) === key(b);
  * knowledge, so `depth` stops a circle.
  */
 export function refLabel(story: Story, ref: Ref, depth = 0): string {
+  story = activeStory(story);
   const label = ((): string => {
     switch (ref.kind) {
       case "actor":

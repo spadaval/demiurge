@@ -38,6 +38,7 @@ import {
   type StoryError,
   serializeStory,
 } from "./story";
+import { activeStory } from "./trash";
 import {
   defaultFolder,
   holdsOnlyStarterRecords,
@@ -255,9 +256,11 @@ describe("an entity as a ref target", () => {
   });
 
   test("removing it removes every link to it", () => {
-    const after = run(linked, { type: "removeEntity", id: "saltcombe" });
+    const after = activeStory(
+      run(linked, { type: "removeEntity", id: "saltcombe" }),
+    );
     expect(after.entities).toEqual([]);
-    expect(after.facts[0]?.about).toEqual([]);
+    expect(after.facts).toEqual([]);
     expect(after.participants).toEqual([]);
     expect(after.openQuestions[0]?.about).toEqual([]);
     expect(after.scenes[0]?.reveals).toEqual([]);
@@ -730,7 +733,7 @@ describe("legacy world entries", () => {
     const again = migrateWorldEntries(removed, [
       { documentId: "doc-reef", kind: "natural_law", name: "Tides" },
     ]);
-    expect(again.entities.map((e) => e.id)).toEqual(["saltcombe"]);
+    expect(activeStory(again).entities.map((e) => e.id)).toEqual(["saltcombe"]);
   });
 
   test.each(

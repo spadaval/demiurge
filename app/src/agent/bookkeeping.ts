@@ -1,3 +1,4 @@
+import { activeStory, trashedDocuments } from "../story/trash";
 /**
  * Bounded Pi Agent Core bookkeeping for one open scene or World Wiki article.
  *
@@ -309,6 +310,7 @@ export function resolveBookkeepingSubject(
   documentId: string,
   fallbackTitle: string,
 ): BookkeepingSubject {
+  story = activeStory(story);
   const scene = story.scenes.find((s) => s.documentId === documentId);
   if (scene !== undefined) {
     return {
@@ -389,7 +391,7 @@ function parseValidatedRefs(
     }
     const formatted = formatRef(parsed.value);
     if (seen.has(formatted)) continue;
-    if (!refExists(story, parsed.value)) {
+    if (!refExists(activeStory(story), parsed.value)) {
       return err(
         `Record "${formatted}" does not exist in the story bible. Query wiki or list to find existing refs.`,
       );
@@ -1088,6 +1090,11 @@ export async function runBookkeeping(
     });
   }
 
+  if (trashedDocuments(loaded.value).has(snapshot.documentId))
+    return err({
+      kind: "storage",
+      message: "This document is in Trash. Restore it before bookkeeping.",
+    });
   const story = loaded.value;
   const subject = resolveBookkeepingSubject(
     story,

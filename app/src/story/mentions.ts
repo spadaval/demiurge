@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * Where a story's free text mentions a record, so that after a change a team
  * can find the summaries, stakes, wants, facts and candidates that still state
@@ -72,6 +73,7 @@ export function whatMentions(
   was: Story = story,
   approximate = false,
 ): Result<Mention[], UnknownRef> {
+  story = activeStory(story);
   if (!refExists(story, ref) || !refExists(was, ref)) {
     return err({
       kind: "unknown_ref",
@@ -161,6 +163,7 @@ function sortedByMatch(texts: readonly Text[], mentions: Mention[]): Mention[] {
 
 /** Every record's free text, records in `TOUCH_KINDS` order. */
 export function storyTexts(story: Story): Text[] {
+  story = activeStory(story);
   const texts: Text[] = [];
   const add = (ref: Ref, fields: Record<string, string>) => {
     for (const [field, value] of Object.entries(fields)) {
@@ -399,6 +402,7 @@ function roundings(value: number): number[] {
  * looked for rounded, since text often states a number roughly.
  */
 export function terms(story: Story, ref: Ref, approximate = false): Term[] {
+  story = activeStory(story);
   const name = nameOf(story, ref);
   const found: Term[] = [];
   if (name.value.trim() !== "") {

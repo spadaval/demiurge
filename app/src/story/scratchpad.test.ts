@@ -404,8 +404,8 @@ test("legacy context never resurrects the reserved entry before migration, after
     })
   )._unsafeUnwrap();
   expect(
-    (await gather()).entries.some((e) => e.documentId === SCRATCHPAD_ID),
-  ).toBe(false);
+    (await gatherWorldContext(world, timeline, "normal", storage)).isErr(),
+  ).toBe(true);
 });
 
 test("request builder refuses the Scratchpad even without storage", () => {

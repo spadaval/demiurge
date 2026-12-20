@@ -28,6 +28,7 @@ import {
 } from "./store";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
 import { executeStoryTool } from "./tools";
+import { activeStory } from "./trash";
 import { prepareWiki } from "./wiki";
 
 const source = await Bun.file(
@@ -933,16 +934,20 @@ test("removing an anchor keeps empty siblings before the surviving run through r
   expect(containersInOrder(loaded, "chapter", bookId).map((c) => c.id)).toEqual(
     ["intro", migrationId("chapter", "a"), migrationId("chapter", "c")],
   );
-  expect(loaded.chapters.find((c) => c.id === "root")?.beforeSceneId).toBe("b");
+  expect(
+    activeStory(loaded).chapters.find((c) => c.id === "root")?.beforeSceneId,
+  ).toBe("b");
   const last = run(
     loaded,
     { type: "removeScene", id: "c" },
     { type: "removeScene", id: "b" },
   );
-  expect(last.chapters.find((c) => c.id === "intro")).not.toHaveProperty(
-    "beforeSceneId",
-  );
-  expect(last.books.find((b) => b.id === "prologue")?.beforeSceneId).toBe("d");
+  expect(
+    activeStory(last).chapters.find((c) => c.id === "intro"),
+  ).not.toHaveProperty("beforeSceneId");
+  expect(
+    activeStory(last).books.find((b) => b.id === "prologue")?.beforeSceneId,
+  ).toBe("d");
 });
 
 test("removing the only scene leaves the newly empty book and chapter in place", () => {
@@ -972,7 +977,9 @@ test("removing the only scene leaves the newly empty book and chapter in place",
     migrationId("chapter", "a"),
     "outro",
   ]);
-  expect(after.books.find((b) => b.id === bookId)?.beforeSceneId).toBe("root");
+  expect(
+    activeStory(after).books.find((b) => b.id === bookId)?.beforeSceneId,
+  ).toBe("root");
 });
 
 test("empty siblings stay in their source book when a scene or chapter leaves", () => {

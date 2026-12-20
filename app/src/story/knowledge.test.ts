@@ -6,6 +6,7 @@ import { renderStory } from "./render";
 import { scenesTouching } from "./scenes";
 import { newStory, parseStory, type Story, serializeStory } from "./story";
 import { whatThisTouches } from "./touches";
+import { activeStory } from "./trash";
 
 function run(story: Story, ...commands: StoryCommand[]): Story {
   return commands.reduce(
@@ -133,9 +134,9 @@ describe("versions and knowledge", () => {
   });
 
   test("removing an actor removes what they know and them as a teller; removing a time clears it", () => {
-    const noIvo = run(base, { type: "removeActor", id: "ivo" });
-    expect(noIvo.knowledge.map((k) => k.id)).toEqual(["mara-fog"]);
-    expect(noIvo.versions[0]?.by).toEqual([]);
+    const noIvo = activeStory(run(base, { type: "removeActor", id: "ivo" }));
+    expect(noIvo.knowledge).toEqual([]);
+    expect(noIvo.versions).toEqual([]);
     const noLetter = run(base, { type: "removeEvent", id: "letter" });
     expect(
       noLetter.knowledge.find((k) => k.id === "mara-fog")?.until,

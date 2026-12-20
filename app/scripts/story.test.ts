@@ -756,7 +756,7 @@ describe("story CLI", () => {
     expect(ok("remove-fact", "tithe")).toContain(
       "Also removed: knowledge:vell-tithe",
     );
-    expect(ok("remove-actor", "oren")).toBe("");
+    expect(ok("remove-actor", "oren")).toContain("Moved actor:oren to Trash");
     expect(saved().knowledge).toEqual([]);
     expect(saved().scenes[0]?.reveals).toEqual([]);
     const bad = cli(
@@ -1256,11 +1256,9 @@ describe("story CLI", () => {
     );
     expect(ok("update-membership", "ivo-crew", "--since", "signs-on")).toBe("");
     expect(ok("remove-membership", "mara-crew")).toBe("");
-    expect(ok("remove-actor", "ivo")).toContain(
-      "the membership ivo-crew of actor:ivo in actor:crew",
-    );
+    expect(ok("remove-actor", "ivo")).toContain("Moved actor:ivo to Trash");
     expect(ok("show", "actor:crew")).not.toContain("member");
-    expect(saved().scenes[1]).not.toHaveProperty("viewpoint");
+    expect(saved().scenes[1]?.viewpoint).toBe("ivo");
   });
 
   test("viewpoint marks are taken as the scene opens, with what changes during it", () => {
@@ -1813,4 +1811,39 @@ describe("story CLI", () => {
       if (name !== "init") ok(...spec.example);
     }
   }, 30_000);
+});
+
+test("CLI Trash reserves scene IDs and keeps old Markdown hidden until restore", () => {
+  ok("init", "A harbour");
+  ok("add-scene", "arrival", "Arrival");
+  mkdirSync(join(dir, "scenes"));
+  const prose = join(dir, "scenes", "arrival.md");
+  writeFileSync(prose, "The old secret prose.");
+  expect(ok("remove-scene", "arrival")).toContain("Trash");
+  expect(cli(file, "add-scene", "arrival", "Replacement").code).not.toBe(0);
+  expect(ok("list", "scene")).not.toContain("Arrival");
+  expect(cli(file, "show", "scene:arrival").code).not.toBe(0);
+  expect(ok("render")).not.toContain("Arrival");
+  expect(readFileSync(prose, "utf8")).toBe("The old secret prose.");
+  ok("set-premise", "Edited while removed");
+  ok("restore-scene", "arrival");
+  expect(ok("show", "scene:arrival")).toContain("4 words");
+  expect(saved().premise).toBe("Edited while removed");
+});
+
+test("CLI article removal preserves inbound links until restored", () => {
+  ok("init", "A harbour");
+  ok("add-actor", "mara", "Mara");
+  ok("add-object", "lamp", "Lamp");
+  ok("add-scene", "arrival", "Arrival");
+  ok("set-scene-actors", "arrival", "mara");
+  ok("set-scene-links", "arrival", "plants", "object:lamp");
+  ok("remove-actor", "mara");
+  ok("remove-object", "lamp");
+  expect(saved().scenes[0]?.actors).toEqual(["mara"]);
+  expect(saved().scenes[0]?.plants).toEqual([{ kind: "object", id: "lamp" }]);
+  expect(ok("show", "scene:arrival")).not.toContain("actor:mara");
+  ok("restore-object", "lamp");
+  ok("restore-actor", "mara");
+  expect(ok("show", "scene:arrival")).toContain("Mara");
 });

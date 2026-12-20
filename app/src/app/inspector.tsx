@@ -1,4 +1,5 @@
 import { Plus, UserRoundPlus } from "lucide-react";
+import { activeStory } from "~/story/trash";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import type { CommandError } from "~/workspace/workspace";
 import { describeCommandError } from "./environment";
@@ -112,8 +113,8 @@ export function WorldPage({
   // the sheet's to say.
   if (state.kind !== "ready") return null;
   // A link to a folded record opens the record it was folded into.
-  const at = resolveAt(state.story, parsed);
-  return <Inspector story={state.story} at={at} live={live} />;
+  const at = resolveAt(activeStory(state.story), parsed);
+  return <Inspector story={activeStory(state.story)} at={at} live={live} />;
 }
 
 /** `at`, with a record ref that names a folded record followed to its heir. */

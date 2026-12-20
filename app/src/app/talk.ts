@@ -1,3 +1,4 @@
+import { activeStory } from "~/story/trash";
 /**
  * Talk pages as the app shows them: the world's topics and story bible (for
  * scope names and the World inbox), topics started but not yet stored, the
@@ -355,7 +356,10 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     setIn(errors, id, describeTalkError(error));
 
   async function refresh() {
-    const [listed, read] = await Promise.all([talk.list(), loadStory(storage)]);
+    const [listed, read] = await Promise.all([
+      talk.list(),
+      loadStory(storage).map(activeStory),
+    ]);
     if (listed.isOk()) topics.set(listed.value);
     if (read.isOk()) story.set(read.value);
     const failure = listed.isErr()

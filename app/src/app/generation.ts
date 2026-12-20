@@ -27,6 +27,7 @@ import { estimateTokens, framingReserve, send } from "~/llm/client";
 import { type ConnectionResult, testConnection } from "~/llm/connection";
 import type { BackendProfile, Fetch, LlmRequest } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
+import { validateModelRequest } from "~/story/store";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
@@ -490,6 +491,13 @@ export function createGeneration(options: GenerationOptions): Generation {
           return { ok: false, problem: describeGenerateError(prepared.error) };
         if (signal.aborted) return { ok: false, problem: "Cancelled." };
         const record = prepared.value;
+        const valid = await validateModelRequest(
+          storage,
+          documentId,
+          record.trashState,
+        );
+        if (valid.isErr())
+          return { ok: false, problem: describeGenerateError(valid.error) };
         const reply = await send(target, record.request, {
           signal,
           onDelta: (d) => onText(d.text),

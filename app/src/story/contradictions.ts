@@ -1,3 +1,4 @@
+import { activeStory } from "./trash";
 /**
  * Where a story pulls against itself. Contradictions are material, not
  * errors (docs/rebuild/story-model.md, Fluidity): commands keep them, and
@@ -53,6 +54,7 @@ export function timelineProblemMessage(
   story: Story,
   problem: TimelineProblem,
 ): string {
+  story = activeStory(story);
   if (
     problem.kind !== "inconsistent_duration" ||
     problem.unit !== "year" ||
@@ -81,6 +83,7 @@ export function timelineProblemMessage(
  * against their direction, then the open conflicts.
  */
 export function storyContradictions(story: Story): Contradiction[] {
+  story = activeStory(story);
   // Story scenes aren't in the timeline, as in `applyStoryCommand`.
   const chronology = compileChronology(story.timeline, []);
   const timeline = timelineProblems(chronology).map(

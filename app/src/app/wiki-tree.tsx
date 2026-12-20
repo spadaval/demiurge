@@ -1,3 +1,4 @@
+import { activeStory } from "~/story/trash";
 /**
  * The World Wiki's folder tree in the sidebar's World section (DESIGN.md,
  * Sidebar, "World"): folders in their order, each with its articles, and articles in
@@ -170,7 +171,7 @@ export function WikiTree({
 }) {
   const { bible, workspace, sidebar } = useServices();
   const state = useStore(bible.state);
-  const story = state.kind === "ready" ? state.story : null;
+  const story = state.kind === "ready" ? activeStory(state.story) : null;
   const tree = useMemo(() => (story ? wikiTree(story) : null), [story]);
   const navigate = useNavigate();
   const [dragging, setDragging] = useState<Target | null>(null);
@@ -427,7 +428,7 @@ export function WikiTree({
         answer.kind === "mutation" ? answer.warnings.alsoRemoved : [];
       setOutcome({
         kind: "done",
-        text: `Deleted “${name}”. Its prose document is kept.`,
+        text: `Moved “${name}” to Trash. Its prose and references are kept.`,
         lines: also.length > 0 ? [`Also removed: ${also.join(", ")}.`] : [],
       });
       focusParent();
@@ -842,8 +843,8 @@ function RowForm({ target, ...context }: TreeContext & { target: Target }) {
       onCancel={close}
       onConfirm={() => void context.remove(target.ref, target.name)}
     >
-      Delete “{target.name}” from the story bible? What names it loses the link.
-      Its prose document is kept.
+      Move “{target.name}” to Trash? Its prose and references are kept for
+      restore.
     </Confirm>
   );
 }

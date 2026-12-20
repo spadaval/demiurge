@@ -16,7 +16,12 @@ import type {
   StoredDocument,
 } from "~/storage/types";
 import { isScratchpadId } from "~/story/scratchpad-id";
-import { loadScratchpad, saveScratchpadWrites } from "~/story/store";
+import {
+  assertActiveDocument,
+  loadScratchpad,
+  saveActiveDocumentWrites,
+  saveScratchpadWrites,
+} from "~/story/store";
 import type { StorageConnection } from "./connection";
 import { createStore, type Store } from "./store";
 
@@ -177,7 +182,9 @@ export function openDocumentSession(
                 })
               : okAsync(doc),
           )
-        : storage.documents.load(documentId),
+        : assertActiveDocument(storage, documentId).andThen(() =>
+            storage.documents.load(documentId),
+          ),
     )
     .andThen((stored) =>
       (options.readOnly
@@ -190,7 +197,15 @@ export function openDocumentSession(
                 error,
               }),
             )
-      ).map((readOnly) => createSession(stored, options, readOnly)),
+      ).andThen((readOnly) =>
+        options.connection
+          .run((storage) =>
+            isScratchpadId(documentId)
+              ? okAsync(undefined)
+              : assertActiveDocument(storage, documentId),
+          )
+          .map(() => createSession(stored, options, readOnly)),
+      ),
     );
 }
 
@@ -347,9 +362,7 @@ function createSession(
     const saved = await connection.run((storage) =>
       isScratchpadId(stored.id)
         ? saveScratchpadWrites(storage, writes)
-        : writes.length === 1
-          ? storage.documents.save(record)
-          : storage.batch(writes).map(() => undefined),
+        : saveActiveDocumentWrites(storage, stored.id, writes),
     );
     if (saved.isErr()) {
       const result: SaveStatus = { kind: "failed", error: saved.error };

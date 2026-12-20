@@ -504,7 +504,7 @@ test("a rename the bible can't save is shown, and no view takes the name", async
   expect((await shownNames(view, adapter)).bible).toBe("The storm.");
 });
 
-test("removing a scene leaves its prose as a draft", async () => {
+test("removing a scene keeps its prose out of Drafts", async () => {
   const storage = createMemoryStorage();
   const { view, services } = await renderWorld(storage);
   await newScene(view);
@@ -516,10 +516,10 @@ test("removing a scene leaves its prose as a draft", async () => {
     await services.bible.refresh();
   });
   await until(() => sceneRows(view).length === 0);
-  expect(
-    view.querySelector("#sidebar-drafts")?.parentElement?.querySelector("li")
-      ?.textContent,
-  ).toBe("Untitled");
+  expect(view.querySelector("#sidebar-drafts")).toBeNull();
+  expect((await storage.documents.load(scene?.documentId ?? "")).isOk()).toBe(
+    true,
+  );
 });
 
 test("a finished rename leaves newer typing in the title field alone", async () => {

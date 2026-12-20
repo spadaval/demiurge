@@ -16,6 +16,7 @@ import {
   storyTool,
   storyToolDefinitions,
 } from "./tools";
+import { activeStory } from "./trash";
 
 const fixture: Story = parseStory(
   await Bun.file(
@@ -69,6 +70,13 @@ const writeTimes = async () =>
 
 describe("the registry", () => {
   const COMMANDS: Record<StoryCommandType, true> = {
+    restoreScene: true,
+    restoreActor: true,
+    restoreObject: true,
+    restoreEntity: true,
+    removeDocument: true,
+    restoreDocument: true,
+
     setWorldMetadata: true,
     setBookMetadata: true,
     setArticleMetadata: true,
@@ -852,7 +860,7 @@ describe("the World Wiki tools", () => {
       folderId: "starter-places",
     });
     await succeeded("mutation", "removeEntity", { id: "skerry-point" });
-    expect((await story()).entities).toEqual([]);
+    expect(activeStory(await story()).entities).toEqual([]);
   });
 
   /** Stores doc-arrival, arrival's scene document, as one paragraph. */

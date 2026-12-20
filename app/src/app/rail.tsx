@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { isScratchpadId } from "~/story/scratchpad-id";
+import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
 import { worldInbox } from "~/talk/inbox";
 import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
@@ -284,16 +285,12 @@ function Drafts({ active }: { active: string | null }) {
   const bibleState = useStore(bible.state);
   const ownershipProblem = useStore(bible.error);
   const story = bibleState.kind === "ready" ? bibleState.story : null;
-  const articles = useMemo(
-    () =>
-      new Set(
-        story === null
-          ? []
-          : [...story.actors, ...story.objects, ...story.entities].flatMap(
-              (record) =>
-                record.documentId === undefined ? [] : [record.documentId],
-            ),
-      ),
+  const owners = useMemo(
+    () => (story === null ? new Set<string>() : ownedDocuments(story)),
+    [story],
+  );
+  const removed = useMemo(
+    () => (story === null ? new Set<string>() : trashedDocuments(story)),
     [story],
   );
   const view = state.kind === "ready" ? state.view : null;
@@ -303,8 +300,9 @@ function Drafts({ active }: { active: string | null }) {
       : documents.filter(
           (document) =>
             !isScratchpadId(document.id) &&
-            !view.scenes.has(document.id) &&
-            !articles.has(document.id),
+            !owners.has(document.id) &&
+            !removed.has(document.id) &&
+            !view.scenes.has(document.id),
         );
   if (loose.length === 0) return null;
   return (
@@ -424,7 +422,7 @@ function BookSection({
     if (!writable || source === target) return;
     const data = bible.state.get();
     if (data.kind !== "ready") return;
-    const scenes = data.story.scenes;
+    const scenes = activeStory(data.story).scenes;
     const from = scenes.findIndex((s) => s.id === source);
     const to = scenes.findIndex((s) => s.id === target);
     const scene = scenes[from];
@@ -728,7 +726,7 @@ function Lenses({
   useEffect(() => {
     void bible.refresh();
   }, [bible]);
-  const story = state.kind === "ready" ? state.story : null;
+  const story = state.kind === "ready" ? activeStory(state.story) : null;
   const counts = useMemo(
     () => (story ? inspectorCounts(story, storyContradictions(story)) : null),
     [story],
