@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-o2wm
 title: Keep existing stories intact while writers switch worlds and outline chapters
-status: open
+status: done
 labels: []
 lead: mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 planners:
