@@ -56,12 +56,12 @@ export function acquireWriterLease(
             role: "writer",
             async release() {
               release();
-              await request;
+              await settled;
             },
           });
         });
       },
     );
-    void request.catch(() => resolve(unlocked("unguarded")));
+    const settled = request.catch(() => resolve(unlocked("unguarded")));
   });
 }

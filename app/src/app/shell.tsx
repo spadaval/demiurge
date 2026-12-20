@@ -142,7 +142,7 @@ export function Shell() {
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
-        !(e.target instanceof Element && e.target.closest("form"))
+        !(e.target instanceof Element && e.target.closest("form, dialog"))
       )
         setRailOpen(false);
     };
@@ -203,6 +203,8 @@ function useSidebarShortcut(toggle: () => void) {
   latest.current = toggle;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
       if (event.key.toLowerCase() !== "b") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
         return;
@@ -282,6 +284,8 @@ function useUrlSync() {
 function useSplitShortcut() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
       if (event.defaultPrevented || event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const split = document.querySelector<HTMLButtonElement>(

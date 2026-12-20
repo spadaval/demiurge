@@ -16,11 +16,19 @@ startup without clearing or copying content. Reopening an interrupted default
 registration resumes it. Concurrent initial registration produces one row and
 one database. A `removed` default row is never revived automatically.
 
-New-world allocation reserves a `crypto.randomUUID()` ID accepted by
-`WORLD_ID_PATTERN`; it does not create world data. Later lifecycle operations
-must initialize or import under that destination's writer lock and mark the row
-ready only after success. The intent records empty creation or import. Interrupted
-non-default rows stay discoverable and refuse normal opening. Explicit recovery
+New-world allocation requires Web Locks. It reserves a `crypto.randomUUID()` ID
+accepted by `WORLD_ID_PATTERN` and records a separate creation token. Under the
+destination's writer lock, initialization requires a new database. It refuses
+even an empty database with a matching name and never upgrades a colliding
+older database. The first schema transaction stores the intent's token in the
+local `revisions` store, outside checkout, export and sync. Explicit recovery
+checks that token before using any existing storage. A missing registry row
+alone cannot make an existing database available for a new world.
+
+The registry marks the row ready only after success. The intent distinguishes
+empty creation from import. Interrupted non-default rows stay discoverable and
+refuse normal opening. The writer can remove and restore those rows, even if
+the original operation stopped before creating storage. Explicit recovery
 can finish an empty creation or open only the stored contents of an interrupted
 import. It never repeats a file. A missing imported database is not recreated.
 Removal changes only registry state, retaining its previous lifecycle state for

@@ -208,3 +208,52 @@ test("the labelled new-world form creates a named identity and navigates to its 
   expect(new URL(navigated[0] ?? "").hash).toBe("");
   f.registry.close();
 });
+
+test("an unfinished import can be removed and restored without opening missing storage", async () => {
+  const f = await fixture();
+  const row = (
+    await f.registry.allocate("Interrupted", "import")
+  )._unsafeUnwrap();
+  await act(async () => root?.render(<WorldChooser worlds={f.worlds} />));
+  await until(() => !!container?.querySelector(".world-remove"));
+  await act(async () => button("Remove Interrupted").click());
+  await act(async () => button("Remove world").click());
+  await until(() => !!container?.textContent?.includes("Restore Interrupted"));
+  await act(async () => button("Restore Interrupted").click());
+  await until(() => !!container?.textContent?.includes("Recover Interrupted"));
+  expect((await f.registry.list())._unsafeUnwrap()).toEqual([row]);
+  f.registry.close();
+});
+
+test("import waits for the departure flush and refuses competing chooser actions", async () => {
+  const f = await fixture();
+  (await f.worlds.create("Other"))._unsafeUnwrap();
+  const guard = createAppUpdate({ pageBuild: null, serviceWorker: null });
+  const flush = Promise.withResolvers<void>();
+  guard.setPersistence({
+    flush: () => flush.promise,
+    hasUnsavedChanges: () => true,
+  });
+  const navigated: string[] = [];
+  await act(async () =>
+    root?.render(
+      <WorldChooser
+        worlds={f.worlds}
+        guard={guard}
+        navigate={(href) => navigated.push(href)}
+      />,
+    ),
+  );
+  await until(() => !!container?.querySelector(".world-open"));
+  await act(async () => button("Import JSON…").click());
+  expect(button("Other").disabled).toBe(true);
+  expect(button("Import JSON…").disabled).toBe(true);
+  await act(async () => flush.resolve());
+  await until(() => !button("Other").disabled);
+  expect(document.activeElement).toBe(document.querySelector("[role=alert]"));
+  expect(container?.querySelector("[role=alert]")?.textContent).toContain(
+    "could not be saved",
+  );
+  expect(navigated).toEqual([]);
+  f.registry.close();
+});

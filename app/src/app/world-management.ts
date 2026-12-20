@@ -34,6 +34,9 @@ export interface WorldManagement {
 const refused = (message: string) =>
   err<never, WorldUnavailable>({ kind: "world_unavailable", message });
 
+const lockUnavailable =
+  "This browser could not lock the world. Use a browser with Web Locks to manage worlds.";
+
 export function createWorldManagement(options: {
   registry: WorldRegistry;
   current?: { id: string; role: WriterRole };
@@ -63,7 +66,7 @@ export function createWorldManagement(options: {
       return refused(
         lease.role === "reader"
           ? "This world is open in another tab. Close that tab before changing it."
-          : "This browser could not lock the world. Use a browser with Web Locks to manage worlds.",
+          : lockUnavailable,
       );
     }
     try {
@@ -74,6 +77,7 @@ export function createWorldManagement(options: {
   };
   const initialize = async (
     row: RegisteredWorld,
+    recovery: boolean,
     records?: WorldRecords,
   ): WorldResult<RegisteredWorld> =>
     locked(row.id, async () => {
@@ -82,10 +86,15 @@ export function createWorldManagement(options: {
       const latest = found.value;
       if (latest.state !== "initializing")
         return refused("This world is no longer awaiting recovery.");
+      if (latest.source === "new" && !latest.creationToken)
+        return refused("Cannot verify which world created this storage.");
       // Only an explicitly empty creation can resume by creating missing storage.
       // An interrupted import opens whatever committed; it never repeats the file.
       const opened = await open({
         name: worldDatabaseName(row.id),
+        ...(latest.creationToken
+          ? { initialization: { token: latest.creationToken, recovery } }
+          : {}),
         create:
           records !== undefined ||
           latest.creation === "empty" ||
@@ -113,13 +122,14 @@ export function createWorldManagement(options: {
       if (parsed.isErr()) return err(parsed.error);
       records = parsed.value;
     }
+    if (!options.locks) return refused(lockUnavailable);
     const reserved = await registry.allocate(
       name,
       text === undefined ? "empty" : "import",
     );
     return reserved.isErr()
       ? err(reserved.error)
-      : initialize(reserved.value, records);
+      : initialize(reserved.value, false, records);
   };
   return {
     registry,
@@ -129,7 +139,7 @@ export function createWorldManagement(options: {
       const found = await rowOf(id);
       if (found.isErr()) return found;
       const row = found.value;
-      return initialize(row);
+      return initialize(row, true);
     },
     rename: (id, name) =>
       locked(id, () => Promise.resolve(registry.rename(id, name))),

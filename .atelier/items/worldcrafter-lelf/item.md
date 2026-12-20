@@ -97,14 +97,45 @@ the chooser explains this and never repeats or merges the file. A missing
 import destination stays an error. Lifecycle writes require Web Locks;
 ordinary unguarded editing retains its existing warning and behavior.
 
-Keyboard behavior was tested with happy-dom, storage with fake-indexeddb,
-and phone rules were reviewed at the 860px and 440px breakpoints. A real
-browser's visual layout, focus containment and two-tab behavior still need
-independent judgment, especially at phone widths from 320px through 860px.
-No dev server, watch command, heavy build, deployment, push or delegation ran.
-Independent review and landing remain with the mission lead.
+### After the first review
 
-Next reviewer: run `atelier review worldcrafter-lelf`; examine source-world
-isolation during import, interrupted intents and lock release, both guard
-passes, removed-default startup, stale checkout links, and narrow-screen
-access. Do not land until that independent review is complete.
+The lead took over after reproducing two issues outside the simulated browser.
+A 95-character unbroken name made a 294px dialog scroll to 685px across.
+More importantly, forcing the ID of an unregistered, empty database imported
+three Lighthouse documents into it. The empty-store check alone could not
+enforce fresh storage.
+
+A new world now requires a new database. Its schema transaction stores an
+independent creation token from the registry intent. Only recovery can use
+existing storage, and only with the matching token. Legacy registration
+remains separate. Tests cover conflicting empty storage on creation, import
+and recovery, an older database that must stay at version 5, and recovery
+after the registry's final write fails.
+
+All five suggestions in review 1-fwhx were addressed. Close and Try again
+share the 44px controls and focus styles. A modal keeps sidebar and split
+shortcuts out. Escape closes the modal and returns focus to the visible
+switcher. Import shares the busy state, guard and notice handling. Keep
+world returns focus to Remove. A refused action focuses its explanation.
+Unfinished rows can be removed and restored. Browsers without Web Locks
+refuse before allocation. A rejected lock request cannot throw from lease
+cleanup.
+
+In isolated headless Chromium with synthetic data, the chooser fit at 320,
+375, 440, 441, 600, 860 and 1440px. The long confirmation fit at 320px.
+A second tab could not remove the writer's world. Import from that read-only,
+empty source and a subsequent import from a populated source produced two
+distinct IDs without changing either source's documents. Forced collision
+and recovery both refused the unrelated database, which stayed empty.
+Renaming, removing the last world, reopening a bare URL and restoring it
+kept the original ID. A browser without Web Locks left no failed intent.
+
+Entering import saved newly typed prose. Cancel reopened the same document.
+Switching away and back reopened Mara and the discussion for Arrival with
+uncorrupted tab IDs. Settings reopened as its own tab, with the section
+defaulting to Models as on a bare Settings link. Tests used a temporary
+browser bundle with intercepted requests. They did not exercise a deployed
+service worker or physical phone.
+
+The revised item passed `bun run check` with TypeScript, Biome and 2,227
+tests across 119 files. A fresh review is required before merge.

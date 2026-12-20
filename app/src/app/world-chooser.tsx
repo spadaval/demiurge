@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import type { RegisteredWorld } from "~/storage/world-registry";
 import type { AppUpdate } from "./app-update";
 import { describeStorageError } from "./environment";
-import { useServices } from "./hooks";
+import { useServices, useStore } from "./hooks";
 import { importUrl } from "./import-mode";
 import { describeImportError } from "./world-file";
 import {
@@ -61,7 +61,8 @@ export function WorldSwitcher() {
 function WorldDialog({
   close,
   ...props
-}: ChooserProps & { close: () => void }) {
+}: ChooserProps & { close: () => void; guard: AppUpdate }) {
+  const { reloading } = useStore(props.guard.state);
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   useEffect(() => {
@@ -74,6 +75,7 @@ function WorldDialog({
       aria-labelledby={title}
       onCancel={(e) => {
         e.preventDefault();
+        if (props.guard.state.get().reloading) return;
         ref.current?.close();
         close();
       }}
@@ -87,6 +89,7 @@ function WorldDialog({
           type="button"
           className="button"
           aria-label="Close worlds"
+          disabled={reloading}
           onClick={() => {
             ref.current?.close();
             close();
@@ -175,15 +178,22 @@ export function WorldChooser({
     return () => window.removeEventListener("focus", update);
   }, [refresh]);
   useEffect(() => {
-    if (busy || focusRow.current === null) return;
+    if (busy) return;
+    if (problem) {
+      // A short viewport can hide the error above the recovery action.
+      focusRow.current = null;
+      chooser.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+      return;
+    }
+    if (focusRow.current === null) return;
     const row = [
       ...(chooser.current?.querySelectorAll<HTMLElement>("[data-world]") ?? []),
     ].find((element) => element.dataset.world === focusRow.current);
     row?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     focusRow.current = null;
-  }, [busy]);
+  }, [busy, problem]);
   const run = async (
-    action: () => WorldResult<RegisteredWorld>,
+    action: "import" | (() => WorldResult<RegisteredWorld>),
     leave = false,
   ) => {
     if (running.current) return;
@@ -193,6 +203,10 @@ export function WorldChooser({
     setNotice("");
     try {
       const work = async () => {
+        if (action === "import") {
+          navigate(importUrl(window.location.href, true));
+          return true;
+        }
         const result = await action();
         if (result.isErr()) {
           setProblem(
@@ -221,7 +235,7 @@ export function WorldChooser({
         }
         setNotice(
           result.value.state === "removed"
-            ? "World removed from the active list. Restore it below whenever you need it."
+            ? "World removed. Restore it below whenever you need it."
             : "World saved.",
         );
         return undefined;
@@ -237,6 +251,55 @@ export function WorldChooser({
       setBusy(false);
     }
   };
+  const removeButton = (row: RegisteredWorld) => (
+    <button
+      type="button"
+      className="world-remove"
+      disabled={busy}
+      onClick={() => {
+        setRemoving(row.id);
+        setEditing(null);
+      }}
+    >
+      Remove
+      <span className="visually-hidden"> {worldLabel(row)}</span>
+    </button>
+  );
+  const confirmRemoval = (row: RegisteredWorld) =>
+    removing === row.id && (
+      <div className="world-inline">
+        <p>
+          Remove {worldLabel(row)}{" "}
+          {row.state === "initializing"
+            ? "from unfinished worlds?"
+            : "from the active list?"}{" "}
+          All writing and versions stay on this device. You can restore it
+          below.
+        </p>
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={() => void run(() => worlds.remove(row.id))}
+        >
+          Remove world
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={busy}
+          onClick={(event) => {
+            setRemoving(null);
+            event.currentTarget
+              .closest("li")
+              ?.querySelector<HTMLButtonElement>(".world-remove")
+              ?.focus();
+          }}
+        >
+          Keep world
+        </button>
+      </div>
+    );
   const active = rows.filter((r) => r.state === "active");
   const recoverable = rows.filter((r) => r.state !== "active");
   return (
@@ -246,7 +309,7 @@ export function WorldChooser({
         models and versions.
       </p>
       {problem && (
-        <p className="notice notice-error" role="alert">
+        <p className="notice notice-error" role="alert" tabIndex={-1}>
           {problem}
         </p>
       )}
@@ -289,17 +352,7 @@ export function WorldChooser({
                   Rename
                   <span className="visually-hidden"> {worldLabel(row)}</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setRemoving(row.id);
-                    setEditing(null);
-                  }}
-                >
-                  Remove
-                  <span className="visually-hidden"> {worldLabel(row)}</span>
-                </button>
+                {removeButton(row)}
               </div>
             </div>
             {editing === row.id && (
@@ -344,30 +397,7 @@ export function WorldChooser({
                 </button>
               </form>
             )}
-            {removing === row.id && (
-              <div className="world-inline">
-                <p>
-                  Remove {worldLabel(row)} from the active list? All writing and
-                  versions stay on this device. You can restore it below.
-                </p>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void run(() => worlds.remove(row.id))}
-                >
-                  Remove world
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => setRemoving(null)}
-                >
-                  Keep world
-                </button>
-              </div>
-            )}
+            {confirmRemoval(row)}
           </li>
         ))}
       </ul>
@@ -401,17 +431,7 @@ export function WorldChooser({
         type="button"
         className="button"
         disabled={busy}
-        onClick={() => {
-          const go = () => {
-            navigate(importUrl(window.location.href, true));
-            return true;
-          };
-          if (guard)
-            void guard.leave(go).then((passed) => {
-              if (!passed) setProblem(guard.state.get().blockedReason ?? "");
-            });
-          else go();
-        }}
+        onClick={() => void run("import")}
       >
         Import JSON…
       </button>
@@ -434,27 +454,35 @@ export function WorldChooser({
                         : "Creation interrupted"}
                     </small>
                   </div>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(() =>
-                        row.state === "removed"
-                          ? worlds.restore(row.id)
-                          : worlds.recover(row.id),
-                      )
-                    }
-                  >
-                    {row.state === "removed" ? "Restore" : "Recover"}
-                    <span className="visually-hidden"> {worldLabel(row)}</span>
-                  </button>
+                  <div className="world-row-actions">
+                    {row.state === "initializing" && removeButton(row)}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() =>
+                          row.state === "removed"
+                            ? worlds.restore(row.id)
+                            : worlds.recover(row.id),
+                        )
+                      }
+                    >
+                      {row.state === "removed" ? "Restore" : "Recover"}
+                      <span className="visually-hidden">
+                        {" "}
+                        {worldLabel(row)}
+                      </span>
+                    </button>
+                  </div>
                 </div>
+                {row.state === "initializing" && confirmRemoval(row)}
                 {row.state === "initializing" && (
                   <p className="world-detail">
-                    {row.creation === "empty"
-                      ? "Finish creating this empty world."
-                      : "Keep only the contents that reached storage. The file will not be imported again; choose Import JSON to try a fresh copy."}
+                    {row.source === "legacy"
+                      ? "Finish registering the original world."
+                      : row.creation === "empty"
+                        ? "Finish creating this empty world."
+                        : "Keep only the contents that reached storage. The file will not be imported again; choose Import JSON to try a fresh copy."}
                   </p>
                 )}
               </li>

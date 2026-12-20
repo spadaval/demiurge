@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync } from "neverthrow";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { errAsync, okAsync } from "neverthrow";
+import {
+  type IndexedDbStorageOptions,
+  openIndexedDbStorage,
+  openRevisionStorage,
+} from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import { exportWorld } from "~/storage/world-file";
 import { openWorldRegistry, worldDatabaseName } from "~/storage/world-registry";
@@ -49,7 +53,7 @@ async function fixture() {
   const factory = new IDBFactory();
   const registry = (await openWorldRegistry({ factory }))._unsafeUnwrap();
   const lock = locks();
-  const opens: { name?: string; create?: boolean }[] = [];
+  const opens: IndexedDbStorageOptions[] = [];
   const open: typeof openIndexedDbStorage = (options) => {
     opens.push(options);
     return openIndexedDbStorage({ ...options, factory });
@@ -177,7 +181,11 @@ for (const populated of [false, true]) {
     )._unsafeUnwrap();
     expect(imported.id).not.toBe(source.id);
     expect(f.opens).toEqual([
-      { name: worldDatabaseName(imported.id), create: true },
+      {
+        name: worldDatabaseName(imported.id),
+        create: true,
+        initialization: { token: expect.any(String), recovery: false },
+      },
     ]);
     expect(f.lock.names).toEqual([`worldcrafter:${imported.id}:writer`]);
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
@@ -238,7 +246,13 @@ test("a failed ready write leaves imported records discoverable and recovery nev
   expect(row).toMatchObject({ state: "initializing", creation: "import" });
   f.opens.length = 0;
   (await f.worlds.recover(row.id))._unsafeUnwrap();
-  expect(f.opens).toEqual([{ name: worldDatabaseName(row.id), create: false }]);
+  expect(f.opens).toEqual([
+    {
+      name: worldDatabaseName(row.id),
+      create: false,
+      initialization: { token: expect.any(String), recovery: true },
+    },
+  ]);
   const storage = (
     await f.open({ name: worldDatabaseName(row.id), create: false })
   )._unsafeUnwrap();
@@ -251,6 +265,15 @@ test("a failed import leaves its intent, never creates missing storage on recove
   const f = await fixture();
   const broken = createWorldManagement({ registry: f.registry, open: f.open });
   expect((await broken.import("No lock", await file())).isErr()).toBe(true);
+  expect((await broken.create("No lock")).isErr()).toBe(true);
+  expect((await f.registry.list())._unsafeUnwrap()).toEqual([]);
+  const unavailable = createWorldManagement({
+    ...f,
+    open: () => errAsync(failure),
+  });
+  expect((await unavailable.import("Missing", await file())).isErr()).toBe(
+    true,
+  );
   const row = (await f.registry.list())._unsafeUnwrap()[0];
   if (!row) throw Error("missing intent");
   expect((await f.worlds.recover(row.id)).isErr()).toBe(true);
@@ -338,4 +361,50 @@ test("concurrent imports get independent worlds, and a storage failure leaves a 
   );
   expect(f.lock.held.size).toBe(0);
   f.registry.close();
+});
+
+for (const creation of ["empty", "import"] as const) {
+  test(`${creation} cannot claim another world's empty database, even on recovery`, async () => {
+    const f = await fixture();
+    const row = (
+      await f.registry.allocate("Collision", creation)
+    )._unsafeUnwrap();
+    const name = worldDatabaseName(row.id);
+    const other = (
+      await f.open({
+        name,
+        initialization: { token: "different intent", recovery: false },
+      })
+    )._unsafeUnwrap();
+    const before = (await other.dump())._unsafeUnwrap();
+    const worlds = createWorldManagement({
+      ...f,
+      registry: { ...f.registry, allocate: () => okAsync(row) },
+    });
+    const result =
+      creation === "import"
+        ? await worlds.import("Collision", await file())
+        : await worlds.create("Collision");
+    expect(result.isErr()).toBe(true);
+    expect((await worlds.recover(row.id)).isErr()).toBe(true);
+    expect((await worlds.select(row.id)).isErr()).toBe(true);
+    expect((await other.dump())._unsafeUnwrap()).toEqual(before);
+    expect(f.lock.held.size).toBe(0);
+    other.close();
+    f.registry.close();
+  });
+}
+
+test("temporary lease cleanup settles even when the lock manager rejects after grant", async () => {
+  const lease = await acquireWriterLease(
+    {
+      async request(_name, _options, callback) {
+        await callback({});
+        throw Error("Lock lost");
+      },
+    },
+    "unavailable",
+  );
+  expect(lease.role).toBe("writer");
+  await lease.release();
 });

@@ -24,6 +24,10 @@
 .world-switch:hover {
   color: var(--accent);
 }
+.world-dialog,
+.world-landing {
+  overflow-wrap: anywhere;
+}
 .world-dialog {
   width: min(640px, calc(100vw - 32px));
   max-width: none;
@@ -117,10 +121,6 @@
   background: transparent;
   cursor: pointer;
 }
-.world-open > span,
-.world-recovery-name > span {
-  overflow-wrap: anywhere;
-}
 .world-open[aria-current] {
   color: var(--accent);
   opacity: 1;
@@ -148,7 +148,7 @@
 .world-chooser button:disabled {
   cursor: default;
 }
-.world-chooser :is(button, input):focus-visible,
+:is(.world-dialog, .world-landing) :is(button, input):focus-visible,
 .world-switch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -181,8 +181,7 @@
 .world-create-fields input {
   flex: 1;
 }
-.world-chooser .button,
-.world-actions .button {
+:is(.world-dialog, .world-landing) .button {
   min-height: 44px;
   white-space: normal;
 }
@@ -211,6 +210,9 @@
 .world-recovery h2 {
   margin: 0;
   font: 400 18px / 1.4 var(--font-apparatus);
+}
+.world-recovery .world-row {
+  flex-wrap: wrap;
 }
 .world-recovery-name {
   display: grid;

@@ -16,6 +16,8 @@ export interface RegisteredWorld {
   readonly source: "legacy" | "new";
   /** Import is never replayed during recovery, even after an empty file. */
   readonly creation?: "empty" | "import";
+  /** Also written when the destination database is created, for recovery. */
+  readonly creationToken?: string;
   readonly removedFrom?: "active" | "initializing";
 }
 
@@ -156,6 +158,7 @@ function createRegistry(db: IDBDatabase): WorldRegistry {
           state: "initializing",
           source: "new",
           creation,
+          creationToken: crypto.getRandomValues(new Uint32Array(4)).join("-"),
         };
       });
     },
