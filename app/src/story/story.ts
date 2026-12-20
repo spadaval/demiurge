@@ -28,8 +28,14 @@ import {
   type ScenePlacement,
   type Timeline,
 } from "../time/timeline";
+import {
+  type Book,
+  type Chapter,
+  type LegacyScene,
+  migrateContainers,
+} from "./containers";
 
-export const STORY_VERSION = 1;
+export const STORY_VERSION = 2;
 
 export type ActorKind = "person" | "organization";
 
@@ -258,14 +264,9 @@ export type Scene = {
    * Absent from the file when unset, so older files read the same.
    */
   documentId?: string;
-  /**
-   * The book and chapter the scene is packaged in, if the writer says.
-   * Packaging only: the telling order is the order of `Story.scenes`, and
-   * a run of scenes with the same book and chapter reads as one chapter.
-   * Absent from the file when unset.
-   */
-  book?: string;
-  chapter?: string;
+  /** Durable membership; only Story.scenes supplies telling order. */
+  bookId?: string;
+  chapterId?: string;
   depicts: EventId[];
   pressures: string[];
 } & Record<SceneLinkKind, Ref[]>;
@@ -500,6 +501,8 @@ export type Story = {
   readerQuestions: ReaderQuestion[];
   /** In telling order. */
   scenes: Scene[];
+  books: Book[];
+  chapters: Chapter[];
   openQuestions: OpenQuestion[];
   /** Left out of the file when empty, so older files read the same. */
   causes: Cause[];
@@ -614,6 +617,8 @@ export function newStory(premise: string): Story {
     facts: [],
     readerQuestions: [],
     scenes: [],
+    books: [],
+    chapters: [],
     openQuestions: [],
     causes: [],
     deliberateGaps: [],
@@ -810,6 +815,64 @@ function checkEntity(v: JsonRecord, at: string): Check<WorldEntity> {
     notes,
     ...article,
   }));
+}
+
+function checkContainer(
+  v: JsonRecord,
+  at: string,
+  chapter: boolean,
+): Check<Chapter> {
+  const known = checkKeys(v, at, [
+    "id",
+    "title",
+    "synopsis",
+    "notes",
+    "status",
+    "wordTarget",
+    "beforeSceneId",
+    "order",
+    ...(chapter ? ["bookId"] : []),
+  ]);
+  if (known.isErr()) return err(known.error);
+  return Result.combine([
+    checkString(v.id, `${at}.id`),
+    checkString(v.title, `${at}.title`),
+    checkString(v.synopsis, `${at}.synopsis`),
+    checkString(v.notes, `${at}.notes`),
+    checkNumber(v.order, `${at}.order`),
+    checkOptionalString(v.status, `${at}.status`),
+    checkOptionalString(v.beforeSceneId, `${at}.beforeSceneId`),
+    checkOptionalString(v.bookId, `${at}.bookId`),
+    v.wordTarget === undefined
+      ? ok(undefined)
+      : checkNumber(v.wordTarget, `${at}.wordTarget`).andThen((n) =>
+          n >= 0 && Number.isInteger(n)
+            ? ok(n)
+            : err(`${at}.wordTarget must be a nonnegative integer`),
+        ),
+  ]).map(
+    ([
+      id,
+      title,
+      synopsis,
+      notes,
+      order,
+      status,
+      beforeSceneId,
+      bookId,
+      wordTarget,
+    ]) => ({
+      id,
+      title,
+      synopsis,
+      notes,
+      order,
+      ...(status === undefined ? {} : { status }),
+      ...(beforeSceneId === undefined ? {} : { beforeSceneId }),
+      ...(bookId === undefined ? {} : { bookId }),
+      ...(wordTarget === undefined ? {} : { wordTarget }),
+    }),
+  );
 }
 
 function checkFolder(v: JsonRecord, at: string): Check<WikiFolder> {
@@ -1061,7 +1124,7 @@ function checkReaderQuestion(v: JsonRecord, at: string): Check<ReaderQuestion> {
 const checkSceneLinks = (value: unknown, at: string): Check<Ref[]> =>
   value === undefined ? ok([]) : checkRecords(value, at, checkRef);
 
-function checkScene(v: JsonRecord, at: string): Check<Scene> {
+function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
   const known = checkKeys(v, at, [
     "id",
     "title",
@@ -1073,6 +1136,8 @@ function checkScene(v: JsonRecord, at: string): Check<Scene> {
     "documentId",
     "book",
     "chapter",
+    "bookId",
+    "chapterId",
     ...SCENE_LINK_KINDS,
   ]);
   if (known.isErr()) return err(known.error);
@@ -1092,6 +1157,8 @@ function checkScene(v: JsonRecord, at: string): Check<Scene> {
     checkOptionalString(v.documentId, `${at}.documentId`),
     checkOptionalString(v.book, `${at}.book`),
     checkOptionalString(v.chapter, `${at}.chapter`),
+    checkOptionalString(v.bookId, `${at}.bookId`),
+    checkOptionalString(v.chapterId, `${at}.chapterId`),
   ]).map(
     ([
       id,
@@ -1109,6 +1176,8 @@ function checkScene(v: JsonRecord, at: string): Check<Scene> {
       documentId,
       book,
       chapter,
+      bookId,
+      chapterId,
     ]) => ({
       id,
       title,
@@ -1118,6 +1187,8 @@ function checkScene(v: JsonRecord, at: string): Check<Scene> {
       ...(documentId === undefined ? {} : { documentId }),
       ...(book === undefined ? {} : { book }),
       ...(chapter === undefined ? {} : { chapter }),
+      ...(bookId === undefined ? {} : { bookId }),
+      ...(chapterId === undefined ? {} : { chapterId }),
       depicts,
       pressures,
       reveals,
@@ -1446,6 +1517,8 @@ function checkStory(value: JsonValue): Check<Story> {
     "facts",
     "readerQuestions",
     "scenes",
+    "books",
+    "chapters",
     "openQuestions",
     "causes",
     "deliberateGaps",
@@ -1465,9 +1538,25 @@ function checkStory(value: JsonValue): Check<Story> {
   if (known.isErr()) return err(known.error);
   const eventKeys = checkEventKeys(value.timeline);
   if (eventKeys.isErr()) return err(eventKeys.error);
-  if (value.version !== STORY_VERSION) {
+  if (value.version !== 1 && value.version !== STORY_VERSION) {
     return err(`unsupported story version ${JSON.stringify(value.version)}`);
   }
+  if (
+    value.version === 1 &&
+    (value.books !== undefined || value.chapters !== undefined)
+  )
+    return err("v1 stories cannot contain durable containers");
+  if (
+    Array.isArray(value.scenes) &&
+    value.scenes.some(
+      (s) =>
+        isRecord(s) &&
+        (value.version === 2
+          ? s.book !== undefined || s.chapter !== undefined
+          : s.bookId !== undefined || s.chapterId !== undefined),
+    )
+  )
+    return err("scene membership does not match the story version");
   return Result.combine([
     checkString(value.premise, "premise"),
     checkIdentified(value.actors, "actors", checkActor),
@@ -1479,6 +1568,16 @@ function checkStory(value: JsonValue): Check<Story> {
       checkReaderQuestion,
     ),
     checkIdentified(value.scenes, "scenes", checkScene),
+    value.version === 1
+      ? ok([])
+      : checkIdentified(value.books, "books", (v, at) =>
+          checkContainer(v, at, false),
+        ),
+    value.version === 1
+      ? ok([])
+      : checkIdentified(value.chapters, "chapters", (v, at) =>
+          checkContainer(v, at, true),
+        ),
     checkIdentified(value.openQuestions, "openQuestions", checkOpenQuestion),
     checkCauses(value.causes),
     checkDeliberateGaps(value.deliberateGaps),
@@ -1512,54 +1611,60 @@ function checkStory(value: JsonValue): Check<Story> {
     parseTimeline(value.timeline ?? null)
       .mapErr((message) => `timeline: ${message}`)
       .andThen(checkTimelineKeys),
-  ]).map(
-    ([
-      premise,
-      actors,
-      drives,
-      facts,
-      readerQuestions,
-      scenes,
-      openQuestions,
-      causes,
-      deliberateGaps,
-      versions,
-      knowledge,
-      objects,
-      participants,
-      counts,
-      memberships,
-      entities,
-      folders,
-      wikiSeeded,
-      migratedEntries,
-      aliases,
-      timeline,
-    ]): Story => ({
-      version: STORY_VERSION,
-      premise,
-      actors,
-      drives,
-      facts,
-      readerQuestions,
-      scenes,
-      openQuestions,
-      causes,
-      deliberateGaps,
-      versions,
-      knowledge,
-      objects,
-      participants,
-      counts,
-      memberships,
-      entities,
-      folders,
-      wikiSeeded,
-      migratedEntries,
-      aliases,
-      timeline,
-    }),
-  );
+  ])
+    .map(
+      ([
+        premise,
+        actors,
+        drives,
+        facts,
+        readerQuestions,
+        scenes,
+        books,
+        chapters,
+        openQuestions,
+        causes,
+        deliberateGaps,
+        versions,
+        knowledge,
+        objects,
+        participants,
+        counts,
+        memberships,
+        entities,
+        folders,
+        wikiSeeded,
+        migratedEntries,
+        aliases,
+        timeline,
+      ]): Story => ({
+        version: STORY_VERSION,
+        premise,
+        actors,
+        drives,
+        facts,
+        readerQuestions,
+        scenes,
+        books,
+        chapters,
+        openQuestions,
+        causes,
+        deliberateGaps,
+        versions,
+        knowledge,
+        objects,
+        participants,
+        counts,
+        memberships,
+        entities,
+        folders,
+        wikiSeeded,
+        migratedEntries,
+        aliases,
+        timeline,
+      }),
+    )
+    .map((story) => (value.version === 1 ? migrateContainers(story) : story));
 }
 
 const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -1595,6 +1700,8 @@ function normalized(story: Story): Story {
   const { timeline } = story;
   return {
     ...story,
+    books: byId(story.books),
+    chapters: byId(story.chapters),
     actors: byId(story.actors),
     drives: byId(
       story.drives.map((drive) => ({
@@ -1694,6 +1801,8 @@ const KEY_ORDER = [
   "facts",
   "readerQuestions",
   "scenes",
+  "books",
+  "chapters",
   "openQuestions",
   "causes",
   "deliberateGaps",

@@ -22,6 +22,14 @@ import {
 } from "../time/commands";
 import type { EventId } from "../time/timeline";
 import {
+  applyContainerCommand,
+  type ContainerCommand,
+  containerProblem,
+  preserveSiblingPlacement,
+  sceneMembership,
+  setLegacySceneChapter,
+} from "./containers";
+import {
   type ActorKind,
   type Article,
   type Count,
@@ -46,6 +54,7 @@ import {
 import { type ArticleKind, defaultFolder } from "./wiki";
 
 export type StoryCommand =
+  | ContainerCommand
   | { type: "setPremise"; premise: string }
   /**
    * `folderId` files the new actor in a World Wiki folder, null at the top;
@@ -140,7 +149,13 @@ export type StoryCommand =
   | { type: "updateScene"; id: string; title?: string; summary?: string }
   | { type: "removeScene"; id: string }
   /** Moves the scene to `index` in the telling order. */
-  | { type: "moveScene"; id: string; index: number }
+  | {
+      type: "moveScene";
+      id: string;
+      index: number;
+      bookId?: string | null;
+      chapterId?: string | null;
+    }
   | { type: "setSceneActors"; id: string; actors: string[] }
   /** The actor whose eyes the scene is told through; `null` clears it. */
   | { type: "setSceneViewpoint"; id: string; actor: string | null }
@@ -924,12 +939,18 @@ export function applyStoryCommand(
 
     case "removeScene": {
       const { id } = command;
-      return existing("scene", story.scenes, id).andThen(() =>
+      return existing("scene", story.scenes, id).andThen((scene) =>
         kept(
           withoutRefs(
             {
-              ...story,
-              scenes: story.scenes.filter((scene) => scene.id !== id),
+              ...preserveSiblingPlacement(
+                story,
+                {
+                  ...story,
+                  scenes: story.scenes.filter((s) => s.id !== id),
+                },
+                [scene],
+              ),
               readerQuestions: story.readerQuestions.map(
                 ({ opensAt, answeredAt, ...q }) => ({
                   ...q,
@@ -961,11 +982,46 @@ export function applyStoryCommand(
             `index must be a whole number from 0 to ${story.scenes.length - 1}`,
           );
         }
-        const others = story.scenes.filter((s) => s.id !== id);
-        return kept({
-          ...story,
-          scenes: [...others.slice(0, index), scene, ...others.slice(index)],
-        });
+        if (
+          (command.bookId === undefined) !==
+          (command.chapterId === undefined)
+        )
+          return refuse(
+            "invalid_command",
+            "An explicit move requires both bookId and chapterId (null clears either).",
+          );
+        const membership =
+          command.bookId === undefined
+            ? ok(scene)
+            : sceneMembership(
+                story,
+                scene,
+                command.bookId,
+                command.chapterId ?? null,
+              );
+        return membership
+          .mapErr(
+            (message): StoryError => ({
+              kind: "invalid_command",
+              command: command.type,
+              message,
+            }),
+          )
+          .andThen((moved) => {
+            const others = story.scenes.filter((s) => s.id !== id);
+            const next = {
+              ...story,
+              scenes: [
+                ...others.slice(0, index),
+                moved,
+                ...others.slice(index),
+              ],
+            };
+            const problem = containerProblem(next);
+            return problem
+              ? refuse("invalid_command", problem)
+              : kept(preserveSiblingPlacement(story, next, [scene]));
+          });
       });
     }
 
@@ -1031,28 +1087,37 @@ export function applyStoryCommand(
         );
     }
 
-    case "setSceneChapter": {
-      const { id, book, chapter } = command;
-      const blank = [book, chapter].some(
-        (name) => name !== null && name.trim() === "",
-      );
-      return existing("scene", story.scenes, id).andThen(() =>
-        blank
-          ? refuse("invalid_command", "a book or chapter name is empty")
-          : kept({
-              ...story,
-              scenes: replace(
-                story.scenes,
-                id,
-                ({ book: _book, chapter: _chapter, ...scene }) => ({
-                  ...scene,
-                  ...(book === null ? {} : { book }),
-                  ...(chapter === null ? {} : { chapter }),
-                }),
-              ),
-            }),
-      );
-    }
+    case "setSceneChapter":
+      return setLegacySceneChapter(
+        story,
+        command.id,
+        command.book,
+        command.chapter,
+      )
+        .mapErr(
+          (message): StoryError => ({
+            kind: "invalid_command",
+            command: command.type,
+            message,
+          }),
+        )
+        .andThen(kept);
+
+    case "addBook":
+    case "addChapter":
+    case "updateBook":
+    case "updateChapter":
+    case "moveBook":
+    case "moveChapter":
+      return applyContainerCommand(story, command)
+        .mapErr(
+          (message): StoryError => ({
+            kind: "invalid_command",
+            command: command.type,
+            message,
+          }),
+        )
+        .andThen(kept);
 
     case "setSceneEvents":
       return existing("scene", story.scenes, command.id)

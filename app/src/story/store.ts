@@ -70,6 +70,8 @@ export const STORY_RECORD_KINDS = [
   "readerQuestion",
   "scene",
   "sceneOrder",
+  "book",
+  "chapter",
   "openQuestion",
   "cause",
   "deliberateGap",
@@ -164,6 +166,8 @@ export function storyToRecords(
   each("fact", story.facts, byId);
   each("readerQuestion", story.readerQuestions, byId);
   each("scene", story.scenes, byId);
+  each("book", story.books, byId);
+  each("chapter", story.chapters, byId);
   add(
     "sceneOrder",
     [],
@@ -213,7 +217,7 @@ export function storyToRecords(
     }
     seen.add(id);
   }
-  return ok(records);
+  return storyFromJson(json(story)).map(() => records);
 }
 
 const KIND_SET: ReadonlySet<string> = new Set(STORY_RECORD_KINDS);
@@ -240,7 +244,9 @@ export function storyFromRecords(
   );
   for (const record of records) {
     if (!isKind(record.kind)) {
-      return invalid(`record ${record.id} has unknown kind ${record.kind}`);
+      return invalid(
+        `record ${record.id} has unsupported kind ${record.kind}. Reload this tab to update the app. Keep an old-format backup before opening an older world in the updated app.`,
+      );
     }
     lists.get(record.kind)?.push(record.data);
   }
@@ -270,15 +276,34 @@ export function storyFromRecords(
         ) {
           return invalid("record sceneOrder must be a list of scene IDs");
         }
+        if (
+          meta?.version === 1 &&
+          (all("book").length || all("chapter").length)
+        )
+          return invalid(
+            "Story v1 has v2 container records. Reload to finish syncing before editing; no data was rewritten.",
+          );
         const scenes = inTellingOrder(all("scene"), order ?? []);
+        // Record sync can deliver a v2 child before its parents and marker.
+        // An explicit version still wins so mixed formats fail validation.
+        const version =
+          meta?.version ??
+          (all("book").length ||
+          all("chapter").length ||
+          scenes.some((s) => isRecord(s) && ("bookId" in s || "chapterId" in s))
+            ? STORY_VERSION
+            : 1);
         return storyFromJson({
-          version: meta?.version ?? STORY_VERSION,
+          version,
           premise: meta?.premise ?? "",
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
           readerQuestions: all("readerQuestion"),
           scenes,
+          ...(version === 1
+            ? {}
+            : { books: all("book"), chapters: all("chapter") }),
           openQuestions: all("openQuestion"),
           causes: all("cause"),
           deliberateGaps: all("deliberateGap"),
@@ -415,9 +440,12 @@ function saveNow(
 ) {
   return storyToRecords(story)
     .asyncAndThen((next) =>
-      storage.storyRecords
-        .list()
-        .map((stored) => ({ stored, writes: storyWrites(stored, next, now) })),
+      storage.storyRecords.list().andThen((stored) =>
+        storyFromRecords(stored).map(() => ({
+          stored,
+          writes: storyWrites(stored, next, now),
+        })),
+      ),
     )
     .andThen(({ stored, writes }) => {
       const saved = writes.flatMap((write) =>
@@ -557,14 +585,22 @@ export function addSceneWithDocument(
       loadNow(storage).andThen((story) => {
         const id = document.id;
         const last = story.scenes.at(-1);
-        const book = last?.book ?? null;
-        const chapter = last?.chapter ?? null;
+        const bookId = last?.bookId ?? null;
+        const chapterId = last?.chapterId ?? null;
         const commands: StoryCommand[] = [
           { type: "addScene", id, title: document.title, summary: "" },
           { type: "setSceneDocument", id, documentId: id },
-          ...(book === null && chapter === null
+          ...(bookId === null && chapterId === null
             ? []
-            : [{ type: "setSceneChapter" as const, id, book, chapter }]),
+            : [
+                {
+                  type: "moveScene" as const,
+                  id,
+                  index: story.scenes.length,
+                  bookId,
+                  chapterId,
+                },
+              ]),
         ];
         let change: Result<StoryChange, StoryError> = ok({
           story,

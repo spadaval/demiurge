@@ -429,7 +429,121 @@ function newCountOptions(a: Reader) {
  * Every story command, in help order. A key is the command's type; its name
  * on the command line is the type in kebab case.
  */
+const containerFlags = {
+  synopsis: text,
+  notes: text,
+  status: text,
+  "word-target": { value: "<number|none>" },
+} as const;
+const containerFields = (a: Reader) => ({
+  ...(a.text("synopsis") === undefined
+    ? {}
+    : { synopsis: a.text("synopsis") ?? "" }),
+  ...(a.text("notes") === undefined ? {} : { notes: a.text("notes") ?? "" }),
+  ...(a.text("status") === undefined
+    ? {}
+    : { status: orNone(a.text("status") ?? "") }),
+  ...(a.text("word-target") === undefined
+    ? {}
+    : {
+        wordTarget:
+          a.text("word-target") === "none"
+            ? null
+            : a.number(a.text("word-target") ?? "", "--word-target"),
+      }),
+});
+
 export const EDITS: EditSpecs = {
+  addBook: {
+    group: "Books and chapters",
+    args: ["id", "title"],
+    flags: containerFlags,
+    summary: "Create an empty book with a durable ID.",
+    example: ["add-book", "one", "One"],
+    build: (a) => ({
+      type: "addBook",
+      id: a.arg("id"),
+      title: a.arg("title"),
+      ...containerFields(a),
+    }),
+  },
+  addChapter: {
+    group: "Books and chapters",
+    args: ["id", "title"],
+    flags: { ...containerFlags, book: { value: "<id|none>" } },
+    summary: "Create an empty chapter, optionally in a book.",
+    example: ["add-chapter", "first", "First", "--book", "one"],
+    build: (a) => ({
+      type: "addChapter",
+      id: a.arg("id"),
+      title: a.arg("title"),
+      bookId: orNone(a.text("book") ?? "none"),
+      ...containerFields(a),
+    }),
+  },
+  updateBook: {
+    group: "Books and chapters",
+    args: ["id"],
+    flags: { ...containerFlags, title: text },
+    summary: "Edit book metadata without changing its identity.",
+    example: ["update-book", "one", "--title", "New title"],
+    build: (a) => ({
+      type: "updateBook",
+      id: a.arg("id"),
+      ...(a.text("title") === undefined
+        ? {}
+        : { title: a.text("title") ?? "" }),
+      ...containerFields(a),
+    }),
+  },
+  updateChapter: {
+    group: "Books and chapters",
+    args: ["id"],
+    flags: { ...containerFlags, title: text },
+    summary: "Edit chapter metadata without changing its identity.",
+    example: ["update-chapter", "first", "--synopsis", "Arrival"],
+    build: (a) => ({
+      type: "updateChapter",
+      id: a.arg("id"),
+      ...(a.text("title") === undefined
+        ? {}
+        : { title: a.text("title") ?? "" }),
+      ...containerFields(a),
+    }),
+  },
+  moveBook: {
+    group: "Books and chapters",
+    args: ["id", "position"],
+    flags: { order: { value: "<number>" } },
+    summary:
+      "Move a book to a scene boundary, counting from 1 after removing its scenes. --order places empty siblings sharing a boundary.",
+    example: ["move-book", "one", "1"],
+    build: (a) => ({
+      type: "moveBook",
+      id: a.arg("id"),
+      index: a.number(a.arg("position"), "<position>") - 1,
+      ...(a.text("order") === undefined
+        ? {}
+        : { order: a.number(a.text("order") ?? "", "--order") }),
+    }),
+  },
+  moveChapter: {
+    group: "Books and chapters",
+    args: ["id", "position"],
+    flags: { book: { value: "<id|none>" }, order: { value: "<number>" } },
+    summary:
+      "Move a chapter and its scenes to a book (none for root) and scene boundary, counting from 1 after removing its scenes.",
+    example: ["move-chapter", "first", "1", "--book", "one"],
+    build: (a) => ({
+      type: "moveChapter",
+      id: a.arg("id"),
+      index: a.number(a.arg("position"), "<position>") - 1,
+      bookId: orNone(a.text("book") ?? "none"),
+      ...(a.text("order") === undefined
+        ? {}
+        : { order: a.number(a.text("order") ?? "", "--order") }),
+    }),
+  },
   setPremise: {
     group: "The premise",
     args: ["premise"],
@@ -957,12 +1071,19 @@ export const EDITS: EditSpecs = {
   moveScene: {
     group: "Scenes: the telling",
     args: ["id", "position"],
+    flags: { book: { value: "<id|none>" }, chapter: { value: "<id|none>" } },
     summary: "Move a scene to a place in the telling order, counting from 1.",
     example: ["move-scene", "storm", "1"],
     build: (a) => ({
       type: "moveScene",
       id: a.arg("id"),
       index: a.number(a.arg("position"), "<position>") - 1,
+      ...(a.text("book") === undefined
+        ? {}
+        : { bookId: orNone(a.text("book") ?? "none") }),
+      ...(a.text("chapter") === undefined
+        ? {}
+        : { chapterId: orNone(a.text("chapter") ?? "none") }),
     }),
   },
   setSceneActors: {
@@ -1721,7 +1842,7 @@ export const READS: Record<ReadName, Spec> = {
   list: {
     group: "Start and read",
     args: ["[kind]"],
-    summary: `List records with their refs: ${LIST_KINDS.join(", ")}, or everything.`,
+    summary: `List records with their IDs or refs: ${LIST_KINDS.join(", ")}, or everything.`,
     example: ["list", "drive"],
   },
   touches: {

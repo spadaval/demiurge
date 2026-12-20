@@ -119,6 +119,8 @@ export const LIST_KINDS = [
   "drive",
   "event",
   "constraint",
+  "book",
+  "chapter",
   "scene",
   "fact",
   "reader-question",
@@ -598,6 +600,29 @@ function listLines(story: Story, kind: (typeof LIST_KINDS)[number]): string[] {
       });
     case "constraint":
       return story.timeline.constraints.map((c) => constraintLine(story, c));
+    case "book":
+    case "chapter": {
+      // Empty containers have no scene to inspect. For repeated titles,
+      // identify populated runs by the first scene in telling order.
+      const first = new Map<string, string>();
+      for (const scene of story.scenes) {
+        const id = kind === "book" ? scene.bookId : scene.chapterId;
+        if (id !== undefined && !first.has(id)) first.set(id, scene.id);
+      }
+      const start = (id: string) => {
+        const scene = first.get(id);
+        return scene === undefined ? "empty" : `starts at scene:${scene}`;
+      };
+      return kind === "book"
+        ? story.books.map(
+            (b) =>
+              `book ${JSON.stringify(b.id)} ${JSON.stringify(b.title)} (${start(b.id)})`,
+          )
+        : story.chapters.map(
+            (c) =>
+              `chapter ${JSON.stringify(c.id)} ${JSON.stringify(c.title)} (${c.bookId === undefined ? "root" : `book ${JSON.stringify(c.bookId)}`}, ${start(c.id)})`,
+          );
+    }
     case "scene":
       return story.scenes.map(
         (s, i) => `${i + 1}. ${line({ kind: "scene", id: s.id })}`,

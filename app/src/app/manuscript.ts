@@ -96,7 +96,7 @@ export interface Manuscript {
 
 /**
  * The manuscript as the app shows it: the story bible's scenes in telling
- * order (`Story.scenes`), packaged into books and chapters by the names the
+ * order (`Story.scenes`), packaged into books and chapters by durable IDs the
  * scenes carry, each placed in world time. It follows the bible as it
  * changes, so a scene added or moved by a command, the inspector or the
  * story agent shows at once. Documents no scene holds the prose of are not
@@ -261,8 +261,8 @@ export function createAppManuscript(
 
 /**
  * The bible's scenes with prose, in telling order, as books of chapters. A
- * run of scenes naming the same book is one book, and within it a run naming
- * the same chapter is one chapter: a scene is numbered "chapter.scene" within
+ * run of scenes naming the same book ID is one book, and within it a run naming
+ * the same chapter ID is one chapter: a scene is numbered "chapter.scene" within
  * its book, or just by its place in the book when the book has no chapters.
  * A scene with no prose yet has no row: there is nothing to open.
  */
@@ -275,25 +275,31 @@ export function manuscriptView(
       ? []
       : [{ scene, documentId: scene.documentId }],
   );
-  const books: { title: string | null; scenes: SceneRow[] }[] = [];
+  const books: { id: string; title: string | null; scenes: SceneRow[] }[] = [];
   const scenes = new Map<string, SceneRow>();
   let previous: Position | null = null;
   let chapterRun = 0;
   let inChapter = 0;
   let lastChapter: string | undefined;
+  let lastBook: string | undefined;
   for (const { scene, documentId } of withProse) {
-    const title = scene.book ?? null;
+    const title = story.books.find((b) => b.id === scene.bookId)?.title ?? null;
     let book = books.at(-1);
-    if (book === undefined || book.title !== title) {
-      book = { title, scenes: [] };
+    if (book === undefined || scene.bookId !== lastBook) {
+      book = {
+        id: scene.bookId ?? `unassigned:${scene.id}`,
+        title,
+        scenes: [],
+      };
       books.push(book);
+      lastBook = scene.bookId;
       chapterRun = 0;
       lastChapter = undefined;
     }
-    if (chapterRun === 0 || scene.chapter !== lastChapter) {
+    if (chapterRun === 0 || scene.chapterId !== lastChapter) {
       chapterRun += 1;
       inChapter = 0;
-      lastChapter = scene.chapter;
+      lastChapter = scene.chapterId;
     }
     inChapter += 1;
     const time = sceneTime(story, scene, chronology);
@@ -301,8 +307,9 @@ export function manuscriptView(
       documentId,
       // Filled in below, once the book's chapters are known.
       position: `${chapterRun}.${inChapter}`,
-      bookTitle: scene.book ?? "",
-      chapterTitle: scene.chapter ?? "",
+      bookTitle: title ?? "",
+      chapterTitle:
+        story.chapters.find((c) => c.id === scene.chapterId)?.title ?? "",
       time,
       flashback:
         time !== null && previous !== null && time.end <= previous.start,
@@ -310,10 +317,10 @@ export function manuscriptView(
     if (time !== null) previous = time;
     book.scenes.push(row);
   }
-  const view = books.map((book, b) => {
+  const view = books.map((book) => {
     const chaptered = book.scenes.some((row) => row.chapterTitle !== "");
     return {
-      id: `book-${b + 1}`,
+      id: book.id,
       title: book.title,
       scenes: book.scenes.map((row, s) =>
         chaptered ? row : { ...row, position: String(s + 1) },
