@@ -10,6 +10,7 @@
  */
 
 import type { SyncedCollectionName } from "../storage/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 import {
   MAX_PULL_BYTES,
   MAX_PULL_CHANGES,
@@ -120,6 +121,39 @@ export function openLedger({ sql, transaction, now }: LedgerOptions): Ledger {
     // newer to lose, and refusing would strand its edit.
     if (heldRev !== null && heldRev !== change.baseRev) {
       return { status: "conflict", collection, key, serverRev: heldRev };
+    }
+    // A current revision still cannot change which owner the reserved ID belongs to.
+    // This also protects against an older editor saving without the purpose marker.
+    if (
+      collection === "documents" &&
+      isScratchpadId(key) &&
+      change.record !== null &&
+      heldRev !== null
+    ) {
+      const [held] = [
+        ...sql.exec(
+          "SELECT record FROM records WHERE collection = ? AND key = ?",
+          collection,
+          key,
+        ),
+      ];
+      if (typeof held?.record === "string") {
+        const previous: unknown = JSON.parse(held.record);
+        if (
+          typeof previous === "object" &&
+          previous !== null &&
+          Reflect.get(previous, "purpose") !==
+            Reflect.get(change.record, "purpose")
+        ) {
+          return {
+            status: "rejected",
+            collection,
+            key,
+            reason:
+              "The World Scratchpad reserved ID belongs to different prose. The server copy was kept; export backups before resolving this collision.",
+          };
+        }
+      }
     }
     const serverRev = nextRev();
     [

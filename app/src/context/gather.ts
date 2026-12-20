@@ -16,6 +16,7 @@ import { projectProse } from "../content/projections";
 import { type ContentDocument, validateDocument } from "../content/schema";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { formatRef } from "../story/refs";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { loadStory, type StoryStoreError } from "../story/store";
 import {
   type Ref,
@@ -106,6 +107,8 @@ export function gatherWorldContext(
   documentId: string,
   storage?: StorageAdapter,
 ): ResultAsync<WorldContext, TimelineStoreError> {
+  if (isScratchpadId(documentId))
+    return okAsync({ entries: [], position: { kind: "none" } });
   const position = timeline
     .sceneContext(documentId)
     .map((context): StoryPosition => ({ kind: "scene", context }))
@@ -117,7 +120,11 @@ export function gatherWorldContext(
   const entries = world
     .facts()
     .andThen((all) =>
-      ResultAsync.combine(all.map(({ documentId: id }) => world.entry(id))),
+      ResultAsync.combine(
+        all
+          .filter((e) => !isScratchpadId(e.documentId))
+          .map(({ documentId: id }) => world.entry(id)),
+      ),
     );
   const legacy = ResultAsync.combine([entries, position]).map(
     ([loaded, storyPosition]): WorldContext => ({
@@ -137,6 +144,7 @@ export function gatherWorldContext(
 
 function isStorageError(error: StoryStoreError): error is StorageError {
   return (
+    error.kind === "ownership_conflict" ||
     error.kind === "failure" ||
     error.kind === "read_only" ||
     error.kind === "not_found"
@@ -235,7 +243,8 @@ function enrichWithStory(
         : { kind: "none" };
 
   const articles = storyArticles(story).filter(
-    (article) => article.documentId !== documentId,
+    (article) =>
+      article.documentId !== documentId && !isScratchpadId(article.documentId),
   );
   const docIds = [
     ...new Set(
@@ -452,6 +461,7 @@ export function gatherBibleContext(
   storage: StorageAdapter,
   documentId: string,
 ): ResultAsync<ContextPacket | null, ContextError> {
+  if (isScratchpadId(documentId)) return okAsync(null);
   return loadStory(storage)
     .mapErr((error): ContextError => error)
     .andThen((story) => {

@@ -7,6 +7,7 @@ import {
   type RouterHistory,
   redirect,
 } from "@tanstack/react-router";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeTab } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
@@ -41,6 +42,10 @@ const homeRoute = createRoute({
 const documentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/doc/$documentId",
+  beforeLoad: ({ params }) => {
+    if (isScratchpadId(params.documentId))
+      throw redirect({ to: "/scratchpad" });
+  },
 });
 
 /** A talk page. */
@@ -111,6 +116,7 @@ const worldRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   createRoute({ getParentRoute: () => rootRoute, path: "/overview" }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/scratchpad" }),
   documentRoute,
   topicRoute,
   inboxRoute,

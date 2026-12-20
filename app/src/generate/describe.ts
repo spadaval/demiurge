@@ -31,6 +31,8 @@ export function describeGenerateError(error: GenerateError): string {
       return `The world notes couldn't be loaded (${error.error.kind}).`;
     case "bible_context_failed":
       return `The story bible couldn't be read for this scene (${"message" in error.error ? error.error.message : error.error.kind}).`;
+    case "private_document":
+      return "The World Scratchpad is excluded from model requests.";
     case "unknown_pin":
       return `A pinned entry no longer exists (${error.entry}). Unpin it to generate.`;
     case "budget_too_small":
@@ -46,6 +48,7 @@ export function describeGenerateError(error: GenerateError): string {
       return `The stored request ${error.id} is damaged (${error.reason}).`;
     case "not_found":
       return `The ${error.collection} record ${error.id} no longer exists.`;
+    case "ownership_conflict":
     case "failure":
       return error.message;
   }

@@ -9,6 +9,7 @@ import {
 } from "~/story/containers";
 import { sceneNow } from "~/story/learning";
 import { sceneOfDocument } from "~/story/scenes";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import {
   addSceneWithDocument,
   articleOfDocument,
@@ -483,7 +484,9 @@ export function manuscriptView(
       const value: SceneRow = {
         id,
         title: scene.title,
-        ...(scene.documentId ? { documentId: scene.documentId } : {}),
+        ...(scene.documentId && !isScratchpadId(scene.documentId)
+          ? { documentId: scene.documentId }
+          : {}),
         position: chaptered
           ? `${chapter}.${++inChapter}`
           : String(rows.length + 1),
@@ -497,7 +500,7 @@ export function manuscriptView(
       if (time) previous = time;
       rows.push(value);
       allScenes.set(id, value);
-      if (scene.documentId) scenes.set(scene.documentId, value);
+      if (value.documentId) scenes.set(value.documentId, value);
       return value;
     };
     const entries = group.nodes.map((node): ManuscriptEntry => {
@@ -585,6 +588,7 @@ function describeSceneError(error: StoryStoreError): CommandError {
 
 function describeStorage(error: StorageError): string {
   switch (error.kind) {
+    case "ownership_conflict":
     case "failure":
       return `The manuscript could not be read: ${error.message}`;
     case "not_found":

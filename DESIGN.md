@@ -379,6 +379,12 @@ The 280px sidebar has a pinned brand, a single scrolling project tree and a fixe
 
 World Talk and Open topics share the footer, with Settings below a divider. Icons accompany the labels. A sea-green background and brighter text mark the selected page. Creation and mutation controls are absent in a read-only world.
 
+### World Scratchpad
+
+A quiet World Scratchpad row below the Wiki opens `/scratchpad` in the normal preview slot. The sheet has a fixed title, one Plate editor and the normal save status and failure text. Viewing it creates nothing. Its first text edit commits the reserved document and its owner together. Failed first writes keep the editor and unsaved-departure guard; Try saving again retries that same writing. Later edits use normal autosave and recovery snapshots. Split panes share one editor and show a prose mirror elsewhere. The sheet follows the existing single-pane layout at 860px and below.
+
+The reserved ID never appears in Drafts or ordinary document tabs, even before its owner arrives. Old saved tabs and direct document links open the Scratchpad sheet. An incomplete owner/document pair or unrelated content at that ID shows a refusal and keeps the original data. There are no generation, Process or discussion controls on this sheet.
+
 ### Tabs
 
 Each pane has a scrollable strip. Every record, planning view and document has its own tab with an icon, title and visible close button. The selected tab meets the page, with a sea-green top edge in the focused pane. Drag between tabs to reorder them, onto another strip to move between panes, or to the right edge to split. A drop changes the layout without closing the document. When panes are temporarily combined on a narrow screen, the saved order stays intact.

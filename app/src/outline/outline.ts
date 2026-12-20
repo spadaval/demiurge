@@ -8,6 +8,7 @@
  */
 import { err, ok, type Result } from "neverthrow";
 import type { OutlineBook, OutlineChapter } from "../storage/types";
+import { isScratchpadId } from "../story/scratchpad-id";
 
 export type { OutlineBook, OutlineChapter };
 
@@ -283,6 +284,12 @@ export function applyOutlineCommand(
         })),
       );
     case "addScene": {
+      if (isScratchpadId(command.documentId))
+        return err({
+          kind: "missing_document",
+          documentId: command.documentId,
+          message: "The World Scratchpad cannot be scene prose.",
+        });
       if (findScene(outline, command.documentId) !== undefined) {
         return err(duplicateScene(command.documentId));
       }

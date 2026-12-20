@@ -1,4 +1,4 @@
-import { okAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import type { Value } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { type ContentError, validateDocument } from "~/content/schema";
@@ -15,6 +15,8 @@ import type {
   StorageError,
   StoredDocument,
 } from "~/storage/types";
+import { isScratchpadId } from "~/story/scratchpad-id";
+import { loadScratchpad, saveScratchpadWrites } from "~/story/store";
 import type { StorageConnection } from "./connection";
 import { createStore, type Store } from "./store";
 
@@ -66,6 +68,8 @@ export interface SessionOptions {
    * it, since it could never save what the editor holds.
    */
   readonly editor?: DocumentEditor;
+  /** Only the owned Scratchpad surface may opt in. */
+  readonly scratchpad?: boolean;
 }
 
 export const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
@@ -155,8 +159,40 @@ export function openDocumentSession(
   documentId: string,
   options: SessionOptions,
 ): ResultAsync<DocumentSession, StorageError> {
+  if (isScratchpadId(documentId) && !options.scratchpad)
+    return errAsync({
+      kind: "not_found",
+      collection: "documents",
+      id: documentId,
+    });
   return options.connection
-    .run((storage) => storage.documents.load(documentId))
+    .run((storage) =>
+      isScratchpadId(documentId)
+        ? loadScratchpad(storage)
+            .mapErr(
+              (error): StorageError =>
+                error.kind !== "failure" &&
+                error.kind !== "not_found" &&
+                error.kind !== "read_only" &&
+                error.kind !== "ownership_conflict"
+                  ? {
+                      kind: "not_found",
+                      collection: "documents",
+                      id: documentId,
+                    }
+                  : error,
+            )
+            .andThen((doc) =>
+              doc === null
+                ? errAsync<StoredDocument, StorageError>({
+                    kind: "not_found",
+                    collection: "documents",
+                    id: documentId,
+                  })
+                : okAsync(doc),
+            )
+        : storage.documents.load(documentId),
+    )
     .andThen((stored) =>
       (options.readOnly
         ? okAsync<ReadOnlyReason | null, never>({ kind: "other_tab" })
@@ -289,6 +325,7 @@ function createSession(
     }
     status.set({ kind: "saving" });
     const record: StoredDocument = {
+      ...stored,
       id: stored.id,
       title: title.get(),
       content: content.value as JsonValue,
@@ -322,9 +359,11 @@ function createSession(
         : []),
     ];
     const saved = await connection.run((storage) =>
-      writes.length === 1
-        ? storage.documents.save(record)
-        : storage.batch(writes).map(() => undefined),
+      isScratchpadId(stored.id)
+        ? saveScratchpadWrites(storage, writes)
+        : writes.length === 1
+          ? storage.documents.save(record)
+          : storage.batch(writes).map(() => undefined),
     );
     if (saved.isErr()) {
       const result: SaveStatus = { kind: "failed", error: saved.error };

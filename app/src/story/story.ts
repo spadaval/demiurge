@@ -513,6 +513,8 @@ export type Ref =
 export type Story = {
   version: typeof STORY_VERSION;
   premise: string;
+  /** Separate owner record; absent until the first edit. */
+  scratchpad?: { documentId: "demiurge:world-scratchpad" };
   actors: Actor[];
   drives: Drive[];
   facts: Fact[];
@@ -1590,6 +1592,7 @@ function checkStory(value: JsonValue): Check<Story> {
     "memberships",
     "entities",
     "folders",
+    "scratchpad",
     "wikiSeeded",
     "migratedEntries",
     "aliases",
@@ -1619,6 +1622,15 @@ function checkStory(value: JsonValue): Check<Story> {
     )
   )
     return err("scene membership does not match the story version");
+  const scratchpad =
+    value.scratchpad === undefined
+      ? ok(undefined)
+      : isRecord(value.scratchpad) &&
+          Object.keys(value.scratchpad).length === 1 &&
+          value.scratchpad.documentId === "demiurge:world-scratchpad"
+        ? ok({ documentId: "demiurge:world-scratchpad" as const })
+        : err("scratchpad must name the reserved document");
+  if (scratchpad.isErr()) return err(scratchpad.error);
   return Result.combine([
     readMetadata<CraftMetadata & AuthoredTimes>(value, "story", {
       ...CRAFT_FIELDS,
@@ -1708,6 +1720,9 @@ function checkStory(value: JsonValue): Check<Story> {
         ...metadata,
         version: STORY_VERSION,
         premise,
+        ...(scratchpad.value === undefined
+          ? {}
+          : { scratchpad: scratchpad.value }),
         actors,
         drives,
         facts,
@@ -1882,6 +1897,7 @@ const KEY_ORDER = [
   "memberships",
   "entities",
   "folders",
+  "scratchpad",
   "wikiSeeded",
   "migratedEntries",
   "aliases",

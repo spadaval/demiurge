@@ -52,6 +52,7 @@ import {
   type PaneGroup,
   type PanesState,
   panesFit,
+  SCRATCHPAD_TAB,
   type TabsState,
 } from "~/workspace/tabs";
 import type { CommandError } from "~/workspace/workspace";
@@ -68,6 +69,7 @@ import { formatStoryTime } from "./manuscript";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
+import { ScratchpadPage } from "./scratchpad";
 import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
 import {
@@ -517,6 +519,7 @@ const paneOfState = (state: PanesState): PaneGroup =>
  */
 function tabEditorKey(story: Story | null, tab: string | null): string | null {
   if (tab === null) return null;
+  if (tab === SCRATCHPAD_TAB) return SCRATCHPAD_TAB;
   const at = worldTabAt(tab);
   if (at === null) return isSheetTab(tab) ? null : tab;
   const ref = parseRef(at);
@@ -818,6 +821,7 @@ function SheetView({
   live: boolean;
 }) {
   if (tab === null) return <HomePage />;
+  if (tab === SCRATCHPAD_TAB) return <ScratchpadPage live={live} />;
   const topic = topicOfTab(tab);
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
@@ -869,6 +873,7 @@ function TabStrip({
   // Documents whose last close failed with unsaved changes.
   const failedCloses = useRef(new Set<string>());
   const titleOf = (id: string) => {
+    if (id === SCRATCHPAD_TAB) return "World Scratchpad";
     if (id === OVERVIEW_TAB) return "Overview";
     if (id === INBOX_TAB) return "World inbox";
     if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";

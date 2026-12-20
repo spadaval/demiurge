@@ -20,6 +20,7 @@ import type { Generation } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
+import type { createScratchpad } from "./scratchpad";
 import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
@@ -62,6 +63,7 @@ export interface AppServices {
   readonly worldFile: WorldFile;
   /** The prose of articles not written yet, per article, across panes. */
   readonly articleDrafts: ArticleDrafts;
+  readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

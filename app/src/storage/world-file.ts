@@ -180,9 +180,11 @@ function checkKeys(
   value: Record<string, unknown>,
   allowed: readonly string[],
   path: string,
+  optional: readonly string[] = [],
 ): Check<void> {
   for (const key of allowed) {
-    if (!(key in value)) return invalid(join(path, key), "missing");
+    if (!optional.includes(key) && !(key in value))
+      return invalid(join(path, key), "missing");
   }
   for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) {
@@ -234,10 +236,10 @@ const snapshotReason = expect(
 
 /** A record with exactly `fields`, each passing its check. */
 const shape =
-  <T>(fields: Fields): Checker<T> =>
+  <T>(fields: Fields, optional: readonly string[] = []): Checker<T> =>
   (value, path) => {
     if (!isRecord(value)) return invalid(path, "expected an object");
-    const keys = checkKeys(value, Object.keys(fields), path);
+    const keys = checkKeys(value, Object.keys(fields), path, optional);
     if (keys.isErr()) return err(keys.error);
     for (const [name, check] of Object.entries(fields)) {
       const checked = check(value[name], join(path, name));
@@ -279,12 +281,19 @@ const COLLECTIONS: {
   };
 } = {
   documents: {
-    check: shape<StoredDocument>({
-      id: string,
-      title: string,
-      content: json,
-      updatedAt: time,
-    }),
+    check: shape<StoredDocument>(
+      {
+        id: string,
+        title: string,
+        content: json,
+        purpose: expect(
+          (v) => v === undefined || v === "world-scratchpad",
+          "expected world-scratchpad or absent",
+        ),
+        updatedAt: time,
+      },
+      ["purpose"],
+    ),
     key: (record) => record.id,
   },
   worldEntries: {

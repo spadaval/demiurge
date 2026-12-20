@@ -43,6 +43,7 @@ import {
   SCENE_FIELDS,
   type SceneMetadata,
 } from "./metadata";
+import { isScratchpadId } from "./scratchpad-id";
 import {
   type ActorKind,
   type Article,
@@ -1163,6 +1164,11 @@ function applyCommand(
 
     case "setSceneDocument": {
       const { id, documentId } = command;
+      if (isScratchpadId(documentId))
+        return refuse(
+          "invalid_command",
+          "The World Scratchpad cannot be scene prose.",
+        );
       const sharing =
         documentId === null
           ? undefined
@@ -1723,6 +1729,11 @@ function applyCommand(
       const folder = command.type === "fileArticle" ? command.folderId : null;
       const document =
         command.type === "setArticleDocument" ? command.documentId : null;
+      if (isScratchpadId(document))
+        return refuse(
+          "invalid_command",
+          "The World Scratchpad cannot be article prose.",
+        );
       const holder =
         document === null ? undefined : documentHolder(story, document, ref);
       if (holder !== undefined) {

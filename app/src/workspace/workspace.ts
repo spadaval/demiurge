@@ -2,6 +2,8 @@ import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { DocumentEditor } from "~/editor/document-editor";
 import type { StorageError, StoredDocument } from "~/storage/types";
+import { isScratchpadId, SCRATCHPAD_ID } from "~/story/scratchpad-id";
+import { loadScratchpad } from "~/story/store";
 import type { StorageConnection } from "./connection";
 import {
   type DocumentSession,
@@ -25,6 +27,7 @@ import {
   openToSide,
   type PanesState,
   paneOf,
+  quarantineTabs,
   resizePanes,
   saveTabs,
   selectTab,
@@ -177,6 +180,8 @@ export interface Workspace {
    * and retrying) until a save stores what was written.
    */
   hold(documentId: string): DocumentHold;
+  /** Opens only the complete, validated Scratchpad owner. */
+  holdScratchpad(): DocumentHold;
   /**
    * Offers an editor the writer is already typing in to the document's next
    * session that can save (`SessionOptions.editor`), so that session edits
@@ -251,6 +256,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const provided = new Map<string, DocumentEditor>();
 
   const setTabs = (next: PanesState) => {
+    if (next.panes.some((p) => p.open.some(isScratchpadId)))
+      next = quarantineTabs(next);
     if (next === tabs.get()) return;
     // A preview can disappear before its editor finishes loading. Detach
     // its hold now so the stale load cannot put it back. An explicit close
@@ -269,6 +276,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   };
 
   const upsertSummary = (document: StoredDocument) => {
+    if (isScratchpadId(document.id)) return;
     const summary = summarize(document);
     documents.set(
       [...documents.get().filter((d) => d.id !== summary.id), summary].sort(
@@ -287,7 +295,38 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     onSaved: upsertSummary,
   };
 
-  const loadSession = (documentId: string) => {
+  const loadSession = (documentId: string, scratchpad = false) => {
+    if (isScratchpadId(documentId) && !scratchpad)
+      return errAsync<DocumentSession, StorageError>({
+        kind: "not_found",
+        collection: "documents",
+        id: documentId,
+      });
+    if (scratchpad)
+      return connection
+        .run((storage) => loadScratchpad(storage))
+        .mapErr(
+          (error): StorageError =>
+            error.kind === "failure" ||
+            error.kind === "not_found" ||
+            error.kind === "read_only" ||
+            error.kind === "ownership_conflict"
+              ? error
+              : { kind: "not_found", collection: "documents", id: documentId },
+        )
+        .andThen((doc) =>
+          doc === null
+            ? errAsync<DocumentSession, StorageError>({
+                kind: "not_found",
+                collection: "documents",
+                id: documentId,
+              })
+            : loadSessionNow(documentId, true),
+        );
+    return loadSessionNow(documentId, false);
+  };
+
+  const loadSessionNow = (documentId: string, scratchpad: boolean) => {
     const open = sessions.get(documentId);
     if (open) return okAsync(open);
     const pending = loading.get(documentId);
@@ -295,6 +334,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     const editor = provided.get(documentId);
     const load = openDocumentSession(documentId, {
       ...sessionOptions,
+      scratchpad,
       ...(editor ? { editor } : {}),
     }).map((session) => {
       // Taken: a later session of the document loads what this one saves.
@@ -356,9 +396,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   };
 
   /** Takes a lease and loads the session; a failed load gives the lease back. */
-  const acquire = (documentId: string) => {
+  const acquire = (documentId: string, scratchpad = false) => {
     const lease = takeLease(documentId);
-    const session = loadSession(documentId).mapErr((error) => {
+    const session = loadSession(documentId, scratchpad).mapErr((error) => {
       lease.release();
       return error;
     });
@@ -382,8 +422,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     }
   };
 
-  const hold = (documentId: string) => {
-    const { lease, session } = acquire(documentId);
+  const hold = (documentId: string, scratchpad = false) => {
+    const { lease, session } = acquire(documentId, scratchpad);
     let released = false;
     return {
       lease,
@@ -582,6 +622,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     loaded,
     session: (documentId) => sessions.get(documentId),
     hold,
+    holdScratchpad: () => hold(SCRATCHPAD_ID, true),
     provideEditor(documentId, editor) {
       provided.set(documentId, editor);
       return () => {
@@ -591,7 +632,14 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())
-        .map((all) => documents.set(all.map(summarize).sort(byRecent))),
+        .map((all) =>
+          documents.set(
+            all
+              .filter((d) => !isScratchpadId(d.id))
+              .map(summarize)
+              .sort(byRecent),
+          ),
+        ),
     hasUnsavedChanges: () =>
       [...sessions.values()].some((session) => session.hasUnsavedChanges()) ||
       [...tracked].some((work) => work.hasUnsavedChanges()),

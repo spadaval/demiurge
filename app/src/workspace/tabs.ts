@@ -9,6 +9,8 @@
  * `active` is where the app returns when it opens without one.
  */
 
+import { isScratchpadId } from "~/story/scratchpad-id";
+
 /** One tab group: its open tabs, in strip order, and its active tab. */
 export interface TabsState {
   readonly open: readonly string[];
@@ -32,6 +34,9 @@ export interface PanesState {
   readonly panes: readonly PaneGroup[];
   readonly activePaneId: string;
 }
+
+export const SCRATCHPAD_TAB = "sheet:scratchpad";
+const safeTab = (id: string) => (isScratchpadId(id) ? SCRATCHPAD_TAB : id);
 
 export const NO_TABS: TabsState = { open: [], active: null };
 
@@ -533,6 +538,22 @@ function readGroup(value: Record<string, unknown>): TabsState {
 
 /** Reads a world's panes. Anything unreadable counts as one empty pane. */
 export function loadTabs(store: KeyValueStore, worldId: string): PanesState {
+  return quarantineTabs(readTabs(store, worldId));
+}
+
+export function quarantineTabs(state: PanesState): PanesState {
+  return {
+    ...state,
+    panes: state.panes.map((pane) => ({
+      ...pane,
+      open: [...new Set(pane.open.map(safeTab))],
+      active: pane.active === null ? null : safeTab(pane.active),
+      ...(pane.preview === undefined ? {} : { preview: safeTab(pane.preview) }),
+    })),
+  };
+}
+
+function readTabs(store: KeyValueStore, worldId: string): PanesState {
   let parsed: unknown;
   try {
     parsed = JSON.parse(store.getItem(keyFor(worldId)) ?? "null");

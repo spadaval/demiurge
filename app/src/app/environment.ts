@@ -16,6 +16,7 @@ export interface Environment {
 
 export function describeCommandError(error: CommandError): string {
   switch (error.kind) {
+    case "ownership_conflict":
     case "not_found":
     case "failure":
     case "read_only":
@@ -71,6 +72,8 @@ export function describeStorageError(
   error: StorageError | { readonly kind: "read_only" },
 ): string {
   switch (error.kind) {
+    case "ownership_conflict":
+      return error.message;
     case "not_found":
       return `That document no longer exists (${error.id}).`;
     case "failure":

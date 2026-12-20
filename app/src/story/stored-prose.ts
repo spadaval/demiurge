@@ -161,7 +161,7 @@ export function storedProse(
 }
 
 const storageProblem = (error: StorageError) =>
-  error.kind === "failure"
+  error.kind === "failure" || error.kind === "ownership_conflict"
     ? error.message
     : error.kind === "read_only"
       ? "storage is read-only"

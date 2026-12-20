@@ -349,6 +349,7 @@ export function createArticleDrafts(
 /** A failed first write, as the workspace's errors say it. */
 export function storyError(error: StoryStoreError): CommandError {
   switch (error.kind) {
+    case "ownership_conflict":
     case "failure":
     case "not_found":
     case "read_only":

@@ -10,7 +10,7 @@ import {
   Timer,
   Users,
 } from "lucide-react";
-import { isSheetTab } from "~/workspace/tabs";
+import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { type InspectorView, parseAt } from "./inspector-model";
 import { OVERVIEW_TAB, SETTINGS_TAB, worldTabAt } from "./tab-routes";
 export const viewIcons = {
@@ -33,9 +33,11 @@ export function TabIcon({ tab }: { tab: string }) {
           ? viewIcons[page.view]
           : page
             ? BookOpen
-            : isSheetTab(tab)
-              ? MessagesSquare
-              : FileText;
+            : tab === SCRATCHPAD_TAB
+              ? FileText
+              : isSheetTab(tab)
+                ? MessagesSquare
+                : FileText;
   return <Icon size={16} aria-hidden="true" />;
 }
 

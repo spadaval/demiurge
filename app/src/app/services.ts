@@ -16,6 +16,7 @@ import type { AppServices } from "./hooks";
 import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
+import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
 import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
@@ -93,6 +94,7 @@ export async function createAppServices(
   });
   const titleDrafts = createTitleDrafts();
   const articleDrafts = createArticleDrafts(bible, workspace);
+  const scratchpad = createScratchpad(bible, workspace);
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({
@@ -161,6 +163,7 @@ export async function createAppServices(
       },
     }),
     articleDrafts,
+    scratchpad,
     appUpdate,
   };
 }

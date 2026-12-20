@@ -1,3 +1,4 @@
+import { isScratchpadId } from "../story/scratchpad-id";
 /**
  * Syncs one world's `StorageAdapter` with the sync Worker
  * (`src/sync/protocol.ts`): pull every change since the cursor, then push
@@ -66,6 +67,8 @@ export type SyncError =
   /** A record from the Worker doesn't have its collection's fields. */
   | { readonly kind: "invalid_record"; readonly error: WorldFileError }
   | { readonly kind: "storage"; readonly error: StorageError }
+  /** Different owners used the reserved document ID. Neither local prose nor the server is overwritten. */
+  | { readonly kind: "ownership_collision"; readonly message: string }
   /** The sync state could not be saved. */
   | { readonly kind: "state"; readonly message: string };
 
@@ -258,6 +261,20 @@ async function runSync({
     const localResult = await loadLocal(collection, key);
     if (localResult.isErr()) return err(localResult.error);
     const local = localResult.value;
+    if (
+      collection === "documents" &&
+      isScratchpadId(key) &&
+      local.kind === "record" &&
+      change.record !== null &&
+      Reflect.get(local.record, "purpose") !==
+        Reflect.get(change.record, "purpose")
+    ) {
+      return err({
+        kind: "ownership_collision",
+        message:
+          "Sync stopped: unrelated prose and the World Scratchpad share a reserved ID. Both documents were kept on their devices. Export backups before resolving the collision.",
+      });
+    }
     const localHash = hashOfLocal(local);
     if (localHash === serverHash) {
       // Already the same here (an earlier sync wrote it, or both devices
