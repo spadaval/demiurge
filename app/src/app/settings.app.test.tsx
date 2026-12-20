@@ -717,12 +717,12 @@ test("Import JSON… leaves the live app for the import page", async () => {
   expect(imports).toHaveLength(1);
 });
 
-test("Import JSON… is unavailable in a read-only tab", async () => {
+test("Import JSON… can create another world from a read-only source", async () => {
   await render("/settings", { readOnly: true });
   const file = section("file");
-  expect(button("Import JSON…", file)?.disabled).toBe(true);
+  expect(button("Import JSON…", file)?.disabled).toBe(false);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
-  expect(file?.textContent).toContain("can’t import");
+  expect(file?.textContent).toContain("creates a new world");
 });
 
 test("Back restores the default Settings section", async () => {

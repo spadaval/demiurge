@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Database, Download, SlidersHorizontal, Upload } from "lucide-react";
 import { useId, useState } from "react";
-import { useServices } from "./hooks";
+import { useServices, useStore } from "./hooks";
 import { ProviderSettings, RoleSettings } from "./model-settings";
 import {
   ROLE_SECTIONS,
@@ -99,7 +99,8 @@ function download(name: string, text: string) {
 
 /** Export as JSON and Import JSON…, with what an import replaces. */
 function WorldFileSettings() {
-  const { worldFile } = useServices();
+  const { worldFile, appUpdate } = useServices();
+  const navigation = useStore(appUpdate.state);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<
     { kind: "done"; text: string } | { kind: "problem"; text: string } | null
@@ -126,8 +127,8 @@ function WorldFileSettings() {
       <h2>World File</h2>
       <p className="settings-lede">
         Export your writing and world records as one JSON backup. Import opens a
-        separate page and only fills an empty world. Provider credentials stay
-        in this browser.
+        separate page and creates a new world. Existing worlds stay intact.
+        Provider credentials stay in this browser.
       </p>
       <div className="settings-actions settings-file-actions">
         <button
@@ -149,15 +150,14 @@ function WorldFileSettings() {
           Import JSON…
         </button>
       </div>
-      {worldFile.importBlocked === "read_only" && (
-        <p className="settings-outcome">
-          This tab is read-only because Demiurge is open in another tab, so it
-          can&rsquo;t import.
-        </p>
-      )}
       {worldFile.importBlocked === "demo" && (
         <p className="settings-outcome">
-          The demo world isn&rsquo;t saved, so there is nothing to import into.
+          Import is available in your saved worlds.
+        </p>
+      )}
+      {navigation.blockedReason && (
+        <p className="settings-outcome settings-problem" role="alert">
+          {navigation.blockedReason}
         </p>
       )}
       {outcome?.kind === "done" && (

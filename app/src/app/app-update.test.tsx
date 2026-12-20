@@ -985,3 +985,153 @@ test("a pending inspector edit blocks reload even after leaving the sheet, until
   });
   expect(reloads).toBe(1);
 });
+
+for (const timing of ["before", "after"] as const) {
+  for (const cause of ["generation", "bible", "title", "Talk"] as const) {
+    test(`world departure checks ${cause} ${timing} flushing and keeps the editor mounted`, async () => {
+      const update = createAppUpdate({ pageBuild: null, serviceWorker: null });
+      const { workspace, services } = await renderApp({ appUpdate: update });
+      const editor = container?.querySelector(".prose");
+      let busyGeneration = false;
+      const realBusy = services.generation.isBusy;
+      services.generation.isBusy = () => busyGeneration || realBusy();
+      let finish = () => {};
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const activate = () => {
+        if (cause === "generation") busyGeneration = true;
+        if (cause === "bible")
+          services.bible.edits.track(ResultAsync.fromSafePromise(gate));
+        if (cause === "title")
+          services.titleDrafts.of("doc1").type("Unfinished title");
+        if (cause === "Talk")
+          services.talk.setUnsent(services.talk.draft({ kind: "world" }), {
+            text: "Unsent question",
+          });
+      };
+      let flushes = 0;
+      update.setPersistence({
+        async flush() {
+          flushes++;
+          await workspace.flushAll();
+          if (timing === "after") activate();
+        },
+        hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
+      });
+      if (timing === "before") await act(async () => activate());
+      let left = false;
+      await act(async () => {
+        expect(
+          await update.leave(() => {
+            left = true;
+            return true;
+          }),
+        ).toBe(false);
+      });
+      expect(left).toBe(false);
+      expect(flushes).toBe(timing === "before" ? 0 : 1);
+      expect(container?.querySelector(".prose")).toBe(editor);
+      expect(update.state.get().reloading).toBe(false);
+      expect(update.state.get().blockedReason).toContain(
+        cause === "bible" ? "saving" : cause,
+      );
+      await act(async () => {
+        finish();
+        await gate;
+      });
+      services.generation.isBusy = realBusy;
+    });
+  }
+}
+
+test("world departure saves prose and a new article, and refuses failed article saves", async () => {
+  const storage = createMemoryStorage();
+  let failWrites = false;
+  const refusing: StorageAdapter = {
+    ...storage,
+    close() {},
+    documents: {
+      ...storage.documents,
+      save: (document) =>
+        failWrites
+          ? errAsync({
+              kind: "failure",
+              operation: "save",
+              message: "Disk full",
+              cause: null,
+            })
+          : storage.documents.save(document),
+    },
+    batch: (writes) =>
+      failWrites
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "Disk full",
+            cause: null,
+          })
+        : storage.batch(writes),
+  };
+  const update = createAppUpdate({ pageBuild: null, serviceWorker: null });
+  const { workspace, services } = await renderApp({
+    appUpdate: update,
+    storage: refusing,
+  });
+  await act(async () => {
+    (
+      await services.bible.execute({
+        type: "addEntity",
+        id: "harbor",
+        kind: "place",
+        name: "Harbor",
+        notes: "",
+      })
+    )._unsafeUnwrap();
+  });
+  const article = services.articleDrafts.editor({
+    kind: "entity",
+    id: "harbor",
+  });
+  const session = workspace.session("doc1");
+  if (!session) throw Error("Missing prose session");
+  failWrites = true;
+  await act(async () => {
+    article.tf.insertText("Unsaved harbor.", {
+      at: { path: [0, 0], offset: 0 },
+    });
+    session.editor.tf.insertText("Latest prose. ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+  });
+  await until(() => workspace.hasUnsavedChanges(), "unsaved article");
+  failWrites = true;
+  let departures = 0;
+  await act(async () => {
+    expect(
+      await update.leave(() => {
+        departures++;
+        return true;
+      }),
+    ).toBe(false);
+  });
+  expect(departures).toBe(0);
+  expect(article.api.string([])).toContain("Unsaved harbor.");
+  failWrites = false;
+  await act(async () => {
+    expect(
+      await update.leave(() => {
+        departures++;
+        return true;
+      }),
+    ).toBe(true);
+  });
+  expect(departures).toBe(1);
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  expect(
+    JSON.stringify((await storage.documents.list())._unsafeUnwrap()),
+  ).toContain("Unsaved harbor.");
+  expect(
+    JSON.stringify((await storage.documents.load("doc1"))._unsafeUnwrap()),
+  ).toContain("Latest prose.");
+});

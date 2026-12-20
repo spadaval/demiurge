@@ -5,7 +5,7 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { importWorld } from "~/storage/world-file";
-import { saveStory, storyRecordId } from "~/story/store";
+import { storyRecordId } from "~/story/store";
 import { newStory } from "~/story/story";
 import { prepareWiki, starterFolderId } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
@@ -14,8 +14,6 @@ import { createWorkspace } from "~/workspace/workspace";
 import {
   createWorldFile,
   describeExportError,
-  describeImportError,
-  importIntoWorld,
   type PendingSaves,
   type WorldFile,
   worldFileName,
@@ -158,52 +156,6 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     expect(await value(empty.dump())).toEqual(await value(source.dump()));
   });
 
-  test("an import fills a new world with exactly the file's records", async () => {
-    const source = await writtenWorld(open);
-    const file = (await value(service(source).worldFile.export())).text;
-
-    const target = await newWorld(open);
-    await value(importIntoWorld(target, file));
-    // The starter folder the file lacks is gone; the world is the file's.
-    expect(await value(target.dump())).toEqual(await value(source.dump()));
-  });
-
-  test("a world whose writer deleted a starter folder still takes an import", async () => {
-    const source = await writtenWorld(open);
-    const file = (await value(service(source).worldFile.export())).text;
-    const target = await newWorld(open);
-    await value(
-      target.storyRecords.delete(
-        storyRecordId("folder", starterFolderId("people")),
-      ),
-    );
-    await value(importIntoWorld(target, file));
-    expect(await value(target.dump())).toEqual(await value(source.dump()));
-  });
-
-  test("of two imports at once, one fills the world and the other refuses", async () => {
-    const fileOf = async (id: string) => {
-      const source = await open();
-      await value(
-        source.documents.save({ id, title: id, content: [], updatedAt: 1 }),
-      );
-      return (await value(service(source).worldFile.export())).text;
-    };
-    const [a, b] = [await fileOf("doc-a"), await fileOf("doc-b")];
-    const target = await newWorld(open);
-    const results = await Promise.all([
-      importIntoWorld(target, a),
-      importIntoWorld(target, b),
-    ]);
-    expect(results.map((r) => r.isOk())).toEqual([true, false]);
-    expect(results[1]?._unsafeUnwrapErr()).toMatchObject({
-      kind: "store_not_empty",
-    });
-    expect((await value(target.documents.list())).map((d) => d.id)).toEqual([
-      "doc-a",
-    ]);
-  });
-
   test("Export as JSON saves the prose still waiting for its autosave", async () => {
     const adapter = await open();
     const { workspace, refuse } = await openWorkspace(adapter);
@@ -226,75 +178,7 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     expect(describeExportError(error)).toStartWith("Not exported:");
   });
 
-  test("a world with content changes nothing, and says why, pointing at Export", async () => {
-    const file = (
-      await value(service(await writtenWorld(open)).worldFile.export())
-    ).text;
-    for (const make of [
-      // A document.
-      async () => {
-        const adapter = await newWorld(open);
-        await value(
-          adapter.documents.save({
-            id: "d",
-            title: "Mine",
-            content: [],
-            updatedAt: 1,
-          }),
-        );
-        return adapter;
-      },
-      // A premise in the bible.
-      async () => {
-        const adapter = await newWorld(open);
-        const story = { ...newStory("Mine."), wikiSeeded: true };
-        await value(saveStory(adapter, story, 1));
-        return adapter;
-      },
-      // A renamed starter folder.
-      async () => {
-        const adapter = await newWorld(open);
-        const id = storyRecordId("folder", starterFolderId("places"));
-        const folder = await value(adapter.storyRecords.load(id));
-        await value(
-          adapter.storyRecords.save({
-            ...folder,
-            data: { ...(folder.data as object), name: "Realms" },
-          }),
-        );
-        return adapter;
-      },
-    ]) {
-      const target = await make();
-      const before = await value(target.dump());
-      const error = await failure(importIntoWorld(target, file));
-      expect(error.kind).toBe("store_not_empty");
-      expect(describeImportError(error)).toContain("Export as JSON");
-      expect(await value(target.dump())).toEqual(before);
-    }
-  });
-
-  test("a file that isn't a world file shows its error and changes nothing", async () => {
-    const target = await newWorld(open);
-    const before = await value(target.dump());
-    for (const text of ["{not json", '{"format":"something-else"}']) {
-      const error = await failure(importIntoWorld(target, text));
-      expect(error.kind).toBe("invalid_world_file");
-      expect(describeImportError(error)).toStartWith(
-        "Not imported: this isn't a world file Demiurge can read",
-      );
-    }
-    const newer = await failure(
-      importIntoWorld(
-        target,
-        '{"format":"demiurge-world","version":99,"records":{}}',
-      ),
-    );
-    expect(describeImportError(newer)).toContain("newer version");
-    expect(await value(target.dump())).toEqual(before);
-  });
-
-  test("Import JSON… opens the import page, except in a read-only tab or the demo", async () => {
+  test("Import JSON… opens the import page, including from a read-only source", async () => {
     const adapter = await newWorld(open);
     const writer = service(adapter);
     expect(writer.worldFile.importBlocked).toBeNull();
@@ -302,9 +186,9 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     expect(writer.opened).toHaveLength(1);
 
     const reader = service(adapter, true);
-    expect(reader.worldFile.importBlocked).toBe("read_only");
+    expect(reader.worldFile.importBlocked).toBeNull();
     reader.worldFile.openImport();
-    expect(reader.opened).toHaveLength(0);
+    expect(reader.opened).toHaveLength(1);
     // Export still works there.
     expect((await value(reader.worldFile.export())).text).toContain(
       "demiurge-world",

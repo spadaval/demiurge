@@ -71,6 +71,10 @@ export interface AppUpdate {
   addGuard(guard: ReloadGuard): () => void;
   /** Flushes saves, checks guards, and reloads just this tab at its current URL. */
   reload(): Promise<boolean>;
+  /** Shared guards; true from the action keeps the page inert until navigation. */
+  leave(
+    action: () => undefined | boolean | Promise<undefined | boolean>,
+  ): Promise<boolean>;
   /** Defers the current update notice until a subsequent release activates. */
   dismiss(): void;
 }
@@ -322,7 +326,14 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
       };
     },
 
-    async reload() {
+    reload() {
+      return this.leave(() => {
+        reloadPage();
+        return true;
+      });
+    },
+
+    async leave(action) {
       if (state.get().reloading) return false;
       const before = firstBlocker();
       if (before !== null) {
@@ -361,8 +372,14 @@ export function createAppUpdate(options: AppUpdateOptions): AppUpdate {
         });
         return false;
       }
-      reloadPage();
-      return true;
+      let departing = false;
+      try {
+        const result = await action();
+        departing = result === true;
+        return result !== false;
+      } finally {
+        if (!departing) state.set({ ...state.get(), reloading: false });
+      }
     },
 
     dismiss() {

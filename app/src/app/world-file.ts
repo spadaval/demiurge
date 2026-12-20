@@ -1,34 +1,16 @@
-/**
- * Settings' World File section: the whole world out as one JSON file, and
- * the way into the import page.
- *
- * Export reads the live world, after saving every open document, so it
- * holds the prose still waiting for its autosave.
- *
- * Import never runs in the live app (mission `worldcrafter-ejbb`,
- * architecture §4): "Import JSON…" reloads the page with `?import`, which
- * `main.tsx` handles before it creates any service (`import-mode.tsx`), so
- * nothing else can write while the import does. Import fills only a world
- * that holds nothing the writer made: replacing a world with content can't
- * be undone, so whether it may is Sumeet's call (`worldcrafter-58ir`).
- */
+/** JSON export and entry to the isolated fresh-world import page. */
 
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { StorageAdapter, StorageError } from "~/storage/types";
-import {
-  exportWorld,
-  importWorld,
-  type WorldImportError,
-} from "~/storage/world-file";
-import { holdsOnlyStarterRecords } from "~/story/wiki";
+import { exportWorld, type WorldImportError } from "~/storage/world-file";
 import { describeStorageError } from "./environment";
 
 export interface WorldFile {
   /**
    * Why this tab can't open the import page, or null if it can: a
-   * read-only tab, or the demo world, which lives in memory.
+   * demo world, which lives in memory.
    */
-  readonly importBlocked: "read_only" | "demo" | null;
+  readonly importBlocked: "demo" | null;
   /**
    * The world as world-file JSON, with the name to save it under, once
    * every open document is saved.
@@ -66,7 +48,7 @@ export interface WorldFileOptions {
 }
 
 export function createWorldFile(options: WorldFileOptions): WorldFile {
-  const { storage, readOnly, worldName, saves } = options;
+  const { storage, worldName, saves } = options;
   const now = options.now ?? (() => new Date());
   /** Saves every open document; Err if one still has unsaved changes. */
   const saveAll = () =>
@@ -75,7 +57,7 @@ export function createWorldFile(options: WorldFileOptions): WorldFile {
         ? errAsync({ kind: "unsaved_documents" as const })
         : okAsync(undefined),
     );
-  const importBlocked = readOnly ? "read_only" : options.demo ? "demo" : null;
+  const importBlocked = options.demo ? "demo" : null;
   return {
     importBlocked,
     export: () =>
@@ -86,21 +68,6 @@ export function createWorldFile(options: WorldFileOptions): WorldFile {
       if (importBlocked === null) options.openImport();
     },
   };
-}
-
-/**
- * Reads the world file `text` into `storage` if the world there holds
- * nothing the writer made, as one atomic step (`StorageAdapter.restore`),
- * which also removes the starter records the file lacks. For the import
- * page, which runs with no other writer.
- */
-export function importIntoWorld(
-  storage: StorageAdapter,
-  text: string,
-): ResultAsync<void, WorldImportError> {
-  return importWorld(storage, text, {
-    replaceableStory: holdsOnlyStarterRecords,
-  }).map(() => undefined);
 }
 
 /** The file a world is exported to: its name and the day, as `my-world-2026-12-06.json`. */
@@ -132,7 +99,7 @@ export function describeExportError(error: WorldFileExportError): string {
 export function describeImportError(error: WorldImportError): string {
   switch (error.kind) {
     case "store_not_empty":
-      return "Not imported: this world already has your work, and an import only fills a new world. Export as JSON keeps a copy of it.";
+      return "Not imported: the destination already contains records. Your worlds are unchanged. Choose the file again to create a fresh world.";
     case "invalid_world_file":
       return `Not imported: this isn't a world file Demiurge can read (${error.path}: ${error.reason}).`;
     case "unsupported_world_version":

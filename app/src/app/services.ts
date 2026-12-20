@@ -21,6 +21,7 @@ import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
+import type { WorldManagement } from "./world-management";
 
 export interface AppServicesInput {
   readonly workspace: Workspace;
@@ -35,6 +36,7 @@ export interface AppServicesInput {
   readonly openImport?: () => void;
   /** Per-tab update controller. Defaults to an idle controller in tests. */
   readonly appUpdate?: AppUpdate;
+  readonly worlds?: WorldManagement;
 }
 
 /** Creates the app's services around a workspace and loads what they show. */
@@ -103,28 +105,29 @@ export async function createAppServices(
   });
   appUpdate.addGuard(() => {
     if (generation.isBusy() || talk.running.get().size > 0) {
-      return "Finish or stop generation before reloading this tab.";
+      return "Finish or stop generation before leaving this world.";
     }
     if (bible.edits.pending() || talk.hasPendingEdits()) {
-      return "An edit is still saving. Try reloading once it finishes.";
+      return "An edit is still saving. Try again once it finishes.";
     }
     if ([...talk.nextTurns.get().values()].some(nextEdited)) {
-      return "Send or discard the edited Talk request before reloading.";
+      return "Send or discard the edited Talk request before leaving this world.";
     }
     if (titleDrafts.hasPending()) {
-      return "Save or finish the edited title before reloading this tab.";
+      return "Save or finish the edited title before leaving this world.";
     }
     if (
       [...talk.unsent.get().values()].some(
         (draft) => draft.text.trim() !== "" || draft.title.trim() !== "",
       )
     ) {
-      return "Send or clear unsent Talk drafts before reloading this tab.";
+      return "Send or clear unsent Talk drafts before leaving this world.";
     }
     return null;
   });
   return {
     workspace,
+    ...(input.worlds ? { worlds: input.worlds } : {}),
     world,
     legacyAliases,
     manuscript,
@@ -149,9 +152,13 @@ export async function createAppServices(
       demo: input.environment.storage === "memory",
       worldName: input.environment.worldName,
       saves: workspace,
-      openImport:
-        input.openImport ??
-        (() => window.location.assign(importUrl(window.location.href, true))),
+      openImport: () => {
+        void appUpdate.leave(() => {
+          if (input.openImport) input.openImport();
+          else window.location.assign(importUrl(window.location.href, true));
+          return true;
+        });
+      },
     }),
     articleDrafts,
     appUpdate,

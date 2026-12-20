@@ -5,12 +5,16 @@ import { createRoot } from "react-dom/client";
 import type { Fetch } from "~/llm/types";
 import type { openIndexedDbStorage } from "~/storage/indexeddb";
 import type { StorageAdapter } from "~/storage/types";
-import { openWorldRegistry, worldDatabaseName } from "~/storage/world-registry";
+import {
+  openWorldRegistry,
+  type WorldRegistry,
+  worldDatabaseName,
+} from "~/storage/world-registry";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
-import { acquireWriterLock } from "~/workspace/writer-lock";
+import { acquireWriterLease } from "~/workspace/writer-lock";
 import { createAppUpdate, readPageBuild } from "./app-update";
 import { describeStorageError, type Environment } from "./environment";
 import { draftTabs, type HistorySession, openHistory } from "./history-session";
@@ -20,6 +24,12 @@ import { createLayerSource, type LayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { INBOX_TAB } from "./tab-routes";
+import { WorldRecovery } from "./world-chooser";
+import {
+  createWorldManagement,
+  type WorldManagement,
+  worldUrl,
+} from "./world-management";
 import {
   openRegisteredWorld,
   pinWorldUrl,
@@ -30,6 +40,7 @@ import "./styles.css";
 
 interface Opened {
   readonly worldId: string;
+  readonly worlds?: WorldManagement;
   readonly history?: HistorySession;
   readonly storage: StorageAdapter;
   readonly reopen: () => ReturnType<typeof openIndexedDbStorage>;
@@ -40,10 +51,51 @@ interface Opened {
   readonly fetch?: Fetch;
 }
 
+function recovery(
+  root: HTMLElement,
+  registry: WorldRegistry,
+  problem?: string,
+) {
+  createRoot(root).render(
+    <WorldRecovery
+      worlds={createWorldManagement({ registry, locks: navigator.locks })}
+      {...(problem ? { problem } : {})}
+    />,
+  );
+}
+
+function registryFailure(root: HTMLElement, message: string) {
+  createRoot(root).render(
+    <main className="world-landing">
+      <div className="world-landing-inner">
+        <h1>Your worlds could not open.</h1>
+        <p className="notice notice-error" role="alert">
+          {message}
+        </p>
+        <p>
+          Keep other writing tabs open. Allow browser storage, or close tabs
+          blocking a storage upgrade, then try again.
+        </p>
+        <button
+          type="button"
+          className="button"
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
+      </div>
+    </main>,
+  );
+}
+
 async function resolveStartup(root: HTMLElement) {
   const registry = await openWorldRegistry();
   if (registry.isErr()) {
-    root.textContent = registry.error.message;
+    registryFailure(root, describeStorageError(registry.error));
+    return null;
+  }
+  if (new URLSearchParams(window.location.search).has("worlds")) {
+    recovery(root, registry.value);
     return null;
   }
   const resolved = await resolveWorld(
@@ -51,11 +103,13 @@ async function resolveStartup(root: HTMLElement) {
     registry.value,
   );
   if (resolved.isErr()) {
-    registry.value.close();
-    root.textContent =
+    recovery(
+      root,
+      registry.value,
       resolved.error.kind === "world_unavailable"
         ? resolved.error.message
-        : describeStorageError(resolved.error);
+        : describeStorageError(resolved.error),
+    );
     return null;
   }
   window.history.replaceState(
@@ -70,19 +124,25 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
   const selected = await resolveStartup(root);
   if (!selected) return null;
   const { registry, world } = selected;
-  const [role, persistence] = await Promise.all([
-    acquireWriterLock(navigator.locks, world.id),
+  const [lease, persistence] = await Promise.all([
+    acquireWriterLease(navigator.locks, world.id),
     requestPersistentStorage(navigator.storage),
   ]);
+  const role = lease.role;
   const opened = await openRegisteredWorld(registry, world, role);
-  registry.close();
   if (opened.isErr()) {
-    root.textContent = `Demiurge could not open its storage: ${opened.error.kind === "failure" ? opened.error.message : opened.error.kind}`;
+    await lease.release();
+    recovery(root, registry, describeStorageError(opened.error));
     return null;
   }
   const { storage, reopen } = opened.value;
   return {
     worldId: world.id,
+    worlds: createWorldManagement({
+      registry,
+      current: { id: world.id, role },
+      locks: navigator.locks,
+    }),
     history: await openHistory(
       worldDatabaseName(world.id),
       storage,
@@ -148,22 +208,20 @@ async function start(root: HTMLElement) {
   // The import page runs alone: no service, workspace or bible is created,
   // so nothing else writes while it imports (`import-mode.tsx`).
   if (params.has("import") && !params.has("demo")) {
-    const selected = await resolveStartup(root);
-    if (!selected) return;
-    let role: Environment["role"] = "reader";
+    const registry = await openWorldRegistry();
+    if (registry.isErr()) {
+      registryFailure(root, describeStorageError(registry.error));
+      return;
+    }
     await startImport(root, {
-      acquireRole: async () => {
-        role = await acquireWriterLock(navigator.locks, selected.world.id);
-        return role;
-      },
-      openStorage: () =>
-        openRegisteredWorld(selected.registry, selected.world, role).map(
-          ({ storage }) => storage,
-        ),
+      worlds: createWorldManagement({
+        registry: registry.value,
+        locks: navigator.locks,
+      }),
+      open: (id) => window.location.replace(worldUrl(window.location.href, id)),
       leave: () =>
         window.location.replace(importUrl(window.location.href, false)),
     });
-    selected.registry.close();
     return;
   }
   const opened = params.has("demo")
@@ -185,6 +243,7 @@ async function start(root: HTMLElement) {
     layerSource: opened.layerSource,
     environment,
     appUpdate,
+    ...(opened.worlds ? { worlds: opened.worlds } : {}),
     ...(opened.history ? { history: opened.history } : {}),
     ...(opened.fetch ? { fetch: opened.fetch } : {}),
   });

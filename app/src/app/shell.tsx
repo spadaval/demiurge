@@ -111,7 +111,8 @@ type SetMessage = Dispatch<SetStateAction<Message | null>>;
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
-  const { sidebar } = useServices();
+  const { sidebar, appUpdate } = useServices();
+  const departing = useStore(appUpdate.state).reloading;
   const { collapsed, newArticle } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
@@ -152,6 +153,7 @@ export function Shell() {
   return (
     <div
       className="workspace"
+      inert={departing || undefined}
       data-rail-open={railOpen ? "" : undefined}
       data-rail-collapsed={collapsed ? "" : undefined}
     >

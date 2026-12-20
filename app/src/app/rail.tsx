@@ -32,6 +32,7 @@ import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
 import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
+import { WorldSwitcher } from "./world-chooser";
 
 /** Rows of the reading-order list, and of the chronology spark beside it. */
 const ROW = 32;
@@ -51,7 +52,6 @@ export function Rail({
   onError: (error: CommandError) => void;
   onCollapse: () => void;
 }) {
-  const { environment } = useServices();
   const activeHome = useRouterState({
     select: (r) => r.location.pathname === "/",
   });
@@ -61,9 +61,7 @@ export function Rail({
         <Emblem />
         <div className="rail-brand-text">
           <span className="wordmark">Demiurge</span>
-          {environment.worldName && (
-            <span className="world-name">{environment.worldName}</span>
-          )}
+          <WorldSwitcher />
         </div>
         <button
           type="button"
