@@ -55,5 +55,6 @@ Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 382b7ae. The Conti
 ## Finding 3: Useful: Initial bible read failure renders the same error alert twice on World home
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 382b7ae. The initial read failure test now checks for one alert, and Chromium showed one retry action with the drawer explanations preserved.
 
 When the initial bible load fails, `manuscript.ts:164` mirrors `bible.state`'s error into `manuscript.state` (`{ kind: "error", message }`). `app/src/app/world-home-page.tsx:127-144` renders both the `readProblem` alert (`{readProblem} Recent writing is unavailable until ownership can be read. [Try again]`) and, directly beneath it, `{state.kind === "error" && <p className="save-problem" role="alert">{state.message}</p>}`, duplicating the exact same bible error message back-to-back inside `.home` (in addition to `shell.tsx`'s `<BibleNotice />`). Gating the second alert on `state.kind === "error" && state.message !== readProblem` preserves timeline-only manuscript errors without repeating the bible error.
