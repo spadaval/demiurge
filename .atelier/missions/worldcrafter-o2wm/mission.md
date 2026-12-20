@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: worldcrafter-o2wm
 title: Keep existing stories intact while writers switch worlds and outline chapters
-status: open
+status: done
 labels: []
 lead: mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 planners:
@@ -45,6 +45,18 @@ Later missions own the navigation redesign, container pages, Trash UI, Scratchpa
 The owner authorized local implementation, independent review, Atelier merges and pushes to master. Preserve existing browser keys and locks. Never purge data, overwrite populated worlds, deploy, spend money, change credentials or enable external services. The owner ruled out all in-place JSON import and merging files into existing worlds (worldcrafter-58ir). Leave worldcrafter-54d6 to the owner. Escalate changes to product direction and irreversible operations. Use synthetic fixtures only.
 
 ## Result
+
+Writers can now keep their original world, create another or import a separate copy, and outline a book offline before writing prose. All eight items landed on master. I verified the assembled app at `4701e6b`.
+
+- **Existing work.** Git verified the pinned Lighthouse bundle. The compatibility suite covers original database registration, old checkout, CLI, agent and demo isolation. With both memory and IndexedDB, a second preparation of each pre-change v1, v2 and v3 JSON fixture left all records unchanged, including prose, the planned scene, legacy outline and timeline.
+- **Switching and recovery.** The world and import tests cover empty and populated sources, cancellation, interrupted creation and restore, storage failures, checkout isolation and competing writers. In Chromium, both the sidebar and recovery page left a v7 writer connected until it saved and closed. A second reader opened the upgraded world with the last edit intact.
+- **Planning and first prose.** In Chromium at 320, 860 and 1,400 pixels I made three chapters before any document existed. I renamed and moved the third into the middle, reloaded, planned Interlude there and activated Start writing twice. Scene 2.1 had one document. I wrote in the Scratchpad, exported both documents, imported a separate copy, changed its Scratchpad, then removed and restored the source world. Its records and prose still matched the originals. The container and disclosure tests cover repeated titles, missing memberships and moves with hidden or planned scenes.
+- **Metadata, isolation and restore.** Metadata tests preserve notes, authored aliases and optional fields through edits and backups without inventing dates on old records. On the assembled app a failed save kept the editor open and dirty. A v5 backup with a removed article and a Scratchpad opened in its own world with identical records. The Scratchpad opened and the old article link exposed no prose. On both adapters, restoring that last article kept the knowledge records, scene links and prose and the next export used v4. A migrated article's legacy entry and prose stayed out of chat and completion context while removed. Two devices using the in-process Worker kept independent removals in either sync order.
+- **Checks and review.** Every item passed the clean merge check. On the assembled base, `bun run check` passed TypeScript, Biome and 2,410 tests across 126 files. PRODUCT.md and DESIGN.md describe the delivered scope. Across eight items, 20 independent review rounds averaged 2.5 rounds per item and about seven minutes from review start to verdict. Seven findings were new after round one. No deferred finding or dispute remains in this mission.
+
+An independent checkpoint on the same commit verified all five success criteria. The reviewer used both storage adapters and the CLI, moved a chapter whose only scene was in Trash, restored three removed records in a separate copy and checked that a Talk topic on a removed actor refused a turn before any model call. No blocker was found.
+
+These were local tests with synthetic writing. Physical phone ergonomics and the appearance of the narrow layout still need the writer's judgment. Live sync, deployed service workers, real providers and device-wipe recovery were not tested. Use the current app on all devices and retain an old-format export if an older reader is needed. Permanent deletion is outside this mission. A Trash page, direct page creation, proposal review, discussions, search and manuscript export remain separate work.
 
 ## Authorization
 
