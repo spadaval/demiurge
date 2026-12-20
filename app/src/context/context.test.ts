@@ -390,6 +390,19 @@ for (const [name, open] of [
       });
     });
 
+    test("mention recency selects cards without reordering the same world notes", async () => {
+      const buildFor = (text: string) =>
+        built("s3", { content: [p("p1", { text })] });
+      const first = await buildFor("Al rode to Harrow.");
+      const next = await buildFor("Al rode to Harrow. Al dismounted.");
+      expect(included(first)).toEqual(["mira", "harrow", "aldric"]);
+      expect(included(next)).toEqual(["mira", "aldric", "harrow"]);
+      expect(next.request.body.messages).toBeArray();
+      expect((next.request.body.messages as unknown[])[0]).toEqual(
+        (first.request.body.messages as unknown[])[0],
+      );
+    });
+
     test("a size budget drops the lowest-priority cards first", async () => {
       const all = await built("s3");
       const used = all.breakdown.budget.used;

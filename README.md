@@ -33,6 +33,8 @@ Use **Propose to Main** to explain the change. Switch to Main, select the draft 
 
 In **Settings → Providers**, save a connection and its default model once. Check the roles that can use it. A role can have several providers. The table shows which one is active for each role. Adding a provider to a role that already has one keeps the current choice active.
 
+For **NanoGPT**, choose the preset, paste your API key and choose **Save**. Your first connection starts active for all three roles. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can change the default model or override it for one role. Keep a tool-capable model for Agent & Talk.
+
 Open a role, select a provider and choose **Save** to switch. For example, Writing and Agent & Talk can share one OpenRouter key and use different models. Each role remembers its model override, temperature, output limit and additional parameters for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
@@ -43,7 +45,7 @@ Existing worlds keep their connections. If a role used the Writing model, it sta
 
 For a small context window, enter its size in tokens and reserve room for output. The estimate uses two UTF-8 bytes per token, with extra space for chat framing. The server's tokenizer decides the actual count.
 
-Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
+Direct connections need a server that allows requests from the app's origin. API keys live in browser storage, outside world files. Presets cover llama.cpp, Featherless, NanoGPT, OpenRouter, OpenAI and xAI. The OpenAI and xAI presets use API billing. The public Cloudflare deployment has no upstream credentials. Sync and inference proxy requests are refused until a private installation configures Access and its upstreams.
 
 ### Local subscription edition
 

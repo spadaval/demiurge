@@ -83,6 +83,7 @@ const contentProblem = (error: ContentError) =>
 export function storedProse(
   storage: StorageAdapter,
   story: Story,
+  options: { includeWordCount?: boolean } = {},
 ): ResultAsync<StoredProse, StorageError> {
   return sceneDocuments(storage, story).map(({ scenes, shared }) => {
     const read = new Map<string, Read>();
@@ -140,7 +141,10 @@ export function storedProse(
         }
         const found = read.get(scene.id);
         if (found !== undefined) {
-          return `prose: document ${found.documentId} "${found.title}" (${wordCount(found.projection.text)} words)`;
+          const link = `prose: document ${found.documentId} "${found.title}"`;
+          return options.includeWordCount === false
+            ? link
+            : `${link} (${wordCount(found.projection.text)} words)`;
         }
         const problem = notRead.find((n) => n.scene === scene.id);
         return `prose: ${problem?.message ?? `document ${scene.documentId} not read`}`;

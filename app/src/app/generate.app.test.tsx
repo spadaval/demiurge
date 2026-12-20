@@ -31,6 +31,7 @@ import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders, type AppServices } from "./hooks";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { briefOf } from "./writing-tools";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -1020,6 +1021,51 @@ async function linkArrivalToDoc1() {
     )
   )._unsafeUnwrap();
 }
+
+test("Writing and Brainstorm keep the scene prefix across a saved continuation", async () => {
+  await linkArrivalToDoc1();
+  await render(withProfile());
+  const session = workspace.session("doc1");
+  if (!session) throw new Error("missing session");
+  const brainstorm = async (direction: string) => {
+    const result = await services.generation.tryText(
+      session,
+      briefOf("Brainstorm", "", direction),
+      true,
+      new AbortController().signal,
+      () => {},
+    );
+    expect(result.ok).toBe(true);
+  };
+  scripts.push(
+    stream("A bell."),
+    stream("Ivo lit the lamp."),
+    stream("A gull."),
+    stream("He waited."),
+  );
+  await act(async () => {
+    await brainstorm("What could Mara hear?");
+    await services.generation.generateNext("doc1");
+    await brainstorm("What could Ivo hear?");
+    await services.generation.generateNext("doc1");
+  });
+  expect(received).toHaveLength(4);
+  const inputs = received.map(
+    (r) =>
+      (r.body as { messages: { role: string; content: string }[] }).messages,
+  );
+  for (const index of [0, 1]) {
+    const before = inputs[index];
+    const after = inputs[index + 2];
+    expect(before?.[0]?.content).toContain("## People in it");
+    expect(after?.[0]).toEqual(before?.[0]);
+    const story = before?.[1]?.content.split("Night fell.")[0];
+    expect(before?.[1]?.content).toContain("Night fell.");
+    expect(after?.[1]?.content).toStartWith(`${story}Night fell.`);
+    expect(after?.[1]?.content).toContain("Ivo lit the lamp.");
+  }
+  expect(inputs[2]?.[1]?.content).toEndWith("What could Ivo hear?");
+});
 
 test("the slip shows the scene's story bible sections, to pin or leave out", async () => {
   await linkArrivalToDoc1();

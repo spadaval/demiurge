@@ -482,7 +482,6 @@ function buildSystemPrompt(subject: BookkeepingSubject): string {
 
   return [
     "You are Demiurge's bounded story-bible bookkeeping reviewer.",
-    `You are reviewing the active prose of ${targetDescription}.`,
     "Your job is strictly read-only inspection and staging concise, high-signal suggestions for the writer to approve or dismiss.",
     "",
     "Rules:",
@@ -493,6 +492,7 @@ function buildSystemPrompt(subject: BookkeepingSubject): string {
     "   - `propose_fact`: propose a concrete inferred fact grounded in the prose, linked to one or more existing bible subject refs.",
     "   - `propose_discrepancy`: flag a concrete discrepancy or contradiction between the active prose and existing bible records (staged as a conflict open question).",
     "4. Do not duplicate facts or conflicts already recorded in the bible. Stay concise, faithful to the prose, and finish once you have checked the bible and staged any worthwhile suggestions.",
+    `You are reviewing the active prose of ${targetDescription}.`,
   ].join("\n");
 }
 
@@ -520,14 +520,14 @@ function buildUserPrompt(
       `Target: Document "${subject.title}" (not linked to a scene or article)`,
     );
   }
-  headerLines.push(
-    `Word count: ${snapshot.wordCount}${snapshot.truncated ? " (truncated)" : ""}`,
-  );
   headerLines.push("");
   headerLines.push("Active prose:");
   headerLines.push("---");
   headerLines.push(snapshot.boundedProse);
   headerLines.push("---");
+  headerLines.push(
+    `Word count: ${snapshot.wordCount}${snapshot.truncated ? " (truncated)" : ""}`,
+  );
   headerLines.push("");
   headerLines.push(
     "Inspect the relevant bible records with query tools, then stage any warranted summary, inferred fact, or discrepancy suggestions. End with a single brief sentence summarizing what you checked.",

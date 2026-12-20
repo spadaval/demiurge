@@ -27,6 +27,12 @@ const BASE_PRESETS: readonly ProviderPreset[] = [
     model: "TheDrummer/Artemis-31B-v1.2",
   },
   {
+    label: "NanoGPT",
+    baseUrl: "https://api.nano-gpt.com/api/v1",
+    kind: "generic",
+    model: "deepseek/deepseek-v4.1-flash-1214-uncensored",
+  },
+  {
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
     kind: "openrouter",
@@ -102,6 +108,7 @@ export function ProviderFields({
       : (matchedPreset?.label ?? CUSTOM_PRESET);
 
   const keyVisible = showKey && !form.proxied;
+  const needsKey = presetValue === "NanoGPT" && !form.proxied;
 
   const selectPreset = (value: string) => {
     if (value === CUSTOM_PRESET) {
@@ -195,7 +202,14 @@ export function ProviderFields({
             onChange={(event) => change({ apiKey: event.target.value })}
             spellCheck={false}
             autoComplete="off"
-            placeholder={form.proxied ? "Held by the app's server" : "None"}
+            required={needsKey}
+            placeholder={
+              form.proxied
+                ? "Held by the app's server"
+                : needsKey
+                  ? "Required"
+                  : "None"
+            }
             disabled={form.proxied}
           />
           <button
@@ -212,7 +226,9 @@ export function ProviderFields({
         <span id={`${id}-model-api-key-hint`} className="settings-hint">
           {form.proxied
             ? "Held by this app's server; none is stored here."
-            : "Sent only to this server. Local servers usually need none."}
+            : needsKey
+              ? "Enter your NanoGPT key. The preset supplies the server and model."
+              : "Sent only to this server. Local servers usually need none."}
         </span>
       </div>
 
