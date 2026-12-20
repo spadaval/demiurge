@@ -103,3 +103,7 @@ After adding worldMetadata to the shared record coverage fixture, `bun run check
 passed TypeScript, Biome and 2,303 tests across 123 files. The pinned legacy
 fixtures stayed unchanged. Git verified the Lighthouse bundle. The staged
 diff and Atelier checks passed.
+
+### Responses
+
+- 1-bico.1: fixed in bc2c1dde898a2d962761ed746c5df746cce15c39
