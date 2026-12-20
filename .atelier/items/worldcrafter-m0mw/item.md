@@ -4,7 +4,7 @@ schema_version: 3
 id: worldcrafter-m0mw
 title: Keep prose typed after reopening an article before its first link refreshes
 status: open
-mission: null
+mission: worldcrafter-ncx2
 labels: []
 priority: medium
 blocked_by: []
