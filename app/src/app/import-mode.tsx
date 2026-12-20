@@ -1,183 +1,124 @@
-/**
- * The import page: `?import`, which `main.tsx` starts before it creates any
- * service (mission `worldcrafter-ejbb`, architecture §4). It takes the
- * writer lock, opens storage, and shows only the file picker and the
- * result. No workspace, bible, document session, story queue or agent
- * exists here, so nothing else can write while the import does; the
- * import's own check and write are one transaction (`importIntoWorld`).
- * On success it loads the app normally on the imported world.
- */
-
-import type { ResultAsync } from "neverthrow";
+/** Isolated import: no source storage, services, workspace or writer lock. */
 import { StrictMode, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { StorageAdapter, StorageError } from "~/storage/types";
-import type { WriterRole } from "~/workspace/writer-lock";
-import { describeStorageError } from "./environment";
-import { describeImportError, importIntoWorld } from "./world-file";
+import { describeImportError } from "./world-file";
+import type { WorldManagement } from "./world-management";
 
 export interface ImportModeOptions {
-  /** Takes the world's writer lock (`acquireWriterLock`). */
-  readonly acquireRole: () => Promise<WriterRole>;
-  /** Opens the world's storage, once this tab may write. */
-  readonly openStorage: () => ResultAsync<StorageAdapter, StorageError>;
-  /** Loads the app normally, without `?import`. */
+  readonly worlds: WorldManagement;
+  readonly open: (id: string) => void;
   readonly leave: () => void;
 }
-
-/** What the page can do, settled before it renders. */
-type Opened =
-  | { readonly kind: "ready"; readonly storage: StorageAdapter }
-  /** Another tab holds the writer lock. */
-  | { readonly kind: "reader" }
-  /**
-   * The browser gave no lock (no Web Locks, or the request failed), so no
-   * other tab is known to be shut out, and import can't run alone.
-   */
-  | { readonly kind: "unguarded" }
-  | { readonly kind: "unavailable"; readonly error: StorageError };
-
-/** Starts the import page in `root`, resolving with the React root it renders in. */
 export async function startImport(
   root: HTMLElement,
   options: ImportModeOptions,
 ): Promise<Root> {
-  const role = await options.acquireRole();
-  let opened: Opened;
-  // Only a held writer lock shuts out every other tab. Ordinary editing
-  // goes on unguarded; an import, which must run alone, doesn't.
-  if (role === "reader" || role === "unguarded") {
-    opened = { kind: role };
-  } else {
-    const storage = await options.openStorage();
-    opened = storage.isOk()
-      ? { kind: "ready", storage: storage.value }
-      : { kind: "unavailable", error: storage.error };
-  }
   const react = createRoot(root);
   react.render(
     <StrictMode>
-      <ImportPage opened={opened} leave={options.leave} />
+      <ImportPage {...options} />
     </StrictMode>,
   );
   return react;
 }
 
-/** The URL of the import page for `href`, or of the app from the import page. */
+/** The original URL is a return address only, never an import destination. */
 export function importUrl(href: string, importing: boolean): string {
   const url = new URL(href);
-  if (importing) url.searchParams.set("import", "");
-  else url.searchParams.delete("import");
-  // The app's route is in the hash; the import page has none.
-  url.hash = importing ? "" : url.hash;
-  return url.toString();
+  if (importing) {
+    url.searchParams.set("import", "");
+    // Preserve the source route without treating it as a destination.
+    if (url.hash) url.searchParams.set("return", url.hash);
+    url.hash = "";
+  } else {
+    url.searchParams.delete("import");
+    const route = url.searchParams.get("return");
+    url.searchParams.delete("return");
+    if (route?.startsWith("#/")) url.hash = route;
+  }
+  return url.href;
 }
 
-function ImportPage({ opened, leave }: { opened: Opened; leave: () => void }) {
+export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
   const picker = useRef<HTMLInputElement>(null);
-  const [state, setState] = useState<
-    | { kind: "idle" }
-    | { kind: "importing" }
-    | { kind: "done" }
-    | { kind: "refused"; text: string }
-  >({ kind: "idle" });
-
-  const importFile = async (storage: StorageAdapter, file: File) => {
-    setState({ kind: "importing" });
-    let text: string;
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const importFile = async (file: File) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setProblem("");
     try {
-      text = await file.text();
-    } catch (cause) {
-      setState({
-        kind: "refused",
-        text: `Not imported: the file couldn't be read (${cause instanceof Error ? cause.message : String(cause)}).`,
-      });
-      return;
+      let text: string;
+      try {
+        text = await file.text();
+      } catch {
+        setProblem("The file could not be read. Choose it again.");
+        return;
+      }
+      const name = file.name.replace(/\.json$/i, "").trim() || "Imported world";
+      const imported = await worlds.import(name, text);
+      if (imported.isErr()) {
+        setProblem(
+          imported.error.kind === "world_unavailable"
+            ? imported.error.message
+            : describeImportError(imported.error),
+        );
+        return;
+      }
+      open(imported.value.id);
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
-    const imported = await importIntoWorld(storage, text);
-    if (imported.isErr()) {
-      setState({ kind: "refused", text: describeImportError(imported.error) });
-      return;
-    }
-    setState({ kind: "done" });
-    leave();
   };
-
   return (
-    <main className="settings-sheet import-page">
-      <div className="settings">
-        <h1 className="settings-title">Import a world file</h1>
-        {opened.kind === "reader" && (
-          <p className="settings-outcome settings-problem" role="alert">
-            Not imported: another tab has this world open. Close it, then try
-            again.
-          </p>
-        )}
-        {opened.kind === "unguarded" && (
-          <p className="settings-outcome settings-problem" role="alert">
-            Not imported: this browser couldn&rsquo;t give Demiurge sole access
-            to the world, so another tab could still change it during the
-            import. Close any other Demiurge tabs, or use a browser that
-            supports Web Locks.
-          </p>
-        )}
-        {opened.kind === "unavailable" && (
-          <p className="settings-outcome settings-problem" role="alert">
-            Demiurge could not open its storage:{" "}
-            {describeStorageError(opened.error)}
-          </p>
-        )}
-        {opened.kind === "ready" && (
-          <>
-            <p className="settings-lede">
-              Choose a file made with Export as JSON. It fills a new world; a
-              world that already has your work is left as it is.
-            </p>
-            <div className="settings-actions settings-file-actions">
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={state.kind === "importing" || state.kind === "done"}
-                onClick={() => picker.current?.click()}
-              >
-                Choose a world file…
-              </button>
-              <input
-                ref={picker}
-                type="file"
-                accept=".json,application/json"
-                hidden
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  // The same file can be picked again after a refusal.
-                  event.target.value = "";
-                  if (file) void importFile(opened.storage, file);
-                }}
-              />
-            </div>
-          </>
-        )}
-        {state.kind === "importing" && (
-          <output className="settings-outcome settings-test">Importing…</output>
-        )}
-        {state.kind === "done" && (
-          <output className="settings-outcome settings-test">
-            Imported. Opening the world…
-          </output>
-        )}
-        {state.kind === "refused" && (
-          <p
-            className="settings-outcome settings-problem settings-test"
-            role="alert"
+    <main className="world-landing">
+      <div className="world-landing-inner">
+        <p className="world-eyebrow">Demiurge · World file</p>
+        <h1>Bring another world.</h1>
+        <p className="world-lede">
+          Choose a JSON backup. It opens as a separate world, even if your
+          current world is empty. Your other worlds stay intact.
+        </p>
+        <p className="world-detail">
+          Writing and records come with the file. Provider connections and Git
+          history do not.
+        </p>
+        <div className="world-actions">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={busy}
+            onClick={() => picker.current?.click()}
           >
-            {state.text}
-          </p>
-        )}
-        {state.kind !== "done" && (
-          <p className="import-back">
-            <button type="button" className="settings-reveal" onClick={leave}>
-              Back to Demiurge
-            </button>
+            {busy ? "Importing…" : "Choose a world file…"}
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void importFile(file);
+            }}
+          />
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={leave}
+          >
+            Back to Demiurge
+          </button>
+        </div>
+        {busy && <output>Importing into a new world…</output>}
+        {problem && (
+          <p className="notice notice-error" role="alert">
+            {problem} If creation started, its recovery entry is in Worlds.
           </p>
         )}
       </div>

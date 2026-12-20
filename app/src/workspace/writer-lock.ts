@@ -23,23 +23,45 @@ export function acquireWriterLock(
   locks: LockRequester | undefined,
   worldId: string,
 ): Promise<WriterRole> {
-  if (!locks) return Promise.resolve("unguarded");
+  return acquireWriterLease(locks, worldId).then((lease) => lease.role);
+}
+
+/** Temporary lifecycle operations release their lock on success and failure. */
+export interface WriterLease {
+  readonly role: WriterRole;
+  release(): Promise<void>;
+}
+
+export function acquireWriterLease(
+  locks: LockRequester | undefined,
+  worldId: string,
+): Promise<WriterLease> {
+  const unlocked = (role: WriterRole): WriterLease => ({
+    role,
+    async release() {},
+  });
+  if (!locks) return Promise.resolve(unlocked("unguarded"));
   return new Promise((resolve) => {
-    locks
-      .request(
-        // Keeps the old product name, so it still excludes tabs on an older build.
-        `worldcrafter:${worldId}:writer`,
-        { ifAvailable: true },
-        (lock) => {
-          if (lock === null) {
-            resolve("reader");
-            return;
-          }
-          resolve("writer");
-          // Held until the tab goes away.
-          return new Promise<void>(() => {});
-        },
-      )
-      .catch(() => resolve("unguarded"));
+    const request = locks.request(
+      // Keeps the old product name, so it still excludes tabs on an older build.
+      `worldcrafter:${worldId}:writer`,
+      { ifAvailable: true },
+      (lock) => {
+        if (lock === null) {
+          resolve(unlocked("reader"));
+          return;
+        }
+        return new Promise<void>((release) => {
+          resolve({
+            role: "writer",
+            async release() {
+              release();
+              await settled;
+            },
+          });
+        });
+      },
+    );
+    const settled = request.catch(() => resolve(unlocked("unguarded")));
   });
 }

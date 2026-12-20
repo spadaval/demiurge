@@ -111,7 +111,8 @@ type SetMessage = Dispatch<SetStateAction<Message | null>>;
  */
 export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
-  const { sidebar } = useServices();
+  const { sidebar, appUpdate } = useServices();
+  const departing = useStore(appUpdate.state).reloading;
   const { collapsed, newArticle } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
   const [railOpen, setRailOpen] = useState(false);
@@ -141,7 +142,7 @@ export function Shell() {
       if (
         e.key === "Escape" &&
         !e.defaultPrevented &&
-        !(e.target instanceof Element && e.target.closest("form"))
+        !(e.target instanceof Element && e.target.closest("form, dialog"))
       )
         setRailOpen(false);
     };
@@ -152,6 +153,7 @@ export function Shell() {
   return (
     <div
       className="workspace"
+      inert={departing || undefined}
       data-rail-open={railOpen ? "" : undefined}
       data-rail-collapsed={collapsed ? "" : undefined}
     >
@@ -201,6 +203,8 @@ function useSidebarShortcut(toggle: () => void) {
   latest.current = toggle;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
       if (event.key.toLowerCase() !== "b") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
         return;
@@ -280,6 +284,8 @@ function useUrlSync() {
 function useSplitShortcut() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
       if (event.defaultPrevented || event.key !== "\\") return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       const split = document.querySelector<HTMLButtonElement>(

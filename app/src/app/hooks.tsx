@@ -25,10 +25,12 @@ import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
+import type { WorldManagement } from "./world-management";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
   readonly workspace: Workspace;
+  readonly worlds?: WorldManagement;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
   /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */

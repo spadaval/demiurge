@@ -179,6 +179,8 @@ export interface IndexedDbStorageOptions {
   readonly factory?: IDBFactory;
   /** Only first use or deliberate creation may initialize missing storage. */
   readonly create?: boolean;
+  /** New worlds require fresh storage. Recovery must match the original intent. */
+  readonly initialization?: { token: string; recovery: boolean };
 }
 
 /** Opens (creating or upgrading as needed) the database behind the adapter. */
@@ -191,13 +193,27 @@ export function openIndexedDbStorage(
   ).map(createAdapter);
 }
 
-function openDatabase(options: IndexedDbStorageOptions): Promise<IDBDatabase> {
-  const { name, create = true } = options;
+async function openDatabase(
+  options: IndexedDbStorageOptions,
+): Promise<IDBDatabase> {
+  const { name, create = true, initialization } = options;
+  const collision = () =>
+    new Error(
+      "This storage belongs to another world. Create a new world or choose the file again.",
+    );
+  let created = false;
   const factory = options.factory ?? globalThis.indexedDB;
-  return new Promise((resolve, reject) => {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
     let blocked = false;
     const request = factory.open(name, DB_VERSION);
     request.onupgradeneeded = (event) => {
+      // A blocked request can still upgrade after the caller saw a failure.
+      // Never upgrade an unrelated database to try to initialize a new world.
+      if (blocked || (initialization && event.oldVersion !== 0)) {
+        request.transaction?.abort();
+        reject(collision());
+        return;
+      }
       if (event.oldVersion === 0 && !create) {
         request.transaction?.abort();
         reject(
@@ -208,6 +224,13 @@ function openDatabase(options: IndexedDbStorageOptions): Promise<IDBDatabase> {
         return;
       }
       upgrade(request.result, event.oldVersion);
+      created = event.oldVersion === 0;
+      if (initialization) {
+        // This local marker commits with the schema, outside JSON and checkout.
+        request.transaction
+          ?.objectStore(REVISIONS)
+          .add(initialization.token, "creationToken");
+      }
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -228,6 +251,19 @@ function openDatabase(options: IndexedDbStorageOptions): Promise<IDBDatabase> {
       reject(new Error("upgrade blocked: close other tabs using Demiurge"));
     };
   });
+  if (!initialization || created) return database;
+  try {
+    if (!initialization.recovery) throw collision();
+    const token = await transact(database, [REVISIONS], "readonly", (tx) => {
+      const request = tx.objectStore(REVISIONS).get("creationToken");
+      return () => request.result;
+    });
+    if (token !== initialization.token) throw collision();
+    return database;
+  } catch (error) {
+    database.close();
+    throw error;
+  }
 }
 
 /**

@@ -523,3 +523,26 @@ describe("IndexedDB persistence", () => {
     });
   });
 });
+
+test("fresh-world allocation and recovery leave a colliding older database at its original version", async () => {
+  const factory = new IDBFactory();
+  const name = "worldcrafter-occupied";
+  await new Promise<void>((resolve, reject) => {
+    const request = factory.open(name, 5);
+    request.onupgradeneeded = () => upgrade(request.result, 0, 5);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      request.result.close();
+      resolve();
+    };
+  });
+  for (const recovery of [false, true]) {
+    const result = await openIndexedDbStorage({
+      factory,
+      name,
+      initialization: { token: "new", recovery },
+    });
+    expect(result.isErr()).toBe(true);
+    expect(await factory.databases()).toEqual([{ name, version: 5 }]);
+  }
+});

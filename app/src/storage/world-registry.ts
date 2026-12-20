@@ -14,6 +14,11 @@ export interface RegisteredWorld {
   readonly name: string | null;
   readonly state: "initializing" | "active" | "removed";
   readonly source: "legacy" | "new";
+  /** Import is never replayed during recovery, even after an empty file. */
+  readonly creation?: "empty" | "import";
+  /** Also written when the destination database is created, for recovery. */
+  readonly creationToken?: string;
+  readonly removedFrom?: "active" | "initializing";
 }
 
 export interface WorldRegistry {
@@ -22,12 +27,17 @@ export interface WorldRegistry {
   /** Idempotent intent; never revives a removed default. No world data is touched. */
   defaultIntent(): ResultAsync<RegisteredWorld, StorageFailure>;
   /** Reserve a fresh immutable ID. Initialization is a separate, guarded step. */
-  allocate(name: string): ResultAsync<RegisteredWorld, StorageFailure>;
+  allocate(
+    name: string,
+    creation?: "empty" | "import",
+  ): ResultAsync<RegisteredWorld, StorageFailure>;
   ready(id: string): ResultAsync<RegisteredWorld, StorageFailure>;
   rename(
     id: string,
     name: string,
   ): ResultAsync<RegisteredWorld, StorageFailure>;
+  remove(id: string): ResultAsync<RegisteredWorld, StorageFailure>;
+  restore(id: string): ResultAsync<RegisteredWorld, StorageFailure>;
   select(id: string): ResultAsync<void, StorageFailure>;
   close(): void;
 }
@@ -136,13 +146,20 @@ function createRegistry(db: IDBDatabase): WorldRegistry {
             source: "legacy",
           },
       ),
-    allocate: (name) => {
+    allocate: (name, creation = "empty") => {
       const id = crypto.randomUUID();
       return change(id, (row) => {
         if (!WORLD_ID_PATTERN.test(id) || row)
           return "World ID allocation collided.";
         if (!name.trim()) return "Give the world a name.";
-        return { id, name: name.trim(), state: "initializing", source: "new" };
+        return {
+          id,
+          name: name.trim(),
+          state: "initializing",
+          source: "new",
+          creation,
+          creationToken: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+        };
       });
     },
     ready: (id) =>
@@ -159,6 +176,18 @@ function createRegistry(db: IDBDatabase): WorldRegistry {
             ? "Give the world a name."
             : { ...row, name: name.trim() },
       ),
+    remove: (id) =>
+      change(id, (row) =>
+        !row || row.state === "removed"
+          ? "World is already missing or removed."
+          : { ...row, removedFrom: row.state, state: "removed" },
+      ),
+    restore: (id) =>
+      change(id, (row) => {
+        if (!row || row.state !== "removed") return "World is not removed.";
+        const { removedFrom, ...kept } = row;
+        return { ...kept, state: removedFrom ?? "active" };
+      }),
     select: (id) =>
       run("save", true, (tx, abort) => {
         const request = tx.objectStore("worlds").get(id);

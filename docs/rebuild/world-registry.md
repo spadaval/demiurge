@@ -16,12 +16,27 @@ startup without clearing or copying content. Reopening an interrupted default
 registration resumes it. Concurrent initial registration produces one row and
 one database. A `removed` default row is never revived automatically.
 
-New-world allocation reserves a `crypto.randomUUID()` ID accepted by
-`WORLD_ID_PATTERN`; it does not create world data. Later lifecycle operations
-must initialize or import under that destination's writer lock and mark the row
-ready only after success. Interrupted non-default rows stay discoverable and
-refuse normal opening; startup never repeats their import. The world switcher,
-recovery controls and removal operations belong to the next lifecycle item.
+New-world allocation requires Web Locks. It reserves a `crypto.randomUUID()` ID
+accepted by `WORLD_ID_PATTERN` and records a separate creation token. Under the
+destination's writer lock, initialization requires a new database. It refuses
+even an empty database with a matching name and never upgrades a colliding
+older database. The first schema transaction stores the intent's token in the
+local `revisions` store, outside checkout, export and sync. Explicit recovery
+checks that token before using any existing storage. A missing registry row
+alone cannot make an existing database available for a new world.
+
+The registry marks the row ready only after success. The intent distinguishes
+empty creation from import. Interrupted non-default rows stay discoverable and
+refuse normal opening. The writer can remove and restore those rows, even if
+the original operation stopped before creating storage. Explicit recovery
+can finish an empty creation or open only the stored contents of an interrupted
+import. It never repeats a file. A missing imported database is not recreated.
+Removal changes only registry state, retaining its previous lifecycle state for
+restore. No database, revision object, snapshot, setting or tab is deleted.
+Restoring an active world requires its original database; unfinished intents
+return to recovery. Lifecycle mutations require an exclusive writer lease.
+Temporary leases wait for release before reporting completion. The current
+writer can reuse its held lease; a reader cannot change that world.
 
 ## Opening and reconnecting
 
@@ -29,8 +44,7 @@ An explicit `?world=<id>` must identify an active row. Default's initial
 registration is the sole bootstrap exception. Empty, duplicate, malformed,
 unknown and removed identities fail visibly without choosing another world.
 A bare launch uses the last active selection, then active default. When neither
-is available, this foundation displays a recovery message; the lifecycle item
-adds the create/restore chooser. Old unscoped `#/doc/<id>` links and checkout
+is available, a create/restore chooser opens without initializing a replacement. Old unscoped `#/doc/<id>` links and checkout
 handoffs remain bound to default. Startup pins the resolved ID in the URL so
 another tab's selection cannot retarget a reload. Browser history keeps the
 outer query when building links. Only the fragment after the first hash is
@@ -65,11 +79,20 @@ planned scenes, prose, links, CLI and agent commands, demo isolation and old
 checkpoint restoration. Inputs are fixed files, independently of today's
 serializer.
 
-This item preserves the existing isolated single-world JSON import page. It
-fills only an empty world or replaceable starter records and refuses existing
-writing. It now resolves the registry identity and refuses missing registered
-storage. For the multi-world release, decision `worldcrafter-58ir` requires every
-JSON import to allocate a fresh world, including when the current world is
-empty. No in-place option or merge is planned. The switcher and import-preview
-items implement that release boundary. Git bundle import continues to add
-drafts without replacing Main.
+Every JSON import allocates a fresh identity after file validation. Its isolated
+page opens no source world, not even to check whether that world is empty, and
+takes only the new destination's writer lease. Old `?import` links and removed
+source identities follow the same path. Cancelling or invalid input allocates
+nothing. The source address is only a return address; it cannot select an import
+destination. The empty-store restore transaction remains a collision defense.
+There is no in-place import or merge. Inventory preview belongs to the next
+import item. Git bundle import continues to add drafts without replacing Main.
+
+World departures use the app update controller's live guards before and after
+flushing the workspace, including tracked article drafts. Any failed save or
+unfinished editor keeps the page mounted. The source UI becomes inert while
+saving and remains so until successful navigation. Full-page destination URLs
+clear source checkout, import and document routes. Settings and Main/draft tabs
+are loaded using the destination's existing world-scoped keys. The registry is
+reread for actions and when the chooser regains focus, so stale rows cannot
+revive removed worlds.
