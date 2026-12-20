@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-lelf
 title: Switch and restore named worlds without losing unsaved edits
-status: open
+status: building
 mission: worldcrafter-o2wm
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-wjxy
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A38ab21ea-325e-404d-93cf-3df792442ee4%3Adelegate-task%3A23bd23b3-5f8c-4bb8-84ed-0a340a0fb04e
 ready: null
 trivial: null
 caused_by: null
