@@ -162,6 +162,7 @@ After these changes, `cd app && bun run check` passed TypeScript, Biome and
 ### Responses
 
 - 1-c0eo.1: fixed in 1789e0af9e7b9ea6a0b0e0e7fd456e46bd69c8c2
+- 2-7lit.2: fixed in d7f5b8da698a52da5153b5093dd6a69a2cc192a6
 
 ### Lead verification after round 2
 
