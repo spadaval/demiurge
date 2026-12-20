@@ -1,0 +1,730 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { IDBFactory } from "fake-indexeddb";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { seedDemoWorld } from "~/demo/ninefold";
+import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
+import { openWorldRegistry } from "~/storage/world-registry";
+import { loadStory, saveStory } from "~/story/store";
+import { newStory } from "~/story/story";
+import { createStorageConnection } from "~/workspace/connection";
+import { activeTab, type KeyValueStore } from "~/workspace/tabs";
+import { createWorkspace } from "~/workspace/workspace";
+import { preventSwitch } from "./history-control";
+import { AppProviders, type AppServices } from "./hooks";
+import { createLayerSource } from "./layers";
+import { createAppRouter } from "./router";
+import { createAppServices } from "./services";
+import { HOME_FIELDS } from "./world-home";
+import { createWorldManagement } from "./world-management";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | undefined;
+let container: HTMLElement | undefined;
+const realRect = HTMLElement.prototype.getBoundingClientRect;
+beforeEach(() => {
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    const rect = realRect.call(this);
+    return this.classList.contains("panes")
+      ? ({ ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect)
+      : rect;
+  };
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  HTMLElement.prototype.getBoundingClientRect = realRect;
+});
+function keyValue(): KeyValueStore {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+  };
+}
+async function until(check: () => boolean, what = "condition") {
+  for (let i = 0; i < 100 && !check(); i++)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  if (!check()) throw Error(`Timed out waiting for ${what}`);
+}
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+async function render({
+  storage = createMemoryStorage(),
+  path = "/overview",
+  tabs = keyValue(),
+  readOnly = false,
+  demo = false,
+  named = false,
+}: {
+  storage?: StorageAdapter;
+  path?: string;
+  tabs?: KeyValueStore;
+  readOnly?: boolean;
+  demo?: boolean;
+  named?: boolean;
+} = {}) {
+  act(() => root?.unmount());
+  container?.remove();
+  const registry = (
+    await openWorldRegistry({ factory: new IDBFactory() })
+  )._unsafeUnwrap();
+  const row = (await registry.allocate("Harbor", "empty"))._unsafeUnwrap();
+  (await registry.ready(row.id))._unsafeUnwrap();
+  // A stable test ID also exercises restored pane keys across service lifetimes.
+  const id = named ? row.id : "home-test";
+  const worlds = createWorldManagement({
+    registry,
+    current: { id, role: readOnly ? "reader" : "writer" },
+  });
+  const workspace = createWorkspace({
+    worldId: id,
+    connection: createStorageConnection(storage, () => okAsync(storage)),
+    tabStore: tabs,
+    readOnly,
+    saveDelayMs: 60000,
+  });
+  (await workspace.refreshDocuments())._unsafeUnwrap();
+  const services = await createAppServices({
+    workspace,
+    keyValue: keyValue(),
+    layerSource: createLayerSource(),
+    environment: {
+      role: readOnly ? "reader" : "writer",
+      persistence: "granted",
+      storage: demo ? "memory" : "indexeddb",
+      worldName: named ? "Harbor" : null,
+    },
+    ...(named ? { worlds } : {}),
+  });
+  const router = createAppRouter(
+    workspace,
+    createMemoryHistory({ initialEntries: [path] }),
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root?.render(
+      <AppProviders services={services}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    ),
+  );
+  await until(() => container?.querySelector(".home") !== null);
+  return {
+    view: container,
+    services,
+    workspace,
+    router,
+    storage,
+    registry,
+    id,
+  };
+}
+function field(view: ParentNode, label: string) {
+  const found = [
+    ...view.querySelectorAll<HTMLLabelElement>(".home-field label"),
+  ].find((l) => l.textContent === label);
+  const input = document.getElementById(found?.htmlFor ?? "");
+  if (
+    !(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)
+  )
+    throw Error(`Missing ${label}`);
+  return input;
+}
+async function type(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(input),
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+function button(view: ParentNode, name: string) {
+  const found = [...view.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === name,
+  );
+  if (!found) throw Error(`Missing ${name}`);
+  return found;
+}
+async function save(view: ParentNode, label: string) {
+  await act(async () => button(view, `Save ${label.toLowerCase()}`).click());
+}
+async function depart(services: AppServices, action: () => boolean) {
+  let result = false;
+  await act(async () => {
+    result = await services.appUpdate.leave(action);
+  });
+  return result;
+}
+
+const homeLink = (view: ParentNode) =>
+  view.querySelector('a.overview-link[href="/overview"]');
+
+for (const path of ["/", "/overview"]) {
+  test(`World home opens empty and demo worlds at ${path}, with the saved address`, async () => {
+    const empty = await render({ path });
+    expect(empty.view.querySelector(".home-title")?.textContent).toBe(
+      "Untitled world",
+    );
+    expect(homeLink(empty.view)?.getAttribute("data-current")).toBe("true");
+    expect(
+      empty.view.querySelector(".overview-tab, .tab-title")?.textContent,
+    ).toBe("World home");
+    expect(
+      empty.view.querySelector('.home a[href="/scratchpad"]'),
+    ).not.toBeNull();
+    const demo = await seedDemoWorld("demo", { allLayers: false });
+    const seeded = await render({ storage: demo.storage, path, demo: true });
+    expect(
+      seeded.view.querySelector(".home-next .button-primary")?.textContent,
+    ).toContain("Continue");
+    expect(
+      seeded.view.querySelector(
+        '[aria-label="World Wiki entries"] .home-list a',
+      ),
+    ).not.toBeNull();
+    expect(seeded.view.querySelector(".home-name")).toBeNull();
+  });
+}
+
+test("the first edit reaches its input before keeping a World home preview", async () => {
+  const f = await render({ named: true });
+  const input = field(f.view, "World name");
+  // A native input event permits React to render between capture and bubble.
+  // Keeping a preview during capture restores the old controlled value before
+  // onChange can read the first character or paste. act batches those renders.
+  let previewAtTarget: string | undefined;
+  input.addEventListener(
+    "input",
+    () => {
+      previewAtTarget = f.workspace.tabs.get().panes[0]?.preview;
+    },
+    { once: true },
+  );
+  await type(input, "Pasted name");
+  expect(previewAtTarget).toBe("sheet:overview");
+  expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+  expect(f.services.home.field("name").state.get().text).toBe("Pasted name");
+});
+
+test("World home resumes a started scene while the first link refresh is held", () =>
+  checkFirstLink(false));
+
+test("a timeline failure preserves the Wiki and a started scene before and after retry", () =>
+  checkFirstLink(true));
+
+async function checkFirstLink(timelineFails: boolean) {
+  const base = createMemoryStorage();
+  let fail = timelineFails;
+  const release = deferred();
+  let hold = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    timelines: {
+      ...base.timelines,
+      load: (id) =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "load",
+              message: "Timeline offline",
+              cause: null,
+            })
+          : base.timelines.load(id),
+    },
+    batch: (writes) =>
+      base.batch(writes).map((result) => {
+        if (writes.some((w) => w.kind === "saveDocument")) hold = true;
+        return result;
+      }),
+    storyRecords: {
+      ...base.storyRecords,
+      list: () =>
+        hold
+          ? ResultAsync.fromSafePromise(release.promise).andThen(() =>
+              base.storyRecords.list(),
+            )
+          : base.storyRecords.list(),
+    },
+  };
+  const f = await render({ storage });
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addEntity",
+        id: "port",
+        name: "Old Port",
+        kind: "place",
+        notes: "",
+      })
+    )._unsafeUnwrap();
+    (
+      await f.services.bible.execute({
+        type: "addScene",
+        id: "planned",
+        title: "Quiet",
+        summary: "",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  try {
+    let id = "";
+    await act(async () => {
+      id = (await f.services.manuscript.startProse("planned"))._unsafeUnwrap()
+        .documentId;
+      (await f.workspace.refreshDocuments())._unsafeUnwrap();
+    });
+    await act(() => f.router.navigate({ to: "/overview" }));
+    await until(() => !!f.view.querySelector(".home"));
+    const stale = f.services.bible.state.get();
+    expect(
+      stale.kind === "ready" && stale.story.scenes[0]?.documentId,
+    ).toBeUndefined();
+    expect(f.view.querySelector(".home-next a")?.getAttribute("href")).toBe(
+      `/doc/${id}`,
+    );
+    expect(f.view.querySelector(".home-next a")?.textContent).toBe(
+      "Continue Quiet",
+    );
+    expect(
+      f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
+    ).toBe("QuietScene");
+    expect(
+      f.view.querySelector('[aria-label="World Wiki entries"] a')?.textContent,
+    ).toContain("Old Port");
+    if (fail) {
+      expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
+        "Timeline offline",
+      );
+      expect(f.view.querySelector(".home-state")?.textContent).not.toContain(
+        "Begin with",
+      );
+    }
+  } finally {
+    hold = false;
+    release.resolve();
+    await act(async () => {
+      await f.services.bible.refresh();
+    });
+  }
+  if (fail) {
+    fail = false;
+    await act(async () => button(f.view, "Try again").click());
+    await until(() => !f.view.querySelector(".home [role=alert]"));
+    expect(f.view.querySelector(".home-state")?.textContent).toBe("Scene 1");
+    expect(f.view.querySelector(".home-next a")?.textContent).toBe(
+      "Continue Quiet",
+    );
+  }
+}
+
+test("every authored field saves, clears and reloads independently", async () => {
+  const f = await render();
+  expect(f.workspace.tabs.get().panes[0]?.preview).toBe("sheet:overview");
+  for (const [key, label] of HOME_FIELDS) {
+    await type(field(f.view, label), `My ${label}`);
+    expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+    await save(f.view, label);
+    await until(() => !f.services.home.field(key).state.get().dirty);
+  }
+  const story = (await loadStory(f.storage))._unsafeUnwrap();
+  for (const [key, label] of HOME_FIELDS)
+    expect(story[key]).toBe(`My ${label}`);
+  const reloaded = await render({ storage: f.storage });
+  for (const [key, label] of HOME_FIELDS) {
+    expect(field(reloaded.view, label).value).toBe(`My ${label}`);
+    await type(field(reloaded.view, label), "");
+    await save(reloaded.view, label);
+    await until(() => !reloaded.services.home.field(key).state.get().dirty);
+    const latest = (await loadStory(f.storage))._unsafeUnwrap();
+    expect(latest[key]).toBe(key === "premise" ? "" : undefined);
+  }
+  const cleared = await render({ storage: f.storage });
+  for (const [, label] of HOME_FIELDS)
+    expect(field(cleared.view, label).value).toBe("");
+});
+
+test("home and switcher rename publish the registry name everywhere, including the JSON filename", async () => {
+  const f = await render({ named: true });
+  await type(field(f.view, "World name"), "The New Harbor");
+  await save(f.view, "World name");
+  await until(() => f.services.home.name.get() === "The New Harbor");
+  expect(f.view.querySelector(".world-switch")?.textContent).toContain(
+    "The New Harbor",
+  );
+  expect(f.view.querySelector(".tab-title")?.textContent).toBe(
+    "The New Harbor",
+  );
+  expect(
+    (await f.services.worldFile.export())._unsafeUnwrap().name,
+  ).toStartWith("the-new-harbor-");
+  await act(async () => button(f.view, "The New HarborSwitch worlds").click());
+  const dialog = document.querySelector<HTMLDialogElement>(".world-dialog");
+  if (!dialog) throw Error("Missing worlds dialog");
+  await until(() => !!dialog.querySelector(".world-row-actions button"));
+  await act(async () =>
+    dialog
+      .querySelector<HTMLButtonElement>(".world-row-actions button")
+      ?.click(),
+  );
+  const rename = dialog.querySelector<HTMLInputElement>(".world-inline input");
+  if (!rename) throw Error("Missing rename field");
+  await type(rename, "Harbor at Dawn");
+  await act(async () => button(dialog, "Save name").click());
+  await until(() => f.services.home.name.get() === "Harbor at Dawn");
+  expect(field(f.view, "World name").value).toBe("Harbor at Dawn");
+  expect(f.view.querySelector(".tab-title")?.textContent).toBe(
+    "Harbor at Dawn",
+  );
+  expect(
+    (await f.services.worldFile.export())._unsafeUnwrap().name,
+  ).toStartWith("harbor-at-dawn-");
+  expect((await f.registry.list())._unsafeUnwrap()[0]?.name).toBe(
+    "Harbor at Dawn",
+  );
+  // A checkout only replaces story data. The local registry name survives.
+  await act(async () => {
+    (
+      await saveStory(f.services.bible.storage, newStory("Old premise"), 1)
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  expect(field(f.view, "World name").value).toBe("Harbor at Dawn");
+  await act(async () => button(dialog, "").click());
+});
+
+test("a refused registry rename retains its name and recoverable input; readers cannot rename", async () => {
+  const f = await render({ named: true });
+  await act(async () => {
+    (await f.registry.remove(f.id))._unsafeUnwrap();
+  });
+  await type(field(f.view, "World name"), "Refused");
+  await save(f.view, "World name");
+  await until(() => f.services.home.field("name").state.get().problem !== null);
+  expect(f.services.home.name.get()).toBe("Harbor");
+  expect(field(f.view, "World name").value).toBe("Refused");
+  expect(f.view.querySelector(".tab-title")?.textContent).toBe("Harbor");
+  expect(
+    (await f.services.worldFile.export())._unsafeUnwrap().name,
+  ).toStartWith("harbor-");
+  const reader = await render({ named: true, readOnly: true });
+  expect(reader.view.querySelector(".home-name")).toBeNull();
+  expect(field(reader.view, "Summary").readOnly).toBe(true);
+  expect(reader.view.querySelector(".home-next button")).toBeNull();
+});
+
+test("shared fields keep newer typing through a held write, pane focus, replacement and reload", async () => {
+  const base = createMemoryStorage();
+  const arrived = deferred(),
+    release = deferred();
+  let hold = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) => {
+      if (!hold || !writes.some((w) => w.kind === "saveStoryRecord"))
+        return base.batch(writes);
+      hold = false;
+      arrived.resolve();
+      return ResultAsync.fromSafePromise(release.promise).andThen(() =>
+        base.batch(writes),
+      );
+    },
+  };
+  const tabs = keyValue();
+  const f = await render({ storage, tabs });
+  await act(async () =>
+    f.view.querySelector<HTMLButtonElement>(".split-right")?.click(),
+  );
+  await until(() => f.view.querySelectorAll(".home").length === 2);
+  const [firstHome, secondHome] = [
+    ...f.view.querySelectorAll<HTMLElement>(".home"),
+  ];
+  if (!firstHome || !secondHome) throw Error("Expected both home sheets");
+  await type(field(firstHome, "Summary"), "First save");
+  expect(field(secondHome, "Summary").value).toBe("First save");
+  expect(f.workspace.tabs.get().panes.every((p) => !p.preview)).toBe(true);
+  hold = true;
+  await save(firstHome, "Summary");
+  await arrived.promise;
+  await type(field(secondHome, "Summary"), "Newer typing");
+  await type(field(secondHome, "Genre"), "Keep this separately");
+  expect(preventSwitch(f.services)).toContain("World home");
+  expect(await depart(f.services, () => true)).toBe(false);
+  expect(f.services.appUpdate.state.get().blockedReason).toContain("saving");
+  release.resolve();
+  await until(() => !f.services.home.field("summary").state.get().saving);
+  expect(field(firstHome, "Summary").value).toBe("Newer typing");
+  expect((await loadStory(base))._unsafeUnwrap().summary).toBe("First save");
+  // Both home sheets can unmount without surrendering the draft.
+  await act(async () => {
+    for (const p of f.workspace.tabs.get().panes) {
+      f.workspace.commands.focusPane(p.id);
+      f.workspace.commands.showTab("sheet:settings");
+    }
+  });
+  expect(f.view.querySelector(".home")).toBeNull();
+  await act(() => f.router.navigate({ to: "/overview" }));
+  await until(() => f.view.querySelector(".home") !== null);
+  expect(field(f.view, "Summary").value).toBe("Newer typing");
+  await save(f.view, "Summary");
+  await save(f.view, "Genre");
+  await until(() => !f.services.home.hasPending());
+  expect(preventSwitch(f.services)).toBeNull();
+  expect(await depart(f.services, () => false)).toBe(false);
+  const reloaded = await render({ storage: base, tabs, path: "/" });
+  expect(field(reloaded.view, "Summary").value).toBe("Newer typing");
+  expect(field(reloaded.view, "Genre").value).toBe("Keep this separately");
+});
+
+test("a rejected field stays visible after tab replacement and blocks departure until saved or discarded", async () => {
+  const base = createMemoryStorage();
+  let refuse = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      refuse
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "Disk full",
+            cause: null,
+          })
+        : base.batch(writes),
+  };
+  const f = await render({ storage });
+  await type(field(f.view, "Summary"), "Keep my words");
+  refuse = true;
+  await save(f.view, "Summary");
+  await until(
+    () => f.services.home.field("summary").state.get().problem !== null,
+  );
+  await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
+  expect(homeLink(f.view)?.hasAttribute("data-current")).toBe(false);
+  await act(() => f.router.navigate({ to: "/overview" }));
+  expect(field(f.view, "Summary").value).toBe("Keep my words");
+  expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
+    "Disk full",
+  );
+  expect(await depart(f.services, () => true)).toBe(false);
+  expect(preventSwitch(f.services)).toContain("World home");
+  refuse = false;
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "setWorldMetadata",
+        genre: "A newer genre",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  await save(f.view, "Summary");
+  await until(() => !f.services.home.hasPending());
+  expect((await loadStory(base))._unsafeUnwrap()).toMatchObject({
+    summary: "Keep my words",
+    genre: "A newer genre",
+  });
+  await type(field(f.view, "Premise"), "Discard me");
+  await act(async () => button(f.view, "Discard premise").click());
+  expect(preventSwitch(f.services)).toBeNull();
+  expect(await depart(f.services, () => true)).toBe(true);
+});
+
+test("dirty home fields introduced during departure saving refuse the second guard", async () => {
+  const f = await render();
+  const arrived = deferred(),
+    release = deferred();
+  f.services.appUpdate.setPersistence({
+    flush: async () => {
+      arrived.resolve();
+      await release.promise;
+    },
+    hasUnsavedChanges: () => false,
+  });
+  let left = false;
+  let leaving: Promise<boolean> | undefined;
+  await act(async () => {
+    leaving = f.services.appUpdate.leave(() => {
+      left = true;
+      return true;
+    });
+    await arrived.promise;
+  });
+  await act(async () => {
+    f.services.home.field("summary").type("Arrived during flush");
+    release.resolve();
+    expect(await leaving).toBe(false);
+  });
+  expect(left).toBe(false);
+  expect(f.services.home.field("summary").state.get().text).toBe(
+    "Arrived during flush",
+  );
+});
+
+for (const width of [320, 860]) {
+  test(`keyboard fields and home links remain available at ${width}px`, async () => {
+    const happy = window as unknown as {
+      happyDOM: { setViewport(size: { width: number; height: number }): void };
+    };
+    happy.happyDOM.setViewport({ width, height: 900 });
+    const f = await render({ named: true });
+    const input = field(f.view, "World name");
+    await act(async () => input.focus());
+    expect(document.activeElement).toBe(input);
+    await type(input, "Keyboard world");
+    await act(async () =>
+      input
+        .closest("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        ),
+    );
+    await until(() => f.services.home.name.get() === "Keyboard world");
+    expect(document.activeElement).toBe(input);
+    const summary = field(f.view, "Summary");
+    await type(summary, "Discard this draft");
+    await act(async () => button(f.view, "Discard summary").click());
+    expect(document.activeElement).toBe(summary);
+    expect(summary.value).toBe("");
+    expect(f.view.querySelector(".home-craft summary")).not.toBeNull();
+    expect(f.view.querySelector('.home a[href="/scratchpad"]')).not.toBeNull();
+    happy.happyDOM.setViewport({ width: 1024, height: 900 });
+  });
+}
+
+test("focused-pane home marking follows restored panes, Back and legacy inspector routes", async () => {
+  const tabs = keyValue();
+  const f = await render({ tabs });
+  await act(async () =>
+    f.view.querySelector<HTMLButtonElement>(".split-right")?.click(),
+  );
+  await until(() => f.workspace.tabs.get().panes.length === 2);
+  await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
+  expect(homeLink(f.view)?.hasAttribute("data-current")).toBe(false);
+  await act(async () => f.router.history.back());
+  await until(
+    () => f.view.querySelector('.pane[data-focused="true"] .home') !== null,
+  );
+  expect(homeLink(f.view)?.getAttribute("data-current")).toBe("true");
+  const restored = await render({ storage: f.storage, tabs, path: "/" });
+  expect(activeTab(restored.workspace.tabs.get())).toBe("sheet:overview");
+  expect(homeLink(restored.view)?.getAttribute("data-current")).toBe("true");
+});
+
+test("planned-only home and updated recent titles use current records without exposing prose", async () => {
+  const f = await render({ path: "/" });
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addScene",
+        id: "planned",
+        title: "Planned scene",
+        summary: "",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  expect(
+    f.view.querySelector('[aria-label="Recent writing"]')?.textContent,
+  ).toContain("planned");
+  expect(f.view.querySelector(".home-next")?.textContent).not.toContain(
+    "Continue",
+  );
+  await act(async () => {
+    (await f.services.manuscript.createScene())._unsafeUnwrap();
+  });
+  const id = f.workspace.documents.get()[0]?.id;
+  if (!id) throw Error("Missing scene document");
+  await act(async () => {
+    (
+      await f.services.manuscript.rename(id, "The tide returns")
+    )._unsafeUnwrap();
+    (
+      await f.services.bible.execute({
+        type: "addEntity",
+        id: "harbor",
+        name: "Old Harbor",
+        kind: "place",
+        notes: "Do not excerpt these private notes",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  await act(() => f.router.navigate({ to: "/overview" }));
+  expect(
+    f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
+  ).toBe("The tide returnsScene");
+  expect(f.view.querySelector(".home-next .button-primary")?.textContent).toBe(
+    "Continue The tide returns",
+  );
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "updateEntity",
+        id: "harbor",
+        name: "Harbor at night",
+      })
+    )._unsafeUnwrap();
+    await f.services.bible.refresh();
+  });
+  expect(
+    f.view.querySelector('[aria-label="World Wiki entries"] a')?.textContent,
+  ).toBe("Harbor at nightplace");
+  expect(f.view.querySelector(".home")?.textContent).not.toContain(
+    "Do not excerpt",
+  );
+});
+
+test("an initial failed bible read keeps actions and notes unavailable until a successful retry", async () => {
+  const base = createMemoryStorage();
+  let fail = true;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    storyRecords: {
+      ...base.storyRecords,
+      list: () =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "list",
+              message: "Cannot read ownership",
+              cause: null,
+            })
+          : base.storyRecords.list(),
+    },
+  };
+  const f = await render({ storage });
+  expect(
+    [...f.view.querySelectorAll("[role=alert]")].filter((el) =>
+      el.textContent?.includes("Cannot read ownership"),
+    ),
+  ).toHaveLength(1);
+  expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
+    "Cannot read ownership",
+  );
+  expect(f.view.querySelector('[aria-label="Recent writing"] a')).toBeNull();
+  expect(f.view.querySelector(".home-about textarea")).toBeNull();
+  expect(button(f.view, "New scene").disabled).toBe(true);
+  fail = false;
+  await act(async () => button(f.view, "Try again").click());
+  await until(() => f.view.querySelector(".home-about textarea") !== null);
+  expect(button(f.view, "New scene").disabled).toBe(false);
+});

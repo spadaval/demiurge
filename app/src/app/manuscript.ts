@@ -84,6 +84,8 @@ export type ManuscriptState =
 export interface Manuscript {
   readonly timeline: TimelineStore;
   readonly state: Store<ManuscriptState>;
+  /** A first link can commit before the bible refresh, even without a timeline. */
+  storedProseId(sceneId: string): string | undefined;
   /** Reloads the story bible and the timeline. */
   refresh(): Promise<void>;
   /** Opens the scene's one document, creating its link atomically if needed. */
@@ -157,6 +159,11 @@ export function createAppManuscript(
     }
   >();
 
+  const storedProseId = (sceneId: string) => {
+    const link = prose.get(sceneId);
+    return link?.stored ? link.id : undefined;
+  };
+
   const show = () => {
     const story = bible.state.get();
     if (timelineError !== null) {
@@ -170,9 +177,9 @@ export function createAppManuscript(
           {
             ...story.story,
             scenes: story.story.scenes.map((scene) => {
-              const pending = prose.get(scene.id);
-              return !scene.documentId && pending?.stored
-                ? { ...scene, documentId: pending.id }
+              const documentId = storedProseId(scene.id);
+              return !scene.documentId && documentId
+                ? { ...scene, documentId }
                 : scene;
             }),
           },
@@ -358,6 +365,7 @@ export function createAppManuscript(
     refresh,
     createScene,
     startProse,
+    storedProseId,
     rename,
     renameArticle,
     segmentModels,

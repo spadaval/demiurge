@@ -18,13 +18,11 @@ export const worldLabel = (row: RegisteredWorld) =>
   row.name ?? "Untitled world";
 
 export function WorldSwitcher() {
-  const { worlds, workspace, environment, appUpdate } = useServices();
+  const { worlds, workspace, home, appUpdate } = useServices();
+  const name = useStore(home.name);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!worlds)
-    return environment.worldName ? (
-      <span className="world-name">{environment.worldName}</span>
-    ) : null;
+  if (!worlds) return name ? <span className="world-name">{name}</span> : null;
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -35,12 +33,12 @@ export function WorldSwitcher() {
         ref={trigger}
         type="button"
         className="world-switch"
-        aria-label={`Switch worlds, ${environment.worldName ?? "Untitled world"}`}
+        aria-label={`Switch worlds, ${name ?? "Untitled world"}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
-        <span>{environment.worldName ?? "Untitled world"}</span>
+        <span>{name ?? "Untitled world"}</span>
         <ArrowLeftRight size={14} aria-hidden="true" />
         <span className="visually-hidden">Switch worlds</span>
       </button>
@@ -230,7 +228,7 @@ export function WorldChooser({
         if (result.value.id === currentId) {
           if (result.value.state === "removed")
             navigate(worldUrl(window.location.href));
-          else window.location.reload();
+          else return undefined;
           return true;
         }
         setNotice(

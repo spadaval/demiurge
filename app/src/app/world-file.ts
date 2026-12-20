@@ -39,7 +39,7 @@ export interface WorldFileOptions {
   /** The demo world, kept in memory: there is nothing to import into. */
   readonly demo?: boolean;
   /** The world's name, when it has one (`Environment.worldName`). */
-  readonly worldName: string | null;
+  readonly worldName: string | null | (() => string | null);
   /** Saved before an export reads the world. */
   readonly saves: PendingSaves;
   /** Loads the import page (`?import`). */
@@ -63,7 +63,13 @@ export function createWorldFile(options: WorldFileOptions): WorldFile {
     export: () =>
       saveAll()
         .andThen(() => exportWorld(storage))
-        .map((text) => ({ name: worldFileName(worldName, now()), text })),
+        .map((text) => ({
+          name: worldFileName(
+            typeof worldName === "function" ? worldName() : worldName,
+            now(),
+          ),
+          text,
+        })),
     openImport: () => {
       if (importBlocked === null) options.openImport();
     },

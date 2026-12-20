@@ -536,9 +536,8 @@ export function WikiTree({
         )}
       </div>
       {state.kind === "error" && (
-        <p className="rail-empty" role="alert">
-          {state.message}
-        </p>
+        // Leave the message visible in the drawer. The page announces it.
+        <p className="rail-empty">{state.message}</p>
       )}
       {tree && (
         <ul className="wiki-tree" aria-label="World articles">

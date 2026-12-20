@@ -206,7 +206,7 @@ test("browsing replaces a preview, double-click keeps it, and typing keeps the n
   await act(async () =>
     view.querySelector<HTMLElement>(".overview-link")?.click(),
   );
-  await until(() => preview()?.textContent === "Overview");
+  await until(() => preview()?.textContent === "World home");
   expect(tabsOf(panes(view)[0])).toHaveLength(3);
 });
 

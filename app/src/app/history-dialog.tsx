@@ -208,6 +208,8 @@ export default function HistoryDialog({
     const problem = preventSwitch(services);
     if (problem) throw new Error(problem);
     const current = await flush();
+    const afterSave = preventSwitch(services);
+    if (afterSave) throw new Error(afterSave);
     if (current.version !== view.state.version)
       throw new Error(
         "New work was saved after this view opened. Refresh and review it before switching.",

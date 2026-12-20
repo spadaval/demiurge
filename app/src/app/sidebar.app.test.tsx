@@ -526,10 +526,10 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
   await until(() => openTabs(workspace.tabs.get()).length === 0, "no tabs");
   await until(() => view.querySelector(".home") !== null, "Home");
   expect(homeState(view)).toMatchObject({
-    line: "1 scene in the manuscript.",
-    next: "Continue 1 Untitled",
+    line: "Scene 1",
+    next: "Continue Untitled",
   });
-  await click(control(view, "Continue 1 Untitled", ".home"));
+  await click(control(view, "Continue Untitled", ".home"));
   await until(
     () => router.state.location.pathname === `/doc/${scene?.documentId}`,
   );
@@ -677,11 +677,11 @@ test("Overview replaces the report preview and history returns to it", async () 
   const { view, router } = await renderWorld();
   await click(control(view, "Scene order", ".rail"));
   await until(() => view.querySelector(".report-head") !== null);
-  await click(control(view, "Overview", ".rail"));
+  await click(control(view, "World home", ".rail"));
   await until(() => view.querySelector(".home") !== null);
   expect(
     [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
-  ).toEqual(["Overview"]);
+  ).toEqual(["World home"]);
   await act(async () => router.history.back());
   await until(() => view.querySelector(".report-head") !== null);
   expect(router.state.location.search.at).toBe("reader-order");

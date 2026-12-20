@@ -258,7 +258,9 @@ async function start(root: HTMLElement) {
     if (document.visibilityState === "hidden") void workspace.flushAll();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (!workspace.hasUnsavedChanges()) return;
+    // Explicit Save fields can outlive their sheet, including after a
+    // failed write. Closing the browser tab would discard those drafts.
+    if (!workspace.hasUnsavedChanges() && !services.home.hasPending()) return;
     void workspace.flushAll();
     event.preventDefault();
   });
