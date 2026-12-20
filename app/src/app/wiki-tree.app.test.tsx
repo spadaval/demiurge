@@ -264,6 +264,9 @@ test("deleting a folder says where what it holds goes, and moves it up a level",
   );
   await until(() => !treeLines(view).includes("Places"));
   expect(treeLines(view)).toContain("Coast");
+  expect(document.activeElement).toBe(
+    view.querySelector(".wiki-toolbar button"),
+  );
   const story = (await loadStory(storage))._unsafeUnwrap();
   expect(story.folders.find((f) => f.name === "Coast")?.parentId).toBeNull();
 });
@@ -310,6 +313,7 @@ test("deleting an article removes its record, says what else went, and keeps its
     labelled<HTMLButtonElement>(view, "Yes, delete Mara").click(),
   );
   await until(() => !treeLines(view).includes("  Mara"));
+  expect(document.activeElement).toBe(button(view, "People"));
   expect(view.querySelector(".wiki-outcome")?.textContent).toContain(
     "Deleted “Mara”",
   );
@@ -501,4 +505,35 @@ test("losing a destination while typing keeps the name and offers another folder
   );
   await submit(view, "Add article");
   expect(treeLines(view)).toContain("Anthea");
+});
+
+test("an unchanged rename returns focus immediately and never steals it on a later write", async () => {
+  const { view, services } = await renderWorld();
+  await openWorldTab(view);
+  const panel = await actions(view, "Places");
+  expect(labelled(panel, "New article in Places")).toBe(
+    button(panel, "New article"),
+  );
+  expect(labelled(panel, "New folder in Places")).toBe(
+    button(panel, "New folder"),
+  );
+  await act(async () => button(panel, "Rename").click());
+  await type(labelled(view, "New name for Places"), " Places ");
+  await submit(view, "Rename");
+  expect(document.activeElement).toBe(button(view, "Places"));
+  const overview = view.querySelector<HTMLElement>(".overview-link");
+  if (!overview) throw Error("No Overview link");
+  overview.focus();
+  await act(async () => {
+    (
+      await services.bible.execute({
+        type: "addFolder",
+        id: "other",
+        name: "Other",
+        parentId: null,
+      })
+    )._unsafeUnwrap();
+  });
+  await until(() => treeLines(view).includes("Other"));
+  expect(document.activeElement).toBe(overview);
 });

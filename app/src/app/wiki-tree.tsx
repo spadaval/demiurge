@@ -201,15 +201,20 @@ export function WikiTree({
     key: string;
     before: Story | null;
   } | null>(null);
-  function focusAfterWrite(key: string) {
-    setFocus({ key, before: story });
-  }
   useEffect(() => {
     if (!focus || mode || focus.before === story) return;
     const row = Array.from(
       wiki.current?.querySelectorAll<HTMLElement>("[data-wiki-key]") ?? [],
     ).find((el) => el.dataset.wikiKey === focus.key);
-    (row ?? trigger.current)?.focus();
+    const opener =
+      focus.key === "trigger" && trigger.current?.isConnected
+        ? trigger.current
+        : null;
+    (
+      row ??
+      opener ??
+      wiki.current?.querySelector<HTMLButtonElement>(".wiki-toolbar button")
+    )?.focus();
     setFocus(null);
   }, [focus, mode, story]);
 
@@ -246,6 +251,7 @@ export function WikiTree({
   useEffect(() => {
     if (newArticle === seen.current || !writable || pending) return;
     seen.current = newArticle;
+    setFocus(null);
     if (mode && mode.kind !== "actions") {
       wiki.current
         ?.querySelector<HTMLElement>(".wiki-form :is(input,select,button)")
@@ -301,11 +307,18 @@ export function WikiTree({
     });
   }
 
+  function focusParent() {
+    setFocus({
+      key: editingPath ? `folder:${editingPath.folder.id}` : "toolbar",
+      before: null,
+    });
+  }
+
   /** Runs a command; resolves true when it was saved. */
   const run = async (
     command: StoryCommand,
     done: string,
-    keepDraft = false,
+    options: { keepDraft?: boolean; focusKey?: string } = {},
   ) => {
     setPending(true);
     const result = await bible.execute(command);
@@ -315,9 +328,14 @@ export function WikiTree({
       return false;
     }
     setOutcome({ kind: "done", text: done });
-    if (!keepDraft) {
-      if (mode && mode.kind !== "create")
-        focusAfterWrite(targetKey(mode.target));
+    if (!options.keepDraft) {
+      const key =
+        options.focusKey ??
+        (mode?.kind === "rename" ? targetKey(mode.target) : null);
+      if (key) {
+        // Unchanged names write no records, so no refresh will follow.
+        setFocus({ key, before: result.value.changes.length ? story : null });
+      } else if (mode?.kind === "delete") focusParent();
       setMode(null);
     }
     return true;
@@ -334,12 +352,9 @@ export function WikiTree({
         ? { type: "moveFolder", id: target.folder.id, parentId: id }
         : { type: "fileArticle", ref: target.ref, folderId: id },
       `Moved “${targetName(target)}” to ${where}.`,
-      !!draft,
+      { keepDraft: !!draft, focusKey: targetKey(target) },
     ).then((saved) => {
-      if (saved) {
-        reveal(id);
-        if (!draft) focusAfterWrite(targetKey(target));
-      }
+      if (saved) reveal(id);
     });
   }
   function dropIn(id: string | null) {
@@ -413,6 +428,7 @@ export function WikiTree({
         text: `Deleted “${name}”. Its prose document is kept.`,
         lines: also.length > 0 ? [`Also removed: ${also.join(", ")}.`] : [],
       });
+      focusParent();
       setMode(null);
     },
     folders,
@@ -425,10 +441,10 @@ export function WikiTree({
           await run(
             { type: "addFolder", id, name, parentId: folderId },
             `Added folder “${name}”.`,
+            { focusKey: `folder:${id}` },
           )
         ) {
           reveal(folderId);
-          focusAfterWrite(`folder:${id}`);
         }
         return;
       }
@@ -585,7 +601,7 @@ function CreateButtons({
   inside,
 }: {
   context: TreeContext;
-  inside: string | null;
+  inside: WikiFolder | null;
 }) {
   return (
     <div className="sidebar-actions">
@@ -593,7 +609,8 @@ function CreateButtons({
         type="button"
         className="rail-action"
         disabled={busy(context)}
-        onClick={() => context.create(true, inside)}
+        aria-label={inside ? `New article in ${inside.name}` : undefined}
+        onClick={() => context.create(true, inside?.id ?? null)}
       >
         New article
       </button>
@@ -601,7 +618,8 @@ function CreateButtons({
         type="button"
         className="rail-action"
         disabled={busy(context)}
-        onClick={() => context.create(false, inside)}
+        aria-label={inside ? `New folder in ${inside.name}` : undefined}
+        onClick={() => context.create(false, inside?.id ?? null)}
       >
         New folder
       </button>
@@ -755,7 +773,7 @@ function RowForm({ target, ...context }: TreeContext & { target: Target }) {
     return (
       <div className="wiki-tools">
         {target.kind === "folder" && (
-          <CreateButtons context={context} inside={target.folder.id} />
+          <CreateButtons context={context} inside={target.folder} />
         )}
         <div className="wiki-form-buttons">
           {(["rename", "move", "delete"] as const).map((kind) => {
