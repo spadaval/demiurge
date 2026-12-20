@@ -39,6 +39,11 @@ import {
   recordText,
 } from "../src/story/edit-report";
 import {
+  ARTICLE_KINDS,
+  type CraftMetadata,
+  type MetadataPatch,
+} from "../src/story/metadata";
+import {
   contradictionsQuery,
   gapsQuery,
   LIST_KINDS,
@@ -452,6 +457,30 @@ const containerFields = (a: Reader) => ({
             : a.number(a.text("word-target") ?? "", "--word-target"),
       }),
 });
+
+const craftFlags = {
+  summary: text,
+  genre: text,
+  style: text,
+  tense: text,
+  pov: text,
+  "era-notes": text,
+};
+const craftFields = (a: Reader): MetadataPatch<CraftMetadata> =>
+  Object.fromEntries(
+    Object.keys(craftFlags).flatMap((flag) => {
+      const value = a.text(flag);
+      return value === undefined
+        ? []
+        : [[flag === "era-notes" ? "eraNotes" : flag, orNone(value)]];
+    }),
+  );
+const metadataList = (a: Reader, flag: string) =>
+  a.text(flag) === undefined
+    ? undefined
+    : a.text(flag) === "none"
+      ? null
+      : a.list(flag);
 
 export const EDITS: EditSpecs = {
   addBook: {
@@ -1786,6 +1815,113 @@ export const EDITS: EditSpecs = {
       ref: a.refOrStory(a.arg("ref")),
     }),
   },
+  setWorldMetadata: {
+    group: "Optional metadata",
+    args: [],
+    flags: craftFlags,
+    summary:
+      "Set world summary and craft defaults; none clears a field. Premise and world name stay separate.",
+    example: [
+      "set-world-metadata",
+      "--genre",
+      "Fantasy",
+      "--pov",
+      "Close third",
+    ],
+    build: (a) => ({ type: "setWorldMetadata", ...craftFields(a) }),
+  },
+  setBookMetadata: {
+    group: "Optional metadata",
+    args: ["id"],
+    flags: craftFlags,
+    summary: "Set book summary and craft defaults; none clears a field.",
+    example: ["set-book-metadata", "one", "--era-notes", "Before the flood"],
+    build: (a) => ({
+      type: "setBookMetadata",
+      id: a.arg("id"),
+      ...craftFields(a),
+    }),
+  },
+  setArticleMetadata: {
+    group: "Optional metadata",
+    args: ["ref"],
+    flags: { summary: text, aliases: text, tags: text, status: text },
+    summary:
+      "Set article summary, comma-separated aliases/tags or status; none clears. Notes and merge redirects stay separate.",
+    example: [
+      "set-article-metadata",
+      "actor:mara",
+      "--summary",
+      "Keeper",
+      "--aliases",
+      "Mare,The Keeper",
+    ],
+    build: (a) => ({
+      type: "setArticleMetadata",
+      ref: a.ref(a.arg("ref")),
+      ...(a.text("summary") === undefined
+        ? {}
+        : { summary: orNone(a.text("summary") ?? "") }),
+      ...(a.text("aliases") === undefined
+        ? {}
+        : { aliases: metadataList(a, "aliases") ?? null }),
+      ...(a.text("tags") === undefined
+        ? {}
+        : { tags: metadataList(a, "tags") ?? null }),
+      ...(a.text("status") === undefined
+        ? {}
+        : { status: orNone(a.text("status") ?? "") }),
+    }),
+  },
+  setSceneMetadata: {
+    group: "Optional metadata",
+    args: ["id"],
+    flags: { tags: text, status: text },
+    summary: "Set comma-separated scene tags and status; none clears.",
+    example: ["set-scene-metadata", "storm", "--status", "Draft"],
+    build: (a) => ({
+      type: "setSceneMetadata",
+      id: a.arg("id"),
+      ...(a.text("tags") === undefined
+        ? {}
+        : { tags: metadataList(a, "tags") ?? null }),
+      ...(a.text("status") === undefined
+        ? {}
+        : { status: orNone(a.text("status") ?? "") }),
+    }),
+  },
+  setFolderMetadata: {
+    group: "Optional metadata",
+    args: ["id"],
+    flags: { description: text, "default-kind": text },
+    summary:
+      "Set folder description and default kind; none clears. A default does not change existing articles.",
+    example: [
+      "set-folder-metadata",
+      "folder-people",
+      "--default-kind",
+      "person",
+    ],
+    build: (a) => ({
+      type: "setFolderMetadata",
+      id: a.arg("id"),
+      ...(a.text("description") === undefined
+        ? {}
+        : { description: orNone(a.text("description") ?? "") }),
+      ...(a.text("default-kind") === undefined
+        ? {}
+        : {
+            defaultKind:
+              a.text("default-kind") === "none"
+                ? null
+                : a.choice(
+                    a.text("default-kind") ?? "",
+                    ARTICLE_KINDS,
+                    "--default-kind",
+                  ),
+          }),
+    }),
+  },
 };
 
 const kebab = (type: string) =>
@@ -2393,7 +2529,7 @@ export function run(argv: readonly string[]): Result<Output, Failure> {
         ? err(refused(`${path} already exists`))
         : ok({
             stdout: `Created ${path}.\n`,
-            story: newStory(a.arg("premise")),
+            story: newStory(a.arg("premise"), Date.now()),
           }),
     );
   }
@@ -2418,7 +2554,7 @@ function runEdit(
     loadStory(path).andThen((story) => {
       const command = spec.build(a, story);
       if (a.errors.length > 0) return err(usageError(a.errors.join("\n")));
-      return applyStoryCommand(story, command)
+      return applyStoryCommand(story, command, Date.now())
         .mapErr((e) => refused(e.message))
         .map(({ story: next, problems }) => {
           const batch = batchState(story, path);
@@ -2453,13 +2589,16 @@ function runEdit(
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  const result = run(argv).andThen((output) =>
-    output.story === undefined
-      ? ok(output)
-      : writeFile(argv[0] ?? "", serializeStory(output.story)).map(
-          () => output,
-        ),
-  );
+  const result = run(argv).andThen((output) => {
+    if (output.story === undefined) return ok(output);
+    const path = argv[0] ?? "";
+    const text = serializeStory(output.story);
+    // Preserve the file's write time on unchanged saves. A first legacy save
+    // still persists its migration because its serialized bytes differ.
+    if (existsSync(path) && readFile(path).unwrapOr(null) === text)
+      return ok(output);
+    return writeFile(path, text).map(() => output);
+  });
   if (result.isOk()) {
     process.stdout.write(result.value.stdout);
   } else {

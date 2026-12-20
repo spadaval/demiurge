@@ -28,6 +28,7 @@ import {
 } from "./calendar";
 import { storyContradictions } from "./contradictions";
 import { countSeries, seriesTexts } from "./counts";
+import { CRAFT_FIELDS, type CraftMetadata } from "./metadata";
 import { eventsInStoryOrder, membershipsInStoryOrder } from "./order";
 import {
   type DriveTurn,
@@ -55,6 +56,29 @@ const SECTIONS: readonly Section[] = [
     name: "premise",
     title: "Premise",
     lines: (story) => (story.premise.trim() === "" ? [] : [story.premise]),
+  },
+  {
+    name: "craft",
+    title: "Summary and craft defaults",
+    lines: (story) => {
+      const fields = (metadata: CraftMetadata) =>
+        Object.keys(CRAFT_FIELDS).flatMap((key) => {
+          const value = Reflect.get(metadata, key);
+          return typeof value === "string" ? [`${key}: ${value}`] : [];
+        });
+      return [
+        ...fields(story),
+        ...story.books.flatMap((book) => {
+          const lines = fields(book);
+          return lines.length
+            ? [
+                `Book ${JSON.stringify(book.id)} (${book.title}):`,
+                ...lines.map((line) => `  ${line}`),
+              ]
+            : [];
+        }),
+      ];
+    },
   },
   { name: "people", title: "People and groups", lines: actorLines },
   {

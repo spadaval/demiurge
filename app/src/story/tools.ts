@@ -47,6 +47,7 @@ import { WORLD_FRAME } from "../time/timeline";
 import { parseSpan, parseWhen } from "./calendar";
 import type { StoryCommand, StoryCommandType } from "./commands";
 import { type EditReport, editReport, editReportLines } from "./edit-report";
+import { ARTICLE_KINDS } from "./metadata";
 import {
   backlinksQuery,
   contradictionsQuery,
@@ -459,7 +460,59 @@ const containerFields = {
   wordTarget: nullable(integer()),
 };
 
+const craftMetadata = {
+  summary: nullable(string()),
+  genre: nullable(string()),
+  style: nullable(string()),
+  tense: nullable(string()),
+  pov: nullable(string()),
+  eraNotes: nullable(string()),
+};
+const sceneMetadata = {
+  tags: nullable(array(string())),
+  status: nullable(string()),
+};
+
 const MUTATIONS: { [K in StoryCommandType]: MutationTool<K> } = {
+  setWorldMetadata: mutation(
+    "setWorldMetadata",
+    "Edit optional world craft defaults. Omission keeps a field, null clears it. The premise and registry name are separate.",
+    object({}, craftMetadata),
+  ),
+  setBookMetadata: mutation(
+    "setBookMetadata",
+    "Edit optional book summary and craft defaults; null clears a field. Synopsis and notes stay separate.",
+    object({ id: id("book") }, craftMetadata),
+  ),
+  setArticleMetadata: mutation(
+    "setArticleMetadata",
+    "Edit an article's summary, authored aliases, tags or status. Null clears. Aliases are names, not record redirects; notes stay separate.",
+    object(
+      { ref: ref() },
+      {
+        summary: nullable(string()),
+        aliases: nullable(array(string())),
+        ...sceneMetadata,
+      },
+    ),
+  ),
+  setSceneMetadata: mutation(
+    "setSceneMetadata",
+    "Edit optional scene tags and status; null clears.",
+    object({ id: id("scene") }, sceneMetadata),
+  ),
+  setFolderMetadata: mutation(
+    "setFolderMetadata",
+    "Edit optional folder description and default article kind; null clears. The default is a creation hint, not a constraint on existing articles.",
+    object(
+      { id: id("folder") },
+      {
+        description: nullable(string()),
+        defaultKind: nullable(oneOf(ARTICLE_KINDS)),
+      },
+    ),
+  ),
+
   addBook: mutation(
     "addBook",
     "Create an empty durable book.",

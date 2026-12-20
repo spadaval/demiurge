@@ -69,6 +69,11 @@ const writeTimes = async () =>
 
 describe("the registry", () => {
   const COMMANDS: Record<StoryCommandType, true> = {
+    setWorldMetadata: true,
+    setBookMetadata: true,
+    setArticleMetadata: true,
+    setSceneMetadata: true,
+    setFolderMetadata: true,
     addBook: true,
     addChapter: true,
     updateBook: true,
@@ -775,6 +780,8 @@ describe("the World Wiki tools", () => {
       name: "Reefs",
       parentId: null,
       order: 3,
+      createdAt: 2000,
+      updatedAt: 2000,
     });
     await succeeded("mutation", "fileArticle", {
       ref: "entity:skerry-point",

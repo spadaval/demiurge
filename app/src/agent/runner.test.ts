@@ -524,7 +524,9 @@ describe("tools", () => {
     await value(r.send("s", "Add e.", { onEvent: (e) => events.push(e) }));
     expect(events.map((e) => e.kind)).toEqual(["step", "call", "step"]);
     const call = events[1];
-    expect(call?.kind === "call" && call.call.changes[0]?.id).toBe("actor/e");
+    expect(
+      call?.kind === "call" && call.call.changes.map((change) => change.id),
+    ).toEqual(["actor/e"]);
   });
 });
 

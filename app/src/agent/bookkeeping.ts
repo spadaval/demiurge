@@ -102,6 +102,7 @@ export type BookkeepingSubject =
       readonly ref: ArticleRef;
       readonly name: string;
       readonly currentNotes: string;
+      readonly currentSummary: string;
       readonly documentId: string;
     }
   | {
@@ -315,17 +316,20 @@ export function resolveBookkeepingSubject(
   }
   const article = articleOfDocument(story, documentId);
   if (article !== undefined) {
-    const currentNotes =
+    const record =
       article.ref.kind === "actor"
-        ? (story.actors.find((a) => a.id === article.ref.id)?.notes ?? "")
+        ? story.actors.find((a) => a.id === article.ref.id)
         : article.ref.kind === "object"
-          ? (story.objects.find((o) => o.id === article.ref.id)?.notes ?? "")
-          : (story.entities.find((e) => e.id === article.ref.id)?.notes ?? "");
+          ? story.objects.find((a) => a.id === article.ref.id)
+          : story.entities.find((a) => a.id === article.ref.id);
+    const currentNotes = record?.notes ?? "";
+    const currentSummary = record?.summary ?? "";
     return {
       kind: "article",
       ref: article.ref,
       name: article.name,
       currentNotes,
+      currentSummary,
       documentId,
     };
   }
@@ -402,14 +406,7 @@ function summaryCommandForSubject(
     return { type: "updateScene", id: subject.id, summary };
   }
   if (subject.kind === "article") {
-    switch (subject.ref.kind) {
-      case "actor":
-        return { type: "updateActor", id: subject.ref.id, notes: summary };
-      case "object":
-        return { type: "updateObject", id: subject.ref.id, notes: summary };
-      case "entity":
-        return { type: "updateEntity", id: subject.ref.id, notes: summary };
-    }
+    return { type: "setArticleMetadata", ref: subject.ref, summary };
   }
   return null;
 }
@@ -429,6 +426,12 @@ export function prepareSuggestionCommand(
       return story.scenes.some((s) => s.id === command.id)
         ? ok(command)
         : err(`Scene "${command.id}" is no longer in the story bible.`);
+    case "setArticleMetadata":
+      return refExists(story, command.ref)
+        ? ok(command)
+        : err(
+            `Article ${formatRef(command.ref)} is no longer in the story bible.`,
+          );
     case "updateActor":
       return story.actors.some((a) => a.id === command.id)
         ? ok(command)
@@ -488,7 +491,7 @@ function buildSystemPrompt(subject: BookkeepingSubject): string {
     "1. First inspect the relevant story bible state using read-only query tools (for example `show`, `wiki`, `list`, `backlinks`, or `contradictions`) so your suggestions are grounded in existing records and refs.",
     "2. Never invent record IDs when referencing existing subjects. Use exact `kind:id` refs returned by query tools (e.g. `actor:mara`, `entity:old-mill`, `object:lantern`, `scene:s1`).",
     "3. Only stage genuinely useful suggestions:",
-    "   - `propose_summary`: propose an updated concise scene summary or article notes when the current summary/notes are missing or clearly out of date with the active prose.",
+    "   - `propose_summary`: propose an updated concise scene summary or article summary when the current summary is missing or clearly out of date with the active prose.",
     "   - `propose_fact`: propose a concrete inferred fact grounded in the prose, linked to one or more existing bible subject refs.",
     "   - `propose_discrepancy`: flag a concrete discrepancy or contradiction between the active prose and existing bible records (staged as a conflict open question).",
     "4. Do not duplicate facts or conflicts already recorded in the bible. Stay concise, faithful to the prose, and finish once you have checked the bible and staged any worthwhile suggestions.",
@@ -513,7 +516,8 @@ function buildUserPrompt(
       `Target: World Wiki article ${formatRef(subject.ref)} — "${subject.name}"`,
     );
     headerLines.push(
-      `Current bible notes: ${subject.currentNotes.trim() || "(empty)"}`,
+      `Current bible summary: ${subject.currentSummary.trim() || "(empty)"}`,
+      `Author notes (retain separately): ${subject.currentNotes.trim() || "(empty)"}`,
     );
   } else {
     headerLines.push(
@@ -630,7 +634,7 @@ const PROPOSE_SUMMARY_SCHEMA: Record<string, unknown> = {
     summary: {
       type: "string",
       description:
-        "Concise updated summary for the current scene or concise notes for the current World Wiki article.",
+        "Concise updated summary for the current scene or concise summary for the current World Wiki article.",
     },
     rationale: {
       type: "string",
@@ -729,7 +733,7 @@ function createProposalTools(
     name: "propose_summary",
     label: "Propose summary",
     description:
-      "Stage an updated concise summary for the current scene or concise notes for the current World Wiki article. Held for writer review; never writes directly.",
+      "Stage an updated concise summary for the current scene or concise summary for the current World Wiki article. Held for writer review; never writes directly.",
     parameters: PROPOSE_SUMMARY_SCHEMA,
     execute: async (_toolCallId, params) => {
       if (!isRecord(params))
@@ -768,7 +772,7 @@ function createProposalTools(
         subject.kind === "scene"
           ? subject.currentSummary
           : subject.kind === "article"
-            ? subject.currentNotes
+            ? subject.currentSummary
             : "";
 
       const subjectEntry: SuggestionSubjectRef =
@@ -799,7 +803,7 @@ function createProposalTools(
             ? nextSuggestionId("summary")
             : (suggestions[existingIndex]?.id ?? nextSuggestionId("summary")),
         kind: "summary",
-        title: subject.kind === "scene" ? "Scene summary" : "Article notes",
+        title: subject.kind === "scene" ? "Scene summary" : "Article summary",
         text: summary,
         ...(previousText.trim() !== "" ? { previousText } : {}),
         subjects: [subjectEntry],

@@ -7,7 +7,8 @@
  * keeps the same ID on every device and a sync can merge the bible record by
  * record: `actor/mara`, `cause/storm/wreck`, `position/storm/world`. Parts
  * are URI-encoded, so a `/` inside an ID can't make two items collide.
- * Four records are singletons: `story` (version and premise), `timeline`
+ * Singletons include `story` (version and premise), `worldMetadata`
+ * (optional craft defaults and authored times), `timeline`
  * (its version and world unit), `sceneOrder` (the scene IDs in telling
  * order, since scenes are kept one per record) and `wikiSeeded` (present
  * once the starter folders were made; `./wiki.ts`). A `migratedEntry`
@@ -46,9 +47,11 @@ import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,
   applyStoryCommand,
+  applyStoryCommands,
   type StoryChange,
   type StoryCommand,
 } from "./commands";
+import { CRAFT_FIELDS, TIME_FIELDS } from "./metadata";
 import {
   newStory,
   type Ref,
@@ -64,6 +67,7 @@ export type StoryStoreError = StorageError | StoryError;
 /** Every kind of story record, in the order a story lists them. */
 export const STORY_RECORD_KINDS = [
   "story",
+  "worldMetadata",
   "actor",
   "drive",
   "fact",
@@ -114,6 +118,8 @@ export function storyRecordId(
   return [kind, ...parts.map(encodeURIComponent)].join("/");
 }
 
+const worldFields = { ...CRAFT_FIELDS, ...TIME_FIELDS };
+
 const refParts = (ref: Ref): string[] =>
   ref.kind === "candidate"
     ? [ref.kind, ref.questionId, ref.id]
@@ -161,6 +167,14 @@ export function storyToRecords(
   const { timeline } = story;
 
   add("story", [], { version: story.version, premise: story.premise });
+  // Older writers discard extra fields on "story" during startup. A separate
+  // record makes them refuse the edit and leaves the original data intact.
+  const world = Object.fromEntries(
+    Object.keys(worldFields)
+      .filter((key) => Object.hasOwn(story, key))
+      .map((key) => [key, Reflect.get(story, key)]),
+  );
+  if (Object.keys(world).length) add("worldMetadata", [], world);
   each("actor", story.actors, byId);
   each("drive", story.drives, byId);
   each("fact", story.facts, byId);
@@ -260,6 +274,17 @@ export function storyFromRecords(
     return ok(found[0] ?? null);
   };
 
+  const [world, duplicate] = all("worldMetadata");
+  if (duplicate !== undefined)
+    return invalid("duplicate worldMetadata records");
+  if (
+    world !== undefined &&
+    (!isRecord(world) ||
+      Object.keys(world).some((key) => !Object.hasOwn(worldFields, key)))
+  )
+    return invalid(
+      "record worldMetadata must contain only world metadata fields",
+    );
   return single("story").andThen((meta) =>
     single("timeline").andThen((timelineMeta) =>
       single("sceneOrder").andThen((order) => {
@@ -296,6 +321,7 @@ export function storyFromRecords(
         return storyFromJson({
           version,
           premise: meta?.premise ?? "",
+          ...world,
           actors: all("actor"),
           drives: all("drive"),
           facts: all("fact"),
@@ -555,7 +581,7 @@ function saveAfter(
   command: StoryCommand,
   now: number,
 ) {
-  const change = applyStoryCommand(story, command);
+  const change = applyStoryCommand(story, command, now);
   if (change.isErr()) {
     return errAsync<StoryExecuted, StoryStoreError>(change.error);
   }
@@ -602,13 +628,7 @@ export function addSceneWithDocument(
                 },
               ]),
         ];
-        let change: Result<StoryChange, StoryError> = ok({
-          story,
-          problems: [],
-        });
-        for (const command of commands) {
-          change = change.andThen((c) => applyStoryCommand(c.story, command));
-        }
+        const change = applyStoryCommands(story, commands, now);
         if (change.isErr()) {
           return errAsync<StoryExecuted, StoryStoreError>(change.error);
         }
@@ -653,11 +673,15 @@ export function startSceneDocument(
               command: "setSceneDocument",
               message: "The new document ID is already in use.",
             });
-          const change = applyStoryCommand(story, {
-            type: "setSceneDocument",
-            id: sceneId,
-            documentId: document.id,
-          });
+          const change = applyStoryCommand(
+            story,
+            {
+              type: "setSceneDocument",
+              id: sceneId,
+              documentId: document.id,
+            },
+            document.updatedAt,
+          );
           if (change.isErr())
             return errAsync<string, StoryStoreError>(change.error);
           return saveNow(storage, change.value.story, document.updatedAt, [
@@ -681,14 +705,10 @@ export function executeStoryCommands(
   return updateStory(
     storage,
     (story) => {
-      let next = story;
-      for (const command of commands) {
-        const changed = applyStoryCommand(next, command);
-        if (changed.isErr())
-          return errAsync<Story, StoryStoreError>(changed.error);
-        next = changed.value.story;
-      }
-      return okAsync<Story, StoryStoreError>(next);
+      const changed = applyStoryCommands(story, commands, now);
+      return changed.isErr()
+        ? errAsync<Story, StoryStoreError>(changed.error)
+        : okAsync<Story, StoryStoreError>(changed.value.story);
     },
     now,
   );
@@ -719,11 +739,15 @@ export function addArticleDocument(
             message: `${ref.kind} ${ref.id} already links document ${linked}`,
           });
         }
-        const change = applyStoryCommand(story, {
-          type: "setArticleDocument",
-          ref,
-          documentId: document.id,
-        });
+        const change = applyStoryCommand(
+          story,
+          {
+            type: "setArticleDocument",
+            ref,
+            documentId: document.id,
+          },
+          now,
+        );
         if (change.isErr()) {
           return errAsync<StoryExecuted, StoryStoreError>(change.error);
         }

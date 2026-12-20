@@ -217,6 +217,7 @@ test("the CLI reads and saves the original lighthouse story file", async () => {
       new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
       path,
     );
+    const original = await Bun.file(path).text();
     const script = new URL("../../scripts/story.ts", import.meta.url).pathname;
     for (const args of [
       ["reader-order"],
@@ -227,12 +228,21 @@ test("the CLI reads and saves the original lighthouse story file", async () => {
         code: 0,
         error: "",
       });
+      if (args[0] === "reader-order")
+        expect(await Bun.file(path).text()).toBe(original);
     }
     const saved = parseStory(await Bun.file(path).text())._unsafeUnwrap();
     expect(saved.scenes.map((s) => s.id)).toEqual(
       baselineStory.scenes.map((s) => s.id),
     );
     expect(saved.scenes[0]?.summary).toBe("Still arrives at dusk.");
+    expect(saved.createdAt).toBeUndefined();
+    expect(saved.scenes.every((scene) => scene.createdAt === undefined)).toBe(
+      true,
+    );
+    expect(saved.scenes[0]?.updatedAt).toBeNumber();
+    expect(saved.updatedAt).toBeUndefined();
+    expect(saved.scenes.slice(1)).toEqual(baselineStory.scenes.slice(1));
     expect(serializeStory({ ...saved, scenes: baselineStory.scenes })).toBe(
       serializeStory(baselineStory),
     );

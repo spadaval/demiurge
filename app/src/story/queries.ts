@@ -150,6 +150,14 @@ function articleLines(story: Story, article: Article): string[] {
       ? undefined
       : story.folders.find((f) => f.id === folderId);
   return [
+    ...Object.entries({
+      summary: article.summary,
+      aliases: article.aliases,
+      tags: article.tags,
+      status: article.status,
+    })
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`),
     folderId === undefined
       ? "folder: none (top level)"
       : folder === undefined
@@ -326,6 +334,8 @@ function showRecord(story: Story, ref: Ref, source: ProseSource): string[] {
         `title: ${scene.title}`,
         `telling order: ${index + 1} of ${story.scenes.length}`,
         ...field("summary", scene.summary),
+        ...(scene.tags === undefined ? [] : [`tags: ${scene.tags.join(", ")}`]),
+        ...(scene.status === undefined ? [] : [`status: ${scene.status}`]),
         ...ids(
           "viewpoint",
           "actor",
@@ -1530,6 +1540,8 @@ export function backlinksQuery(
 export type WikiFolderData = {
   id: string;
   name: string;
+  description?: string;
+  defaultKind?: string;
   folders: WikiFolderData[];
   /** Refs of the articles in it, as text (`entity:harbour`). */
   articles: string[];
@@ -1550,6 +1562,12 @@ export function wikiQuery(story: Story): QueryResult<{
   const data = (node: WikiTreeFolder): WikiFolderData => ({
     id: node.folder.id,
     name: node.folder.name,
+    ...(node.folder.description === undefined
+      ? {}
+      : { description: node.folder.description }),
+    ...(node.folder.defaultKind === undefined
+      ? {}
+      : { defaultKind: node.folder.defaultKind }),
     folders: node.folders.map(data),
     articles: node.articles.map(articleRef),
   });

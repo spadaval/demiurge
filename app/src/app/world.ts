@@ -1,7 +1,8 @@
 import { errAsync } from "neverthrow";
+import { mergeAliases } from "~/context/gather";
 import type { EntryName } from "~/layers/model";
 import { formatRef } from "~/story/refs";
-import type { Story } from "~/story/story";
+import type { Article, Story } from "~/story/story";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import {
@@ -69,11 +70,9 @@ function toWorldError(documentId: string, error: CommandError): WorldError {
 export type LegacyAliases = ReadonlyMap<string, readonly string[]>;
 
 /**
- * The aliases legacy world entries hold, by document. The bible keeps no
- * aliases yet, so an article migrated from an entry (`prepareWiki`) is still
- * recognised by them through its document. Nothing writes entries any more,
- * so this is read once, when a world opens. An unreadable store gives none:
- * mentions are paint, and the article's name still marks.
+ * Migrated articles keep their legacy names through the linked document.
+ * Only the bible's authored aliases can change, so load legacy names once
+ * when opening a world. If unavailable, the bible's names still mark.
  */
 export async function loadLegacyAliases(
   world: WorldStore,
@@ -91,7 +90,7 @@ export async function loadLegacyAliases(
 
 /**
  * Names the prose may use for the World Wiki's articles: each actor's,
- * object's and entity's name, and the legacy aliases of the document it
+ * object's and entity's name, authored aliases and aliases of the document it
  * links. A mention is keyed by the article's document, or by its ref while
  * it has none, so a document doesn't mention itself.
  */
@@ -101,13 +100,15 @@ export function entryNames(
 ): EntryName[] {
   const named = (
     kind: "actor" | "object" | "entity",
-    records: readonly { id: string; name: string; documentId?: string }[],
+    records: readonly (Article & { id: string; name: string })[],
   ) =>
-    records.flatMap(({ id, name, documentId }) => {
+    records.flatMap(({ id, name, documentId, aliases: authored }) => {
       const entryId = documentId ?? formatRef({ kind, id });
       const others =
         documentId === undefined ? [] : (aliases.get(documentId) ?? []);
-      return [name, ...others].map((alias) => ({ entryId, name: alias }));
+      return [name, ...mergeAliases(others, authored ?? [], name)].map(
+        (alias) => ({ entryId, name: alias }),
+      );
     });
   return [
     ...named("actor", story.actors),

@@ -35,6 +35,20 @@ import {
   migrateContainers,
 } from "./containers";
 
+import {
+  ARTICLE_FIELDS,
+  type ArticleMetadata,
+  type AuthoredTimes,
+  CRAFT_FIELDS,
+  type CraftMetadata,
+  FOLDER_FIELDS,
+  type FolderMetadata,
+  readMetadata,
+  SCENE_FIELDS,
+  type SceneMetadata,
+  TIME_FIELDS,
+} from "./metadata";
+
 export const STORY_VERSION = 2;
 
 export type ActorKind = "person" | "organization";
@@ -50,7 +64,8 @@ export type ActorKind = "person" | "organization";
 export type Article = {
   documentId?: string;
   folderId?: string;
-};
+} & ArticleMetadata &
+  AuthoredTimes;
 
 /** A person or organization, and its World Wiki article. */
 export type Actor = {
@@ -176,7 +191,8 @@ export type WikiFolder = {
   name: string;
   parentId: string | null;
   order: number;
-};
+} & FolderMetadata &
+  AuthoredTimes;
 
 /** A count's value from an event on, with a note on why it is that. */
 export type CountValue = { at: EventId; value: number; note: string };
@@ -269,7 +285,9 @@ export type Scene = {
   chapterId?: string;
   depicts: EventId[];
   pressures: string[];
-} & Record<SceneLinkKind, Ref[]>;
+} & Record<SceneLinkKind, Ref[]> &
+  SceneMetadata &
+  AuthoredTimes;
 
 export type Candidate = {
   id: string;
@@ -538,7 +556,8 @@ export type Story = {
   /** Left out of the file when empty, as `causes` is. */
   aliases: ArticleAlias[];
   timeline: Timeline;
-};
+} & CraftMetadata &
+  AuthoredTimes;
 
 const has = (items: readonly { id: string }[], id: string) =>
   items.some((item) => item.id === id);
@@ -608,9 +627,10 @@ export function describeRef(ref: Ref): string {
     : `${ref.kind} ${ref.id}`;
 }
 
-export function newStory(premise: string): Story {
+export function newStory(premise: string, now?: number): Story {
   return {
     version: STORY_VERSION,
+    ...(now === undefined ? {} : { createdAt: now }),
     premise,
     actors: [],
     drives: [],
@@ -757,13 +777,23 @@ function checkRefFields(v: JsonRecord, at: string): Check<Ref> {
   });
 }
 
-const ARTICLE_KEYS = ["documentId", "folderId"] as const;
+const ARTICLE_KEYS = [
+  "documentId",
+  "folderId",
+  ...Object.keys(ARTICLE_FIELDS),
+  ...Object.keys(TIME_FIELDS),
+] as const;
 
 function checkArticle(v: JsonRecord, at: string): Check<Article> {
   return Result.combine([
     checkOptionalString(v.documentId, `${at}.documentId`),
     checkOptionalString(v.folderId, `${at}.folderId`),
-  ]).map(([documentId, folderId]) => ({
+    readMetadata<ArticleMetadata & AuthoredTimes>(v, at, {
+      ...ARTICLE_FIELDS,
+      ...TIME_FIELDS,
+    }),
+  ]).map(([documentId, folderId, metadata]) => ({
+    ...metadata,
     ...(documentId === undefined ? {} : { documentId }),
     ...(folderId === undefined ? {} : { folderId }),
   }));
@@ -822,6 +852,7 @@ function checkContainer(
   at: string,
   chapter: boolean,
 ): Check<Chapter> {
+  const fields = chapter ? TIME_FIELDS : { ...CRAFT_FIELDS, ...TIME_FIELDS };
   const known = checkKeys(v, at, [
     "id",
     "title",
@@ -832,6 +863,7 @@ function checkContainer(
     "beforeSceneId",
     "order",
     ...(chapter ? ["bookId"] : []),
+    ...Object.keys(fields),
   ]);
   if (known.isErr()) return err(known.error);
   return Result.combine([
@@ -839,6 +871,7 @@ function checkContainer(
     checkString(v.title, `${at}.title`),
     checkString(v.synopsis, `${at}.synopsis`),
     checkString(v.notes, `${at}.notes`),
+    readMetadata<CraftMetadata & AuthoredTimes>(v, at, fields),
     checkNumber(v.order, `${at}.order`),
     checkOptionalString(v.status, `${at}.status`),
     checkOptionalString(v.beforeSceneId, `${at}.beforeSceneId`),
@@ -856,6 +889,7 @@ function checkContainer(
       title,
       synopsis,
       notes,
+      metadata,
       order,
       status,
       beforeSceneId,
@@ -866,6 +900,7 @@ function checkContainer(
       title,
       synopsis,
       notes,
+      ...metadata,
       order,
       ...(status === undefined ? {} : { status }),
       ...(beforeSceneId === undefined ? {} : { beforeSceneId }),
@@ -876,7 +911,14 @@ function checkContainer(
 }
 
 function checkFolder(v: JsonRecord, at: string): Check<WikiFolder> {
-  const known = checkKeys(v, at, ["id", "name", "parentId", "order"]);
+  const known = checkKeys(v, at, [
+    "id",
+    "name",
+    "parentId",
+    "order",
+    ...Object.keys(FOLDER_FIELDS),
+    ...Object.keys(TIME_FIELDS),
+  ]);
   if (known.isErr()) return err(known.error);
   const parentId: Check<string | null> =
     v.parentId === null ? ok(null) : checkString(v.parentId, `${at}.parentId`);
@@ -885,7 +927,17 @@ function checkFolder(v: JsonRecord, at: string): Check<WikiFolder> {
     checkString(v.name, `${at}.name`),
     parentId,
     checkNumber(v.order, `${at}.order`),
-  ]).map(([id, name, parentId, order]) => ({ id, name, parentId, order }));
+    readMetadata<FolderMetadata & AuthoredTimes>(v, at, {
+      ...FOLDER_FIELDS,
+      ...TIME_FIELDS,
+    }),
+  ]).map(([id, name, parentId, order, metadata]) => ({
+    id,
+    name,
+    parentId,
+    order,
+    ...metadata,
+  }));
 }
 
 const ALIAS_KINDS = ["actor", "object", "entity"] as const;
@@ -1139,6 +1191,8 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     "bookId",
     "chapterId",
     ...SCENE_LINK_KINDS,
+    ...Object.keys(SCENE_FIELDS),
+    ...Object.keys(TIME_FIELDS),
   ]);
   if (known.isErr()) return err(known.error);
   return Result.combine([
@@ -1159,6 +1213,10 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
     checkOptionalString(v.chapter, `${at}.chapter`),
     checkOptionalString(v.bookId, `${at}.bookId`),
     checkOptionalString(v.chapterId, `${at}.chapterId`),
+    readMetadata<SceneMetadata & AuthoredTimes>(v, at, {
+      ...SCENE_FIELDS,
+      ...TIME_FIELDS,
+    }),
   ]).map(
     ([
       id,
@@ -1178,7 +1236,9 @@ function checkScene(v: JsonRecord, at: string): Check<LegacyScene> {
       chapter,
       bookId,
       chapterId,
+      metadata,
     ]) => ({
+      ...metadata,
       id,
       title,
       summary,
@@ -1534,6 +1594,8 @@ function checkStory(value: JsonValue): Check<Story> {
     "migratedEntries",
     "aliases",
     "timeline",
+    ...Object.keys(CRAFT_FIELDS),
+    ...Object.keys(TIME_FIELDS),
   ]);
   if (known.isErr()) return err(known.error);
   const eventKeys = checkEventKeys(value.timeline);
@@ -1558,6 +1620,10 @@ function checkStory(value: JsonValue): Check<Story> {
   )
     return err("scene membership does not match the story version");
   return Result.combine([
+    readMetadata<CraftMetadata & AuthoredTimes>(value, "story", {
+      ...CRAFT_FIELDS,
+      ...TIME_FIELDS,
+    }),
     checkString(value.premise, "premise"),
     checkIdentified(value.actors, "actors", checkActor),
     checkIdentified(value.drives, "drives", checkDrive),
@@ -1614,6 +1680,7 @@ function checkStory(value: JsonValue): Check<Story> {
   ])
     .map(
       ([
+        metadata,
         premise,
         actors,
         drives,
@@ -1638,6 +1705,7 @@ function checkStory(value: JsonValue): Check<Story> {
         aliases,
         timeline,
       ]): Story => ({
+        ...metadata,
         version: STORY_VERSION,
         premise,
         actors,
@@ -1877,6 +1945,14 @@ function withOrderedKeys(value: unknown): unknown {
   );
   return Object.fromEntries(
     keys.map((key) => [key, withOrderedKeys(value[key])]),
+  );
+}
+
+/** Object key order alone does not constitute an authored edit. */
+export function sameStoryRecord(a: object, b: object): boolean {
+  return (
+    a === b ||
+    JSON.stringify(withOrderedKeys(a)) === JSON.stringify(withOrderedKeys(b))
   );
 }
 

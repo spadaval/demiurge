@@ -21,6 +21,7 @@ import {
   type TimelineCommand,
 } from "../time/commands";
 import type { EventId } from "../time/timeline";
+import { stampAuthoredChange } from "./authoring";
 import {
   applyContainerCommand,
   type ContainerCommand,
@@ -29,6 +30,19 @@ import {
   sceneMembership,
   setLegacySceneChapter,
 } from "./containers";
+import {
+  ARTICLE_FIELDS,
+  type ArticleMetadata,
+  CRAFT_FIELDS,
+  type CraftMetadata,
+  FOLDER_FIELDS,
+  type FolderMetadata,
+  type MetadataPatch,
+  patchMetadata,
+  readMetadata,
+  SCENE_FIELDS,
+  type SceneMetadata,
+} from "./metadata";
 import {
   type ActorKind,
   type Article,
@@ -55,6 +69,11 @@ import { type ArticleKind, defaultFolder } from "./wiki";
 
 export type StoryCommand =
   | ContainerCommand
+  | ({ type: "setWorldMetadata" } & MetadataPatch<CraftMetadata>)
+  | ({ type: "setBookMetadata"; id: string } & MetadataPatch<CraftMetadata>)
+  | ({ type: "setArticleMetadata"; ref: Ref } & MetadataPatch<ArticleMetadata>)
+  | ({ type: "setSceneMetadata"; id: string } & MetadataPatch<SceneMetadata>)
+  | ({ type: "setFolderMetadata"; id: string } & MetadataPatch<FolderMetadata>)
   | { type: "setPremise"; premise: string }
   /**
    * `folderId` files the new actor in a World Wiki folder, null at the top;
@@ -430,6 +449,40 @@ type Checked<T> = Result<T, StoryError>;
 export function applyStoryCommand(
   story: Story,
   command: StoryCommand,
+  now?: number,
+): Result<StoryChange, StoryError> {
+  return applyStoryCommands(story, [command], now);
+}
+
+/** Compound edits stamp their final result once, so net no-ops write nothing. */
+export function applyStoryCommands(
+  story: Story,
+  commands: readonly StoryCommand[],
+  now?: number,
+): Result<StoryChange, StoryError> {
+  if (now !== undefined && (!Number.isFinite(now) || now < 0))
+    return err({
+      kind: "invalid_command",
+      command: commands[0]?.type ?? "batch",
+      message: "Mutation time must be a nonnegative finite timestamp.",
+    });
+  let next = story;
+  const problems: TimelineProblem[] = [];
+  for (const command of commands) {
+    const change = applyCommand(next, command);
+    if (change.isErr()) return err(change.error);
+    next = change.value.story;
+    problems.push(...change.value.problems);
+  }
+  return ok({
+    story: now === undefined ? next : stampAuthoredChange(story, next, now),
+    problems,
+  });
+}
+
+function applyCommand(
+  story: Story,
+  command: StoryCommand,
 ): Result<StoryChange, StoryError> {
   const refuse = (kind: Refusal, message: string) =>
     err<never, StoryError>({ kind, command: command.type, message });
@@ -539,6 +592,61 @@ export function applyStoryCommand(
       );
 
   switch (command.type) {
+    case "setWorldMetadata":
+    case "setBookMetadata":
+    case "setArticleMetadata":
+    case "setSceneMetadata":
+    case "setFolderMetadata": {
+      const { type, ...given } = command;
+      const fields =
+        type === "setWorldMetadata" || type === "setBookMetadata"
+          ? CRAFT_FIELDS
+          : type === "setArticleMetadata"
+            ? ARTICLE_FIELDS
+            : type === "setSceneMetadata"
+              ? SCENE_FIELDS
+              : FOLDER_FIELDS;
+      const patch = Object.fromEntries(
+        Object.entries(given).filter(([key]) => Object.hasOwn(fields, key)),
+      );
+      const valid = readMetadata(
+        Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)),
+        type,
+        fields,
+      );
+      if (valid.isErr()) return refuse("invalid_command", valid.error);
+      if (command.type === "setWorldMetadata")
+        return kept(patchMetadata(story, patch));
+      if (command.type === "setArticleMetadata") {
+        if (!isArticleRef(command.ref))
+          return refuse(
+            "invalid_command",
+            "Metadata needs an actor, object or entity.",
+          );
+        const ref = command.ref;
+        return resolveRefs([ref]).andThen(() =>
+          kept(
+            withArticleChange(story, ref, (article) =>
+              patchMetadata(article, patch),
+            ),
+          ),
+        );
+      }
+      const key =
+        command.type === "setBookMetadata"
+          ? "books"
+          : command.type === "setSceneMetadata"
+            ? "scenes"
+            : "folders";
+      if (!has(story[key], command.id))
+        return refuse("unknown_id", `${key} ${command.id} does not exist`);
+      return kept({
+        ...story,
+        [key]: story[key].map((record) =>
+          record.id === command.id ? patchMetadata(record, patch) : record,
+        ),
+      });
+    }
     case "setPremise":
       return kept({ ...story, premise: command.premise });
 

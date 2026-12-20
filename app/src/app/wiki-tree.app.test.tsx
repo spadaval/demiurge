@@ -537,3 +537,39 @@ test("an unchanged rename returns focus immediately and never steals it on a lat
   await until(() => treeLines(view).includes("Other"));
   expect(document.activeElement).toBe(overview);
 });
+
+test("an explicit folder default suggests new article kinds without changing existing articles", async () => {
+  const { view, services, storage } = await renderWorld();
+  await openWorldTab(view);
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  const places = story.folders.find((f) => f.name === "Places");
+  if (!places) throw new Error("Missing Places folder");
+  await act(async () => {
+    (
+      await services.bible.execute(
+        {
+          type: "setFolderMetadata",
+          id: places.id,
+          description: "Coastal things",
+          defaultKind: "object",
+        },
+        15,
+      )
+    )._unsafeUnwrap();
+  });
+  await action(view, "Places", "New article");
+  expect(labelled<HTMLSelectElement>(view, "Article kind").value).toBe(
+    "object",
+  );
+  await type(labelled(view, "Article name"), "Beacon");
+  await submit(view, "Add article");
+  const after = (await loadStory(storage))._unsafeUnwrap();
+  expect(after.objects[0]).toMatchObject({
+    name: "Beacon",
+    folderId: places.id,
+  });
+  expect(after.folders.find((f) => f.id === places.id)).toMatchObject({
+    defaultKind: "object",
+    description: "Coastal things",
+  });
+});

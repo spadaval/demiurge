@@ -18,6 +18,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -76,6 +78,103 @@ const saved = (): Story =>
   parseStory(readFileSync(file, "utf8"))._unsafeUnwrap();
 
 describe("story CLI", () => {
+  test("optional metadata uses authored times, keeps notes and premise, and no-op saves leave the file untouched", () => {
+    ok("init", "Keep premise");
+    ok("add-book", "b", "Book");
+    ok("add-actor", "a", "Mara", "--notes", "Keep notes");
+    ok("add-scene", "s", "Scene");
+    const historic = JSON.parse(readFileSync(file, "utf8"));
+    delete historic.actors[0].createdAt;
+    delete historic.actors[0].updatedAt;
+    historic.folders = [{ id: "f", name: "Places", parentId: null, order: 0 }];
+    writeFileSync(file, JSON.stringify(historic));
+    ok(
+      "set-world-metadata",
+      "--summary",
+      "World summary",
+      "--genre",
+      "Fantasy",
+      "--style",
+      "Spare",
+      "--tense",
+      "Past",
+      "--pov",
+      "Third",
+      "--era-notes",
+      "Before flood",
+    );
+    ok(
+      "set-book-metadata",
+      "b",
+      "--summary",
+      "Book summary",
+      "--genre",
+      "Mystery",
+      "--style",
+      "Lyrical",
+      "--tense",
+      "Present",
+      "--pov",
+      "First",
+      "--era-notes",
+      "After flood",
+    );
+    ok(
+      "set-article-metadata",
+      "actor:a",
+      "--summary",
+      "Keeper",
+      "--aliases",
+      "Mare,The Keeper",
+      "--tags",
+      "reef,crew",
+      "--status",
+      "Draft",
+    );
+    ok("set-scene-metadata", "s", "--tags", "arrival", "--status", "Planned");
+    ok(
+      "set-folder-metadata",
+      "f",
+      "--description",
+      "Coastal places",
+      "--default-kind",
+      "place",
+    );
+    const result = parseStory(readFileSync(file, "utf8"))._unsafeUnwrap();
+    expect(result.premise).toBe("Keep premise");
+    expect(result.createdAt).toBeNumber();
+    expect(result.updatedAt).toBeNumber();
+    expect(result.actors[0]).toMatchObject({
+      notes: "Keep notes",
+      summary: "Keeper",
+      aliases: ["Mare", "The Keeper"],
+      tags: ["reef", "crew"],
+      status: "Draft",
+    });
+    expect(result.actors[0]?.createdAt).toBeUndefined();
+    expect(result.actors[0]?.updatedAt).toBeNumber();
+    expect(result.scenes[0]).toMatchObject({
+      tags: ["arrival"],
+      status: "Planned",
+    });
+    expect(result.folders[0]).toMatchObject({
+      description: "Coastal places",
+      defaultKind: "place",
+    });
+    expect(ok("render", "--section", "craft")).toContain("Book summary");
+    expect(ok("render", "--section", "premise")).not.toContain("World summary");
+    const bytes = readFileSync(file, "utf8");
+    utimesSync(file, new Date(1000), new Date(1000));
+    ok("set-world-metadata", "--summary", "World summary");
+    ok("set-article-metadata", "actor:a", "--summary", "Keeper");
+    expect(readFileSync(file, "utf8")).toBe(bytes);
+    expect(statSync(file).mtimeMs).toBe(1000);
+    ok("set-world-metadata", "--genre", "none");
+    expect(
+      parseStory(readFileSync(file, "utf8"))._unsafeUnwrap().genre,
+    ).toBeUndefined();
+  });
+
   test("sketches a story, tries a candidate, reworks a drive and keeps a conflicting move", () => {
     ok("init", "An orphan raised by a nomad tribe leaves it.");
     expect(saved().premise).toBe(
@@ -899,7 +998,7 @@ describe("story CLI", () => {
     const wrong = cli(file, "render", "--section", "open-questions");
     expect(wrong.code).toBe(2);
     expect(wrong.stderr).toContain(
-      "no section open-questions: --section takes premise, people,",
+      "no section open-questions: --section takes premise, craft, people,",
     );
   });
 
@@ -1684,6 +1783,12 @@ describe("story CLI", () => {
     // example adds come first. Removals run on a copy, so later examples
     // still find what they refer to.
     ok(...READS.init.example);
+    // Folder commands remain a separate CLI item; this is an existing folder.
+    const seeded = JSON.parse(readFileSync(file, "utf8"));
+    seeded.folders = [
+      { id: "folder-people", name: "People", parentId: null, order: 0 },
+    ];
+    writeFileSync(file, JSON.stringify(seeded));
     ok("add-actor", "ivo", "Ivo");
     ok("add-actor", "crew", "The crew", "--kind", "organization");
     ok("add-event", "signs-on", "Ivo signs on");
