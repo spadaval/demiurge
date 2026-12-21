@@ -43,5 +43,6 @@ Verified in `app/src/story/learning.ts`, `app/src/story/scene-check.ts`, `app/sr
 
 ## Finding 3: Useful: Events known to start before opening with an unconstrained end are omitted from both `happened` and `uncertainEvents`
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 716e2c69 and verified in review 3-9gdk. Events that started earlier with an unknown end appear as uncertain. Local Chromium trials covered the storm at all three widths.
 
 In `app/src/story/scene-check.ts:209-218`, `happened` filters by `compareEvents(chronology, e.id, opens) === "before"` (requiring `e.end < opens.start`), whereas `uncertainEvents` filters by `["unordered", "contradictory"].includes(startOrder(e.id, opens))` (checking only `e.start` against `opens.start`). If an event `e1` is constrained to start strictly before `opens` via an earlier nested event (`a before opens` and `a during e1`) without bounding `e1.end`, `compareEvents(chronology, "e1", opens)` is `"unordered"` while `startOrder("e1", opens)` is `"before"`. As a result, `e1` appears in neither `happened` nor `uncertainEvents` under "What happened before opening", even though it is unknown whether `e1` finished before opening or overlaps it. Viewpoint knowledge depending on `e1` still correctly reports `"Opening knowledge uncertain"`, so this is safe to defer.
