@@ -337,3 +337,90 @@ describe("generation messages", () => {
     );
   });
 });
+
+test("read-only inspection keeps reasons, matched aliases, exclusions and exact text accessible", () => {
+  const [first, second] = assembled.breakdown.cards;
+  if (!first || !second) throw Error("Missing fixture cards");
+  const record: AssembledRecord = {
+    ...assembled,
+    breakdown: {
+      ...assembled.breakdown,
+      instruction: { text: "Full task and beat direction.", writer: null },
+      cards: [
+        {
+          ...first,
+          reasons: ["pinned", "mentioned"],
+          selection: { manualPin: true, sceneLink: true },
+          mention: { name: "the Red Queen", offset: 0 },
+        },
+        { ...second, reasons: ["pinned", "mentioned"] },
+      ],
+      bible: {
+        scene: "s",
+        cleared: ["Gone"],
+        sections: [
+          {
+            title: "Hidden",
+            text: "Excluded material",
+            size: 17,
+            pinned: false,
+            excluded: true,
+            included: false,
+          },
+        ],
+      },
+    },
+  };
+  const view = render(
+    <ContextViewer
+      record={record}
+      readOnly
+      onSelectSections={() => {
+        throw Error("must not change sections");
+      }}
+    />,
+  );
+  for (const text of [
+    "Full task and beat direction.",
+    "manually pinned",
+    "automatically linked",
+    "matched “the Red Queen”",
+    "pinned or scene-linked (older request",
+    "matched name not recorded",
+    "left out by section choice",
+    "Excluded material",
+    "Gone",
+    "Mara (Person)",
+    "Story so far: Mara walked.",
+  ])
+    expect(view.textContent).toContain(text);
+  expect(view.querySelectorAll("button, textarea, input")).toHaveLength(0);
+});
+
+test("editing labels the original assembly before Send and stored revisions keep that label", () => {
+  const view = render(<ContextViewer record={assembled} onSend={() => {}} />);
+  const user = view.querySelectorAll("textarea")[1];
+  if (!user) throw Error("Missing user message");
+  type(user, "Changed source text");
+  expect(view.textContent).toContain(
+    "Original assembly breakdown, before edits",
+  );
+});
+
+test("missing original evidence is explicit without reconstructing it", () => {
+  const revision: RevisionRecord = {
+    id: "r2",
+    documentId: "doc1",
+    createdAt: 2,
+    after: null,
+    request: chat,
+    origin: "revision",
+    parentId: "r1",
+    assembledFrom: "r1",
+  };
+  const view = render(<ContextViewer record={revision} readOnly />);
+  expect(view.textContent).toContain(
+    "original assembly breakdown is unavailable",
+  );
+  expect(view.textContent).toContain("Story so far: Mara walked.");
+});

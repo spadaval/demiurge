@@ -22,12 +22,30 @@ Let a writer diagnose an unexpected result from the request itself. Today a link
 
 ## Ready for review
 
-- [ ] In Prompt and every Write & revise preset, inspect a saved breakdown without sending again. Explain automatic links, manual pins, the actual matched name or alias and overlaps. Distinguish omitted cards, excluded sections, tight budgets, a shortened prose window and missing data. Include the full task and beat direction even when the writer instruction is null. Show which material actually went out.
-- [ ] Compare captured chat and completion payloads, order and budget choices with unchanged inputs before and after the change. Test mixed reasons, aliases, old requests with ambiguous pins, malformed additions, a fresh scene, the legacy path, JSON and Git round trips and prior readers. Do not reinterpret a past request using today's world.
-- [ ] Keep Prompt editing, retargeting, section controls and revision history. Label an earlier breakdown when text was edited. Write & revise offers a read-only explanation without a second Send. Check both surfaces by keyboard and at narrow widths. Update PRODUCT.md and DESIGN.md.
-- [ ] After a failed send or empty response, keep the assembled request available for inspection. Distinguish a failure before sending from a received response. Do not claim delivery or produce another request just to explain an attempt.
-- [ ] Run `bun run check` in app.
+- [x] In Prompt and every Write & revise preset, inspect a saved breakdown without sending again. Explain automatic links, manual pins, the actual matched name or alias and overlaps. Distinguish omitted cards, excluded sections, tight budgets, a shortened prose window and missing data. Include the full task and beat direction even when the writer instruction is null. Show which material actually went out.
+- [x] Compare captured chat and completion payloads, order and budget choices with unchanged inputs before and after the change. Test mixed reasons, aliases, old requests with ambiguous pins, malformed additions, a fresh scene, the legacy path, JSON and Git round trips and prior readers. Do not reinterpret a past request using today's world.
+- [x] Keep Prompt editing, retargeting, section controls and revision history. Label an earlier breakdown when text was edited. Write & revise offers a read-only explanation without a second Send. Check both surfaces by keyboard and at narrow widths. Update PRODUCT.md and DESIGN.md.
+- [x] After a failed send or empty response, keep the assembled request available for inspection. Distinguish a failure before sending from a received response. Do not claim delivery or produce another request just to explain an attempt.
+- [x] Run `bun run check` in app.
 
 ## Scope
 
 The context builder, request storage, shared viewer and writing tools. Keep all model inputs and the existing distinction between manual section choices and card selection. No new data sources or policy changes.
+
+## Report
+
+Prompt and every Write & revise preset now explain the stored assembly and expose its exact messages or completion text. New version 3 cards carry optional validated manual-pin and scene-link evidence without changing the existing reason vocabulary. Overlapping reasons and the saved matched alias remain visible; older ambiguous pins use neutral wording. Task and beat direction use `instruction.text`, including null writer instructions. Card text, section text, exclusions, budget omissions, window limits and missing recorded evidence are readable through native disclosures. Edited requests label the breakdown as the original assembly.
+
+Write & revise uses the shared viewer read-only, with no Send, editing or section controls. Failed and empty attempts retain their assembled record in the existing workspace slot across tab closure. Fetch boundaries distinguish a refusal before sending, unconfirmed delivery and a received response. Inspection neither gathers context nor sends or stores another request. Existing source checks, retained drafts, model retargeting, revision chains, retry behavior, Scratchpad exclusion and Trash withholding remain in place. Prompt buttons and shared disclosures have 44px minimum targets at widths up to 900px or on coarse pointers; rows wrap and opened request text remains in the document's normal scroll.
+
+Validation:
+
+- Thirty assemblies compared byte for byte against the builder at `42d59df15d10`, excluding only the new display field, then pinned as regression hashes. All thirty assembled successfully. The matrix covers chat and completion, three budgets, manual-only pins, automatic links, overlapping mentions and aliases, exclusions, fresh scenes, legacy data, full tasks and all three window limits. Requests, selection order, budget decisions and input text are unchanged.
+- The pre-change version 3 reader loaded every successful comparison request without losing any established data. Temporary baseline modules were removed. The request format remains version 3.
+- JSON export/import and Git checkpoint restore preserve exact requests, optional evidence and revision ancestry. Malformed and contradictory optional data is refused; absent old data is preserved without guessing from the current world.
+- The focused tests cover all ten presets with chat and completion, full beat directions with writer null, actual captured fetch bodies, keyboard focus, inspection without another send or assembly, and failure/empty/network/pre-send cancellation recovery in memory and IndexedDB. Existing Prompt controls and section reassembly tests pass with the native disclosure selector.
+- Full `bun run check` passed with the requested TMPDIR and NODE_OPTIONS: TypeScript, Biome (427 files), and 3,881 tests across 153 files, with zero failures. `atelier check` and `git diff --check` pass.
+
+Limits and handoff: Per the delegating lead's instructions, I ran no browser integration, server, build, independent review, deployment, external service, merge or push. The lead owns the Chromium rerun at 320/860/1400px, keyboard interaction and 44px target measurements against its baseline, plus independent review and integration. Attempt access follows the existing in-memory workspace lifetime and ends at discard/reload; stored request records are not deleted. Live providers, physical touch devices and other browsers were not exercised.
+
+Next reviewer task: Run `atelier review worldcrafter-uiqt` in a fresh thread, read mission `worldcrafter-b62u` decisions §3, reproduce the saved-request and failure claims, compare the captured request/budget invariants, and check the lead's browser results for both surfaces before recording the verdict. The implementer has not reviewed or approved its own change.

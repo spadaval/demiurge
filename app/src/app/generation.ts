@@ -82,9 +82,15 @@ export interface Slip {
  * (`generate/generator.ts`), the request slip, and what the writer is told.
  * Every command here reports failures in `notice`; none rejects.
  */
+export type RequestDelivery = "not_sent" | "unconfirmed" | "response";
 export type WritingResult =
   | { ok: true; record: AssembledRecord; text: string; model: string | null }
-  | { ok: false; problem: string };
+  | {
+      ok: false;
+      problem: string;
+      record?: AssembledRecord;
+      delivery?: RequestDelivery;
+    };
 export interface Generation {
   tryText(
     session: DocumentSession,
@@ -498,31 +504,50 @@ export function createGeneration(options: GenerationOptions): Generation {
         });
         if (prepared.isErr())
           return { ok: false, problem: describeGenerateError(prepared.error) };
-        if (signal.aborted) return { ok: false, problem: "Cancelled." };
         const record = prepared.value;
+        const refused = (problem: string): WritingResult => ({
+          ok: false,
+          record,
+          delivery: "not_sent",
+          problem,
+        });
+        if (signal.aborted) return refused("Cancelled.");
         const valid = await validateModelRequest(
           storage,
           documentId,
           record.trashState,
         );
-        if (valid.isErr())
-          return { ok: false, problem: describeGenerateError(valid.error) };
+        if (valid.isErr()) return refused(describeGenerateError(valid.error));
         // Assembly and storage reads may yield while the writer edits.
         if (guard && (!(await guard.authorize()) || !guard.current()))
-          return {
-            ok: false,
-            problem:
-              "The original passage or its ownership has changed. Select the passage and try again.",
-          };
-        if (signal.aborted) return { ok: false, problem: "Cancelled." };
+          return refused(
+            "The original passage or its ownership has changed. Select the passage and try again.",
+          );
+        if (signal.aborted) return refused("Cancelled.");
+        let delivery: RequestDelivery = "not_sent";
         const reply = await send(target, record.request, {
           signal,
           onDelta: (d) => onText(d.text),
-          ...(options.fetch ? { fetch: options.fetch } : {}),
+          fetch: async (url, init) => {
+            delivery = "unconfirmed";
+            const response = await (options.fetch ?? globalThis.fetch)(
+              url,
+              init,
+            );
+            delivery = "response";
+            return response;
+          },
         });
-        if (reply.isErr()) return { ok: false, problem: reply.error.message };
+        if (reply.isErr())
+          return { ok: false, record, delivery, problem: reply.error.message };
         const text = reply.value.text.trim();
-        if (!text) return { ok: false, problem: "The model returned no text." };
+        if (!text)
+          return {
+            ok: false,
+            record,
+            delivery,
+            problem: "The model returned no text.",
+          };
         return {
           ok: true,
           record,

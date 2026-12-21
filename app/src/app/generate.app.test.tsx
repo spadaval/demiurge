@@ -1082,7 +1082,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
         "[aria-label='Story bible sections'] li",
       ) ?? []),
     ].map((li) => [
-      li.querySelector("span")?.textContent ?? "",
+      li.querySelector("summary")?.textContent ?? "",
       li.getAttribute("data-included"),
     ]);
   const system = () =>

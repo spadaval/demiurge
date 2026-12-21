@@ -2218,6 +2218,7 @@ a {
 
 .context-viewer-bible li {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 12px;
 }
@@ -6009,5 +6010,48 @@ output.trash-moved {
     align-items: center;
     min-height: 44px;
     max-width: 100%;
+  }
+}
+
+/* The same saved explanation appears in Prompt and Write & revise. */
+.context-viewer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.context-viewer .context-viewer-sent {
+  max-height: none;
+  overflow: visible;
+}
+.context-viewer-cards details {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.context-viewer-cards summary {
+  cursor: pointer;
+}
+.context-viewer-part summary {
+  flex-wrap: wrap;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .request-slip button,
+  .context-viewer button,
+  .context-viewer summary,
+  .writing-body > article > details > summary {
+    min-height: 44px;
+  }
+  .request-slip button,
+  .context-viewer button {
+    min-width: 44px;
+  }
+  .context-viewer summary {
+    box-sizing: border-box;
+    padding-block: 12px;
+  }
+  .context-viewer-part summary {
+    align-items: center;
+  }
+  .context-viewer-section-actions {
+    flex-wrap: wrap;
+    white-space: normal;
   }
 }

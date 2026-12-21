@@ -171,6 +171,8 @@ export type CardChoice = {
   entry: string;
   title: string;
   reasons: CardReason[];
+  /** Display evidence only. Legacy "pinned" covers both claims. */
+  selection?: { manualPin: boolean; sceneLink: boolean };
   /** The name found nearest the cursor, at `offset` in the window text. */
   mention: { name: string; offset: number } | null;
   text: string;
@@ -409,6 +411,10 @@ export function buildContext(
           entry: id,
           title: entry.title,
           reasons: ["pinned"],
+          selection: {
+            manualPin: true,
+            sceneLink: !!entry.wiki?.linkedToScene,
+          },
           mention: null,
           text,
           size: measure.size(text),
@@ -439,6 +445,7 @@ export function buildContext(
           entry: entry.documentId,
           title: entry.title,
           reasons: ["pinned"],
+          selection: { manualPin: false, sceneLink: true },
           mention: null,
           text,
           size: measure.size(text),
@@ -462,6 +469,7 @@ export function buildContext(
           entry: entry.documentId,
           title: entry.title,
           reasons: ["mentioned"],
+          selection: { manualPin: false, sceneLink: false },
           mention: { name: mention.name, offset: mention.offset },
           text,
           size: measure.size(text),

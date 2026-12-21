@@ -429,6 +429,19 @@ function parseCard(value: JsonValue): CardChoice | null {
   ) {
     return null;
   }
+  let selection: CardChoice["selection"];
+  if (value.selection !== undefined) {
+    const stored = value.selection;
+    if (
+      !isRecord(stored) ||
+      !isBoolean(stored.manualPin) ||
+      !isBoolean(stored.sceneLink) ||
+      (stored.manualPin || stored.sceneLink) !==
+        value.reasons.includes("pinned")
+    )
+      return null;
+    selection = { manualPin: stored.manualPin, sceneLink: stored.sceneLink };
+  }
   let mention: CardChoice["mention"] = null;
   if (value.mention !== null) {
     const { mention: stored } = value;
@@ -445,6 +458,7 @@ function parseCard(value: JsonValue): CardChoice | null {
     entry: value.entry,
     title: value.title,
     reasons: value.reasons.filter(isReason),
+    ...(selection === undefined ? {} : { selection }),
     mention,
     text: value.text,
     size: value.size,
