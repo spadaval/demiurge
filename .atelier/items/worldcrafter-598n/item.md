@@ -11,6 +11,7 @@ labels:
 priority: medium
 blocked_by:
 - worldcrafter-221a
+- worldcrafter-70wn
 implementers: []
 ready: null
 trivial: null
