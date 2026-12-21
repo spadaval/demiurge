@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tcct
 title: Discuss only the chosen Scratchpad text and keep excerpts separate
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-cpz8
 - worldcrafter-6fs0
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Afc475c91-a0ad-4189-8f40-d58a38a82c1c%3Adelegate-task%3A44db7375-d2c0-451a-b6e2-009dcd1710dc
 ready: null
 trivial: null
 caused_by: null
