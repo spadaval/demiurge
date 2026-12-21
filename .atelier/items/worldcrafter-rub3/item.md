@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-rub3
 title: Show the current manuscript total on World home as writing changes
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-skjo
 - worldcrafter-pdd6
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa931aa2b-644c-4b5a-93ef-5b2525ac36c9%3Adelegate-task%3A32bc448f-c15a-4d16-80d3-834a64c2b25c
 ready: null
 trivial: null
 caused_by: null
