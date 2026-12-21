@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-g7yj
 title: Recheck saved decisions before retrying a write after reconnect
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa35192fb-da70-426b-8bb8-d63f1327c956%3Adelegate-task%3A832f6f26-deb0-40a4-9caa-930de0ef64b2
 ready: null
 trivial: null
 caused_by: null
