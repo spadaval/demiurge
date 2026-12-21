@@ -98,10 +98,19 @@ export function AppProviders({
   children: ReactNode;
 }) {
   useEffect(() => {
-    const invalidate = () => services.reviews.invalidate();
+    const invalidate = () => {
+      services.reviews.invalidate();
+      services.documentWork.depart();
+    };
+    services.documentWork.restore();
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) services.documentWork.restore();
+    };
     window.addEventListener("pagehide", invalidate);
+    window.addEventListener("pageshow", restore);
     return () => {
       window.removeEventListener("pagehide", invalidate);
+      window.removeEventListener("pageshow", restore);
       invalidate();
     };
   }, [services]);

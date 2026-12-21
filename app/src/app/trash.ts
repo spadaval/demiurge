@@ -46,6 +46,7 @@ import {
   type ArticleDrafts,
   type ArticleSubject,
   articleDraftKey,
+  pendingArticleDocument,
 } from "./article-drafts";
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
@@ -449,6 +450,27 @@ export function createTrash(input: TrashInput) {
       message: text,
     });
 
+  // loadStory joins the serialized writer queue. Refuse a click made during
+  // an affected operation now, even if that operation settles before the read.
+  // The complete graph is checked again by prepare after the queue drains.
+  const activeDocumentOperation = (target: TrashIdentity) => {
+    const state = bible.state.get();
+    const documents =
+      target.kind === "document"
+        ? new Set([target.id])
+        : state.kind === "ready"
+          ? removedDocuments(state.story, target)
+          : new Set<string>();
+    const article = articleOf(target);
+    const pendingDocument = article
+      ? pendingArticleDocument(articleDrafts.links.get(), article)
+      : undefined;
+    if (pendingDocument) documents.add(pendingDocument);
+    return input.documentWork.busy(documents)
+      ? "Finish or stop this document's operation before moving it to Trash."
+      : null;
+  };
+
   /**
    * The store's removal guard (`registerTrashGuard`), for every removal
    * through the bible's storage, the writer's or an agent's.
@@ -459,6 +481,8 @@ export function createTrash(input: TrashInput) {
     const target = removalTarget(command);
     if (target === null)
       return okAsync({ async afterCommit() {}, async rollback() {} });
+    const active = activeDocumentOperation(target);
+    if (active) return refuse(command, active);
     if (input.generation.isBusy())
       return refuse(
         command,
@@ -622,6 +646,9 @@ export function createTrash(input: TrashInput) {
     prepare,
     /** Moves one identity to Trash, as the writer asked. */
     async remove(target: TrashIdentity, name: string): Promise<RemovalResult> {
+      const active = activeDocumentOperation(target);
+      if (active)
+        return { ok: false, problem: { message: active, blockers: [] } };
       const busy = competing();
       if (busy) return { ok: false, problem: { message: busy, blockers: [] } };
       if (removing.get().size > 0)

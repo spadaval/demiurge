@@ -1,7 +1,7 @@
-# Return to unfinished writing
+# Return to unfinished document work
 
-Write & revise belongs to the current world, checked-out version and document,
-not the mounted toolbar. `createDocumentWork` lives in `AppServices`; each tool
+Write & revise and Bookkeeping belong to the current world, checked-out version
+and document, not the mounted toolbar. `createDocumentWork` lives in `AppServices`; each tool
 owns a separate typed slot. The registry stores data and operation counts. A
 request or mutation holds the workspace's existing session. Idle directions,
 previews and errors release that hold, so closing every view disposes the editor
@@ -13,8 +13,12 @@ A slot declares pending work and active operations independently. World home lis
 pending slots with the current owner title and opens their tool directly, using
 the World Article route for owned articles. The collapsed toolbar marks pending
 work. Explicit discard resets only that slot, and refuses during its operations.
-Bookkeeping can use its own `bookkeeping` slot; retaining its actual review payload
-and its validation contract belongs to worldcrafter-gs2x.
+Bookkeeping uses its own `bookkeeping` slot for the original review and immutable
+approvals, suggestion states, progress, Stop and errors. It keeps Auto consent,
+usage count, last-run time and last-reviewed fingerprint in the same slot. Discard
+clears only that tool’s result, preserving the automatic allowance and cooldown.
+Applying or dismissing every suggestion releases pending guards while retaining
+the completed result until discard or reload.
 
 Selection is captured only while Write & revise is visible. The retained quote is
 the displayed and sent excerpt; selection alone does not create pending work.
@@ -62,8 +66,10 @@ Keep likewise records an attempted apparatus mutation and retries its existing
 sidecars rather than creating another alternative. A refusal before mutation does
 not consume the action.
 
-Trash refuses affected operations. Idle work permits removal when the existing
-summary, title, plan, generation and save guards allow it. A failed removal leaves
+Trash refuses affected operations at request time before `loadStory` joins the
+writer queue, then checks the complete graph again before the removal commits.
+It does not block unrelated document work. Idle work permits removal when the
+existing summary, title, plan, generation and save guards allow it. A failed removal leaves
 its target valid. A successful removal hides the payload and invalidates its old
 target permanently. World home offers only restore guidance and discard while
 it is in Trash. Restoration makes the draft available for copy or discard and a
@@ -87,8 +93,9 @@ writing; concurrent and sequential Insert; failed document/provenance writes,
 session retries and lost acknowledgements; alternative-save retry; same-ID edits,
 missing blocks, range splits and moves, changed beats, alternative activation and
 ownership; anchored sources with empty excerpts; failed removal, successful
-removal, restoration and orphan discard. Separate pending-review test data proves
-independent payloads and guards without retaining Bookkeeping itself.
+removal, restoration and orphan discard. The earlier synthetic pending-review
+fixture remains as a registry test; actual Bookkeeping reviews now exercise the
+independent slots too.
 
 Rendered shell cases cover World home recovery, both split focus orders for each
 source kind, one live editor, retained directions/actions/drafts, held responses,
@@ -118,7 +125,7 @@ before use and during assembly, and a valid failed-Keep retry followed by Insert
 The new cases fail 22 times against the prior runtime, with two valid-retry controls
 passing. The unchanged 71 prior tests plus these cases pass 95 tests.
 
-The required `bun run check` in `app` passes typecheck, Biome and 3,705 tests
+The required `bun run check` in `app` passes typecheck, Biome and 3,737 tests
 across 150 files, using the task's requested
 `TMPDIR` and `NODE_OPTIONS=--max-old-space-size=4096`. `atelier check` validates the
 records and descriptors, and `git diff --check` reports no whitespace errors.
@@ -126,3 +133,63 @@ records and descriptors, and `git diff --check` reports no whitespace errors.
 These are local automated trials. The parent mission owns Chromium integration
 trials at 320, 860 and 1400 pixels and independent review. This item does not verify
 live providers, physical phones, Safari, deployed workers or cross-device sync.
+
+## Retained Bookkeeping
+
+`bookkeeping-work.ts` owns collection and Apply independently of React. Both run
+inside a document-work operation that holds the existing workspace session.
+Only an operation captures the session; an idle slot contains data and releases
+its editor after its last tab closes. Reopening uses the current session and
+checks the original fingerprint, branches, ownership and fields at the existing
+guarded approval boundary, including reconnect retries. A new review cannot
+authorize callbacks from the superseded review. Apply status survives a held
+commit acknowledgement and a hidden toolbar without repeating the write.
+
+The tool reads authoritative passage state itself. Loading, failed and unreadable
+branch annotations disable Review and Apply, including re-review recovery buttons.
+A loading branch list never counts as an empty list. Collection checks readiness
+before capturing its source and again in the held session. Apply checks it at the
+guarded write boundary and on reconnect. Loading has a wait message; failed or
+unreadable branches direct the writer to reopen or resolve Outline & versions.
+Neither is called a prose edit. The same review remains usable if the same
+alternatives become ready; changed alternatives still require another review.
+
+Apply and Dismiss accept only the exact current suggestion in pending or error
+state. Dismissed and applied states are terminal. Old rendered buttons cannot
+act on a superseding review that reuses a suggestion ID, including Clear review.
+A genuine save error still permits receipt-aware retry. Request-time Trash
+checks also include a matching first article document in `articleDrafts.links`
+before its owner link appears in the bible; unrelated owners remain removable.
+
+`AppProviders` advances a document-work page lifetime on pagehide or service
+departure, even with no mounted Bookkeeping component. It aborts old collection
+callbacks and permanently refuses that lifetime’s approvals. Persisted pageshow
+allows deliberate fresh review. The notice distinguishes changed source, removal
+and page restoration. A remount alone does not advance the page lifetime.
+
+Auto remains off until selected. New prose edits schedule it only in a mounted
+tool; unmount and pagehide cancel pending idle timers. A running request survives
+tool unmount, and its session subscription cancels an automatic run if prose
+changes offscreen. Return, enabling Auto and discard never send on their own.
+The default three-run cap and 60-second interval belong to the document slot,
+not the toolbar, so tab trips and discard cannot replenish them.
+
+Regression tests in `app/src/app/bookkeeping.test.tsx` cover memory and fake
+IndexedDB scene/article recovery after last-tab closure and editor replacement,
+held collection and Stop, held Apply acknowledgements, request-time Trash
+refusal through writer and direct command paths, unrelated removal, idle removal
+and restoration, failed-removal rollback, superseded callbacks, independent
+Write & revise discard, Home routing and collapsed markers, page restoration
+without a false prose-change claim, Auto limits across remount and discard,
+world isolation and read-only refusal. The 99 Bookkeeping tests include the
+original 21 cases, 32 recovery cases and 46 revision cases. The revision cases
+cover loading, failed and unreadable replacement-session annotations, unchanged
+and equal-text changed alternatives, direct collection and Apply refusal,
+same-tick Dismiss/Apply, terminal states, old rendered buttons during publication,
+pending first article links on both Trash paths, and guarded preparation/reconnect
+rechecks with valid retries. The existing approval, Write & revise and Trash
+suites retain their original checks.
+
+These are local simulated tests. The lead owns Chromium integration trials and
+independent review. No live model, phone, Safari, worker deployment or
+cross-device sync was exercised. No unsent work is made durable.
