@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-pdd6
 title: Count written words without counting Markdown syntax
-status: in_review
+status: approved
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
