@@ -41,6 +41,7 @@ export function HomePage() {
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
+  const creating = useStore(manuscript.creation);
   const documents = useStore(workspace.documents);
   const links = useStore(articleDrafts.links);
   const navigate = useNavigate();
@@ -98,6 +99,7 @@ export function HomePage() {
                 type="button"
                 className={resume ? "button" : "button button-primary"}
                 disabled={state.kind !== "ready"}
+                aria-disabled={creating.pending || undefined}
                 onClick={() => void newScene()}
               >
                 <FilePlus2 size={17} />

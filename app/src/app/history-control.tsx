@@ -27,6 +27,8 @@ export function generating(services: AppServices) {
 export function preventSwitch(services: AppServices) {
   if (generating(services))
     return "Finish or stop generation before switching versions.";
+  if (services.manuscript.creation.get().pending)
+    return "Finish opening the scene before switching versions.";
   const { talk } = services;
   const pending = pendingPageFields(services);
   if (pending)

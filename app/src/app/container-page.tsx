@@ -1,6 +1,8 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { activeStory } from "~/story/trash";
+import type { CommandError } from "~/workspace/workspace";
+import { describeCommandError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import type { ManuscriptEntry, SceneRow } from "./manuscript";
 import {
@@ -10,6 +12,7 @@ import {
   containerValue,
 } from "./manuscript-pages";
 import { PageFieldEditor } from "./page-field-editor";
+import { useNewScene } from "./rail";
 import { type ContainerKind, containerTab, tabRoute } from "./tab-routes";
 
 export function ContainerPage({
@@ -25,6 +28,11 @@ export function ContainerPage({
   const manuscriptState = useStore(manuscript.state);
   const readProblem = useStore(bible.error);
   const pending = useStore(manuscriptPages.pendingNames);
+  const creating = useStore(manuscript.creation);
+  const [creationProblem, setCreationProblem] = useState<CommandError | null>(
+    null,
+  );
+  const newScene = useNewScene(setCreationProblem);
   const drafts = [...CONTAINER_FIELDS, ...(kind === "book" ? BOOK_FIELDS : [])];
   // Observe every field even in the unavailable state, so saving/discard stays live.
   const edits = drafts.map(([key, label]) => ({
@@ -166,6 +174,18 @@ export function ContainerPage({
       </details>
       {!workspace.readOnly && (
         <div className="collection-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={!!parentId && !parent}
+            aria-disabled={creating.pending || undefined}
+            onClick={() => {
+              setCreationProblem(null);
+              void newScene({ kind, id });
+            }}
+          >
+            New scene
+          </button>
           {kind === "book" && (
             <button
               type="button"
@@ -192,6 +212,9 @@ export function ContainerPage({
           </button>
         </div>
       )}
+      {creationProblem && (
+        <p role="alert">{describeCommandError(creationProblem)}</p>
+      )}
       {view?.ungrouped && (
         <output>
           Book and chapter assignments conflict. Scenes are shown in manuscript
@@ -204,7 +227,7 @@ export function ContainerPage({
           <h2>In this {kind}</h2>
           {entries.length === 0 ? (
             <p className="home-caption">
-              This {kind} is empty. Plan{" "}
+              This {kind} is empty. Start a new scene or plan{" "}
               {kind === "book" ? "a chapter or " : ""}a scene to begin.
             </p>
           ) : (

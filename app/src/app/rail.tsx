@@ -1,9 +1,4 @@
-import {
-  Link,
-  useNavigate,
-  useRouterState,
-  useSearch,
-} from "@tanstack/react-router";
+import { Link, useRouterState, useSearch } from "@tanstack/react-router";
 import {
   File,
   FilePlus2,
@@ -25,6 +20,7 @@ import {
 } from "react";
 import { storyContradictions } from "~/story/contradictions";
 import { isScratchpadId } from "~/story/scratchpad-id";
+import type { SceneDestination } from "~/story/store";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
 import { worldInbox } from "~/talk/inbox";
 import { activeTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
@@ -222,6 +218,7 @@ function StorySection({
   const { bible, manuscript, workspace, sidebar } = useServices();
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
+  const creating = useStore(manuscript.creation);
   const view = state.kind === "ready" ? state.view : null;
   const newScene = useNewScene(onError);
   const editing = useStore(sidebar).planTarget;
@@ -285,6 +282,7 @@ function StorySection({
             className="rail-action"
             onClick={() => void newScene()}
             disabled={view === null}
+            aria-disabled={creating.pending || undefined}
           >
             <FilePlus2 size={16} aria-hidden="true" />
             New scene
@@ -301,17 +299,13 @@ function StorySection({
   );
 }
 
-/** Makes a scene at the end of the manuscript and opens it. */
+/** Creation owns its pane and late completion; the router follows workspace tabs. */
 export function useNewScene(onError: (error: CommandError) => void) {
   const { manuscript } = useServices();
-  const navigate = useNavigate();
-  return async () => {
-    const created = await manuscript.createScene();
-    if (created.isErr()) return onError(created.error);
-    await navigate({
-      to: "/doc/$documentId",
-      params: { documentId: created.value.documentId },
-    });
+  return async (destination?: SceneDestination) => {
+    const created = await manuscript.createScene(destination);
+    if (created.isErr() && !manuscript.creation.get().saved)
+      onError(created.error);
   };
 }
 

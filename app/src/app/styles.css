@@ -5722,6 +5722,8 @@ form.settings .settings-actions {
   .article-create :is(button, select),
   .article-summary :is(button, textarea),
   .article-saved .button,
+  .scene-creation-notice .button,
+  .title-field,
   .report-start .button,
   .report-add .button {
     min-height: 44px;

@@ -514,8 +514,9 @@ const reports = {
 
 function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
   const { writable, edit, pending } = useBibleEdits();
-  const { articles } = useServices();
+  const { articles, manuscript } = useServices();
   const creating = useStore(articles.creation);
+  const creatingScene = useStore(manuscript.creation);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   useReloadGuard(
@@ -594,7 +595,11 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
             type="button"
             className={empty ? "button button-primary" : "button"}
             disabled={pending}
-            aria-disabled={(view === "cast" && creating.pending) || undefined}
+            aria-disabled={
+              (view === "cast" && creating.pending) ||
+              (view === "reader-order" && creatingScene.pending) ||
+              undefined
+            }
             onClick={() =>
               view === "cast"
                 ? void articles.create({ kind: "person" })

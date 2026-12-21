@@ -74,6 +74,7 @@ import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
+import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
 import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
@@ -786,6 +787,7 @@ function Pane({
             <Notices />
             {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
             <GenerationNotice />
+            <SceneCreationProblem />
             {message && (
               <p
                 className={

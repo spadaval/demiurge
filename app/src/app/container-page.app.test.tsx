@@ -839,3 +839,164 @@ for (const width of [320, 860]) {
     }
   });
 }
+
+test("chapter creation fills its own empty boundary while book creation stays a direct child", async () => {
+  const f = await render({ path: "/chapter?id=empty" });
+  await act(async () => button(page(), "New scene").click());
+  await until(() => !!view.querySelector(".prose"));
+  const first = (await loadStory(f.storage))._unsafeUnwrap();
+  const scene = first.scenes.find((s) => s.documentId);
+  expect(scene?.chapterId).toBe("empty");
+  expect(scene?.bookId).toBe(ID);
+  expect(first.scenes.map((s) => s.id)).toEqual([
+    "first",
+    "direct",
+    scene?.id ?? "",
+    "last-scene",
+    "removed",
+    "root-scene",
+    "loose",
+  ]);
+  expect(view.querySelector(".scene-number")?.textContent).toBe("3.1");
+  await act(async () => f.router.navigate({ to: "/book", search: { id: ID } }));
+  await act(async () => button(page(), "New scene").click());
+  await until(
+    () =>
+      f.services.manuscript.state.get().kind === "ready" &&
+      view.querySelector(".scene-number")?.textContent === "6.1",
+  );
+  const second = (await loadStory(f.storage))._unsafeUnwrap();
+  const direct = second.scenes.find((s) => s.documentId && s.id !== scene?.id);
+  expect(direct?.bookId).toBe(ID);
+  expect(direct?.chapterId).toBeUndefined();
+  expect(second.scenes.map((s) => s.id)).toEqual([
+    "first",
+    "direct",
+    scene?.id ?? "",
+    "last-scene",
+    "removed",
+    direct?.id ?? "",
+    "root-scene",
+    "loose",
+  ]);
+  await render({
+    storage: f.storage,
+    tabs: f.tabs,
+    seed: false,
+    path: "/chapter?id=empty",
+  });
+  expect(page().textContent).toContain("Scene 3.1");
+  expect(page().textContent).not.toContain("SECRET");
+});
+
+test("editing a synopsis during a held committed creation keeps the book and offers its saved scene", async () => {
+  const base = createMemoryStorage();
+  const gate = deferred();
+  let held = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      base.batch(writes).andThen((result) => {
+        if (!writes.some((w) => w.kind === "saveDocument"))
+          return okAsync(result);
+        held = true;
+        return ResultAsync.fromSafePromise(gate.promise).map(() => result);
+      }),
+  };
+  const f = await render({ storage });
+  const trigger = button(page(), "New scene");
+  await act(async () => {
+    trigger.focus();
+    trigger.click();
+  });
+  await until(() => held);
+  const synopsis = control<HTMLTextAreaElement>(page(), "Synopsis");
+  await act(async () => synopsis.focus());
+  await type(synopsis, "Keep editing here");
+  await act(async () => gate.resolve());
+  await until(() => !f.services.manuscript.creation.get().pending);
+  expect(f.router.state.location.pathname).toBe("/book");
+  expect(document.activeElement).toBe(synopsis);
+  expect(synopsis.value).toBe("Keep editing here");
+  const saved = f.services.manuscript.creation.get().saved;
+  expect(saved).not.toBeNull();
+  expect(button(view, "Open saved scene")).toBeDefined();
+  // A normally completed departure is an independent new request, not retry.
+  await act(async () => button(page(), "New scene").click());
+  await until(() => !f.services.manuscript.creation.get().pending);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(2);
+  expect(f.router.state.location.pathname).not.toBe(`/doc/${saved}`);
+});
+
+for (const width of [320, 860]) {
+  test(`New scene closes the phone drawer and selects its title at ${width}px`, async () => {
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setViewport(size: { width: number; height: number }): void };
+    };
+    happyDOM.setViewport({ width, height: 900 });
+    try {
+      const f = await render();
+      const toggle = view.querySelector<HTMLButtonElement>(".rail-toggle");
+      if (!toggle) throw Error("Missing drawer toggle");
+      await act(async () => toggle.click());
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(true);
+      await act(async () =>
+        button(view.querySelector(".rail") ?? view, "New scene").click(),
+      );
+      await until(
+        () => !!view.querySelector('.document-head input[aria-label="Title"]'),
+      );
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(false);
+      const title = control<HTMLInputElement>(view, "Title");
+      expect(document.activeElement).toBe(title);
+      expect([title.selectionStart, title.selectionEnd]).toEqual([
+        0,
+        title.value.length,
+      ]);
+      expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(
+        1,
+      );
+    } finally {
+      happyDOM.setViewport({ width: 1024, height: 900 });
+    }
+  });
+}
+
+test("a stale page refuses a removed parent and follows a chapter's current stored book", async () => {
+  const f = await render({ path: "/chapter?id=empty" });
+  const initial = (await loadStory(f.storage))._unsafeUnwrap();
+  (
+    await saveStory(f.storage, {
+      ...initial,
+      chapters: initial.chapters.map((c) => {
+        if (c.id !== "empty") return c;
+        const { bookId: _parent, ...root } = c;
+        return root;
+      }),
+    })
+  )._unsafeUnwrap();
+  // The page still has the old book. The serialized creation checks the current chapter.
+  await act(async () => button(page(), "New scene").click());
+  await until(() => !!view.querySelector(".prose"));
+  const created = (await loadStory(f.storage))
+    ._unsafeUnwrap()
+    .scenes.find((s) => s.documentId);
+  expect(created?.chapterId).toBe("empty");
+  expect(created?.bookId).toBeUndefined();
+  await act(async () => f.router.navigate({ to: "/book", search: { id: ID } }));
+  const current = (await loadStory(f.storage))._unsafeUnwrap();
+  (
+    await saveStory(f.storage, {
+      ...current,
+      books: current.books.filter((b) => b.id !== ID),
+    })
+  )._unsafeUnwrap();
+  await act(async () => button(page(), "New scene").click());
+  expect(page().textContent).toContain("The chosen book is unavailable");
+  expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
+});
