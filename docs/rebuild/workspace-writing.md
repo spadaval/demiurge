@@ -117,12 +117,19 @@ and does not handle or cancel the input. At compositionstart it also
 synchronizes the current editor selection before Slate’s composing-state
 render can restore a stale caret or delete an old expanded selection. Both
 hooks skip Android, leaving its input manager in charge. Already-composing
-input, different replacement targets and other input types stay with Slate. No timer, dependency patch or
-persistence change is involved. The isolated native-input fixture withholds
-selectionchange and uses the installed Slate listener. It supplies the native
-DOM mutation when Slate allows native insertion, explicitly models composing
-state and verifies caret, subsequent input, Undo/Redo and links. Initial
-composition covers both collapsed and expanded stale selections. Separate
-negative controls disable only the corresponding hook and reproduce each
-failure. An Android fixture checks that neither hook changes its selection. These are event-order regressions,
-not a physical IME or browser-layout trial; Chromium reruns belong to the lead.
+input, different replacement targets and other input types stay with Slate.
+
+The editor can also be ahead of the browser. When a second event arrives
+before React renders the previous edit, the DOM still shows the old text
+and caret. Both hooks leave Slate’s selection alone while its node map is
+dirty. Keep the direct `slate-dom` dependency aligned with Plate so the
+hooks read the same `IS_NODE_MAP_DIRTY` map that Slate updates.
+
+The isolated input fixture withholds `selectionchange` and uses Slate’s
+installed listener. It supplies the DOM mutation for native insertion and
+checks the caret, composition, subsequent typing, Undo, Redo and links.
+Separate controls disable each hook and reproduce the stale selection.
+The Android fixture checks that neither hook changes its selection.
+To exercise the opposite event order, the fixture sends consecutive digits,
+punctuation, Backspace and typing, and Enter followed by typing or composition
+within a single React batch. Check both the resulting text and the caret.

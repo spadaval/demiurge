@@ -258,6 +258,55 @@ try {
     );
   }
 
+  // One React batch keeps the DOM at the previous edit until act returns.
+  // The next input must use the range Slate has already advanced.
+  await reset();
+  await act(async () => {
+    domSelect(7);
+    type("1");
+    type("2");
+    type("3");
+  });
+  assert.equal(NodeApi.string(editor), "Copper 123bells rang.");
+  assert.deepEqual(editor.selection?.anchor, point(10));
+
+  await reset();
+  await act(async () => {
+    domSelect(0);
+    type("X");
+    type("!");
+  });
+  assert.equal(NodeApi.string(editor), "X!Copper bells rang.");
+  assert.deepEqual(editor.selection?.anchor, point(2));
+
+  await reset();
+  await act(async () => {
+    domSelect(7);
+    input("", { inputType: "deleteContentBackward" });
+    type("X");
+  });
+  assert.equal(NodeApi.string(editor), "CopperXbells rang.");
+  assert.deepEqual(editor.selection?.anchor, point(7));
+
+  for (const composingNext of [false, true]) {
+    await reset();
+    await act(async () => {
+      domSelect(7);
+      input("", { inputType: "insertParagraph" });
+      if (composingNext) composition("compositionstart");
+      else type("X");
+    });
+    assert.deepEqual(
+      editor.children.map((block) => NodeApi.string(block)),
+      ["Copper ", composingNext ? "bells rang." : "Xbells rang."],
+    );
+    assert.deepEqual(
+      editor.selection?.anchor,
+      point(composingNext ? 0 : 1, [1, 0]),
+    );
+    if (composingNext) await act(async () => composition("compositionend"));
+  }
+
   // A target different from the visible caret belongs to the browser (for
   // example an extension replacing a word). Slate must restore that caret.
   for (const inputType of ["insertText", "insertReplacementText"]) {

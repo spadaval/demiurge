@@ -1,5 +1,6 @@
 import { IS_ANDROID, RangeApi, type SlateEditor } from "platejs";
 import { createPlatePlugin } from "platejs/react";
+import { IS_NODE_MAP_DIRTY } from "slate-dom";
 
 /** Home/End can move the browser caret before selectionchange reaches Slate.
  * Slate then inserts at the input target but restores its old selection. Sync
@@ -53,6 +54,11 @@ export const InputSelectionPlugin = createPlatePlugin({
 });
 
 function currentSelection(editor: SlateEditor) {
+  // Until React renders Slate's last edit, the DOM still points at the
+  // previous text and caret. Use Slate's own guard for both input paths.
+  // Plate wraps the editor type but uses the same object as Slate's map key.
+  const key = editor as unknown as Parameters<typeof IS_NODE_MAP_DIRTY.get>[0];
+  if (IS_NODE_MAP_DIRTY.get(key)) return;
   const selection = editor.api.getWindow()?.getSelection();
   return selection?.rangeCount === 1 &&
     editor.api.hasEditableTarget(selection.anchorNode) &&

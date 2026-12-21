@@ -123,6 +123,37 @@ sync and deployed workers are outside these local unit tests. No dependency
 patch, retry, delay, weakened check, live service, model request, build, server,
 watch, delegation, independent review, merge, push or deployment was used.
 
+### Revision for round 3
+
+The second review caught the opposite ordering of browser and editor updates.
+With three inputs in one render batch, the second and third digits went to the
+old caret. The mounted regression produced “Copper 321bells rang.” before
+the fix. Both hooks now use Slate’s own `IS_NODE_MAP_DIRTY` check. They
+leave the editor selection alone until the DOM reflects the edit.
+The app directly declares the same `slate-dom` 0.124.0 that Plate already
+uses, so the hooks share its map. No installed package, resolved version
+or dependency source changed.
+
+The mounted fixture checks text and caret after consecutive digits, X then
+punctuation at the start, Backspace then typing, and Enter followed by typing
+or composition. The same five sequences failed on the previous submission at
+each of 320, 860 and 1,400 pixels in Chromium. All 15 passed with the guard.
+These probes dispatch several input events before the DOM updates. They
+check the browser target during dispatch and verify text and caret after
+rendering. All 72 rapid Home and typing trials, 18 keyboard range changes,
+18 simulated composition ranges and three editing and reload cycles with
+links, Undo and Redo also passed.
+
+The lead checked 350 page visits, six toolbar and caret layouts, six mirror
+inspections, scene navigation, pending validation alongside missing writing,
+and focus after retry. Removal took the 28-word manuscript to 24 words.
+Restoring it returned the total to 28 after reload at each width. Three JSON
+backups preserved the source documents and story records. The focused run
+passed 198 tests across nine files. The full check passed TypeScript, Biome
+and 4,061 tests across 162 files. These local trials cover simulated input in Chromium.
+Physical keyboards and input methods, phones, Safari, live sync and deployed
+workers remain unverified.
+
 ### Responses
 
 - 1-2366.1: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
