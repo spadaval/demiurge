@@ -7,6 +7,7 @@ import {
   MessagesSquare,
   SlidersHorizontal,
 } from "lucide-react";
+import { useRef, useState } from "react";
 import { wikiTree } from "~/story/wiki";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { homeRecents, type RecentWriting } from "./home-recents";
@@ -449,6 +450,38 @@ function ManuscriptTotal() {
   const { writing, workspace } = useServices();
   const state = useStore(writing.state);
   const label = workspace.readOnly ? "Saved manuscript" : "Current manuscript";
+  const [busy, setBusy] = useState<"refresh" | "retry" | null>(null);
+  const [retryOffered, setRetryOffered] = useState(false);
+  const running = useRef(false);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const run = async (action: "refresh" | "retry") => {
+    if (running.current || state.kind === "loading") return;
+    running.current = true;
+    setBusy(action);
+    try {
+      if (action === "retry") {
+        setRetryOffered(true);
+        await workspace.flushAll();
+      }
+      await writing.refresh();
+    } finally {
+      // Retry disappears on success. Hand focus to its adjacent local action
+      // only if the writer has kept focus here throughout the operation.
+      const next = writing.state.get();
+      if (
+        action === "retry" &&
+        next.kind === "ready" &&
+        next.status !== "failed" &&
+        document.activeElement === retryButton.current
+      )
+        refreshButton.current?.focus();
+      if (next.kind === "ready" && next.status !== "failed")
+        setRetryOffered(false);
+      running.current = false;
+      setBusy(null);
+    }
+  };
   return (
     <section className="home-manuscript" aria-label={label}>
       <h2>{label}</h2>
@@ -466,18 +499,29 @@ function ManuscriptTotal() {
           {!state.manuscriptComplete && (
             <>
               <p>
-                Some scene writing is unavailable or unfinished. Reopen
-                unfinished writing and save it, then refresh.
+                Some scene writing could not be included. Refresh to read it
+                again.
               </p>
               <ul>
                 {state.scenes
                   .filter((scene) => scene.incomplete)
                   .map(
-                    ({ page }) =>
+                    ({ page, projection }) =>
                       page.kind === "scene" && (
                         <li key={page.id}>
-                          {page.title || "Untitled scene"} (Scene{" "}
-                          {page.index + 1})
+                          {page.title || "Untitled scene"} (position{" "}
+                          {page.index + 1} in reading order):{" "}
+                          {page.body.kind === "problem"
+                            ? page.body.problem.reason === "missing"
+                              ? "Saved writing is missing."
+                              : page.body.problem.reason === "invalid_content"
+                                ? "Saved writing could not be read."
+                                : "Ownership could not be confirmed."
+                            : projection?.complete === false
+                              ? workspace.readOnly
+                                ? "Unfinished generation. Ask the writer to reopen and save it, then refresh."
+                                : "Unfinished generation. Reopen and save it, then refresh."
+                              : "Writing could not be read."}
                         </li>
                       ),
                   )}
@@ -492,47 +536,52 @@ function ManuscriptTotal() {
             </output>
           )}
           {state.status === "failed" && (
-            <>
-              <ul>
-                {state.pages
-                  .filter((p) => p.status === "failed")
-                  .map(({ page }) => (
-                    <li
-                      key={
-                        page.kind === "article"
-                          ? `${page.ref.kind}:${page.ref.id}`
-                          : `${page.kind}:${page.id}`
-                      }
-                    >
-                      {page.kind === "article"
-                        ? page.ref.title || "Untitled article"
-                        : page.title || "Untitled page"}
-                    </li>
-                  ))}
-              </ul>
-              {!workspace.readOnly && (
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() =>
-                    void workspace.flushAll().then(() => writing.refresh())
-                  }
-                >
-                  Retry saves
-                </button>
-              )}
-            </>
+            <ul>
+              {state.pages
+                .filter((p) => p.status === "failed")
+                .map(({ page }) => (
+                  <li
+                    key={
+                      page.kind === "article"
+                        ? `${page.ref.kind}:${page.ref.id}`
+                        : `${page.kind}:${page.id}`
+                    }
+                  >
+                    {page.kind === "article"
+                      ? page.ref.title || "Untitled article"
+                      : page.title || "Untitled page"}
+                  </li>
+                ))}
+            </ul>
           )}
         </>
       )}
-      <button
-        type="button"
-        className="button"
-        disabled={state.kind === "loading"}
-        onClick={() => void writing.refresh()}
-      >
-        Refresh
-      </button>
+      <div className="home-manuscript-actions">
+        {!workspace.readOnly &&
+          ((state.kind === "ready" && state.status === "failed") ||
+            retryOffered) && (
+            <button
+              key="retry"
+              ref={retryButton}
+              type="button"
+              className="button"
+              aria-disabled={busy !== null || state.kind === "loading"}
+              onClick={() => void run("retry")}
+            >
+              Retry saves
+            </button>
+          )}
+        <button
+          key="refresh"
+          ref={refreshButton}
+          type="button"
+          className="button"
+          aria-disabled={busy !== null || state.kind === "loading"}
+          onClick={() => void run("refresh")}
+        >
+          Refresh
+        </button>
+      </div>
     </section>
   );
 }

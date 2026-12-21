@@ -5,7 +5,7 @@ import { createArticleDrafts } from "~/app/article-drafts";
 import { createBible } from "~/app/bible";
 import { getPassagesController } from "~/app/passages-controller";
 import { parseGeneratedText } from "~/content/generated-text";
-import { startGeneration } from "~/editor/ai-segment";
+import { startGeneration, unwrapSegment } from "~/editor/ai-segment";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StoredDocument } from "~/storage/types";
@@ -13,6 +13,7 @@ import { saveStory } from "~/story/store";
 import { newStory, type Scene, type Story } from "~/story/story";
 import { createConnectedStorage } from "./connected-storage";
 import { createStorageConnection } from "./connection";
+import type { Scheduler } from "./document-session";
 import { createWorkspace } from "./workspace";
 import { createWriting, type Writing } from "./writing";
 
@@ -69,6 +70,8 @@ async function fixture(
     worldId?: string;
     version?: string;
     currentVersion?: () => Promise<string | null>;
+    schedule?: Scheduler;
+    now?: () => number;
   } = {},
 ) {
   const connected = { ...storage, close() {} };
@@ -86,7 +89,8 @@ async function fixture(
         preferences.set(key, value);
       },
     },
-    schedule: () => () => {},
+    schedule: options.schedule ?? (() => () => {}),
+    ...(options.now ? { now: options.now } : {}),
   });
   const bible = createBible(
     createConnectedStorage(connection, workspace.readOnly),
@@ -302,7 +306,8 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
               factory: new IDBFactory(),
             })
           )._unsafeUnwrap();
-    await seed(base);
+    await seed(base, [scene("one", "doc"), scene("other", "other-doc")]);
+    (await base.documents.save(doc("other-doc", "")))._unsafeUnwrap();
     (
       await base.documents.save({
         ...doc("doc", ""),
@@ -367,6 +372,25 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
       manuscriptComplete: false,
       status: "failed",
     });
+    expect(unwrapSegment(session.editor, "interrupted")).toEqual(["inside"]);
+    session.editor.tf.setNodes({ id: "renamed-recovery" }, { at: [1] });
+    await session.flush();
+    await writer.writing.refresh();
+    expect(text(writer.writing)).not.toContain("Unconfirmed");
+    expect(ready(writer.writing)).toMatchObject({
+      words: 1,
+      manuscriptComplete: false,
+      searchComplete: false,
+    });
+    const other = (
+      await writer.workspace.commands.openDocument("other-doc")
+    )._unsafeUnwrap();
+    other.editor.tf.select({ path: [0, 0], offset: 0 });
+    other.editor.tf.insertText("Other live typing");
+    await tick();
+    expect(text(writer.writing)).toContain("Other live typing");
+    expect(text(writer.writing)).not.toContain("Unconfirmed");
+    expect(ready(writer.writing).words).toBe(4);
     failSave = false;
     blockReads = true;
     await session.flush();
@@ -375,9 +399,10 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
     blockReads = false;
     await writer.writing.refresh();
     expect(ready(writer.writing)).toMatchObject({
-      words: 4,
+      words: 7,
       manuscriptComplete: true,
     });
+    expect(text(writer.writing)).toContain("Unconfirmed recovered words");
     await reader.writing.refresh();
     expect(ready(reader.writing)).toMatchObject({
       words: 4,
@@ -403,6 +428,9 @@ test("new live generation withholds partials and includes them after Stop", asyn
   started.generation.render(parseGeneratedText("Words arriving"), 0);
   await tick();
   expect(ready(writing)).toMatchObject({ words: 2, manuscriptComplete: false });
+  expect(text(writing)).not.toContain("arriving");
+  await session.flush();
+  await writing.refresh();
   expect(text(writing)).not.toContain("arriving");
   started.generation.finish();
   await tick();
@@ -437,6 +465,7 @@ test("delayed reads use newest edits; superseded reads cannot restore removed wr
   session.editor.tf.select({ path: [0, 0], offset: 15 });
   session.editor.tf.insertText(" Newest");
   await tick();
+  await session.flush();
   release?.();
   await reading;
   expect(ready(writing).words).toBe(3);
@@ -608,7 +637,7 @@ test("first article prose stays with its article through pending adoption, failu
   expect(ready(writing).words).toBe(2);
 });
 
-test("1,000 scenes: rapid edits read no storage and never reproject unchanged bodies", async () => {
+test("1,000 scenes: rapid edits and actual autosaves preserve unchanged projections without full reads", async () => {
   const base = createMemoryStorage();
   const scenes = Array.from({ length: 1000 }, (_, i) =>
     scene(`scene-${i}`, `doc-${i}`),
@@ -626,7 +655,14 @@ test("1,000 scenes: rapid edits read no storage and never reproject unchanged bo
     },
   };
   const began = performance.now();
-  const { workspace, writing } = await fixture(storage);
+  let autosave = () => {};
+  const { workspace, writing } = await fixture(storage, {
+    now: () => 1,
+    schedule: (callback) => {
+      autosave = callback;
+      return () => {};
+    },
+  });
   const initialMs = performance.now() - began;
   expect(ready(writing).words).toBe(1001000);
   const session = (
@@ -644,8 +680,52 @@ test("1,000 scenes: rapid edits read no storage and never reproject unchanged bo
   expect(reads).toBe(before);
   expect(ready(writing).scenes[1]?.projection).toBe(unchanged);
   expect(ready(writing).words).toBe(1001020);
+  const editsMs = performance.now() - editsBegan;
+  const unchangedBodies = ready(writing)
+    .scenes.slice(1)
+    .map((p) => p.projection);
+  const savedStates: string[] = [];
+  const stop = writing.state.subscribe(() =>
+    savedStates.push(writing.state.get().kind),
+  );
+  const savesBegan = performance.now();
+  for (let i = 0; i < 6; i++) {
+    if (i === 3) {
+      workspace.commands.splitRight();
+      expect(
+        (await workspace.commands.openDocument("doc-0"))._unsafeUnwrap(),
+      ).toBe(session);
+    }
+    session.editor.tf.insertText(" saved");
+    await tick();
+    autosave(); // The actual scheduled autosave, not an explicit writing refresh.
+    for (
+      let spin = 0;
+      spin < 100 && session.status.get().kind !== "saved";
+      spin++
+    )
+      await tick();
+    await tick();
+    expect(session.status.get().kind).toBe("saved");
+    expect(ready(writing).status).toBe("saved");
+    expect(ready(writing).words).toBe(1001021 + i);
+    expect(
+      ready(writing)
+        .scenes.slice(1)
+        .every((p, j) => p.projection === unchangedBodies[j]),
+    ).toBe(true);
+    expect((await base.documents.load("doc-0"))._unsafeUnwrap().updatedAt).toBe(
+      1,
+    );
+  }
+  stop();
+  expect(reads).toBe(before);
+  expect(savedStates).not.toContain("loading");
   console.info(
-    `Writing scale: ${initialMs.toFixed(1)}ms initial; ${(performance.now() - editsBegan).toFixed(1)}ms for 20 edits; ${reads - before} reads while typing`,
+    `Writing autosaves: ${(performance.now() - savesBegan).toFixed(1)}ms for 6 saves (single and split); ${reads - before} full reads; 5,994 unchanged projections reused; equal timestamps`,
+  );
+  console.info(
+    `Writing scale: ${initialMs.toFixed(1)}ms initial; ${editsMs.toFixed(1)}ms for 20 edits; ${reads - before} reads while typing`,
   );
 });
 
@@ -756,4 +836,217 @@ test("reader reconnect retries a coherent read and persistent failure settles wi
   expect(writing.state.get().kind).toBe("error");
   expect(reopens).toBe(2);
   expect(reads).toBe(3);
+});
+
+test("an unadopted article owns prose and failure ahead of a no_snapshot session, then recovers", async () => {
+  const base = createMemoryStorage();
+  (
+    await saveStory(base, {
+      ...newStory(""),
+      entities: [{ id: "a", name: "Article", kind: "place", notes: "" }],
+    })
+  )._unsafeUnwrap();
+  let release = () => {},
+    arrived = () => {},
+    failSnapshot = true,
+    holdLoad = true;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  const loading = new Promise<void>((done) => {
+    arrived = done;
+  });
+  const storage: StorageAdapter = {
+    ...base,
+    documents: {
+      ...base.documents,
+      load: (id) => {
+        if (!holdLoad) return base.documents.load(id);
+        holdLoad = false;
+        arrived();
+        return ResultAsync.fromSafePromise(gate).andThen(() =>
+          base.documents.load(id),
+        );
+      },
+    },
+    snapshots: {
+      ...base.snapshots,
+      save: (snapshot) =>
+        failSnapshot ? errAsync(failure) : base.snapshots.save(snapshot),
+    },
+  };
+  const { articleDrafts, workspace, writing } = await fixture(storage);
+  const subject = { kind: "entity" as const, id: "a" };
+  const editor = articleDrafts.editor(subject);
+  cleanups.push(articleDrafts.show(editor));
+  editor.tf.select({ path: [0, 0], offset: 0 });
+  editor.tf.insertText("First prose");
+  await loading;
+  const id = articleDrafts.documentOf(editor);
+  if (!id) throw Error("First article document was not stored");
+  const keep = workspace.hold(id);
+  editor.tf.insertText(" extra unsaved words");
+  release();
+  const session = (await keep.session)._unsafeUnwrap();
+  await workspace.flushAll();
+  await writing.refresh();
+  expect(session.readOnlyReason?.kind).toBe("no_snapshot");
+  expect(session.editor).not.toBe(editor);
+  expect(ready(writing).status).toBe("failed");
+  expect(text(writing)).toBe("First prose extra unsaved words");
+  expect(
+    ready(writing).pages.filter((p) => p.page.kind === "draft"),
+  ).toHaveLength(0);
+  failSnapshot = false;
+  keep.release();
+  await tick();
+  await workspace.flushAll();
+  await writing.refresh();
+  expect(text(writing)).toBe("First prose extra unsaved words");
+  expect(ready(writing).status).toBe("saved");
+  expect(articleDrafts.unsaved(subject)).toBe(false);
+});
+
+for (const invalidate of ["refresh", "commit"] as const) {
+  test(`a ${invalidate} queued during ready publication performs and settles a new read`, async () => {
+    const base = createMemoryStorage();
+    await seed(base);
+    let reads = 0;
+    const f = await fixture({
+      ...base,
+      readWriting: () => {
+        reads++;
+        return base.readWriting();
+      },
+    });
+    let second: PromiseLike<unknown> | undefined,
+      once = true;
+    const before = reads;
+    const stop = f.writing.state.subscribe(() => {
+      if (!once || f.writing.state.get().kind !== "ready") return;
+      once = false;
+      queueMicrotask(() => {
+        second =
+          invalidate === "refresh"
+            ? f.writing.refresh()
+            : f.bible
+                .execute({ type: "removeScene", id: "one" })
+                .then(() => f.writing.refresh());
+      });
+    });
+    await f.writing.refresh();
+    await second;
+    await tick();
+    stop();
+    expect(reads).toBeGreaterThanOrEqual(before + 2);
+    expect(ready(f.writing).words).toBe(invalidate === "commit" ? 0 : 2);
+    if (invalidate === "commit")
+      expect(text(f.writing)).not.toContain("Original");
+  });
+}
+
+test("failed repair save on malformed stored content stays incomplete and exposes retry status", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  (
+    await base.documents.save({
+      ...doc("doc", ""),
+      content: [
+        {
+          type: "unsupported",
+          id: "bad",
+          children: [{ text: "Malformed prose" }],
+        },
+      ],
+    })
+  )._unsafeUnwrap();
+  let fail = true;
+  const storage = {
+    ...base,
+    documents: {
+      ...base.documents,
+      save: (record: StoredDocument) =>
+        fail ? errAsync(failure) : base.documents.save(record),
+    },
+    batch: (writes: Parameters<StorageAdapter["batch"]>[0]) =>
+      fail ? errAsync(failure) : base.batch(writes),
+  };
+  const { workspace, writing } = await fixture(storage);
+  const session = (
+    await workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  session.editor.tf.setValue([
+    { type: "p", id: "fixed", children: [{ text: "Repaired prose" }] },
+  ]);
+  await session.flush();
+  await writing.refresh();
+  expect(ready(writing)).toMatchObject({
+    status: "failed",
+    manuscriptComplete: false,
+    searchComplete: false,
+  });
+  expect(text(writing)).not.toContain("Repaired");
+  fail = false;
+  await session.flush();
+  await writing.refresh();
+  expect(ready(writing)).toMatchObject({
+    status: "saved",
+    manuscriptComplete: true,
+    words: 2,
+  });
+});
+
+test("ordinary saves reject a changed version without a full body read", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  let version = "main";
+  const { workspace, writing } = await fixture(base, {
+    currentVersion: async () => version,
+    now: () => 1,
+  });
+  const session = (
+    await workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  session.editor.tf.select({ path: [0, 0], offset: 0 });
+  session.editor.tf.insertText("Live ");
+  version = "other";
+  await session.flush();
+  await tick();
+  expect(writing.state.get().kind).toBe("error");
+  expect(JSON.stringify(writing.state.get())).not.toContain("Original");
+});
+
+test("reader refresh and authoritative document refresh notice equal-timestamp body and ownership changes", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  const reader = await fixture(base, { readOnly: true });
+  const writer = await fixture(base);
+  (
+    await base.documents.save(doc("doc", "Different equal timestamp prose"))
+  )._unsafeUnwrap();
+  expect(ready(reader.writing).words).toBe(2);
+  await reader.writing.refresh();
+  expect(ready(reader.writing).words).toBe(4);
+  (await writer.workspace.refreshDocuments())._unsafeUnwrap();
+  await writer.writing.refresh();
+  expect(text(writer.writing)).toContain("Different equal timestamp prose");
+  (
+    await saveStory(base, {
+      ...newStory(""),
+      scenes: [scene("one", "doc")],
+      entities: [
+        {
+          id: "other",
+          name: "Other",
+          kind: "place",
+          notes: "",
+          documentId: "doc",
+        },
+      ],
+    })
+  )._unsafeUnwrap();
+  (await writer.workspace.refreshDocuments())._unsafeUnwrap();
+  await writer.writing.refresh();
+  expect(ready(writer.writing).manuscriptComplete).toBe(false);
+  expect(text(writer.writing)).not.toContain("Different");
 });

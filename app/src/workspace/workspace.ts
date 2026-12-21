@@ -165,6 +165,12 @@ export interface Workspace {
   readonly tabs: Store<PanesState>;
   /** Every document in the world, most recently changed first. */
   readonly documents: Store<readonly DocumentSummary[]>;
+  /** Durable local saves are distinct from an authoritative document-list read. */
+  readonly documentChanges: Store<
+    | { readonly kind: "saved"; readonly document: StoredDocument }
+    | { readonly kind: "refreshed" }
+    | null
+  >;
   readonly commands: WorkspaceCommands;
   /**
    * The documents whose sessions are loaded, which `session` returns. Views
@@ -250,6 +256,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const now = options.now ?? Date.now;
   const tabs = createStore(loadTabs(tabStore, worldId));
   const documents = createStore<readonly DocumentSummary[]>([]);
+  const documentChanges = createStore<
+    | { readonly kind: "saved"; readonly document: StoredDocument }
+    | { readonly kind: "refreshed" }
+    | null
+  >(null);
   const sessions = new Map<string, DocumentSession>();
   const loaded = createStore<ReadonlySet<string>>(new Set());
   const syncLoaded = () => loaded.set(new Set(sessions.keys()));
@@ -294,7 +305,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     saveDelayMs: options.saveDelayMs ?? 600,
     retryDelayMs: options.retryDelayMs ?? 3000,
     ...(options.schedule ? { schedule: options.schedule } : {}),
-    onSaved: upsertSummary,
+    onSaved: (document: StoredDocument) => {
+      if (isScratchpadId(document.id)) return;
+      upsertSummary(document);
+      documentChanges.set({ kind: "saved", document });
+    },
   };
 
   const loadSession = (documentId: string, scratchpad = false) => {
@@ -468,6 +483,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         .run((storage) => storage.documents.save(document))
         .andThen(() => {
           upsertSummary(document);
+          documentChanges.set({ kind: "refreshed" });
           return commands.openDocument(document.id);
         });
     },
@@ -618,6 +634,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     connection,
     tabs,
     documents,
+    documentChanges,
     commands,
     loaded,
     session: (documentId) => sessions.get(documentId),
@@ -632,14 +649,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())
-        .map((all) =>
+        .map((all) => {
           documents.set(
             all
               .filter((d) => !isScratchpadId(d.id))
               .map(summarize)
               .sort(byRecent),
-          ),
-        ),
+          );
+          return documentChanges.set({ kind: "refreshed" });
+        }),
     hasUnsavedChanges: () =>
       [...sessions.values()].some((session) => session.hasUnsavedChanges()) ||
       [...tracked].some((work) => work.hasUnsavedChanges()),

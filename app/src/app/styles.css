@@ -6142,3 +6142,14 @@ output.trash-moved {
 .home-manuscript .button {
   min-height: 44px;
 }
+
+.home-manuscript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+.home-manuscript-actions [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}

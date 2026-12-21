@@ -13,6 +13,7 @@ import {
   type SavedPage,
   type SavedWriting,
 } from "~/manuscript/saved-view";
+import type { StoredDocument } from "~/storage/types";
 import type { DocumentSession } from "./document-session";
 import { createStore } from "./store";
 import type { Workspace } from "./workspace";
@@ -65,7 +66,8 @@ export function createWriting({
   const subscriptions = new Map<DocumentSession, () => void>();
   // Identity caches ensure a key in one editor never projects another body.
   let projections = new WeakMap<object, ManuscriptProjection | null>();
-  let recovered = new WeakMap<object, ManuscriptProjection | null>();
+  // A stream observed in this live editor is different from recovery on reopen.
+  const liveSegments = new WeakMap<object, Set<string>>();
   const project = (tree: object, live = false) => {
     if (!projections.has(tree)) {
       const result = projectManuscript(live ? canonicalize(tree) : tree);
@@ -88,8 +90,19 @@ export function createWriting({
       if (!("body" in page))
         return { page, projection: null, status: "saved", incomplete: false };
       const body = page.body;
-      if (body.kind === "problem")
-        return { page, projection: null, status: "saved", incomplete: true };
+      if (body.kind === "problem") {
+        // Only malformed content has a safe owner whose repair can be retried.
+        const session =
+          !workspace.readOnly && body.problem.reason === "invalid_content"
+            ? workspace.session(body.problem.documentId)
+            : undefined;
+        return {
+          page,
+          projection: null,
+          status: session ? statusOf(session) : "saved",
+          incomplete: true,
+        };
+      }
       const stored = body.kind === "ready" ? project(body.content) : null;
       const session =
         body.kind === "ready" && !workspace.readOnly
@@ -103,45 +116,42 @@ export function createWriting({
             d.subject.kind === page.ref.kind &&
             d.subject.id === page.ref.id,
       );
-      const editor = session?.editor ?? draft?.editor;
+      const editor = draft?.editor ?? session?.editor;
+      const knownSegments = editor ? liveSegments.get(editor) : undefined;
+      const liveGeneration =
+        stored?.incompleteSegmentIds.every((id) => knownSegments?.has(id)) ??
+        false;
+      const recovery = stored?.complete === false && !liveGeneration;
       let projection = stored;
       if (editor) {
-        if (stored && !stored.complete) {
-          // Normalization is not proof of recovery. Reuse this projection until
-          // this editor changes or a new saved read releases the barrier.
-          if (!recovered.has(editor.children)) {
-            const blocked = new Set(stored.incompleteSegmentIds);
-            const live = validateDocument(canonicalize(editor.children));
-            const result = live.isOk()
-              ? projectManuscript(
-                  live.value.map((block) =>
-                    block.type === "ai_segment" && blocked.has(block.id)
-                      ? { ...block, status: "generating" as const }
-                      : block,
-                  ),
-                )
-              : live;
-            recovered.set(editor.children, result.isOk() ? result.value : null);
+        // Until a fresh read confirms recovery, the whole live tree is
+        // untrusted: Accept can unwrap, merge or replace the original segment.
+        // Retain only the saved safe projection. Other documents stay live.
+        if (!recovery) {
+          projection = project(editor.children, true);
+          if (projection && projection.incompleteSegmentIds.length > 0) {
+            const observed = knownSegments ?? new Set<string>();
+            for (const id of projection.incompleteSegmentIds) observed.add(id);
+            liveSegments.set(editor, observed);
           }
-          projection = recovered.get(editor.children) ?? null;
-        } else projection = project(editor.children, true);
+        }
       }
       return {
         page,
         projection,
-        status: session
-          ? statusOf(session)
-          : draft
-            ? draft.problem
-              ? "failed"
-              : articleDrafts.unsaved(draft.subject)
-                ? "unsaved"
-                : "saved"
+        status: draft
+          ? draft.problem
+            ? "failed"
+            : articleDrafts.unsaved(draft.subject)
+              ? "unsaved"
+              : "saved"
+          : session
+            ? statusOf(session)
             : "saved",
         incomplete:
           (body.kind === "ready" && stored === null) ||
           (editor !== undefined && projection === null) ||
-          stored?.complete === false ||
+          recovery ||
           projection?.complete === false,
       };
     });
@@ -204,7 +214,6 @@ export function createWriting({
     epoch++;
     saved = null;
     projections = new WeakMap();
-    recovered = new WeakMap();
     state.set({ kind: "loading" });
   };
   const refresh = (): Promise<void> => {
@@ -214,38 +223,116 @@ export function createWriting({
       reread = true;
       return pending;
     }
-    pending = (async () => {
-      do {
-        reread = false;
-        const ticket = epoch;
-        const before = currentVersion ? await currentVersion() : version;
-        const result = await readSavedWriting(bible.storage);
-        const after = currentVersion ? await currentVersion() : version;
-        if (!active || ticket !== epoch) continue;
-        if (before !== version || after !== version) {
-          state.set({
-            kind: "error",
-            message:
-              "The version changed. Reopen this world to read its writing.",
-          });
-        } else if (result.isErr()) {
-          state.set({
-            kind: "error",
-            message: "The manuscript could not be read. Refresh to try again.",
-          });
-        } else {
-          saved = result.value;
-          publish(); // Reads never capture live trees: use the newest editor now.
-        }
-      } while (reread && active);
-    })().finally(() => {
-      pending = null;
-    });
-    return pending;
+    // Defer startup so pending exists even for a synchronously resolving read.
+    const work = Promise.resolve()
+      .then(async () => {
+        do {
+          reread = false;
+          const ticket = epoch;
+          const before = currentVersion ? await currentVersion() : version;
+          const result = await readSavedWriting(bible.storage);
+          const after = currentVersion ? await currentVersion() : version;
+          if (!active || ticket !== epoch) continue;
+          // Release ownership before notifying subscribers. A refresh requested
+          // during publication must start a new read, not join a finished loop.
+          pending = null;
+          if (before !== version || after !== version) {
+            state.set({
+              kind: "error",
+              message:
+                "The version changed. Reopen this world to read its writing.",
+            });
+          } else if (result.isErr()) {
+            state.set({
+              kind: "error",
+              message:
+                "The manuscript could not be read. Refresh to try again.",
+            });
+          } else {
+            saved = result.value;
+            publish(); // Reads never capture live trees: use the newest editor now.
+          }
+          return;
+        } while (reread && active);
+      })
+      .finally(() => {
+        if (pending === work) pending = null;
+      });
+    pending = work;
+    return work;
+  };
+  const savedTickets = new Map<string, number>();
+  const documentSaved = async (document: StoredDocument) => {
+    if (!active) return;
+    const ticket = (savedTickets.get(document.id) ?? 0) + 1;
+    savedTickets.set(document.id, ticket);
+    const lifetime = epoch;
+    const identity = currentVersion ? await currentVersion() : version;
+    if (
+      !active ||
+      lifetime !== epoch ||
+      savedTickets.get(document.id) !== ticket
+    )
+      return;
+    if (identity !== version) {
+      clear();
+      state.set({
+        kind: "error",
+        message: "The version changed. Reopen this world to read its writing.",
+      });
+      return;
+    }
+    const page = saved?.pages.find(
+      (page) =>
+        "body" in page &&
+        page.body.kind === "ready" &&
+        page.body.documentId === document.id,
+    );
+    // Ownership invalidation, unknown/new documents and recovery need a full
+    // coherent read. Never patch an absent or failed selection back to life.
+    if (
+      !saved ||
+      pending ||
+      !page ||
+      !("body" in page) ||
+      page.body.kind !== "ready" ||
+      project(page.body.content)?.complete !== true
+    ) {
+      await refresh();
+      return;
+    }
+    const content = validateDocument(document.content);
+    if (content.isErr()) {
+      await refresh();
+      return;
+    }
+    const next = {
+      ...page,
+      ...(page.kind === "draft" ? { title: document.title } : {}),
+      body: {
+        kind: "ready" as const,
+        documentId: document.id,
+        content: content.value,
+        updatedAt: document.updatedAt,
+      },
+    };
+    // Use the committed record, never updatedAt as a revision token. Unchanged
+    // bodies retain their immutable identity and cached projections.
+    const pages = saved.pages.map((p) => (p === page ? next : p));
+    saved = {
+      ...saved,
+      pages,
+      scenes: pages.filter((p) => p.kind === "scene"),
+    };
+    changed();
   };
   const stops = [
     bible.committed.subscribe(() => void refresh()),
-    workspace.documents.subscribe(() => void refresh()),
+    workspace.documentChanges.subscribe(() => {
+      const change = workspace.documentChanges.get();
+      if (change?.kind === "saved") void documentSaved(change.document);
+      else void refresh();
+    }),
     workspace.connection.status.subscribe(() => {
       // An in-flight coherent read already retries against the new connection.
       // Invalidating it on its own retry would loop on a persistent failure.

@@ -861,7 +861,10 @@ test("incomplete totals identify only affected active scenes and approximate tot
   });
   const total = () => f.view.querySelector('[aria-label="Current manuscript"]');
   expect(total()?.textContent).toContain("Manuscript total incomplete");
-  expect(total()?.textContent).toContain("Active affected scene");
+  expect(total()?.textContent).toContain(
+    "Active affected scene (position 1 in reading order): Saved writing is missing.",
+  );
+  expect(total()?.textContent).not.toContain("save it");
   expect(total()?.textContent).not.toContain("0 words");
   const Segmenter = Intl.Segmenter;
   try {
@@ -900,3 +903,380 @@ test("incomplete totals identify only affected active scenes and approximate tot
     });
   }
 });
+
+for (const failedRefresh of [false, true]) {
+  test(`first scene prose is counted once while its bible link refresh is ${failedRefresh ? "failed" : "held"}`, async () => {
+    const base = createMemoryStorage();
+    const release = deferred();
+    let hold = false;
+    const storage: StorageAdapter = {
+      ...base,
+      close() {},
+      batch: (writes) =>
+        base.batch(writes).map((result) => {
+          if (writes.some((w) => w.kind === "saveDocument")) hold = true;
+          return result;
+        }),
+      storyRecords: {
+        ...base.storyRecords,
+        list: () => {
+          if (!hold) return base.storyRecords.list();
+          return failedRefresh
+            ? errAsync({
+                kind: "failure",
+                operation: "list",
+                message: "Ownership refresh unavailable",
+                cause: null,
+              })
+            : ResultAsync.fromSafePromise(release.promise).andThen(() =>
+                base.storyRecords.list(),
+              );
+        },
+      },
+    };
+    const f = await render({ storage });
+    await act(async () => {
+      (
+        await f.services.bible.execute({
+          type: "addScene",
+          id: "pending",
+          title: "Pending",
+          summary: "",
+        })
+      )._unsafeUnwrap();
+      await f.services.bible.refresh();
+    });
+    let documentId = "";
+    await act(async () => {
+      documentId = (
+        await f.services.manuscript.startProse("pending")
+      )._unsafeUnwrap().documentId;
+    });
+    const session = f.workspace.session(documentId);
+    if (!session) throw Error("Pending prose session missing");
+    await act(async () => {
+      session.editor.tf.select({ path: [0, 0], offset: 0 });
+      session.editor.tf.insertText("Live pending scene words");
+      await f.services.writing.refresh();
+    });
+    const bible = f.services.bible.state.get();
+    expect(
+      bible.kind === "ready" && bible.story.scenes[0]?.documentId,
+    ).toBeUndefined();
+    const pending = f.services.writing.state.get();
+    expect(pending.kind).toBe("ready");
+    if (pending.kind !== "ready") throw Error("Writing not ready");
+    expect(pending.words).toBe(4);
+    expect(pending.scenes).toHaveLength(1);
+    expect(pending.status).toBe("unsaved");
+    expect(pending.pages.filter((p) => p.page.kind === "draft")).toHaveLength(
+      0,
+    );
+    await act(async () => {
+      hold = false;
+      release.resolve();
+      await f.services.bible.refresh();
+      await f.services.writing.refresh();
+    });
+    const confirmed = f.services.writing.state.get();
+    expect(confirmed.kind === "ready" && confirmed.words).toBe(4);
+    expect(confirmed.kind === "ready" && confirmed.scenes.length).toBe(1);
+  });
+}
+
+test("Refresh retains focus through busy, failure and success and refuses repeated dispatch", async () => {
+  const base = createMemoryStorage();
+  let hold = false,
+    fail = false,
+    reads = 0;
+  const release = deferred();
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    readWriting: () => {
+      reads++;
+      if (hold)
+        return ResultAsync.fromSafePromise(release.promise).andThen(() =>
+          base.readWriting(),
+        );
+      return fail
+        ? errAsync({
+            kind: "failure",
+            operation: "load",
+            message: "Read unavailable",
+            cause: null,
+          })
+        : base.readWriting();
+    },
+  };
+  const f = await render({ storage, readOnly: true });
+  const total = f.view.querySelector('[aria-label="Saved manuscript"]');
+  if (!total) throw Error("No total");
+  const refresh = button(total, "Refresh");
+  refresh.focus();
+  const before = reads;
+  await act(async () => {
+    hold = true;
+    refresh.click();
+    refresh.click();
+  });
+  expect(reads).toBe(before + 1);
+  expect(document.activeElement).toBe(refresh);
+  expect(refresh.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    hold = false;
+    release.resolve();
+  });
+  await until(() => total.textContent?.includes("0 words") === true);
+  expect(document.activeElement).toBe(refresh);
+  await act(async () => {
+    fail = true;
+    refresh.click();
+  });
+  await until(() => total.textContent?.includes("could not be read") === true);
+  expect(document.activeElement).toBe(refresh);
+  await act(async () => {
+    fail = false;
+    refresh.click();
+  });
+  await until(() => total.textContent?.includes("0 words") === true);
+  expect(document.activeElement).toBe(refresh);
+});
+
+for (const moveFocus of [false, true]) {
+  test(`Retry saves retains focus on failure and ${moveFocus ? "respects focus moved away" : "hands focus to Refresh on success"}`, async () => {
+    const base = createMemoryStorage();
+    let fail = false,
+      failRead = false,
+      hold = false,
+      writes = 0;
+    const release = deferred();
+    const storage: StorageAdapter = {
+      ...base,
+      close() {},
+      readWriting: () =>
+        failRead
+          ? errAsync({
+              kind: "failure",
+              operation: "load",
+              message: "Confirmation unavailable",
+              cause: null,
+            })
+          : base.readWriting(),
+      documents: {
+        ...base.documents,
+        save: (record) => {
+          writes++;
+          if (hold)
+            return ResultAsync.fromSafePromise(release.promise).andThen(() =>
+              base.documents.save(record),
+            );
+          return fail
+            ? errAsync({
+                kind: "failure",
+                operation: "save",
+                message: "Disk full",
+                cause: null,
+              })
+            : base.documents.save(record);
+        },
+      },
+    };
+    const f = await render({ storage });
+    await act(async () => {
+      (await f.services.manuscript.createScene())._unsafeUnwrap();
+    });
+    const id = f.workspace.documents.get()[0]?.id;
+    const session = id ? f.workspace.session(id) : undefined;
+    if (!session) throw Error("No session");
+    await act(async () => {
+      session.editor.tf.select({ path: [0, 0], offset: 0 });
+      session.editor.tf.insertText("Unsaved words");
+      fail = true;
+      await session.flush();
+    });
+    await act(() => f.router.navigate({ to: "/overview" }));
+    const total = f.view.querySelector('[aria-label="Current manuscript"]');
+    if (!total) throw Error("No total");
+    const retry = button(total, "Retry saves");
+    retry.focus();
+    await act(async () => {
+      retry.click();
+    });
+    await until(() => retry.getAttribute("aria-disabled") === "false");
+    expect(document.activeElement).toBe(retry);
+    await act(async () => {
+      failRead = true;
+      retry.click();
+    });
+    await until(
+      () => total.textContent?.includes("could not be read") === true,
+    );
+    expect(button(total, "Retry saves")).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+    const refresh = button(total, "Refresh");
+    const other = document.createElement("button");
+    f.view.append(other);
+    const before = writes;
+    await act(async () => {
+      fail = false;
+      failRead = false;
+      hold = true;
+      retry.click();
+      retry.click();
+    });
+    expect(document.activeElement).toBe(retry);
+    if (moveFocus) other.focus();
+    await act(async () => {
+      hold = false;
+      release.resolve();
+    });
+    await until(() => !total.textContent?.includes("Retry saves"));
+    expect(writes).toBe(before + 1);
+    expect(document.activeElement).toBe(moveFocus ? other : refresh);
+  });
+}
+
+for (const readOnly of [false, true]) {
+  test(`${readOnly ? "reader" : "writer"} incomplete advice distinguishes unfinished generation from invalid and disputed prose`, async () => {
+    const base = createMemoryStorage();
+    const f = await render({ storage: base, readOnly });
+    (
+      await base.documents.save({
+        id: "partial",
+        title: "",
+        updatedAt: 1,
+        content: [
+          {
+            type: "ai_segment",
+            id: "stream",
+            status: "generating",
+            children: [
+              {
+                type: "p",
+                id: "p",
+                children: [{ text: "UNFINISHED SENTINEL" }],
+              },
+            ],
+          },
+        ],
+      })
+    )._unsafeUnwrap();
+    (
+      await base.documents.save({
+        id: "invalid",
+        title: "",
+        updatedAt: 1,
+        content: [
+          {
+            type: "unknown",
+            id: "invalid",
+            children: [{ text: "INVALID SENTINEL" }],
+          },
+        ],
+      })
+    )._unsafeUnwrap();
+    (
+      await base.documents.save({
+        id: "shared",
+        title: "",
+        updatedAt: 1,
+        content: [
+          {
+            type: "p",
+            id: "shared",
+            children: [{ text: "DISPUTED SENTINEL" }],
+          },
+        ],
+      })
+    )._unsafeUnwrap();
+    await act(async () => {
+      (
+        await saveStory(base, {
+          ...newStory(""),
+          scenes: [
+            {
+              id: "partial",
+              title: "Arrival",
+              summary: "",
+              actors: [],
+              depicts: [],
+              pressures: [],
+              reveals: [],
+              implies: [],
+              withholds: [],
+              plants: [],
+              paysOff: [],
+              documentId: "partial",
+            },
+            {
+              id: "invalid",
+              title: "Arrival",
+              summary: "",
+              actors: [],
+              depicts: [],
+              pressures: [],
+              reveals: [],
+              implies: [],
+              withholds: [],
+              plants: [],
+              paysOff: [],
+              documentId: "invalid",
+            },
+            {
+              id: "disputed",
+              title: "Arrival",
+              summary: "",
+              actors: [],
+              depicts: [],
+              pressures: [],
+              reveals: [],
+              implies: [],
+              withholds: [],
+              plants: [],
+              paysOff: [],
+              documentId: "shared",
+            },
+          ],
+          entities: [
+            {
+              id: "hidden",
+              name: "Private removed owner",
+              kind: "place",
+              notes: "",
+              documentId: "shared",
+            },
+          ],
+          trash: [
+            {
+              kind: "entity",
+              id: "hidden",
+              documentId: "shared",
+            },
+          ],
+        })
+      )._unsafeUnwrap();
+      await f.services.writing.refresh();
+    });
+    const total = f.view.querySelector(
+      `[aria-label="${readOnly ? "Saved" : "Current"} manuscript"]`,
+    );
+    const rows = [...(total?.querySelectorAll("li") ?? [])].map(
+      (row) => row.textContent,
+    );
+    expect(rows[0]).toContain(
+      "Arrival (position 1 in reading order): Unfinished generation.",
+    );
+    expect(rows[0]).toContain(
+      readOnly ? "Ask the writer to reopen and save it" : "Reopen and save it",
+    );
+    expect(rows[1]).toBe(
+      "Arrival (position 2 in reading order): Saved writing could not be read.",
+    );
+    expect(rows[2]).toBe(
+      "Arrival (position 3 in reading order): Ownership could not be confirmed.",
+    );
+    expect(total?.textContent).not.toContain("SENTINEL");
+    expect(total?.textContent).not.toContain("Private removed owner");
+  });
+}
