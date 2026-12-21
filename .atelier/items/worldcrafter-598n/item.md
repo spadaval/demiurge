@@ -134,3 +134,7 @@ The final app check passed TypeScript, Biome and 3,060 tests across 140
 files with 233,016 assertions. Existing React act warnings remain tracked
 under worldcrafter-d93c. Review the delayed title reads, scene and passage
 navigation, failed refresh, and blocked close with unfinished edits.
+
+### Responses
+
+- 1-tgzd.1: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
