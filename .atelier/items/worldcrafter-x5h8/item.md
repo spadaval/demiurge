@@ -55,3 +55,4 @@ After a rail write or read failure the drawer now closes to reveal one shared no
 ### Responses
 
 - 1-5mjr.1: fixed in ec9709e17ba969e331b221d46a83394c2b945bca
+- 1-5mjr.2: fixed in ec9709e17ba969e331b221d46a83394c2b945bca
