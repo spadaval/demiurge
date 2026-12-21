@@ -39,85 +39,96 @@ A compact on-demand scene check using active records and existing beat notes. Ke
 
 ## Report
 
-A scene now has one optional At this point check on its inspector record.
-It works for planned scenes with no document session, written scenes and
-read-only workspaces. The writing head and its split-pane mirror link to
-that same scene record using the existing reference navigation, including
-Ctrl-click to open beside it. Expand At this point on the record. The four
-writing tools retain their buttons and behavior.
+At this point now preserves mirror navigation and checks opening knowledge
+against recorded chronology. Round 2 took over the existing branch after
+review 1-no0x requested changes. Both blocking findings, deferred finding .3,
+and the lead's additional equal-label, colon-ID and scale findings reproduced.
+All were addressed. No deferred record was settled.
 
-The check separates earlier events, viewpoint state before the opening
-event, prior reader disclosures, prior withheld material, and what the scene
-depicts, tells, withholds and changes. Each reference carries its name and ID.
-It reads activeStory and the existing tellingOrder, toldBefore, sceneSpan,
-viewpointGap and viewpointTurns queries. Explicit knowledge records and their
-versions distinguish Known, Believed and Untracked knowledge even when
-viewpointGap is undefined in all three cases. Knowledge-record references
-point to the separately checked subject. Competing accounts remain accounts.
-Changes are deduplicated and shown in story order.
+A scene record still offers the on-demand check for planned scenes, written
+scenes and readers. Writing links to that same record outside the four-tool
+row. Saved beat intentions remain separate free text, read without a mutable
+annotation controller. Opening creates no document or model request.
 
-Chronology comparisons guard opening and learning-boundary labels. A stable
-Timeline display order cannot by itself prove a time relationship. Unordered
-or contradictory boundaries and missing viewpoint remain explicit. Relative
-constraints can establish an order without clock positions. Fallback holdings
-from existing viewpoint rules are labelled as participation or disclosure,
-not explicit knowledge. They remain uncertain if the event ordering cannot
-be established. No knowledge semantics, automatic tellings or model inputs
-were changed. worldcrafter-lfyv remains open.
+Changes in this round:
 
-Saved beat Summary, Purpose, learns and holdsBack text appears in a separate
-Beat intentions (free text) disclosure. The check directly reads the saved
-annotation and validates it with parseBeatsRecord. It never creates a passage
-controller, writes annotations, infers references from prose or beat wording,
-creates a document, or calls a model. Unsaved notes are excluded. Missing
-notes, failed reads and unreadable notes have different explanations. Missing
-or unreadable prose keeps the typed evidence available. A failed Bible read
-withholds the old check until retry succeeds. Closing the check releases its
-saved notes; opening or explicitly retrying reads them again.
+- Mirror reference links survive pointerdown and keyboard focus. Ordinary
+  activation uses the initiating pane; Ctrl/Meta-click uses the existing
+  open-beside command. Pane focus transfers on navigation. Clicking mirror
+  prose still transfers the single live editor and retains four tools.
+- The opening is a depicted event whose start is provably no later than
+  every other depicted start. This searches the depicted events rather than
+  taking the display sort's first event. Nested `during` constraints work
+  without clock positions, including reversed depict order.
+- Shared learning rules now expose their typed participation and disclosure
+  sources before assigning display ranks. The check proves that participation,
+  a version's event, or every event of a disclosure scene finished strictly
+  before opening. Unplaced scenes, simultaneous events and overlapping
+  intervals cannot establish a prior holding. Manuscript order still decides
+  prior reader disclosures. Only sources relevant to the reference can make
+  its fallback uncertain; unrelated unplaced events cannot erase a holding.
+- Explicit knowledge remains distinct from inferred holdings and competing
+  accounts. A `since` event must finish before opening; a holding ending at
+  opening still holds immediately before that event. Uncertain group
+  membership cannot establish participation. Partial or unordered membership
+  evidence remains uncertain. Shared viewpointGap, viewpointTurns and
+  sceneSpan retain their existing rank and manuscript semantics.
+- Structural reference and change keys preserve colon-containing IDs in both
+  model deduplication and React lists. The repeated version account still
+  collapses to one change. Display reference syntax and persisted data stay
+  unchanged.
+- One compiled chronology and one event display order serve the whole check.
+  Changes use the shared turns implementation with that order. Work lives
+  inside this check; no global cache or second persisted timeline was added.
+  Component memoization avoids recomputation on unrelated local renders.
+  PRODUCT.md and DESIGN.md describe the navigation and timing rules.
 
 Validation:
 
-- The 21 focused model and app tests pass. They cover the three undefined-gap
-  cases on the same fact, a competing account, a disclosed knowledge record,
-  no viewpoint, unplaced and constraint-only timing, planned/written scenes,
-  readers and split panes, native disclosures, saved free-text notes,
-  missing/unreadable prose and annotations, failed reads and retry.
-- In the flashback regression, moving the later confession after the flashback
-  changes prior reader disclosures. Mara still believes the fog account at
-  opening; its belief ends and her lamp knowledge starts at the depicted
-  discovery. The model check itself leaves the source Story byte-for-byte
-  unchanged.
-- Live app checks follow disclosure moves, Trash and restoration. Removed
-  records disappear from the check; restored evidence returns. Pure model
-  checks also remove and restore Mara and verify her dependent fact is hidden.
-- Planned-scene checks and written-scene navigation compare complete storage
-  dumps before and after opening. No documents, annotations, story records,
-  requests or snapshots change. A supplied model fetch spy records zero calls,
-  including missing data and failed reads. Planned scenes load no sessions.
-- PRODUCT.md and DESIGN.md document the entry points, timing, saved-note
-  limits, missing-data behavior, wrapping and 44px responsive disclosure and
-  link targets.
-- `bun run check` in app passed TypeScript, Biome and all 3,905 tests across
-  155 files, with zero failures. It used the requested
-  `TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY` and
-  `NODE_OPTIONS=--max-old-space-size=4096`.
-- Checked the staged diff and its ten-file scope. `git diff --cached --check`
-  passed, and Atelier validates every record with no component descriptors.
+- All 57 focused model, app and existing viewpoint tests passed as part of
+  the full suite. Regressions exercise
+  participation, objects and versions before/at/after opening; inactive
+  accounts; unplaced disclosures in both manuscript orders; equal instants
+  under renamed labels; overlapping and multi-event scenes; scoped
+  uncertainty; nested constraints and explicit holdings; uncertain membership;
+  persisted colon IDs; and changes after switching or mutating source worlds.
+- Mounted tests send pointerdown, focus, mouseup and click to the same mirror
+  node, as well as keyboard focus and Enter's activation click. They check
+  ordinary, Ctrl and Meta destinations, editor ownership and ordinary mirror
+  prose activation. Storage dumps and model-call spies remain unchanged.
+  Rendered colon-ID changes survive a story reread and still collapse the
+  duplicate account.
+- All four unchanged disposable Bun probes passed. The 200-additional-scene
+  check retained all 409 rows and measured 23 ms here, versus 2,095 ms before
+  this round. These are local Bun measurements, not browser performance
+  claims. The deterministic 200-scene regression requires exactly one
+  chronology compilation and one event sort and verifies evidence counts.
+- `bun run check` passed TypeScript, Biome and all 3,920 tests across 155
+  files, with zero failures. It used the requested temporary-directory and
+  4 GiB Node heap settings.
+- Checked the staged eleven-file scope. `git diff --cached --check`,
+  `atelier check` and `atelier check --staged` passed; the repository has no
+  component descriptors.
 
-Limits: UI tests use happy-dom and local memory storage, with simulated read
-failures. Browser keyboard trials, 320/860/desktop layout, two-world browser
-trials and visual/discoverability judgment belong to the mission lead and are
-not claimed here. Safari, physical devices, live providers, deployed workers
-and cross-device sync remain unverified. The prose link opens the scene
-record; opening its check is an explicit second action. No server, watch,
-build, deployment, external service, bypass, delegation, independent review,
-merge or push was run.
+Limits and independent review targets:
 
-Next reviewer: run atelier review worldcrafter-bp3y using agent-factory. Read
-mission worldcrafter-b62u and decisions.md section 4, then challenge the scene
-check against its opening-versus-during boundary, the three undefined-gap
-states, reader order after moves and Trash restoration, inactive subjects,
-and missing or failed reads. Check the read-only annotation load and all
-writing/reader/mirror entry points. Confirm that opening the check cannot
-write, create a session on a plan, call a model, or change the four-tool row.
-The mission lead arranges this review and the browser integration trials.
+The mounted tests use happy-dom. It does not synthesize the native Enter
+click, so the test explicitly sends that click after checking focus survived.
+The lead owns real Tab/Enter, pointer sequences, ordinary and Ctrl/Meta-click,
+320/860/desktop widths, two-world browser trials and Chromium performance
+reruns. No browser success or resolution of the reported Chromium hang is
+claimed from Bun timings. Group membership is deliberately conservative when
+its interval cannot be proved across a source. Challenge those boundaries,
+non-strict constraints and shared-query parity during independent review.
+
+Next reviewer: run `atelier review worldcrafter-bp3y` using agent-factory.
+Read review 1-no0x and mission worldcrafter-b62u decisions section 4. Review
+both fixes and the additional ID/performance changes. Challenge strict
+opening versus during, same-time label invariance, unplaced disclosures,
+overlap and membership uncertainty, nested constraint-only openings, explicit
+knowledge, inactive accounts, complete structural-ID changes, one compilation
+and sort per check, and isolation after source/world changes. Confirm shared
+learning behavior, no writes/model calls, missing/read-failure recovery and
+mirror/editor navigation. The mission lead arranges independent review and
+browser trials. This implementation turn did not delegate, build, run a
+server or watch, merge, push, deploy or use an external service.

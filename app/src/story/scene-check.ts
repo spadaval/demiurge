@@ -1,14 +1,13 @@
 /** Read-only evidence for a scene. Never infer tellings from prose or beat notes. */
 import { compareEvents, compileChronology } from "../time/chronology";
 import {
-  sceneSpan,
+  sceneLearning,
   tellingOrder,
   toldBefore,
-  viewpointGap,
-  viewpointTurns,
+  type ViewpointTurn,
 } from "./learning";
 import { eventsInStoryOrder } from "./order";
-import { formatRef } from "./refs";
+import { refKey } from "./refs";
 import { type Knowledge, type Ref, refExists, type Story } from "./story";
 import { activeStory } from "./trash";
 
@@ -18,29 +17,29 @@ export function sceneCheck(source: Story, sceneId: string) {
   const scene = story.scenes[index];
   if (!scene) return undefined;
   const chronology = compileChronology(story.timeline, []);
-  const events = eventsInStoryOrder(story);
-  const span = sceneSpan(story, scene);
-  const startOrder = (a: string, b: string) => {
-    const p = chronology.point(a, "start");
+  const events = eventsInStoryOrder(story, chronology);
+  const learning = sceneLearning(story, events);
+  const pointOrder = (a: string, b: string, end: "start" | "end" = "start") => {
+    const p = chronology.point(a, end);
     const q = chronology.point(b, "start");
     return p === undefined || q === undefined
       ? "unordered"
       : chronology.comparePoints(p, q);
   };
-  // sceneSpan gives a stable display order, including unordered events. Do
-  // not turn that display tie-break into evidence of an opening instant.
-  const opens =
-    span &&
+  const startOrder = (a: string, b: string) => pointOrder(a, b);
+  // Search all depicted events: display order cannot establish the opening.
+  // A containing interval may start no later than a nested event without
+  // establishing a strict start order (the `during` constraint).
+  const opens = scene.depicts.find((candidate) =>
     scene.depicts.every((id) =>
-      ["before", "same"].includes(startOrder(span.opens, id)),
-    )
-      ? span.opens
-      : undefined;
+      ["before", "same", "same_or_before"].includes(startOrder(candidate, id)),
+    ),
+  );
   const before = toldBefore(story, index);
   const telling = tellingOrder(story)[index]?.told ?? [];
   const refs = new Map<string, Ref>();
   const add = (ref: Ref) => {
-    if (refExists(story, ref)) refs.set(formatRef(ref), ref);
+    if (refExists(story, ref)) refs.set(refKey(ref), ref);
   };
   for (const { ref } of [...before.told, ...telling]) add(ref);
   for (const ref of before.withheld) add(ref);
@@ -64,52 +63,100 @@ export function sceneCheck(source: Story, sceneId: string) {
       }
     }
     for (const v of story.versions)
-      if (refs.has(formatRef({ kind: "event", id: v.event })))
+      if (refs.has(refKey({ kind: "event", id: v.event })))
         add({ kind: "version", id: v.id });
     for (const f of story.facts)
-      if (f.about.some((r) => refs.has(formatRef(r))))
+      if (f.about.some((r) => refs.has(refKey(r))))
         add({ kind: "fact", id: f.id });
   } while (size !== refs.size);
 
   const holding = (k: Knowledge) => {
     if (!opens) return "uncertain";
-    const since = k.since === undefined ? "before" : startOrder(k.since, opens);
+    const since =
+      k.since === undefined ? "before" : pointOrder(k.since, opens, "end");
     const until = k.until === undefined ? "after" : startOrder(k.until, opens);
-    if (since === "same" || since === "after") return "later";
+    if (["same", "after", "same_or_after"].includes(since)) return "later";
     if (until === "before") return "ended";
-    if (since === "before" && (until === "same" || until === "after"))
+    if (
+      since === "before" &&
+      ["same", "after", "same_or_after"].includes(until)
+    )
       return "holds";
     return "uncertain";
   };
   const viewpoint = story.actors.find((a) => a.id === scene.viewpoint);
-  // Existing fallback rules use story-order ranks. Only label their result
-  // as a holding when time is actually ordered, rather than alphabetic.
-  const ordered =
-    opens !== undefined &&
-    events.every((e) =>
-      ["before", "same", "after"].includes(startOrder(e.id, opens)),
-    );
+  // Reuse the shared typed learning sources, but prove their story-time
+  // boundaries. Never use manuscript position or display ranks as evidence.
+  const prior = (ids: readonly string[]) => {
+    if (!opens || ids.length === 0) return "uncertain";
+    const orders = ids.map((id) => pointOrder(id, opens, "end"));
+    if (orders.every((o) => o === "before")) return "holds";
+    if (orders.some((o) => ["same", "after", "same_or_after"].includes(o)))
+      return "later";
+    return "uncertain";
+  };
+  const presence =
+    (possible: boolean) => (id: string, ids: readonly string[]) => {
+      if (id === viewpoint?.id) return true;
+      return story.memberships.some((m) => {
+        if (m.member !== viewpoint?.id || m.group !== id) return false;
+        if (ids.length === 0) return possible || (!m.since && !m.until);
+        // Require membership throughout the evidence interval. An uncertain
+        // overlap can support uncertainty, never a definite holding.
+        const begins = m.since;
+        const ends = m.until;
+        const definite = ids.every(
+          (event) =>
+            (begins === undefined ||
+              pointOrder(begins, event, "end") === "before") &&
+            (ends === undefined ||
+              ["before", "same", "same_or_before"].includes(
+                pointOrder(event, ends, "end"),
+              )),
+        );
+        if (definite || !possible) return definite;
+        return !ids.every(
+          (event) =>
+            (begins !== undefined &&
+              compareEvents(chronology, event, begins) === "before") ||
+            (ends !== undefined &&
+              compareEvents(chronology, ends, event) === "before"),
+        );
+      });
+    };
+  const fallback = (ref: Ref) => {
+    if (!viewpoint || !opens) return "uncertain";
+    const sources = (possible: boolean) =>
+      learning.evidence(viewpoint.id, ref, index, presence(possible));
+    const timing = (source: ReturnType<typeof sources>[number]) =>
+      prior("event" in source ? [source.event] : source.scene.depicts);
+    if (sources(false).some((e) => timing(e) === "holds")) return "holds";
+    return sources(true).some((e) => timing(e) !== "later")
+      ? "uncertain"
+      : "absent";
+  };
   const knowledge = [...refs.values()].map((ref) => {
     const versions = story.versions.filter(
       (v) => ref.kind === "event" && v.event === ref.id,
     );
     const records = story.knowledge.filter(
       (k) =>
-        formatRef(k.what) === formatRef(ref) ||
+        refKey(k.what) === refKey(ref) ||
         (k.what.kind === "version" && versions.some((v) => v.id === k.what.id)),
     );
     const own = records.filter((k) => k.actor === viewpoint?.id);
     const evidence = own.map((record) => ({ record, state: holding(record) }));
     const direct = evidence.filter(
-      (e) => formatRef(e.record.what) === formatRef(ref),
+      (e) => refKey(e.record.what) === refKey(ref),
     );
     const held = direct.filter((e) => e.state === "holds");
     const accounts = evidence.filter(
       (e) => e.state === "holds" && e.record.what.kind === "version",
     );
-    const gap = viewpoint
-      ? viewpointGap(story, viewpoint.id, ref, opens, index)
-      : undefined;
+    const inferred =
+      direct.length === 0 && accounts.length === 0 && records.length > 0
+        ? fallback(ref)
+        : undefined;
     const status = !viewpoint
       ? "No viewpoint recorded"
       : ref.kind === "knowledge"
@@ -130,9 +177,9 @@ export function sceneCheck(source: Story, sceneId: string) {
                 ? "Holds a competing account"
                 : direct.length > 0
                   ? "No current holding recorded"
-                  : !ordered
+                  : inferred === "uncertain"
                     ? "Opening knowledge uncertain"
-                    : gap === undefined
+                    : inferred === "holds"
                       ? "Held by recorded participation or disclosure"
                       : "No holding established at opening";
     return {
@@ -141,7 +188,7 @@ export function sceneCheck(source: Story, sceneId: string) {
       evidence,
       // Tracking by another person is evidence of tracking, not ignorance.
       trackedBy: records.filter((k) => k.actor !== viewpoint?.id),
-      turns: viewpoint ? viewpointTurns(story, viewpoint.id, ref, scene) : [],
+      turns: viewpoint ? learning.turns(viewpoint.id, ref, scene) : [],
     };
   });
   const places = new Map(events.map((e, i) => [e.id, i]));
@@ -149,10 +196,7 @@ export function sceneCheck(source: Story, sceneId: string) {
     ...new Map(
       knowledge
         .flatMap((row) => row.turns)
-        .map((turn) => [
-          `${formatRef(turn.what)}:${turn.event}:${turn.turn}:${turn.how}`,
-          turn,
-        ]),
+        .map((turn) => [viewpointTurnKey(turn), turn]),
     ).values(),
   ].sort((a, b) => (places.get(a.event) ?? 0) - (places.get(b.event) ?? 0));
   return {
@@ -179,3 +223,7 @@ export function sceneCheck(source: Story, sceneId: string) {
     changes,
   };
 }
+
+/** Structural fields keep valid separators inside IDs from collapsing changes. */
+export const viewpointTurnKey = (turn: ViewpointTurn) =>
+  JSON.stringify([refKey(turn.what), turn.event, turn.turn, turn.how]);

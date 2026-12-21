@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync, okAsync } from "neverthrow";
 import { act } from "react";
@@ -213,33 +214,116 @@ for (const readOnly of [false, true]) {
   });
 }
 
-test("both prose panes keep a link and the live pane retains four toolbar buttons", async () => {
-  const { view } = await render(await seed(), "/doc/prose");
+for (const activation of [
+  "click",
+  "Ctrl-click",
+  "Meta-click",
+  "keyboard",
+] as const) {
+  test(`mirror ${activation} preserves its link until activation and opens in the intended pane`, async () => {
+    const storage = await seed();
+    const { view, workspace, requests } = await render(storage, "/doc/prose");
+    await act(async () =>
+      view.querySelector<HTMLButtonElement>(".split-right")?.click(),
+    );
+    await until(() => view.querySelectorAll(".scene-check-link").length === 2);
+    const link = view.querySelector<HTMLAnchorElement>(
+      ".document-mirror .scene-check-link",
+    );
+    assert(link);
+    const origin = link.closest<HTMLElement>(".pane");
+    assert(origin);
+    const originalEditorPane = view
+      .querySelector(".prose")
+      ?.closest<HTMLElement>(".pane");
+    const originalFocus = workspace.tabs.get().activePaneId;
+    const before = (await storage.dump())._unsafeUnwrap();
+    expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+    if (activation !== "keyboard") {
+      await act(async () =>
+        link.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "mouse",
+            ctrlKey: activation === "Ctrl-click",
+            metaKey: activation === "Meta-click",
+          }),
+        ),
+      );
+      expect(link.isConnected).toBe(true);
+    }
+    await act(async () => link.focus());
+    expect(document.activeElement).toBe(link);
+    expect(link.isConnected).toBe(true);
+    expect(workspace.tabs.get().activePaneId).toBe(originalFocus);
+    expect(view.querySelectorAll(".prose")).toHaveLength(1);
+    expect(view.querySelector(".prose")?.closest(".pane")).toBe(
+      originalEditorPane,
+    );
+    if (activation === "keyboard") {
+      await act(async () =>
+        link.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        ),
+      );
+      // happy-dom does not synthesize the browser's Enter click. The lead
+      // checks native Tab/Enter; here the same focused node must survive.
+      expect(document.activeElement).toBe(link);
+    } else {
+      for (const type of ["mousedown", "pointerup", "mouseup"]) {
+        await act(async () =>
+          link.dispatchEvent(new MouseEvent(type, { bubbles: true })),
+        );
+        expect(link.isConnected).toBe(true);
+      }
+    }
+    await act(async () =>
+      link.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail: activation === "keyboard" ? 0 : 1,
+          ctrlKey: activation === "Ctrl-click",
+          metaKey: activation === "Meta-click",
+        }),
+      ),
+    );
+    await until(() => view.querySelector(".scene-check") !== null);
+    const target = view.querySelector(".scene-check")?.closest(".pane");
+    if (activation === "click" || activation === "keyboard")
+      expect(target).toBe(origin);
+    else expect(target).toBe(originalEditorPane);
+    await openCheck(view);
+    expect(view.querySelector(".scene-check-body")?.textContent).toContain(
+      "Typed disclosures and withheld material",
+    );
+    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+    expect(requests()).toBe(0);
+  });
+}
+
+test("ordinary mirror prose still transfers the single live editor", async () => {
+  const { view, workspace } = await render(await seed(), "/doc/prose");
   await act(async () =>
     view.querySelector<HTMLButtonElement>(".split-right")?.click(),
   );
-  await until(() => view.querySelectorAll(".scene-check-link").length === 2);
-  expect(
-    view.querySelector(".document-mirror .scene-check-link"),
-  ).not.toBeNull();
-  expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
-  const link = view.querySelector<HTMLAnchorElement>(
-    ".document-mirror .scene-check-link",
-  );
+  await until(() => view.querySelector(".document-mirror") !== null);
+  const prose = view.querySelector<HTMLElement>(".mirror-prose");
+  assert(prose);
+  const pane = prose.closest<HTMLElement>(".pane");
+  assert(pane);
   await act(async () =>
-    link?.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        ctrlKey: true,
-      }),
+    prose.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
     ),
   );
-  await until(() => view.querySelector(".scene-check") !== null);
-  await openCheck(view);
-  expect(view.querySelector(".scene-check-body")?.textContent).toContain(
-    "Typed disclosures and withheld material",
-  );
+  const paneId = pane.dataset.paneId;
+  assert(paneId);
+  expect(workspace.tabs.get().activePaneId).toBe(paneId);
+  expect(view.querySelectorAll(".prose")).toHaveLength(1);
+  expect(pane.querySelector(".prose")).not.toBeNull();
+  expect(view.querySelectorAll(".document-mirror")).toHaveLength(1);
+  expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
 });
 
 test("absent notes are distinct from unreadable notes and explicit retry reads a later save", async () => {
@@ -464,4 +548,75 @@ test("failed story reads withhold the old check until a successful retry", async
     await services.bible.refresh();
   });
   await until(() => view.querySelector(".scene-check-body") !== null);
+});
+
+test("renders every persisted colon-ID change and collapses the repeated version account", async () => {
+  const storage = await seed();
+  const { view, services } = await render(storage, "/world?at=scene:written");
+  const extra: StoryCommand[] = [
+    { type: "addActor", id: "mara", name: "Mara", kind: "person", notes: "" },
+    { type: "setSceneViewpoint", id: "written", actor: "mara" },
+    { type: "addEvent", id: "then:discovery", label: "Earlier", summary: "" },
+    { type: "addEvent", id: "discovery", label: "Discovery", summary: "" },
+    {
+      type: "constrain",
+      id: "sequence",
+      a: "then:discovery",
+      b: "discovery",
+      relation: "before",
+    },
+    {
+      type: "setSceneEvents",
+      id: "written",
+      depicts: ["then:discovery", "discovery"],
+    },
+    { type: "addFact", id: "lamp:then", text: "Green lamp", about: [] },
+    {
+      type: "addKnowledge",
+      id: "one",
+      actor: "mara",
+      what: { kind: "fact", id: "lamp" },
+      how: "knows",
+      since: "then:discovery",
+    },
+    {
+      type: "addKnowledge",
+      id: "two",
+      actor: "mara",
+      what: { kind: "fact", id: "lamp:then" },
+      how: "knows",
+      since: "discovery",
+    },
+    {
+      type: "addVersion",
+      id: "fog",
+      event: "then:discovery",
+      text: "The fog account",
+      by: ["mara"],
+    },
+    {
+      type: "addKnowledge",
+      id: "account",
+      actor: "mara",
+      what: { kind: "version", id: "fog" },
+      how: "believes",
+      until: "discovery",
+    },
+  ];
+  await act(async () => {
+    for (const command of extra)
+      (await services.bible.execute(command))._unsafeUnwrap();
+  });
+  await openCheck(view);
+  const changes = () =>
+    [...view.querySelectorAll(".scene-check-body li")]
+      .map((li) => li.textContent)
+      .filter(
+        (text) => text?.startsWith("Begins ") || text?.startsWith("Ends "),
+      );
+  expect(changes()).toHaveLength(3);
+  expect(changes().join(" ")).toContain("fact:lamp:then");
+  expect(changes().join(" ")).toContain("event:then:discovery");
+  await act(async () => services.bible.refresh());
+  expect(changes()).toHaveLength(3);
 });

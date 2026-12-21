@@ -1,7 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import assert from "node:assert/strict";
+import { createMemoryStorage } from "../storage/memory";
+import * as chronology from "../time/chronology";
 import { applyStoryCommand, type StoryCommand } from "./commands";
-import { viewpointGap } from "./learning";
+import { sceneLearning, viewpointGap, viewpointTurns } from "./learning";
+import * as order from "./order";
 import { sceneCheck } from "./scene-check";
+import { loadStory, saveStory } from "./store";
 import { newStory, type Story } from "./story";
 
 const run = (story: Story, ...commands: StoryCommand[]) =>
@@ -256,4 +261,407 @@ describe("scene check evidence", () => {
       ),
     ).toBeUndefined();
   });
+});
+
+const inferred = "Held by recorded participation or disclosure";
+const tracked = run(base, {
+  type: "addKnowledge",
+  id: "other",
+  actor: "ivo",
+  what: fact,
+  how: "knows",
+});
+
+describe("opening evidence uses chronology, never display ranks", () => {
+  test("participation, objects and telling a version count only after the whole event", () => {
+    for (const event of ["wreck", "discovery", "confession"]) {
+      const story = run(
+        tracked,
+        { type: "addObject", id: "key", name: "Key", notes: "" },
+        {
+          type: "setParticipant",
+          event,
+          who: { kind: "actor", id: "mara" },
+          role: "witness",
+        },
+        {
+          type: "setParticipant",
+          event,
+          who: { kind: "object", id: "key" },
+          role: "found",
+        },
+        {
+          type: "addVersion",
+          id: "account",
+          event,
+          by: ["mara"],
+          text: "An account",
+        },
+        ...(
+          [
+            { kind: "event", id: event },
+            { kind: "object", id: "key" },
+            { kind: "version", id: "account" },
+          ] as const
+        ).map(
+          (what): StoryCommand => ({
+            type: "addKnowledge",
+            id: `track-${what.kind}`,
+            actor: "ivo",
+            what,
+            how: "knows",
+          }),
+        ),
+        {
+          type: "setSceneLinks",
+          id: "flashback",
+          how: "reveals",
+          refs: [
+            { kind: "event", id: event },
+            { kind: "object", id: "key" },
+            { kind: "version", id: "account" },
+          ],
+        },
+      );
+      for (const id of [event, "key", "account"])
+        expect(row(story, id)?.status === inferred).toBe(event === "wreck");
+    }
+  });
+
+  test("an inactive account does not override established participation", () => {
+    const story = run(
+      tracked,
+      {
+        type: "setParticipant",
+        event: "wreck",
+        who: { kind: "actor", id: "mara" },
+        role: "witness",
+      },
+      {
+        type: "addKnowledge",
+        id: "future-account",
+        actor: "mara",
+        what: { kind: "version", id: "fog" },
+        how: "believes",
+        since: "confession",
+      },
+      {
+        type: "addKnowledge",
+        id: "other-event",
+        actor: "ivo",
+        what: { kind: "event", id: "wreck" },
+        how: "knows",
+      },
+    );
+    expect(row(story, "wreck")?.status).toBe(inferred);
+    expect(
+      viewpointGap(
+        story,
+        "mara",
+        { kind: "event", id: "wreck" },
+        "discovery",
+        1,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("unplaced disclosures stay uncertain in either manuscript order", () => {
+    const story = run(
+      tracked,
+      { type: "setSceneEvents", id: "later", depicts: [] },
+      { type: "setSceneActors", id: "later", actors: ["mara"] },
+    );
+    expect(row(story)?.status).toBe("Opening knowledge uncertain");
+    expect(
+      row(run(story, { type: "moveScene", id: "later", index: 1 }))?.status,
+    ).toBe(row(story)?.status);
+  });
+
+  test("simultaneous events and renamed display ties cannot establish a prior disclosure", () => {
+    for (const label of ["Alpha", "Zeta"]) {
+      const story = run(
+        tracked,
+        {
+          type: "setPosition",
+          event: "confession",
+          frame: "world",
+          position: { start: 2, end: 2 },
+        },
+        { type: "setSceneActors", id: "later", actors: ["mara"] },
+      );
+      const event = story.timeline.events.find((e) => e.id === "confession");
+      assert(event);
+      event.label = label;
+      expect(row(story)?.status).toBe("No holding established at opening");
+    }
+  });
+
+  test("a scene must finish before opening, even when its starts are ordered", () => {
+    const story = run(
+      tracked,
+      {
+        type: "setPosition",
+        event: "wreck",
+        frame: "world",
+        position: { start: 1, end: 4 },
+      },
+      { type: "setSceneEvents", id: "later", depicts: ["wreck"] },
+      { type: "setSceneViewpoint", id: "later", actor: "mara" },
+    );
+    expect(row(story)?.status).not.toBe(inferred);
+    // An explicit holding also begins after its since event has finished.
+    const explicit = run(story, {
+      type: "addKnowledge",
+      id: "own",
+      actor: "mara",
+      what: fact,
+      how: "knows",
+      since: "wreck",
+    });
+    expect(row(explicit)?.status).not.toBe("Known");
+    const multi = run(
+      tracked,
+      { type: "setSceneEvents", id: "later", depicts: ["wreck", "confession"] },
+      { type: "setSceneViewpoint", id: "later", actor: "mara" },
+    );
+    expect(row(multi)?.status).not.toBe(inferred);
+  });
+
+  test("unrelated uncertainty cannot erase established disclosure evidence", () => {
+    const story = run(
+      tracked,
+      { type: "setSceneEvents", id: "later", depicts: ["wreck"] },
+      { type: "setSceneActors", id: "later", actors: ["mara"] },
+      { type: "addEvent", id: "elsewhere", label: "Elsewhere", summary: "" },
+    );
+    expect(row(story)?.status).toBe(inferred);
+    expect(
+      row(run(story, { type: "moveScene", id: "later", index: 1 }))?.status,
+    ).toBe(inferred);
+    const unseen = run(story, {
+      type: "setSceneActors",
+      id: "later",
+      actors: [],
+    });
+    expect(row(unseen)?.status).toBe("No holding established at opening");
+    const uncertain = run(story, {
+      type: "setSceneEvents",
+      id: "later",
+      depicts: ["elsewhere"],
+    });
+    expect(row(uncertain)?.status).toBe("Opening knowledge uncertain");
+  });
+
+  test("nested during constraints establish an opening regardless of label or depict order", () => {
+    const story = run(
+      { ...tracked, timeline: { ...tracked.timeline, positions: [] } },
+      {
+        type: "constrain",
+        id: "inside",
+        a: "discovery",
+        b: "confession",
+        relation: "during",
+      },
+      {
+        type: "constrain",
+        id: "before",
+        a: "wreck",
+        b: "confession",
+        relation: "before",
+      },
+      {
+        type: "addKnowledge",
+        id: "own",
+        actor: "mara",
+        what: fact,
+        how: "knows",
+        since: "wreck",
+        until: "confession",
+      },
+    );
+    for (const depicts of [
+      ["discovery", "confession"],
+      ["confession", "discovery"],
+    ]) {
+      const nested = run(story, {
+        type: "setSceneEvents",
+        id: "flashback",
+        depicts,
+      });
+      expect(sceneCheck(nested, "flashback")?.opens).toBe("confession");
+      expect(row(nested)?.status).toBe("Known");
+      expect(
+        sceneCheck(nested, "flashback")?.happened.map((e) => e.id),
+      ).toEqual(["wreck"]);
+    }
+  });
+
+  test("membership with uncertain boundaries cannot prove group participation", () => {
+    const story = run(
+      tracked,
+      {
+        type: "addActor",
+        id: "crew",
+        name: "Crew",
+        kind: "organization",
+        notes: "",
+      },
+      { type: "addEvent", id: "joined", label: "Joined", summary: "" },
+      {
+        type: "setParticipant",
+        event: "wreck",
+        who: { kind: "actor", id: "crew" },
+        role: "witness",
+      },
+      { type: "setSceneEvents", id: "later", depicts: ["wreck"] },
+      { type: "setSceneActors", id: "later", actors: ["crew"] },
+      {
+        type: "addMembership",
+        id: "member",
+        member: "mara",
+        group: "crew",
+        since: "joined",
+      },
+    );
+    expect(row(story)?.status).toBe("Opening knowledge uncertain");
+    const placed = run(story, {
+      type: "setPosition",
+      event: "joined",
+      frame: "world",
+      position: { start: 0, end: 0 },
+    });
+    expect(row(placed)?.status).toBe(inferred);
+  });
+});
+
+test("persisted colon-containing IDs retain distinct changes and deduplicate the account", async () => {
+  const story = run(
+    base,
+    { type: "addEvent", id: "then:discovery", label: "Earlier", summary: "" },
+    {
+      type: "setPosition",
+      event: "then:discovery",
+      frame: "world",
+      position: { start: 1.5, end: 1.5 },
+    },
+    {
+      type: "setSceneEvents",
+      id: "flashback",
+      depicts: ["then:discovery", "discovery"],
+    },
+    {
+      type: "addFact",
+      id: "lamp:then",
+      text: "Green lamp",
+      about: [{ kind: "actor", id: "mara" }],
+    },
+    {
+      type: "addKnowledge",
+      id: "first",
+      actor: "mara",
+      what: fact,
+      how: "knows",
+      since: "then:discovery",
+    },
+    {
+      type: "addKnowledge",
+      id: "second",
+      actor: "mara",
+      what: { kind: "fact", id: "lamp:then" },
+      how: "knows",
+      since: "discovery",
+    },
+    {
+      type: "addKnowledge",
+      id: "account",
+      actor: "mara",
+      what: { kind: "version", id: "fog" },
+      how: "believes",
+      until: "discovery",
+    },
+  );
+  const storage = createMemoryStorage();
+  (await saveStory(storage, story))._unsafeUnwrap();
+  const saved = (await loadStory(storage))._unsafeUnwrap();
+  const check = sceneCheck(saved, "flashback");
+  assert(check);
+  expect(check.changes.map((t) => [t.what.id, t.event, t.turn])).toEqual([
+    ["lamp", "then:discovery", "starts"],
+    ["fog", "discovery", "ends"],
+    ["lamp:then", "discovery", "starts"],
+  ]);
+});
+
+test("one chronology and event sort serve every reference without retaining stale worlds", () => {
+  let story = base;
+  for (let i = 0; i < 200; i++)
+    story = run(
+      story,
+      { type: "addEvent", id: `event-${i}`, label: `Event ${i}`, summary: "" },
+      {
+        type: "setPosition",
+        event: `event-${i}`,
+        frame: "world",
+        position: { start: 10 + i, end: 10 + i },
+      },
+      { type: "addScene", id: `scene-${i}`, title: `Scene ${i}`, summary: "" },
+      { type: "setSceneEvents", id: `scene-${i}`, depicts: [`event-${i}`] },
+      {
+        type: "addFact",
+        id: `fact-${i}`,
+        text: `Fact ${i}`,
+        about: [{ kind: "actor", id: "mara" }],
+      },
+      {
+        type: "addKnowledge",
+        id: `holding-${i}`,
+        actor: "mara",
+        what: { kind: "fact", id: `fact-${i}` },
+        how: "believes",
+        since: `event-${i}`,
+      },
+    );
+  story = run(story, {
+    type: "moveScene",
+    id: "flashback",
+    index: story.scenes.length - 1,
+  });
+  const compile = spyOn(chronology, "compileChronology");
+  const sort = spyOn(order, "eventsInStoryOrder");
+  try {
+    const check = sceneCheck(story, "flashback");
+    assert(check);
+    expect(compile).toHaveBeenCalledTimes(1);
+    expect(sort).toHaveBeenCalledTimes(1);
+    expect(check.knowledge.filter((r) => r.ref.kind === "fact")).toHaveLength(
+      201,
+    );
+    expect(
+      check.before.told.filter((r) => r.ref.kind === "event"),
+    ).toHaveLength(201);
+  } finally {
+    compile.mockRestore();
+    sort.mockRestore();
+  }
+  const events = order.eventsInStoryOrder(story);
+  const queries = sceneLearning(story, events);
+  const scene = story.scenes.at(-1);
+  assert(scene);
+  for (const ref of [
+    fact,
+    { kind: "event", id: "wreck" },
+    { kind: "version", id: "fog" },
+  ] as const)
+    expect(queries.turns("mara", ref, scene)).toEqual(
+      viewpointTurns(story, "mara", ref, scene),
+    );
+  // Reuse the actual object identity with changed source records: no global memo.
+  expect(row(tracked)?.status).toBe("No holding established at opening");
+  const otherWorld = structuredClone(tracked);
+  const holding = otherWorld.knowledge.find((k) => k.id === "other");
+  assert(holding);
+  holding.actor = "mara";
+  expect(row(otherWorld)?.status).toBe("Known");
+  holding.actor = "ivo";
+  expect(row(otherWorld)?.status).toBe("No holding established at opening");
 });

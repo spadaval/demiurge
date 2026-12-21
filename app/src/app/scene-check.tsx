@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { validateDocument } from "~/content/schema";
 import { tellingWords } from "~/story/learning";
-import { formatRef } from "~/story/refs";
-import { sceneCheck } from "~/story/scene-check";
+import { formatRef, refKey } from "~/story/refs";
+import { sceneCheck, viewpointTurnKey } from "~/story/scene-check";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
+import { worldTab } from "~/workspace/tabs";
+import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import {
   type Beat,
@@ -16,6 +18,7 @@ import {
 
 /** A writing-head link, shared by writers, readers and split-pane mirrors. */
 export function SceneCheckLink({ documentId }: { documentId: string }) {
+  const openBeside = useOpenBeside();
   const { bible } = useServices();
   const reading = useStore(bible.state);
   const scene =
@@ -28,6 +31,18 @@ export function SceneCheckLink({ documentId }: { documentId: string }) {
       className="scene-check-link ref"
       to="/world"
       search={{ at: formatRef({ kind: "scene", id: scene.id }) }}
+      onClick={(event) => {
+        if (
+          event.button !== 0 ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.altKey ||
+          event.shiftKey
+        )
+          return;
+        event.preventDefault();
+        openBeside(worldTab(formatRef({ kind: "scene", id: scene.id })), true);
+      }}
     >
       At this point
     </Link>
@@ -84,7 +99,7 @@ function EvidenceRef({ story, subject }: { story: Story; subject: Ref }) {
 }
 
 function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
-  const check = sceneCheck(story, sceneId);
+  const check = useMemo(() => sceneCheck(story, sceneId), [story, sceneId]);
   if (!check)
     return <p>This scene is unavailable. Restore it from Trash to check it.</p>;
   const named = (subject: Ref) => (
@@ -163,7 +178,7 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
         )}
         <ul>
           {check.knowledge.map((row) => (
-            <li key={formatRef(row.ref)}>
+            <li key={refKey(row.ref)}>
               {named(row.ref)}: <strong>{row.status}</strong>.
               {row.evidence.map(({ record, state }) => (
                 <div key={record.id}>
@@ -214,7 +229,7 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
         )}
         <ul>
           {check.before.told.map(({ ref, tellings }) => (
-            <li key={formatRef(ref)}>
+            <li key={refKey(ref)}>
               {named(ref)}:{" "}
               {tellings.map((t, i) => {
                 const scene = check.story.scenes[t.index];
@@ -238,7 +253,7 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
         ) : (
           <ul>
             {check.before.withheld.map((ref) => (
-              <li key={formatRef(ref)}>{named(ref)}</li>
+              <li key={refKey(ref)}>{named(ref)}</li>
             ))}
           </ul>
         )}
@@ -267,7 +282,7 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
         ) : (
           <ul>
             {check.telling.map(({ how, ref }) => (
-              <li key={`${how}:${formatRef(ref)}`}>
+              <li key={JSON.stringify([how, refKey(ref)])}>
                 {tellingWords(how)} {named(ref)}.
               </li>
             ))}
@@ -279,7 +294,7 @@ function SceneCheckBody({ story, sceneId }: { story: Story; sceneId: string }) {
         ) : (
           <ul>
             {check.changes.map((t) => (
-              <li key={`${formatRef(t.what)}:${t.event}:${t.turn}:${t.how}`}>
+              <li key={viewpointTurnKey(t)}>
                 {t.turn === "starts" ? "Begins" : "Ends"}{" "}
                 {t.how === "knows" ? "knowing" : "believing"} {named(t.what)} at{" "}
                 {event(t.event)}.

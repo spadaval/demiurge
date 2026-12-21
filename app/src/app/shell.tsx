@@ -726,7 +726,15 @@ function Pane({
       keep();
   };
   const info = (text: string) => setMessage({ kind: "info", text });
-  const focus = () => {
+  const focus = (event: { target: EventTarget }) => {
+    // Browsing from a mirror must keep its link mounted through pointerup
+    // and keyboard activation. The link focuses its destination pane when
+    // followed; clicking the mirror prose still transfers the live editor.
+    if (
+      event.target instanceof Element &&
+      event.target.closest(".document-mirror a[href]")
+    )
+      return;
     if (!merged) workspace.commands.focusPane(pane.id);
   };
   return (
