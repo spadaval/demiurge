@@ -66,3 +66,7 @@ In Chromium, a Process response took focus from Discuss selection because both g
 The split-pane Back check for worldcrafter-owhi has a reproducible baseline on both master and this branch. Split the pad, visit a stored topic in the focused pane, return to the pad there, type and press browser Back. When the other pane takes over the editor, restoring the selection focuses that pane and replaces the topic URL with the pad URL. Blurring before Back avoids the change. Carry this into the navigation work.
 
 The revised app passed TypeScript, Biome and all 3,152 tests across 143 files, including 70 focused tests. All 30 local Chromium cases passed across the three widths with a simulated provider. After a whole-page thread, the cross-paragraph selection excluded its neighbors and the previous conversation from the new request, saved records and follow-up history. Stop, edit, reload and retry preserved the outgoing messages. A profile default carried only the edited instruction into the next topic. A read-only tab without a profile showed the saved history. The v6 copy kept its own reply and left the original count unchanged. Older version labels on that file were refused. Old links created no discussion. Physical touch, Safari, live providers, deployed service workers and cross-device sync remain unverified.
+
+### Responses
+
+- 1-ub4p.1: fixed in a928e56a5e138eceda5137da71e15e3f4504335b
