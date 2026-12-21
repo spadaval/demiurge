@@ -11,6 +11,7 @@ blocked_by:
 - worldcrafter-g7yj
 implementers:
 - thread:delegated-task:command%3Amcp%3A1c1e364e-b63b-448b-bef2-7d8761273f65%3Adelegate-task%3Aedf6849f-3e33-429a-b84e-02c1c8e8d646
+- thread:delegated-task:command%3Amcp%3Afea14243-1bf8-4ff6-9b4f-7c2edb33c10f%3Adelegate-task%3Ae40c1447-9d2f-4949-9bed-bff426ade942
 ready: null
 trivial: null
 caused_by: null
