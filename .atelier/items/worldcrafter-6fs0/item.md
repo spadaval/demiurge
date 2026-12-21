@@ -67,3 +67,7 @@ All 33 isolated Chromium cases passed across 320, 860 and 1,400px with intercept
 The checks used synthetic data. Physical phones, Safari, deployed service workers, live providers and live cross-device sync remain unverified.
 
 The focused run passed 146 tests. The full app check passed TypeScript, Biome and 3,094 tests across 142 files. Review the older scope boundary, the pending agent packet, blank chapter prose and the send lock across preview reads and failure recovery.
+
+### Responses
+
+- 1-vvpz.1: fixed in b0d1542133f5eacb1b62a34000f426716ddca912
