@@ -577,6 +577,7 @@ function saveNow(
   prepareLog?: (
     changes: readonly StoryRecordChange[],
   ) => ResultAsync<readonly StoredAgentRecord[], StoryStoreError>,
+  beforeCommit?: () => Result<void, StoryStoreError>,
 ) {
   if (
     alongside.some(
@@ -632,6 +633,9 @@ function saveNow(
       });
       const done: StorySaved = { saved, deleted, changes };
       const commit = (log: readonly StoredAgentRecord[]) => {
+        const permitted = beforeCommit?.();
+        if (permitted?.isErr())
+          return errAsync<StorySaved, StoryStoreError>(permitted.error);
         const all: BatchWrite[] = [...alongside, ...writes];
         for (const record of log) all.push({ kind: "saveAgentRecord", record });
         return all.length === 0
@@ -695,20 +699,24 @@ export function transactStory<T, E>(
     E
   >,
   now: number = Date.now(),
+  beforeCommit?: () => Result<void, StoryStoreError>,
 ) {
   return serialised(
     storage,
     () =>
       loadNow(storage).andThen((before) => {
         const baseline = canonical(json(before));
-        return prepare(before).andThen(({ story, alongside, value }) =>
-          (canonical(json(story)) === baseline
-            ? alongside.length
-              ? storage.batch(alongside)
-              : okAsync([])
-            : saveNow(storage, story, now, alongside)
-          ).map(() => value),
-        );
+        return prepare(before).andThen(({ story, alongside, value }) => {
+          const permitted = beforeCommit?.();
+          if (permitted?.isErr()) return errAsync(permitted.error);
+          return (
+            canonical(json(story)) === baseline
+              ? alongside.length
+                ? storage.batch(alongside)
+                : okAsync([])
+              : saveNow(storage, story, now, alongside, undefined, beforeCommit)
+          ).map(() => value);
+        });
       }),
     onThrow,
   );

@@ -22,6 +22,7 @@ import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
 import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
+import { createStoryReviews } from "./story-reviews";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
@@ -134,8 +135,26 @@ export async function createAppServices(
     flush: () => workspace.flushAll(),
     hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
   });
+  const reviewWork = createReviewWork();
+  const revisionStore = input.history?.store;
+  const reviews = createStoryReviews({
+    storage: bible.storage,
+    work: reviewWork,
+    readOnly: workspace.readOnly,
+    scope: () => `${workspace.worldId}:${input.history?.active ?? "main"}`,
+    ...(revisionStore
+      ? {
+          version: () =>
+            revisionStore.state().map((state) => state.catalog.active),
+        }
+      : {}),
+    active: () =>
+      !appUpdate.state.get().reloading &&
+      workspace.connection.status.get().kind === "open",
+  });
   const services: AppServices = {
-    reviewWork: createReviewWork(),
+    reviewWork,
+    reviews,
     workspace,
     ...(home.worlds ? { worlds: home.worlds } : {}),
     home,

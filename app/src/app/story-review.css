@@ -1,0 +1,116 @@
+.saved-reviews {
+  margin-block: 1.5rem;
+  min-width: 0;
+}
+.saved-reviews h2 {
+  font-size: 1.2rem;
+}
+.story-review {
+  margin-block: 1rem;
+  border-block: 1px solid var(--rule-strong);
+  padding-block: 1rem;
+  min-width: 0;
+}
+.review-heading,
+.review-actions,
+.review-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.review-heading {
+  justify-content: space-between;
+}
+.review-heading h3 {
+  margin: 0;
+}
+.review-list {
+  padding: 0;
+  list-style: none;
+}
+.review-list li {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+  padding-block: 0.5rem;
+}
+.story-review,
+.review-list,
+.saved-reviews > p {
+  overflow-wrap: anywhere;
+}
+.review-effects {
+  padding-inline-start: 1.5rem;
+}
+.review-effects > li {
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--rule);
+}
+.review-effects h4 {
+  margin: 0;
+}
+.review-identity,
+.review-value-label,
+.review-related {
+  color: var(--ink-3);
+}
+.review-fields,
+.review-related {
+  margin-block: 0.75rem;
+}
+.review-fields dt {
+  font-weight: 600;
+}
+.review-fields dd {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  margin: 0.25rem 0;
+  gap: 0.5rem;
+}
+.review-value,
+.story-review blockquote {
+  white-space: pre-wrap;
+}
+.review-field {
+  margin-block: 1rem;
+}
+.review-related dd,
+.review-fields dd dl dd {
+  margin-inline-start: 1rem;
+}
+.story-review details {
+  margin-block: 1rem;
+}
+.story-review summary {
+  cursor: pointer;
+}
+.story-review blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--rule-strong);
+}
+.story-review button,
+.saved-reviews > button,
+.review-list button {
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+}
+.story-review :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .story-review button,
+  .saved-reviews > button,
+  .review-list button,
+  .story-review summary {
+    min-height: 44px;
+  }
+}
+@container pane (max-width: 380px) {
+  .review-fields dd {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

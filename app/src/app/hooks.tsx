@@ -2,6 +2,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useSyncExternalStore,
 } from "react";
 import type { ProfileStore } from "~/generate/profile";
@@ -25,6 +26,7 @@ import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
 import type { createScratchpad } from "./scratchpad";
 import type { SidebarStore } from "./sidebar";
+import type { StoryReviews } from "./story-reviews";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
@@ -36,6 +38,7 @@ import type { WorldManagement } from "./world-management";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
+  readonly reviews: StoryReviews;
   readonly reviewWork: ReturnType<typeof createReviewWork>;
   readonly workspace: Workspace;
   readonly worlds?: WorldManagement;
@@ -90,6 +93,14 @@ export function AppProviders({
   services: AppServices;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    const invalidate = () => services.reviews.invalidate();
+    window.addEventListener("pagehide", invalidate);
+    return () => {
+      window.removeEventListener("pagehide", invalidate);
+      invalidate();
+    };
+  }, [services]);
   return (
     <ServicesContext value={services}>
       <ReloadGuards value={services.appUpdate.addGuard}>

@@ -424,15 +424,26 @@ export function loadProposal(
 export function listProposals(
   storage: StorageAdapter,
 ): ResultAsync<Proposal[], ProposalError> {
-  return storage.agentRecords.list().andThen((records) => {
+  return proposalInventory(storage).map(({ proposals }) => proposals);
+}
+
+/** Invalid imports remain visible as inert diagnostics, without hiding valid siblings. */
+export function proposalInventory(storage: StorageAdapter) {
+  return storage.agentRecords.list().map((records) => {
     const proposals: Proposal[] = [];
-    for (const record of records)
-      if (record.kind === "proposal") {
-        const read = readProposal(record);
-        if (read.isErr()) return err(read.error);
-        proposals.push(read.value);
-      }
-    return ok(proposals);
+    const invalid: { id: string; message: string }[] = [];
+    for (const record of records) {
+      if (record.kind !== "proposal") continue;
+      const read = readProposal(record);
+      if (read.isOk()) proposals.push(read.value);
+      else
+        invalid.push({
+          id: record.id,
+          message:
+            "This saved review is unsupported or invalid. It cannot change the story. Keep a backup and open it with a compatible app.",
+        });
+    }
+    return { proposals, invalid };
   });
 }
 
@@ -740,101 +751,206 @@ function proposalService(
       ),
     );
   }
-  function accept(id: string): ResultAsync<Proposal, ProposalError> {
+  const { accept, decline } = createProposalDecisions(storage, now);
+
+  return { stage, accept, decline };
+}
+
+/** A caller keeps this capability only while these exact review controls exist.
+ * Copy the proposal when opening; never substitute a later load at decision time. */
+export type ReviewedProposal = {
+  proposal: Proposal;
+  valid: () => boolean;
+  /** Recheck the active version inside the writer queue. */
+  current?: () => ResultAsync<boolean, StorageError>;
+};
+function checkReviewed(
+  p: Proposal,
+  decision?: ReviewedProposal,
+): Result<void, ProposalError> {
+  if (!decision) return ok(undefined);
+  if (!decision.valid())
+    return err(
+      problem(
+        "This review has closed or its world or version changed. Reopen it.",
+      ),
+    );
+  // Terminal states may be retried after an interrupted acknowledgement. All
+  // immutable content must still match, even with identical IDs and clocks.
+  const content = ({
+    state: _state,
+    reason: _reason,
+    review: _review,
+    outcome: _outcome,
+    updatedAt: _updatedAt,
+    ...rest
+  }: Proposal) => rest;
+  if (
+    !same(content(p), content(decision.proposal)) ||
+    (p.state === "pending" && !same(p, decision.proposal))
+  )
+    return err(
+      problem(
+        "The saved proposal changed since this review. Close and reopen it before deciding.",
+      ),
+    );
+  return ok(undefined);
+}
+
+/** Local decisions need neither a configured model nor a provider connection. */
+export function createProposalDecisions(
+  storage: StorageAdapter,
+  now = Date.now,
+) {
+  function accept(
+    id: string,
+    decision?: ReviewedProposal,
+  ): ResultAsync<Proposal, ProposalError> {
+    // Headless callers also pin the content before joining the writer queue.
+    // UI callers supply the earlier copy actually displayed by their controls.
+    if (!decision)
+      return loadProposal(storage, id).andThen((proposal) =>
+        accept(id, { proposal, valid: () => true }),
+      );
     return transactStory(
       storage,
       (story) =>
-        loadProposal(storage, id).andThen((p) => {
-          if (p.state === "applied")
-            return okAsync({ story, alongside: [], value: p });
-          if (p.state !== "pending" || !p.review)
-            return errAsync(
-              problem("Only a complete pending proposal can be accepted."),
-            );
-          return loadStoryIdentities(storage).andThen((generations) => {
-            const checked = checkGuards(
-              story,
-              generations,
-              p.review?.guards ?? [],
-            );
-            if (checked.isErr()) return err(checked.error);
-            const planned = planProposal(
-              story,
-              p.calls,
-              p.offered,
-              generations,
-            );
-            if (planned.isErr()) return err(planned.error);
-            if (
-              !same(
-                effectValues(planned.value.effects),
-                effectValues(p.review?.effects ?? []),
+        loadProposal(storage, id).andThen((p) =>
+          (decision?.current?.() ?? okAsync(true)).andThen((current) => {
+            if (!current)
+              return errAsync(
+                problem(
+                  "The active version changed. Close and reopen the review.",
+                ),
+              );
+            const checkedReview = checkReviewed(p, decision);
+            if (checkedReview.isErr()) return errAsync(checkedReview.error);
+            if (p.state === "applied")
+              return okAsync({ story, alongside: [], value: p });
+            if (p.state !== "pending" || !p.review)
+              return errAsync(
+                problem("Only a complete pending proposal can be accepted."),
+              );
+            return loadStoryIdentities(storage).andThen((generations) => {
+              const checked = checkGuards(
+                story,
+                generations,
+                p.review?.guards ?? [],
+              );
+              if (checked.isErr()) return err(checked.error);
+              const planned = planProposal(
+                story,
+                p.calls,
+                p.offered,
+                generations,
+              );
+              if (planned.isErr()) return err(planned.error);
+              if (
+                !same(
+                  effectValues(planned.value.effects),
+                  effectValues(p.review?.effects ?? []),
+                )
               )
-            )
-              return err(problem("The proposed effects changed since review."));
-            const commands = planned.value.order.map(
-              (i) =>
-                proposalCommand(
-                  p.calls[i] as ToolCall,
-                  p.offered,
-                )._unsafeUnwrap().command,
-            );
-            const at = now();
-            const applied = applyStoryCommands(story, commands, at);
-            if (applied.isErr()) return err(applied.error);
-            return effects(story, applied.value.story).andThen((changes) => {
-              p.state = "applied";
-              p.updatedAt = at;
-              p.outcome = {
-                at,
-                changes: changes.map(({ id, kind, before, after }) => ({
-                  id,
-                  kind,
-                  before,
-                  after,
-                })),
-              };
-              if (!fits(p)) return err(sizeProblem());
-              return ok({
-                story: applied.value.story,
-                alongside: [
-                  {
-                    kind: "saveAgentRecord" as const,
-                    record: proposalRecord(p),
-                  },
-                ],
-                value: p,
+                return err(
+                  problem("The proposed effects changed since review."),
+                );
+              const commands = planned.value.order.map(
+                (i) =>
+                  proposalCommand(
+                    p.calls[i] as ToolCall,
+                    p.offered,
+                  )._unsafeUnwrap().command,
+              );
+              const at = now();
+              const applied = applyStoryCommands(story, commands, at);
+              if (applied.isErr()) return err(applied.error);
+              return effects(story, applied.value.story).andThen((changes) => {
+                p.state = "applied";
+                p.updatedAt = at;
+                p.outcome = {
+                  at,
+                  changes: changes.map(({ id, kind, before, after }) => ({
+                    id,
+                    kind,
+                    before,
+                    after,
+                  })),
+                };
+                if (!fits(p)) return err(sizeProblem());
+                return ok({
+                  story: applied.value.story,
+                  alongside: [
+                    {
+                      kind: "saveAgentRecord" as const,
+                      record: proposalRecord(p),
+                    },
+                  ],
+                  value: p,
+                });
               });
             });
-          });
-        }),
+          }),
+        ),
       now(),
+      () =>
+        decision?.valid() === false
+          ? err({
+              kind: "invalid_story",
+              message:
+                "This review has closed or its world or version changed. Reopen it.",
+            })
+          : ok(undefined),
     );
   }
-  function decline(id: string): ResultAsync<Proposal, ProposalError> {
+  function decline(
+    id: string,
+    decision?: ReviewedProposal,
+  ): ResultAsync<Proposal, ProposalError> {
+    if (!decision)
+      return loadProposal(storage, id).andThen((proposal) =>
+        decline(id, { proposal, valid: () => true }),
+      );
     return transactStory(
       storage,
       (story) =>
-        loadProposal(storage, id).andThen((p) => {
-          if (p.state === "declined")
-            return ok({ story, alongside: [], value: p });
-          if (p.state !== "pending" && p.state !== "collecting")
-            return err(problem("This proposal can no longer be declined."));
-          p.state = "declined";
-          p.review = null;
-          p.updatedAt = now();
-          return ok({
-            story,
-            alongside: [
-              { kind: "saveAgentRecord" as const, record: proposalRecord(p) },
-            ],
-            value: p,
-          });
-        }),
+        loadProposal(storage, id).andThen((p) =>
+          (decision?.current?.() ?? okAsync(true)).andThen((current) => {
+            if (!current)
+              return errAsync(
+                problem(
+                  "The active version changed. Close and reopen the review.",
+                ),
+              );
+            const checkedReview = checkReviewed(p, decision);
+            if (checkedReview.isErr()) return errAsync(checkedReview.error);
+            if (p.state === "declined")
+              return ok({ story, alongside: [], value: p });
+            if (p.state !== "pending" && p.state !== "collecting")
+              return err(problem("This proposal can no longer be declined."));
+            p.state = "declined";
+            p.review = null;
+            p.updatedAt = now();
+            return ok({
+              story,
+              alongside: [
+                { kind: "saveAgentRecord" as const, record: proposalRecord(p) },
+              ],
+              value: p,
+            });
+          }),
+        ),
       now(),
+      () =>
+        decision?.valid() === false
+          ? err({
+              kind: "invalid_story",
+              message:
+                "This review has closed or its world or version changed. Reopen it.",
+            })
+          : ok(undefined),
     );
   }
-  return { stage, accept, decline };
+  return { accept, decline };
 }
 
 /** Load only active owned prose, without opening Scratchpad or loose documents. */
