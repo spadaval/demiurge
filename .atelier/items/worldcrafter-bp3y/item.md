@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bp3y
 title: Check what the viewpoint character and the reader know at a scene
-status: changes_requested
+status: in_review
 mission: worldcrafter-b62u
 labels: []
 priority: medium
