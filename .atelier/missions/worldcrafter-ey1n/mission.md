@@ -45,3 +45,4 @@ The owner authorized the five missions in the authoring brief, reversible engine
 ## Plan responses
 
 - 1-ajuz.1: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
+- 1-zkvv.1: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
