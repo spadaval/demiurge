@@ -74,6 +74,9 @@
 .review-field {
   margin-block: 1rem;
 }
+.review-fields dd.review-text-field {
+  display: block;
+}
 .review-related dd,
 .review-fields dd dl dd {
   margin-inline-start: 1rem;

@@ -1,0 +1,98 @@
+.text-comparison {
+  min-width: 0;
+  margin-block: 0.75rem;
+  color: var(--ink);
+  font: 14px / 1.55 var(--font-apparatus);
+}
+.comparison-key,
+.comparison-notice,
+.comparison-label {
+  margin-block: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.comparison-key {
+  color: var(--ink-2);
+}
+.comparison-label {
+  font-weight: 600;
+}
+.comparison-whitespace,
+.writing-body .comparison-whitespace {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+.comparison-versions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.comparison-side {
+  min-width: 0;
+}
+.comparison-text,
+.writing-raw {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding: 0.5rem;
+  border-inline-start: 1px solid var(--rule-strong);
+}
+.comparison-text del {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.comparison-text ins {
+  text-decoration: underline double;
+  text-underline-offset: 3px;
+}
+.comparison-text ins,
+.comparison-text del {
+  background: var(--rail);
+  color: inherit;
+}
+.comparison-descriptions li {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+.comparison-descriptions summary {
+  cursor: pointer;
+}
+.text-comparison :focus-visible,
+.writing-raw:focus-visible,
+.writing-comparison summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.writing-comparison {
+  min-width: 0;
+}
+.writing-comparison .comparison-side:last-child .comparison-text,
+.writing-raw {
+  border-inline-start: 2px solid var(--ai);
+  font: 18px / 1.55 var(--font-prose);
+}
+.writing-formatted {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+.writing-link-targets {
+  font: 14px / 1.55 var(--font-apparatus);
+  color: var(--ink-2);
+}
+.writing-link-targets dd {
+  margin-inline-start: 1rem;
+}
+.writing-comparison summary {
+  cursor: pointer;
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .comparison-whitespace,
+  .writing-body .comparison-whitespace,
+  .comparison-descriptions summary,
+  .writing-comparison summary {
+    min-height: 44px;
+  }
+}

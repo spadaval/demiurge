@@ -468,7 +468,7 @@ describe("<Bookkeeping />", () => {
           {
             id: "summary",
             name: "propose_summary",
-            args: { summary: "New summary", rationale: "From prose" },
+            args: { summary: "New  summary", rationale: "From prose" },
           },
         ],
       },
@@ -486,7 +486,23 @@ describe("<Bookkeeping />", () => {
     });
     await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
     expect(el.textContent).toContain("Article summary");
-    expect(el.textContent).toContain("Current: Earlier summary");
+    expect(
+      el.querySelector('.comparison-text[aria-label="Current at review"]')
+        ?.textContent,
+    ).toBe("Earlier summary");
+    expect(
+      el.querySelector('.comparison-text[aria-label="Suggested summary"]')
+        ?.textContent,
+    ).toBe("New  summary");
+    const whitespace = el.querySelector<HTMLInputElement>(
+      ".text-comparison input",
+    );
+    await act(() => whitespace?.click());
+    expect(
+      el.querySelector('.comparison-text[aria-label="Suggested summary"]')
+        ?.textContent,
+    ).toBe("New··summary");
+    await act(() => whitespace?.click());
     await act(async () => {
       [...el.querySelectorAll<HTMLButtonElement>(".bookkeeping-row button")]
         .find((b) => b.textContent?.trim() === "Apply")
@@ -496,7 +512,7 @@ describe("<Bookkeeping />", () => {
       const current = services.bible.state.get();
       return (
         current.kind === "ready" &&
-        current.story.actors[0]?.summary === "New summary"
+        current.story.actors[0]?.summary === "New  summary"
       );
     });
     const after = services.bible.state.get();
@@ -2353,7 +2369,9 @@ for (const indexeddb of [false, true]) {
           stop();
           // The store publishes before React replaces the old visible row.
           expect(
-            view.container.querySelector(".bookkeeping-row-text")?.textContent,
+            view.container.querySelector(
+              '.comparison-text[aria-label="Suggested summary"]',
+            )?.textContent,
           ).toBe("First review");
           clickReview(view.container, action);
         });

@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { validateDocument } from "~/content/schema";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StorageError } from "~/storage/types";
@@ -14,6 +15,7 @@ import { DocumentTools } from "./document-tools";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { getPassagesController } from "./passages-controller";
+import { topBlockText, versionPlainText } from "./passages-model";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import {
@@ -21,6 +23,7 @@ import {
   preventDeparture,
   protectBrowserUnload,
 } from "./work-guards";
+import { writingComparisonSource } from "./writing-comparison";
 import {
   applyWriting,
   captureWritingSelection,
@@ -1491,3 +1494,140 @@ for (const indexeddb of [false, true]) {
     });
   });
 }
+
+for (const scope of ["inline", "blocks", "beat", "new"] as const) {
+  test(`${scope}: comparison predicts Keep and Insert while raw output and Request stay intact`, async () => {
+    const f = await fixture("scene");
+    const raw =
+      "  **Rain**  falls.\n\n[Harbor](https://example.invalid/harbor) waits.  ";
+    f.reply(async () => stream(raw));
+    const c = getPassagesController(f.session);
+    await c.ready();
+    if (scope === "beat") {
+      const beat = (
+        await c.createBeat({ name: "Weather" }, ["rain", "end"])
+      )._unsafeUnwrap();
+      updateWriting(f.slot, {
+        job: "Draft beat",
+        beatId: beat.id,
+        excerpt: "",
+        selection: null,
+      });
+    } else if (scope === "blocks") {
+      captureWritingSelection(
+        f.slot,
+        f.session,
+        { kind: "blocks", blockIds: ["rain", "end"] },
+        "Rain tapped the glass.\n\nShe waited.",
+      );
+    } else if (scope === "new") {
+      updateWriting(f.slot, { excerpt: "", selection: null });
+    }
+    const d = await draft(f);
+    const request = JSON.stringify(d.record.request);
+    const view = await writingView(f);
+    const comparison = view.host.querySelector(
+      '.comparison-text[aria-label="Keep as alternative"]',
+    );
+    const projected =
+      scope === "inline"
+        ? "Rain  falls. Harbor waits."
+        : "Rain  falls.\n\nHarbor waits.";
+    expect(
+      view.host.querySelector('.comparison-text[aria-label="Inserted text"]')
+        ?.textContent,
+    ).toBe("Rain  falls.\n\nHarbor waits.");
+    expect(view.host.querySelector(".writing-raw")?.textContent).toBe(
+      raw.trim(),
+    );
+    const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    try {
+      await act(() => view.button("Copy").click());
+      expect(copy).toHaveBeenCalledWith(d.text);
+    } finally {
+      copy.mockRestore();
+    }
+    expect(
+      view.host.querySelectorAll(".writing-formatted strong").length,
+    ).toBeGreaterThan(0);
+    expect(
+      view.host.querySelector(
+        '.writing-formatted [data-url="https://example.invalid/harbor"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      view.host.querySelector(".writing-link-targets")?.textContent,
+    ).toContain("https://example.invalid/harbor");
+    if (scope === "new") {
+      expect(comparison).toBeNull();
+      expect(view.host.textContent).toContain("This draft is new material");
+    } else {
+      expect(comparison?.textContent).toBe(projected);
+      const source = view.host.querySelector(
+        '.comparison-text[aria-label="Original passage at request"]',
+      )?.textContent;
+      expect(source).toBe(
+        scope === "inline"
+          ? "Rain tapped the glass."
+          : "Rain tapped the glass.\n\nShe waited.",
+      );
+      await act(() => applyWriting(f.slot, d, "alternative"));
+      const branch = c.state.get().branches[0];
+      const alternative = branch?.versions.at(-1);
+      expect(alternative && versionPlainText(alternative)).toBe(projected);
+      expect(
+        view.host.querySelector(
+          '.comparison-text[aria-label="Original passage at request"]',
+        )?.textContent,
+      ).toBe(source);
+      expect(f.session.editor.children).toEqual(content);
+    }
+    await act(() => applyWriting(f.slot, d, "insert"));
+    expect(d.inserted).toBe(true);
+    await f.session.flush();
+    const saved = (await f.base.documents.load("doc"))._unsafeUnwrap();
+    const parsed = validateDocument(saved.content)._unsafeUnwrap();
+    const segment = parsed.find((b) => b.id === d.insertionId);
+    if (segment?.type !== "ai_segment") throw Error("Missing insertion");
+    expect(segment.children).toHaveLength(2);
+    expect(segment.children.map(topBlockText).join("\n\n")).toBe(
+      "Rain  falls.\n\nHarbor waits.",
+    );
+    expect(d.text).toBe(raw.trim());
+    expect(JSON.stringify(d.record.request)).toBe(request);
+    expect(f.calls()).toBe(1);
+  });
+}
+
+test("an anchored beat comparison keeps the request tree after edits, and a missing captured source is unavailable", async () => {
+  const f = await fixture("scene");
+  const c = getPassagesController(f.session);
+  await c.ready();
+  const beat = (
+    await c.createBeat({ name: "Weather" }, ["rain"])
+  )._unsafeUnwrap();
+  updateWriting(f.slot, {
+    job: "Draft beat",
+    beatId: beat.id,
+    excerpt: "",
+    selection: null,
+  });
+  const d = await draft(f);
+  const view = await writingView(f);
+  expect(d.quote).toBe("");
+  await act(async () => {
+    f.session.editor.tf.insertText("Newer ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+    await f.session.flush();
+  });
+  expect(view.host.textContent).toContain("Stale source");
+  expect(
+    view.host.querySelector(
+      '.comparison-text[aria-label="Original passage at request"]',
+    )?.textContent,
+  ).toBe("Rain tapped the glass.");
+  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(writingComparisonSource({ ...d, tree: [] })).toBeNull();
+  expect(writingComparisonSource({ ...d, target: null })).toEqual([]);
+});

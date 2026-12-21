@@ -1163,7 +1163,7 @@ function renderLeaf(leaf: Text, key: string): ReactNode {
   return <span key={key}>{content}</span>;
 }
 
-function FormattedInlines({
+export function FormattedInlines({
   inlines,
 }: {
   readonly inlines: readonly Inline[];
@@ -1191,7 +1191,7 @@ function FormattedInlines({
   );
 }
 
-function FormattedBlock({ block }: { readonly block: TopBlock }) {
+export function FormattedBlock({ block }: { readonly block: TopBlock }) {
   switch (block.type) {
     case "hr":
       return <hr className="passages-excerpt-hr" />;
