@@ -24,6 +24,7 @@ A version switch reloads the workspace. At 9564156, preventSwitch in app/src/app
 - [ ] Hold each operation open in app tests and check that Versions refuses checkout before and after flushing. Include removal and restore, pending discussion requests and generation before streaming starts.
 - [ ] After completion or explicit discard, allow checkout with the existing version check. Keep automatic checkpoints and readers covered.
 - [ ] Give the review service a shared way to block both Versions and world departure. Exercise it with a held review operation before and during flush. worldcrafter-t0jq supplies the live registration and integration tests.
+- [ ] Use the shared in-flight checks in automatic checkpoint eligibility before and after asynchronous reads. Hold generation assembly, bible, discussion, Trash and simulated proposal writes open. Verify one timer resumes after work settles. An idle saved proposal alone must not stop checkpoints.
 - [ ] Run `bun run check` in app.
 
 ## Scope

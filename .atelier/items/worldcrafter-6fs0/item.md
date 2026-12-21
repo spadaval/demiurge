@@ -25,6 +25,7 @@ Discuss the current writing without copying it into a question. Include linked a
 - [ ] Test scope records, saved links, validation and captured requests with simulated models. Cover active chapters with repeated names, planned scenes, unassigned material, article aliases, missing or removed owners and stale passage quotes.
 - [ ] Exclude Scratchpad text and keep topic text out of profile defaults. Keep old scope readers, session prompts, tabs, JSON and Git history working.
 - [ ] Exercise anchored launch, focus, preview, unsaved text, narrow widths and read-only access. Update PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md.
+- [ ] Introduce the version boundary in decisions.md. Cover mixed v1 and v2 logs, conditional v6 export, older JSON, mixed Git v3 through v6 including v5 Trash, downgraded manifests, sync validation and v8 writer protection before IndexedDB v9.
 - [ ] Run `bun run check` in app.
 
 ## Scope

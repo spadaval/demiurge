@@ -26,6 +26,7 @@ Start an anchored discussion from the Scratchpad with a deliberate choice of a p
 - [ ] Reuse the input preview and excerpt capture from worldcrafter-cpz8 with the scope handling from worldcrafter-6fs0. Keep replies tied to the original excerpt. Show the history they send. A different excerpt starts a separate thread.
 - [ ] Test a selection after a whole-page discussion, edits during a reply, lost focus, Stop, retry, reload and two panes. Inspect requests, logs and profile defaults for text outside the chosen excerpt. Do not expose Scratchpad prose to any other scope.
 - [ ] Check saved tabs, old sessions, scope validation, import, Versions, read-only access and keyboard and touch controls. Update PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md.
+- [ ] Extend the new scope readers and v6 format checks to Scratchpad topics and sessions. Verify old files, mixed histories and the explicit excerpt after reload.
 - [ ] Run `bun run check` in app.
 
 ## Scope

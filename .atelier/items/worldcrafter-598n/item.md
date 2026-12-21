@@ -30,6 +30,7 @@ Open a focused composer on the subject. Derive a short title from the first nonb
 - [ ] Test first input, first send, whitespace and Unicode, rename while waiting and after a reply, save failures and reload. Preserve the topic ID, previous links, edited session prompts and historical requests.
 - [ ] Keep unsent typing across tab switches. Guard reload and departure while dirty. Keep the composer on a valid subject until the first durable message. Exercise older restored missing drafts without confusing them with stored topics or failed reads.
 - [ ] Check split panes, reader mode, keyboard and phone widths. Update PRODUCT.md and DESIGN.md.
+- [ ] Host a passage draft in memory on its scene discussion sheet. Test a second selection while typing, stale anchors, open beside and reload. Reuse the worldcrafter-70wn guard. Never put an unsent passage ID or text into a saved link.
 - [ ] Run `bun run check` in app.
 
 ## Scope

@@ -34,6 +34,7 @@ At 9564156, fail the log write after a rename. A newer writer rename disappears 
 - [ ] Preserve query results, command validation, removal guards and rollback, previous logs, replay, cancellation and pause. A pre-change unanswered mutation with uncertain outcome needs explicit recovery without replaying it blindly.
 - [ ] Document interruption and recovery in docs/rebuild/story-agent.md.
 - [ ] Record execute mode for newly issued live calls. Preserve v1 session and step readers. Refuse stage mode and unknown modes on the live path. Keep an unmarked interrupted mutation inert even when its old stop reason is approval. Test explicit decline and an ordinary fresh call.
+- [ ] Keep ordinary logs at v1. Bind atomic provenance to the specific new step and its calls. A marker on another step or session must not enable a legacy mutation.
 - [ ] Run `bun run check` in app.
 
 ## Scope

@@ -26,6 +26,7 @@ Stage one connected set of typed story commands. Let the writer accept all or de
 - [ ] Test the target field against its review baseline under the writer queue. Preserve unrelated changes. Refuse stale references, Trash and identity reuse. Save the applied outcome and story together. Test restart, failure, cancellation and double acceptance on both adapters.
 - [ ] Prove saved and pending sets survive JSON import into a new world, Git checkout and reopen. Keep old fixtures readable and prevent legacy resume from running a pending set. Document the contract and version decisions.
 - [ ] Use the separate versioned proposal kind with stage mode from decisions.md. Prove interrupted staging, ordinary resume and replay cannot turn a staged call into a live one. The legacy v1 session list and step log still read alongside it.
+- [ ] Collect a bounded multi-step run with mixed queries and mutations. Validate caller-supplied canonical IDs across steps and simulate the whole set. Test that pause, failure, step limit, Stop and replay never make partial output acceptable. Preserve v1 sessions and steps and the current outer format for inert proposal records.
 - [ ] Run `bun run check` in app.
 
 ## Scope

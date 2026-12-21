@@ -26,6 +26,7 @@ Offer Process on the live Scratchpad for a selection or the whole page. Let the 
 - [ ] With a simulated model create linked entries, facts and drives through the shared review. Test failure, cancel, retry, reload, switching and edits during generation. Never replace or clear the source. Retain first-save and ordinary context isolation.
 - [ ] Check keyboard, touch, split ownership and reader restrictions. Update PRODUCT.md, DESIGN.md and the relevant request documentation.
 - [ ] Start a stage-mode proposal through the shared service. Include model work and stage writes in the departure and checkout guards. No interrupted Process run can reach live execution on resume.
+- [ ] Use the configured agent profile and one outstanding set per world. Show the pending review before another run. Test mixed steps with forward references, caller-supplied IDs, a failed final response and isolated retry using the staged contract.
 - [ ] Run `bun run check` in app.
 
 ## Scope
