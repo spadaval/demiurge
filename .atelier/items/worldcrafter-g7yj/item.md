@@ -34,51 +34,81 @@ Story transactions and connected storage, including saved review decisions. No c
 
 ## Report
 
-Saved review decisions now reload and revalidate after reconnect instead of
-replaying a prepared batch. At master `3d7d31c`, all three supplied disposable
-probes reproduced the gap through connected memory and simulated IndexedDB:
-closed Accept/Decline still committed, same-ID Bea was overwritten by Ada, and
-a live-state check was not rerun after reopen. All three probes now refuse the
-stale write while retaining the valid-review recovery path.
+Saved story approvals now reload and revalidate the exact reviewed proposal,
+active stored version, review lifetime and canonical targets after reconnect,
+while holding the original story writer queue. `StorageAdapter.guardedWrite`
+retries the whole read/check/write attempt once. `transactStory` supplies the
+attempt adapter and reruns its synchronous `beforeCommit` check after async
+preparation. Ordinary collection writes, batches and document saves retain
+their existing reconnect policy. A matching committed decision reconciles
+without another batch and preserves later story edits; closing controls
+cannot undo a commit. The operation guard includes saved-inventory refresh.
 
-`StorageAdapter.guardedWrite` lets connected storage retry the whole local
-read/check/write attempt once. `transactStory` keeps its original writer queue
-held across both attempts and passes preparation the current attempt's adapter.
-All proposal transaction callbacks use that adapter. Saved decisions reread the
-exact proposal, active version, canonical targets and identities. The existing
-synchronous `beforeCommit` hook checks live editor/lifetime state after
-asynchronous write preparation on each attempt. Ordinary batches, collection
-writes and document saves retain their existing reconnect policy.
+Both round 1 findings hold and are fixed at their shared invariants:
 
-The app's `watchStoryWrites` wrapper preserves the recovery capability and
-refreshes the visible Bible after attempted story batches settle, even if the
-first batch committed and recovery later refuses the callback. A matching
-saved terminal proposal reconciles a lost acknowledgement without another
-batch. Closing controls never rolls back a real commit. The saved inventory
-still refreshes before the review operation guard releases. The error and
-manual retry controls remain available after a second failure.
+- `1-3bm7.1`: staging now reserves its run identity and pins its initial
+  proposal, story identities and active prose snapshot once prepared. Reopen
+  retains those originals whether the first batch failed before commit or
+  lost its acknowledgement. Exclusive start recognizes only its own exact
+  committed record and still refuses other outstanding or unsupported reviews.
+  Every later transition pins the last confirmed predecessor and intended
+  successor, compares the full stored record, and either writes over that
+  exact collecting predecessor or reconciles that exact successor with no
+  batch. Changed same-ID records are refused even with identical clocks.
+  Request saves, collected answers, pending, failed, cancelled and size-limit
+  fallback all use this rule. Providers remain outside retry preparation.
+  Stop/Pause before publication ends collection; a signal after durable
+  publication leaves the committed review available instead of rewriting it.
+- `1-3bm7.2`: the watched Bible adapter now checks whether its last visible
+  read failed when a guarded attempt settles. A deliberate retry that only
+  reconciles an earlier commit therefore refreshes the Bible and clears its
+  error after storage recovers, even without another story write. The outage
+  regression fails the read on the reopened attempt and the subsequent Bible
+  refresh before permitting the deliberate retry. The memory fixture keeps
+  its durable backing store alive across all reopens, just as the IndexedDB
+  fixture retains the database across connection closes.
 
 Validation:
 
-- `bun test src/app/story-reviews.test.ts src/app/story-reviews-reconnect.test.ts src/app/story-review.app.test.tsx src/app/bible.test.ts src/story/store-reconnect.test.ts src/workspace/connected-storage.test.ts src/workspace/document-session.test.ts`: 154 passed, zero failed.
-- `export TMPDIR="$HOME/.cache/demiurge-ncx2.Nc6vGpIY"` and `export NODE_OPTIONS=--max-old-space-size=4096`, then `bun run check` in `app`: typecheck and Biome passed; 3,220 tests passed across 145 files, zero failed. The run printed React `act(...)` warnings; cleanup is already tracked by `worldcrafter-d93c`.
-- New regressions exercise connected storage through the actual watched Bible adapter in memory and simulated IndexedDB. They cover valid retry, close, scope, stored version, invalidation, suspension, identical-clock same-ID replacement, changed targets, the stable queue, second failure, deliberate retry, reader refusal, refresh and ordinary saves. Lost-acknowledgement tests commit the real atomic batch before returning failure, verify the durable outcome during paused reopen, and assert no second decision batch, no duplicate effect and preservation of a newer edit.
-- The conditional hook tests introduce an unfinished source edit during the reopened attempt's final asynchronous preparation. Both story-changing and companion-only writes refuse before a second batch. No Bookkeeping behavior is implemented here.
-- `atelier check` and `git diff --check` passed.
+- `export TMPDIR="$HOME/.cache/demiurge-ncx2.Nc6vGpIY"` and
+  `export NODE_OPTIONS=--max-old-space-size=4096`, then `bun run check` in
+  `app`: typecheck and Biome passed; 3,338 tests passed across 146 files,
+  zero failed. The run prints the existing React `act(...)` warnings tracked
+  by `worldcrafter-d93c`.
+- `atelier check`, `atelier check --staged`, `git diff --check` and
+  `git diff --cached --check` passed. Reviewed the staged scope: only the two
+  production files, two regression files, contract documentation and this report.
+- Focused proposal, reconnect and Bible tests: 327 passed, zero failed.
+- The new staging matrix runs 116 cases over connected memory and simulated
+  IndexedDB. It covers each transition both before commit and after a real
+  commit with a lost acknowledgement, exact predecessor/successor replacement
+  at the same clock, a same-key record moved to another session, exclusive
+  and non-exclusive start, frozen prose and identities after scene recreation,
+  queue ownership, Stop/Pause, provider send counts and commit counts. Two additional review regressions cover
+  lost acknowledgement, the two-failure outage, deliberate reconciliation,
+  visible Bible recovery, inventory and operation-guard settlement.
+- Negative control: eight representative new regressions fail against the
+  original production files, including staging start, intermediate collecting,
+  pending publication and the visible Bible outage. The revised files were
+  restored immediately afterward.
+- Existing reviewed-decision, live-editor hook, read-only, queue and ordinary
+  save regressions remain part of the required full check.
 
-Limits: these guarantees cover the local writer queue, memory storage and
-fake-indexeddb. They do not establish cross-tab/device atomicity, real browser
-or physical-device behavior, live providers or deployed services. A future
-Bookkeeping producer must reserve effect IDs before queuing, use the supplied
-attempt adapter, revalidate its immutable plan and live editor state, and
-recognize its own durable outcome or refuse an ambiguous collision. Matching
-values alone do not establish who wrote a record. This contract is documented
-in `docs/rebuild/story-proposals.md`.
+Limits: these checks establish local queue and adapter behavior in memory and
+fake-indexeddb. This revision does not establish real-browser, physical-device,
+live-provider, deployed-service or cross-tab/device behavior. The lead owns
+rerunning integration trials. A future Bookkeeping producer must reserve effect
+IDs before queuing, use the supplied attempt adapter, revalidate its immutable
+plan and live editor state, and recognize its own durable outcome or refuse an
+ambiguous collision. The contract is in `docs/rebuild/story-proposals.md`.
 
-Next reviewer task: independently review `worldcrafter-g7yj` with Agent Factory,
-starting with `atelier review worldcrafter-g7yj`. Check the actual watched
-connected path, queue ownership, both uncertain outcomes, lifetime/version and
-exact-proposal checks, reader refusal, visible refresh/retry behavior and the
-conditional hook needed by `worldcrafter-kd6e`. The parent owns integration
-trials and arranging that review. No delegation, independent review, merge,
-push, build, server, deployment or live-service operation was performed here.
+Next reviewer task: use Agent Factory and start with
+`atelier review worldcrafter-g7yj` for round 2. Independently check both
+`1-3bm7` fixes against their original repros and sibling staging transitions.
+Verify exact predecessor/successor identity, the frozen story/prose snapshot,
+exclusive blockers, no duplicate sends or commits, Stop/Pause around publication,
+and visible Bible recovery after the two-failure outage without another write.
+Recheck the existing saved-decision guards, stable queue, ordinary reconnect
+policy and `beforeCommit` contract for `worldcrafter-kd6e`. The lead owns arranging
+that independent review. No delegation, independent review, merge, push, build,
+server, watch, deployment, external-service operation or bypass was performed here.

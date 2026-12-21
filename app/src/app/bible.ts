@@ -100,7 +100,11 @@ export function createBible(base: StorageAdapter): Bible {
   }
 
   const edits = createPendingEdits();
-  const storage = watchStoryWrites(base, () => void refresh());
+  const storage = watchStoryWrites(
+    base,
+    () => void refresh(),
+    () => error.get() !== null,
+  );
   return {
     state,
     error,
@@ -122,11 +126,13 @@ const writesStory = (write: BatchWrite) =>
 /**
  * `storage`, calling `onWrite` after each write that changes story records
  * succeeds: a save or delete in `storyRecords`, a batch with a story write,
- * a restore.
+ * a restore. A settled guarded attempt also retries a failed visible read,
+ * even when it reconciles an earlier commit without writing again.
  */
 export function watchStoryWrites(
   storage: StorageAdapter,
   onWrite: () => void,
+  refreshNeeded: () => boolean = () => false,
 ): StorageAdapter {
   const after = <T>(written: T): T => {
     onWrite();
@@ -161,7 +167,7 @@ export function watchStoryWrites(
           ) => {
             let touched = false;
             const settled = () => {
-              if (touched) onWrite();
+              if (touched || refreshNeeded()) onWrite();
             };
             return guardedWrite<T, E>((current) =>
               attempt({

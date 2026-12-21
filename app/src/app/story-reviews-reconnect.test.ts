@@ -32,7 +32,8 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       resume = deferred();
     let attempts = 0,
       commits = 0,
-      failAgain = false;
+      failAgain = false,
+      outage = false;
     let scope = "world:main",
       version = "main",
       active = true;
@@ -61,6 +62,21 @@ for (const adapter of ["memory", "indexeddb"] as const) {
           )
           .map((db) => ({
             ...db,
+            close: () => {
+              if (adapter === "indexeddb") db.close();
+            },
+            storyRecords: {
+              ...db.storyRecords,
+              list: () =>
+                outage
+                  ? errAsync(
+                      failure(
+                        { operation: "list", collection: "storyRecords" },
+                        "still down",
+                      ),
+                    )
+                  : db.storyRecords.list(),
+            },
             batch: (writes) => {
               attempts++;
               return failAgain
@@ -109,6 +125,9 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       },
       failAgain: (fail: boolean) => {
         failAgain = fail;
+      },
+      outage: (down: boolean) => {
+        outage = down;
       },
       onReopen: (change: typeof onReopen) => {
         onReopen = change;
@@ -259,6 +278,44 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       f.close();
     });
   }
+
+  test(`${adapter}: deliberate reconciliation refreshes the Bible after a committed acceptance and two-failure outage`, async () => {
+    const f = await fixture(true);
+    f.outage(true);
+    const failedRead = Promise.withResolvers<void>();
+    const unsubscribe = f.bible.error.subscribe(() => {
+      if (f.bible.error.get()) failedRead.resolve();
+    });
+    const accepting = f.handle.accept();
+    await f.entered.promise;
+    f.resume.resolve();
+    expect((await accepting).isErr()).toBe(true);
+    await failedRead.promise;
+    expect(f.bible.state.get()).toMatchObject({
+      kind: "ready",
+      story: { actors: [] },
+    });
+    expect(f.bible.error.get()).toContain("still down");
+    expect(f.handle.state.get().message).toContain("Could not confirm");
+    expect(f.attempts()).toBe(1);
+    expect(f.commits()).toBe(1);
+    const committed = await f.inspect();
+    f.outage(false);
+    expect((await f.handle.accept()).isOk()).toBe(true);
+    expect(f.bible.state.get()).toMatchObject({
+      kind: "ready",
+      story: { actors: [{ name: "Ada" }] },
+    });
+    expect(f.bible.error.get()).toBeNull();
+    expect(f.handle.state.get().failed).toBe(false);
+    expect(f.service.inventory.get().proposals[0]?.state).toBe("applied");
+    expect(await f.inspect()).toEqual(committed);
+    expect(f.attempts()).toBe(1);
+    expect(f.commits()).toBe(1);
+    expect(f.work.operations.pending()).toBe(false);
+    unsubscribe();
+    f.close();
+  });
 
   test(`${adapter}: a target changed during reopen refuses acceptance and preserves the writer's record`, async () => {
     const f = await fixture();

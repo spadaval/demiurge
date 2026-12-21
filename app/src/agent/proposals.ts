@@ -474,55 +474,6 @@ function proposalService(
   }: ProposalServiceOptions,
   recordedAnswers?: ReadonlyMap<string, ToolResultMessage>,
 ) {
-  // Transitions share the story queue, including decline during collection.
-  const persist = (p: Proposal, run: RunOptions = {}) =>
-    transactStory(
-      storage,
-      (story, storage) =>
-        loadProposal(storage, p.id).andThen((old) => {
-          if (old.state !== "collecting")
-            return err(problem("This staging attempt has ended."));
-          if (
-            p.state === "pending" &&
-            (run.signal?.aborted || run.shouldPause?.())
-          ) {
-            p.state = run.signal?.aborted ? "cancelled" : "failed";
-            p.reason = run.signal?.aborted ? "Stopped" : "Paused";
-            p.review = null;
-          }
-          if (!fits(p)) {
-            const failed: Proposal = {
-              ...old,
-              state: "failed",
-              reason: sizeProblem().message,
-              review: null,
-              outcome: null,
-              updatedAt: now(),
-            };
-            return storage
-              .batch([
-                { kind: "saveAgentRecord", record: proposalRecord(failed) },
-              ])
-              .andThen(() => err(sizeProblem()));
-          }
-          return ok({
-            story,
-            alongside: [
-              { kind: "saveAgentRecord" as const, record: proposalRecord(p) },
-            ],
-            value: p,
-          });
-        }),
-      now(),
-      () =>
-        p.state === "pending" && (run.signal?.aborted || run.shouldPause?.())
-          ? err({
-              kind: "invalid_story",
-              message: "The proposal was interrupted before its final save.",
-            })
-          : ok(undefined),
-    );
-
   async function collect(
     spec: StageSpec,
     run: RunOptions,
@@ -539,90 +490,196 @@ function proposalService(
         )),
     ];
     let snapshotDocuments: StoredDocument[] = [];
+    // Pin the initial record and prose once prepared. A reopened attempt must
+    // neither adopt a newer snapshot nor mistake our own commit for another run.
+    let initial: Proposal | undefined;
     const started = await transactStory(
       storage,
       (story, storage) =>
-        (spec.exclusive
-          ? proposalInventory(storage)
-          : okAsync({ proposals: [], invalid: [] })
-        ).andThen((inventory) => {
-          if (
-            spec.exclusive &&
-            (inventory.invalid.length ||
-              inventory.proposals.some(
-                (p) => p.state === "pending" || p.state === "collecting",
-              ))
-          )
-            return errAsync(
-              problem(
-                "Open the saved story review and accept or decline it before another Process run. Unsupported reviews need a compatible app.",
-              ),
-            );
-          return storage.agentRecords.listForSession(id).andThen((existing) =>
-            loadStoryIdentities(storage).andThen((generations) =>
-              loadSnapshotDocuments(storage, story, offered).andThen(
-                (documents) => {
-                  if (existing.length)
-                    return err(
-                      problem(
-                        "This run ID is already in use. Retry with a fresh run.",
-                      ),
-                    );
-                  if (
-                    offered.some(
-                      (n) =>
-                        access === "none" ||
-                        (access === "queries" &&
-                          storyTool(n)?.kind !== "query"),
-                    )
-                  )
-                    return err(
-                      problem("The binding does not allow these tools."),
-                    );
-                  snapshotDocuments = documents;
-                  const p: Proposal = {
-                    version: 1,
-                    mode: "stage",
-                    id,
-                    source: structuredClone(spec.source),
-                    systemPrompt:
-                      spec.systemPrompt ??
-                      "Propose connected story changes for the writer to review.",
-                    documents: [],
-                    state: "collecting",
-                    reason: null,
-                    snapshot: story,
-                    generations,
-                    offered,
-                    maxSteps: spec.maxSteps ?? 12,
-                    calls: [],
-                    steps: [],
-                    review: null,
-                    outcome: null,
-                    createdAt: now(),
-                    updatedAt: now(),
-                  };
-                  if (!fits(p)) return err(sizeProblem());
-                  const valid = readProposal(proposalRecord(p));
-                  return valid.map(() => ({
-                    story,
-                    alongside: [
-                      {
-                        kind: "saveAgentRecord" as const,
-                        record: proposalRecord(p),
-                      },
-                    ],
-                    value: p,
-                  }));
-                },
-              ),
+        ResultAsync.combine([
+          storage.agentRecords.listForSession(id),
+          storage.agentRecords
+            .load(proposalRecordId(id))
+            .map((record): StoredAgentRecord | null => record)
+            .orElse((error) =>
+              error.kind === "not_found" ? okAsync(null) : errAsync(error),
             ),
-          );
+        ]).andThen(([existing, record]) => {
+          const committed =
+            initial !== undefined &&
+            existing.length === 1 &&
+            record !== null &&
+            same(record, proposalRecord(initial)) &&
+            same(existing[0], record);
+          if ((existing.length || record !== null) && !committed)
+            return errAsync(
+              problem("This run ID is already in use. Retry with a fresh run."),
+            );
+          return (
+            spec.exclusive
+              ? proposalInventory(storage)
+              : okAsync({ proposals: [], invalid: [] })
+          ).andThen((inventory) => {
+            if (
+              spec.exclusive &&
+              (inventory.invalid.length ||
+                inventory.proposals.some(
+                  (p) =>
+                    !(committed && p.id === id) &&
+                    (p.state === "pending" || p.state === "collecting"),
+                ))
+            )
+              return errAsync(
+                problem(
+                  "Open the saved story review and accept or decline it before another Process run. Unsupported reviews need a compatible app.",
+                ),
+              );
+            const prepared = initial
+              ? okAsync(initial)
+              : loadStoryIdentities(storage).andThen((generations) =>
+                  loadSnapshotDocuments(storage, story, offered).andThen(
+                    (documents) => {
+                      if (
+                        offered.some(
+                          (n) =>
+                            access === "none" ||
+                            (access === "queries" &&
+                              storyTool(n)?.kind !== "query"),
+                        )
+                      )
+                        return err(
+                          problem("The binding does not allow these tools."),
+                        );
+                      const p: Proposal = {
+                        version: 1,
+                        mode: "stage",
+                        id,
+                        source: structuredClone(spec.source),
+                        systemPrompt:
+                          spec.systemPrompt ??
+                          "Propose connected story changes for the writer to review.",
+                        documents: [],
+                        state: "collecting",
+                        reason: null,
+                        snapshot: story,
+                        generations,
+                        offered,
+                        maxSteps: spec.maxSteps ?? 12,
+                        calls: [],
+                        steps: [],
+                        review: null,
+                        outcome: null,
+                        createdAt: now(),
+                        updatedAt: now(),
+                      };
+                      if (!fits(p)) return err(sizeProblem());
+                      return readProposal(proposalRecord(p)).map(() => {
+                        initial = structuredClone(p);
+                        snapshotDocuments = structuredClone(documents);
+                        return initial;
+                      });
+                    },
+                  ),
+                );
+            return prepared.map((p) => ({
+              story,
+              alongside: committed
+                ? []
+                : [
+                    {
+                      kind: "saveAgentRecord" as const,
+                      record: proposalRecord(p),
+                    },
+                  ],
+              value: p,
+            }));
+          });
         }),
       now(),
     );
     if (started.isErr()) return err(started.error);
     const p = started.value;
+    let saved = structuredClone(p);
+    // Each transition owns an exact predecessor and successor. State/ID/clock
+    // equality alone cannot authorize replacing a record received on reopen.
+    const persist = (next: Proposal, run: RunOptions = {}) => {
+      const predecessor = structuredClone(saved);
+      const desired = structuredClone(next);
+      let successor: Proposal | undefined;
+      let reconciled = false;
+      let oversized = false;
+      return transactStory(
+        storage,
+        (story, storage) =>
+          storage.agentRecords
+            .load(proposalRecordId(id))
+            .andThen((record) =>
+              readProposal(record).map((old) => ({ record, old })),
+            )
+            .andThen(({ record, old }) => {
+              reconciled =
+                successor !== undefined &&
+                same(record, proposalRecord(successor));
+              // Check the committed successor before consulting Stop/Pause: a
+              // signal arriving after publication cannot undo that real commit.
+              if (reconciled) return ok({ story, alongside: [], value: old });
+              if (
+                old.state !== "collecting" ||
+                !same(record, proposalRecord(predecessor))
+              )
+                return err(
+                  problem("This staging attempt has ended or changed."),
+                );
+              if (!successor) {
+                successor = desired;
+                if (
+                  successor.state === "pending" &&
+                  (run.signal?.aborted || run.shouldPause?.())
+                ) {
+                  successor.state = run.signal?.aborted
+                    ? "cancelled"
+                    : "failed";
+                  successor.reason = run.signal?.aborted ? "Stopped" : "Paused";
+                  successor.review = null;
+                }
+                if (!fits(successor)) {
+                  oversized = true;
+                  successor = {
+                    ...predecessor,
+                    state: "failed",
+                    reason: sizeProblem().message,
+                    review: null,
+                    outcome: null,
+                    updatedAt: now(),
+                  };
+                }
+              }
+              return ok({
+                story,
+                alongside: [
+                  {
+                    kind: "saveAgentRecord" as const,
+                    record: proposalRecord(successor),
+                  },
+                ],
+                value: successor,
+              });
+            }),
+        now(),
+        () =>
+          !reconciled &&
+          successor?.state === "pending" &&
+          (run.signal?.aborted || run.shouldPause?.())
+            ? err({
+                kind: "invalid_story",
+                message: "The proposal was interrupted before its final save.",
+              })
+            : ok(undefined),
+      ).andThen((value) => {
+        saved = structuredClone(value);
+        return oversized ? err(sizeProblem()) : ok(value);
+      });
+    };
     const stop = (state: "failed" | "cancelled", reason: string) => {
       p.state = state;
       p.reason = reason;

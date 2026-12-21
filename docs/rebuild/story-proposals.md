@@ -73,7 +73,10 @@ back. Reopening the review reads the saved outcome. A second storage failure
 stops automatic recovery and leaves a visible error; a deliberate retry starts
 with fresh checks. The saved inventory refresh remains inside the operation
 guard, and attempted story writes refresh the Bible after settlement, including
-uncertain failures. No provider is needed for these decisions.
+uncertain failures. If that visible read also fails during the outage, a later
+settled guarded attempt retries it, even when reconciliation needs no new batch.
+A successful read clears the Bible error. No provider is needed for these
+decisions.
 
 Awaiting either decision includes refreshing the saved list and releasing
 the operation guard. An open pane showing the same proposal in the same
@@ -181,6 +184,20 @@ provider calls or enqueue story work inside preparation. Without an unambiguous
 saved outcome, refuse an uncertain collision and let the writer inspect the
 saved record. A future Bookkeeping approval must supply that reconciliation;
 this hook alone does not make a producer idempotent.
+
+Staging reserves its run ID before joining the queue and pins its initial
+proposal, story identities and active prose when first prepared. Reopen retains
+that frozen snapshot even if the initial batch did not commit. An exact saved
+initial record reconciles a lost acknowledgement; exclusive runs still check
+for any other outstanding or unsupported review. Each later staging transition
+pins its last confirmed predecessor and intended successor. It writes only over
+that exact collecting predecessor, or returns the exact committed successor
+without another batch. A changed same-ID record is refused, including at an
+identical clock. This covers request saves, collected answers, pending, failed,
+cancelled and the size-limit fallback. Providers run outside preparation, so
+storage recovery never resends a request. Stop or Pause before publication ends
+collection; a signal arriving after pending was durably published leaves that
+review available and cannot rewrite the committed outcome.
 
 `beforeCommit` is a synchronous live-state check for unfinished editor fields,
 source content, active alternatives or departed controls. It runs after
