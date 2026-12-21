@@ -262,12 +262,12 @@ test("each section folds from its heading and keeps its fold for the world", asy
   ).toEqual({ folded: ["story", "world"], tree: [], collapsed: false });
 });
 
-test("the foot: World Talk, Open topics, Trash and Settings, with no count at zero", async () => {
+test("the foot: Discussions, Trash and Settings, with no count at zero", async () => {
   const { view, router } = await renderWorld();
   const foot = view.querySelector(".rail-foot") as HTMLElement;
   expect(
     [...foot.querySelectorAll(".foot-row")].map((row) => row.textContent),
-  ).toEqual(["World Talk", "Open topics", "Trash", "Settings"]);
+  ).toEqual(["Discussions", "Trash", "Settings"]);
   expect(foot.querySelector(".foot-count")).toBeNull();
   expect(foot.textContent).not.toContain("Nothing");
   expect(foot.textContent).not.toContain("Model");
@@ -275,14 +275,14 @@ test("the foot: World Talk, Open topics, Trash and Settings, with no count at ze
 
   await click(control(view, "Settings", ".rail-foot"));
   await until(() => router.state.location.pathname === "/settings");
-  await click(control(view, "World Talk", ".rail-foot"));
+  await click(control(view, "Discussions", ".rail-foot"));
   await until(() => router.state.location.pathname === "/talk");
-  const worldTalk = control(view, "World Talk", ".rail-foot");
+  const worldTalk = control(view, "Discussions", ".rail-foot");
   await until(
     () => worldTalk.getAttribute("aria-current") === "page",
-    "World Talk shown as current",
+    "Discussions shown as current",
   );
-  // A scene's Talk page is not World Talk.
+  // A scene's Talk page is not Discussions.
   await act(() =>
     router.navigate({ to: "/talk", search: { about: "scene:any" } }),
   );
@@ -291,11 +291,11 @@ test("the foot: World Talk, Open topics, Trash and Settings, with no count at ze
     "a scene's Talk page",
   );
   expect(worldTalk.getAttribute("aria-current")).toBeNull();
-  await click(control(view, "Open topics", ".rail-foot"));
-  await until(() => router.state.location.pathname === "/topics");
+  await act(() => router.navigate({ to: "/topics" }));
+  await until(() => worldTalk.getAttribute("aria-current") === "page");
 });
 
-test("World Talk carries a count while a model-raised topic waits, opening the World inbox", async () => {
+test("Discussions counts model-raised topics and opens its composer and lists", async () => {
   const storage = createMemoryStorage();
   const talk = createTalk({ storage, model: () => null });
   (
@@ -314,11 +314,29 @@ test("World Talk carries a count while a model-raised topic waits, opening the W
     })
   )._unsafeUnwrap();
   const { view, router } = await renderWorld({ storage });
-  const count = view.querySelector<HTMLAnchorElement>(".rail-foot .foot-count");
+  const links = () =>
+    view.querySelectorAll<HTMLAnchorElement>('.rail-foot a[href="/talk"]');
+  const current = () =>
+    view.querySelectorAll<HTMLAnchorElement>(
+      '.rail-foot a[aria-current="page"]',
+    );
+  const count = view.querySelector<HTMLElement>(".rail-foot .foot-count");
   expect(count?.textContent).toBe("· 1");
-  expect(count?.getAttribute("aria-label")).toBe("World inbox, 1 waiting");
-  await click(count as HTMLElement);
-  await until(() => router.state.location.pathname === "/inbox", "the inbox");
+  expect(links()).toHaveLength(1);
+  expect(count?.closest("a")).toBe(links()[0]);
+  expect(links()[0]?.getAttribute("aria-label")).toBe(
+    "Discussions, 1 raised by model",
+  );
+  for (const about of ["scene:any", "scratchpad"]) {
+    await act(() => router.navigate({ to: "/talk", search: { about } }));
+    await until(() => router.state.location.search.about === about);
+    expect(current()).toHaveLength(0);
+    await click(count as HTMLElement);
+    await until(() => router.state.location.search.about === undefined);
+    expect(router.state.location.pathname).toBe("/talk");
+    expect(current()).toHaveLength(1);
+    expect(current()[0]).toBe(links()[0]);
+  }
 });
 
 test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the panes take its width", async () => {
@@ -512,7 +530,7 @@ test("Home with no model: Set up a model opens Settings at Providers", async () 
     title: "Untitled world",
     line: "Begin with a scene or build the world around it.",
     next: "New scene",
-    ways: ["Start World Talk", "Set up a model"],
+    ways: ["Discussions", "Set up a model"],
   });
   // Only the one primary button on the sheet.
   expect(view.querySelectorAll(".home .button-primary")).toHaveLength(1);
@@ -578,8 +596,8 @@ test("Home's text actions work in a fresh world", async () => {
   expect(name?.selectionEnd).toBe(name?.value.length);
   await act(() => router.navigate({ to: "/overview" }));
 
-  // Start World Talk: ask on the durable subject sheet.
-  await click(control(view, "Start World Talk", ".home"));
+  // Discussions: ask on the durable subject sheet.
+  await click(control(view, "Discussions", ".home"));
   await until(() => view.querySelector(".topic-sheet") !== null, "the topic");
   expect(router.state.location.pathname).toBe("/talk");
   expect(view.querySelector(".topic-scope")?.textContent).toBe("World");

@@ -224,9 +224,9 @@ test("following Overview actions and in-page links reuses the preview", async ()
 
   await act(() => router.navigate({ to: "/topics" }));
   const link = view.querySelector<HTMLAnchorElement>(
-    '.page a[href="/topics/closed"]',
+    '.page a[href="/world?at=contradictions"]',
   );
-  if (!link) throw Error("Missing resolved topics link");
+  if (!link) throw Error("Missing Continuity link");
   await pointerDown(link);
   await act(async () => {
     link.dispatchEvent(
@@ -234,8 +234,8 @@ test("following Overview actions and in-page links reuses the preview", async ()
     );
     link.click();
   });
-  await until(() => router.state.location.pathname === "/topics/closed");
-  expect(tabsOf(panes(view)[0])).toEqual(["Resolved and archived"]);
+  await until(() => router.state.location.pathname === "/world");
+  expect(tabsOf(panes(view)[0])).toEqual(["Contradictions"]);
   expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
 });
 

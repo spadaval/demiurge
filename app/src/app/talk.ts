@@ -191,7 +191,6 @@ export interface AppTalk {
    */
   readonly nextTurns: Store<ReadonlyMap<string, NextTurn>>;
   setNextDraft(id: string, draft: NextTurnDraft): void;
-  refreshNext(id: string): Promise<boolean>;
   /** A model turn's request and trace, as stored, for its slip. */
   loadTurn(author: ModelAuthor): Promise<Result<AgentTurn, string>>;
 }
@@ -792,7 +791,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (slip?.kind === "next") void loadNext(id);
     },
     nextTurns,
-    refreshNext: loadNext,
     setNextDraft(id, draft) {
       const next = nextTurns.get().get(id);
       if (next?.kind === "ready") setIn(nextTurns, id, { ...next, draft });

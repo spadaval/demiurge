@@ -8,6 +8,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "~/story/store";
+import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
 import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -16,6 +17,7 @@ import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { topicTab } from "./tab-routes";
 import { preventDeparture } from "./work-guards";
 
 declare global {
@@ -185,6 +187,84 @@ for (const width of [400, 860, 1600]) {
       expect(
         view.querySelector('[aria-label="Scratchpad mirror"]')?.textContent,
       ).toContain("Private idea");
+  });
+}
+
+for (const destination of ["back", "direct"] as const) {
+  test(`${destination} navigation releases the split Scratchpad editor before it moves panes`, async () => {
+    const { storage, services, workspace, router, view } = await render(
+      "/scratchpad",
+      "owned",
+      1400,
+    );
+    const { topic } = (
+      await createTalk({ storage, model: () => null }).raise({
+        title: "A saved discussion",
+        scope: { kind: "world" },
+        body: "A question",
+        author: {
+          kind: "model",
+          profile: "Test",
+          model: "test",
+          session: null,
+          requestId: null,
+          trace: [],
+        },
+      })
+    )._unsafeUnwrap();
+    await act(async () => {
+      workspace.commands.splitRight();
+      await router.navigate({
+        to: "/topic/$topicId",
+        params: { topicId: topic.id },
+      });
+      await router.navigate({ to: "/scratchpad" });
+    });
+    const focusedPane = workspace.tabs.get().activePaneId;
+    const field = view.querySelector<HTMLElement>(
+      '[data-focused="true"] [contenteditable="true"]',
+    );
+    const editor = services.scratchpad.state.get().editor;
+    if (!field || !editor) throw new Error("missing live Scratchpad");
+    let releasedBeforeHandoff = false;
+    field.addEventListener(
+      "blur",
+      () => {
+        releasedBeforeHandoff =
+          field.isConnected &&
+          workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
+            ?.active === SCRATCHPAD_TAB;
+      },
+      { once: true },
+    );
+    await act(async () => {
+      editor.tf.select({ path: [0, 0], offset: 0 });
+      field.focus();
+      editor.tf.insertText("Kept edit. ");
+    });
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      if (destination === "back") router.history.back();
+      else
+        await router.navigate({
+          to: "/topic/$topicId",
+          params: { topicId: topic.id },
+        });
+    });
+    expect(releasedBeforeHandoff).toBe(true);
+    expect(router.state.location.pathname).toBe(`/topic/${topic.id}`);
+    expect(workspace.tabs.get().activePaneId).toBe(focusedPane);
+    expect(
+      workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
+        ?.active,
+    ).toBe(topicTab(topic.id));
+    expect(
+      view.querySelector('[aria-label="Scratchpad text"]')?.textContent,
+    ).toContain("Kept edit. Private idea");
+    await act(async () => workspace.flushAll());
+    expect(
+      JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()?.content),
+    ).toContain("Kept edit. Private idea");
   });
 }
 

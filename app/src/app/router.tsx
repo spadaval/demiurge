@@ -84,7 +84,7 @@ const openTopicsRoute = createRoute({
 
 /**
  * A subject's Talk page, named by `about` (a scene's or record's ref);
- * with none, World Talk.
+ * with none, Discussions.
  */
 const talkRoute = createRoute({
   getParentRoute: () => rootRoute,

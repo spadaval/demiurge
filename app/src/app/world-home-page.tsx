@@ -111,7 +111,7 @@ export function HomePage() {
           <div className="home-ways">
             <button type="button" onClick={() => void newTopic()}>
               <MessagesSquare size={17} />
-              Start World Talk
+              Discussions
               <ArrowUpRight size={14} />
             </button>
             <button

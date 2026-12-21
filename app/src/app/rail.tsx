@@ -3,7 +3,6 @@ import {
   File,
   FilePlus2,
   FileText,
-  MessageCircle,
   MessagesSquare,
   PanelLeftClose,
   Pencil,
@@ -22,7 +21,7 @@ import {
 import { storyContradictions } from "~/story/contradictions";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
-import { worldInbox } from "~/talk/inbox";
+import { isRaised } from "~/talk/inbox";
 import { activeTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
@@ -39,7 +38,12 @@ import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
 import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
-import { containerTab, OVERVIEW_TAB, tabRoute } from "./tab-routes";
+import {
+  containerTab,
+  isDiscussionsTab,
+  OVERVIEW_TAB,
+  tabRoute,
+} from "./tab-routes";
 import { Emblem, viewIcons } from "./view-icons";
 import { WikiTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
@@ -837,46 +841,36 @@ function Lenses({
 const lensTitle = (id: InspectorView) =>
   INSPECTOR_VIEWS.find((view) => view.id === id)?.title ?? id;
 
-/**
- * The foot: World Talk and the open topics, then the workspace controls:
- * Versions, Trash and Settings, there even while Trash is empty.
- * World Talk carries the World inbox's count, a reference to its sheet,
- * only while something there needs the writer.
- */
+/** Discussions, then the workspace controls: Versions, Trash and Settings. */
 function SidebarFoot() {
-  const { talk, environment, history } = useServices();
+  const { talk, workspace, environment, history } = useServices();
   const topics = useStore(talk.topics);
-  const story = useStore(talk.story);
-  const waiting = useMemo(
-    () =>
-      worldInbox(topics, story === null ? [] : storyContradictions(story))
-        .length,
-    [topics, story],
-  );
+  const waiting = topics.filter(isRaised).length;
+  const current = isDiscussionsTab(activeTab(useStore(workspace.tabs)));
   return (
     <footer className="rail-foot">
       <ul className="foot-list">
-        <li className="foot-row-line">
-          {/* Only `/talk` itself: a scene's or record's Talk page is
-              `/talk?about=…`, which a partial match counts as current. */}
-          <Link to="/talk" activeOptions={{ exact: true }} className="foot-row">
-            <MessagesSquare size={17} aria-hidden="true" />
-            World Talk
-          </Link>
-          {waiting > 0 && (
-            <Link
-              to="/inbox"
-              className="foot-count"
-              aria-label={`World inbox, ${waiting} waiting`}
-            >
-              · {waiting}
-            </Link>
-          )}
-        </li>
         <li>
-          <Link to="/topics" className="foot-row">
-            <MessageCircle size={17} aria-hidden="true" />
-            Open topics
+          <Link
+            to="/talk"
+            search={{}}
+            activeOptions={{ exact: true }}
+            aria-label={
+              waiting > 0
+                ? `Discussions, ${waiting} raised by model`
+                : undefined
+            }
+            className="foot-row"
+            activeProps={{ "aria-current": current ? "page" : undefined }}
+            inactiveProps={{ "aria-current": current ? "page" : undefined }}
+          >
+            <MessagesSquare size={17} aria-hidden="true" />
+            Discussions
+            {waiting > 0 && (
+              <span className="foot-count" aria-hidden="true">
+                · {waiting}
+              </span>
+            )}
           </Link>
         </li>
       </ul>
