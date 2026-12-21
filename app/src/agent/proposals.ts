@@ -226,7 +226,7 @@ function fits(p: Proposal): boolean {
     }) <= durableLimit
   );
 }
-const initialMessages = (
+export const proposalInitialMessages = (
   p: Pick<Proposal, "systemPrompt" | "source">,
 ): ChatMessage[] => [
   {
@@ -289,7 +289,7 @@ export function readProposal(
   const complete = d.state === "pending" || d.state === "applied";
   const ids = new Set<string>();
   const recorded: ToolCall[] = [];
-  const messages = initialMessages(d);
+  const messages = proposalInitialMessages(d);
   let requestConfig: JsonValue | undefined;
   for (const [index, step] of d.steps.entries()) {
     if (!object(step.request.body))
@@ -453,6 +453,8 @@ export type StageSpec = {
   systemPrompt?: string;
   offered?: readonly string[];
   maxSteps?: number;
+  /** Process requires a decision on the outstanding set before another run. */
+  exclusive?: boolean;
 };
 export type ProposalServiceOptions = {
   storage: StorageAdapter;
@@ -464,7 +466,12 @@ export function createProposalService(options: ProposalServiceOptions) {
   return proposalService(options);
 }
 function proposalService(
-  { storage, binding, complete = send, now = Date.now }: ProposalServiceOptions,
+  {
+    storage,
+    binding: configuredBinding,
+    complete = send,
+    now = Date.now,
+  }: ProposalServiceOptions,
   recordedAnswers?: ReadonlyMap<string, ToolResultMessage>,
 ) {
   // Transitions share the story queue, including decline during collection.
@@ -507,11 +514,19 @@ function proposalService(
           });
         }),
       now(),
+      () =>
+        p.state === "pending" && (run.signal?.aborted || run.shouldPause?.())
+          ? err({
+              kind: "invalid_story",
+              message: "The proposal was interrupted before its final save.",
+            })
+          : ok(undefined),
     );
 
   async function collect(
     spec: StageSpec,
     run: RunOptions,
+    binding: ModelBinding,
   ): Promise<Result<Proposal, ProposalError>> {
     const id = spec.id ?? `proposal:${crypto.randomUUID()}`;
     const access = toolAccess("plan", binding);
@@ -527,65 +542,83 @@ function proposalService(
     const started = await transactStory(
       storage,
       (story) =>
-        storage.agentRecords.listForSession(id).andThen((existing) =>
-          loadStoryIdentities(storage).andThen((generations) =>
-            loadSnapshotDocuments(storage, story, offered).andThen(
-              (documents) => {
-                if (existing.length)
-                  return err(
-                    problem(
-                      "This run ID is already in use. Retry with a fresh run.",
-                    ),
-                  );
-                if (
-                  offered.some(
-                    (n) =>
-                      access === "none" ||
-                      (access === "queries" && storyTool(n)?.kind !== "query"),
+        (spec.exclusive
+          ? proposalInventory(storage)
+          : okAsync({ proposals: [], invalid: [] })
+        ).andThen((inventory) => {
+          if (
+            spec.exclusive &&
+            (inventory.invalid.length ||
+              inventory.proposals.some(
+                (p) => p.state === "pending" || p.state === "collecting",
+              ))
+          )
+            return errAsync(
+              problem(
+                "Open the saved story review and accept or decline it before another Process run. Unsupported reviews need a compatible app.",
+              ),
+            );
+          return storage.agentRecords.listForSession(id).andThen((existing) =>
+            loadStoryIdentities(storage).andThen((generations) =>
+              loadSnapshotDocuments(storage, story, offered).andThen(
+                (documents) => {
+                  if (existing.length)
+                    return err(
+                      problem(
+                        "This run ID is already in use. Retry with a fresh run.",
+                      ),
+                    );
+                  if (
+                    offered.some(
+                      (n) =>
+                        access === "none" ||
+                        (access === "queries" &&
+                          storyTool(n)?.kind !== "query"),
+                    )
                   )
-                )
-                  return err(
-                    problem("The binding does not allow these tools."),
-                  );
-                snapshotDocuments = documents;
-                const p: Proposal = {
-                  version: 1,
-                  mode: "stage",
-                  id,
-                  source: structuredClone(spec.source),
-                  systemPrompt:
-                    spec.systemPrompt ??
-                    "Propose connected story changes for the writer to review.",
-                  documents: [],
-                  state: "collecting",
-                  reason: null,
-                  snapshot: story,
-                  generations,
-                  offered,
-                  maxSteps: spec.maxSteps ?? 12,
-                  calls: [],
-                  steps: [],
-                  review: null,
-                  outcome: null,
-                  createdAt: now(),
-                  updatedAt: now(),
-                };
-                if (!fits(p)) return err(sizeProblem());
-                const valid = readProposal(proposalRecord(p));
-                return valid.map(() => ({
-                  story,
-                  alongside: [
-                    {
-                      kind: "saveAgentRecord" as const,
-                      record: proposalRecord(p),
-                    },
-                  ],
-                  value: p,
-                }));
-              },
+                    return err(
+                      problem("The binding does not allow these tools."),
+                    );
+                  snapshotDocuments = documents;
+                  const p: Proposal = {
+                    version: 1,
+                    mode: "stage",
+                    id,
+                    source: structuredClone(spec.source),
+                    systemPrompt:
+                      spec.systemPrompt ??
+                      "Propose connected story changes for the writer to review.",
+                    documents: [],
+                    state: "collecting",
+                    reason: null,
+                    snapshot: story,
+                    generations,
+                    offered,
+                    maxSteps: spec.maxSteps ?? 12,
+                    calls: [],
+                    steps: [],
+                    review: null,
+                    outcome: null,
+                    createdAt: now(),
+                    updatedAt: now(),
+                  };
+                  if (!fits(p)) return err(sizeProblem());
+                  const valid = readProposal(proposalRecord(p));
+                  return valid.map(() => ({
+                    story,
+                    alongside: [
+                      {
+                        kind: "saveAgentRecord" as const,
+                        record: proposalRecord(p),
+                      },
+                    ],
+                    value: p,
+                  }));
+                },
+              ),
             ),
-          ),
-        ),
+          );
+        }),
       now(),
     );
     if (started.isErr()) return err(started.error);
@@ -609,7 +642,7 @@ function proposalService(
         snapshotDocuments,
       );
       if (records.isErr()) return err(records.error);
-      const messages = initialMessages(p);
+      const messages = proposalInitialMessages(p);
       const seen = new Set<string>();
       for (let index = 0; index < p.maxSteps; index++) {
         const halt = interrupted();
@@ -684,7 +717,11 @@ function proposalService(
           if (planned.isErr()) return stop("failed", planned.error.message);
           p.review = planned.value;
           p.state = "pending";
-          return persist(p, run);
+          const published = await persist(p, run);
+          const stopped = interrupted();
+          return published.isErr() && stopped
+            ? stop(stopped === "Stopped" ? "cancelled" : "failed", stopped)
+            : published;
         }
         if (finishReason !== "tool_calls" && finishReason !== "stop")
           return stop("failed", "The model response was interrupted.");
@@ -746,7 +783,13 @@ function proposalService(
     run: RunOptions = {},
   ): ResultAsync<Proposal, ProposalError> {
     return new ResultAsync(
-      collect(spec, run).catch((cause) =>
+      // Capture before joining the writer queue. The caller may reuse its
+      // source or change Settings while queued or between model responses.
+      collect(
+        structuredClone(spec),
+        { ...run },
+        structuredClone(configuredBinding),
+      ).catch((cause) =>
         err(failure({ operation: "save", collection: "agentRecords" }, cause)),
       ),
     );

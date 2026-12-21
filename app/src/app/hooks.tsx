@@ -25,6 +25,7 @@ import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
 import type { createScratchpad } from "./scratchpad";
+import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
 import type { StoryReviews } from "./story-reviews";
 import type { AppTalk } from "./talk";
@@ -38,6 +39,7 @@ import type { WorldManagement } from "./world-management";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
+  readonly processScratchpad: ReturnType<typeof createScratchpadProcess>;
   readonly reviews: StoryReviews;
   readonly reviewWork: ReturnType<typeof createReviewWork>;
   readonly workspace: Workspace;

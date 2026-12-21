@@ -18,7 +18,12 @@ import {
 } from "../storage/world-file";
 import { applyStoryCommands } from "../story/commands";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "../story/scratchpad-id";
-import { executeStoryCommand, loadStory, updateStory } from "../story/store";
+import {
+  executeStoryCommand,
+  loadStory,
+  transactStory,
+  updateStory,
+} from "../story/store";
 import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
 import {
   createProposalService,
@@ -1586,3 +1591,166 @@ test("real Git checkout restores pending and applied proposal state on reopen", 
   expect((await value(loadStory(reopened))).actors).toHaveLength(2);
   reopened.close();
 });
+
+for (const adapter of ["memory", "indexeddb"]) {
+  test(`${adapter}: a held queue cannot change confirmed source, binding, options or tools`, async () => {
+    const storage =
+      adapter === "memory"
+        ? createMemoryStorage()
+        : await value(
+            openIndexedDbStorage({
+              name: crypto.randomUUID(),
+              factory: new TestDatabase(),
+            }),
+          );
+    const current = structuredClone(binding);
+    const seen: string[] = [];
+    const complete: Complete = (p, request) => {
+      seen.push(JSON.stringify({ profile: p, request }));
+      return okAsync(answer());
+    };
+    const proposals = createProposalService({
+      storage,
+      binding: current,
+      complete,
+    });
+    const whole = await value(
+      proposals.stage({ source: { kind: "whole", text: "OUTSIDE chosen" } }),
+    );
+    await value(proposals.decline(whole.id));
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const held = transactStory(storage, (story) => {
+      entered.resolve();
+      return ResultAsync.fromSafePromise(gate.promise).map(() => ({
+        story,
+        alongside: [],
+        value: null,
+      }));
+    });
+    await entered.promise;
+    seen.length = 0;
+    current.profile.sampler.stop = ["confirmed-stop"];
+    const choice: StageSpec = {
+      id: "selection",
+      source: { kind: "selection", text: "chosen" },
+      systemPrompt: "confirmed",
+      offered: ["addActor"],
+      maxSteps: 2,
+    };
+    const attempt = proposals.stage(choice);
+    choice.source.text = "OUTSIDE chosen";
+    choice.source.context = "OUTSIDE";
+    choice.systemPrompt = "OUTSIDE";
+    choice.offered = ["updateActor"];
+    choice.maxSteps = 1;
+    current.profile.name = "changed";
+    current.profile.model = "changed";
+    current.profile.baseUrl = "https://changed.invalid";
+    current.profile.sampler.stop[0] = "OUTSIDE";
+    current.profile.sampler = { temperature: 99 };
+    gate.resolve();
+    await held;
+    const saved = await value(attempt);
+    expect(saved.source).toEqual({ kind: "selection", text: "chosen" });
+    expect(saved.systemPrompt).toBe("confirmed");
+    expect(saved.offered).toEqual(["addActor"]);
+    expect(saved.maxSteps).toBe(2);
+    expect(seen).toHaveLength(1);
+    expect(seen.join()).not.toContain("OUTSIDE");
+    expect(seen.join()).not.toContain("changed");
+    expect(
+      JSON.stringify(await value(loadProposal(storage, saved.id))),
+    ).not.toContain("OUTSIDE");
+    const git = gitFiles();
+    const tree = await documentTree(git, await value(storage.dump()));
+    const oid = await commitTree(git, tree, [], "selection checkpoint", 1);
+    const roundtrip = await readWorld(git, oid);
+    const fromHistory = roundtrip.agentRecords.find(
+      (r) => r.id === "selection/proposal",
+    );
+    expect(JSON.stringify(fromHistory)).not.toContain("OUTSIDE");
+    const exported = JSON.parse(await value(exportWorld(storage)));
+    const fromJson = exported.records.agentRecords.find(
+      (r: { id: string }) => r.id === "selection/proposal",
+    );
+    expect(JSON.stringify(fromJson)).not.toContain("OUTSIDE");
+    expect(await value(listSessions(storage))).toHaveLength(0);
+    storage.close();
+  });
+
+  test(`${adapter}: exclusive staging serializes producers and survives reopening`, async () => {
+    const storage =
+      adapter === "memory"
+        ? createMemoryStorage()
+        : await value(
+            openIndexedDbStorage({
+              name: crypto.randomUUID(),
+              factory: new TestDatabase(),
+            }),
+          );
+    let requests = 0;
+    const complete: Complete = () => {
+      requests++;
+      return okAsync(answer());
+    };
+    const one = createProposalService({ storage, binding, complete });
+    const two = createProposalService({ storage, binding, complete });
+    const attempts = await Promise.all([
+      one.stage({ ...spec, id: "first", exclusive: true }),
+      two.stage({ ...spec, id: "second", exclusive: true }),
+    ]);
+    expect(attempts.filter((r) => r.isOk())).toHaveLength(1);
+    expect(requests).toBe(1);
+    const reopened = createProposalService({ storage, binding, complete });
+    expect(
+      (await reopened.stage({ ...spec, id: "third", exclusive: true })).isErr(),
+    ).toBe(true);
+    await value(one.decline("first"));
+    expect(
+      (await reopened.stage({ ...spec, id: "fresh", exclusive: true })).isOk(),
+    ).toBe(true);
+    storage.close();
+  });
+}
+
+for (const adapter of ["memory", "indexeddb"]) {
+  test(`${adapter}: Stop during final write preparation cannot publish a pending set`, async () => {
+    const storage =
+      adapter === "memory"
+        ? createMemoryStorage()
+        : await value(
+            openIndexedDbStorage({
+              name: crypto.randomUUID(),
+              factory: new TestDatabase(),
+            }),
+          );
+    const controller = new AbortController();
+    let final = false,
+      checks = 0;
+    const staging = createProposalService({
+      storage,
+      binding,
+      complete: () => {
+        final = true;
+        return okAsync(answer());
+      },
+    }).stage(spec, {
+      signal: controller.signal,
+      shouldPause: () => {
+        // The final response check and queue-time check succeed. Stop at
+        // the last callback immediately before publishing the pending set.
+        if (final && ++checks === 3) {
+          controller.abort();
+          return true;
+        }
+        return false;
+      },
+    });
+    const result = await value(staging);
+    expect(result.state).toBe("cancelled");
+    expect((await value(loadProposal(storage, result.id))).review).toBeNull();
+    expect((await service(storage).accept(result.id)).isErr()).toBe(true);
+    storage.close();
+  });
+}

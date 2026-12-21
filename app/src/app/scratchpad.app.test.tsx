@@ -1,18 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { okAsync } from "neverthrow";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { Fetch } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "~/story/store";
 import { createStorageConnection } from "~/workspace/connection";
 import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
+import { preventSwitch } from "./history-control";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { preventDeparture } from "./work-guards";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -38,6 +42,7 @@ async function render(
   initial = "/scratchpad",
   content?: "owned" | "collision",
   width = 1600,
+  options: { fetch?: Fetch; reader?: boolean; storage?: StorageAdapter } = {},
 ) {
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const rect = originalRect.call(this);
@@ -46,7 +51,7 @@ async function render(
       : rect;
   };
   viewport(width);
-  const storage = createMemoryStorage();
+  const storage = options.storage ?? createMemoryStorage();
   const doc = {
     id: SCRATCHPAD_ID,
     purpose: "world-scratchpad" as const,
@@ -69,7 +74,7 @@ async function render(
   };
   const workspace = createWorkspace({
     worldId: "pad",
-    readOnly: false,
+    readOnly: options.reader ?? false,
     tabStore: kv,
     connection: createStorageConnection(storage, () => okAsync(storage)),
     schedule: () => () => {},
@@ -79,8 +84,9 @@ async function render(
     workspace,
     keyValue: kv,
     layerSource: createLayerSource(),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
     environment: {
-      role: "writer",
+      role: options.reader ? "reader" : "writer",
       persistence: "granted",
       storage: "indexeddb",
       worldName: null,
@@ -95,9 +101,11 @@ async function render(
   root = createRoot(container);
   await act(async () => {
     root?.render(
-      <AppProviders services={services}>
-        <RouterProvider router={router} />
-      </AppProviders>,
+      <StrictMode>
+        <AppProviders services={services}>
+          <RouterProvider router={router} />
+        </AppProviders>
+      </StrictMode>,
     );
     await services.scratchpad.open();
   });
@@ -179,3 +187,367 @@ for (const width of [400, 860, 1600]) {
       ).toContain("Private idea");
   });
 }
+
+const processProfile = {
+  name: "agent",
+  model: "configured-agent",
+  kind: "generic" as const,
+  baseUrl: "https://example.invalid",
+  sampler: { max_tokens: 100 },
+};
+function configureAgent(
+  services: Awaited<ReturnType<typeof createAppServices>>,
+) {
+  const catalog = services.models.providers.get();
+  services.models.providers
+    .save({
+      providers: [
+        {
+          name: "test-provider",
+          label: "Test",
+          kind: "generic",
+          baseUrl: processProfile.baseUrl,
+          apiKey: "",
+          proxied: false,
+        },
+      ],
+      roles: {
+        ...catalog.roles,
+        agent: {
+          name: processProfile.name,
+          guidance: "",
+          models: [
+            {
+              provider: "test-provider",
+              model: processProfile.model,
+              sampler: processProfile.sampler,
+            },
+          ],
+        },
+      },
+    })
+    ._unsafeUnwrap();
+}
+function button(view: ParentNode, text: string) {
+  const found = [...view.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === text,
+  );
+  if (!found) throw Error(`Missing button ${text}`);
+  return found;
+}
+const click = async (view: ParentNode, text: string) => {
+  await act(() => button(view, text).click());
+};
+async function until(check: () => boolean) {
+  for (let i = 0; i < 100 && !check(); i++)
+    await act(() => new Promise((r) => setTimeout(r, 5)));
+  expect(check()).toBe(true);
+}
+const modelAnswer = () =>
+  Response.json({
+    choices: [
+      {
+        message: { role: "assistant", content: "Ready" },
+        finish_reason: "stop",
+      },
+    ],
+  });
+
+for (const width of [320, 860, 1600]) {
+  test(`Process keeps an exact selection after whole-page preview and toolbar focus at ${width}px`, async () => {
+    const packets: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const { services, workspace, view, storage } = await render(
+      "/scratchpad",
+      undefined,
+      width,
+      {
+        fetch: async (_url, init) => {
+          packets.push(String(init.body));
+          await release.promise;
+          return modelAnswer();
+        },
+      },
+    );
+    configureAgent(services);
+    const editor = services.scratchpad.state.get().editor;
+    if (!editor) throw Error("No editor");
+    await act(async () => {
+      editor.tf.select({ path: [0, 0], offset: 0 });
+      editor.tf.insertText("OUTSIDE chosen");
+    });
+    await click(view, "Process whole page");
+    expect(view.querySelector(".process-preview blockquote")?.textContent).toBe(
+      "OUTSIDE chosen",
+    );
+    expect(packets).toHaveLength(0);
+    await act(() =>
+      view
+        .querySelector(".process-preview")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        ),
+    );
+    expect(document.activeElement).toBe(button(view, "Process whole page"));
+    await act(async () => {
+      editor.tf.select({
+        anchor: { path: [0, 0], offset: 8 },
+        focus: { path: [0, 0], offset: 14 },
+      });
+    });
+    await act(async () => {
+      button(view, "Process selection").focus();
+      editor.tf.deselect();
+    });
+    await click(view, "Process selection");
+    expect(view.querySelector(".process-preview blockquote")?.textContent).toBe(
+      "chosen",
+    );
+    expect(view.querySelector(".process-preview")?.textContent).not.toContain(
+      "OUTSIDE",
+    );
+    expect(document.activeElement?.textContent).toBe(
+      "Send selection for review",
+    );
+    expect(view.querySelector(".process-preview")?.textContent).toContain(
+      "configured-agent",
+    );
+    expect(preventDeparture(services, "leaving this world")).toContain(
+      "Close the story review",
+    );
+    await click(view, "Send for review");
+    await until(() => packets.length > 0);
+    expect(preventDeparture(services, "leaving this world")).toContain(
+      "still running",
+    );
+    expect(preventSwitch(services)).toContain("still running");
+    await act(async () => {
+      editor.tf.insertText(" LATER", { at: { path: [0, 0], offset: 14 } });
+      await workspace.flushAll();
+      view
+        .querySelector<HTMLElement>('[aria-label="Scratchpad text"]')
+        ?.focus();
+    });
+    const typing = document.activeElement;
+    expect(preventDeparture(services, "leaving this world")).toContain(
+      "still running",
+    );
+    await act(async () => {
+      release.resolve();
+    });
+    await until(() => !services.processScratchpad.state.get().running);
+    expect(document.activeElement).toBe(typing);
+    expect(packets.join()).not.toContain("OUTSIDE");
+    expect(packets.join()).not.toContain("LATER");
+    const proposal = services.reviews.inventory.get().proposals[0];
+    expect(proposal?.source.text).toBe("chosen");
+    expect(JSON.stringify(proposal)).not.toContain("OUTSIDE");
+    expect(
+      JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
+    ).toContain("OUTSIDE chosen LATER");
+    expect(view.querySelector(".story-review")).toBeNull();
+    await click(view, "Process selection");
+    await until(() => !!view.querySelector(".review-state"));
+    await click(view, "Decline changes");
+    await click(view, "Close review");
+    await click(view, "Process selection");
+    expect(view.querySelector(".process-preview")).toBeNull();
+    expect(packets).toHaveLength(1);
+    expect(view.textContent).toContain("Select the words again");
+  });
+}
+
+test("readers and split mirrors expose no Process producer", async () => {
+  const { view, workspace } = await render("/scratchpad", "owned");
+  await act(() => workspace.commands.splitRight());
+  expect(
+    [...view.querySelectorAll("button")].filter(
+      (b) => b.textContent === "Process selection",
+    ),
+  ).toHaveLength(1);
+  await act(() => root?.unmount());
+  container?.remove();
+  const reader = await render("/scratchpad", "owned", 320, { reader: true });
+  expect(reader.view.textContent).not.toContain("Process selection");
+});
+
+test("a saved pending set reopens after reload without another model request", async () => {
+  let requests = 0;
+  const fetch: Fetch = async () => {
+    requests++;
+    return modelAnswer();
+  };
+  const first = await render("/scratchpad", "owned", 860, { fetch });
+  configureAgent(first.services);
+  await click(first.view, "Process whole page");
+  await click(first.view, "Send for review");
+  await until(() => !first.services.processScratchpad.state.get().running);
+  await click(first.view, "Close review");
+  await act(() => root?.unmount());
+  container?.remove();
+  const reopened = await render("/scratchpad", undefined, 320, {
+    fetch,
+    storage: first.storage,
+  });
+  await until(() => !reopened.services.reviews.inventory.get().loading);
+  expect(requests).toBe(1);
+  await click(reopened.view, "Process selection");
+  await until(
+    () =>
+      reopened.view.textContent?.includes("Saved and awaiting your decision") ??
+      false,
+  );
+  expect(reopened.view.querySelector(".process-preview")).toBeNull();
+  expect(requests).toBe(1);
+  await click(reopened.view, "Decline changes");
+  expect((await loadScratchpad(first.storage))._unsafeUnwrap()).not.toBeNull();
+});
+
+test("editing or leaving an unsubmitted preview invalidates its send", async () => {
+  let requests = 0;
+  const f = await render("/scratchpad", "owned", 320, {
+    fetch: async () => {
+      requests++;
+      return modelAnswer();
+    },
+  });
+  configureAgent(f.services);
+  await click(f.view, "Process whole page");
+  const editor = f.services.scratchpad.state.get().editor;
+  if (!editor) throw Error("No editor");
+  await act(async () =>
+    editor.tf.insertText("new", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await click(f.view, "Send for review");
+  expect(requests).toBe(0);
+  expect(f.view.textContent).toContain("Choose the text again before sending");
+  await click(f.view, "Process whole page");
+  await act(() => window.dispatchEvent(new Event("pagehide")));
+  expect(f.view.querySelector(".process-preview")).toBeNull();
+  expect(requests).toBe(0);
+});
+
+test("refusing a selection revokes a whole-page preview and its send control", async () => {
+  let calls = 0;
+  const { view, services } = await render("/scratchpad", "owned", 320, {
+    fetch: async () => {
+      calls++;
+      return modelAnswer();
+    },
+  });
+  configureAgent(services);
+  await click(view, "Process whole page");
+  const send = button(view, "Send for review");
+  await click(view, "Process selection");
+  expect(view.textContent).toContain("Select the words again");
+  expect(view.querySelector(".process-preview")).toBeNull();
+  await act(() => send.click());
+  expect(calls).toBe(0);
+  expect(preventSwitch(services)).toBeNull();
+});
+
+for (const decision of [null, "Decline changes", "Accept all changes"]) {
+  test(`closed Process reviews stay closed on return (${decision ?? "pending"})`, async () => {
+    const { view, services, router } = await render(
+      "/scratchpad",
+      "owned",
+      860,
+      { fetch: async () => modelAnswer() },
+    );
+    configureAgent(services);
+    await click(view, "Process whole page");
+    await click(view, "Send for review");
+    await until(() => !!view.querySelector(".review-state"));
+    if (decision) {
+      await click(view, decision);
+      await until(() => !!view.querySelector(".review-outcome"));
+    }
+    await click(view, "Close review");
+    await act(async () => {
+      await router.navigate({ to: "/overview" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/scratchpad" });
+    });
+    await until(() => !!view.querySelector(".scratchpad-process"));
+    expect(view.querySelector(".story-review")).toBeNull();
+    expect(view.textContent).not.toContain("Ready to review");
+    expect(preventSwitch(services)).toBeNull();
+    expect(preventDeparture(services, "leaving this world")).toBeNull();
+    expect(view.querySelector(".review-list button")).not.toBeNull();
+  });
+}
+
+test("typing immediately after returning to a Process selection preserves the passage", async () => {
+  const { services, view, workspace, storage } = await render(
+    "/scratchpad",
+    "owned",
+  );
+  const editor = services.scratchpad.state.get().editor;
+  const field = view.querySelector<HTMLElement>(
+    '[aria-label="Scratchpad text"]',
+  );
+  const text = field?.querySelector("[data-slate-string]")?.firstChild;
+  if (!editor || !field || !text) throw Error("No editable pad");
+  await act(async () => {
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 7 },
+      focus: { path: [0, 0], offset: 0 },
+    });
+  });
+  await act(async () => {
+    field.focus();
+    document.getSelection()?.collapse(text, 12);
+    // The browser has moved its caret but Slate still holds the old range.
+    const event = new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType: "insertText",
+      data: " after",
+    });
+    field.dispatchEvent(event);
+    // happy-dom has no native Slate input handler. Inspect the selection
+    // synchronously before emulating the two edits.
+    expect(editor.selection?.anchor.offset).toBe(12);
+    expect(editor.selection?.focus.offset).toBe(12);
+    editor.tf.insertText(" after");
+    editor.tf.insertText(" still typing");
+    await workspace.flushAll();
+  });
+  expect(
+    JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
+  ).toContain("Private idea after still typing");
+});
+
+test("an arrow immediately after Home uses the current browser caret", async () => {
+  const { services, view } = await render("/scratchpad", "owned");
+  const editor = services.scratchpad.state.get().editor;
+  const field = view.querySelector<HTMLElement>(
+    '[aria-label="Scratchpad text"]',
+  );
+  const text = field?.querySelector("[data-slate-string]")?.firstChild;
+  if (!editor || !field || !text) throw Error("No editable pad");
+  await act(async () => {
+    field.focus();
+    editor.tf.select({ path: [0, 0], offset: 9 });
+    document.getSelection()?.collapse(text, 0);
+    let start: number | undefined;
+    // Read the position at the start of the bubble phase, before Slate
+    // handles the arrow in React's delegated keydown handler.
+    field.addEventListener(
+      "keydown",
+      () => {
+        start = editor.selection?.focus.offset;
+      },
+      { once: true },
+    );
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(start).toBe(0);
+  });
+});

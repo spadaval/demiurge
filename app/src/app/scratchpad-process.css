@@ -1,0 +1,33 @@
+.scratchpad-process,
+.process-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scratchpad-process {
+  margin-block: 1rem;
+}
+.process-preview {
+  border-block: 1px solid var(--rule);
+  padding-block: 1rem;
+}
+.process-preview blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--rule-strong);
+  white-space: pre-wrap;
+}
+.process-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
+.scratchpad-process button,
+.process-preview summary {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+.scratchpad-process :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

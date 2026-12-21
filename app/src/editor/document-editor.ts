@@ -88,14 +88,34 @@ function replacePlaceholder(editor: SlateEditor): void {
  * selection), with or without React mounted. The session that owns the
  * editor decides what counts as a content change.
  */
+const changeListeners = new WeakMap<object, Set<() => void>>();
+
+/** Observers survive a first-save handoff to a DocumentSession, which
+ * replaces the primary persistence callback. */
+export function subscribeDocumentEditor(
+  editor: DocumentEditor,
+  listener: () => void,
+) {
+  let listeners = changeListeners.get(editor);
+  if (!listeners) {
+    listeners = new Set();
+    changeListeners.set(editor, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export const ChangePlugin = createSlatePlugin({
   key: "documentChange",
   options: { onChange: (): void => undefined },
-}).overrideEditor(({ getOptions, api: { onChange } }) => ({
+}).overrideEditor(({ editor, getOptions, api: { onChange } }) => ({
   api: {
     onChange(options) {
       onChange(options);
       getOptions().onChange();
+      for (const listener of changeListeners.get(editor) ?? []) listener();
     },
   },
 }));

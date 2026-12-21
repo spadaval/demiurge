@@ -21,6 +21,7 @@ import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
 import { createScratchpad } from "./scratchpad";
+import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
 import { createStoryReviews } from "./story-reviews";
 import { createAppTalk } from "./talk";
@@ -153,6 +154,12 @@ export async function createAppServices(
       workspace.connection.status.get().kind === "open",
   });
   const services: AppServices = {
+    processScratchpad: createScratchpadProcess({
+      reviews,
+      profile: agent,
+      readOnly: workspace.readOnly,
+      ...(input.fetch ? { fetch: input.fetch } : {}),
+    }),
     reviewWork,
     reviews,
     workspace,

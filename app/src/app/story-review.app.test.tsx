@@ -188,7 +188,7 @@ test("saved review opens offline, focuses the heading, shows exact relationships
   await until(() =>
     Boolean(again.view.textContent?.includes("Already applied")),
   );
-  expect(again.view.querySelector(".review-actions")).toBeNull();
+  expect(again.view.querySelector(".story-review .review-actions")).toBeNull();
 });
 
 test("text-only fact changes retain named subjects, including the exact answer within its question", async () => {

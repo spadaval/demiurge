@@ -26,8 +26,17 @@ agent `binding`, and optionally `complete` and `now` for simulation. It exposes:
   It cannot publish to the original adapter. Incomplete recordings are refused
   instead of being promoted into an acceptable subset.
 
-Source choice, one outstanding Process attempt per world and displaying the model
-and packet before sending belong to Process in worldcrafter-cpz8. The reusable
+Process now supplies explicit source choice, model and packet preview, and one
+outstanding attempt per world. `stage` copies the entire source/spec and model
+binding synchronously before joining the story queue. Reusing the caller's
+objects or changing Settings during a queued or multi-step attempt cannot
+change its source, system prompt, model, sampler, tool policy or offered tools.
+`spec.exclusive` checks for collecting or pending proposals inside the same
+short transaction that saves the initial collecting record. Concurrent producers,
+split panes and a reloaded workspace cannot bypass that check. Unsupported
+proposals also refuse a new Process attempt until opened in a compatible app.
+A final lifetime check immediately before publication prevents Stop or pause
+from publishing an acceptable set after the earlier queue-time check. The reusable
 review service binds controls to the active world and version. A durable
 proposal alone does not hold the writer in that world.
 
@@ -54,8 +63,8 @@ after rendering it if the writer stayed there. If a switch or reconnect
 invalidates a mounted review, close and reopen it to check the saved state.
 
 `services.reviews.stage(options, spec, runOptions)` wraps the shared staging
-service with the full operation guard; Process can supply its binding and
-explicit source later. Model selection is unnecessary for listing, inspection
+service with the full operation guard; Process supplies its binding and
+explicit source. Model selection is unnecessary for listing, inspection
 or decisions. Close detaches the controls immediately, while an operation
 already running keeps its own guard through settlement. Scope changes,
 provider-root unmount and page departure invalidate callbacks. Version checkout
@@ -65,7 +74,7 @@ current catalog's active version is also rechecked inside the decision queue.
 `SavedStoryReviews` is mounted on World home and Scratchpad, and
 `StoryReviewPanel` and `StoryReviewContents` are reusable by a producer. These
 surfaces read only stored proposals. Tests seed simulated sets; the application
-ships no fixture proposals or Process button. Exact effects, identity-qualified
+ships no fixture proposals. Scratchpad Process is the first real producer. Exact effects, identity-qualified
 relationships, cleared/absent fields and dependency order precede the chosen
 source disclosure. Invalid records show diagnostics without decision controls.
 
@@ -198,3 +207,39 @@ identity reuse, stale fields and ownership, Trash, interruption while staging,
 late answers after decline, duplicate decisions, ordinary v1 logs and isolated
 replay. They do not establish live-model quality, cross-device sync or UI
 behavior. Those remain integration and later-item work.
+
+
+## Scratchpad Process requests
+
+`app/src/app/scratchpad-selection.ts` is the reusable selection boundary for
+Process and later explicit Scratchpad discussions. It retains an exact range
+across blur, refuses absent/collapsed ranges, and invalidates a captured choice
+on content or range changes. It never relocates by text search or substitutes
+the whole page. Independent editor observers survive adoption by the first-save
+DocumentSession. Only the live writable Scratchpad mounts the producer.
+
+`createScratchpadProcess` keeps private copies before handing presentation
+copies to the preview. It uses the configured Agent profile, with its model
+and sampler, and a fresh stage-mode ID for every confirmed run. It does not
+read Talk defaults, previous attempts, the rest of a selected pad, or ordinary
+context assembly. Its explicit offer is `addActor`, `addMembership`, `addDrive`,
+`addFact`, `addObject`, `addEntity`, `addFolder`, `fileArticle` and `addEvent`.
+No queries or source/prose replacement commands are offered. The preview can
+therefore show that additional context is absent and show the complete first
+request without reading other writing. Later steps carry only this attempt's
+model messages and queued acknowledgements. Mixed commands can link forward
+to later creates; the shared staged contract validates the complete graph.
+
+Choosing a scope immediately revokes any open preview, even when the new
+choice fails. A changed source needs another explicit choice. The editor
+captures the browser range on blur and reconciles a stale selection before
+editing so returning to the pad cannot replace the submitted passage.
+An arriving review stays in the saved list while the writer is typing.
+Returning to the pad never reopens a dismissed panel. Reload never sends,
+and interrupted proposals remain outside live session/step readers and resume.
+A collecting attempt recovered after interruption can only be inspected or
+declined. Failed/cancelled attempts allow a new choice and fresh attempt; they
+cannot contribute commands or history to the retry. Model calls and all stage
+writes remain under `services.reviews.stage`'s operation guard through inventory
+refresh. Stop and decisions preserve the source, including edits made while the
+model was working. The ordinary discussion policy is unchanged.
