@@ -11,6 +11,7 @@ blocked_by:
 - worldcrafter-a8dl
 implementers:
 - thread:delegated-task:command%3Amcp%3Ad4546895-dfb1-4263-9a29-95a297abd816%3Adelegate-task%3A906ea3a5-31e5-4738-9e3e-3924746fc45f
+- thread:delegated-task:command%3Amcp%3A440bbef3-2d40-4ec2-84b6-d589c297c712%3Adelegate-task%3A9b8a59d2-b7df-42c2-bc34-39f4c1ef5ad5
 ready: null
 trivial: null
 caused_by: null
