@@ -4313,7 +4313,8 @@ form.settings .settings-actions {
 }
 
 .topic-title-field:focus-visible {
-  outline: none;
+  outline: 1px solid var(--ink-3);
+  outline-offset: 3px;
 }
 
 .topic-status {
@@ -5923,4 +5924,59 @@ fieldset.trash-confirm {
 output.trash-held,
 output.trash-moved {
   display: block;
+}
+
+.composer-sees a.text-action {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* First-message drafts share the topic's prose measure and pane breakpoints. */
+.discussion-discard {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: 12px;
+}
+
+@container pane (max-width: 959px) {
+  .discussion-discard {
+    grid-column: 1;
+  }
+}
+
+@container pane (max-width: 860px) {
+  .topic-title-field,
+  .discussion-discard,
+  .talk-page .ledger-action,
+  .composer-sees .text-action,
+  .topic-actions .text-action,
+  .composer-actions .button {
+    min-height: 44px;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .topic-title-field,
+  .discussion-discard,
+  .talk-page .ledger-action,
+  .composer-sees .text-action,
+  .topic-actions .text-action,
+  .composer-actions .button {
+    min-height: 44px;
+  }
+}
+
+.talk-page > .topic-sheet {
+  grid-column: 1 / -1;
+  padding: 0 0 32px;
+}
+
+.talk-page > .notice {
+  grid-column: 2;
+}
+
+@container pane (max-width: 959px) {
+  .talk-page > .notice {
+    grid-column: 1;
+  }
 }

@@ -5,8 +5,7 @@ import { MessageSquare } from "lucide-react";
  * "Talk about selection" while words are selected in a scene; and a
  * record's open topics with "Talk about this record" on its detail in the
  * World inspector. A topic started from any of them takes its target's
- * scope: the one already drafted about it, or a new one that waits for a
- * title (`AppTalk.anchor`).
+ * scope: the one already drafted about it, or a new in-memory composer (`AppTalk.anchor`).
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -22,11 +21,11 @@ import { type Ref, refExists, resolveRef } from "~/story/story";
 import { type PassageAnchor, passageAt, type TextPoint } from "~/talk/passage";
 import type { TopicScope } from "~/talk/records";
 import {
+  discussionSubject,
   openTopicsOn,
   recordTopicScope,
   refTarget,
   type TopicTarget,
-  targetScope,
   targetText,
   topicsOn,
 } from "~/talk/scope";
@@ -38,11 +37,23 @@ import { talkTab, topicTab, worldTabAt } from "./tab-routes";
 
 /** Shows a topic's sheet in its tab, opening the tab if it is closed. */
 export function useShowTopic() {
-  const { workspace } = useServices();
+  const { workspace, talk } = useServices();
   const navigate = useNavigate();
   return async (id: string) => {
-    workspace.commands.openSheet(topicTab(id));
-    await navigate({ to: "/topic/$topicId", params: { topicId: id } });
+    const draft = talk.drafts.get().get(id);
+    if (draft) {
+      const subject = discussionSubject(draft);
+      workspace.commands.openSheet(talkTab(subject));
+      workspace.commands.keepTab(talkTab(subject));
+      await navigate({
+        to: "/talk",
+        search: subject === "world" ? {} : { about: subject },
+      });
+    } else {
+      workspace.commands.openSheet(topicTab(id));
+      workspace.commands.keepTab(topicTab(id));
+      await navigate({ to: "/topic/$topicId", params: { topicId: id } });
+    }
   };
 }
 
@@ -103,13 +114,9 @@ function useTalkOpener(target: TopicTarget | null) {
      */
     show(same: boolean) {
       if (target === null) return;
-      const fresh = on.length === 0 && !talk.readOnly;
-      openBeside(
-        fresh
-          ? topicTab(talk.anchor(targetScope(target)))
-          : talkTab(targetText(target)),
-        same,
-      );
+      // TalkPage creates a composer only after a successful read. A passage
+      // may already own this scene route, even before its first keystroke.
+      openBeside(talkTab(targetText(target)), same);
     },
   };
 }
@@ -261,14 +268,15 @@ export function TalkAboutSelection({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) =>
               openBeside(
-                topicTab(
+                (() => {
                   talk.anchor({
                     kind: "passage",
                     scene,
                     documentId,
                     ...passage,
-                  }),
-                ),
+                  });
+                  return talkTab(`scene:${scene}`);
+                })(),
                 event.metaKey || event.ctrlKey,
               )
             }

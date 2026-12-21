@@ -115,10 +115,12 @@ The World inbox (`app/src/talk/inbox.ts`) is every open topic a model started, n
 
 A topic is started from the thing it is about (`app/src/app/anchored-talk.tsx`):
 
-- A scene sheet has "Talk about this scene" under its title. While words are selected it reads "Talk about this passage", and the topic quotes them: the occurrence selected when the same words repeat, and every paragraph's part when the selection runs over several.
+- On a scene sheet, Talk opens the scene’s discussion page. Talk about selection quotes the selected words. It records which occurrence the writer chose when words repeat and includes each paragraph’s part when a selection crosses paragraphs.
 - A record's detail in the World inspector has a "Talk" field: its open topics, each a reference to its sheet, then "Talk about this record". A scene's record talks about the scene, so the topic is the same as one started from the scene's prose.
 
-Each opens the topic sheet at once: the topic already drafted about the same thing and not sent yet, or a new one with that scope, waiting for a title (`AppTalk.anchor`). A stored topic about the same thing is not reused: a scene or record can have several topics, and its open ones are listed beside it.
+A subject with no saved topics opens a focused composer. New topic starts another discussion or returns to the current draft. A scene and its selected passage share one subject route. The scene’s Talk action preserves the selected passage, even before typing. A different selection cannot replace an unfinished question or edited request. The writer can send or discard it first. If the scene moves to Trash, the writer can still copy or discard the question. Restoring the scene returns the selection.
+
+The first saved question supplies a compact title and a durable topic link. Only the subject route survives reloading an unsent draft. The writer can rename the saved topic inline during the first reply or later. The committed title reaches the sheet and topic list before the editing state clears. An older read finishing later cannot undo that rename. Resolve and Archive keep the topic open while its title, message or next request needs attention.
 
 The model's context follows from the scope: a scene's or passage's topic gets the scene's packet (the scene, `reader-order --before` it, its events and people, what it touches, its prose), and a record's gets the record, what it touches and the scenes that touch it (`agent/context.ts`). A passage's quote goes in the topic's prompt.
 

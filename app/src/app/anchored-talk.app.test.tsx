@@ -9,7 +9,7 @@
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { startStubLlm, streamed } from "~/agent/stub-llm";
@@ -85,8 +85,11 @@ const keyValueStore = (): KeyValueStore => {
   };
 };
 
-async function render(path: string, readOnly = false) {
-  const keyValue = keyValueStore();
+async function render(
+  path: string,
+  readOnly = false,
+  keyValue = keyValueStore(),
+) {
   workspace = createWorkspace({
     worldId: "w1",
     connection: createStorageConnection(storage, () =>
@@ -181,7 +184,6 @@ async function type(
 /** Names the open topic sheet, says `message`, and waits for the answer. */
 async function startTopic(title: string, message: string) {
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  await type(query<HTMLInputElement>(".topic-title-field"), title);
   await type(query<HTMLTextAreaElement>(".composer textarea"), message);
   stub.script(streamed(["Noted."]));
   await click(control("Send", ".composer"));
@@ -190,6 +192,9 @@ async function startTopic(title: string, message: string) {
       queryAll(".turns > .turn-entry > .turn").length === 2 &&
       !query(".turn[aria-busy]"),
     "the model's turn",
+  );
+  await act(() =>
+    services.talk.rename(services.talk.topics.get()[0]?.id ?? "", title),
   );
 }
 
@@ -219,7 +224,7 @@ test("a scene sheet talks about its scene, and its topic carries the scene's pac
   const router = await openScene();
   await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(router.state.location.pathname).toStartWith("/topic/");
+  expect(router.state.location.pathname).toBe("/talk");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
   expect(text(".composer-sees")).toContain("what it touches");
   const drafted = router.state.location.pathname;
@@ -373,7 +378,7 @@ test("repeated words: the topic is about the occurrence selected", async () => {
   await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
   await click(control("Talk about selection", ".talk-selection"));
   await until(() => query(".topic-sheet") !== null, "the first topic");
-  const first = router.state.location.pathname;
+  const first = [...services.talk.drafts.get().keys()][0];
 
   await act(() =>
     router.navigate({
@@ -385,10 +390,10 @@ test("repeated words: the topic is about the occurrence selected", async () => {
   await select({ path: [0, 0], offset: 6 }, { path: [0, 0], offset: 10 });
   await click(control("Talk about selection", ".talk-selection"));
   await until(
-    () => router.state.location.pathname !== first,
-    "a second topic, not the first one's draft",
+    () => !services.talk.drafts.get().has(first ?? ""),
+    "the untouched draft can adopt the second selection",
   );
-  expect(services.talk.drafts.get().size).toBe(2);
+  expect(services.talk.drafts.get().size).toBe(1);
 
   await startTopic("The second echo", "Why twice?");
   expect(await storedScopes()).toEqual([
@@ -477,9 +482,9 @@ test("a record's detail talks about the record, and lists its open topics", asyn
   expect(link?.getAttribute("href")).toBe(`/topic/${topic?.id}`);
   // Another topic about it starts afresh.
   await click(control("Talk about this record", ".record-talk"));
-  await until(() => query(".topic-title-field") !== null, "a new topic");
+  await until(() => query(".composer textarea") !== null, "a new topic");
   expect(router.state.location.pathname).not.toBe(`/topic/${topic?.id}`);
-  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe("");
+  expect(query(".topic-title-field")).toBeNull();
 });
 
 test("a scene's record talks about the scene, and lists the topics its prose started", async () => {
@@ -790,4 +795,244 @@ test("Talk about selection follows its block when the sheet resizes", async () =
   } finally {
     globalThis.ResizeObserver = Original;
   }
+});
+
+test("a second passage choice preserves the first draft and explains explicit discard", async () => {
+  await echoScene();
+  const router = await openScene();
+  await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
+  await click(control("Talk about selection", ".talk-selection"));
+  await until(() => query(".composer textarea") !== null);
+  const [id] = services.talk.drafts.get().keys();
+  if (!id) throw Error("No first draft");
+  const first = services.talk.drafts.get().get(id);
+  await type(
+    query<HTMLTextAreaElement>(".composer textarea"),
+    "Keep my first question",
+  );
+  expect(router.state.location.pathname).toBe("/talk");
+  expect(router.state.location.search).toMatchObject({
+    about: "scene:storm-night",
+  });
+  const state = workspace.tabs.get();
+  expect(
+    state.panes.find((pane) => pane.id === state.activePaneId)?.preview,
+  ).toBeUndefined();
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "doc-storm-night" },
+    }),
+  );
+  await until(() => query(".talk-action") !== null);
+  await select({ path: [0, 0], offset: 6 }, { path: [0, 0], offset: 10 });
+  await click(control("Talk about selection", ".talk-selection"));
+  await until(() => query(".composer textarea") !== null);
+  expect(services.talk.drafts.get().size).toBe(1);
+  expect(services.talk.drafts.get().get(id)).toEqual(first);
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Keep my first question",
+  );
+  expect(text(".topic-error")).toContain("still uses the first selection");
+  expect(text(".topic-error")).toContain("Discard discussion draft");
+  expect(JSON.stringify(workspace.tabs.get())).not.toContain(id);
+  expect(JSON.stringify(workspace.tabs.get())).not.toContain(
+    "Keep my first question",
+  );
+  await click(control("Discard discussion draft"));
+  expect(services.talk.drafts.get().has(id)).toBe(false);
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+});
+
+test("a read-only subject page never creates a draft composer", async () => {
+  await render("/talk?about=scene:storm-night", true);
+  await until(() => query(".talk-page") !== null);
+  expect(query(".composer")).toBeNull();
+  expect(control("New topic")).toBeNull();
+  expect(services.talk.drafts.get().size).toBe(0);
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+});
+
+test("a held first save keeps the sending subject and never pulls focus back from another pane", async () => {
+  await openScene();
+  await click(query(".talk-action"));
+  await until(() => query(".composer textarea") !== null);
+  const left = workspace.tabs.get().panes[0];
+  const right = workspace.tabs.get().panes[1];
+  if (!left || !right) throw Error("Expected split discussion panes");
+  await type(
+    query<HTMLTextAreaElement>(".composer textarea"),
+    "Question from the right pane",
+  );
+  const batch = storage.batch;
+  let entered = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  storage.batch = (writes) => {
+    if (!entered && writes.some((write) => write.kind === "saveTalkRecord")) {
+      entered = true;
+      return ResultAsync.fromSafePromise(held).andThen(() => batch(writes));
+    }
+    return batch(writes);
+  };
+  stub.script(streamed(["Saved answer."]));
+  try {
+    await click(control("Send", ".composer"));
+    await until(() => entered);
+    expect(workspace.tabs.get().panes[1]?.active).toBe(
+      "sheet:talk/scene:storm-night",
+    );
+    expect(JSON.stringify(workspace.tabs.get())).not.toContain("sheet:topic/");
+    await act(() => workspace.commands.focusPane(left.id));
+    release();
+    await until(() => services.talk.running.get().size === 0);
+    expect(workspace.tabs.get().activePaneId).toBe(left.id);
+    expect(workspace.tabs.get().panes[0]?.active).toBe("doc-storm-night");
+    expect(workspace.tabs.get().panes[1]?.active).toBe(
+      "sheet:talk/scene:storm-night",
+    );
+    expect((await listTopics(storage))._unsafeUnwrap()[0]?.title).toBe(
+      "Question from the right pane",
+    );
+  } finally {
+    release();
+    storage.batch = batch;
+  }
+});
+
+async function hostedPassage(keyValue = keyValueStore()) {
+  await echoScene();
+  const router = await render("/doc/doc-storm-night", false, keyValue);
+  await until(() => query(".talk-action") !== null);
+  await select({ path: [0, 0], offset: 0 }, { path: [0, 0], offset: 4 });
+  await click(control("Talk about selection", ".talk-selection"));
+  await until(() => query(".composer textarea") !== null);
+  expect(text(".topic-head .excerpt")).toBe("Echo");
+  return router;
+}
+
+test("scene Talk returns to an untouched or typed passage without changing its subject", async () => {
+  const router = await hostedPassage();
+  const [id] = services.talk.drafts.get().keys();
+  if (!id) throw Error("No passage");
+  for (const message of ["", "Which echo?"]) {
+    if (message)
+      await type(query<HTMLTextAreaElement>(".composer textarea"), message);
+    await act(() =>
+      router.navigate({
+        to: "/doc/$documentId",
+        params: { documentId: "doc-storm-night" },
+      }),
+    );
+    await until(() => query(".talk-action") !== null);
+    await click(query(".talk-action"));
+    await until(() => query(".composer textarea") !== null);
+    expect([...services.talk.drafts.get().keys()]).toEqual([id]);
+    expect(text(".topic-head .excerpt")).toBe("Echo");
+    expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+      message,
+    );
+    expect(query(".topic-error")).toBeNull();
+  }
+});
+
+test("a changed passage refuses the first question and keeps it available for discard", async () => {
+  await hostedPassage();
+  const storm = documents.find((d) => d.id === "doc-storm-night");
+  if (!storm) throw Error("Missing scene prose");
+  (await storage.documents.save(storm))._unsafeUnwrap();
+  await type(
+    query<HTMLTextAreaElement>(".composer textarea"),
+    "Where did it go?",
+  );
+  await click(control("Send", ".composer"));
+  await until(() => services.talk.running.get().size === 0);
+  expect(text(".topic-error")).toContain("passage changed");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Where did it go?",
+  );
+  expect(stub.received).toHaveLength(0);
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+  await click(control("Discard discussion draft"));
+  expect(query(".excerpt")).toBeNull();
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
+});
+
+test("reload restores the scene route without an unsent quote, message or passage id", async () => {
+  const keys = keyValueStore();
+  const router = await hostedPassage(keys);
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "Unsaved words");
+  const [id] = services.talk.drafts.get().keys();
+  if (!id) throw Error("No passage");
+  const path = router.state.location.href;
+  expect(router.state.location.search).toMatchObject({
+    about: "scene:storm-night",
+  });
+  act(() => root?.unmount());
+  container?.remove();
+  await render(path, false, keys);
+  await until(() => query(".composer textarea") !== null);
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
+  expect(query(".excerpt")).toBeNull();
+  expect([...services.talk.drafts.get().values()]).toEqual([
+    { kind: "scene", scene: "storm-night" },
+  ]);
+  const saved = JSON.stringify(workspace.tabs.get());
+  expect(saved).toContain("sheet:talk/scene:storm-night");
+  for (const value of [id, "Unsaved words", "b_echo1", "Echo", "sheet:topic/"])
+    expect(saved).not.toContain(value);
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+});
+
+test("removing a passage's subject hides the quote but keeps the unsent question recoverable", async () => {
+  await hostedPassage();
+  await type(
+    query<HTMLTextAreaElement>(".composer textarea"),
+    "Can I keep this?",
+  );
+  await act(async () => {
+    (
+      await services.bible.execute({ type: "removeScene", id: "storm-night" })
+    )._unsafeUnwrap();
+  });
+  expect(query(".excerpt")).toBeNull();
+  expect(query(".composer")).toBeNull();
+  expect(text(".topic-sheet")).toContain("Can I keep this?");
+  expect(control("Discard discussion draft")).not.toBeNull();
+  await act(async () => {
+    (
+      await services.bible.execute({ type: "restoreScene", id: "storm-night" })
+    )._unsafeUnwrap();
+  });
+  expect(text(".topic-head .excerpt")).toBe("Echo");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Can I keep this?",
+  );
+  expect(stub.received).toHaveLength(0);
+});
+
+test("a failed subject refresh keeps the question and retry restores its passage", async () => {
+  await hostedPassage();
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "Which word?");
+  const list = services.bible.storage.storyRecords.list;
+  services.bible.storage.storyRecords.list = () =>
+    errAsync({
+      kind: "failure",
+      operation: "load",
+      message: "Read refused",
+      cause: null,
+    });
+  await act(() => services.bible.refresh());
+  expect(query(".excerpt")).toBeNull();
+  expect(text(".topic-sheet")).toContain("Which word?");
+  services.bible.storage.storyRecords.list = list;
+  await click(control("Try again", ".talk-page"));
+  await until(() => query(".composer textarea") !== null);
+  expect(text(".topic-head .excerpt")).toBe("Echo");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Which word?",
+  );
+  expect(stub.received).toHaveLength(0);
 });

@@ -146,6 +146,34 @@ export function topicScopeProblem(
   }
 }
 
+/** A compact navigation label, without splitting a Unicode grapheme. */
+export function firstMessageTitle(message: string): string {
+  const normalized = message.trim().replace(/\s+/gu, " ");
+  const graphemes: string[] = [];
+  const segments = new Intl.Segmenter(undefined, {
+    granularity: "grapheme",
+  }).segment(normalized);
+  for (const part of segments) {
+    if (graphemes.length === 72)
+      return `${graphemes.slice(0, 71).join("").trimEnd()}…`;
+    graphemes.push(part.segment);
+  }
+  return graphemes.join("");
+}
+
+/** Passage drafts live on their scene's durable discussion route. */
+export function discussionSubject(scope: TopicScope): string {
+  switch (scope.kind) {
+    case "world":
+      return "world";
+    case "scene":
+    case "passage":
+      return `scene:${scope.scene}`;
+    case "record":
+      return scope.ref;
+  }
+}
+
 /** The heading `topicPrompt` starts with. */
 export const TOPIC_PROMPT_HEADING = "# This talk page";
 

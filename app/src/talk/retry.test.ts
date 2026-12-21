@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
 import { buildContextPacket } from "../agent/context";
+import { createAgentDefaultsStore } from "../agent/defaults";
 import { readSession, sessionRecord, sessionRecordId } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { Completion, JsonObject } from "../llm/types";
@@ -12,6 +13,7 @@ import documents from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
 import { newStory, parseStory } from "../story/story";
 import { loadTopic, type TopicScope, topicRecord } from "./records";
+import { firstMessageTitle } from "./scope";
 import { createTalk, type TalkModel, topicSessionId } from "./talk";
 
 const fixture = parseStory(
@@ -924,3 +926,92 @@ for (const adapter of ["memory", "indexeddb"])
       env.storage.close();
     });
   });
+
+for (const adapter of ["memory", "indexeddb"]) {
+  test(`${adapter}: a failed first save refreshes generated context while preserving authored session edits`, async () => {
+    const env = await setup(adapter);
+    const savedDefaults = createAgentDefaultsStore(
+      { getItem: () => null, setItem: () => {} },
+      "test",
+    );
+    const service = () =>
+      createTalk({
+        storage: env.storage,
+        defaults: savedDefaults,
+        model: () => model,
+        complete: (_, request) => {
+          env.requests.push(request.body);
+          return okAsync(answer());
+        },
+      });
+    const preview = (await service().nextTurn(spec.id, spec))._unsafeUnwrap();
+    const batch = env.storage.batch;
+    env.storage.batch = (writes) =>
+      writes.some((w) => w.kind === "saveTalkRecord")
+        ? interrupted()
+        : batch(writes);
+    expect(
+      (
+        await service().start(spec, {
+          edits: {
+            systemPrompt: {
+              text: `Authored prefix\n${preview.systemPrompt}\nAuthored suffix`,
+              scope: "session",
+            },
+            model: { name: "chosen-model", scope: "session" },
+            sampler: { value: { temperature: 0.72 }, scope: "session" },
+          },
+        })
+      ).isErr(),
+    ).toBe(true);
+    env.storage.batch = batch;
+    expect((await loadTopic(env.storage, spec.id)).isErr()).toBe(true);
+    await env.reopen();
+    const changed = {
+      ...spec,
+      title: "Changed question 日本語",
+      message: "Changed first question",
+    };
+    const next = (await service().nextTurn(spec.id, changed))._unsafeUnwrap();
+    expect(next.systemPrompt).toStartWith("Authored prefix\n");
+    expect(next.systemPrompt).toEndWith("\nAuthored suffix");
+    expect(next.systemPrompt).toContain(
+      'Its topic is "Changed question 日本語"',
+    );
+    expect(next.systemPrompt).not.toContain('Its topic is "The lamp"');
+    expect(next.model).toBe("chosen-model");
+    expect(next.sampler).toEqual({ temperature: 0.72 });
+    (await service().start(changed))._unsafeUnwrap();
+    const history = JSON.stringify(env.requests);
+    expect(history).toContain("Changed question 日本語");
+    expect(history).not.toContain('Its topic is "The lamp"');
+    expect(savedDefaults.get("test", "plan").systemPrompt).not.toContain(
+      "# This talk page",
+    );
+    const before = readSession(
+      (
+        await env.storage.agentRecords.load(sessionRecordId(sessionId))
+      )._unsafeUnwrap(),
+    )._unsafeUnwrap();
+    (await service().rename(spec.id, "Rename after answer"))._unsafeUnwrap();
+    const after = readSession(
+      (
+        await env.storage.agentRecords.load(sessionRecordId(sessionId))
+      )._unsafeUnwrap(),
+    )._unsafeUnwrap();
+    expect(after).toEqual(before);
+    expect(
+      (await loadTopic(env.storage, spec.id))._unsafeUnwrap().messages,
+    ).toHaveLength(2);
+    env.storage.close();
+  });
+}
+
+test("first-message titles collapse whitespace and keep whole Unicode graphemes", () => {
+  expect(firstMessageTitle("  \n\t　")).toBe("");
+  expect(firstMessageTitle(" 日本語　 🧑🏽‍🚀 \n é ")).toBe("日本語 🧑🏽‍🚀 é");
+  expect(firstMessageTitle("🧑🏽‍🚀".repeat(73))).toBe(
+    `${"🧑🏽‍🚀".repeat(71)}…`,
+  );
+  expect(firstMessageTitle("é".repeat(72))).toBe("é".repeat(72));
+});

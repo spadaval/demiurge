@@ -160,6 +160,8 @@ export type TopicView = TopicLog & { stop: TurnStop | null };
 export type TurnOptions = {
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  /** A durable question can be shown and renamed before its reply arrives. */
+  onStored?: (topic: Topic, message: TalkMessage) => void;
   /**
    * The writer's edits from the next-turn slip, sent with the message
    * (`agent/next-turn.ts`), applied before the message is stored. A system
@@ -643,7 +645,7 @@ export function createTalk(options: TalkOptions): Talk {
   ): Promise<Result<TurnOutcome, TalkError>> {
     const agent = runner(model);
     const id = fresh.id;
-    const { edits, ...options } = run;
+    const { edits, onStored, ...options } = run;
     // Check before creating a session, applying defaults or consuming the draft.
     // A failed first topic write may already have saved its empty session.
     const existing = await loadSession(fresh.session ?? topicSessionId(id));
@@ -683,6 +685,28 @@ export function createTalk(options: TalkOptions): Talk {
       session = sessionId;
     }
     const sessionId = session;
+    // A failed first save may leave an unused session. Only refresh its
+    // generated topic section; authored instructions and overrides stay.
+    if (
+      existing.value &&
+      fresh.messages === 0 &&
+      existing.value.runs.length === 0 &&
+      existing.value.steps === 0
+    ) {
+      const story = await loadStory(storage);
+      if (story.isErr()) return err(story.error);
+      const before = findTopicPrompt(existing.value.systemPrompt, fresh.scope);
+      const after = topicPrompt(story.value, fresh.title, fresh.scope);
+      if (before !== null && before !== after) {
+        const changed = await agent.configure(sessionId, {
+          systemPrompt: existing.value.systemPrompt.replace(
+            before,
+            () => after,
+          ),
+        });
+        if (changed.isErr()) return err(changed.error);
+      }
+    }
     // The writer's edits are applied before their message is stored, so a
     // refused default or session change stores nothing and can be sent again.
     if (edits !== undefined && Object.keys(edits).length > 0) {
@@ -700,6 +724,7 @@ export function createTalk(options: TalkOptions): Talk {
       sampler: preparedSession.value.sampler ?? null,
     };
     const at = now();
+    let savedMessage: TalkMessage | undefined;
     const saved = await commit(id, (stored) => {
       const base = stored ?? fresh;
       const index = base.messages + 1;
@@ -713,6 +738,7 @@ export function createTalk(options: TalkOptions): Talk {
         calls: [],
         createdAt: at,
       };
+      savedMessage = message;
       return ok({
         topic: {
           ...base,
@@ -730,6 +756,7 @@ export function createTalk(options: TalkOptions): Talk {
       });
     });
     if (saved.isErr()) return err(saved.error);
+    if (saved.value && savedMessage) onStored?.(saved.value, savedMessage);
     return recover(id, model, options);
   }
 
@@ -1176,6 +1203,22 @@ export function createTalk(options: TalkOptions): Talk {
           } else {
             start = session.value;
             scope = session.value.scope;
+            if (
+              !stored.value &&
+              session.value.runs.length === 0 &&
+              session.value.steps === 0
+            ) {
+              const story = await loadStory(storage);
+              if (story.isErr()) return err(story.error);
+              const before = findTopicPrompt(start.systemPrompt, topic.scope);
+              if (before !== null)
+                start = {
+                  ...start,
+                  systemPrompt: start.systemPrompt.replace(before, () =>
+                    topicPrompt(story.value, topic.title, topic.scope),
+                  ),
+                };
+            }
           }
           const packet = await buildContextPacket(storage, scope);
           if (packet.isErr()) return err(packet.error);

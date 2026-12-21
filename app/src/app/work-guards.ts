@@ -63,9 +63,27 @@ export function preventDeparture(
     return `Save or finish the edited title before ${destination}.`;
   if (
     [...services.talk.unsent.get().values()].some(
-      (draft) => draft.text || draft.title,
+      (draft) => draft.text || draft.title || draft.renaming,
     )
   )
     return `Send or clear unsent ${destination === "switching versions" ? "discussion" : "Talk"} drafts before ${destination}.`;
   return null;
+}
+
+/** Browser close/reload uses the same live guard as Versions and departure. */
+export function protectBrowserUnload(
+  services: AppServices,
+  target: EventTarget = window,
+): () => void {
+  const check = (event: Event) => {
+    if (
+      !services.workspace.hasUnsavedChanges() &&
+      !preventDeparture(services, "leaving this world")
+    )
+      return;
+    void services.workspace.flushAll();
+    event.preventDefault();
+  };
+  target.addEventListener("beforeunload", check);
+  return () => target.removeEventListener("beforeunload", check);
 }

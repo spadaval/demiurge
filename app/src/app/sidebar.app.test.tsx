@@ -578,10 +578,10 @@ test("Home's text actions work in a fresh world", async () => {
   expect(name?.selectionEnd).toBe(name?.value.length);
   await act(() => router.navigate({ to: "/overview" }));
 
-  // Start World Talk: a new world topic in its own tab.
+  // Start World Talk: ask on the durable subject sheet.
   await click(control(view, "Start World Talk", ".home"));
   await until(() => view.querySelector(".topic-sheet") !== null, "the topic");
-  expect(router.state.location.pathname).toStartWith("/topic/");
+  expect(router.state.location.pathname).toBe("/talk");
   expect(view.querySelector(".topic-scope")?.textContent).toBe("World");
   expect(openTabs(workspace.tabs.get())).toHaveLength(2);
 });

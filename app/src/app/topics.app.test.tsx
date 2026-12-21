@@ -8,7 +8,7 @@
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createAgentDefaultsStore } from "~/agent/defaults";
@@ -42,6 +42,7 @@ import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { createAppTalk, nextEdited } from "./talk";
+import { preventDeparture, protectBrowserUnload } from "./work-guards";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -259,29 +260,26 @@ test("the sidebar foot's World Talk carries the World inbox's count, a reference
   await until(() => router.state.location.pathname === "/settings", "Settings");
 });
 
-test("new topic: name it, send, and the model's turn runs with tool calls, signed", async () => {
+test("new topic: write first, send, and the model's turn runs with tool calls, signed", async () => {
   const router = await render("/inbox");
   await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
 
-  // A new topic: the scope, an empty title in focus, no turns, and Send waiting.
-  expect(router.state.location.pathname).toStartWith("/topic/");
+  // The subject route survives reload before the first durable question.
+  expect(router.state.location.pathname).toBe("/talk");
   expect(text(".topic-scope")).toBe("World");
-  const title = query<HTMLInputElement>(".topic-title-field");
-  expect(title?.value).toBe("");
-  expect(title?.placeholder).toBe("Name this topic");
-  expect(document.activeElement).toBe(title);
+  expect(query(".topic-title-field")).toBeNull();
+  expect(document.activeElement).toBe(query(".composer textarea"));
   expect(text(".topic-status")).toBe("Open");
   expect(text(".turns-empty")).toBe(
     "No turns yet. Say what this topic should settle.",
   );
   const composer = query<HTMLTextAreaElement>(".composer textarea");
   await type(composer, "Who lit the lamp on the storm night?");
-  expect(send()?.disabled).toBe(true);
+  expect(send()?.disabled).toBe(false);
   // Nothing is stored before the first Send.
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
 
-  await type(title, "Who lit the lamp?");
   expect(send()?.disabled).toBe(false);
   stub.script(
     streamedToolCalls({ name: "show", args: { ref: "scene:storm-night" } }),
@@ -305,13 +303,20 @@ test("new topic: name it, send, and the model's turn runs with tool calls, signe
     },
   ]);
   // The icon identifies the topic, and its full name fits in the tab.
-  expect(text(".tab[data-active='true']")).toBe("Who lit the lamp?");
-  expect(text(".tab[data-active='true'] .tab-title")).toBe("Who lit the lamp?");
+  expect(text(".tab[data-active='true']")).toBe(
+    "Who lit the lamp on the storm night?",
+  );
+  expect(text(".tab[data-active='true'] .tab-title")).toBe(
+    "Who lit the lamp on the storm night?",
+  );
 
   // Stored, signed with the stored request and the run's trace.
   const [topic] = (await listTopics(storage))._unsafeUnwrap();
   if (topic === undefined) throw new Error("no topic stored");
-  expect(topic).toMatchObject({ title: "Who lit the lamp?", status: "open" });
+  expect(topic).toMatchObject({
+    title: "Who lit the lamp on the storm night?",
+    status: "open",
+  });
   const { messages } = (await loadTopic(storage, topic.id))._unsafeUnwrap();
   expect(messages[1]?.author).toMatchObject({
     kind: "model",
@@ -348,23 +353,30 @@ test("new topic: name it, send, and the model's turn runs with tool calls, signe
   // The topic is listed on World Talk.
   await click(control("World Talk", ".rail-foot"));
   await until(
-    () => text(".ledger").includes("Who lit the lamp?"),
+    () => text(".ledger").includes("Who lit the lamp on the storm night?"),
     "the topic on World Talk",
   );
 });
 
-test("closing a new topic's tab before Send discards it", async () => {
-  const router = await render("/talk");
+test("closing a subject tab keeps its draft in memory without saving a topic link", async () => {
+  await render("/talk");
   await startWorldTopic();
-  await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  await type(query<HTMLInputElement>(".topic-title-field"), "Never sent");
-  const tabs = () => openTabs(workspace.tabs.get());
-  expect(tabs()).toHaveLength(2);
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "Never sent");
+  expect(openTabs(workspace.tabs.get())).toEqual(["sheet:talk/world"]);
   await click(query(".tab[data-active='true'] .tab-close"));
-  await until(() => tabs().length === 1, "the tab to close");
-  expect(router.state.location.pathname).toBe("/talk");
-  expect(services.talk.drafts.get().size).toBe(0);
+  expect(services.talk.drafts.get().size).toBe(1);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+  await click(control("World Talk", ".rail-foot"));
+  await until(() => query(".composer textarea") !== null);
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+    "Never sent",
+  );
+  await click(control("Discard discussion draft"));
+  expect(
+    [...services.talk.unsent.get().values()].every(
+      (value) => value.text === "",
+    ),
+  ).toBe(true);
 });
 
 test("resolve and archive close a topic to turns; reopen brings the composer back", async () => {
@@ -505,7 +517,6 @@ test("unsent writing survives moving to another tab and back", async () => {
   await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   const path = router.state.location.pathname;
-  await type(query<HTMLInputElement>(".topic-title-field"), "My unsent title");
   await type(
     query<HTMLTextAreaElement>(".composer textarea"),
     "My unsent message",
@@ -514,9 +525,7 @@ test("unsent writing survives moving to another tab and back", async () => {
   await until(() => query(".ledger-sheet") !== null, "the inbox");
   await act(() => router.navigate({ to: path }));
   await until(() => query(".topic-sheet") !== null, "the topic again");
-  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe(
-    "My unsent title",
-  );
+  expect(query(".topic-title-field")).toBeNull();
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
     "My unsent message",
   );
@@ -596,7 +605,6 @@ test("text typed during a new topic's first turn stays in the composer", async (
   await render("/inbox");
   await startWorldTopic();
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  await type(query<HTMLInputElement>(".topic-title-field"), "Lamp");
   await type(
     query<HTMLTextAreaElement>(".composer textarea"),
     "First question",
@@ -616,7 +624,9 @@ test("text typed during a new topic's first turn stays in the composer", async (
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
     "My next thought while I wait",
   );
-  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe("Lamp");
+  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe(
+    "First question",
+  );
 });
 
 test("going away and back during a turn shows the writer's message once", async () => {
@@ -684,13 +694,15 @@ test("an edit the model makes in a topic shows in the bible at once", async () =
 /** Starts a world topic from "New topic", sends `message`, and waits. */
 async function newTopic(title: string, message: string) {
   await startWorldTopic();
-  await type(query<HTMLInputElement>(".topic-title-field"), title);
   await type(query<HTMLTextAreaElement>(".composer textarea"), message);
   const before = turns().length;
   await click(send());
   await until(
     () => turns().length === before + 2 && !query("[aria-busy]"),
     "the first turn",
+  );
+  await act(() =>
+    services.talk.rename(services.talk.topics.get()[0]?.id ?? "", title),
   );
 }
 
@@ -773,7 +785,7 @@ test("a model turn's Request opens its agent slip beside the turn", async () => 
   expect(system?.role).toBe("system");
   expect(sentPart("System prompt")).toBe(system?.content ?? "missing");
   expect(sentPart("System prompt")).toContain(
-    'Its topic is "Who lit the lamp?"',
+    'Its topic is "Who lit the lamp on the storm night?"',
   );
   const model0 = JSON.parse(sentPart("Model"));
   expect(model0).toMatchObject({
@@ -889,7 +901,7 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
   await until(() => slipField("System prompt") !== null, "the next slip");
   const prompt = slipField("System prompt")?.value ?? "";
   const topicPart = prompt.slice(prompt.indexOf("\n\n# This talk page\n"));
-  expect(topicPart).toContain("Who lit the lamp?");
+  expect(topicPart).toContain("Who lit the lamp on the storm night?");
   await type(
     slipField("System prompt"),
     `Answer as the lighthouse keeper would.${topicPart}`,
@@ -912,11 +924,13 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
   // A new topic starts from the default, with its own part and not this one's.
   await startWorldTopic();
   await until(
-    () => query<HTMLInputElement>(".topic-title-field")?.value === "",
+    () =>
+      query(".composer textarea") !== null &&
+      query(".topic-title-field") === null,
     "a new topic",
   );
   await type(
-    query<HTMLInputElement>(".topic-title-field"),
+    query<HTMLTextAreaElement>(".composer textarea"),
     "Who keeps the log?",
   );
   // Its next-turn slip shows it before the first Send, title and all.
@@ -930,7 +944,6 @@ test("a profile-default prompt edit reaches the next new topic", async () => {
     "Answer as the lighthouse keeper would.\n\n# This talk page\n",
   );
   stub.script(streamed(["Ivo does."]));
-  await type(query<HTMLTextAreaElement>(".composer textarea"), "Who?");
   await click(send());
   await until(() => turns().length === 2 && !query("[aria-busy]"), "the turn");
   const system = chat(lastRequest())[0]?.content ?? "";
@@ -1047,7 +1060,7 @@ test("an instruction added after the topic's part is kept in the profile default
   // The default keeps both, without this topic's part.
   const profilePart = `Be concise.\n${prompt.slice(0, prompt.indexOf("\n\n# This talk page\n"))}`;
   stub.script(streamed(["Ivo does."]));
-  await newTopic("Who keeps the log?", "Who?");
+  await newTopic("Who keeps the log?", "Who keeps the log?");
   const system = chat(lastRequest())[0]?.content ?? "";
   expect(system).toStartWith(
     `${profilePart}\n\n${added}\n\n# This talk page\n`,
@@ -1094,7 +1107,7 @@ test("an instruction added on the next line can be saved as the default again an
 
   // A new topic gets both, with only its own part.
   stub.script(streamed(["Ivo does."]));
-  await newTopic("Who keeps the log?", "Who?");
+  await newTopic("Who keeps the log?", "Who keeps the log?");
   const system = chat(lastRequest())[0]?.content ?? "";
   expect(system).toStartWith(
     `Be concise.\n${profilePart}\n${added}\n\n# This talk page\n`,
@@ -1108,15 +1121,11 @@ test("a refused profile default sends nothing, and the message and edits can be 
 
   // A new topic's first Send.
   await startWorldTopic();
-  await until(() => query(".topic-title-field") !== null, "the new topic");
-  await type(
-    query<HTMLInputElement>(".topic-title-field"),
-    "Who lit the lamp?",
-  );
+  await until(() => query(".composer textarea") !== null, "the new topic");
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "Who lit it?");
   await click(control("Context", ".composer"));
   await until(
-    () =>
-      slipField("System prompt")?.value.includes("Who lit the lamp?") ?? false,
+    () => slipField("System prompt")?.value.includes("Who lit it?") ?? false,
     "the next slip",
   );
   const prompt = slipField("System prompt")?.value ?? "";
@@ -1385,4 +1394,372 @@ test("a failed topic list refresh cannot return a committed first question to th
   expect(app.drafts.get().has(id)).toBe(false);
   expect(app.unsent.get().get(id)).toEqual({ title: "", text: "" });
   expect(stub.received).toHaveLength(1);
+});
+
+test("a first question can be renamed while waiting and after its answer without changing its request or identity", async () => {
+  const router = await render("/talk");
+  await until(() => query(".composer textarea") !== null);
+  await type(
+    query<HTMLTextAreaElement>(".composer textarea"),
+    "Original question 🧑🏽‍🚀",
+  );
+  const release = heldReply("Answer.");
+  await click(send());
+  await until(
+    () => query("[aria-busy]") !== null && query(".topic-title-field") !== null,
+  );
+  const [topic] = (await listTopics(storage))._unsafeUnwrap();
+  if (!topic) throw Error("No saved question");
+  const originalRoute = router.state.location.pathname;
+  expect(originalRoute).toBe(`/topic/${topic.id}`);
+  expect(openTabs(workspace.tabs.get())).toContain("sheet:talk/world");
+  const rename = async (value: string) => {
+    const title = query<HTMLInputElement>(".topic-title-field");
+    await type(title, value);
+    await act(() => {
+      title?.focus();
+      title?.blur();
+    });
+    await until(
+      () => services.talk.views.get().get(topic.id)?.topic.title === value,
+    );
+  };
+  await rename("Waiting title 🐉");
+  release();
+  await until(() => !query("[aria-busy]") && turns().length === 2);
+  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe(
+    "Waiting title 🐉",
+  );
+  expect(chat(0)[0]?.content).toContain(
+    'Its topic is "Original question 🧑🏽‍🚀"',
+  );
+  await rename("Finished title");
+  expect(router.state.location.pathname).toBe(originalRoute);
+  await act(() => router.navigate({ to: "/talk" }));
+  await until(() => query(".talk-page") !== null);
+  expect(query(".composer")).toBeNull();
+  expect(text(".ledger-lead")).toBe("Finished title");
+  await click(control("Finished title", ".ledger"));
+  await until(() => query(".topic-title-field") !== null);
+  expect(query<HTMLInputElement>(".topic-title-field")?.value).toBe(
+    "Finished title",
+  );
+  expect(stub.received).toHaveLength(1);
+});
+
+test("whitespace cannot send; Unicode first-message titles and browser reload keep only the subject link", async () => {
+  const savedTabs = withProfile();
+  await render("/talk", savedTabs);
+  await until(() => query(".composer textarea") !== null);
+  await type(query<HTMLTextAreaElement>(".composer textarea"), " \n\t　");
+  expect(send()?.disabled).toBe(true);
+  await type(query<HTMLTextAreaElement>(".composer textarea"), "未送信 🧑🏽‍🚀");
+  const target = new EventTarget();
+  const remove = protectBrowserUnload(services, target);
+  const unload = new Event("beforeunload", { cancelable: true });
+  target.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  expect(preventDeparture(services, "switching versions")).toContain(
+    "unsent discussion",
+  );
+  expect(openTabs(workspace.tabs.get())).toEqual(["sheet:talk/world"]);
+  remove();
+  act(() => root?.unmount());
+  container?.remove();
+  await render("/talk", savedTabs);
+  await until(() => query(".composer textarea") !== null);
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
+  expect(text(".page")).not.toContain("not saved");
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+  expect(stub.received).toHaveLength(0);
+});
+
+test("an old missing draft and a failed topic read have different recovery controls", async () => {
+  await render("/topic/old-unsent-draft");
+  await until(() => text(".page-empty").includes("was not saved"));
+  expect(control("Start a discussion on World Talk")).not.toBeNull();
+  expect(control("Try again", ".page-empty")).toBeNull();
+  const { topic } = await raise("Stored topic");
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const records = storage.talkRecords;
+  const load = records.listForTopic;
+  records.listForTopic = () =>
+    errAsync({
+      kind: "failure",
+      operation: "load",
+      message: "Unreadable record",
+      cause: null,
+    });
+  await act(() => app.open(topic.id));
+  expect(app.missing.get().has(topic.id)).toBe(false);
+  expect(app.readErrors.get().get(topic.id)).toContain("Unreadable record");
+  records.listForTopic = load;
+  await act(() => app.open(topic.id));
+  expect(app.views.get().get(topic.id)?.topic.title).toBe("Stored topic");
+  expect(app.readErrors.get().has(topic.id)).toBe(false);
+});
+
+test("a failed first-request refresh preserves authored edits instead of sending defaults", async () => {
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const id = app.draft({ kind: "world" });
+  app.setUnsent(id, { text: "Question" });
+  app.showSlip(id, { kind: "next" });
+  await until(() => app.nextTurns.get().get(id)?.kind === "ready");
+  const next = app.nextTurns.get().get(id);
+  if (next?.kind !== "ready") throw Error("Missing preview");
+  app.setNextDraft(id, {
+    ...next.draft,
+    systemPrompt: "My authored system prompt",
+  });
+  const list = storage.storyRecords.list;
+  storage.storyRecords.list = () =>
+    errAsync({
+      kind: "failure",
+      operation: "load",
+      message: "Read refused",
+      cause: null,
+    });
+  expect(await app.start(id, "Question", "Question")).toBe(false);
+  expect(app.nextTurns.get().get(id)).toMatchObject({
+    draft: { systemPrompt: "My authored system prompt" },
+  });
+  expect(app.unsent.get().get(id)?.text).toBe("Question");
+  expect(stub.received).toHaveLength(0);
+  storage.storyRecords.list = list;
+  expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+  stub.script(streamed(["Answer"]));
+  expect(await app.start(id, "Question", "Question")).toBe(true);
+  expect(chat(0)[0]?.content).toBe("My authored system prompt");
+});
+
+test("Ctrl+Enter sends a Unicode first question without a title field", async () => {
+  await render("/talk");
+  await until(() => query(".composer textarea") !== null);
+  const question = " \n 日本語  🧑🏽‍🚀\t é ";
+  await type(query<HTMLTextAreaElement>(".composer textarea"), question);
+  stub.script(streamed(["Answer"]));
+  await act(() =>
+    query(".composer textarea")?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await until(() => turns().length === 2 && !query("[aria-busy]"));
+  const [topic] = (await listTopics(storage))._unsafeUnwrap();
+  expect(topic?.title).toBe("日本語 🧑🏽‍🚀 é");
+  expect(
+    (await loadTopic(storage, topic?.id ?? ""))._unsafeUnwrap().messages[0]
+      ?.body,
+  ).toBe(question.trim());
+  expect(chat(0)[0]?.content).toContain('Its topic is "日本語 🧑🏽‍🚀 é"');
+});
+
+test("New topic refocuses the current question without losing text", async () => {
+  await render("/talk");
+  await until(() => query(".composer textarea") !== null);
+  const field = query<HTMLTextAreaElement>(".composer textarea");
+  await type(field, "Remember");
+  const action = control("New topic", ".talk-page");
+  action?.focus();
+  await click(action);
+  expect(document.activeElement).toBe(field);
+  expect(field?.value).toBe("Remember");
+});
+
+test("a failed rename remains editable when closing the topic", async () => {
+  const { topic } = await raise("Old name");
+  await render(`/topic/${topic.id}`);
+  await until(() => query(".topic-title-field") !== null);
+  const title = query<HTMLInputElement>(".topic-title-field");
+  await type(title, "");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => text(".topic-error").includes("Name this topic"));
+  for (const action of ["Resolve", "Archive"]) {
+    await click(control(action, ".topic-head"));
+    expect(text(".topic-status")).toBe("Open");
+    expect(query(".topic-title-field")).toBe(title);
+    expect(preventDeparture(services, "leaving this world")).not.toBeNull();
+  }
+  await type(title, "New name");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect(query(".topic-error")).toBeNull();
+  await click(control("Archive", ".topic-head"));
+  await until(() => text(".topic-status") === "Archived");
+  expect(text(".topic-title-row")).toContain("New name");
+  expect(query(".topic-error")).toBeNull();
+  expect(preventDeparture(services, "leaving this world")).toBeNull();
+});
+
+test("a delayed topic or ledger read cannot replace a committed rename under the next edit", async () => {
+  const { topic } = await raise("First question");
+  await render(`/topic/${topic.id}`);
+  await until(() => query(".topic-title-field") !== null);
+  const records = storage.talkRecords;
+  const list = records.listForTopic,
+    ledger = records.listOfKind;
+  let release = () => {};
+  let reads = 0;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hold = async <T,>(rows: T) => {
+    reads++;
+    await held;
+    return rows;
+  };
+  records.listForTopic = (key) => list(key).map(hold);
+  records.listOfKind = (kind) => ledger(kind).map(hold);
+  const read = Promise.all([
+    services.talk.open(topic.id),
+    services.talk.refresh(),
+  ]);
+  await until(() => reads === 2);
+  const title = query<HTMLInputElement>(".topic-title-field");
+  await type(title, "Night crossing");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect(title?.value).toBe("Night crossing");
+  release();
+  await act(async () => {
+    await read;
+  });
+  expect(title?.value).toBe("Night crossing");
+  expect(services.talk.topics.get()[0]?.title).toBe("Night crossing");
+  await type(title, `${title?.value} II`);
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect((await loadTopic(storage, topic.id))._unsafeUnwrap().topic.title).toBe(
+    "Night crossing II",
+  );
+});
+
+for (const action of ["Resolve", "Archive"]) {
+  test(`${action} waits for the title save started by blur and closes on the first click`, async () => {
+    const { topic } = await raise("Old name");
+    await render(`/topic/${topic.id}`);
+    await until(() => query(".topic-title-field") !== null);
+    const title = query<HTMLInputElement>(".topic-title-field");
+    const batch = storage.batch;
+    let release = () => {};
+    let entered = false;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storage.batch = (writes) => {
+      if (!entered && writes.some((w) => w.kind === "saveTalkRecord")) {
+        entered = true;
+        return ResultAsync.fromSafePromise(held).andThen(() => batch(writes));
+      }
+      return batch(writes);
+    };
+    try {
+      await type(title, "Night crossing");
+      await act(() => {
+        title?.focus();
+        title?.blur();
+        control(action, ".topic-head")?.click();
+      });
+      await until(() => entered);
+      expect(text(".topic-status")).toBe("Open");
+      expect(query(".topic-error")).toBeNull();
+      expect(services.talk.hasPendingEdits()).toBe(true);
+      release();
+      await until(() => !services.talk.hasPendingEdits());
+      const status = action === "Resolve" ? "Resolved" : "Archived";
+      expect(text(".topic-status")).toBe(status);
+      expect(query(".topic-error")).toBeNull();
+      expect(
+        (await loadTopic(storage, topic.id))._unsafeUnwrap().topic,
+      ).toMatchObject({
+        title: "Night crossing",
+        status: status.toLowerCase(),
+      });
+    } finally {
+      release();
+      storage.batch = batch;
+    }
+  });
+}
+
+test("a queued close keeps a failed rename and newer writing available", async () => {
+  const { topic } = await raise("Saved name");
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const id = topic.id;
+  await app.open(id);
+  app.setUnsent(id, { title: "", renaming: true });
+  await Promise.all([app.rename(id, ""), app.setStatus(id, "resolved")]);
+  expect(app.errors.get().get(id)).toContain("Name this topic");
+  expect(app.views.get().get(id)?.topic.status).toBe("open");
+  const batch = storage.batch;
+  storage.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "Title write refused",
+      cause: null,
+    });
+  app.setUnsent(id, { title: "First edit", renaming: true });
+  await Promise.all([
+    app.rename(id, "First edit"),
+    app.setStatus(id, "archived"),
+  ]);
+  expect(app.errors.get().get(id)).toContain("Title write refused");
+  expect(app.unsent.get().get(id)?.title).toBe("First edit");
+  expect((await loadTopic(storage, id))._unsafeUnwrap().topic).toMatchObject({
+    title: "Saved name",
+    status: "open",
+  });
+  storage.batch = batch;
+  app.setUnsent(id, { title: "Second name", renaming: true });
+  const saving = app.rename(id, "Second name");
+  const closing = app.setStatus(id, "archived");
+  app.setUnsent(id, { title: "Third name", renaming: true });
+  await Promise.all([saving, closing]);
+  expect(app.views.get().get(id)?.topic).toMatchObject({
+    title: "Second name",
+    status: "open",
+  });
+  expect(app.unsent.get().get(id)?.title).toBe("Third name");
+  expect(app.errors.get().get(id)).toContain("Finish the title");
+  await app.rename(id, "Third name");
+  expect(app.errors.get().has(id)).toBe(false);
+  app.setUnsent(id, { text: "One more question" });
+  await app.setStatus(id, "archived");
+  expect(app.errors.get().has(id)).toBe(true);
+  app.setUnsent(id, { text: "" });
+  await app.setStatus(id, "archived");
+  expect(app.views.get().get(id)?.topic.status).toBe("archived");
+  expect(app.errors.get().has(id)).toBe(false);
 });
