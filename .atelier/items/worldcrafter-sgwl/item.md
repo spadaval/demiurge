@@ -30,6 +30,9 @@ Find a remembered line, a named page or an alias in the current world. A writer 
 - [x] Check unsaved text and failed saves, first article prose through adoption and retry, active alternatives, moves, removal, restoration, reload and changing versions. Recheck the page and its ownership before opening a result. Refuse stale results. Exercise missing or unreadable pages, failed whole reads, delayed reads, recovery and reader refresh. Keep partial results explicitly incomplete and never present old hits as current.
 - [x] Exercise memory and IndexedDB. Measure repeated searches and edits on a large fixture, including the number of storage reads. Keep queries and excerpts in memory. Avoid rescanning storage on every keystroke. Verify that Find writes no index and makes no network calls. Document the matching, ranking, privacy and activation contract for the Find dialog. Run `bun run check` in `app`.
 
+- [x] Keep article and document fields distinct for arbitrary imported IDs, including IDs shaped like old or newly encoded keys. Preserve shared raw article-document titles, independent saves/discards, Trash blockers and held editors, and manuscript title checkpoints.
+- [x] Regress balanced case expansion/contraction, NFC grapheme highlights and long preceding graphemes. Refuse incomplete segmentation support without crashing or returning partial hits; keep approximate counts available. Pin issued activation identity against mutation before and during its ownership read and continue rejecting copies.
+
 ## Scope
 
 Use the same workspace view for scene and other page hits, including live first article text, open loose drafts and legacy aliases. Avoid independent reads. Test removal of closed inline notes across scene, article and draft bodies. Find `stopped. Rain` across the omitted note in the word-count fixture and verify `check the date` is absent from matches and excerpts there. Search book and chapter `title` and `synopsis` only. Give each field a distinct test phrase and verify that container `notes` and book craft fields such as `summary` and `eraNotes` produce neither hits nor excerpts. Add local page and draft results under the scope in decisions.md. Provide stable identities, type, location and bounded contextual extracts, Unicode matching and deterministic ranking. Test membership changes, failed reads and recovery, stale results, held first saves, readers, world and version isolation and representative scale. No permanent index or external requests. Leave the dialog to worldcrafter-b8lv.
@@ -52,7 +55,7 @@ Small noncreating draft accessors and change notifications supply this to the
 shared writing view. Counts retain their body-only save status and download
 retains its existing title checkpoint, flush, ownership and recovery safeguards.
 
-Evidence:
+Round 1 evidence (before the round-2 corrections below):
 
 - `bun test src/find/text.test.ts src/workspace/find.test.ts`: 27 pass,
   0 fail, 286 assertions. Memory and fake IndexedDB cover literal ranking,
@@ -98,8 +101,96 @@ browser integration verdict or latency guarantee. The mission lead owns
 separate browser probes. No physical phone, Safari, live sync or deployed
 worker was exercised. Metadata held only in local component state has no
 shared draft to observe. Find reports unavailable when `Intl.Segmenter` is
-missing and leaves the existing count fallback usable. Extremely long single
+missing or fails and leaves the existing count fallback usable. Extremely long single
 graphemes can yield an empty excerpt rather than a split character. Each row
 represents one page's best field/first occurrence, not every occurrence in
 that document. No UI, other item, live service/model, build, server, watcher,
 deployment, review, merge or push was performed for this item.
+
+### Round 2 corrections
+
+Took over the existing `worldcrafter-sgwl` branch after review 1-lz4q requested
+changes and the mission lead independently reproduced three integration
+failures. Read the review, the lead's integration recheck and its 36-case
+Unicode verification before changing code. Both review findings were valid,
+including the deferred long-preceding-grapheme case requested for this round.
+The integration findings were also valid: document IDs could alias article
+field keys, a present but failing Segmenter could throw, and a JS consumer
+could change an issued activation target. No temporary probe or log was edited
+or committed, and no browser probe was run here.
+
+- Original source offsets now exclude İ from the equal-length shortcut and
+  snap both shortcut endpoints to complete graphemes. NFC contractions cannot
+  cancel an expansion and shift another highlight. Extracts restart at a short
+  match when an oversized preceding cluster consumes the context window.
+- Every document/article field key encodes its type and full ID. `TitleDrafts`
+  now requires `DraftKey` from `documentDraftKey(id)` or
+  `articleDraftKey(subject)`. The latter remains reexported from
+  `article-drafts.ts`. The mission lead was told to update its disposable
+  service probe. No durable ID or world-file schema changes. Title, first
+  article prose, raw article-document views, Trash blockers and suspended
+  views share the constructors. Editor/session lookups still use durable
+  document IDs, and manuscript checkpoints encode their scene document IDs.
+- Segmentation failures are caught at the external API boundary and make Find
+  unavailable, with no apparently complete partial result. A known broken
+  implementation remains unavailable in that realm until a working
+  implementation replaces it or the page reloads. Counts retain their own
+  approximate fallback. Other programming errors are not suppressed.
+- Issued hits, routing targets and nested hints are immutable. Activation
+  also uses privately pinned identity through the fresh ownership/version
+  read. Copies remain unauthorized.
+
+Round 2 evidence:
+
+- Added the lead's 36 Unicode cases as permanent regressions. All 36 failed
+  before the fix and all pass now, including both orders of five NFC
+  contractions, İ, NFC combining/emoji clusters and the long preceding
+  grapheme. The existing million-character decomposed-accent field still
+  maps its final match without a per-character index.
+- `bun test src/find/text.test.ts src/workspace/find.test.ts
+  src/workspace/writing.test.ts src/app/title-drafts.test.ts
+  src/app/article.app.test.tsx src/app/trash.app.test.tsx
+  src/app/manuscript-titles.app.test.tsx src/app/app-update.test.tsx
+  src/manuscript/`: 471 pass, 0 fail, 18,779 assertions across 12 files in
+  25.28 seconds. Title tests cover actor/object/entity keys with punctuation
+  and Unicode, original/encoded-looking imported document IDs, both edit
+  directions and independent refused saves, saves and discards. Split-pane
+  app tests confirm only the real matching page appears in Find. Raw
+  pending article-document titles share their owner in both edit directions.
+  Trash tests distinguish blockers and editor suspension; memory and
+  IndexedDB manuscript tests catch scene edits, including edit/discard
+  during the final handoff, without blocking on unrelated article work.
+- Capability tests cover absent support, throwing construction, segment and
+  containing calls, a missing containing API, and failures reached only in
+  a matching field or excerpt. Counts fall back and a working replacement
+  recovers Find. Original issued objects resist key, target and nested
+  hint changes before and during a held ownership read; shallow and deep
+  copies stay rejected. The clean active-editor storage-overwrite control
+  also passes without changing that shared contract.
+- The latest targeted million-word/1,000-scene run measured 208.9 ms shared
+  load, 11.2 ms first common query, 1.7 ms last-scene rare query, 187.9 ms for
+  20 common/rare pairs and 53.1 ms for 20 edits/queries. One coherent read;
+  zero added by queries or typing. These are local observations, not a
+  latency guarantee.
+- Full `TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY
+  NODE_OPTIONS=--max-old-space-size=4096 bun run check` in `app` passed:
+  TypeScript, Biome (462 files) and 4,368 tests, 0 failures, 257,781
+  assertions across 167 files. Tests took 134.81 seconds. Existing React act
+  warnings remain; worldcrafter-d93c already tracks the generate warnings.
+  A final Biome check of the three tidied import blocks also passed.
+- Reviewed the staged scope and diff: 20 intended files, comprising this
+  item's record, the Find and draft-identity fixes, their callers and
+  regressions, and the Find contract. `git diff --check`,
+  `git diff --cached --check`, `atelier check` and `atelier check --staged`
+  passed. No temporary evidence, generated data, other item or deferred
+  record is staged. Finding 1-lz4q.1 will receive a fixed response citing
+  the implementation commit. Finding 1-lz4q.2 is corrected in code and
+  covered above; its deferred record is intentionally left unsettled.
+
+The lead retains all Chromium integration work, including the existing
+38-query scope. These local tests do not establish browser UI behavior or
+mission completion. As the integration control requested, an active clean
+writer editor remains authoritative after an unsupported direct backing-store
+overwrite; Find does not replace/discard that editor and still checks ownership
+and version. No Find UI, live service/model, server, build, watcher, deployment,
+delegation, review, merge, push, other item or deferred record was touched.

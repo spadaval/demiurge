@@ -51,6 +51,7 @@ import {
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
 import type { DocumentWork } from "./document-work";
+import { type DraftKey, documentDraftKey } from "./draft-key";
 import { describeStorageError } from "./environment";
 import type { Generation } from "./generation";
 import type { SidebarStore } from "./sidebar";
@@ -93,7 +94,7 @@ export type RemovalBlocker =
       readonly subject: ArticleSubject;
       readonly saving: boolean;
     }
-  | { readonly kind: "title"; readonly key: string }
+  | { readonly kind: "title"; readonly key: DraftKey }
   | { readonly kind: "plan" };
 
 export interface RemovalProblem {
@@ -189,8 +190,13 @@ export function removedDocuments(
  * The keys of every editor and field a removal of `target` suspends: its
  * documents, and an article's own key (its title, summary and first prose).
  */
-export function removalKeys(story: Story, target: TrashIdentity): Set<string> {
-  const keys = removedDocuments(story, target);
+export function removalKeys(
+  story: Story,
+  target: TrashIdentity,
+): Set<DraftKey> {
+  const keys = new Set(
+    [...removedDocuments(story, target)].map(documentDraftKey),
+  );
   const article = articleOf(target);
   if (article) keys.add(articleDraftKey(article));
   return keys;
@@ -320,8 +326,8 @@ export function createTrash(input: TrashInput) {
   const removing = createStore<ReadonlySet<string>>(new Set());
   const notice = createStore<RemovalNotice | null>(null);
   /** Keys of editors and fields a removal holds, counted. */
-  const counts = new Map<string, number>();
-  const suspended = createStore<ReadonlySet<string>>(new Set());
+  const counts = new Map<DraftKey, number>();
+  const suspended = createStore<ReadonlySet<DraftKey>>(new Set());
   const holds = new Set<Hold>();
   let reads = 0;
 
@@ -332,7 +338,8 @@ export function createTrash(input: TrashInput) {
   };
 
   const hold = (target: TrashIdentity): Hold => {
-    const keys = new Set<string>();
+    const documents = new Set<string>();
+    const keys = new Set<DraftKey>();
     const editors = new WeakSet<object>();
     const releases: (() => void)[] = [];
     let views = true;
@@ -343,9 +350,9 @@ export function createTrash(input: TrashInput) {
     };
     const article = articleOf(target);
     const sweep = () => {
-      for (const key of keys) {
-        suspend(workspace.session(key)?.editor);
-        suspend(articleDrafts.pending(key));
+      for (const id of documents) {
+        suspend(workspace.session(id)?.editor);
+        suspend(articleDrafts.pending(id));
       }
       if (article) suspend(articleDrafts.existing(article));
     };
@@ -355,7 +362,10 @@ export function createTrash(input: TrashInput) {
     const self: Hold = {
       target,
       add(more) {
-        for (const key of more) {
+        for (const id of more) documents.add(id);
+        const fieldKeys = [...documents].map(documentDraftKey);
+        if (article) fieldKeys.push(articleDraftKey(article));
+        for (const key of fieldKeys) {
           if (keys.has(key)) continue;
           keys.add(key);
           if (views) counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -497,7 +507,7 @@ export function createTrash(input: TrashInput) {
       const found = blockers(before, target);
       if (found.length > 0) return refuse(command, describeBlockers(found));
       const held = hold(target);
-      held.add(removalKeys(before, target));
+      held.add(removedDocuments(before, target));
       const settled = async (): Promise<
         Result<PreparedRemoval, StoryStoreError>
       > => {
@@ -508,8 +518,8 @@ export function createTrash(input: TrashInput) {
           held.release();
           return err(after.error);
         }
-        const keys = removalKeys(after.value, target);
-        held.add(keys);
+        const documents = removedDocuments(after.value, target);
+        held.add(documents);
         const late = blockers(after.value, target);
         const busy = competing("guard");
         if (
@@ -530,8 +540,8 @@ export function createTrash(input: TrashInput) {
         }
         const article = articleOf(target);
         const unsaved =
-          [...keys].some((key) =>
-            workspace.session(key)?.hasUnsavedChanges(),
+          [...documents].some((id) =>
+            workspace.session(id)?.hasUnsavedChanges(),
           ) ||
           (article !== null && articleDrafts.unsaved(article));
         if (unsaved) {

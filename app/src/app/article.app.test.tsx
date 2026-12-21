@@ -24,6 +24,7 @@ import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { articleRecord } from "./articles";
+import { articleDraftKey, documentDraftKey } from "./draft-key";
 import { preventSwitch } from "./history-control";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -1487,6 +1488,8 @@ test("the pending document title shares the article draft and renames its owner"
     const field = view.querySelector<HTMLInputElement>(
       ".document-head input[aria-label=Title]",
     );
+    await type(titleField(view), "Article-side draft");
+    expect(field?.value).toBe("Article-side draft");
     await act(async () => field?.focus());
     await type(field, "Saltcombe renamed");
     expect(titleField(view)?.value).toBe("Saltcombe renamed");
@@ -2252,3 +2255,96 @@ test("Add character after leaving a pending organization creates a new person", 
   expect(services.articles.creation.get().saved).toBeNull();
   expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
 });
+
+for (const looseId of [
+  "article:entity:saltcombe",
+  articleDraftKey(PLACE),
+  documentDraftKey(articleDraftKey(PLACE)),
+]) {
+  test(`an imported loose ID ${looseId} cannot share the article title in either edit direction`, async () => {
+    const storage = createMemoryStorage();
+    (
+      await storage.documents.save({
+        id: looseId,
+        title: "Loose original",
+        updatedAt: 1,
+        content: [{ type: "p", id: "p1", children: [{ text: "Loose prose" }] }],
+      })
+    )._unsafeUnwrap();
+    const { view, services, router, workspace } = await renderWorld(storage);
+    await createPlace(services);
+    await openArticle(view, router);
+    await act(async () =>
+      workspace.commands.keepTab(worldTab("entity:saltcombe")),
+    );
+    await act(async () => workspace.commands.splitRight());
+    await act(() =>
+      router.navigate({
+        to: "/doc/$documentId",
+        params: { documentId: looseId },
+      }),
+    );
+    const looseField = () =>
+      view.querySelector<HTMLInputElement>(
+        '.document-head input[aria-label="Title"]',
+      );
+    await until(
+      () => looseField()?.value === "Loose original",
+      "the loose title beside the article",
+    );
+    await type(titleField(view), "Article unsaved");
+    expect(looseField()?.value).toBe("Loose original");
+    expect(services.find.search("Article unsaved")).toMatchObject({
+      kind: "ready",
+      total: 1,
+      hits: [{ target: PLACE }],
+    });
+    await type(looseField(), "Loose unsaved");
+    expect(titleField(view)?.value).toBe("Article unsaved");
+    expect(services.find.search("Loose unsaved")).toMatchObject({
+      kind: "ready",
+      total: 1,
+      hits: [{ target: { kind: "draft", id: looseId } }],
+    });
+    await act(async () =>
+      services.titleDrafts.of(articleDraftKey(PLACE)).discard(),
+    );
+    expect(titleField(view)?.value).toBe("Saltcombe");
+    expect(looseField()?.value).toBe("Loose unsaved");
+    await act(async () => {
+      services.titleDrafts
+        .of(documentDraftKey(looseId))
+        .commit((text) => services.manuscript.rename(looseId, text));
+    });
+    await until(
+      () => !services.titleDrafts.hasPending(),
+      "only the loose rename",
+    );
+    expect((await storage.documents.load(looseId))._unsafeUnwrap().title).toBe(
+      "Loose unsaved",
+    );
+    expect((await loadStory(storage))._unsafeUnwrap().entities[0]?.name).toBe(
+      "Saltcombe",
+    );
+    await type(looseField(), "Discard loose");
+    await type(titleField(view), "Article saved");
+    await act(async () => {
+      services.titleDrafts.of(documentDraftKey(looseId)).discard();
+      services.titleDrafts
+        .of(articleDraftKey(PLACE))
+        .commit((text) => services.manuscript.renameArticle(PLACE, text));
+    });
+    await until(
+      () => !services.titleDrafts.hasPending(),
+      "only the article rename",
+    );
+    expect(titleField(view)?.value).toBe("Article saved");
+    expect(looseField()?.value).toBe("Loose unsaved");
+    expect((await loadStory(storage))._unsafeUnwrap().entities[0]?.name).toBe(
+      "Article saved",
+    );
+    expect((await storage.documents.load(looseId))._unsafeUnwrap().title).toBe(
+      "Loose unsaved",
+    );
+  });
+}

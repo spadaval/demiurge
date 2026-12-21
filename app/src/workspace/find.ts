@@ -2,6 +2,7 @@
 import type { BlockRange } from "~/content/projections";
 import {
   FindText,
+  FindTextUnavailable,
   fold,
   supportsFindText,
   type Extract as TextExtract,
@@ -132,7 +133,14 @@ export function createFind(writing: Writing) {
   const bodies = new WeakMap<object, FindText>();
   const issued = new WeakMap<
     FindHit,
-    { scope: string; signature: string; text: string | null; location: string }
+    {
+      scope: string;
+      signature: string;
+      text: string | null;
+      location: string;
+      key: string;
+      target: FindTarget;
+    }
   >();
   const compiled = (text: string) => {
     let value = names.get(text);
@@ -147,7 +155,7 @@ export function createFind(writing: Writing) {
     const state = writing.state.get();
     if (!expected || state.kind !== "ready" || expected.scope !== state.scope)
       return false;
-    const page = state.pages.find((p) => keyOf(p.page) === hit.key);
+    const page = state.pages.find((p) => keyOf(p.page) === expected.key);
     return (
       !!page &&
       !page.checking &&
@@ -187,123 +195,153 @@ export function createFind(writing: Writing) {
           message:
             "Find needs Unicode text segmentation. Use a current browser to search this writing.",
         };
-      const normalized = fold(query);
-      const positions = new Map(state.pages.map((p, i) => [keyOf(p.page), i]));
-      type Field = { field: FindHit["field"]; text: FindText; name: boolean };
-      const found: {
-        page: WritingPage;
-        field: Field;
-        match: TextMatch;
-        rank: 0 | 1 | 2;
-        order: number;
-      }[] = [];
-      state.pages.forEach((page, order) => {
-        const fields: {
-          field: FindHit["field"];
-          text: FindText;
-          name: boolean;
-        }[] = page.metadata.names.map((name) => ({
-          field: "name",
-          text: compiled(name),
-          name: true,
-        }));
-        if (page.page.kind === "article")
-          for (const alias of page.page.aliases)
-            fields.push({ field: "alias", text: compiled(alias), name: true });
-        if (page.metadata.detail)
-          fields.push({
-            field: page.page.kind === "article" ? "summary" : "synopsis",
-            text: compiled(page.metadata.detail),
-            name: false,
-          });
-        if (page.projection) {
-          let text = bodies.get(page.projection);
-          if (!text) {
-            text = new FindText(page.projection.plain.text);
-            bodies.set(page.projection, text);
-          }
-          fields.push({ field: "body", text, name: false });
-        }
-        let best: {
-          field: (typeof fields)[number];
+      try {
+        const normalized = fold(query);
+        const positions = new Map(
+          state.pages.map((p, i) => [keyOf(p.page), i]),
+        );
+        type Field = { field: FindHit["field"]; text: FindText; name: boolean };
+        const found: {
+          page: WritingPage;
+          field: Field;
           match: TextMatch;
           rank: 0 | 1 | 2;
-        } | null = null;
-        for (const field of fields) {
-          const rank = field.name
-            ? field.text.folded === normalized
-              ? 0
-              : 1
-            : 2;
-          if (best && best.rank <= rank) continue;
-          const match = field.text.first(normalized);
-          if (match) best = { field, match, rank };
-        }
-        if (!best) return;
-        found.push({ page, ...best, order });
-      });
-      found.sort((a, b) => a.rank - b.rank || a.order - b.order);
-      const start = Number.isFinite(offset)
-        ? Math.max(0, Math.floor(offset))
-        : 0;
-      const size = Number.isFinite(limit)
-        ? Math.max(1, Math.min(100, Math.floor(limit)))
-        : 50;
-      return {
-        kind: "ready",
-        scope: state.scope,
-        saved: state.saved,
-        status:
-          state.status === "failed" ||
-          state.pages.some((p) => p.metadata.status === "failed")
-            ? "failed"
-            : state.status === "unsaved" ||
-                state.pages.some((p) => p.metadata.status === "unsaved")
-              ? "unsaved"
-              : "saved",
-        complete: state.searchComplete,
-        problems: state.problems,
-        affected: state.pages
-          .filter((p) => p.incomplete)
-          .map((p) => ({
-            key: keyOf(p.page),
-            title: p.metadata.names[0] || "Untitled",
-            checking: p.checking,
-          })),
-        hits: found
-          .slice(start, start + size)
-          .map(({ page, field, match, rank, order }) => {
-            const title = page.metadata.names[0] || "Untitled";
-            const where = locationOf(page.page, order, state.pages, positions);
-            const hit: FindHit = {
-              key: keyOf(page.page),
-              target: targetOf(page.page),
-              title,
-              location: where,
-              label: `${title} · ${where}`,
-              field: field.field,
-              rank,
-              match,
-              extract: field.text.extract(match, normalized),
-              block:
-                field.field === "body"
-                  ? (page.projection?.plain.map.toBlockRange(
-                      match.start,
-                      match.end,
-                    ) ?? null)
-                  : null,
-            };
-            issued.set(hit, {
-              scope: state.scope,
-              signature: signature(page),
-              location: where,
-              text: page.projection?.plain.text ?? null,
+          order: number;
+        }[] = [];
+        state.pages.forEach((page, order) => {
+          const fields: {
+            field: FindHit["field"];
+            text: FindText;
+            name: boolean;
+          }[] = page.metadata.names.map((name) => ({
+            field: "name",
+            text: compiled(name),
+            name: true,
+          }));
+          if (page.page.kind === "article")
+            for (const alias of page.page.aliases)
+              fields.push({
+                field: "alias",
+                text: compiled(alias),
+                name: true,
+              });
+          if (page.metadata.detail)
+            fields.push({
+              field: page.page.kind === "article" ? "summary" : "synopsis",
+              text: compiled(page.metadata.detail),
+              name: false,
             });
-            return hit;
-          }),
-        total: found.length,
-        next: start + size < found.length ? start + size : null,
-      };
+          if (page.projection) {
+            let text = bodies.get(page.projection);
+            if (!text) {
+              text = new FindText(page.projection.plain.text);
+              bodies.set(page.projection, text);
+            }
+            fields.push({ field: "body", text, name: false });
+          }
+          let best: {
+            field: (typeof fields)[number];
+            match: TextMatch;
+            rank: 0 | 1 | 2;
+          } | null = null;
+          for (const field of fields) {
+            const rank = field.name
+              ? field.text.folded === normalized
+                ? 0
+                : 1
+              : 2;
+            if (best && best.rank <= rank) continue;
+            const match = field.text.first(normalized);
+            if (match) best = { field, match, rank };
+          }
+          if (!best) return;
+          found.push({ page, ...best, order });
+        });
+        found.sort((a, b) => a.rank - b.rank || a.order - b.order);
+        const start = Number.isFinite(offset)
+          ? Math.max(0, Math.floor(offset))
+          : 0;
+        const size = Number.isFinite(limit)
+          ? Math.max(1, Math.min(100, Math.floor(limit)))
+          : 50;
+        return {
+          kind: "ready",
+          scope: state.scope,
+          saved: state.saved,
+          status:
+            state.status === "failed" ||
+            state.pages.some((p) => p.metadata.status === "failed")
+              ? "failed"
+              : state.status === "unsaved" ||
+                  state.pages.some((p) => p.metadata.status === "unsaved")
+                ? "unsaved"
+                : "saved",
+          complete: state.searchComplete,
+          problems: state.problems,
+          affected: state.pages
+            .filter((p) => p.incomplete)
+            .map((p) => ({
+              key: keyOf(p.page),
+              title: p.metadata.names[0] || "Untitled",
+              checking: p.checking,
+            })),
+          hits: found
+            .slice(start, start + size)
+            .map(({ page, field, match, rank, order }) => {
+              const title = page.metadata.names[0] || "Untitled";
+              const where = locationOf(
+                page.page,
+                order,
+                state.pages,
+                positions,
+              );
+              const hit: FindHit = {
+                key: keyOf(page.page),
+                target: targetOf(page.page),
+                title,
+                location: where,
+                label: `${title} · ${where}`,
+                field: field.field,
+                rank,
+                match,
+                extract: field.text.extract(match, normalized),
+                block:
+                  field.field === "body"
+                    ? (page.projection?.plain.map.toBlockRange(
+                        match.start,
+                        match.end,
+                      ) ?? null)
+                    : null,
+              };
+              Object.freeze(hit.target);
+              Object.freeze(hit.match);
+              for (const range of hit.extract.matches) Object.freeze(range);
+              Object.freeze(hit.extract.matches);
+              Object.freeze(hit.extract);
+              if (hit.block) Object.freeze(hit.block);
+              Object.freeze(hit);
+              issued.set(hit, {
+                key: hit.key,
+                target: hit.target,
+                scope: state.scope,
+                signature: signature(page),
+                location: where,
+                text: page.projection?.plain.text ?? null,
+              });
+              return hit;
+            }),
+          total: found.length,
+          next: start + size < found.length ? start + size : null,
+        };
+      } catch (error) {
+        if (!(error instanceof FindTextUnavailable)) throw error;
+        return {
+          kind: "unavailable",
+          hits: [],
+          message:
+            "Find needs working Unicode text segmentation. Use a current browser to search this writing.",
+        };
+      }
     },
     /** Ownership is reread at activation, then handoff has no asynchronous gap. */
     async activate(
@@ -313,7 +351,10 @@ export function createFind(writing: Writing) {
       if (!current(hit)) return false;
       await writing.refresh();
       if (!current(hit)) return false;
-      open(hit.target, hit);
+      // Routing comes from the private issued record, never caller-owned fields.
+      const expected = issued.get(hit);
+      if (!expected) return false;
+      open(expected.target, hit);
       return true;
     },
   };

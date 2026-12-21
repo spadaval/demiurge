@@ -16,6 +16,7 @@ import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
 import { createDocumentWork } from "./document-work";
+import { documentDraftKey } from "./draft-key";
 import type { Environment } from "./environment";
 import { createFolders } from "./folders";
 import { createGeneration } from "./generation";
@@ -148,7 +149,7 @@ export async function createAppServices(
           (title) =>
             plan(title) &&
             (title.kind === "scene"
-              ? scene(title.documentId)
+              ? scene(documentDraftKey(title.documentId))
               : container(title.kind, title.id)),
         );
     },

@@ -8,6 +8,7 @@ import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
+import { documentDraftKey } from "./draft-key";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
@@ -155,7 +156,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
   const article = useArticleOwner(session.documentId);
   // Held by a removal to Trash: nothing more may be written here.
   const suspended = useSuspended([
-    session.documentId,
+    documentDraftKey(session.documentId),
     ...(article === undefined ? [] : [articleDraftKey(article)]),
   ]);
   const readOnly = session.readOnly || suspended;
@@ -286,7 +287,9 @@ function TitleField({
   // An article's document shares its Article sheet's draft.
   const article = useArticleOwner(session.documentId);
   const draft = titleDrafts.of(
-    article === undefined ? session.documentId : articleDraftKey(article),
+    article === undefined
+      ? documentDraftKey(session.documentId)
+      : articleDraftKey(article),
   );
   const { text, problem } = useStore(draft.state);
   // Each read of the bible, even one showing the same name.

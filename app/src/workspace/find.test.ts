@@ -1,15 +1,18 @@
 import { afterEach, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
 import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
 import { createArticleDrafts } from "~/app/article-drafts";
 import { createArticles } from "~/app/articles";
 import { createBible } from "~/app/bible";
+import { articleDraftKey, documentDraftKey } from "~/app/draft-key";
 import { createFolders } from "~/app/folders";
 import { createManuscriptPages } from "~/app/manuscript-pages";
 import { getPassagesController } from "~/app/passages-controller";
 import { createSidebarStore } from "~/app/sidebar";
 import { createTitleDrafts } from "~/app/title-drafts";
 import { createWritingMetadata } from "~/app/writing-metadata";
+import { countWords } from "~/manuscript/words";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StoredDocument } from "~/storage/types";
@@ -490,7 +493,7 @@ test("metadata drafts include both visible competing names and only authorized f
   });
   const f = await fixture(base);
   const reader = await fixture(base, { readOnly: true });
-  f.titleDrafts.of("doc").type("Page title draft");
+  f.titleDrafts.of(documentDraftKey("doc")).type("Page title draft");
   f.sidebar.planDrafts
     .of({ kind: "scene", id: "one" })
     .type("Same title", "Sidebar title draft");
@@ -504,7 +507,9 @@ test("metadata drafts include both visible competing names and only authorized f
     .type("PRIVATE craft draft");
   f.folders.field("folder", "name").type("Folder name draft");
   f.articles.summary({ kind: "entity", id: "a" }).type("Article summary draft");
-  f.titleDrafts.of("article:entity:a").type("Article name draft");
+  f.titleDrafts
+    .of(articleDraftKey({ kind: "entity", id: "a" }))
+    .type("Article name draft");
   await tick();
   for (const query of [
     "Page title draft",
@@ -522,7 +527,7 @@ test("metadata drafts include both visible competing names and only authorized f
   expect(results(f.find, "PRIVATE").total).toBe(0);
   expect(results(f.find, "Stored book").total).toBe(0);
   expect(results(reader.find, "draft").total).toBe(0);
-  reader.titleDrafts.of("doc").type("Reader-only draft");
+  reader.titleDrafts.of(documentDraftKey("doc")).type("Reader-only draft");
   await tick();
   expect(results(reader.find, "Reader-only draft").total).toBe(0);
   await f.manuscriptPages
@@ -538,7 +543,7 @@ test("metadata drafts include both visible competing names and only authorized f
   loose.editor.tf.setValue(
     doc("loose", "New loose [[PRIVATE reminder]] body").content,
   );
-  f.titleDrafts.of("loose").type("Loose title draft");
+  f.titleDrafts.of(documentDraftKey("loose")).type("Loose title draft");
   await tick();
   expect(hit(f.find, "New loose body").target).toMatchObject({
     kind: "draft",
@@ -548,7 +553,7 @@ test("metadata drafts include both visible competing names and only authorized f
   expect(results(f.find, "Old loose body").total).toBe(0);
   expect(results(f.find, "PRIVATE").total).toBe(0);
   const old = hit(f.find, "Page title draft");
-  f.titleDrafts.of("doc").discard();
+  f.titleDrafts.of(documentDraftKey("doc")).discard();
   await tick();
   expect(
     await f.find.activate(old, () => {
@@ -1094,4 +1099,181 @@ test("a browser without text segmentation keeps the shared writing and counts av
       writable: true,
     });
   }
+});
+
+for (const mode of [
+  "absent",
+  "constructor",
+  "segment",
+  "containing",
+  "missing-containing",
+  "field-segment",
+  "field-containing",
+  "extract-containing",
+] as const) {
+  test(`segmentation ${mode} failure makes Find unavailable without a partial result and counts fall back`, async () => {
+    const base = createMemoryStorage();
+    await seed(base);
+    const f = await fixture(base);
+    const Previous = Intl.Segmenter;
+    const replacement = class {
+      constructor() {
+        if (mode === "constructor") throw new RangeError("unsupported locale");
+      }
+      segment(text: string) {
+        if (
+          mode === "segment" ||
+          (mode === "field-segment" && text.includes("Original"))
+        )
+          throw Error("segment unavailable");
+        if (mode === "missing-containing") return {};
+        const native = new Previous("und", { granularity: "grapheme" }).segment(
+          text,
+        );
+        return {
+          containing(index: number) {
+            if (
+              mode === "containing" ||
+              (mode === "extract-containing" &&
+                text.length > 1 &&
+                index === text.length) ||
+              (mode === "field-containing" && text.includes("Original"))
+            )
+              throw Error("containing unavailable");
+            return native.containing(index);
+          },
+        };
+      }
+    };
+    if (mode === "absent") Reflect.deleteProperty(Intl, "Segmenter");
+    else
+      Object.defineProperty(Intl, "Segmenter", {
+        value: replacement,
+        configurable: true,
+        writable: true,
+      });
+    try {
+      expect(f.find.search("Original")).toMatchObject({
+        kind: "unavailable",
+        hits: [],
+      });
+      expect(f.find.search("Same title")).toMatchObject({
+        kind: "unavailable",
+        hits: [],
+      });
+      expect(countWords("Original visible words.")).toEqual({
+        words: 3,
+        approximate: true,
+      });
+      expect(f.writing.state.get()).toMatchObject({ kind: "ready", words: 3 });
+    } finally {
+      Object.defineProperty(Intl, "Segmenter", {
+        value: Previous,
+        configurable: true,
+        writable: true,
+      });
+    }
+    expect(results(f.find, "Original")).toMatchObject({
+      total: 1,
+      complete: true,
+    });
+  });
+}
+
+test("issued routing and nested hints cannot be changed before or during the ownership read; copies stay rejected", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  let hold = false;
+  let release = () => {};
+  let entered = () => {};
+  const started = new Promise<void>((done) => {
+    entered = done;
+  });
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  const storage: StorageAdapter = {
+    ...base,
+    readWriting: () => {
+      if (!hold) return base.readWriting();
+      entered();
+      return ResultAsync.fromSafePromise(gate).andThen(() =>
+        base.readWriting(),
+      );
+    },
+  };
+  const f = await fixture(storage);
+  const original = hit(f.find, "Original");
+  const expected = structuredClone(original);
+  const mutate = () => {
+    expect(Reflect.set(original, "key", '["draft","doc-confession"]')).toBe(
+      false,
+    );
+    expect(
+      Reflect.set(original, "target", { kind: "draft", id: "doc-confession" }),
+    ).toBe(false);
+    expect(Reflect.set(original.target, "id", "doc-confession")).toBe(false);
+    expect(Reflect.set(original.target, "documentId", "doc-confession")).toBe(
+      false,
+    );
+    expect(Reflect.set(original.target, "kind", "draft")).toBe(false);
+    expect(Reflect.set(original.match, "start", 999)).toBe(false);
+    const highlight = original.extract.matches[0];
+    assert(highlight);
+    expect(Reflect.set(highlight, "end", 999)).toBe(false);
+    expect(
+      Reflect.set(original.extract.matches, "0", { start: 0, end: 999 }),
+    ).toBe(false);
+    expect(Reflect.set(original.extract, "text", "PRIVATE")).toBe(false);
+    expect(original.block).not.toBeNull();
+    assert(original.block);
+    expect(Reflect.set(original.block, "blockId", "private-block")).toBe(false);
+    expect(original).toEqual(expected);
+  };
+  const unexpected = () => {
+    throw Error("Copied hit activated");
+  };
+  expect(await f.find.activate({ ...original }, unexpected)).toBe(false);
+  expect(await f.find.activate(structuredClone(original), unexpected)).toBe(
+    false,
+  );
+  mutate();
+  hold = true;
+  const routed: unknown[] = [];
+  const activation = f.find.activate(original, (target, current) => {
+    routed.push(target);
+    expect(current).toBe(original);
+  });
+  await started;
+  mutate();
+  release();
+  expect(await activation).toBe(true);
+  expect(routed).toEqual([expected.target]);
+});
+
+test("a clean active writer stays authoritative after an unsupported direct storage overwrite", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  const f = await fixture(base);
+  const session = (
+    await f.workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  await tick();
+  expect(session.hasUnsavedChanges()).toBe(false);
+  const original = hit(f.find, "Original");
+  (
+    await base.documents.save(doc("doc", "Changed directly behind the editor"))
+  )._unsafeUnwrap();
+  let opened = 0;
+  expect(
+    await f.find.activate(original, (target) => {
+      expect(target).toEqual({ kind: "scene", id: "one", documentId: "doc" });
+      opened++;
+    }),
+  ).toBe(true);
+  expect(opened).toBe(1);
+  expect(results(f.find, "Original").total).toBe(1);
+  expect(results(f.find, "Changed directly").total).toBe(0);
+  expect(session.editor.api.string([])).toBe("Original visible words.");
+  expect(session.hasUnsavedChanges()).toBe(false);
 });

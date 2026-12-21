@@ -28,6 +28,7 @@ import { activeStory, inTrash } from "~/story/trash";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
+import { articleDraftKey, documentDraftKey } from "./draft-key";
 import { preventSwitch } from "./history-control";
 import { homeRecents } from "./home-recents";
 import { AppProviders, type AppServices } from "./hooks";
@@ -1131,7 +1132,9 @@ test("an article's first prose is saved before its removal, and an unsaved title
     draft.tf.insertText("It never goes out.");
   });
   // A title typed and refused.
-  const title = services.titleDrafts.of("article:object:lamp");
+  const title = services.titleDrafts.of(
+    articleDraftKey({ kind: "object", id: "lamp" }),
+  );
   await act(async () => {
     title.type("");
     title.commit(() => errAsync({ kind: "read_only" as const }));
@@ -1145,7 +1148,7 @@ test("an article's first prose is saved before its removal, and an unsaved title
       "Save or discard its edited title first.",
     );
     expect(first.problem.blockers).toEqual([
-      { kind: "title", key: "article:object:lamp" },
+      { kind: "title", key: articleDraftKey(LAMP) },
     ]);
   }
   await click(button(view, "Move article to Trash"));
@@ -1425,3 +1428,97 @@ test("removed writing leaves stale links, Drafts, recents, folder and chapter pa
   );
   await until(() => titleOf(view)?.value === "Mara", "the article's document");
 });
+
+for (const looseId of [
+  "article:actor:mara",
+  articleDraftKey(MARA),
+  documentDraftKey(articleDraftKey(MARA)),
+]) {
+  test(`Trash title blockers keep the imported loose ID ${looseId} separate from the article`, async () => {
+    const memory = createMemoryStorage();
+    await seed(memory);
+    (
+      await memory.documents.save({
+        id: looseId,
+        title: "Unrelated loose",
+        content: paragraph("Loose prose"),
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+    const { services } = await renderWorld(memory);
+    const article = services.titleDrafts.of(articleDraftKey(MARA));
+    const loose = services.titleDrafts.of(documentDraftKey(looseId));
+    await act(async () => article.type("Unsaved article"));
+    await act(async () => {
+      expect(
+        (
+          await services.trash.remove(
+            { kind: "document", id: looseId },
+            "Unrelated loose",
+          )
+        ).ok,
+      ).toBe(true);
+      expect((await services.trash.remove(MARA, "Mara")).ok).toBe(false);
+      expect(
+        (await services.trash.restore({ kind: "document", id: looseId })).ok,
+      ).toBe(true);
+      article.discard();
+      loose.type("Unsaved loose");
+      expect(
+        (
+          await services.trash.remove(
+            { kind: "document", id: looseId },
+            "Unrelated loose",
+          )
+        ).ok,
+      ).toBe(false);
+      expect((await services.trash.remove(MARA, "Mara")).ok).toBe(true);
+    });
+    expect(loose.state.get().text).toBe("Unsaved loose");
+  });
+  test(`an article Trash hold never suspends an unrelated editor with ID ${looseId}`, async () => {
+    const memory = createMemoryStorage();
+    await seed(memory);
+    (
+      await memory.documents.save({
+        id: looseId,
+        title: "Unrelated loose",
+        content: paragraph("Loose prose"),
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+    const held = heldAfterMarker(memory, "failed");
+    const { services } = await renderWorld(held.storage);
+    const ownerLease = services.workspace.hold("doc-mara");
+    const looseLease = services.workspace.hold(looseId);
+    const owner = (await ownerLease.session)._unsafeUnwrap();
+    const loose = (await looseLease.session)._unsafeUnwrap();
+    try {
+      await act(async () => {
+        expect((await services.trash.remove(MARA, "Mara")).ok).toBe(true);
+        await services.bible.refresh();
+      });
+      expect(isEditorSuspended(owner.editor)).toBe(true);
+      expect(isEditorSuspended(loose.editor)).toBe(false);
+      expect(services.trash.suspended.get().has(articleDraftKey(MARA))).toBe(
+        true,
+      );
+      expect(
+        services.trash.suspended.get().has(documentDraftKey("doc-mara")),
+      ).toBe(true);
+      expect(
+        services.trash.suspended.get().has(documentDraftKey(looseId)),
+      ).toBe(false);
+      loose.editor.tf.select({ path: [0, 0], offset: 0 });
+      await act(async () => loose.editor.tf.insertText("Still editable. "));
+      expect(loose.editor.api.string([])).toBe("Still editable. Loose prose");
+    } finally {
+      held.release();
+      await act(async () => {
+        await services.bible.refresh();
+        await looseLease.release();
+        await ownerLease.release();
+      });
+    }
+  });
+}

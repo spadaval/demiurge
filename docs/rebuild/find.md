@@ -13,8 +13,12 @@ text, first article prose awaiting adoption and unsaved or failed saves.
 Readers use saved bodies and metadata, even if a draft store contains edits.
 
 `find.search(query, { offset, limit })` is synchronous and reads no storage.
-A browser without `Intl.Segmenter` reports Find unavailable while counts
-retain their existing approximate fallback. A whitespace-only query returns `kind: "blank"`; other whitespace is literal.
+An absent or failing `Intl.Segmenter` reports Find unavailable with no partial
+hits, while counts retain their existing approximate fallback. Construction,
+`segment()` and `containing()` must all work. A known failing implementation
+stays unavailable for the current realm; reloading with working support (or
+replacing that implementation) restores Find. A whitespace-only query returns
+`kind: "blank"`; other whitespace is literal.
 `kind: "unavailable"` has no hits and explains pending reads or failure.
 `kind: "ready"` has `scope`, `saved`, `status`, `complete`, `problems`,
 `affected`, `hits`, `total` and `next`. Zero hits with `complete: true` means
@@ -55,8 +59,16 @@ When there is only a sidebar draft it supplies the name. A replaced stored
 name is not an additional current name. Discard restores the saved fallback.
 New sidebar plans without a current page do not create phantom hits. Metadata
 held only in a component's local state has no shared draft to observe.
-This addition leaves the manuscript download's title checkpoint and all
-count/save safeguards intact.
+Title stores take a typed `DraftKey`, built by `documentDraftKey(id)` or
+`articleDraftKey(subject)` in `app/src/app/draft-key.ts`. The article helper
+remains reexported by `article-drafts.ts`. Both constructors encode the type
+and the complete durable ID as a JSON tuple. Never pass a durable ID or an
+old synthetic `article:kind:id` string directly. An imported document ID may
+itself look like either encoded key; it still denotes a separate document.
+These keys are memory-only and change no world-file or stored IDs. The article
+sheet and a raw view of its linked or pending document use the same article
+draft. Trash blockers, held field/editor views and manuscript title checkpoints
+use the same constructors. This preserves count/save and download safeguards.
 
 Matching uses NFC normalization and locale-independent lowercase, with Greek
 final sigma treated as sigma. It searches literal substrings, including
@@ -82,7 +94,10 @@ and `after` tell the dialog where ellipses belong. Its `matches` are UTF-16
 ranges within the extract, capped at 16 nonoverlapping highlights. Render
 these as text and mark ranges, never as HTML. NFC and case expansion map
 back to the source grapheme. Extract boundaries preserve graphemes, including
-emoji sequences. An individual grapheme longer than the limit can produce
+emoji sequences, even when NFC folding preserves the total string length.
+A long preceding grapheme cannot displace a short match from the excerpt:
+the window restarts at the match when the context budget would hide it.
+An individual grapheme longer than the limit can produce
 an empty excerpt rather than a split character. A match longer than the
 excerpt highlights only its visible portion. `block` is an optional source-map
 navigation hint. A range spanning an omitted note can include the note in
@@ -94,8 +109,15 @@ calling back when the hit is stale. First it checks the current shared view;
 then a fresh shared read checks ownership and version, and it compares the
 page identity, link, membership, permitted metadata, completeness and visible
 body again. It never opens an old document just because an ID survived.
-Unchanged live unsaved hits remain valid across this reread. Replaced, moved,
+Unchanged live unsaved hits remain valid across this reread. A clean active
+writer editor also remains authoritative if a script overwrites its backing
+store directly: this unsupported operation neither replaces nor discards the
+editor, and its visible text remains the searchable text. Ownership and
+version checks still apply. Replaced, moved,
 removed, disputed, changed-version and failed-read results are refused.
+Issued hits and their target, match, extract, highlights and block hint are
+frozen, including nested values. Routing identity is also pinned in the
+service's private issued record, independent of caller-owned routing fields.
 Only exact hit objects issued by this service can activate. Do not copy rows
 into another world's service or navigate after awaiting a boolean result.
 On refusal, rerun the query from the current state and explain that the
@@ -119,13 +141,16 @@ successful saves and typing retain the existing projection cache and storage
 read policy; activation and explicit Refresh perform a coherent read.
 
 `src/find/text.test.ts` and `src/workspace/find.test.ts` cover literal matching,
-source offsets, privacy, field scope, competing drafts, pagination, memory and
+source offsets (including balanced case expansion/contraction and NFC
+graphemes), segmentation capability failures, immutable activation, privacy,
+field scope, competing drafts, pagination, memory and
 fake IndexedDB, active edits/alternatives, save/read failure and recovery,
 first article adoption, membership, activation checks and isolation. The
-million-word fixture has 1,000 scenes. A local Bun run took 210.2 ms to load
-the shared writing view, 4.3 ms for the first common query, 1.2 ms for a rare
-phrase in the last scene, 44.7 ms for 20 repeated common/rare query pairs and
-60.2 ms for 20 edits with queries. One coherent read loaded the view; the
+million-word fixture has 1,000 scenes. The round-2 targeted Bun run took
+208.9 ms to load the shared writing view, 11.2 ms for the first common query,
+1.7 ms for a rare phrase in the last scene, 187.9 ms for 20 repeated
+common/rare query pairs and 53.1 ms for 20 edits with queries. One coherent
+read loaded the view; the
 queries and edits added zero. These are observations, not latency guarantees.
 The existing writing/count/download tests remain the guards for their shared
 invariants. The mission lead owns separate browser integration probes. These

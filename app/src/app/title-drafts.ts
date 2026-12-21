@@ -1,6 +1,7 @@
 import type { ResultAsync } from "neverthrow";
 import { createStore, type Store } from "~/workspace/store";
 import type { CommandError } from "~/workspace/workspace";
+import type { DraftKey } from "./draft-key";
 
 /** What a title field shows over the stored name. */
 export interface TitleDraftState {
@@ -56,12 +57,12 @@ export interface Renamed {
 
 export interface TitleDrafts {
   readonly changed: Store<number>;
-  peek(key: string): TitleDraft | undefined;
+  peek(key: DraftKey): TitleDraft | undefined;
   hasPending(): boolean;
   /** Captures edits without creating drafts. Checks include drafts begun later. */
-  checkpoint(): (key: string) => boolean;
-  /** The draft for `key` (a document ID), the same one each time. */
-  of(key: string): TitleDraft;
+  checkpoint(): (key: DraftKey) => boolean;
+  /** The draft for `key` (a typed record identity), the same one each time. */
+  of(key: DraftKey): TitleDraft;
 }
 
 /**
@@ -70,7 +71,7 @@ export interface TitleDrafts {
  * editor to another pane mounts a new field for the same document.
  */
 export function createTitleDrafts(): TitleDrafts {
-  const drafts = new Map<string, TitleDraft>();
+  const drafts = new Map<DraftKey, TitleDraft>();
   const changed = createStore(0);
   return {
     changed,

@@ -35,6 +35,7 @@ import {
 } from "./article-drafts";
 import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
+import { documentDraftKey } from "./draft-key";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
@@ -338,7 +339,7 @@ function WritableProse({
   // Held by a removal to Trash: nothing more may be written here.
   const suspended = useSuspended([
     articleDraftKey(subject),
-    ...(documentId === undefined ? [] : [documentId]),
+    ...(documentId === undefined ? [] : [documentDraftKey(documentId)]),
   ]);
   // Until the hold follows a change of link, the last one's session isn't
   // this article's prose.

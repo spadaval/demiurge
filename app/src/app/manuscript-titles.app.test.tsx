@@ -9,9 +9,11 @@ import { countedStory, seedCounts } from "~/manuscript/fixtures/counts";
 import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import { loadStory, saveStory } from "~/story/store";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
+import { documentDraftKey } from "./draft-key";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
@@ -106,6 +108,7 @@ async function fixture(
   kind: Kind,
   reader = false,
   deferOpen = false,
+  documentId = "ten",
 ) {
   const base =
     adapter === "memory"
@@ -123,6 +126,21 @@ async function fixture(
       .filter((s) => ["ten", "four", "direct", "loose", "plan"].includes(s.id))
       .map((s) => (s.id === "ten" ? { ...s, id: "scene-ten" } : s)),
   });
+  if (documentId !== "ten") {
+    const original = (await base.documents.load("ten"))._unsafeUnwrap();
+    (
+      await base.documents.save({ ...original, id: documentId })
+    )._unsafeUnwrap();
+    const saved = (await loadStory(base))._unsafeUnwrap();
+    (
+      await saveStory(base, {
+        ...saved,
+        scenes: saved.scenes.map((scene) =>
+          scene.id === "scene-ten" ? { ...scene, documentId } : scene,
+        ),
+      })
+    )._unsafeUnwrap();
+  }
   (
     await base.documents.save({
       id: "four",
@@ -239,7 +257,7 @@ async function fixture(
       if (kind === "scene")
         await router.navigate({
           to: "/doc/$documentId",
-          params: { documentId: "ten" },
+          params: { documentId },
         });
       else if (kind === "book")
         await router.navigate({ to: "/book", search: { id: "first" } });
@@ -304,8 +322,11 @@ async function fixture(
     await until(() =>
       kind === "scene"
         ? !services.bible.edits.pending() &&
-          (!services.titleDrafts.of("ten").hasPending() ||
-            services.titleDrafts.of("ten").state.get().problem !== null)
+          (!services.titleDrafts
+            .of(documentDraftKey(documentId))
+            .hasPending() ||
+            services.titleDrafts.of(documentDraftKey(documentId)).state.get()
+              .problem !== null)
         : !services.manuscriptPages
             .field(kind, kind === "book" ? "first" : "lamp", "title")
             .state.get().saving,
@@ -387,7 +408,7 @@ async function fixture(
       await act(async () => {
         await workspace.commands.closeTab(
           kind === "scene"
-            ? "ten"
+            ? documentId
             : containerTab(kind, kind === "book" ? "first" : "lamp"),
         );
       });
@@ -395,7 +416,8 @@ async function fixture(
     },
     discard: async () => {
       await act(async () => {
-        if (kind === "scene") services.titleDrafts.of("ten").discard();
+        if (kind === "scene")
+          services.titleDrafts.of(documentDraftKey(documentId)).discard();
         else button(view, `Discard ${kind} title`).click();
       });
     },
@@ -532,9 +554,9 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         .field("chapter", "empty", "title")
         .type("EMPTY CHAPTER");
       for (const key of [
-        "four",
-        "plan",
-        "draft",
+        documentDraftKey("four"),
+        documentDraftKey("plan"),
+        documentDraftKey("draft"),
         articleDraftKey({ kind: "entity", id: "wiki" }),
       ])
         f.services.titleDrafts.of(key).type("UNRELATED TITLE");
@@ -549,7 +571,7 @@ for (const adapter of ["memory", "indexeddb"] as const) {
   test(`${adapter}: reader ignores local heading drafts and downloads saved-only without writes`, async () => {
     const f = await fixture(adapter, "chapter", true);
     await act(async () => {
-      f.services.titleDrafts.of("ten").type("UNSAVED SCENE");
+      f.services.titleDrafts.of(documentDraftKey("ten")).type("UNSAVED SCENE");
       f.services.manuscriptPages
         .field("book", "first", "title")
         .type("UNSAVED BOOK");
@@ -936,4 +958,46 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     expect(await f.urls[0]?.text()).toBe(expected);
     expect(f.writes()).toBe(before);
   });
+}
+
+for (const adapter of ["memory", "indexeddb"] as const) {
+  const articleKey = articleDraftKey({ kind: "entity", id: "wiki" });
+  for (const documentId of [
+    "article:entity:wiki",
+    articleKey,
+    documentDraftKey(articleKey),
+  ]) {
+    test(`${adapter}: manuscript title checkpoints follow the actual scene with imported ID ${documentId}`, async () => {
+      const f = await fixture(adapter, "scene", false, false, documentId);
+      await act(async () =>
+        f.services.titleDrafts.of(articleKey).type("UNRELATED ARTICLE"),
+      );
+      await f.download();
+      expect(await f.urls[0]?.text()).toBe(expected);
+      await type(f.input(), "UNSAVED SCENE");
+      await act(async () => f.services.titleDrafts.of(articleKey).discard());
+      await f.download();
+      expect(f.urls).toHaveLength(1);
+      await act(async () =>
+        f.services.titleDrafts.of(documentDraftKey(documentId)).discard(),
+      );
+      await f.download();
+      expect(f.urls).toHaveLength(2);
+      f.holdVersion();
+      await f.download(false);
+      await f.versionStarted.promise;
+      await type(f.input(), "Changed during handoff");
+      await act(async () => {
+        f.services.titleDrafts.of(documentDraftKey(documentId)).discard();
+        f.versionRelease.resolve();
+      });
+      await until(
+        () =>
+          button(f.home(), "Download manuscript").getAttribute(
+            "aria-disabled",
+          ) === "false",
+      );
+      expect(f.urls).toHaveLength(2);
+    });
+  }
 }

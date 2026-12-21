@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { FindText, fold } from "./text";
 
 for (const [text, query, expected] of [
@@ -65,4 +66,63 @@ test("a rare normalized match at the end of a large field maps back without a ch
   expect(source.extract(match, fold("CAFÉ")).text.endsWith("Cafe\u0301")).toBe(
     true,
   );
+});
+
+// Expansion and contraction can cancel in total length in either order.
+for (const pair of ["H\u0331", "J\u030c", "T\u0308", "W\u030a", "Y\u030a"]) {
+  for (const original of [`İ abc ${pair}`, `${pair} abc İ`]) {
+    for (const [query, expected] of [
+      ["abc", "abc"],
+      ["i\u0307", "İ"],
+      [fold(pair), pair],
+    ] as const) {
+      test(`balanced case mapping: ${original} / ${query}`, () => {
+        const source = new FindText(original);
+        const match = source.first(fold(query));
+        if (!match) throw Error("Missing match");
+        expect(original.slice(match.start, match.end)).toBe(expected);
+        const extract = source.extract(match, fold(query));
+        const highlight = extract.matches[0];
+        assert(highlight);
+        expect(extract.text.slice(highlight.start, highlight.end)).toBe(
+          expected,
+        );
+        expect(extract.start + highlight.start).toBe(match.start);
+      });
+    }
+  }
+}
+for (const [token, query] of [
+  ["👋🏽", "👋"],
+  ["❤️‍🔥", "🔥"],
+  ["👩‍🚀", "🚀"],
+  ["x\u0301", "x"],
+  ["à\u0315", "à"],
+] as const) {
+  test(`NFC matches preserve graphemes: ${token}`, () => {
+    const original = `Here ${token} now`;
+    const source = new FindText(original);
+    const match = source.first(fold(query));
+    expect(match).toEqual({ start: 5, end: 5 + token.length });
+    assert(match);
+    const extract = source.extract(match, fold(query));
+    expect(
+      extract.matches.map((m) => extract.text.slice(m.start, m.end)),
+    ).toEqual([token]);
+  });
+}
+test("a long preceding grapheme cannot crowd a short match out of its extract", () => {
+  const original = `a${"\u0301".repeat(200)}${" ".repeat(38)}𐐀`;
+  const source = new FindText(original);
+  const match = source.first(fold("𐐨"));
+  expect(match).toEqual({ start: 239, end: 241 });
+  assert(match);
+  const extract = source.extract(match, fold("𐐨"));
+  expect(extract.text.length).toBeLessThanOrEqual(240);
+  expect(
+    extract.matches.map((m) => extract.text.slice(m.start, m.end)),
+  ).toEqual(["𐐀"]);
+  const highlight = extract.matches[0];
+  assert(highlight);
+  expect(extract.start + highlight.start).toBe(239);
 });

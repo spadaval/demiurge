@@ -24,7 +24,6 @@ import {
 } from "~/editor/document-editor";
 import type { JsonValue, StoredDocument } from "~/storage/types";
 import type { ArticleRef } from "~/story/commands";
-import { formatRef } from "~/story/refs";
 import {
   addArticleDocument,
   articleDocument,
@@ -36,25 +35,20 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store, type WritableStore } from "~/workspace/store";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
+import { articleDraftKey } from "./draft-key";
 import {
   describeCommandError,
   describeReadOnly,
   describeSaveStatus,
 } from "./environment";
 
+export { articleDraftKey } from "./draft-key";
+
 /** An actor, object or entity: a record that is a World Wiki article. */
 export type ArticleSubject = ArticleRef;
 
 export const isArticleSubject = (ref: Ref): ref is ArticleSubject =>
   ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity";
-
-/**
- * An article's key for what is kept per article across panes: its title
- * draft and its first prose. It is the record's, not its document's, which
- * the article may not have yet.
- */
-export const articleDraftKey = (subject: ArticleSubject) =>
-  `article:${formatRef(subject)}`;
 
 export interface ArticleDrafts {
   /** In-memory first prose, including the gap before session adoption. */

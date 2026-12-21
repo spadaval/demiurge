@@ -4,6 +4,7 @@ import {
   type WritingMetadataSource,
 } from "~/workspace/writing-metadata";
 import { articleDraftKey } from "./article-drafts";
+import { documentDraftKey } from "./draft-key";
 import type { AppServices } from "./hooks";
 import type { PageField } from "./page-field";
 
@@ -40,9 +41,9 @@ export function createWritingMetadata({
         page.kind === "article"
           ? articleDraftKey(page.ref)
           : page.kind === "draft"
-            ? page.id
+            ? documentDraftKey(page.id)
             : page.kind === "scene" && page.body.kind === "ready"
-              ? page.body.documentId
+              ? documentDraftKey(page.body.documentId)
               : null;
       const title = key === null ? undefined : titleDrafts.peek(key);
       const titleState = title?.state.get();
