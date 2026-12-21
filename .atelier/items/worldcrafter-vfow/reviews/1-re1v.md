@@ -64,5 +64,6 @@ In multi-paragraph documents, this breaks normal editing and block alternative s
 ## Finding 2: Useful: Disabled first-article toolbar buttons expose dangling `aria-controls` before the session opens
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 9986bf3 and verified in 2-906e. Disabled controls omit aria-controls until the panels exist. Six local Chromium keyboard trials at 320, 860 and 1,400 px verified the targets on both sides of the first save.
 
 In `app/src/app/document-tools.tsx:38-61`, while `session === null` (before the article's first save), the four disabled buttons set `aria-controls={id + i}` even though the panel `<div id={id + i}>` elements are gated behind `{session && ...}` and not yet rendered in the DOM. Setting `aria-controls={session ? id + i : undefined}` avoids dangling ARIA references before the first save without affecting layout.
