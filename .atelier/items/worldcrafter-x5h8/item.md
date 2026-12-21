@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x5h8
 title: Start a scene on its page in the chosen book or chapter
-status: building
+status: in_review
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
