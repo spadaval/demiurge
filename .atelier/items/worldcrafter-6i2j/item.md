@@ -11,6 +11,7 @@ blocked_by:
 - worldcrafter-vfow
 implementers:
 - thread:delegated-task:command%3Amcp%3Abadcd87d-f73e-46ce-92ad-4b44a3d2e621%3Adelegate-task%3A0b76bba2-bd63-4d1b-b555-aa3e7dc862b2
+- thread:delegated-task:command%3Amcp%3Aa5f09bae-78c8-400b-92e2-9d5c68b96ce5%3Adelegate-task%3A2263743d-e231-4f2e-a001-2fd23d78bd19
 ready: null
 trivial: null
 caused_by: null
