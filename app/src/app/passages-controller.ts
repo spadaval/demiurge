@@ -27,12 +27,13 @@ import { canonicalize } from "~/content/canonicalize";
 import { type Inline, type TopBlock, validateDocument } from "~/content/schema";
 import {
   type BoundaryChange,
+  type PassageHooks,
   PassagePlugin,
   type PassageTransition,
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
-import type { AnnotationRecord } from "~/storage/types";
+import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
@@ -498,6 +499,13 @@ function moveBlockBoundary(
   ids: readonly string[],
   change: BoundaryChange,
 ): readonly string[] {
+  if (change.kind === "remove_empty") {
+    // A missing sole block remains a fence: replacing it must refuse rather
+    // than consume a neighbour. Undo restores the batch's exact prior scope.
+    return ids.length > 1 && ids.includes(change.blockId)
+      ? ids.filter((id) => id !== change.blockId)
+      : ids;
+  }
   const { whole, left, right } = change;
   const index = ids.indexOf(change.kind === "split" ? whole.id : left.id);
   if (index === -1) return ids;
@@ -520,6 +528,7 @@ function moveInlineBoundary(
   text: string,
   change: BoundaryChange,
 ): InlineBranchScope {
+  if (change.kind === "remove_empty") return scope;
   const { whole, left, right } = change;
   const source =
     change.kind === "split" ? whole : scope.blockId === left.id ? left : right;
@@ -570,6 +579,16 @@ function createPassagesController(
   let unreadableBranches: string | undefined;
   let loadStatus: "loading" | "ready" | "error" = "loading";
   let loadError: string | null = null;
+  let storageError: StorageError | null = null;
+  let disposed = false;
+  // Keep semantic transitions in order, rather than guessing from the final
+  // paragraph IDs. Undo, paste and a split at zero can all reuse an ID.
+  const deferred: Array<() => void> = [];
+  const afterLoad = (action: () => void) => {
+    if (disposed) return;
+    if (loadStatus !== "ready") deferred.push(action);
+    else action();
+  };
   let revision = 0;
   let pendingDirtyBeats = false;
   let pendingDirtyBranches = false;
@@ -586,6 +605,8 @@ function createPassagesController(
   const refreshReadings = () => {
     if (
       !hasBranchesRecord ||
+      loadStatus !== "ready" ||
+      disposed ||
       unreadableBranches !== undefined ||
       session.readOnly ||
       lastReadTree === session.editor.children
@@ -647,7 +668,7 @@ function createPassagesController(
     tracked.clear();
     if (readingsDirty) branchesData = { ...branchesData, branches };
   };
-  session.onSaving(() => {
+  const stopReadings = session.onSaving(() => {
     refreshReadings();
     if (!readingsDirty) return null;
     readingsDirty = false;
@@ -656,6 +677,11 @@ function createPassagesController(
       branchesData,
       session.now(),
     );
+  });
+  const stopAnchors = session.onSaving(() => {
+    if (!pendingDirtyBeats || unreadableBeats !== undefined) return null;
+    pendingDirtyBeats = false;
+    return serializeBeatsRecord(session.documentId, beatsData, session.now());
   });
 
   function trackEdit(
@@ -754,7 +780,7 @@ function createPassagesController(
     readonly beats?: boolean;
     readonly branches?: boolean;
   }): Promise<Result<void, PassageError>> => {
-    if (session.readOnly) return err({ kind: "read_only" });
+    if (session.readOnly || disposed) return err({ kind: "read_only" });
     const annotations: AnnotationRecord[] = [];
     const now = session.now();
     if (flags.beats) {
@@ -793,7 +819,7 @@ function createPassagesController(
     readonly beats?: boolean;
     readonly branches?: boolean;
   }) => {
-    if (session.readOnly) return;
+    if (session.readOnly || disposed) return;
     if (flags.beats && unreadableBeats === undefined) pendingDirtyBeats = true;
     if (flags.branches && unreadableBranches === undefined) {
       pendingDirtyBranches = true;
@@ -802,6 +828,7 @@ function createPassagesController(
     flushScheduled = true;
     const job = Promise.resolve().then(async () => {
       flushScheduled = false;
+      if (disposed) return;
       const writeBeats = pendingDirtyBeats;
       const writeBranches = pendingDirtyBranches;
       pendingDirtyBeats = false;
@@ -885,15 +912,58 @@ function createPassagesController(
     return changed;
   };
 
+  // History stores scope ownership, not a guessed inverse split. Snapshots
+  // live only on the editor's bounded undo batches; stored formats stay intact.
+  type ScopeSnapshot = readonly {
+    id: string;
+    scope: BranchScope;
+    text?: string;
+  }[];
+  const scopeSnapshots = new WeakMap<object, ScopeSnapshot>();
+
   // Register PassagePlugin hooks on this session's editor.
-  session.editor.setOptions(PassagePlugin, {
+  const passageOptions: { hooks: PassageHooks } = {
     hooks: {
+      captureScopes: (snapshot) => {
+        scopeSnapshots.set(
+          snapshot,
+          branchesData.branches.map((branch) => {
+            if (branch.kind === "blocks")
+              return { id: branch.id, scope: branch.scope };
+            const current = branch.versions.find(
+              (v) => v.id === branch.activeVersionId,
+            );
+            return {
+              id: branch.id,
+              scope: branch.scope,
+              text:
+                tracked.get(branch.id) ??
+                (current ? inlinesText(current.inlines) : ""),
+            };
+          }),
+        );
+      },
+      restoreScopes: (snapshot) => {
+        const saved = scopeSnapshots.get(snapshot);
+        if (!saved) return;
+        transformBranches((branch) => {
+          const entry = saved.find((item) => item.id === branch.id);
+          if (!entry) return branch;
+          if (branch.kind === "blocks" && entry.scope.kind === "blocks")
+            return { ...branch, scope: entry.scope };
+          if (branch.kind === "inline" && entry.scope.kind === "inline") {
+            if (entry.text !== undefined) tracked.set(branch.id, entry.text);
+            return { ...branch, scope: entry.scope };
+          }
+          return branch;
+        });
+      },
       hasAnchors: () => hasBeatsRecord && unreadableBeats === undefined,
-      getAnchor: (blockId) =>
-        blockId in beatsData.anchors ? beatsData.anchors[blockId] : undefined,
-      assignAnchor: (blockId, beatId) => {
-        if (unreadableBeats !== undefined) return;
+      inheritAnchor: (blockId, sourceId) => {
+        if (!hasBeatsRecord || unreadableBeats !== undefined) return;
         if (blockId in beatsData.anchors) return;
+        const beatId = sourceId === null ? null : beatsData.anchors[sourceId];
+        if (beatId === undefined) return;
         beatsData = {
           ...beatsData,
           anchors: { ...beatsData.anchors, [blockId]: beatId },
@@ -1069,14 +1139,34 @@ function createPassagesController(
         }
       },
     },
+  };
+  const hooks = passageOptions.hooks;
+  session.editor.setOptions(PassagePlugin, {
+    hooks: {
+      ...hooks,
+      hasAnchors: () => loadStatus !== "ready" || hooks.hasAnchors(),
+      hasInlineReadings: () =>
+        loadStatus !== "ready" || hooks.hasInlineReadings(),
+      captureScopes: (...args) =>
+        afterLoad(() => hooks.captureScopes?.(...args)),
+      restoreScopes: (...args) =>
+        afterLoad(() => hooks.restoreScopes?.(...args)),
+      inheritAnchor: (...args) => afterLoad(() => hooks.inheritAnchor(...args)),
+      onBoundary: (...args) => afterLoad(() => hooks.onBoundary?.(...args)),
+      onRename: (...args) => afterLoad(() => hooks.onRename?.(...args)),
+      onTransition: (...args) => afterLoad(() => hooks.onTransition?.(...args)),
+      onTextEdit: (...args) => afterLoad(() => hooks.onTextEdit?.(...args)),
+    },
   });
 
   // Initial load from StorageAdapter.annotations
-  const initialLoad = (async () => {
+  const loadAnnotations = async () => {
     const result = await session.connection.run((storage) =>
       storage.annotations.listForDocument(session.documentId),
     );
+    if (disposed) return;
     if (result.isErr()) {
+      storageError = result.error;
       loadStatus = "error";
       loadError =
         result.error.kind === "failure"
@@ -1136,14 +1226,33 @@ function createPassagesController(
 
     loadStatus = "ready";
     loadError = null;
+    storageError = null;
+    for (const action of deferred.splice(0)) action();
     refreshReadings();
     emit();
-  })();
+  };
+  const initialLoad = loadAnnotations();
+  const stopPreparing = session.beforeSaving(async () => {
+    await initialLoad;
+    // A later save retries the failed metadata read, retaining all edits.
+    if (storageError !== null) await loadAnnotations();
+    return storageError === null ? ok(undefined) : err(storageError);
+  });
+  session.onDispose(() => {
+    disposed = true;
+    deferred.length = 0;
+    session.editor.setOption(PassagePlugin, "hooks", null);
+    stopReadings();
+    stopAnchors();
+    stopPreparing();
+  });
 
   const guardWritable = (
     check: "beats" | "branches" | "both",
   ): PassageError | null => {
-    if (session.readOnly) return { kind: "read_only" };
+    if (session.readOnly || disposed) return { kind: "read_only" };
+    if (loadStatus === "error")
+      return { kind: "storage", message: loadError ?? "Cannot read passages." };
     refreshReadings();
     if (
       (check === "beats" || check === "both") &&
@@ -1438,14 +1547,16 @@ function createPassagesController(
       targetVersion.blocks,
     ) as unknown as Descendant[];
 
-    session.editor.tf.withNewBatch(() => {
-      session.editor.tf.withoutNormalizing(() => {
-        // Remove first within this unnormalised batch so a revision
-        // sharing IDs with its Original can return those exact IDs.
-        for (let i = removeCount - 1; i >= 0; i--) {
-          session.editor.tf.removeNodes({ at: [startIdx + i] });
-        }
-        session.editor.tf.insertNodes(replacementNodes, { at: [startIdx] });
+    withVersionReplacement(session.editor, () => {
+      session.editor.tf.withNewBatch(() => {
+        session.editor.tf.withoutNormalizing(() => {
+          // Remove first within this unnormalised batch so a revision
+          // sharing IDs with its Original can return those exact IDs.
+          for (let i = removeCount - 1; i >= 0; i--) {
+            session.editor.tf.removeNodes({ at: [startIdx + i] });
+          }
+          session.editor.tf.insertNodes(replacementNodes, { at: [startIdx] });
+        });
       });
     });
 

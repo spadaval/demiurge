@@ -497,6 +497,12 @@ test("typing at every step of an article's first save keeps every key in one foc
     notes: "",
   });
   await openArticle(view, router);
+  const toolbar = view.querySelector(".article-prose .document-toolbar");
+  const status = view.querySelector(".article-prose .article-status");
+  expect(toolbar?.querySelectorAll("button")).toHaveLength(4);
+  expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(4);
+  expect(toolbar?.querySelectorAll("button[aria-controls]")).toHaveLength(0);
+  expect(status).not.toBeNull();
   const field = view.querySelector<HTMLElement>(".article-prose .prose");
   if (!field) throw new Error("no prose to write in");
   await act(async () => field.focus());
@@ -515,6 +521,12 @@ test("typing at every step of an article's first save keeps every key in one foc
     const fields = view.querySelectorAll(".article-prose .prose");
     expect(fields, step).toHaveLength(1);
     expect(fields[0], step).toBe(field);
+    expect(view.querySelector(".article-prose .document-toolbar"), step).toBe(
+      toolbar,
+    );
+    expect(view.querySelector(".article-prose .article-status"), step).toBe(
+      status,
+    );
     expect(field.getAttribute("contenteditable"), step).toBe("true");
     expect(document.activeElement, step).toBe(field);
   };
@@ -550,6 +562,7 @@ test("typing at every step of an article's first save keeps every key in one foc
   await until(() => workspace.loaded.get().size === 1, "the session");
   await typeHere(" wheel.");
   oneFocusedEditor("once the session is open");
+  expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(0);
   const session = workspace.session(documentOf() ?? "");
   expect(session?.editor).toBe(editor);
   expect(editor.selection?.focus).toEqual({ path: [1, 0], offset: 12 });
@@ -565,6 +578,99 @@ test("typing at every step of an article's first save keeps every key in one foc
       block.children.map((leaf) => leaf.text).join(""),
     ),
   ).toEqual(["Grey stone.", "Gulls wheel."]);
+});
+
+test("first-write failure and retry keep the article controls, editor and every word", async () => {
+  const memory = createMemoryStorage();
+  let failures = 2;
+  const storage: StorageAdapter = {
+    ...memory,
+    // The connection reopens this fault-injection adapter after an abort.
+    close: () => {},
+    batch: (writes) => {
+      if (failures > 0 && writes.some((w) => w.kind === "saveDocument")) {
+        failures--;
+        return errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "Aborted first write",
+          cause: null,
+        });
+      }
+      return memory.batch(writes);
+    },
+  };
+  const { view, services, router, workspace } = await renderWorld(storage);
+  await run(services, {
+    type: "addEntity",
+    id: "saltcombe",
+    name: "Saltcombe",
+    kind: "place",
+    notes: "",
+  });
+  await openArticle(view, router);
+  await run(services, {
+    type: "updateEntity",
+    id: "saltcombe",
+    name: "Saltcombe and the very long coast beyond the northern storm front",
+  });
+  const toolbar = view.querySelector(".article-prose .document-toolbar");
+  const status = view.querySelector(".article-prose .article-status");
+  const field = view.querySelector<HTMLElement>(".article-prose .prose");
+  const editor = services.articleDrafts.editor(PLACE);
+  await act(async () => {
+    field?.focus();
+    editor.tf.select({ path: [0, 0], offset: 0 });
+    editor.tf.insertText("S");
+  });
+  await until(
+    () => view.textContent?.includes("Aborted first write") ?? false,
+    "first-write refusal",
+  );
+  expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
+  expect(view.querySelector(".article-prose .document-toolbar")).toBe(toolbar);
+  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(document.activeElement).toBe(field);
+  await act(async () => editor.tf.insertText("torm front."));
+  await act(() => workspace.flushAll());
+  await until(
+    () => workspace.loaded.get().size === 1,
+    "the retried article session",
+  );
+  expect(view.querySelector(".article-prose .prose")).toBe(field);
+  expect(view.querySelector(".article-prose .document-toolbar")).toBe(toolbar);
+  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(document.activeElement).toBe(field);
+  expect(editor.selection?.focus).toEqual({ path: [0, 0], offset: 12 });
+  const documents = (await memory.documents.list())._unsafeUnwrap();
+  expect(documents).toHaveLength(1);
+  expect(
+    JSON.stringify(
+      (await memory.documents.load(documents[0]?.id ?? ""))._unsafeUnwrap()
+        .content,
+    ),
+  ).toContain("Storm front.");
+  expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+  for (const title of [
+    "Outline & versions",
+    "Write & revise",
+    "Links & citations",
+    "Bookkeeping",
+  ]) {
+    const control = button(toolbar as HTMLElement, title);
+    expect(control.disabled).toBe(false);
+    expect(control.tabIndex).toBe(0);
+    await act(async () => {
+      control.focus();
+      control.click();
+    });
+    expect(document.activeElement).toBe(control);
+    expect(control.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      document.getElementById(control.getAttribute("aria-controls") ?? "")
+        ?.hidden,
+    ).toBe(false);
+  }
 });
 
 test("moving an article to another pane during its first save loses nothing", async () => {

@@ -4056,6 +4056,7 @@ form.settings .settings-actions {
 }
 
 .article-status {
+  min-height: 1lh;
   position: absolute;
   top: 4px;
   right: calc(100% + 22px);
@@ -4818,7 +4819,10 @@ form.settings .settings-actions {
   color: var(--ink-2);
   cursor: pointer;
 }
-.document-toolbar button:hover,
+.document-toolbar button:disabled {
+  cursor: default;
+}
+.document-toolbar button:hover:not(:disabled),
 .document-toolbar button[aria-expanded="true"] {
   color: var(--accent);
   border-color: currentColor;

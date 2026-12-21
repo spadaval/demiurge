@@ -1,5 +1,6 @@
-import { errAsync, okAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, type Result, type ResultAsync } from "neverthrow";
 import type { Value } from "platejs";
+import { getPassagesController } from "~/app/passages-controller";
 import { canonicalize } from "~/content/canonicalize";
 import { type ContentError, validateDocument } from "~/content/schema";
 import {
@@ -129,6 +130,10 @@ export interface DocumentSession {
   /** Capture editor metadata in the same batch as the exact content it describes.
    * Called even if flush runs before Slate's deferred change notification. */
   onSaving(collect: () => AnnotationRecord | null): () => void;
+  /** Prepare sidecars before capturing content. A failed read must not save
+   * edits whose anchor transitions have not been resolved yet. */
+  beforeSaving(prepare: () => Promise<Result<void, StorageError>>): () => void;
+  onDispose(cleanup: () => void): () => void;
   hasUnsavedChanges(): boolean;
   /** Stops saving. Call `flush` first. */
   dispose(): void;
@@ -281,6 +286,8 @@ function createSession(
 
   /** Sidecar writes waiting for the next successful save. */
   const collectors = new Set<() => AnnotationRecord | null>();
+  const preparations = new Set<() => Promise<Result<void, StorageError>>>();
+  const cleanups = new Set<() => void>();
   const pendingAnnotations = new Map<string, AnnotationRecord>();
   /** Compared by identity, so a request made during a save isn't lost. */
   let pendingSnapshot: { reason: SnapshotReason } | null = null;
@@ -316,6 +323,16 @@ function createSession(
   };
 
   const saveOnce = async (): Promise<SaveStatus> => {
+    for (const prepare of preparations) {
+      const prepared = await prepare();
+      if (disposed) return status.get();
+      if (prepared.isErr()) {
+        const result: SaveStatus = { kind: "failed", error: prepared.error };
+        status.set(result);
+        schedule(options.retryDelayMs);
+        return result;
+      }
+    }
     noticeChanges();
     const writing = version;
     const content = validateDocument(canonicalize(editor.children));
@@ -431,7 +448,7 @@ function createSession(
     changed();
   }
 
-  return {
+  const session: DocumentSession = {
     documentId: stored.id,
     editor,
     connection,
@@ -450,6 +467,14 @@ function createSession(
       collectors.add(collect);
       return () => collectors.delete(collect);
     },
+    beforeSaving(prepare) {
+      preparations.add(prepare);
+      return () => preparations.delete(prepare);
+    },
+    onDispose(cleanup) {
+      cleanups.add(cleanup);
+      return () => cleanups.delete(cleanup);
+    },
     saveWith(writes) {
       if (readOnly || disposed) return Promise.resolve(status.get());
       for (const annotation of writes.annotations ?? []) {
@@ -461,10 +486,20 @@ function createSession(
     },
     hasUnsavedChanges,
     dispose() {
+      if (disposed) return;
       disposed = true;
       cancelTimer();
+      for (const cleanup of cleanups) cleanup();
+      cleanups.clear();
+      preparations.clear();
+      collectors.clear();
+      editor.setOption(ChangePlugin, "onChange", () => {});
     },
   };
+  // Tracking belongs to the writer's lifetime, including a first article's
+  // adopted editor. Scratchpad has its own tools and never owns passages.
+  if (!readOnly && !isScratchpadId(stored.id)) getPassagesController(session);
+  return session;
 }
 
 /** Reports `editor`'s changes to the session taking it over, and no one else. */

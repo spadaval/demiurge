@@ -38,17 +38,26 @@ export type PassageTransition =
 export type Paragraph = { readonly id: string; readonly text: string };
 export type BoundaryChange =
   | { kind: "split"; whole: Paragraph; left: Paragraph; right: Paragraph }
-  | { kind: "merge"; whole: Paragraph; left: Paragraph; right: Paragraph };
+  | { kind: "merge"; whole: Paragraph; left: Paragraph; right: Paragraph }
+  | { kind: "remove_empty"; blockId: string };
+
+/** Opaque scope state, resolved by the controller even if its read is held. */
+export type PassageScopeSnapshot = object;
+interface ScopeHistory {
+  before: PassageScopeSnapshot;
+  after: PassageScopeSnapshot;
+}
 
 export interface PassageHooks {
   /** Whether beat anchors are active for this document. */
   readonly hasAnchors: () => boolean;
-  /** Returns the current anchor for `blockId`, or `undefined` if not in map. */
-  readonly getAnchor: (blockId: string) => string | null | undefined;
-  /** Assigns an anchor for a newly created top-level block ID. */
-  readonly assignAnchor: (blockId: string, beatId: string | null) => void;
+  /** Inherit only if the target has no assignment. Keep the source ID so
+   * the controller can resolve edits made while annotations are loading. */
+  readonly inheritAnchor: (blockId: string, sourceId: string | null) => void;
   readonly onBoundary?: (change: BoundaryChange) => void;
   readonly onRename?: (previous: string, next: string) => void;
+  readonly captureScopes?: (snapshot: PassageScopeSnapshot) => void;
+  readonly restoreScopes?: (snapshot: PassageScopeSnapshot) => void;
   /** Notifies when undo or redo replays a tagged passage transition batch. */
   readonly onTransition?: (
     direction: "undo" | "redo",
@@ -72,9 +81,11 @@ export interface PassagePluginOptions {
 }
 
 const TRANSITION_KEY = "wcPassageTransition" as const;
+const SCOPES_KEY = "wcPassageScopes" as const;
 
 type TaggedBatch = {
   [TRANSITION_KEY]?: PassageTransition;
+  [SCOPES_KEY]?: ScopeHistory;
 };
 
 /**
@@ -154,7 +165,160 @@ export const PassagePlugin = createSlatePlugin({
       return node && id ? { id, text: NodeApi.string(node) } : null;
     };
     let insertingData = 0;
-    let lastRemoved: { index: number; anchor: string | null } | null = null;
+    let lastRemoved: { index: number; sourceId: string | null } | null = null;
+
+    const applyPassageOperation: typeof apply = (operation) => {
+      const hooks = getOptions().hooks;
+      if (!hooks || replacing.has(editor)) {
+        lastRemoved = null;
+        apply(operation);
+        return;
+      }
+      if (
+        (operation.type === "insert_text" ||
+          operation.type === "remove_text" ||
+          operation.type === "insert_node" ||
+          operation.type === "remove_node") &&
+        operation.path.length > 1 &&
+        hooks.hasInlineReadings()
+      ) {
+        const block = paragraph(operation.path[0] ?? 0);
+        const prefix = offsetBefore(editor, operation.path);
+        if (block && prefix !== null) {
+          const isText =
+            operation.type === "insert_text" ||
+            operation.type === "remove_text";
+          const text = isText ? operation.text : NodeApi.string(operation.node);
+          const inserting =
+            operation.type === "insert_text" ||
+            operation.type === "insert_node";
+          if (text.length)
+            hooks.onTextEdit?.(
+              block.id,
+              block.text,
+              prefix + (isText ? operation.offset : 0),
+              inserting ? 0 : text.length,
+              inserting ? text : "",
+            );
+        }
+      }
+      if (editor.operations.length === 0) {
+        lastRemoved = null;
+      }
+      if (operation.type === "split_node" && operation.path.length === 1) {
+        const index = operation.path[0];
+        const whole = index === undefined ? null : paragraph(index);
+        lastRemoved = null;
+        apply(operation);
+        if (index !== undefined) {
+          const firstId = topBlockId(editor, index);
+          const secondId = topBlockId(editor, index + 1);
+          if (firstId !== null && secondId !== null) {
+            if (hooks.hasAnchors()) {
+              hooks.inheritAnchor(secondId, firstId);
+              hooks.inheritAnchor(firstId, secondId);
+            }
+            const left = paragraph(index);
+            const right = paragraph(index + 1);
+            if (whole && left && right)
+              hooks.onBoundary?.({ kind: "split", whole, left, right });
+          }
+        }
+        return;
+      }
+
+      if (operation.type === "merge_node" && operation.path.length === 1) {
+        const index = operation.path[0] ?? 0;
+        const left = paragraph(index - 1);
+        const right = paragraph(index);
+        lastRemoved = null;
+        apply(operation);
+        const whole = paragraph(index - 1);
+        if (whole && left && right)
+          hooks.onBoundary?.({ kind: "merge", whole, left, right });
+        return;
+      }
+      if (
+        operation.type === "set_node" &&
+        operation.path.length === 1 &&
+        "id" in operation.newProperties
+      ) {
+        const index = operation.path[0] ?? 0;
+        const before = topBlockId(editor, index);
+        apply(operation);
+        const after = topBlockId(editor, index);
+        if (before && after && before !== after)
+          hooks.onRename?.(before, after);
+        return;
+      }
+      if (insertingData > 0) {
+        apply(operation);
+        return;
+      }
+
+      if (operation.type === "remove_node" && operation.path.length === 1) {
+        const index = operation.path[0];
+        const removed = index === undefined ? null : paragraph(index);
+        if (index !== undefined && hooks.hasAnchors()) {
+          const id = topBlockId(editor, index);
+          lastRemoved = { index, sourceId: id };
+        }
+        apply(operation);
+        // Removing a blank changes only its owner's scope. It is not
+        // a merge with whichever neighbour happens to survive.
+        if (removed?.text === "")
+          hooks.onBoundary?.({ kind: "remove_empty", blockId: removed.id });
+        return;
+      }
+
+      if (
+        operation.type === "move_node" &&
+        operation.path.length === 2 &&
+        operation.newPath.length === 1
+      ) {
+        const parentIndex = operation.path[0];
+        const destIndex = operation.newPath[0];
+        let parentId: string | null = null;
+        if (parentIndex !== undefined && hooks.hasAnchors()) {
+          parentId = topBlockId(editor, parentIndex);
+        }
+        lastRemoved = null;
+        apply(operation);
+        if (destIndex !== undefined && hooks.hasAnchors()) {
+          const liftedId = topBlockId(editor, destIndex);
+          if (liftedId !== null) hooks.inheritAnchor(liftedId, parentId);
+        }
+        return;
+      }
+
+      if (operation.type === "insert_node" && operation.path.length === 1) {
+        const index = operation.path[0];
+        const replacementSource =
+          lastRemoved !== null && lastRemoved.index === index
+            ? lastRemoved.sourceId
+            : undefined;
+        lastRemoved = null;
+        apply(operation);
+        if (index !== undefined && hooks.hasAnchors()) {
+          const insertedId = topBlockId(editor, index);
+          if (insertedId !== null) {
+            if (replacementSource !== undefined) {
+              hooks.inheritAnchor(insertedId, replacementSource);
+            } else {
+              const neighborIndex = index > 0 ? index - 1 : 1;
+              const neighborId = topBlockId(editor, neighborIndex);
+              hooks.inheritAnchor(insertedId, neighborId);
+            }
+          }
+        }
+        return;
+      }
+
+      if (operation.type !== "set_selection") {
+        lastRemoved = null;
+      }
+      apply(operation);
+    };
 
     return {
       api: {
@@ -170,13 +334,13 @@ export const PassagePlugin = createSlatePlugin({
             insertData(dataTransfer);
             return;
           }
-          let targetAnchor: string | null = null;
+          let targetId: string | null = null;
           if (editor.selection) {
             const start = RangeApi.start(editor.selection);
             const startIndex = start.path[0];
             if (startIndex !== undefined) {
               const id = topBlockId(editor, startIndex);
-              if (id !== null) targetAnchor = hooks.getAnchor(id) ?? null;
+              targetId = id;
             }
           }
           insertingData++;
@@ -188,208 +352,66 @@ export const PassagePlugin = createSlatePlugin({
           if (insertingData === 0 && hooks.hasAnchors()) {
             for (let i = 0; i < editor.children.length; i++) {
               const id = topBlockId(editor, i);
-              if (id !== null && hooks.getAnchor(id) === undefined) {
-                hooks.assignAnchor(id, targetAnchor);
-              }
+              if (id !== null) hooks.inheritAnchor(id, targetId);
             }
           }
         },
 
         apply(operation) {
           const hooks = getOptions().hooks;
-          if (!hooks) {
-            apply(operation);
-            return;
-          }
-          if (
-            (operation.type === "insert_text" ||
-              operation.type === "remove_text" ||
-              operation.type === "insert_node" ||
-              operation.type === "remove_node") &&
-            operation.path.length > 1 &&
+          // Capture the whole history batch, including text edits. Inverting
+          // a merge cannot tell an unrelated blank from a branch-owned split.
+          // Keep references so a delayed annotation read can fill them later.
+          const saving =
+            hooks &&
             !replacing.has(editor) &&
-            hooks.hasInlineReadings()
-          ) {
-            const block = paragraph(operation.path[0] ?? 0);
-            const prefix = offsetBefore(editor, operation.path);
-            if (block && prefix !== null) {
-              const isText =
-                operation.type === "insert_text" ||
-                operation.type === "remove_text";
-              const text = isText
-                ? operation.text
-                : NodeApi.string(operation.node);
-              const inserting =
-                operation.type === "insert_text" ||
-                operation.type === "insert_node";
-              if (text.length)
-                hooks.onTextEdit?.(
-                  block.id,
-                  block.text,
-                  prefix + (isText ? operation.offset : 0),
-                  inserting ? 0 : text.length,
-                  inserting ? text : "",
-                );
+            operation.type !== "set_selection" &&
+            editor.api.isSaving() !== false;
+          const before: PassageScopeSnapshot = {};
+          if (saving) hooks.captureScopes?.(before);
+          applyPassageOperation(operation);
+          if (saving) {
+            const batch = editor.history.undos.at(-1) as
+              | TaggedBatch
+              | undefined;
+            if (batch) {
+              const after: PassageScopeSnapshot = {};
+              hooks.captureScopes?.(after);
+              batch[SCOPES_KEY] = {
+                before: batch[SCOPES_KEY]?.before ?? before,
+                after,
+              };
             }
           }
-          if (editor.operations.length === 0) {
-            lastRemoved = null;
-          }
-          if (operation.type === "split_node" && operation.path.length === 1) {
-            const index = operation.path[0];
-            const whole = index === undefined ? null : paragraph(index);
-            lastRemoved = null;
-            apply(operation);
-            if (index !== undefined) {
-              const firstId = topBlockId(editor, index);
-              const secondId = topBlockId(editor, index + 1);
-              if (firstId !== null && secondId !== null) {
-                if (hooks.hasAnchors()) {
-                  const firstAnchor = hooks.getAnchor(firstId);
-                  const secondAnchor = hooks.getAnchor(secondId);
-                  if (firstAnchor !== undefined && secondAnchor === undefined) {
-                    hooks.assignAnchor(secondId, firstAnchor);
-                  } else if (
-                    secondAnchor !== undefined &&
-                    firstAnchor === undefined
-                  ) {
-                    hooks.assignAnchor(firstId, secondAnchor);
-                  }
-                }
-                const left = paragraph(index);
-                const right = paragraph(index + 1);
-                if (whole && left && right)
-                  hooks.onBoundary?.({ kind: "split", whole, left, right });
-              }
-            }
-            return;
-          }
-
-          if (operation.type === "merge_node" && operation.path.length === 1) {
-            const index = operation.path[0] ?? 0;
-            const left = paragraph(index - 1);
-            const right = paragraph(index);
-            lastRemoved = null;
-            apply(operation);
-            const whole = paragraph(index - 1);
-            if (whole && left && right)
-              hooks.onBoundary?.({ kind: "merge", whole, left, right });
-            return;
-          }
-          if (
-            operation.type === "set_node" &&
-            operation.path.length === 1 &&
-            "id" in operation.newProperties
-          ) {
-            const index = operation.path[0] ?? 0;
-            const before = topBlockId(editor, index);
-            apply(operation);
-            const after = topBlockId(editor, index);
-            if (before && after && before !== after)
-              hooks.onRename?.(before, after);
-            return;
-          }
-          if (insertingData > 0) {
-            apply(operation);
-            return;
-          }
-
-          if (operation.type === "remove_node" && operation.path.length === 1) {
-            const index = operation.path[0];
-            if (index !== undefined && hooks.hasAnchors()) {
-              const id = topBlockId(editor, index);
-              const anchor = id !== null ? (hooks.getAnchor(id) ?? null) : null;
-              lastRemoved = { index, anchor };
-            }
-            apply(operation);
-            return;
-          }
-
-          if (
-            operation.type === "move_node" &&
-            operation.path.length === 2 &&
-            operation.newPath.length === 1
-          ) {
-            const parentIndex = operation.path[0];
-            const destIndex = operation.newPath[0];
-            let parentAnchor: string | null = null;
-            if (parentIndex !== undefined && hooks.hasAnchors()) {
-              const parentId = topBlockId(editor, parentIndex);
-              if (parentId !== null) {
-                parentAnchor = hooks.getAnchor(parentId) ?? null;
-              }
-            }
-            lastRemoved = null;
-            apply(operation);
-            if (destIndex !== undefined && hooks.hasAnchors()) {
-              const liftedId = topBlockId(editor, destIndex);
-              if (
-                liftedId !== null &&
-                hooks.getAnchor(liftedId) === undefined
-              ) {
-                hooks.assignAnchor(liftedId, parentAnchor);
-              }
-            }
-            return;
-          }
-
-          if (operation.type === "insert_node" && operation.path.length === 1) {
-            const index = operation.path[0];
-            const replacementAnchor =
-              lastRemoved !== null && lastRemoved.index === index
-                ? lastRemoved.anchor
-                : undefined;
-            lastRemoved = null;
-            apply(operation);
-            if (index !== undefined && hooks.hasAnchors()) {
-              const insertedId = topBlockId(editor, index);
-              if (
-                insertedId !== null &&
-                hooks.getAnchor(insertedId) === undefined
-              ) {
-                if (replacementAnchor !== undefined) {
-                  hooks.assignAnchor(insertedId, replacementAnchor);
-                } else {
-                  const neighborIndex = index > 0 ? index - 1 : 1;
-                  const neighborId = topBlockId(editor, neighborIndex);
-                  const anchor =
-                    neighborId !== null
-                      ? (hooks.getAnchor(neighborId) ?? null)
-                      : null;
-                  hooks.assignAnchor(insertedId, anchor);
-                }
-              }
-            }
-            return;
-          }
-
-          if (operation.type !== "set_selection") {
-            lastRemoved = null;
-          }
-          apply(operation);
         },
 
         undo() {
           const hooks = getOptions().hooks;
           const beforeLen = editor.history.undos.length;
-          const transition = readBatchTransition(editor.history.undos.at(-1));
+          const batch = editor.history.undos.at(-1) as TaggedBatch | undefined;
+          const transition = readBatchTransition(batch);
           if (transition?.kind === "branch_switch")
             withVersionReplacement(editor, undo);
           else undo();
-          if (hooks && transition && editor.history.undos.length < beforeLen) {
-            hooks.onTransition?.("undo", transition);
+          if (hooks && editor.history.undos.length < beforeLen) {
+            if (transition) hooks.onTransition?.("undo", transition);
+            else if (batch?.[SCOPES_KEY])
+              hooks.restoreScopes?.(batch[SCOPES_KEY].before);
           }
         },
 
         redo() {
           const hooks = getOptions().hooks;
           const beforeLen = editor.history.redos.length;
-          const transition = readBatchTransition(editor.history.redos.at(-1));
+          const batch = editor.history.redos.at(-1) as TaggedBatch | undefined;
+          const transition = readBatchTransition(batch);
           if (transition?.kind === "branch_switch")
             withVersionReplacement(editor, redo);
           else redo();
-          if (hooks && transition && editor.history.redos.length < beforeLen) {
-            hooks.onTransition?.("redo", transition);
+          if (hooks && editor.history.redos.length < beforeLen) {
+            if (transition) hooks.onTransition?.("redo", transition);
+            else if (batch?.[SCOPES_KEY])
+              hooks.restoreScopes?.(batch[SCOPES_KEY].after);
           }
         },
       },
