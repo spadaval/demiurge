@@ -12,6 +12,7 @@ import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
 import { useArticleOwner, useSessionName } from "./names";
+import { SceneCheckLink } from "./scene-check";
 import type { TrashIdentity } from "./trash";
 import { InTrash, MoveToTrash, useSuspended } from "./trash-page";
 
@@ -127,6 +128,7 @@ function DocumentMirror({ session }: { session: DocumentSession }) {
       <div className="sheet-head">
         <div className="document-head">
           <p className="title-field mirror-title">{title}</p>
+          <SceneCheckLink documentId={session.documentId} />
           <p className="mirror-note">
             Open in another pane too. Click here to edit it in this pane.
           </p>
@@ -171,6 +173,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
               <SaveStatusLine session={session} />
             </div>
             <TitleField session={session} readOnly={readOnly} />
+            <SceneCheckLink documentId={session.documentId} />
             <DocumentTools session={session} />
             <SaveProblem session={session} />
             {suspended && (

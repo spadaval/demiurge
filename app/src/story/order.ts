@@ -3,7 +3,11 @@
  * count's values follow each other.
  */
 
-import { compareEvents, compileChronology } from "../time/chronology";
+import {
+  type Chronology,
+  compareEvents,
+  compileChronology,
+} from "../time/chronology";
 import type { TimeEvent } from "../time/timeline";
 import type { Membership, Story } from "./story";
 
@@ -15,9 +19,11 @@ const named = (label: string) => (label.trim() === "" ? "(unnamed)" : label);
  * come before each, then by position, then causes before their effects, then
  * by label. Unordered events fall where that puts them.
  */
-export function eventsInStoryOrder(story: Story): TimeEvent[] {
+export function eventsInStoryOrder(
+  story: Story,
+  chronology: Chronology = compileChronology(story.timeline, []),
+): TimeEvent[] {
   const { events, positions } = story.timeline;
-  const chronology = compileChronology(story.timeline, []);
   const worldPosition = (id: string) =>
     positions.find((p) => p.event === id && p.frame === "world");
   const earlier = new Map(

@@ -250,7 +250,7 @@ export function sceneSpan(
 
 /** `sceneSpan` with the places in story order already worked out. */
 function spanBy(
-  scene: Scene,
+  scene: Pick<Scene, "depicts">,
   place: (id: string) => number,
 ): { opens: string; latest: string } | undefined {
   const ordered = [...scene.depicts].sort((a, b) => place(a) - place(b));
@@ -379,13 +379,35 @@ export function viewpointTurns(
   scene: Scene,
 ): ViewpointTurn[] {
   story = activeStory(story);
+  return turnsBy(story, actor, ref, scene, storyPlaces(story));
+}
+
+/** Per-check queries: event order is supplied once, with no retained world state. */
+export function sceneLearning(story: Story, events: readonly TimeEvent[]) {
+  story = activeStory(story);
+  const places = new Map(events.map((e, i) => [e.id, i]));
+  const place = (id: string) => places.get(id) ?? Number.POSITIVE_INFINITY;
+  return {
+    turns: (actor: string, ref: Ref, scene: Scene) =>
+      turnsBy(story, actor, ref, scene, place),
+    evidence: (actor: string, ref: Ref, scene: number, isThem: Presence) =>
+      shownEvidence(story, actor, ref, scene, isThem),
+  };
+}
+
+function turnsBy(
+  story: Story,
+  actor: string,
+  ref: Ref,
+  scene: Scene,
+  place: (id: string) => number,
+): ViewpointTurn[] {
   if (
     !story.actors.some((a) => a.id === actor) ||
     !refExists(story, ref) ||
     !story.scenes.some((s) => s.id === scene.id)
   )
     return [];
-  const place = storyPlaces(story);
   const shown = new Set(scene.depicts);
   const of = (what: Ref) =>
     sameRef(what, ref) ||
@@ -450,28 +472,53 @@ function shownFrom(
   // The actor, or a group they belong to then.
   const isThem = (id: string, from?: string, to?: string) =>
     id === actor || belongs(id, from, to);
+  return shownEvidence(story, actor, ref, scene, (id, events) => {
+    const span = events?.length
+      ? spanBy({ depicts: [...events] }, place)
+      : undefined;
+    return isThem(id, span?.opens, span?.latest);
+  }).flatMap((e) => {
+    if ("event" in e) return [place(e.event)];
+    const span = spanBy(e.scene, place);
+    if (at === undefined || span === undefined)
+      return e.index < scene ? [Number.NEGATIVE_INFINITY] : [];
+    return [place(span.latest) + 0.5];
+  });
+}
+
+type Presence = (id: string, events: readonly string[]) => boolean;
+type ShownEvidence = { event: string } | { scene: Scene; index: number };
+
+/** The same typed participation/disclosure sources, before assigning display ranks. */
+function shownEvidence(
+  story: Story,
+  actor: string,
+  ref: Ref,
+  scene: number,
+  isThem: Presence,
+): ShownEvidence[] {
   const takesPart = (event: string) =>
     story.participants.some(
       (p) =>
         p.event === event &&
         p.who.kind === "actor" &&
-        isThem(p.who.id, event, event),
+        isThem(p.who.id, [event]),
     );
   const parts =
     ref.kind === "event"
       ? takesPart(ref.id)
-        ? [place(ref.id)]
+        ? [{ event: ref.id }]
         : []
       : ref.kind === "object"
         ? story.participants
             .filter((p) => sameRef(p.who, ref) && takesPart(p.event))
-            .map((p) => place(p.event))
+            .map((p) => ({ event: p.event }))
         : [];
   const tells =
     ref.kind === "version"
       ? story.versions
           .filter((v) => v.id === ref.id && v.by.includes(actor))
-          .map((v) => place(v.event))
+          .map((v) => ({ event: v.event }))
       : [];
   // Knowledge records of it: a scene that reveals one reveals what it is of.
   const records = story.knowledge
@@ -482,9 +529,8 @@ function shownFrom(
   // Paying something off brings it back before the people in the scene.
   const reveals = (s: Scene) => s.reveals.some(told) || s.paysOff.some(told);
   const implies = (s: Scene) => s.implies.some((r) => sameRef(r, ref));
-  const seen = story.scenes.flatMap((s, i) => {
+  const seen = story.scenes.flatMap((s, i): ShownEvidence[] => {
     if (i === scene) return [];
-    const span = spanBy(s, place);
     // Through their eyes: what the scene shows, reveals, pays off or
     // implies. In it or in what it shows, through other eyes: what it
     // reveals or pays off, but not what it implies, which the reader may
@@ -493,7 +539,7 @@ function shownFrom(
     // and that decides before this is asked.
     const own = s.viewpoint === actor;
     const present =
-      s.actors.some((a) => isThem(a, span?.opens, span?.latest)) ||
+      s.actors.some((a) => isThem(a, s.depicts)) ||
       s.depicts.some((e) => takesPart(e));
     const shown = own
       ? (ref.kind === "event" && s.depicts.includes(ref.id)) ||
@@ -501,10 +547,7 @@ function shownFrom(
         implies(s)
       : present && reveals(s);
     if (!shown) return [];
-    if (at === undefined || span === undefined) {
-      return i < scene ? [Number.NEGATIVE_INFINITY] : [];
-    }
-    return [place(span.latest) + 0.5];
+    return [{ scene: s, index: i }];
   });
   return [...parts, ...tells, ...seen];
 }

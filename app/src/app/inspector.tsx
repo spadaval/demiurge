@@ -89,6 +89,7 @@ import {
   worldPosition,
 } from "./inspector-model";
 import { manuscriptView, type SceneRow } from "./manuscript";
+import { SceneCheck } from "./scene-check";
 
 // ── The World tab ────────────────────────────────────────────────────────
 
@@ -2083,7 +2084,10 @@ function RecordSheet({ subject }: { subject: Ref }) {
       />
       <div className="record-fields">
         {subject.kind === "scene" && (
-          <StartSceneProse key={subject.id} sceneId={subject.id} />
+          <>
+            <SceneCheck key={`check:${subject.id}`} sceneId={subject.id} />
+            <StartSceneProse key={subject.id} sceneId={subject.id} />
+          </>
         )}
         {recordFields(story, subject).map((group, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: groups are fixed per kind

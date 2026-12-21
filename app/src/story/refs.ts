@@ -37,6 +37,14 @@ const REF_KIND_BY_NAME = new Map(
 const isRefKind = (kind: string | undefined): kind is RefKind =>
   kind !== undefined && kind !== "candidate" && kind in KIND_NAMES;
 
+/** Collision-free identity, independent of the reference's display syntax. */
+export const refKey = (ref: Ref): string =>
+  JSON.stringify(
+    ref.kind === "candidate"
+      ? [ref.kind, ref.questionId, ref.id]
+      : [ref.kind, ref.id],
+  );
+
 export function formatRef(ref: Ref): string {
   const name = KIND_NAMES[ref.kind];
   return ref.kind === "candidate"
