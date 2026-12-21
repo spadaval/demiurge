@@ -213,7 +213,10 @@ export function StoryReviewContents({ proposal: p }: { proposal: Proposal }) {
                       !referenceKinds[key] &&
                       (typeof before[key] === "string" ||
                         !Object.hasOwn(before, key)) &&
-                      (!next.present || typeof next.value === "string") ? (
+                      (!next.present || typeof next.value === "string") &&
+                      // Presence alone changed? Show “Not set” and “Empty text”
+                      // with the other scalar values, without a word comparison.
+                      (before[key] || (next.present && next.value)) ? (
                         <div key={key} className="review-field">
                           <dt>{label(key)}</dt>
                           <dd className="review-text-field">

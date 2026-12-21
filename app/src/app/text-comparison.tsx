@@ -52,10 +52,12 @@ export function TextComparison({
           Source unavailable. Changes cannot be compared.
         </p>
       )}
-      {comparison?.limited && (
+      {comparison?.fallback && (
         <p className="comparison-notice">
-          Detailed comparison omitted for a large change. The complete before
-          and after versions are marked as a replacement.
+          {comparison.fallback === "size"
+            ? "Detailed comparison omitted for a large change."
+            : "This browser cannot compare individual words."}{" "}
+          The complete before and after versions are marked as a replacement.
         </p>
       )}
       {before === after && (
@@ -100,7 +102,7 @@ export function TextComparison({
       {comparison && before !== after && (
         <details className="comparison-descriptions">
           <summary>Read additions and removals</summary>
-          {comparison.limited ? (
+          {comparison.fallback ? (
             <p>
               The entire Before version is removed and the entire After version
               is added.

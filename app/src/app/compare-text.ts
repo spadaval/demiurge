@@ -12,10 +12,21 @@ export interface ComparedText {
 export interface TextComparisonResult {
   before: ComparedText[];
   after: ComparedText[];
-  limited: boolean;
+  fallback: "size" | "segmenter" | null;
 }
-const segmenter = new Intl.Segmenter("und", { granularity: "word" });
-function tokens(text: string): string[] | null {
+// A review is optional. Loading the workspace must not require Intl.Segmenter.
+function wordSegmenter() {
+  if (typeof globalThis.Intl?.Segmenter !== "function") return null;
+  try {
+    return new Intl.Segmenter("und", { granularity: "word" });
+  } catch (error) {
+    // Some runtimes expose the constructor but reject the locale or options.
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+function tokens(text: string, segmenter: Intl.Segmenter): string[] | null {
   const out: string[] = [];
   for (const part of segmenter.segment(text)) {
     if (out.length === COMPARISON_LIMITS.tokens) return null;
@@ -33,18 +44,23 @@ export function compareText(
   before: string,
   after: string,
 ): TextComparisonResult {
-  const full = (changed: boolean, limited = false): TextComparisonResult => ({
+  const full = (
+    changed: boolean,
+    fallback: TextComparisonResult["fallback"] = null,
+  ): TextComparisonResult => ({
     before: before ? [{ text: before, changed }] : [],
     after: after ? [{ text: after, changed }] : [],
-    limited,
+    fallback,
   });
   if (before === after) return full(false);
   if (!before || !after) return full(true);
   if (before.length + after.length > COMPARISON_LIMITS.characters)
-    return full(true, true);
-  const a = tokens(before),
-    b = tokens(after);
-  if (!a || !b) return full(true, true);
+    return full(true, "size");
+  const segmenter = wordSegmenter();
+  if (!segmenter) return full(true, "segmenter");
+  const a = tokens(before, segmenter),
+    b = tokens(after, segmenter);
+  if (!a || !b) return full(true, "size");
   let start = 0,
     end = 0;
   while (start < Math.min(a.length, b.length) && a[start] === b[start]) start++;
@@ -55,7 +71,7 @@ export function compareText(
     end++;
   const m = a.length - start - end,
     n = b.length - start - end;
-  if ((m + 1) * (n + 1) > COMPARISON_LIMITS.cells) return full(true, true);
+  if ((m + 1) * (n + 1) > COMPARISON_LIMITS.cells) return full(true, "size");
   const width = n + 1;
   const lcs = new Uint16Array((m + 1) * width);
   for (let i = m - 1; i >= 0; i--)
@@ -70,7 +86,7 @@ export function compareText(
   const result: TextComparisonResult = {
     before: [],
     after: [],
-    limited: false,
+    fallback: null,
   };
   append(result.before, a.slice(0, start).join(""), false);
   append(result.after, b.slice(0, start).join(""), false);

@@ -169,6 +169,15 @@ test("saved review opens offline, focuses the heading, shows exact relationships
   expect(created).toBeDefined();
   expect(created?.textContent).toContain("Empty text");
   expect(created?.textContent).not.toContain("(cleared)");
+  const notes = [...(created?.querySelectorAll(".review-field") ?? [])].find(
+    (row) => row.querySelector("dt")?.textContent === "Notes",
+  );
+  expect(notes?.textContent).not.toContain("No text changes.");
+  expect(
+    [...(notes?.querySelectorAll(".review-value") ?? [])].map(
+      (v) => v.textContent,
+    ),
+  ).toEqual(["Not set", "Empty text"]);
   expect(updates).toHaveLength(2);
   for (const row of updates)
     expect(

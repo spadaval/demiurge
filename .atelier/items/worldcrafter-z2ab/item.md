@@ -94,3 +94,38 @@ The mission lead owns Chromium trials at 320, 860 and 1,400 pixels, including
 physical keyboard use and visual judgment. These have not been claimed here.
 No build, server, watch, live service, deployment, delegation, independent review,
 merge or push was run. No other item was changed.
+
+### Round 2
+
+In Chromium without Intl.Segmenter, master opened the workspace and the first
+submission failed during module import. Word segmentation now runs only when
+two different, nonempty versions need alignment within the input bound.
+If the browser lacks the API or rejects the locale, the comparison explains
+why it marks both complete versions as a replacement. Pure additions,
+removals and identical text still work. No request or approval code changed.
+
+I confirmed 1-l259.1 on creation of Guild. A missing field and a present
+empty string were both passed to the comparison as "". A change in presence
+alone now uses the existing field labels. The Notes row reads “Not set”
+before and “Empty text” after. The two isolated import tests and the Guild
+assertion all failed on the first submission and passed with these changes.
+
+The five focused files passed all 243 tests. In local Chromium at 320, 860
+and 1,400 px, 72 comparison trials passed. They covered 30 story decisions
+including stale records, 18 saved summary and parsed writing checks, 12 keyboard
+and layout checks and 12 stale-source checks. Inline Keep joined paragraphs,
+block and beat Keep preserved them, and Insert kept the separate paragraphs
+after Keep. A further two trials at 320 px removed the segmenter or made its
+constructor reject the locale. Both opened the workspace, showed the fallback
+explanation, preserved complete text, and accepted and reopened a saved set.
+
+The browser trials used simulated replies and scripted keyboard input.
+Physical devices, Safari, screen-reader announcements, live providers, sync
+and deployed workers remain unverified. Visual readability is for the owner.
+The existing grapheme dependency in firstMessageTitle is separate from word
+comparison and still needs follow-up.
+
+The required `bun run check` passed TypeScript, Biome and all 3,812 tests
+across 152 files. Existing React act warnings remain tracked by worldcrafter-d93c.
+Please check startup, the difference between an unavailable segmenter and a
+size limit, absent versus empty fields, and full-version accessibility.

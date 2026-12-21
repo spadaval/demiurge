@@ -35,7 +35,7 @@ for (const [before = "", after = ""] of pairs)
         .map((p) => p.text)
         .join(""),
     );
-    expect(result.limited).toBe(false);
+    expect(result.fallback).toBeNull();
     if (before === after)
       expect(result.before.some((p) => p.changed)).toBe(false);
   });
@@ -59,7 +59,7 @@ for (const [name, before, after] of [
 ] as const)
   test(`the ${name} bound preserves both full versions`, () => {
     const result = compareText(before ?? "", after ?? "");
-    expect(result.limited).toBe(true);
+    expect(result.fallback).toBe("size");
     expect(result.before).toEqual([{ text: before, changed: true }]);
     expect(result.after).toEqual([{ text: after, changed: true }]);
   });
@@ -74,7 +74,7 @@ test("many repeated words still align the unchanged runs", () => {
   const before = `${"oak ".repeat(300)}old ${"oak ".repeat(300)}`;
   const after = `${"oak ".repeat(300)}new ${"oak ".repeat(300)}`;
   const result = compareText(before, after);
-  expect(result.limited).toBe(false);
+  expect(result.fallback).toBeNull();
   expect(result.before.filter((p) => p.changed)).toEqual([
     { text: "old", changed: true },
   ]);
@@ -82,3 +82,32 @@ test("many repeated words still align the unchanged runs", () => {
     { text: "new", changed: true },
   ]);
 });
+
+// Import in a fresh process. A module-level constructor can break startup
+// before a writer ever opens a review, even if compareText has a fallback.
+for (const setup of [
+  "delete Intl.Segmenter",
+  "Intl.Segmenter = class { constructor() { throw new RangeError() } }",
+]) {
+  test(`a review opens without word segmentation: ${setup}`, () => {
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        "--eval",
+        `
+          ${setup};
+          const { compareText } = await import("./compare-text.ts");
+          console.log(JSON.stringify(compareText("rain  here", "snow  here")));
+        `,
+      ],
+      { cwd: import.meta.dir },
+    );
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    expect(JSON.parse(child.stdout.toString())).toEqual({
+      before: [{ text: "rain  here", changed: true }],
+      after: [{ text: "snow  here", changed: true }],
+      fallback: "segmenter",
+    });
+  });
+}
