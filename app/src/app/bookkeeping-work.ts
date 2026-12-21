@@ -12,7 +12,10 @@ import type { ArticleSubject } from "./article-drafts";
 import type { BookkeepingProps } from "./bookkeeping";
 import type { DocumentWork } from "./document-work";
 import type { AppServices } from "./hooks";
-import { getPassagesController } from "./passages-controller";
+import {
+  getPassagesController,
+  type PassagesState,
+} from "./passages-controller";
 
 export const DEFAULT_IDLE_DELAY_MS = 12_000;
 export const DEFAULT_MAX_AUTO_RUNS = 3;
@@ -96,11 +99,36 @@ export function stopBookkeeping(slot: BookkeepingSlot) {
   slot.state.get().run?.controller.abort();
   updateBookkeeping(slot, { run: null, progress: null });
 }
+/** An empty list is authoritative only after a successful, readable load. */
+export const bookkeepingBranches = (state: PassagesState): string | null =>
+  state.status === "ready" && state.unreadable?.branches === undefined
+    ? state.branches.map((b) => b.activeVersionId).join("/")
+    : null;
+export function bookkeepingPassageMessage(state: PassagesState): string | null {
+  if (state.status === "loading")
+    return "Passage alternatives are loading. Wait before reviewing or applying.";
+  if (bookkeepingBranches(state) === null)
+    return "Passage alternatives could not be read. Reopen the document or resolve the problem in Outline & versions before reviewing or applying.";
+  return null;
+}
 const branches = (session: DocumentSession) =>
-  getPassagesController(session)
-    .state.get()
-    .branches.map((b) => b.activeVersionId)
-    .join("/");
+  bookkeepingBranches(getPassagesController(session).state.get());
+const actionable = (state: SuggestionState | undefined) =>
+  state?.kind === "pending" || state?.kind === "error";
+export function dismissBookkeeping(
+  slot: BookkeepingSlot,
+  suggestion: BookkeepingSuggestion,
+) {
+  const current = slot.state.get();
+  if (
+    !current.review?.suggestions.includes(suggestion) ||
+    !actionable(current.states.get(suggestion.id))
+  )
+    return;
+  updateBookkeeping(slot, {
+    states: new Map(current.states).set(suggestion.id, { kind: "dismissed" }),
+  });
+}
 const isApplying = (slot: BookkeepingSlot) =>
   [...slot.state.get().states.values()].some((s) => s.kind === "applying");
 
@@ -111,7 +139,7 @@ export async function collectBookkeeping(
   props: BookkeepingProps,
   source: "manual" | "auto",
 ) {
-  const { profile, activeKey = null, bounds, now = Date.now } = props;
+  const { profile, bounds, now = Date.now } = props;
   const state = slot.state.get();
   if (
     !profile ||
@@ -123,6 +151,17 @@ export async function collectBookkeeping(
   )
     return;
   if (slot.availability.get() !== "available") return;
+  const initialBranches = branches(props.session);
+  if (initialBranches === null) {
+    if (source === "manual")
+      updateBookkeeping(slot, {
+        errorMessage: bookkeepingPassageMessage(
+          getPassagesController(props.session).state.get(),
+        ),
+      });
+    return;
+  }
+  const activeKey = props.activeKey ?? initialBranches;
   const snapshot = captureProseSnapshot(props.session, {
     activeKey,
     ...bounds,
@@ -162,7 +201,15 @@ export async function collectBookkeeping(
   const release = services.reviewWork.operations.hold();
   try {
     await slot.operate(async (session) => {
-      const initialBranches = branches(session);
+      if (branches(session) !== initialBranches) {
+        updateBookkeeping(slot, {
+          errorMessage:
+            bookkeepingPassageMessage(
+              getPassagesController(session).state.get(),
+            ) ?? "Passage alternatives changed. Re-review before applying.",
+        });
+        return;
+      }
       const changed = () => {
         if (
           slot.state.get().run === run &&
@@ -174,6 +221,8 @@ export async function collectBookkeeping(
           stopBookkeeping(slot);
       };
       const unsubscribe = session.status.subscribe(changed);
+      const unsubscribePassages =
+        getPassagesController(session).state.subscribe(changed);
       try {
         const outcome = await runBookkeeping({
           storage: services.bible.storage,
@@ -213,6 +262,7 @@ export async function collectBookkeeping(
         });
       } finally {
         unsubscribe();
+        unsubscribePassages();
       }
     });
   } catch (cause) {
@@ -241,14 +291,16 @@ export async function applyBookkeeping(
     !approval ||
     !review.suggestions.includes(suggestion) ||
     original.run ||
-    original.states.get(suggestion.id)?.kind === "applying" ||
+    !actionable(original.states.get(suggestion.id)) ||
     services.workspace.readOnly
   )
     return;
-  const setState = (state: SuggestionState) =>
+  const setState = (state: SuggestionState) => {
+    if (slot.state.get().review !== review) return;
     updateBookkeeping(slot, {
       states: new Map(slot.state.get().states).set(suggestion.id, state),
     });
+  };
   const release = services.reviewWork.operations.hold();
   setState({ kind: "applying" });
   try {
@@ -265,18 +317,26 @@ export async function applyBookkeeping(
           live.activeKey !== review.snapshot.activeKey ||
           services.history?.active !== original.reviewScope ||
           services.appUpdate.state.get().reloading ||
-          live.states.get(suggestion.id)?.kind === "dismissed"
+          !live.review.suggestions.includes(suggestion) ||
+          live.states.get(suggestion.id)?.kind !== "applying"
         )
           return err({
             kind: "invalid_story" as const,
             message:
               "This review has closed or changed. Re-review before applying.",
           });
+        const passageState = getPassagesController(session).state.get();
+        const passageMessage = bookkeepingPassageMessage(passageState);
+        if (passageMessage)
+          return err({
+            kind: "invalid_story" as const,
+            message: passageMessage,
+          });
         if (
           approval.sourceFingerprint !== review.snapshot.fingerprint ||
           captureProseSnapshot(session, { activeKey: live.activeKey })
             .fingerprint !== review.snapshot.fingerprint ||
-          branches(session) !== original.reviewBranches
+          bookkeepingBranches(passageState) !== original.reviewBranches
         )
           return err({
             kind: "invalid_story" as const,

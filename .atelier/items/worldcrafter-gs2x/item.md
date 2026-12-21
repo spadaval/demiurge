@@ -68,47 +68,89 @@ left for the lead. The existing guarded approval/receipt implementation and tool
 lists are unchanged. No saved review sessions or durable background work were
 added. PRODUCT.md, DESIGN.md and docs/rebuild/document-work.md describe the result.
 
-Validation: the original 21 Bookkeeping cases remain, with 32 new regressions
-(53 total). The additions cover memory and fake IndexedDB for scene/article
-last-tab closure and replacement sessions, collection finishing offscreen and
-Stop on return, held Apply acknowledgements with one commit, immediate affected
-Trash refusal through both entry points, unrelated removal, idle Trash/restore,
-failed-removal rollback, superseded callbacks, independent Write & revise discard,
-Home routing, collapsed markers, page restoration and fresh review, Auto cooldown
-and cap across remount and discard, offscreen automatic cancellation, world
-isolation and reader refusal. Existing Write & revise, approval and Trash suites
-remain intact. The final `bun run check` in app passed typecheck, Biome and
-3,737 tests across 150 files (237,944 assertions), using
+Round 1 feedback: both critical findings in review 1-mbhd hold. Loading passage
+annotations were mistaken for an empty branch list, and Apply replaced dismissed
+or applied state before validating it. The same identity gap let an old rendered
+Dismiss affect a superseding suggestion with the same ID. The first-link deferred
+finding also holds: a pending article link was absent from the synchronous Trash
+check. All four state boundaries are fixed here; the lead still owns backlog
+settlement.
+
+Bookkeeping now subscribes to authoritative passage state itself, rather than
+receiving a branch list flattened by the toolbar. Loading, failed and unreadable
+branch annotations disable Review, Re-review and Apply. Collection requires
+readable branches before capturing its source and again in the held session.
+Apply checks readiness in the existing synchronous write guard, including guarded
+reconnect retries. Loading explains the wait instead of claiming changed prose;
+failed or unreadable branches explain reopening or resolving Outline & versions.
+An unchanged review becomes usable when the same alternatives are ready. A changed
+alternative remains stale. Automatic collection also watches passage changes
+offscreen, without changing consent, cooldown or the allowance.
+
+Apply and Dismiss require the exact current suggestion and pending or error state.
+Dismissed and applied states cannot be overwritten by old actions. Old rendered
+Apply, Dismiss and Clear review buttons cannot act on a superseding review with
+the same ID. Late Apply state updates also stay with their original review.
+Legitimate save errors retain receipt-aware retry. The Trash check includes a
+matching document in articleDrafts.links before its owner link reaches the bible,
+on both writer and direct-command paths. Unrelated owners remain removable.
+
+Validation: all 99 Bookkeeping cases pass, comprising the original 21, the 32
+round 1 recovery cases and 46 new revision regressions. The additions cover memory
+and fake IndexedDB scene/article replacement sessions with held annotation reads,
+unchanged and equal-text changed alternatives, failed and unreadable branches,
+direct collection and Apply refusal with no receipt or extra model call, recovery
+of unchanged reviews, same-tick Dismiss/Apply, terminal applied state, old rendered
+buttons during superseding publication, pending first article links on both Trash
+paths and unrelated owners. Six cases change passage state after asynchronous
+write preparation or during reconnect, then retry the same approval after ready.
+The existing typed approval implementation and tool vocabularies are unchanged.
+
+The final `bun run check` in app passed TypeScript, Biome (418 files) and all
+3,783 tests across 150 files, with 238,388 assertions and zero failures, using
 `export TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY` and
-`NODE_OPTIONS=--max-old-space-size=4096`. `atelier check` validates the records
-and descriptors, and the staged diff passes `git diff --check`. The suite emits
-React act warnings in Trash app tests but exits successfully. The staged code,
-docs and item record were reviewed for scope before commit.
+`NODE_OPTIONS=--max-old-space-size=4096`. `atelier check`, its staged descriptor
+check and `git diff --cached --check` pass. Existing React act warnings remain
+in the full suite. All Ready for review lines were rechecked, and the staged
+code, tests, documentation and this Report were inspected for scope.
 
-Limits: these are local automated tests with simulated responses, memory storage
-and fake IndexedDB. The lead owns Chromium and integration trials at 320, 860 and
-1400 pixels. The read-only baseline logs at /tmp/b62u-trials/writer3-bk-{away,auto,
-paired,restored,busy,queued}.log informed the regressions; none of those scripts
-was run or edited. Live providers, phones, Safari, deployed workers and cross-device
-sync remain unverified. No server, watch, build, deployment, external service,
-bypass, delegation, independent review, merge or push was initiated.
+The supplied disposable Bun probes were run unchanged: 16 passed and four
+IndexedDB first-link cases timed out because they click Review before passage
+annotations become ready. Review is now correctly disabled then. The permanent
+first-link cases explicitly await initial annotation readiness and all four pass,
+including both storage adapters and both Trash entry points. The probes and all
+retain1 evidence remain unchanged. No Chromium repro script was run or edited.
 
-Exact next reviewer task: In a fresh independent reviewer thread on this branch,
-run `atelier review worldcrafter-gs2x`. Read every Ready for review line, mission
-worldcrafter-b62u and its decisions.md, PRODUCT.md, DESIGN.md and
-`docs/rebuild/document-work.md`. Challenge the retained review across collapse,
-tab navigation, last-tab closure, replacement editors and split panes for scenes
-and articles; return from Home directly to the correct tool and owner with no
-extra requests or writes. Hold first responses and Apply acknowledgements;
-verify Stop, once-only Apply status and offscreen departure/checkout/unload and
-checkpoint guards. Click affected Trash through writer and direct commands while
-Apply is queued or held, require refusal before settlement, and allow unrelated
-removal. Verify idle Trash withholding, rollback, restoration, stale callbacks,
-fresh review, independent discard, guard release and Auto's opt-in three-run cap
-and 60-second cooldown across remount and discard. Verify browser restoration
-never claims unchanged prose was edited. Preserve worldcrafter-kd6e's receipt,
-reconnect, source/field/identity guarantees and the existing tool vocabularies.
-Run the focused suites and `bun run check` in app with the specified TMPDIR and
-NODE_OPTIONS, inspect the lead's Chromium evidence for this revision, and record
-findings and verdict through Atelier. Leave worldcrafter-61he backlog settlement,
-integration and merging to the lead.
+Limits: automated tests use simulated responses, memory storage and fake IndexedDB.
+The lead owns browser integration at 320, 860 and 1400 pixels and independent round
+2 review. Live providers, phones, Safari, deployed workers and cross-device sync
+remain unverified. No bypass, delegation, independent review, merge, push, build,
+server, watch, deployment or external service was initiated. The lead owns
+deferred/backlog settlement, including worldcrafter-61he and review 1-mbhd.3.
+
+Exact next reviewer task: Run `atelier review worldcrafter-gs2x` in a fresh
+independent reviewer thread for round 2. Read every Ready for review line, review
+1-mbhd, mission worldcrafter-b62u and its decisions.md, PRODUCT.md, DESIGN.md and
+`docs/rebuild/document-work.md`. Recheck findings 1-mbhd.1 and 1-mbhd.2 and the
+implemented first-link finding 1-mbhd.3. Require readable authoritative passage
+state for collection and Apply, including guarded write/reconnect rechecks.
+Hold replacement-session annotation reads after an equal-text alternative switch;
+try loading, failed and unreadable branches and direct calls as well as UI buttons.
+Require zero stale receipts or writes, actionable feedback without a false prose
+edit claim, and recovery of an unchanged review after readiness. Exercise same-tick
+Dismiss then old Apply, Apply/Dismiss against terminal states and clicks from old
+rendered rows immediately when a new review with the same summary ID publishes.
+Require the new review to remain pending and genuine error retries to work.
+Simulate an article's first link pending in articleDrafts.links; require immediate
+affected Trash refusal on writer and direct-command paths while Apply holds the
+writer queue, and allow unrelated owners. Preserve all round 1 recovery behavior:
+collapse, tabs, last-tab closure, replacement editors, split panes, Home routing,
+Stop, once-only Apply, offscreen departure/checkout/unload/checkpoint guards,
+idle Trash withholding, rollback, restoration, stale callbacks, independent discard,
+guard release, Auto opt-in/cooldown/cap, and worldcrafter-61he's page-restoration
+explanation. Preserve worldcrafter-kd6e's receipt, reconnect, source/field/identity
+guarantees and tool vocabularies. Run focused suites and the full app check with
+`export TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY` and
+`NODE_OPTIONS=--max-old-space-size=4096 bun run check`. Inspect the lead's Chromium
+evidence for this revision, then record findings and verdict through Atelier.
+Leave integration, deferred/backlog settlement and merge to the lead.

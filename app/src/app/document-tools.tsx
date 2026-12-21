@@ -4,7 +4,6 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { useServices, useStore } from "./hooks";
 import { Passages } from "./passages";
-import { getPassagesController } from "./passages-controller";
 import { Sources } from "./sources";
 import { WritingTools } from "./writing-tools";
 
@@ -92,13 +91,11 @@ export function DocumentTools({
 function Review({ session }: { session: DocumentSession }) {
   const { models } = useServices();
   const profile = useStore(models.agent);
-  const { branches } = useStore(getPassagesController(session).state);
   return (
     <Bookkeeping
       session={session}
       profile={profile}
       {...(models.fetch ? { fetch: models.fetch } : {})}
-      activeKey={branches.map((b) => b.activeVersionId).join("/")}
     />
   );
 }

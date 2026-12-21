@@ -10,15 +10,19 @@ import type { BackendProfile, Fetch } from "~/llm/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import {
   applyBookkeeping,
+  bookkeepingBranches,
+  bookkeepingPassageMessage,
   bookkeepingSlot,
   collectBookkeeping,
   DEFAULT_IDLE_DELAY_MS,
   DEFAULT_MAX_AUTO_RUNS,
   DEFAULT_MIN_AUTO_INTERVAL_MS,
+  dismissBookkeeping,
   stopBookkeeping,
   updateBookkeeping,
 } from "./bookkeeping-work";
 import { useServices, useStore } from "./hooks";
+import { getPassagesController } from "./passages-controller";
 import "./bookkeeping.css";
 export interface BookkeepingProps {
   readonly session: DocumentSession;
@@ -69,7 +73,6 @@ export function Bookkeeping(props: BookkeepingProps) {
   const {
     session,
     profile,
-    activeKey = null,
     idleDelayMs = DEFAULT_IDLE_DELAY_MS,
     maxAutoRuns = DEFAULT_MAX_AUTO_RUNS,
     minAutoIntervalMs = DEFAULT_MIN_AUTO_INTERVAL_MS,
@@ -87,7 +90,13 @@ export function Bookkeeping(props: BookkeepingProps) {
     autoRunsUsed,
     reviewLifetime,
     reviewRevision,
+    reviewBranches,
   } = useStore(slot.state);
+  const passages = useStore(getPassagesController(session).state);
+  const branchKey = bookkeepingBranches(passages);
+  const passageMessage = bookkeepingPassageMessage(passages);
+  const activeKey =
+    props.activeKey ?? branchKey ?? review?.snapshot.activeKey ?? null;
   const lifetime = useStore(documentWork.lifetime);
   const revision = useStore(slot.revision);
   const availability = useStore(slot.availability);
@@ -178,13 +187,10 @@ export function Bookkeeping(props: BookkeepingProps) {
     updateBookkeeping(slot, { errorMessage: message });
   const applySuggestion = (suggestion: BookkeepingSuggestion) =>
     applyBookkeeping(services, slot, suggestion, now);
-  const dismissSuggestion = (id: string) => {
-    if (slot.state.get().states.get(id)?.kind === "applying") return;
-    updateBookkeeping(slot, {
-      states: new Map(slot.state.get().states).set(id, { kind: "dismissed" }),
-    });
-  };
+  const dismissSuggestion = (suggestion: BookkeepingSuggestion) =>
+    dismissBookkeeping(slot, suggestion);
   const clearReview = () => {
+    if (slot.state.get().review !== review) return;
     clearIdleTimer();
     slot.discard();
   };
@@ -194,8 +200,10 @@ export function Bookkeeping(props: BookkeepingProps) {
   const removed = reviewRevision !== revision;
   const proseChanged =
     review !== null &&
+    branchKey !== null &&
     (review.snapshot.documentId !== session.documentId ||
-      review.snapshot.fingerprint !== liveSnapshot.fingerprint);
+      review.snapshot.fingerprint !== liveSnapshot.fingerprint ||
+      reviewBranches !== branchKey);
   const isStale = review !== null && (expired || removed || proseChanged);
   const visibleSuggestions =
     review?.suggestions.filter((s) => states.get(s.id)?.kind !== "dismissed") ??
@@ -220,6 +228,7 @@ export function Bookkeeping(props: BookkeepingProps) {
     );
   const autoExhausted = autoRunsUsed >= maxAutoRuns;
   const canReview =
+    branchKey !== null &&
     profile !== null &&
     !running &&
     !applying &&
@@ -317,6 +326,10 @@ export function Bookkeeping(props: BookkeepingProps) {
         </output>
       )}
 
+      {passageMessage !== null && (
+        <output className="bookkeeping-notice">{passageMessage}</output>
+      )}
+
       {errorMessage !== null && (
         <div className="bookkeeping-error" role="alert">
           <span>{errorMessage}</span>
@@ -343,6 +356,7 @@ export function Bookkeeping(props: BookkeepingProps) {
             <button
               type="button"
               className="bookkeeping-action"
+              disabled={!canReview}
               onClick={() => void startReview("manual")}
             >
               Re-review
@@ -358,7 +372,12 @@ export function Bookkeeping(props: BookkeepingProps) {
             const applied = state.kind === "applied";
             const applying = state.kind === "applying";
             const applyDisabled =
-              isStale || readOnly || running || applied || applying;
+              branchKey === null ||
+              isStale ||
+              readOnly ||
+              running ||
+              applied ||
+              applying;
 
             return (
               <li
@@ -427,7 +446,7 @@ export function Bookkeeping(props: BookkeepingProps) {
                           type="button"
                           className="bookkeeping-action bookkeeping-action-quiet"
                           disabled={applying}
-                          onClick={() => dismissSuggestion(suggestion.id)}
+                          onClick={() => dismissSuggestion(suggestion)}
                         >
                           Dismiss
                         </button>

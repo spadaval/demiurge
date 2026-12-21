@@ -46,6 +46,7 @@ import {
   type ArticleDrafts,
   type ArticleSubject,
   articleDraftKey,
+  pendingArticleDocument,
 } from "./article-drafts";
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
@@ -460,6 +461,11 @@ export function createTrash(input: TrashInput) {
         : state.kind === "ready"
           ? removedDocuments(state.story, target)
           : new Set<string>();
+    const article = articleOf(target);
+    const pendingDocument = article
+      ? pendingArticleDocument(articleDrafts.links.get(), article)
+      : undefined;
+    if (pendingDocument) documents.add(pendingDocument);
     return input.documentWork.busy(documents)
       ? "Finish or stop this document's operation before moving it to Trash."
       : null;

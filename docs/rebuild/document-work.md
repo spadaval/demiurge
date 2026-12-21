@@ -145,6 +145,22 @@ guarded approval boundary, including reconnect retries. A new review cannot
 authorize callbacks from the superseded review. Apply status survives a held
 commit acknowledgement and a hidden toolbar without repeating the write.
 
+The tool reads authoritative passage state itself. Loading, failed and unreadable
+branch annotations disable Review and Apply, including re-review recovery buttons.
+A loading branch list never counts as an empty list. Collection checks readiness
+before capturing its source and again in the held session. Apply checks it at the
+guarded write boundary and on reconnect. Loading has a wait message; failed or
+unreadable branches direct the writer to reopen or resolve Outline & versions.
+Neither is called a prose edit. The same review remains usable if the same
+alternatives become ready; changed alternatives still require another review.
+
+Apply and Dismiss accept only the exact current suggestion in pending or error
+state. Dismissed and applied states are terminal. Old rendered buttons cannot
+act on a superseding review that reuses a suggestion ID, including Clear review.
+A genuine save error still permits receipt-aware retry. Request-time Trash
+checks also include a matching first article document in `articleDrafts.links`
+before its owner link appears in the bible; unrelated owners remain removable.
+
 `AppProviders` advances a document-work page lifetime on pagehide or service
 departure, even with no mounted Bookkeeping component. It aborts old collection
 callbacks and permanently refuses that lifetime’s approvals. Persisted pageshow
@@ -165,9 +181,14 @@ refusal through writer and direct command paths, unrelated removal, idle removal
 and restoration, failed-removal rollback, superseded callbacks, independent
 Write & revise discard, Home routing and collapsed markers, page restoration
 without a false prose-change claim, Auto limits across remount and discard,
-world isolation and read-only refusal. The 53 Bookkeeping tests include the
-original 21 cases and 32 additions. The existing approval, Write & revise and
-Trash suites retain their original checks.
+world isolation and read-only refusal. The 99 Bookkeeping tests include the
+original 21 cases, 32 recovery cases and 46 revision cases. The revision cases
+cover loading, failed and unreadable replacement-session annotations, unchanged
+and equal-text changed alternatives, direct collection and Apply refusal,
+same-tick Dismiss/Apply, terminal states, old rendered buttons during publication,
+pending first article links on both Trash paths, and guarded preparation/reconnect
+rechecks with valid retries. The existing approval, Write & revise and Trash
+suites retain their original checks.
 
 These are local simulated tests. The lead owns Chromium integration trials and
 independent review. No live model, phone, Safari, worker deployment or
