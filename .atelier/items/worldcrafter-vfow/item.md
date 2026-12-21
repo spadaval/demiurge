@@ -23,10 +23,11 @@ A writer can start an article and keep typing without the first save shifting th
 
 ## Ready for review
 
-Implementation readiness is complete. Per the implementation assignment, the
-lead runs the local Chromium position and keyboard trials and arranges the
-independent review. The checked lines below do not claim those browser trials
-have already passed; their exact remaining checks are in the Report.
+The lead reported 14/14 first-submission Chromium layout trials, 6/6 keyboard
+trials and 60/60 anchor/alternative checks passing before its eight additional
+neighbour probes failed. Round 2 needs the lead's browser reruns and a fresh
+independent review. The checked lines below record implementation readiness;
+they do not assert those round 2 trials have passed.
 
 - [x] Compare caret and prose positions before, during and after first save, delayed ownership refresh, failure and retry at 320, 860 and desktop widths. Keep focus, selection and all typed words in one document. Check long titles, both split orders, the mirror and the read-only view.
 - [x] With no toolbar mounted, delay the annotation read, split and join paragraphs, undo and redo, save and reopen. Verify beat inheritance, block and inline alternatives, one observer per writable session and cleanup after release. Exercise the first article editor handoff, read failure and a document with no annotations.
@@ -63,12 +64,22 @@ session without depending on DocumentTools mounting.
   stored document and annotations. The next save uses the ordinary save retry
   path to read metadata again and replay the retained transitions. Passage
   commands also refuse to overwrite data after a failed read.
-- Backspace next to an empty paragraph uses remove_node rather than merge_node.
-  Its removal and history insertion now notify the same boundary tracker, so
-  an alternative does not retain a missing empty paragraph in its scope.
-  Stored annotation formats are unchanged.
+- Backspace next to an empty paragraph can use remove_node rather than
+  merge_node. Round 1 incorrectly fabricated merge/split events for empty-node
+  removal/insertion. Round 2 records empty removal explicitly and stores
+  scope ownership before and after each Slate history batch. Undo/Redo restore
+  those exact scopes, including inline offsets and tracked text. A delayed
+  annotation read fills the same history tokens through ordered replay.
+  These snapshots live in memory on bounded editor history, with scope data
+  in a controller WeakMap; stored annotation formats are unchanged.
+- Block version replacements now use the same replacement guard as inline
+  switches. Their internal operations, and their Undo/Redo, do not infer
+  ownership or beat inheritance from neighbouring paragraphs. The existing
+  explicit version transitions still restore scopes and beat assignments.
+- Disabled article controls omit aria-controls until their panel elements
+  exist. Enabled controls continue to name their real panels.
 
-### Evidence
+### First-submission evidence
 
 - The lead supplied the 0283648 Chromium baseline: the first save moved prose
   and caret 115.89, 59.30 and 42.30 pixels at 320, 860 and 1400 pixels. The lead
@@ -100,24 +111,58 @@ session without depending on DocumentTools mounting.
 - git diff --check and atelier check passed. Staged record/component
   validation and the staged diff were checked before committing.
 
+### Round 2 evidence
+
+- Confirmed all three cases in 1-re1v.1 with regression tests before changing
+  the implementation. The initial 40-case matrix failed in every case. This
+  also confirmed both sides of the lead's unrelated-blank reproduction across
+  memory/fake IndexedDB, ordinary/held annotation reads, live/reloaded sessions
+  and Undo or Undo/Redo/Undo.
+- passage-boundaries.test.ts now has 60 regressions. In addition to the
+  unrelated blank before/after the reading, it tests a blank actually split
+  from the branch at offset 0 or the end, removal of the branch's trailing
+  blank before unrelated prose, and adjacent branches switching to/from
+  readings containing blanks. It checks exact scopes, independent text in
+  both readings, beat preservation, Undo/Redo and save/reopen. These new cases
+  run alongside the original lifetime and first-save tests.
+- The focused four-file suite passed: 242 tests, 0 failures, 1467 assertions.
+  The first-save, delayed load, read-failure recovery, beat inheritance,
+  session adoption, shared observer, release and late-read cleanup tests pass.
+- The lead's unchanged /tmp/b62u-trials/neighbor.test.ts passed all eight
+  probes against this implementation (memory/fake IndexedDB, blank before
+  and after, with/without reload). It was executed read-only and not copied
+  into the repository. Log: $TMPDIR/worldcrafter-vfow-neighbor-check.log.
+- Full round 2 `bun run check` passed with the assigned TMPDIR and
+  NODE_OPTIONS: TypeScript, Biome (414 files), 3610 tests across 149 files,
+  0 failures and 236865 assertions. Log:
+  $TMPDIR/worldcrafter-vfow-round2-check.log. No check was skipped.
+- git diff --check, atelier check and atelier check --staged passed; the eight
+  staged files and their diff were checked before committing.
+- PRODUCT.md describes independent neighbour paragraphs through history and
+  reopening. DESIGN.md states when first-article controls reference panels.
+  1-re1v.2 is implemented and covered by the pre-session DOM assertion; its
+  deferred settlement remains with the lead.
+
 ### Limits and next reviewer task
 
-The DOM harness verifies persistence, focus, selection and stable elements; it
-cannot measure browser layout or prove physical keyboard behavior. Local
-Chromium measurements at 320, 860 and 1400 pixels, real Tab/Enter/Space use,
-Night Edition density and long-title wrapping still belong to the lead's
-browser trials. No browser, server, watch, build, deployment, external service,
-independent reviewer, merge or push was started here. worldcrafter-bdml and
-worldcrafter-61he were left for their separate scopes.
+No round 2 browser trial was run here. The DOM harness cannot measure browser
+layout or prove physical keyboard behavior. No server, watch, build,
+deployment, external service, delegation, review, merge, push or bypass was
+started. worldcrafter-bdml and worldcrafter-61he remain separate scopes.
 
-Next reviewer: in a fresh thread run atelier review worldcrafter-vfow. Inspect
-session-start tracking, deferred transitions, save preparation, read failure
-and disposal against the durable anchor/alternative tests. Check empty-node
-joins and their inverse history path, atomic prose/sidecar writes, optional
-annotations, read-only and Scratchpad behavior. Use the lead's browser trials
-to compare both paragraph and caret coordinates before/during/after first
-save, delayed ownership refresh and failure/retry at all three widths. Repeat
-with long titles, both split orders, mirrors and readers. Confirm the four
-tools work by keyboard without crowding the writing. Only then decide whether
-the mission's first-save and anchor goals are met; record the independent
-verdict through Atelier. No review verdict is asserted by this report.
+Next reviewer: in a fresh thread run `atelier review worldcrafter-vfow` for
+round 2. Reproduce all three 1-re1v.1 cases and inspect the full history-batch
+scope snapshots, empty removal, ordered delayed replay and version replacement
+guard. Check both unrelated blank positions with the lead's exact sequence:
+Storm front. to Windy front., reopen, Backspace at the second paragraph's
+start, Undo, type Independent. into the restored blank, save, reload, Restore
+original, then switch back. Independent. must stay outside the reading and
+keep its original position on both readings. Contrast with genuine branch
+splits at the start and end, whose blanks belong to the alternative. Repeat
+Undo/Redo, ordinary/held annotation reads, adjacent branches and memory/fake
+IndexedDB; confirm the frozen Original, beat assignments and cleanup remain
+intact. Confirm disabled controls omit aria-controls and enabled targets
+exist. Use the lead's Chromium reruns at 320/860/1400 for first save, long
+titles, delayed ownership refresh, failure/retry, both pane orders, mirrors,
+readers and keyboard access before judging the mission's goals. Record the
+independent verdict through Atelier; no verdict is asserted here.

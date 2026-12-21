@@ -499,6 +499,13 @@ function moveBlockBoundary(
   ids: readonly string[],
   change: BoundaryChange,
 ): readonly string[] {
+  if (change.kind === "remove_empty") {
+    // A missing sole block remains a fence: replacing it must refuse rather
+    // than consume a neighbour. Undo restores the batch's exact prior scope.
+    return ids.length > 1 && ids.includes(change.blockId)
+      ? ids.filter((id) => id !== change.blockId)
+      : ids;
+  }
   const { whole, left, right } = change;
   const index = ids.indexOf(change.kind === "split" ? whole.id : left.id);
   if (index === -1) return ids;
@@ -521,6 +528,7 @@ function moveInlineBoundary(
   text: string,
   change: BoundaryChange,
 ): InlineBranchScope {
+  if (change.kind === "remove_empty") return scope;
   const { whole, left, right } = change;
   const source =
     change.kind === "split" ? whole : scope.blockId === left.id ? left : right;
@@ -904,9 +912,52 @@ function createPassagesController(
     return changed;
   };
 
+  // History stores scope ownership, not a guessed inverse split. Snapshots
+  // live only on the editor's bounded undo batches; stored formats stay intact.
+  type ScopeSnapshot = readonly {
+    id: string;
+    scope: BranchScope;
+    text?: string;
+  }[];
+  const scopeSnapshots = new WeakMap<object, ScopeSnapshot>();
+
   // Register PassagePlugin hooks on this session's editor.
   const passageOptions: { hooks: PassageHooks } = {
     hooks: {
+      captureScopes: (snapshot) => {
+        scopeSnapshots.set(
+          snapshot,
+          branchesData.branches.map((branch) => {
+            if (branch.kind === "blocks")
+              return { id: branch.id, scope: branch.scope };
+            const current = branch.versions.find(
+              (v) => v.id === branch.activeVersionId,
+            );
+            return {
+              id: branch.id,
+              scope: branch.scope,
+              text:
+                tracked.get(branch.id) ??
+                (current ? inlinesText(current.inlines) : ""),
+            };
+          }),
+        );
+      },
+      restoreScopes: (snapshot) => {
+        const saved = scopeSnapshots.get(snapshot);
+        if (!saved) return;
+        transformBranches((branch) => {
+          const entry = saved.find((item) => item.id === branch.id);
+          if (!entry) return branch;
+          if (branch.kind === "blocks" && entry.scope.kind === "blocks")
+            return { ...branch, scope: entry.scope };
+          if (branch.kind === "inline" && entry.scope.kind === "inline") {
+            if (entry.text !== undefined) tracked.set(branch.id, entry.text);
+            return { ...branch, scope: entry.scope };
+          }
+          return branch;
+        });
+      },
       hasAnchors: () => hasBeatsRecord && unreadableBeats === undefined,
       inheritAnchor: (blockId, sourceId) => {
         if (!hasBeatsRecord || unreadableBeats !== undefined) return;
@@ -1096,6 +1147,10 @@ function createPassagesController(
       hasAnchors: () => loadStatus !== "ready" || hooks.hasAnchors(),
       hasInlineReadings: () =>
         loadStatus !== "ready" || hooks.hasInlineReadings(),
+      captureScopes: (...args) =>
+        afterLoad(() => hooks.captureScopes?.(...args)),
+      restoreScopes: (...args) =>
+        afterLoad(() => hooks.restoreScopes?.(...args)),
       inheritAnchor: (...args) => afterLoad(() => hooks.inheritAnchor(...args)),
       onBoundary: (...args) => afterLoad(() => hooks.onBoundary?.(...args)),
       onRename: (...args) => afterLoad(() => hooks.onRename?.(...args)),
@@ -1492,14 +1547,16 @@ function createPassagesController(
       targetVersion.blocks,
     ) as unknown as Descendant[];
 
-    session.editor.tf.withNewBatch(() => {
-      session.editor.tf.withoutNormalizing(() => {
-        // Remove first within this unnormalised batch so a revision
-        // sharing IDs with its Original can return those exact IDs.
-        for (let i = removeCount - 1; i >= 0; i--) {
-          session.editor.tf.removeNodes({ at: [startIdx + i] });
-        }
-        session.editor.tf.insertNodes(replacementNodes, { at: [startIdx] });
+    withVersionReplacement(session.editor, () => {
+      session.editor.tf.withNewBatch(() => {
+        session.editor.tf.withoutNormalizing(() => {
+          // Remove first within this unnormalised batch so a revision
+          // sharing IDs with its Original can return those exact IDs.
+          for (let i = removeCount - 1; i >= 0; i--) {
+            session.editor.tf.removeNodes({ at: [startIdx + i] });
+          }
+          session.editor.tf.insertNodes(replacementNodes, { at: [startIdx] });
+        });
       });
     });
 

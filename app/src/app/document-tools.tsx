@@ -36,7 +36,7 @@ export function DocumentTools({
               key={title}
               disabled={session === null}
               aria-expanded={active === i}
-              aria-controls={id + i}
+              aria-controls={session ? id + i : undefined}
               onClick={() => {
                 setActive(i === active ? null : i);
                 if (!visited.includes(i)) setVisited([...visited, i]);

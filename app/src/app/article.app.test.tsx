@@ -501,6 +501,7 @@ test("typing at every step of an article's first save keeps every key in one foc
   const status = view.querySelector(".article-prose .article-status");
   expect(toolbar?.querySelectorAll("button")).toHaveLength(4);
   expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(4);
+  expect(toolbar?.querySelectorAll("button[aria-controls]")).toHaveLength(0);
   expect(status).not.toBeNull();
   const field = view.querySelector<HTMLElement>(".article-prose .prose");
   if (!field) throw new Error("no prose to write in");
