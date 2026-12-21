@@ -1,9 +1,6 @@
 /**
- * Talk in the running app, against a stub OpenAI-compatible
- * server: the sidebar foot's World inbox count, starting a topic from
- * "New topic", multi-turn agent turns with tool calls signed by the model,
- * resolving, archiving and reopening, the World inbox and resolved-and-
- * archived sheets, and a failed turn tried again.
+ * Discussions against a stub model: first questions, scoped conversation
+ * lists, recovery, legacy destinations, independent counts and pane focus.
  */
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
@@ -31,16 +28,17 @@ import { storyContradictions } from "~/story/contradictions";
 import documentsFile from "~/story/fixtures/lighthouse.documents.json";
 import { saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
-import { listTopics, loadTopic } from "~/talk/records";
+import { listTopics, loadTopic, saveTalk } from "~/talk/records";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
 import { createStore } from "~/workspace/store";
-import { type KeyValueStore, openTabs } from "~/workspace/tabs";
+import { activeTab, type KeyValueStore, openTabs } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { tabOfPath } from "./tab-routes";
 import { createAppTalk, nextEdited } from "./talk";
 import { preventDeparture, protectBrowserUnload } from "./work-guards";
 
@@ -85,9 +83,19 @@ beforeEach(async () => {
   )._unsafeUnwrap();
 });
 
+const originalRect = HTMLElement.prototype.getBoundingClientRect;
+const viewport = (width: number) =>
+  (
+    window as unknown as {
+      happyDOM: { setViewport(size: { width: number; height: number }): void };
+    }
+  ).happyDOM.setViewport({ width, height: 900 });
+
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
+  HTMLElement.prototype.getBoundingClientRect = originalRect;
+  viewport(1024);
 });
 
 const keyValueStore = (initial: Record<string, string> = {}): KeyValueStore => {
@@ -103,7 +111,19 @@ const withProfile = () =>
     "worldcrafter:w1:backend-profile": JSON.stringify(PROFILE),
   });
 
-async function render(path: string, keyValue = withProfile()) {
+async function render(
+  path: string,
+  keyValue = withProfile(),
+  options: { width?: number; reader?: boolean } = {},
+) {
+  const width = options.width ?? 1024;
+  viewport(width);
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const rect = originalRect.call(this);
+    return this.classList.contains("panes")
+      ? ({ ...rect.toJSON(), width, right: width } as DOMRect)
+      : rect;
+  };
   workspace = createWorkspace({
     worldId: "w1",
     connection: createStorageConnection(storage, () =>
@@ -115,7 +135,7 @@ async function render(path: string, keyValue = withProfile()) {
       }),
     ),
     tabStore: keyValue,
-    readOnly: false,
+    readOnly: options.reader ?? false,
     saveDelayMs: 60_000,
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
@@ -124,7 +144,7 @@ async function render(path: string, keyValue = withProfile()) {
     keyValue,
     layerSource: createLayerSource(),
     environment: {
-      role: "writer",
+      role: options.reader ? "reader" : "writer",
       persistence: "granted",
       storage: "indexeddb",
       worldName: null,
@@ -225,39 +245,33 @@ async function raise(title: string) {
   )._unsafeUnwrap();
 }
 
-/**
- * Opens World Talk from the sidebar foot, unless it is showing, and starts
- * a world topic with its "New topic".
- */
+/** Opens the World first-message composer from the sidebar. */
 async function startWorldTopic() {
-  if (text(".tab[data-active='true'] .tab-title") !== "World Talk") {
-    await click(control("World Talk", ".rail-foot"));
-    await until(
-      () => text(".tab[data-active='true'] .tab-title") === "World Talk",
-      "World Talk",
-    );
-  }
-  await click(control("New topic", ".ledger"));
+  await click(control("Discussions", ".rail-foot"));
+  await until(
+    () => text(".tab[data-active='true'] .tab-title") === "Discussions",
+    "Discussions",
+  );
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
 }
 
-test("the sidebar foot's World Talk carries the World inbox's count, a reference to its sheet", async () => {
+test("Discussions counts raised conversations separately from retained contradictions", async () => {
   await raise("The log and the storm disagree");
   const router = await render("/topics");
-
-  const contradictions = storyContradictions(fixture);
   const count = query<HTMLAnchorElement>(".rail-foot .foot-count");
-  expect(count?.textContent).toBe(`· ${1 + contradictions.length}`);
-  expect(text(".rail-foot")).not.toContain("Nothing");
+  expect(count?.textContent).toBe("· 1");
+  expect(count?.getAttribute("aria-label")).toBe(
+    "Discussions, 1 raised by model",
+  );
+  const kept = storyContradictions(fixture).length;
+  expect(
+    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+  ).toBe(String(kept));
+  expect(text(".discussion-lists")).toContain(`Contradictions · ${kept} kept`);
   await click(count);
-  await until(() => router.state.location.pathname === "/inbox", "the inbox");
-  // The foot's other rows open their sheets.
-  await click(control("Open topics", ".rail-foot"));
-  await until(() => router.state.location.pathname === "/topics", "topics");
-  await click(control("World Talk", ".rail-foot"));
-  await until(() => router.state.location.pathname === "/talk", "World Talk");
+  await until(() => router.state.location.pathname === "/talk");
   await click(control("Settings", ".rail-foot"));
-  await until(() => router.state.location.pathname === "/settings", "Settings");
+  await until(() => router.state.location.pathname === "/settings");
 });
 
 test("new topic: write first, send, and the model's turn runs with tool calls, signed", async () => {
@@ -350,11 +364,11 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
     ),
   ).toHaveLength(2);
 
-  // The topic is listed on World Talk.
-  await click(control("World Talk", ".rail-foot"));
+  // The topic is listed on Discussions.
+  await click(control("Discussions", ".rail-foot"));
   await until(
     () => text(".ledger").includes("Who lit the lamp on the storm night?"),
-    "the topic on World Talk",
+    "the topic on Discussions",
   );
 });
 
@@ -366,7 +380,7 @@ test("closing a subject tab keeps its draft in memory without saving a topic lin
   await click(query(".tab[data-active='true'] .tab-close"));
   expect(services.talk.drafts.get().size).toBe(1);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
-  await click(control("World Talk", ".rail-foot"));
+  await click(control("Discussions", ".rail-foot"));
   await until(() => query(".composer textarea") !== null);
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
     "Never sent",
@@ -394,11 +408,12 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   // A resolved topic leaves the inbox and is listed with the rest.
   const contradictions = storyContradictions(fixture).length;
   expect(services.talk.topics.get()[0]?.status).toBe("resolved");
-  expect(text(".rail-foot .foot-count")).toBe(`· ${contradictions}`);
-  await click(control("Open topics", ".rail-foot"));
+  expect(query(".rail-foot .foot-count")).toBeNull();
+  expect(
+    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+  ).toBe(String(contradictions));
+  await click(control("Discussions", ".rail-foot"));
   await until(() => query(".ledger-sheet") !== null, "the open topics");
-  await click(control("Resolved and archived"));
-  await until(() => query(".ledger-sheet") !== null, "the closed sheet");
   expect(text(".ledger-label")).toBe("Resolved1");
   expect(text(".ledger-lead")).toBe("The log and the storm disagree");
 
@@ -415,37 +430,26 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   ).toBe("archived");
 });
 
-test("the World inbox sheet lists raised topics and kept contradictions", async () => {
+test("old Inbox links reach raised discussions and retained contradictions through Continuity", async () => {
   const { topic } = await raise("The log and the storm disagree");
   const router = await render("/inbox");
-  await until(() => query(".ledger-sheet") !== null, "the inbox sheet");
-  const contradictions = storyContradictions(fixture);
-  const rows = queryAll(".ledger-row").map((row) => ({
-    kind: row.querySelector(".ledger-kind")?.textContent,
-    lead: row.querySelector(".ledger-lead")?.textContent,
-    secondary: row.querySelector(".ledger-line")?.textContent,
-    meta: row.querySelector(".ledger-meta")?.textContent,
-  }));
-  expect(rows[0]).toMatchObject({
-    kind: "Topic",
-    lead: "The log and the storm disagree",
-    secondary: "Scene · 2 The night the light failed",
-  });
-  expect(rows[0]?.meta).toStartWith("Model · Planner, ");
-  expect(rows.slice(1).map((r) => [r.kind, r.lead])).toEqual(
-    contradictions.map((c) => ["Contradiction", c.message]),
+  await until(() => query(".discussion-lists") !== null);
+  expect(text(".ledger-lead")).toBe(topic.title);
+  expect(text(".ledger-line")).toContain("raised by model");
+  expect(text(".tab[data-active='true'] .tab-title")).toBe("Discussions");
+  const continuity = query<HTMLAnchorElement>(
+    '.discussion-lists a[href="/world?at=contradictions"]',
   );
-  expect(text(".tab[data-active='true'] .tab-title")).toBe("World inbox");
-  // A contradiction opens the inspector's Contradictions view.
-  expect(
-    queryAll(".ledger-row")[1]
-      ?.querySelector(".ledger-lead a")
-      ?.getAttribute("href"),
-  ).toBe("/world?at=contradictions");
-
+  expect(continuity?.textContent).toContain(
+    `${storyContradictions(fixture).length} kept`,
+  );
+  await click(continuity);
+  await until(() => router.state.location.pathname === "/world");
+  expect(text(".sheet-title")).toBe("Contradictions");
+  await act(async () => router.history.back());
+  await until(() => router.state.location.pathname === "/inbox");
   await click(query(".ledger-lead a"));
-  await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(router.state.location.pathname).toBe(`/topic/${topic.id}`);
+  await until(() => router.state.location.pathname === `/topic/${topic.id}`);
 });
 
 test("a failed turn shows its error in the turn, and Try again answers it", async () => {
@@ -1437,7 +1441,7 @@ test("a first question can be renamed while waiting and after its answer without
   expect(router.state.location.pathname).toBe(originalRoute);
   await act(() => router.navigate({ to: "/talk" }));
   await until(() => query(".talk-page") !== null);
-  expect(query(".composer")).toBeNull();
+  expect(query(".composer")).not.toBeNull();
   expect(text(".ledger-lead")).toBe("Finished title");
   await click(control("Finished title", ".ledger"));
   await until(() => query(".topic-title-field") !== null);
@@ -1477,7 +1481,7 @@ test("whitespace cannot send; Unicode first-message titles and browser reload ke
 test("an old missing draft and a failed topic read have different recovery controls", async () => {
   await render("/topic/old-unsent-draft");
   await until(() => text(".page-empty").includes("was not saved"));
-  expect(control("Start a discussion on World Talk")).not.toBeNull();
+  expect(control("Start a discussion")).not.toBeNull();
   expect(control("Try again", ".page-empty")).toBeNull();
   const { topic } = await raise("Stored topic");
   const app = createAppTalk({
@@ -1568,12 +1572,12 @@ test("Ctrl+Enter sends a Unicode first question without a title field", async ()
   expect(chat(0)[0]?.content).toContain('Its topic is "日本語 🧑🏽‍🚀 é"');
 });
 
-test("New topic refocuses the current question without losing text", async () => {
+test("New discussion refocuses the current question without losing text", async () => {
   await render("/talk");
   await until(() => query(".composer textarea") !== null);
   const field = query<HTMLTextAreaElement>(".composer textarea");
   await type(field, "Remember");
-  const action = control("New topic", ".talk-page");
+  const action = control("New discussion", ".talk-page");
   action?.focus();
   await click(action);
   expect(document.activeElement).toBe(field);
@@ -1857,4 +1861,127 @@ test("a closed failed preview still explains why the follow-up could not be sent
   expect(await app.send(id, "Why?")).toBe(true);
   expect(app.errors.get().has(id)).toBe(false);
   expect(stub.received).toHaveLength(2);
+});
+
+for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
+  test(`${path} keeps its saved tab and first-question draft through navigation and reload`, async () => {
+    const kv = withProfile();
+    let router = await render(path, kv);
+    await until(() => query(".composer textarea") !== null);
+    await type(
+      query<HTMLTextAreaElement>(".composer textarea"),
+      "Unsent on the old address",
+    );
+    const tab = tabOfPath(path);
+    if (!tab) throw new Error("missing discussion tab identity");
+    expect(activeTab(workspace.tabs.get())).toBe(tab);
+    expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+    await act(() => router.navigate({ to: "/overview" }));
+    expect(openTabs(workspace.tabs.get())).toContain(tab);
+    await act(async () => router.history.back());
+    await until(() => query(".composer textarea") !== null);
+    expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
+      "Unsent on the old address",
+    );
+    act(() => root?.unmount());
+    container?.remove();
+    router = await render(path, kv);
+    await until(() => query(".composer textarea") !== null);
+    expect(router.state.location.pathname).toBe(path);
+    expect(activeTab(workspace.tabs.get())).toBe(tab);
+    expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
+    expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
+    await type(
+      query<HTMLTextAreaElement>(".composer textarea"),
+      "A durable question from this address",
+    );
+    stub.script(streamed(["A durable answer."]));
+    await click(send());
+    await until(() => turns().length === 2 && !query("[aria-busy]"));
+    expect(openTabs(workspace.tabs.get())).toContain(tab);
+    expect(openTabs(workspace.tabs.get())).toHaveLength(2);
+  });
+}
+
+for (const width of [320, 860, 1400]) {
+  test(`Discussions keeps mixed lists, scope, labels and drafts across split panes at ${width}px`, async () => {
+    const { topic: raised } = await raise("Raised scene discussion");
+    const { topic: resolved } = await raise("Resolved scene discussion");
+    const { topic: archived } = await raise("Archived scene discussion");
+    const { topic: human } = await raise("Writer question");
+    const talk = createTalk({ storage, model: () => null });
+    (await talk.setStatus(resolved.id, "resolved"))._unsafeUnwrap();
+    (await talk.setStatus(archived.id, "archived"))._unsafeUnwrap();
+    (
+      await saveTalk(storage, { ...human, startedBy: { kind: "human" } })
+    )._unsafeUnwrap();
+    await render("/inbox", withProfile(), { width });
+    await until(() => query(".composer textarea") !== null);
+    await act(() => workspace.commands.splitRight());
+    const panes = queryAll(".pane");
+    expect(panes).toHaveLength(width <= 860 ? 1 : 2);
+    for (const pane of panes) {
+      expect(pane.querySelector(".sheet-title")?.textContent).toBe(
+        "Discussions",
+      );
+      expect(pane.querySelector(".inspector-lede")?.textContent).toContain(
+        "2 open discussions, 1 raised by model",
+      );
+      expect(
+        [...pane.querySelectorAll(".ledger-lead")]
+          .map((node) => node.textContent)
+          .sort(),
+      ).toEqual(
+        [raised.title, resolved.title, archived.title, human.title].sort(),
+      );
+      expect(
+        [...pane.querySelectorAll(".ledger-label h2")].map(
+          (node) => node.textContent,
+        ),
+      ).toEqual(["Scenes", "Resolved", "Archived"]);
+      for (const section of pane.querySelectorAll(".ledger-group")) {
+        const label = section.getAttribute("aria-labelledby");
+        if (!label) throw new Error("missing list label");
+        expect(section.querySelector("h2")?.id).toBe(label);
+        expect(
+          queryAll("[id]").filter((node) => node.id === label),
+        ).toHaveLength(1);
+      }
+    }
+    const focused = query('.pane[data-focused="true"]') ?? panes[0];
+    const field =
+      focused?.querySelector<HTMLTextAreaElement>(".composer textarea");
+    await type(field ?? null, "Shared unsent question");
+    for (const pane of panes)
+      expect(
+        pane.querySelector<HTMLTextAreaElement>(".composer textarea")?.value,
+      ).toBe("Shared unsent question");
+    expect((await listTopics(storage))._unsafeUnwrap()).toHaveLength(4);
+    const sendingPane = workspace.tabs.get().activePaneId;
+    stub.script(streamed(["Answer in the sending pane."]));
+    await click(
+      focused?.querySelector('.composer button[type="submit"]') ?? null,
+    );
+    await until(
+      () =>
+        services.talk.topics.get().length === 5 &&
+        services.talk.running.get().size === 0,
+    );
+    const saved = services.talk.topics
+      .get()
+      .find((topic) => topic.title === "Shared unsent question");
+    if (!saved) throw new Error("missing sent discussion");
+    expect(workspace.tabs.get().activePaneId).toBe(sendingPane);
+    expect(activeTab(workspace.tabs.get())).toBe(`sheet:topic/${saved.id}`);
+  });
+}
+
+test("a read-only old Inbox offers all lists and Continuity without drafting or sending", async () => {
+  await raise("Read this conversation");
+  await render("/inbox", withProfile(), { width: 320, reader: true });
+  expect(query(".composer")).toBeNull();
+  expect(services.talk.drafts.get().size).toBe(0);
+  expect(text(".discussion-lists")).toContain("Read this conversation");
+  expect(control("Open questions", ".discussion-lists")).not.toBeNull();
+  expect(stub.received).toHaveLength(0);
 });

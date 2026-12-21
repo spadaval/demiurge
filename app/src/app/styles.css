@@ -5980,3 +5980,37 @@ output.trash-moved {
     grid-column: 1;
   }
 }
+
+/* Keep composer, notices and lists in reading order, including in split panes. */
+.talk-page > .ledger {
+  grid-row: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.discussion-lists .ledger-meta {
+  max-width: 45%;
+  white-space: normal;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+@container pane (max-width: 959px) {
+  .discussion-lists .ledger-meta {
+    max-width: 100%;
+  }
+}
+@container pane (max-width: 860px) {
+  .discussion-lists .ref {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+  }
+}
+@media (any-pointer: coarse) {
+  .discussion-lists .ref {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    max-width: 100%;
+  }
+}

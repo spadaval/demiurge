@@ -4,23 +4,25 @@ Status: built (`worldcrafter-lhh3`, 2026-11-23): topics, turns through the story
 
 ## Idea
 
-Chat is useful, but Demiurge isn't a chatbot. Use Wikipedia's model: **every document has a talk page**. The document is the artifact. The talk page is where you discuss it. Conversation is always *about* something, and it's kept next to the thing it's about.
+Chat is useful, but Demiurge isn't a chatbot. **Every discussion has a subject.** The document is the artifact. The talk page is where you discuss it. Conversation is always *about* something, and it's kept next to the thing it's about.
 
 This replaces the old global chat threads (the old app's `src/lib/state/chat.ts`, now removed), which weren't attached to anything.
 
 ## Scopes
 
-| Scope | Wikipedia analogue | Used for |
+| Scope | Surface | Used for |
 |---|---|---|
-| Document talk | Talk:Article | "Is Ardelia too young to lead the Ninefold?", rework this section, research |
-| World talk | Village pump | brainstorming before any document exists, cross-cutting questions |
-| Block anchor (optional) | — | a topic pinned to a specific paragraph (like a margin comment that grew up) |
+| Document discussion | Subject Talk page | "Is Ardelia too young to lead the Ninefold?", rework this section, research |
+| World discussion | Discussions composer | brainstorming before any document exists, cross-cutting questions |
+| Passage | Scene Talk page | chosen words in one or several paragraphs |
+| Chapter | Chapter Talk page | active scenes in that chapter’s telling order |
+| Scratchpad excerpt | Explicit text preview | only the chosen selection or whole page, frozen in the saved topic |
 
 ## Structure
 
-- A talk page is a list of **topics** (Wikipedia's word; "thread" is avoided because it means story time to writers). Each has a title and a status: `open` / `resolved` / `archived`.
+- A discussion is stored as a **topic** with a title and status: `open` / `resolved` / `archived`. The Discussions destination combines the first-message composer and all saved lists.
 - Each message records its **author**: you, or a model (with model id and an assembled-request reference, so you can inspect exactly what it saw).
-- **Either side can start a topic.** The AI posts discovery proposals, possible contradictions and upkeep suggestions as topics on the relevant page. The **world inbox** is just "all open topics started by AI, across the world".
+- Stored model-raised topics remain accessible alongside writer discussions, with their scope and attribution. The model-raising command exists; an agent tool to invoke it is not built yet.
 
 ## Context is automatic and visible
 
@@ -32,15 +34,9 @@ When you're on a document's talk page, the context builder includes:
 
 Like generation requests, the assembled request can be viewed and edited.
 
-## Output goes to the artifact, as proposals
+## Output and tool policy
 
-The talk page is never where content lives. Useful results are moved into the document or the world:
-
-- **Propose edit:** AI edit operations against block IDs, which land in the document as reviewable suggestions.
-- **Propose fact or relation:** go to the world-facts store after you accept them.
-- **Record decision:** turns a conclusion ("Ardelia is 340 and looks 30") into a fact proposal, so the decision isn't buried in chat history.
-
-Closing a topic can prompt: "Record anything from this as a fact?"
+Ordinary discussion tools and their existing approval settings remain unchanged. They can mutate the story under that policy. Scratchpad Process uses the separate staged-review contract and always needs explicit acceptance. Discussion navigation does not grant access to Scratchpad text; only an explicit selection or whole-page choice supplies an excerpt.
 
 ## Data model
 
@@ -113,7 +109,15 @@ Tool permissions and approval settings are unchanged. When a discussion tool rem
 
 A passage whose words have gone still appears at the scene's end in the Notes layer. That visual fallback does not authorize resending its saved quote.
 
-The World inbox (`app/src/talk/inbox.ts`) is every open topic a model started, newest first, then the contradictions the story keeps (`storyContradictions`).
+## Discussions and compatibility
+
+The sidebar has one Discussions entry at `/talk`. It opens a World-scoped first-message composer and every open conversation grouped by scope, followed by separate Resolved and Archived lists. Model-raised rows retain attribution. The nonzero sidebar count is only open model-raised topics. The existing mixed `worldInbox` projection remains available to non-UI consumers; it no longer supplies the footer count.
+
+Old `/topics`, `/topics/closed` and `/inbox` routes and saved tab keys render that same destination while preserving their original identities. Editing promotes the actual hosting tab. First Send keeps it beside the durable topic; reloading an unsent draft restores that address with an empty composer. Existing subject and individual topic routes, scopes and IDs remain unchanged.
+
+Discussions links directly to Continuity's retained contradictions and shows their independent count, including through old Inbox links. Resolving or archiving a topic cannot settle a contradiction. Open questions means story decisions and candidate answers, separate from conversations. Both panes have unique list-heading IDs, shared draft text and wrapping metadata. Discussion references and actions retain 44px targets through 860px and on coarse pointers.
+
+For Back and direct URL navigation, `useUrlSync` blurs a focused outgoing contenteditable immediately before a real URL-driven tab change. The shared editor can then move to the other pane without Slate's selection restoration focusing it and pulling the URL back. Regressions split the same Scratchpad at 1400px, visit a topic, return, edit and navigate away; writing persists.
 
 ## Starting a topic where you are
 
@@ -137,7 +141,7 @@ The model's context follows from the scope: a scene's or passage's topic gets th
 
 In the app, preview and fresh send flush current editor writing before assembling the packet. A failed save refuses the request without consuming the question. Unedited preview context refreshes on Send, including later replies; authored context edits are retained. Loading a discussion still sends nothing. Generated topic instructions stay out of profile defaults, while earlier prompts, request edits and ordinary tool policy remain unchanged.
 
-Open topics show where they are anchored. On a scene sheet they are Talk notes on the Notes layer (`app/src/layers/talk.ts`): a passage's beside its words, a scene's (and a passage's whose words have gone) after the scene's last line, with "Open" to open the topic. On a record they are the Talk field's list. The rail's Topics view lists every open topic by scope, and the World inbox gathers those the model raised.
+Open topics show where they are anchored. On a scene sheet they are Talk notes on the Notes layer (`app/src/layers/talk.ts`): a passage's beside its words, a scene's (and a passage's whose words have gone) after the scene's last line, with "Open" to open the topic. On a record they are the Talk field's list. Discussions lists every topic by scope and status and marks those the model raised.
 
 Not built yet: a tool for the agent to raise a topic itself (`Talk.raise` is the command it would call), proposals in a turn ("Record as fact"), and rendering a turn's Markdown beyond paragraphs.
 

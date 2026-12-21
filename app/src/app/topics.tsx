@@ -1,21 +1,11 @@
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 /**
- * Talk pages in the Night Edition (DESIGN.md, Topics): the World inbox and the resolved-and-archived ledger sheets, and the
- * topic sheet with its turns and composer. Every topic is about one thing;
- * there is no conversation without a topic, and no composer anywhere but at
- * the foot of an open topic's sheet.
+ * Discussions and scoped Talk pages share saved topics and the first-message
+ * composer. Each topic keeps its scope, attributed turns and request history.
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  type ReactNode,
-  use,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, use, useEffect, useId, useRef, useState } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
 import { nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
@@ -23,7 +13,7 @@ import { storyContradictions } from "~/story/contradictions";
 import { parseRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
-import { worldInbox } from "~/talk/inbox";
+import { isRaised } from "~/talk/inbox";
 import type {
   ModelAuthor,
   TalkAuthor,
@@ -45,13 +35,13 @@ import {
   topicsOn,
 } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
+import { activeTab, type PanesState } from "~/workspace/tabs";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
 import { PaneIdContext, useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
-import { contradictionKind } from "./inspector-model";
-import { talkTab, topicTab } from "./tab-routes";
+import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
 
 // ------------------------------------------------------------------ shared
@@ -73,18 +63,6 @@ const formatTime = (ms: number) => TIME.format(ms);
 /** `You`, or `Model · Planner`. */
 export const authorLabel = (author: TalkAuthor) =>
   author.kind === "human" ? "You" : `Model · ${author.profile}`;
-
-/** The topics and the inbox, read from the talk service. */
-function useTalk() {
-  const { talk } = useServices();
-  const topics = useStore(talk.topics);
-  const story = useStore(talk.story);
-  const inbox = useMemo(
-    () => worldInbox(topics, story === null ? [] : storyContradictions(story)),
-    [topics, story],
-  );
-  return { talk, topics, story, inbox };
-}
 
 /** The scope a topic's about line and head name. */
 const aboutLine = (story: Story | null, scope: TopicScope) =>
@@ -109,117 +87,12 @@ const startedLine = (topic: Topic) =>
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
-/**
- * A ledger sheet's head, in the inspector's form. Not the inspector's
- * `SheetHead`, which reports bible edits made on its sheet; nothing on these
- * sheets edits the bible.
- */
-function SheetHead({ title, children }: { title: string; children: string }) {
-  return (
-    <header className="sheet-head inspector-head">
-      <h1 className="sheet-title">{title}</h1>
-      <p className="inspector-lede">{children}</p>
-    </header>
-  );
-}
-
 /** A topic's title as a reference to its topic tab. */
 function TopicRef({ topic }: { topic: Topic }) {
   return (
     <Link to="/topic/$topicId" params={{ topicId: topic.id }} className="ref">
       {topic.title}
     </Link>
-  );
-}
-
-/** Everything waiting on the writer (DESIGN.md, World inbox sheet). */
-export function InboxPage() {
-  const { story, inbox } = useTalk();
-  const topics = inbox.filter((item) => item.kind === "topic").length;
-  const kept = inbox.length - topics;
-  return (
-    <article className="sheet ledger-sheet" aria-label="World inbox">
-      <SheetHead title="World inbox">
-        {`${plural(topics, "topic")} the model raised, ${plural(kept, "contradiction")} kept.`}
-      </SheetHead>
-      <div className="ledger">
-        {inbox.length === 0 ? (
-          <Empty>Nothing is waiting on you.</Empty>
-        ) : (
-          <LedgerGroup label="Waiting" count={inbox.length}>
-            {inbox.map((item) =>
-              item.kind === "topic" ? (
-                <li key={item.key} className="ledger-row">
-                  <div className="ledger-body">
-                    <p className="ledger-kind">Topic</p>
-                    <p className="ledger-lead">
-                      <TopicRef topic={item.topic} />
-                    </p>
-                    <p className="ledger-line">
-                      {aboutLine(story, item.topic.scope)}
-                    </p>
-                  </div>
-                  <span className="ledger-meta">{startedLine(item.topic)}</span>
-                </li>
-              ) : (
-                <li key={item.key} className="ledger-row">
-                  <div className="ledger-body">
-                    <p className="ledger-kind">Contradiction</p>
-                    <p className="ledger-lead">
-                      <ViewLink view="contradictions">
-                        {item.contradiction.message}
-                      </ViewLink>
-                    </p>
-                    <p className="ledger-line">
-                      {contradictionKind(item.contradiction)}
-                    </p>
-                  </div>
-                  <span className="ledger-meta">kept</span>
-                </li>
-              ),
-            )}
-          </LedgerGroup>
-        )}
-      </div>
-    </article>
-  );
-}
-
-/** Topics no longer open, grouped by status. */
-export function ClosedTopicsPage() {
-  const { story, topics } = useTalk();
-  const resolved = topics.filter((topic) => topic.status === "resolved");
-  const archived = topics.filter((topic) => topic.status === "archived");
-  const groups = [
-    { label: "Resolved", topics: resolved },
-    { label: "Archived", topics: archived },
-  ];
-  return (
-    <article className="sheet ledger-sheet" aria-label="Resolved and archived">
-      <SheetHead title="Resolved and archived">
-        {`${resolved.length} resolved, ${archived.length} archived.`}
-      </SheetHead>
-      <div className="ledger">
-        {resolved.length + archived.length === 0 ? (
-          <Empty>No topics are resolved or archived yet.</Empty>
-        ) : (
-          groups.map(({ label, topics: listed }) =>
-            listed.length === 0 ? null : (
-              <LedgerGroup key={label} label={label} count={listed.length}>
-                {listed.map((topic) => (
-                  <LedgerRow
-                    key={topic.id}
-                    lead={<TopicRef topic={topic} />}
-                    lines={[aboutLine(story, topic.scope)]}
-                    meta={formatDate(topic.closedAt ?? topic.updatedAt)}
-                  />
-                ))}
-              </LedgerGroup>
-            ),
-          )
-        )}
-      </div>
-    </article>
   );
 }
 
@@ -250,7 +123,7 @@ function ActionGroup({
   action: ReactNode;
   children: ReactNode;
 }) {
-  const id = `ledger-${label.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
+  const id = useId();
   return (
     <section className="ledger-group" aria-labelledby={id}>
       <div className="ledger-label">
@@ -262,11 +135,11 @@ function ActionGroup({
   );
 }
 
-/** A Talk page's tab title: "World Talk", or "Talk: 4 The Ferry". */
+/** A discussion page's tab title, retaining its subject identity. */
 export function talkPageTitle(story: Story | null, subject: string): string {
   const target = parseTarget(subject);
   if (target === null) return "Talk";
-  if (target.kind === "world") return "World Talk";
+  if (target.kind === "world") return "Discussions";
   if (target.kind === "scratchpad") return "Scratchpad discussions";
   if (story === null) return "Talk";
   return `Talk: ${scopeName(story, target).name}`;
@@ -275,8 +148,8 @@ export function talkPageTitle(story: Story | null, subject: string): string {
 /**
  * A subject's Talk page (DESIGN.md, Talk pages): the subject as a reference
  * in the head, its open topics under a Label whose action is "New topic",
- * then its resolved and archived ones. `world` is World Talk, the village
- * pump. A subject with no topics says so in one sentence.
+ * then its resolved and archived ones. World scope hosts Discussions,
+ * with a composer and every conversation, across all subjects.
  */
 export function TalkPage({ subject }: { subject: string }) {
   const { talk, bible } = useServices();
@@ -292,13 +165,14 @@ export function TalkPage({ subject }: { subject: string }) {
   const problem = useStore(talk.problem) ?? readProblem;
   const target = parseTarget(subject);
   const scope = target === null ? null : targetScope(target);
+  const world = target?.kind === "world";
   const invalid = story && scope ? topicScopeProblem(story, scope) : undefined;
   const on =
     target === null ? [] : topicsOn(topics, target, story ?? undefined);
   useEffect(() => {
     if (
       !composer &&
-      on.length === 0 &&
+      (world || on.length === 0) &&
       scope &&
       story &&
       !invalid &&
@@ -306,7 +180,7 @@ export function TalkPage({ subject }: { subject: string }) {
       !talk.readOnly
     )
       talk.anchor(scope);
-  }, [composer, on.length, scope, story, invalid, problem, talk]);
+  }, [composer, world, on.length, scope, story, invalid, problem, talk]);
   if (target === null) {
     return (
       <div className="page-empty" role="alert">
@@ -317,10 +191,9 @@ export function TalkPage({ subject }: { subject: string }) {
 
   const open = on.filter((topic) => topic.status === "open");
   const closed = on.filter((topic) => topic.status !== "open");
-  const world = target.kind === "world";
   const name =
     story === null || scope === null ? null : scopeName(story, scope);
-  const title = world ? "World Talk" : "Talk";
+  const title = world ? "Discussions" : "Talk";
   return (
     <article
       ref={page}
@@ -330,7 +203,7 @@ export function TalkPage({ subject }: { subject: string }) {
       <header className="sheet-head inspector-head">
         <h1 className="sheet-title">
           {world ? (
-            "World Talk"
+            "Discussions"
           ) : (
             <>
               {"Talk · "}
@@ -349,9 +222,22 @@ export function TalkPage({ subject }: { subject: string }) {
         </h1>
         <p className="inspector-lede">
           {world
-            ? "Topics about the whole world: the village pump."
+            ? `${plural(topics.filter((topic) => topic.status === "open").length, "open discussion")}, ${topics.filter(isRaised).length} raised by model. Start a discussion about the World below, or open a saved conversation in its own scope.`
             : `${plural(open.length, "open topic")}, ${closed.length} resolved or archived.`}
         </p>
+        {world && composer && !talk.readOnly && (
+          <button
+            type="button"
+            className="text-action ledger-action"
+            onClick={() =>
+              page.current
+                ?.querySelector<HTMLTextAreaElement>(".composer textarea")
+                ?.focus()
+            }
+          >
+            New discussion
+          </button>
+        )}
       </header>
       {problem ? (
         <p className="notice notice-error" role="alert">
@@ -385,59 +271,76 @@ export function TalkPage({ subject }: { subject: string }) {
           unavailable={Boolean(problem || invalid || !story)}
         />
       ) : null}
-      <div className="ledger">
-        <ActionGroup
-          label="Open"
-          action={
-            talk.readOnly || problem || invalid || !story || !scope ? null : (
-              <button
-                type="button"
-                className="text-action ledger-action"
-                onClick={() => {
-                  const id = talk.anchor(scope);
-                  if (id === composer) {
-                    page.current
-                      ?.querySelector<HTMLTextAreaElement>(".composer textarea")
-                      ?.focus();
-                  } else void show(id);
-                }}
-              >
-                New topic
-              </button>
-            )
-          }
-        >
-          {on.length === 0 ? (
-            <Empty>
-              {world
-                ? "No one has started a world topic yet."
-                : "No one has started a topic about this yet."}
-            </Empty>
-          ) : open.length === 0 ? (
-            <Empty>No topic here is open.</Empty>
-          ) : (
-            <ol className="ledger-rows">
-              {open.map((topic) => (
-                <OpenTopicRow key={topic.id} topic={topic} story={story} />
+      {world ? (
+        <DiscussionLists topics={topics} story={story} />
+      ) : (
+        <div className="ledger">
+          <ActionGroup
+            label="Open"
+            action={
+              talk.readOnly || problem || invalid || !story || !scope ? null : (
+                <button
+                  type="button"
+                  className="text-action ledger-action"
+                  onClick={() => {
+                    const id = talk.anchor(scope);
+                    if (id === composer) {
+                      page.current
+                        ?.querySelector<HTMLTextAreaElement>(
+                          ".composer textarea",
+                        )
+                        ?.focus();
+                    } else void show(id);
+                  }}
+                >
+                  New topic
+                </button>
+              )
+            }
+          >
+            {on.length === 0 ? (
+              <Empty>No one has started a topic about this yet.</Empty>
+            ) : open.length === 0 ? (
+              <Empty>No topic here is open.</Empty>
+            ) : (
+              <ol className="ledger-rows">
+                {open.map((topic) => (
+                  <OpenTopicRow key={topic.id} topic={topic} story={story} />
+                ))}
+              </ol>
+            )}
+          </ActionGroup>
+          {closed.length > 0 && (
+            <LedgerGroup label="Resolved and archived" count={closed.length}>
+              {closed.map((topic) => (
+                <LedgerRow
+                  key={topic.id}
+                  lead={<TopicRef topic={topic} />}
+                  lines={[aboutTopic(story, topic)]}
+                  meta={`${topic.status === "resolved" ? "Resolved" : "Archived"} ${formatDate(topic.closedAt ?? topic.updatedAt)}`}
+                />
               ))}
-            </ol>
+            </LedgerGroup>
           )}
-        </ActionGroup>
-        {closed.length > 0 && (
-          <LedgerGroup label="Resolved and archived" count={closed.length}>
-            {closed.map((topic) => (
-              <LedgerRow
-                key={topic.id}
-                lead={<TopicRef topic={topic} />}
-                lines={[aboutTopic(story, topic)]}
-                meta={`${topic.status === "resolved" ? "Resolved" : "Archived"} ${formatDate(topic.closedAt ?? topic.updatedAt)}`}
-              />
-            ))}
-          </LedgerGroup>
-        )}
-      </div>
+        </div>
+      )}
     </article>
   );
+}
+
+/** Keep the actual legacy tab hosting a World composer, including preview tabs. */
+function composerTab(
+  state: PanesState,
+  scope: TopicScope,
+  paneId: string | undefined,
+) {
+  const tab =
+    paneId === undefined
+      ? activeTab(state)
+      : state.panes.find((pane) => pane.id === paneId)?.active;
+  return scope.kind === "world" && tab && isDiscussionsTab(tab)
+    ? tab
+    : talkTab(discussionSubject(scope));
 }
 
 /** Draft IDs and quotes stay in memory; only a durable topic gets a link. */
@@ -504,53 +407,68 @@ function openGroupOf(topic: Topic): (typeof OPEN_GROUPS)[number] {
   }
 }
 
-/**
- * The cross-story index of open topics (DESIGN.md, Talk pages): every open
- * topic, grouped by what it is about, with the World inbox reached from its
- * head while anything waits there, and the resolved and archived ones last.
- */
-export function OpenTopicsPage() {
-  const { topics, story, inbox } = useTalk();
+/** All saved conversations, with scope and attribution on every row. */
+function DiscussionLists({
+  topics,
+  story,
+}: {
+  topics: readonly Topic[];
+  story: Story | null;
+}) {
   const open = topics.filter((topic) => topic.status === "open");
+  const kept = story === null ? null : storyContradictions(story).length;
   return (
-    <article className="sheet ledger-sheet" aria-label="Open topics">
-      <header className="sheet-head inspector-head">
-        <h1 className="sheet-title">Open topics</h1>
-        <p className="inspector-lede">
-          {`${plural(open.length, "open topic")}.`}
-          {inbox.length > 0 && (
-            <>
-              {" "}
-              <Link to="/inbox" className="ref">
-                World inbox
-              </Link>{" "}
-              <span className="num">· {inbox.length}</span>
-            </>
-          )}
-        </p>
-      </header>
-      <div className="ledger">
-        {open.length === 0 ? (
-          <Empty>No topic is open.</Empty>
-        ) : (
-          OPEN_GROUPS.map((group) => {
-            const listed = open.filter((topic) => openGroupOf(topic) === group);
-            return listed.length === 0 ? null : (
-              <LedgerGroup key={group} label={group} count={listed.length}>
-                {listed.map((topic) => (
-                  <OpenTopicRow key={topic.id} topic={topic} story={story} />
-                ))}
-              </LedgerGroup>
-            );
-          })
-        )}
-        <p className="ledger-more">
-          <Link to="/topics/closed" className="ref">
-            Resolved and archived
-          </Link>
-        </p>
-      </div>
-    </article>
+    <div className="ledger discussion-lists">
+      <p className="ledger-more">
+        <ViewLink view="contradictions">
+          Continuity · Contradictions{kept === null ? "" : ` · ${kept} kept`}
+        </ViewLink>
+        {". Resolving a discussion keeps these conflicts. "}
+        <ViewLink view="questions">Open questions</ViewLink>
+        {
+          " holds story decisions and candidate answers, separate from discussions."
+        }
+      </p>
+      {open.length === 0 ? (
+        <Empty>No discussion is open.</Empty>
+      ) : (
+        OPEN_GROUPS.map((group) => {
+          const listed = open.filter((topic) => openGroupOf(topic) === group);
+          return listed.length === 0 ? null : (
+            <LedgerGroup key={group} label={group} count={listed.length}>
+              {listed.map((topic) => (
+                <OpenTopicRow key={topic.id} topic={topic} story={story} />
+              ))}
+            </LedgerGroup>
+          );
+        })
+      )}
+      {(["resolved", "archived"] as const).map((status) => {
+        const listed = topics.filter((topic) => topic.status === status);
+        return listed.length === 0 ? null : (
+          <LedgerGroup
+            key={status}
+            label={status === "resolved" ? "Resolved" : "Archived"}
+            count={listed.length}
+          >
+            {listed.map((topic) => (
+              <LedgerRow
+                key={topic.id}
+                lead={<TopicRef topic={topic} />}
+                lines={[aboutTopic(story, topic)]}
+                meta={formatDate(topic.closedAt ?? topic.updatedAt)}
+              />
+            ))}
+          </LedgerGroup>
+        );
+      })}
+      {topics.length === 0 && (
+        <Empty>
+          Saved discussions will appear here, including resolved and archived
+          conversations.
+        </Empty>
+      )}
+    </div>
   );
 }
 
@@ -581,7 +499,7 @@ export function TopicPage({ topicId }: { topicId: string }) {
           from an earlier session are not restored.
         </p>
         <Link to="/talk" className="ref">
-          Start a discussion on World Talk
+          Start a discussion
         </Link>
       </div>
     ) : error ? (
@@ -772,7 +690,10 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
       (paneId !== undefined && workspace.tabs.get().activePaneId !== paneId)
     )
       return;
-    workspace.commands.keepTab(talkTab(discussionSubject(scope)), paneId);
+    workspace.commands.keepTab(
+      composerTab(workspace.tabs.get(), scope, paneId),
+      paneId,
+    );
     openBeside(topicTab(id), true);
     workspace.commands.keepTab(topicTab(id), paneId);
   };
@@ -801,7 +722,9 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
       <Composer
         id={id}
         scope={scope}
-        autoFocus
+        autoFocus={
+          paneId === undefined || workspace.tabs.get().activePaneId === paneId
+        }
         send={(text) => talk.start(id, firstMessageTitle(text), text, stored)}
       />
       {!running && (
@@ -1396,7 +1319,10 @@ function Composer({
     talk.setUnsent(id, { text: value });
     const draft = talk.drafts.get().get(id);
     if (draft)
-      workspace.commands.keepTab(talkTab(discussionSubject(draft)), paneId);
+      workspace.commands.keepTab(
+        composerTab(workspace.tabs.get(), draft, paneId),
+        paneId,
+      );
   };
   const field = useId();
   const edits =

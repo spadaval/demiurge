@@ -228,3 +228,27 @@ test("subject composers use the sheet's full grid and retain phone targets", () 
     mediaRule("any-pointer: coarse", controls)?.getPropertyValue("min-height"),
   ).toBe("44px");
 });
+
+test("Discussions keeps the composer before wrapping lists with phone targets", () => {
+  expect(rule(".talk-page > .ledger")?.getPropertyValue("grid-row")).toBe(
+    "auto",
+  );
+  expect(rule(".talk-page > .ledger")?.getPropertyValue("overflow-wrap")).toBe(
+    "anywhere",
+  );
+  expect(
+    rule(".discussion-lists .ledger-meta")?.getPropertyValue("white-space"),
+  ).toBe("normal");
+  expect(
+    containerRule(
+      "max-width: 860px",
+      ".discussion-lists .ref",
+    )?.getPropertyValue("min-height"),
+  ).toBe("44px");
+  expect(
+    mediaRule(
+      "any-pointer: coarse",
+      ".discussion-lists .ref",
+    )?.getPropertyValue("min-height"),
+  ).toBe("44px");
+});

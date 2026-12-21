@@ -19,6 +19,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useState,
 } from "react";
@@ -388,7 +389,7 @@ export function LedgerGroup({
   count?: number;
   children: ReactNode;
 }) {
-  const id = `ledger-${label.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
+  const id = useId();
   return (
     <section className="ledger-group" aria-labelledby={id}>
       <div className="ledger-label">
@@ -494,7 +495,7 @@ const reports = {
   questions: {
     group: "Continuity",
     description:
-      "Track decisions about the story and compare possible answers.",
+      "Track story decisions and compare candidate answers. Conversations live in Discussions.",
     empty: "What’s still undecided?",
     hint: "Keep a question here while you write. You can choose an answer later or leave it open.",
     action: "Add question",

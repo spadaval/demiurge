@@ -45,11 +45,18 @@ export const OPEN_TOPICS_TAB = sheetTab("topics");
 
 /**
  * A subject's Talk page (DESIGN.md, Talk pages), named by its subject:
- * `world` for World Talk (the village pump), or the ref of a scene or
+ * `world` for Discussions, or the ref of a scene or
  * record, such as `scene:storm-night` or `actor:ardelia`.
  */
 export const talkTab = (subject: string) => sheetTab(`talk/${subject}`);
 export const WORLD_TALK_TAB = talkTab("world");
+
+/** Existing addresses and saved identities share the Discussions destination. */
+export const isDiscussionsTab = (tab: string | null) =>
+  tab === WORLD_TALK_TAB ||
+  tab === OPEN_TOPICS_TAB ||
+  tab === CLOSED_TOPICS_TAB ||
+  tab === INBOX_TAB;
 
 /** The subject of a Talk page's tab, if it is one. */
 export function talkSubjectOfTab(tab: string): string | null {

@@ -94,15 +94,7 @@ import {
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
-import {
-  ClosedTopicsPage,
-  InboxPage,
-  NextTurnAction,
-  OpenTopicsPage,
-  TalkPage,
-  TopicPage,
-  talkPageTitle,
-} from "./topics";
+import { NextTurnAction, TalkPage, TopicPage, talkPageTitle } from "./topics";
 import { TrashNotice, TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
@@ -295,6 +287,12 @@ function useUrlSync() {
     if (urlTab !== last.current.url) {
       last.current.url = urlTab;
       if (urlTab !== null && urlTab !== stateTab) {
+        // The shared Slate editor may move into another pane when this tab
+        // leaves. Release DOM focus before that handoff: restoring its saved
+        // selection must not refocus that pane and overwrite Back's URL.
+        const outgoing = document.activeElement;
+        if (outgoing instanceof HTMLElement && outgoing.isContentEditable)
+          outgoing.blur();
         workspace.commands.showTab(urlTab);
       }
       last.current.state = urlTab ?? stateTab;
@@ -854,9 +852,8 @@ function SheetView({
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
   if (at !== null) return <WorldPage at={at} live={live} />;
-  if (tab === INBOX_TAB) return <InboxPage />;
-  if (tab === CLOSED_TOPICS_TAB) return <ClosedTopicsPage />;
-  if (tab === OPEN_TOPICS_TAB) return <OpenTopicsPage />;
+  if (tab === INBOX_TAB || tab === CLOSED_TOPICS_TAB || tab === OPEN_TOPICS_TAB)
+    return <TalkPage subject="world" />;
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
   if (tab === SETTINGS_TAB) return <SettingsSheet />;
@@ -906,9 +903,9 @@ function TabStrip({
   const titleOf = (id: string) => {
     if (id === SCRATCHPAD_TAB) return "World Scratchpad";
     if (id === OVERVIEW_TAB) return worldName;
-    if (id === INBOX_TAB) return "World inbox";
-    if (id === CLOSED_TOPICS_TAB) return "Resolved and archived";
-    if (id === OPEN_TOPICS_TAB) return "Open topics";
+    if (id === INBOX_TAB) return "Discussions";
+    if (id === CLOSED_TOPICS_TAB) return "Discussions";
+    if (id === OPEN_TOPICS_TAB) return "Discussions";
     const about = talkSubjectOfTab(id);
     if (about !== null) {
       return talkPageTitle(story.kind === "ready" ? story.story : null, about);

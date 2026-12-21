@@ -520,7 +520,7 @@ test("a topic the model raised about a record shows on it and in the World inbox
     "Does she still want this?",
   );
   expect(row?.querySelector(".ledger-line")?.textContent).toBe(
-    "Drive · Keep the lamp lit",
+    "Drive · Keep the lamp lit · raised by model",
   );
 
   act(() => root?.unmount());
@@ -712,27 +712,17 @@ test("⌘-click on a reference opens it beside", async () => {
   expect(focused).toBe(1);
 });
 
-test("World Talk and the open-topics index say when they are empty", async () => {
+test("old discussion destinations keep their URLs and offer the same composer and lists", async () => {
   const router = await render("/talk");
-  await until(() => query(".talk-page") !== null, "World Talk");
-  expect(text(".talk-page .sheet-title")).toBe("World Talk");
-  expect(text(".ledger-empty")).toBe("No one has started a world topic yet.");
-  expect(text(".tab[data-current] .tab-title")).toBe("World Talk");
-  // "New topic" starts a world topic.
-  await click(control("New topic", ".talk-page"));
-  await until(() => query(".topic-sheet") !== null, "a world topic");
-  expect(text(".topic-scope")).toBe("World");
-
-  await act(() => router.navigate({ to: "/topics" }));
-  await until(() => text(".sheet-title") === "Open topics", "the index");
-  expect(text(".ledger-empty")).toBe("No topic is open.");
-
-  await act(() => router.navigate({ to: "/topics/closed" }));
-  await until(
-    () => text(".sheet-title") === "Resolved and archived",
-    "the closed topics",
-  );
-  expect(text(".ledger-empty")).toBe("No topics are resolved or archived yet.");
+  for (const to of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
+    await act(() => router.navigate({ to }));
+    await until(() => query(".composer textarea") !== null);
+    expect(router.state.location.pathname).toBe(to);
+    expect(text(".talk-page .sheet-title")).toBe("Discussions");
+    expect(text(".topic-scope")).toBe("World");
+    expect(text(".ledger-empty")).toBe("No discussion is open.");
+    expect(text(".tab[data-current] .tab-title")).toBe("Discussions");
+  }
 });
 
 test("the open-topics index groups open topics by what they are about", async () => {
@@ -750,9 +740,8 @@ test("the open-topics index groups open topics by what they are about", async ()
     ["Articles", ["Who is Mara?"]],
     ["Records", ["Why keep it?"]],
   ]);
-  // The World inbox is reached from the head while anything waits there.
-  expect(control("World inbox", ".ledger-sheet")).not.toBeNull();
-  expect(control("Resolved and archived", ".ledger-sheet")).not.toBeNull();
+  expect(text(".discussion-lists")).toContain("Continuity · Contradictions");
+  expect(control("Open questions", ".ledger-sheet")).not.toBeNull();
 });
 
 test("Talk about selection follows its block when the sheet resizes", async () => {
