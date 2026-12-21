@@ -23,7 +23,17 @@ The writer can edit the next turn's packet before sending it. `send` then takes 
 
 A run starts with a message (`send`) or a `resume`. It calls the model, runs the tools it asks for, and calls it again until the model answers without a tool call. It stops early, and `resume` goes on, when the writer asks it to pause (checked before each model call and each tool call), when it has made `maxSteps` model calls, when the session asks for approval before edits (`resume` with `decline` refuses them and tells the model why), or when a model call fails. Aborting the signal cancels instead: the call in flight is dropped, calls not yet run are answered as cancelled, and the session waits for the writer.
 
-Storage holds the session (`<id>/session`: the conversation, each writer message with its packet, and where it stands) and one record per step (`<id>/step/000001`: the exact request, the model's answer, and each tool call with its result, the story records it changed, before and after, and when it started and was answered), in the `agentRecords` collection. The session and its current step are saved in one batch after every model call and every tool call, so a session stopped anywhere, even by a crash, resumes where it was. `replayModel` answers with a log's recorded responses and refuses a request that differs from the recorded one, so a session can be replayed on a copy of the world as it started and checked against what it did.
+One runner at a time owns a session on a storage adapter. While a model answers, a competing `start`, `send`, `configure` or `resume` on that ID returns `busy`. Other sessions and manual story edits can continue. This lock does not coordinate separate adapters or devices.
+
+### Recovery after interruption
+
+The session (`<id>/session`) holds the conversation and its next move. Each step (`<id>/step/000001`, etc.) holds the request, response and tool results. A successful mutation commits the changed story records, session and step in one storage batch. Only then does the runner announce the answer. After a failed batch, resume can run the unanswered call. If the write completed but the app missed the acknowledgement, the stored answer tells resume to skip that call. Each call commits separately. This guarantee covers local edits, not delivery to a provider.
+
+Version 1 logs remain readable. Live sessions use `mode: "execute"`. Each new tool turn pairs its session and step with an execution ID. Before executing a mutation the runner checks the ID, step, calls and recorded answers. Staged and unknown modes cannot run here.
+
+Older unanswered edits may have committed without their log. Even a step stopped for approval can be ambiguous. Check the current story before proceeding. Ordinary resume returns `not_ready`. At the runner API, `resume(id, { decline: "Checked the earlier edit" })` refuses the outstanding calls and lets the model respond. This leaves already committed edits intact. New turns on a legacy session use the same atomic save as new sessions.
+
+`replayModel` answers with a log's recorded responses and refuses a request that differs from the recorded one. Replay on a separate copy of the starting world to compare the results.
 
 ## The agent slip
 
@@ -38,4 +48,3 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 - Writing a draft into the scene's document: the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.
 - Timeline values the model writes are asserted, as the CLI's are. Whether they should carry an `inferred` authority is a product call.
-- A story edit and the log entry recording it are two writes. If the app stops between them, resuming runs that call again.

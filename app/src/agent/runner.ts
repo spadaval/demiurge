@@ -47,6 +47,7 @@ import {
   executeStoryToolCall,
   STORY_TOOLS,
   type StoryToolResult,
+  type StoryToolRun,
   storyTool,
   storyToolDefinitions,
   storyToolResultContent,
@@ -79,7 +80,9 @@ import {
   type StepError,
   type StopReason,
   saveSession,
+  sessionRecord,
   sessionRecordId,
+  stepRecord,
   stepRecordId,
 } from "./records";
 
@@ -194,7 +197,7 @@ export type AgentError =
   | ContextError
   | LoadSessionError
   | AgentRecordError
-  /** Another run of this session is going in this runner. */
+  /** Another run of this session is going on this storage adapter. */
   | { kind: "busy"; id: string }
   /** The session can't take this now; `message` says what it can take. */
   | { kind: "not_ready"; id: string; message: string };
@@ -327,12 +330,94 @@ function conversationCalls(
   });
 }
 
+// A topic creates a new runner on each turn. Only the session is busy,
+// never the whole writer queue while waiting for the model.
+const activeSessions = new WeakMap<StorageAdapter, Set<string>>();
+
+function sameCall(a: ToolCall, b: ToolCall | undefined) {
+  return (
+    a.id === b?.id &&
+    a.function.name === b.function.name &&
+    a.function.arguments === b.function.arguments
+  );
+}
+
+/** An older unanswered call may already have written the story. Check both
+ * halves of the atomic step before allowing a resumed live mutation. */
+function atomicStep(
+  session: AgentSession,
+  step: AgentStep,
+  turn: ToolCallMessage,
+) {
+  if (
+    session.mode !== "execute" ||
+    typeof session.executionId !== "string" ||
+    !session.executionId ||
+    session.executionId !== step.executionId ||
+    step.session !== session.id ||
+    step.index !== session.steps ||
+    !step.response.ok
+  )
+    return false;
+  const calls = conversationCalls(
+    session.messages.slice(0, session.messages.lastIndexOf(turn)),
+    step.response.completion.toolCalls,
+    step.index,
+  );
+  const waiting = unanswered(session.messages);
+  return (
+    calls.length === turn.tool_calls.length &&
+    calls.every((call, i) => sameCall(call, turn.tool_calls[i])) &&
+    step.calls.length + waiting.length === calls.length &&
+    step.calls.every(({ call }, i) => sameCall(call, calls[i])) &&
+    waiting.every((call, i) => sameCall(call, calls[step.calls.length + i]))
+  );
+}
+
+function prepareAnswer(
+  session: AgentSession,
+  step: AgentStep,
+  call: ToolCall,
+  at: number,
+  finishedAt: number,
+  run: StoryToolRun,
+) {
+  const answered: StepCall = {
+    call,
+    result: run.result,
+    changes: run.changes,
+    at,
+    finishedAt,
+  };
+  const messages: ChatMessage[] = [
+    ...session.messages,
+    {
+      role: "tool",
+      tool_call_id: call.id,
+      content: storyToolResultContent(run.result),
+    },
+  ];
+  const next: AgentSession = {
+    ...session,
+    messages,
+    updatedAt: finishedAt,
+    next: unanswered(messages).length === 0 ? "model" : "tools",
+  };
+  const updated: AgentStep = {
+    ...step,
+    calls: [...step.calls, answered],
+    finishedAt,
+  };
+  return { session: next, step: updated, answered };
+}
+
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const { storage, bindings } = options;
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const complete = options.complete ?? send;
-  const running = new Set<string>();
+  const running = activeSessions.get(storage) ?? new Set<string>();
+  activeSessions.set(storage, running);
 
   /** Runs `work` unless a run of `id` is going. */
   function exclusive<T>(
@@ -372,6 +457,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     const systemPrompt = spec.systemPrompt ?? defaultSystemPrompt(spec.role);
     const session: AgentSession = {
       version: AGENT_RECORD_VERSION,
+      mode: "execute",
       id: spec.id ?? newId(),
       role: spec.role,
       scope: spec.scope,
@@ -391,8 +477,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       createdAt: at,
       updatedAt: at,
     };
-    return new ResultAsync(
-      (async (): Promise<Result<AgentSession, AgentError>> => {
+    return exclusive(
+      session.id,
+      async (): Promise<Result<AgentSession, AgentError>> => {
         const story = await loadStory(storage);
         if (story.isErr()) return err(story.error);
         const problem = scopeProblem(story.value, spec.scope);
@@ -410,7 +497,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         if (existing.error.kind !== "not_found") return err(existing.error);
         const saved = await saveSession(storage, session);
         return saved.isErr() ? err(saved.error) : ok(session);
-      })(),
+      },
     );
   }
 
@@ -674,6 +761,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           finishedAt: now(),
         };
         session.steps = index;
+        delete session.executionId;
         touch(step);
         if (answer.isErr()) {
           if (answer.error.kind === "aborted") return cancel();
@@ -700,6 +788,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
             tool_calls: calls,
           };
           session.messages.push(turn);
+          session.mode = "execute";
+          session.executionId = crypto.randomUUID();
+          step.executionId = session.executionId;
           session.next = "tools";
         }
         const saved = await save();
@@ -730,6 +821,21 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           (m): m is ToolCallMessage =>
             m.role === "assistant" && "tool_calls" in m,
         );
+      if (
+        waiting.some(
+          (call) =>
+            offered.names.has(call.function.name) &&
+            storyTool(call.function.name)?.kind === "mutation",
+        ) &&
+        (!turn || !atomicStep(session, step, turn))
+      ) {
+        return err({
+          kind: "not_ready",
+          id: session.id,
+          message:
+            "An earlier edit may already have been saved. Check the story and decline the outstanding calls before continuing.",
+        });
+      }
       for (const call of waiting) {
         if (signal?.aborted) return cancel();
         if (run.shouldPause?.()) return stop("paused");
@@ -743,24 +849,28 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
             ? call
             : { ...call, function: { ...call.function, arguments: written } };
         const at = now();
+        // Prepare a copy. Neither events nor the running log should show an
+        // answer if the story transaction aborts.
+        const currentStep = step;
+        let prepared: ReturnType<typeof prepareAnswer> | undefined;
+        const log = (run: StoryToolRun) => {
+          prepared = prepareAnswer(session, currentStep, call, at, now(), run);
+          return [sessionRecord(prepared.session), stepRecord(prepared.step)];
+        };
         const ran = offered.names.has(call.function.name)
-          ? await executeStoryToolCall(storage, actual, at)
+          ? await executeStoryToolCall(storage, actual, at, log)
           : ok(notOffered(call, offered.names));
         if (ran.isErr()) return err(ran.error);
-        const { result, changes } = ran.value;
-        session.messages.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: storyToolResultContent(result),
-        });
-        const finishedAt = now();
-        const answered: StepCall = { call, result, changes, at, finishedAt };
-        step.calls.push(answered);
-        step.finishedAt = finishedAt;
-        if (unanswered(session.messages).length === 0) session.next = "model";
-        const saved = await save();
-        if (saved.isErr()) return err(saved.error);
-        onEvent?.({ kind: "call", step: step.index, call: answered });
+        const answer =
+          prepared ?? prepareAnswer(session, step, call, at, now(), ran.value);
+        if (!prepared) {
+          // Queries and refusals had no story transaction.
+          const saved = await saveSession(storage, answer.session, answer.step);
+          if (saved.isErr()) return err(saved.error);
+        }
+        Object.assign(session, answer.session);
+        Object.assign(step, answer.step);
+        onEvent?.({ kind: "call", step: step.index, call: answer.answered });
       }
       session.next = "model";
     }

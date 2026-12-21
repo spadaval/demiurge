@@ -43,7 +43,7 @@ import type {
   ToolDefinition,
   ToolResultMessage,
 } from "../llm/types";
-import type { StorageAdapter } from "../storage/types";
+import type { StorageAdapter, StoredAgentRecord } from "../storage/types";
 import { WORLD_FRAME } from "../time/timeline";
 import { parseSpan, parseWhen } from "./calendar";
 import type { StoryCommand, StoryCommandType } from "./commands";
@@ -72,6 +72,7 @@ import { RENDER_SECTION_NAMES } from "./render";
 import {
   executeStoryCommand,
   loadStory,
+  type StoryExecuted,
   type StoryRecordChange,
   type StoryStoreError,
 } from "./store";
@@ -1330,6 +1331,8 @@ export type StoryToolRun = {
   changes: readonly StoryRecordChange[];
 };
 
+type MutationLog = (answer: StoryToolRun) => readonly StoredAgentRecord[];
+
 const answered = (result: StoryToolResult) =>
   okAsync<StoryToolRun, StoryStoreError>({ result, changes: [] });
 
@@ -1352,6 +1355,7 @@ export function runStoryTool(
   name: string,
   args: unknown,
   now: number = Date.now(),
+  log?: MutationLog,
 ): ResultAsync<StoryToolRun, StoryStoreError> {
   const tool = BY_NAME.get(name);
   if (tool === undefined) {
@@ -1366,7 +1370,7 @@ export function runStoryTool(
   if (parsed.isErr()) return answered(invalidArguments(name, parsed.error));
   const { command, run } = tool;
   if (command !== undefined) {
-    return runMutation(storage, name, command(parsed.value), now);
+    return runMutation(storage, name, command(parsed.value), now, log);
   }
   if (run === undefined) {
     throw new Error(`story tool ${name} has neither a command nor a query`);
@@ -1423,36 +1427,55 @@ function runMutation(
   name: string,
   command: StoryCommand,
   now: number,
+  log?: MutationLog,
 ) {
-  return executeStoryCommand(storage, command, now)
-    .andThen(({ before, story: after, problems, changes }) =>
-      // The edit is saved: a failed read of its prose narrows the report,
-      // and doesn't make the edit read as failed.
-      storedProse(storage, after)
-        .orElse((error) =>
-          okAsync<StoredProse, StoryStoreError>(unreadProse(after, error)),
-        )
-        .map((prose): StoryToolRun => {
-          const report = editReport(before, after, command, {
-            problems,
-            prose: prose.prose,
-          });
-          return {
-            result: {
-              ok: true,
-              tool: name,
-              kind: "mutation",
-              lines: [
-                ...trashMessage(command),
-                ...editReportLines(after, report, { source: prose }),
-              ],
-              warnings: warningsData(report, prose),
-              ...notRead(prose),
-            },
-            changes,
-          };
-        }),
-    )
+  // A failed prose read narrows the report without losing a valid mutation.
+  const reportFor = ({
+    before,
+    story: after,
+    problems,
+    changes,
+  }: StoryExecuted) =>
+    storedProse(storage, after)
+      .orElse((error) =>
+        okAsync<StoredProse, StoryStoreError>(unreadProse(after, error)),
+      )
+      .map((prose): StoryToolRun => {
+        const report = editReport(before, after, command, {
+          problems,
+          prose: prose.prose,
+        });
+        return {
+          result: {
+            ok: true,
+            tool: name,
+            kind: "mutation",
+            lines: [
+              ...trashMessage(command),
+              ...editReportLines(after, report, { source: prose }),
+            ],
+            warnings: warningsData(report, prose),
+            ...notRead(prose),
+          },
+          changes,
+        };
+      });
+  // Agent answers must be known before commit. Direct edits can still read
+  // their prose after releasing the writer queue.
+  let logged: StoryToolRun | undefined;
+  return executeStoryCommand(
+    storage,
+    command,
+    now,
+    log
+      ? (edit) =>
+          reportFor(edit).map((answer) => {
+            logged = answer;
+            return log(answer);
+          })
+      : undefined,
+  )
+    .andThen((edit) => (logged ? okAsync(logged) : reportFor(edit)))
     .orElse((error) =>
       isRefusal(error)
         ? answered(
@@ -1475,6 +1498,7 @@ export function executeStoryToolCall(
   storage: StorageAdapter,
   call: ToolCall,
   now: number = Date.now(),
+  log?: MutationLog,
 ) {
   const name = call.function.name;
   const args = parseToolArguments(call);
@@ -1482,7 +1506,7 @@ export function executeStoryToolCall(
     ? answered(
         invalidArguments(name, [{ path: "", message: args.error.message }]),
       )
-    : runStoryTool(storage, name, args.value, now);
+    : runStoryTool(storage, name, args.value, now, log);
   return run.map(
     ({ result, changes }): StoryToolRun & { message: ToolResultMessage } => ({
       result,
