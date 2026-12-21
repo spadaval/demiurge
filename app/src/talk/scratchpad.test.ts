@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
 import { buildContextPacket, packetText } from "../agent/context";
 import { loadSessionLog, readSession, sessionRecord } from "../agent/records";
 import type { Complete } from "../agent/runner";
@@ -115,6 +115,50 @@ async function setup(adapter: string) {
 
 for (const adapter of ["memory", "indexeddb"])
   describe(`${adapter} explicit Scratchpad discussions`, () => {
+    test("a failed editor save blocks live context but not a frozen excerpt", async () => {
+      const env = await setup(adapter);
+      let saves = 0;
+      const talk = createTalk({
+        storage: env.storage,
+        model: () => model,
+        complete: () => okAsync(answer()),
+        beforeContext: async () => {
+          saves++;
+          return err({ kind: "invalid_scope", message: "Unsaved writing" });
+        },
+      });
+      (await talk.nextTurn(spec.id, spec))._unsafeUnwrap();
+      (await talk.start(spec))._unsafeUnwrap();
+      (await talk.load(spec.id))._unsafeUnwrap();
+      (await talk.nextTurn(spec.id))._unsafeUnwrap();
+      (await talk.send(spec.id, "One more question"))._unsafeUnwrap();
+      expect(saves).toBe(0);
+      expect(
+        (
+          await talk.start({ ...spec, id: "live", scope: { kind: "world" } })
+        ).isErr(),
+      ).toBe(true);
+      expect(saves).toBe(1);
+      env.storage.close();
+    });
+
+    test("a different excerpt cannot supply history or an unattached answer", async () => {
+      const env = await setup(adapter);
+      const talk = env.service();
+      (await talk.start(spec))._unsafeUnwrap();
+      const original = (await loadTopic(env.storage, spec.id))._unsafeUnwrap()
+        .topic;
+      (await talk.send(spec.id, "Second question"))._unsafeUnwrap();
+      // Simulate a topic restored before its corresponding agent session arrives.
+      const mixed = { ...original, scope: whole };
+      (await env.storage.talkRecords.save(topicRecord(mixed)))._unsafeUnwrap();
+      expect((await talk.load(spec.id)).isErr()).toBe(true);
+      expect(
+        (await loadTopic(env.storage, spec.id))._unsafeUnwrap().topic,
+      ).toEqual(mixed);
+      env.storage.close();
+    });
+
     test("a fresh excerpt excludes an earlier whole-page thread and keeps its exact text after editing, reload and import", async () => {
       const env = await setup(adapter);
       const talk = env.service();

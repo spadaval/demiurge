@@ -54,3 +54,15 @@ Validation:
 - `git diff --check` and `atelier check` passed before staging. The staged scope is this item, its implementation/tests and the three required product documents.
 
 Limits: these are simulated-provider and happy-dom trials. Chromium layout/focus and physical touch trials, independent review and merge belong to the parent agent. No dev server, watch, build, live provider/service change, deployment, delegation, review, merge or push was performed. Local tests do not establish remote delivery, cross-device sync convergence or behavior of an older device receiving new scopes; every syncing device needs the updated app.
+
+### Round 1 follow-up
+
+A saved discussion now shows its conversation even when the device has no model configured. The first question shows empty history. The topic view reads history and the session model with the saved turn state, so closing Context or clearing submitted request edits cannot cancel a history refresh. A second reply updates the disclosure immediately. Both adapters refuse to display or attach a reply from a session bound to another excerpt.
+
+Preparing a Scratchpad question skips the editor save check because its text was captured at launch. A failed editor save still blocks live World context. The tests cover typing, opening Context, first and later sends, a reader without a profile, and the actual messages displayed after a follow-up.
+
+In Chromium, a Process response took focus from Discuss selection because both groups shared a styling class. Process now checks focus inside its own section. At 320, 860 and 1,400px, completing a held request left focus on Discuss selection, saved the review and opened no panel.
+
+The split-pane Back check for worldcrafter-owhi has a reproducible baseline on both master and this branch. Split the pad, visit a stored topic in the focused pane, return to the pad there, type and press browser Back. When the other pane takes over the editor, restoring the selection focuses that pane and replaces the topic URL with the pad URL. Blurring before Back avoids the change. Carry this into the navigation work.
+
+The revised app passed TypeScript, Biome and all 3,152 tests across 143 files, including 70 focused tests. All 30 local Chromium cases passed across the three widths with a simulated provider. After a whole-page thread, the cross-paragraph selection excluded its neighbors and the previous conversation from the new request, saved records and follow-up history. Stop, edit, reload and retry preserved the outgoing messages. A profile default carried only the edited instruction into the next topic. A read-only tab without a profile showed the saved history. The v6 copy kept its own reply and left the original count unchanged. Older version labels on that file were refused. Old links created no discussion. Physical touch, Safari, live providers, deployed service workers and cross-device sync remain unverified.

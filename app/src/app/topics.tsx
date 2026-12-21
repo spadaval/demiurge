@@ -1387,10 +1387,11 @@ function Composer({
   const slipShown = useStore(talk.slips).get(id)?.kind === "next";
   const view = useStore(talk.views).get(id);
   const pending = view?.topic.pending;
-  useEffect(() => {
-    if (scope.kind === "scratchpad" && !running && profile)
-      void talk.refreshNext(id);
-  }, [talk, id, scope.kind, running, profile]);
+  const savedModel = view
+    ? view.scratchpad?.model
+    : scope.kind === "scratchpad" && profile
+      ? talk.defaults.get(profile.name, "plan").model
+      : undefined;
   const setText = (value: string) => {
     talk.setUnsent(id, { text: value });
     const draft = talk.drafts.get().get(id);
@@ -1423,7 +1424,9 @@ function Composer({
             Model:{" "}
             {next?.kind === "ready"
               ? next.draft.model || next.base.profileModel || "Server default"
-              : (profile?.model ?? "Not set up")}{" "}
+              : profile
+                ? savedModel || profile.model || "Server default"
+                : "Not set up"}{" "}
             · {profile?.label ?? profile?.name ?? "Agent & Talk"}
           </p>
           <p>
@@ -1433,11 +1436,9 @@ function Composer({
           </p>
           <details>
             <summary>History accompanying sends</summary>
-            {next?.kind === "ready" ? (
-              <pre>{JSON.stringify(next.base.history ?? [], null, 2)}</pre>
-            ) : (
-              <p>{next?.message ?? "Reading saved history…"}</p>
-            )}
+            <pre>
+              {JSON.stringify(view?.scratchpad?.history ?? [], null, 2)}
+            </pre>
           </details>
         </div>
       )}

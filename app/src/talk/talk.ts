@@ -1,4 +1,4 @@
-import { sameAgentScope } from "../agent/scope";
+import { sameAgentScope, scratchpadScopeMismatch } from "../agent/scope";
 /**
  * Talk pages as typed commands: start a topic, take a turn in it, resolve,
  * archive or reopen it, rename it, and raise one as a model. The model's
@@ -101,7 +101,7 @@ export type TalkModel = {
 
 export type TalkOptions = {
   storage: StorageAdapter;
-  /** Save current editor writing before assembling a new request. Never called by load. */
+  /** Save current writing for live context. Loading history or using a frozen excerpt skips this. */
   beforeContext?: () => Promise<Result<void, ScopeError>>;
   /** The model to use now; null when none is set up. */
   model: () => TalkModel | null;
@@ -158,7 +158,24 @@ export type TurnOutcome = {
 };
 
 /** A topic as the sheet shows it: its messages, and a turn left stopped. */
-export type TopicView = TopicLog & { stop: TurnStop | null };
+type SessionState = {
+  stop: TurnStop | null;
+  /** Read alongside the topic even on a device without a model profile. */
+  scratchpad?: { history: readonly ChatMessage[]; model?: string };
+};
+export type TopicView = TopicLog & SessionState;
+
+function wrongConversation(): TalkError {
+  return {
+    kind: "invalid_scope",
+    message:
+      "The saved conversation belongs to a different subject or excerpt. Start a separate discussion.",
+  };
+}
+
+function providerHistory(session: AgentSession | null) {
+  return session?.messages.filter((m) => m.role !== "system") ?? [];
+}
 
 /** What a running turn reports, as the agent runner reports it. */
 export type TurnOptions = {
@@ -404,32 +421,37 @@ export function createTalk(options: TalkOptions): Talk {
       ...(options.complete === undefined ? {} : { complete: options.complete }),
     });
 
-  /** Why the topic's session can't take a writer's message, if it can't. */
-  async function sessionStop(
+  // Use the same session snapshot for the stop reason and the disclosure.
+  // Preparing an editable next request is a separate, optional operation.
+  async function sessionState(
     topic: Topic,
-  ): Promise<Result<TurnStop | null, TalkError>> {
-    if (topic.session === null) return ok(null);
-    const record = await storage.agentRecords.load(
-      sessionRecordId(topic.session),
-    );
-    if (record.isErr()) {
-      return record.error.kind === "not_found" ? ok(null) : err(record.error);
-    }
-    const session = readSession(record.value);
-    if (session.isErr()) return err(session.error);
-    const { next, stopped, steps } = session.value;
-    if (next === "user" || stopped === null) return ok(null);
+  ): Promise<Result<SessionState, TalkError>> {
+    if (topic.session === null) return ok({ stop: null });
+    const loaded = await loadSession(topic.session);
+    if (loaded.isErr()) return err(loaded.error);
+    const session = loaded.value;
+    if (!session) return ok({ stop: null });
+    if (scratchpadScopeMismatch(topic.scope, session.scope))
+      return err(wrongConversation());
+    const state: SessionState = { stop: null };
+    if (topic.scope.kind === "scratchpad")
+      state.scratchpad = {
+        history: providerHistory(session),
+        ...(session.model === undefined ? {} : { model: session.model }),
+      };
+    const { next, stopped, steps } = session;
+    if (next === "user" || stopped === null) return ok(state);
     let error: string | null = null;
     if (stopped === "model_error" && steps > 0) {
       const step = await storage.agentRecords
-        .load(stepRecordId(session.value.id, steps))
+        .load(stepRecordId(session.id, steps))
         .mapErr((e): TalkError => e)
         .andThen((r) => readStep(r).mapErr((e): TalkError => e));
       if (step.isOk() && !step.value.response.ok) {
         error = step.value.response.error.message;
       }
     }
-    return ok({ reason: stopped, error });
+    return ok({ ...state, stop: { reason: stopped, error } });
   }
 
   const queues =
@@ -536,6 +558,9 @@ export function createTalk(options: TalkOptions): Talk {
     if (stored.value === null || stored.value.answered >= run) {
       return ok(undefined);
     }
+    // A partially restored topic must not absorb a reply from a different excerpt.
+    if (scratchpadScopeMismatch(stored.value.scope, session.scope))
+      return err(wrongConversation());
     if (
       stored.value.pending &&
       (stored.value.pending.run !== run ||
@@ -566,6 +591,8 @@ export function createTalk(options: TalkOptions): Talk {
     const done = await commit(topicId, (topic) => {
       // Recorded meanwhile, by another command.
       if (topic === null || topic.answered >= run) return ok(null);
+      if (scratchpadScopeMismatch(topic.scope, session.scope))
+        return err(wrongConversation());
       const index = topic.messages + 1;
       const message: TalkMessage = {
         version: TALK_RECORD_VERSION,
@@ -602,12 +629,13 @@ export function createTalk(options: TalkOptions): Talk {
   async function view(id: string): Promise<Result<TopicView, TalkError>> {
     const log = await loadTopic(storage, id);
     if (log.isErr()) return err(log.error);
-    const stop = await sessionStop(log.value.topic);
-    if (stop.isErr()) return err(stop.error);
+    const state = await sessionState(log.value.topic);
+    if (state.isErr()) return err(state.error);
     return ok({
       ...log.value,
+      ...state.value,
       stop:
-        stop.value ??
+        state.value.stop ??
         (log.value.topic.pending
           ? { reason: "unanswered", error: null }
           : null),
@@ -655,7 +683,7 @@ export function createTalk(options: TalkOptions): Talk {
     // A failed first topic write may already have saved its empty session.
     const existing = await loadSession(fresh.session ?? topicSessionId(id));
     if (existing.isErr()) return err(existing.error);
-    const prepared = await optionsForContext();
+    const prepared = await optionsForContext(fresh.scope);
     if (prepared.isErr()) return err(prepared.error);
     const packet =
       edits?.context === undefined
@@ -790,7 +818,10 @@ export function createTalk(options: TalkOptions): Talk {
     return safeContext(topic, session, topic.pending?.context.packet);
   }
 
-  async function optionsForContext() {
+  async function optionsForContext(scope: TopicScope) {
+    // An explicit excerpt is immutable. Preparing it must not touch the
+    // current pad or require unrelated editors to save their writing.
+    if (scope.kind === "scratchpad") return ok(undefined);
     return options.beforeContext ? options.beforeContext() : ok(undefined);
   }
 
@@ -1160,10 +1191,14 @@ export function createTalk(options: TalkOptions): Talk {
           return err({ kind: "topic_closed", id, status: topic.status });
         }
         if (topic.title.trim() === "") return err({ kind: "no_title" });
-        const stop = await sessionStop(topic);
-        if (stop.isErr()) return err(stop.error);
-        if (stop.value !== null) {
-          return err({ kind: "turn_stopped", id, reason: stop.value.reason });
+        const state = await sessionState(topic);
+        if (state.isErr()) return err(state.error);
+        if (state.value.stop !== null) {
+          return err({
+            kind: "turn_stopped",
+            id,
+            reason: state.value.stop.reason,
+          });
         }
         if (topic.pending)
           return err({ kind: "turn_stopped", id, reason: "unanswered" });
@@ -1217,11 +1252,7 @@ export function createTalk(options: TalkOptions): Talk {
             session.value &&
             !sameAgentScope(agentScope(topic.scope), session.value.scope)
           )
-            return err({
-              kind: "invalid_scope",
-              message:
-                "The saved conversation belongs to a different subject or excerpt. Start a separate discussion.",
-            });
+            return err(wrongConversation());
           let start: {
             systemPrompt: string;
             model?: string;
@@ -1258,7 +1289,7 @@ export function createTalk(options: TalkOptions): Talk {
                 };
             }
           }
-          const prepared = await optionsForContext();
+          const prepared = await optionsForContext(topic.scope);
           if (prepared.isErr()) return err(prepared.error);
           const packet = await buildContextPacket(storage, scope);
           if (packet.isErr()) return err(packet.error);
@@ -1269,8 +1300,7 @@ export function createTalk(options: TalkOptions): Talk {
             sampler: start.sampler ?? {},
             profileSampler: mergeSampler(profile.sampler, bound ?? {}),
             packet: packet.value,
-            history:
-              session.value?.messages.filter((m) => m.role !== "system") ?? [],
+            history: providerHistory(session.value),
           });
         })(),
       ),

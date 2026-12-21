@@ -24,6 +24,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   const [message, setMessage] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const previousReview = useRef(state.review);
+  const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const title = useId();
@@ -59,7 +60,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
     const active = document.activeElement;
     if (
       completed &&
-      (active === document.body || active?.closest(".scratchpad-process"))
+      (active === document.body || panel.current?.contains(active))
     ) {
       setReview(completed);
     } else if (
@@ -110,6 +111,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   }
   return (
     <section
+      ref={panel}
       className="scratchpad-process"
       aria-label="Process Scratchpad ideas"
     >
