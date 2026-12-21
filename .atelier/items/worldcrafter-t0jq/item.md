@@ -19,6 +19,14 @@ created_at: 2026-12-21T03:23:51.059Z
 
 ## Goal
 
-## Ready for review
+Give writers a readable review of the exact proposed records, changed fields and relationships, including what depends on what. Make a saved review reachable after reload.
+
+## Done when
+
+- [ ] Use a simulated set to test review, explicit acceptance, decline, retry and reopen through the app. Pending and failed saves, stale fields and already applied sets have distinct messages and usable focus.
+- [ ] Check keyboard, narrow layouts, split panes, readers, switching worlds and Versions during acceptance. Show no raw arguments as the primary explanation. Update PRODUCT.md and DESIGN.md.
+- [ ] Run `bun run check` in app.
 
 ## Scope
+
+Reusable review UI and service tested with a seeded proposal. Process supplies the first producer in worldcrafter-cpz8. No change to ordinary discussion policy.

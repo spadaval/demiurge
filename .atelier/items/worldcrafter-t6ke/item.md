@@ -18,6 +18,15 @@ created_at: 2026-12-21T03:23:42.269Z
 
 ## Goal
 
-## Ready for review
+Stage one connected set of typed story commands. Let the writer accept all or decline all. No partial story changes or regenerated identities.
+
+## Done when
+
+- [ ] Stage a person, organisation, membership, fact and drive using stable references. Resolve forward references. Refuse invalid, missing, duplicate or cyclic dependencies, unoffered commands and unknown schemas without story changes.
+- [ ] Test the target field against its review baseline under the writer queue. Preserve unrelated changes. Refuse stale references, Trash and identity reuse. Save the applied outcome and story together. Test restart, failure, cancellation and double acceptance on both adapters.
+- [ ] Prove saved and pending sets survive JSON import into a new world, Git checkout and reopen. Keep old fixtures readable and prevent legacy resume from running a pending set. Document the contract and version decisions.
+- [ ] Run `bun run check` in app.
 
 ## Scope
+
+Shared proposal validation, persistence, agent integration and story transaction. Keep the review UI, new sources and bookkeeping separate.

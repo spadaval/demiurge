@@ -18,6 +18,15 @@ created_at: 2026-12-21T03:23:59.773Z
 
 ## Goal
 
-## Ready for review
+Offer Process on the live Scratchpad for a selection or the whole page. Let the writer see what will be sent and review the resulting set before changing the story.
+
+## Done when
+
+- [ ] Preserve the chosen text across toolbar focus. A lost selection cannot send the whole page. Exercise selection after an earlier whole-page run. Verify outgoing calls, saved packets, history, tool results and retries exclude unselected pad text.
+- [ ] With a simulated model create linked entries, facts and drives through the shared review. Test failure, cancel, retry, reload, switching and edits during generation. Never replace or clear the source. Retain first-save and ordinary context isolation.
+- [ ] Check keyboard, touch, split ownership and reader restrictions. Update PRODUCT.md, DESIGN.md and the relevant request documentation.
+- [ ] Run `bun run check` in app.
 
 ## Scope
+
+Scratchpad input, explicit payload preview, isolated run and return to review. No automatic submission or new chat destination.
