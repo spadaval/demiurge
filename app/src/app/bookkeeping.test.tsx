@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { BackendProfile, Fetch, JsonObject } from "~/llm/types";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { failure } from "~/storage/internal";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
@@ -21,10 +24,22 @@ import type { DocumentSession } from "~/workspace/document-session";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { Bookkeeping, type BookkeepingProps } from "./bookkeeping";
+import {
+  applyBookkeeping,
+  bookkeepingSlot,
+  collectBookkeeping,
+} from "./bookkeeping-work";
 import type { Environment } from "./environment";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
+import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import {
+  inFlightWork,
+  preventDeparture,
+  protectBrowserUnload,
+} from "./work-guards";
+import { updateWriting, writingSlot } from "./writing-work";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -143,12 +158,21 @@ afterEach(() => {
 
 async function setupWorld(
   connect?: (storage: StorageAdapter) => StorageConnection,
+  indexeddb = false,
+  options: { readOnly?: boolean; worldId?: string } = {},
 ): Promise<{
   services: AppServices;
   sceneSession: DocumentSession;
   articleSession: DocumentSession;
 }> {
-  const storage = createMemoryStorage();
+  const storage = indexeddb
+    ? (
+        await openIndexedDbStorage({
+          factory: new IDBFactory(),
+          name: crypto.randomUUID(),
+        })
+      )._unsafeUnwrap()
+    : createMemoryStorage();
   const story: Story = {
     ...newStory("A coastal mystery."),
     actors: [
@@ -224,13 +248,17 @@ async function setupWorld(
   )._unsafeUnwrap();
 
   const keyValue = kvStore();
+  keyValue.setItem(
+    `worldcrafter:${options.worldId ?? "w1"}:backend-profile`,
+    JSON.stringify(AGENT_PROFILE),
+  );
   const workspace = createWorkspace({
-    worldId: "w1",
+    worldId: options.worldId ?? "w1",
     connection:
       connect?.(storage) ??
       createStorageConnection(storage, () => okAsync(storage)),
     tabStore: keyValue,
-    readOnly: false,
+    readOnly: options.readOnly ?? false,
   });
   await workspace.refreshDocuments();
   const services = await createAppServices({
@@ -265,11 +293,11 @@ async function mount(services: AppServices, props: BookkeepingProps) {
   });
   return {
     container,
-    rerender: async (nextProps: BookkeepingProps) => {
+    rerender: async (nextProps: BookkeepingProps | null) => {
       await act(async () => {
         target.render(
           <AppProviders services={services}>
-            <Bookkeeping {...nextProps} />
+            {nextProps && <Bookkeeping {...nextProps} />}
           </AppProviders>,
         );
       });
@@ -737,6 +765,12 @@ for (const change of [
     if (change === "prose edit")
       expect(el.textContent).toContain("Prose changed");
     if (change === "page restore" || change === "page restore and draft") {
+      expect(el.querySelector(".bookkeeping-notice")?.textContent).toContain(
+        "page returned from the browser cache",
+      );
+      expect(
+        el.querySelector(".bookkeeping-notice")?.textContent,
+      ).not.toContain("Prose changed");
       expect(el.textContent).toContain("Re-review before applying");
       expect(el.querySelector(".bookkeeping")?.getAttribute("data-stale")).toBe(
         "true",
@@ -1298,3 +1332,723 @@ for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
     await waitFor(() => el.textContent?.includes("Recovered") === true);
     expect(services.reviewWork.operations.pending()).toBe(false);
   });
+
+function clickReview(el: HTMLElement, label: string) {
+  const button = [...el.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
+  button.click();
+}
+function departureBlocked(services: AppServices) {
+  const event = new Event("beforeunload", { cancelable: true });
+  const stop = protectBrowserUnload(services);
+  window.dispatchEvent(event);
+  stop();
+  return event.defaultPrevented;
+}
+
+for (const indexeddb of [false, true]) {
+  for (const article of [false, true]) {
+    const name = `${indexeddb ? "IndexedDB" : "memory"} ${article ? "article" : "scene"}`;
+    test(`${name}: a collected review survives the last tab and a replacement session, without resending`, async () => {
+      const f = await setupWorld(undefined, indexeddb);
+      const session = article ? f.articleSession : f.sceneSession;
+      const scripted = scriptedFetch(summaryReview("Retained suggestion"));
+      const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
+      const view = await mount(f.services, props);
+      await act(() => clickReview(view.container, "Review"));
+      await waitFor(
+        () =>
+          view.container.textContent?.includes("Retained suggestion") === true,
+      );
+      const slot = bookkeepingSlot(f.services.documentWork, session.documentId);
+      const review = slot.state.get().review;
+      expect(departureBlocked(f.services)).toBe(true);
+      expect(inFlightWork(f.services)).toBeNull();
+      await view.rerender(null);
+      await act(async () => {
+        (
+          await f.services.workspace.commands.closeTab(session.documentId)
+        )._unsafeUnwrap();
+      });
+      expect(f.services.workspace.session(session.documentId)).toBeUndefined();
+      expect(slot.pending()).toBe(true);
+      const reopened = (
+        await f.services.workspace.commands.openDocument(session.documentId)
+      )._unsafeUnwrap();
+      expect(reopened).not.toBe(session);
+      await view.rerender({ ...props, session: reopened });
+      expect(slot.state.get().review).toBe(review);
+      expect(view.container.querySelector('[data-stale="true"]')).toBeNull();
+      expect(scripted.calls).toHaveLength(2);
+      await act(() => clickReview(view.container, "Apply"));
+      await waitFor(
+        () => !!view.container.querySelector('[data-state="applied"]'),
+      );
+      expect(departureBlocked(f.services)).toBe(false);
+      expect(slot.busy()).toBe(false);
+      expect(scripted.calls).toHaveLength(2);
+    });
+
+    for (const stop of [false, true])
+      test(`${name}: held collection remains recoverable and guarded offscreen (${stop ? "Stop" : "finish"})`, async () => {
+        const f = await setupWorld(undefined, indexeddb);
+        const session = article ? f.articleSession : f.sceneSession;
+        const entered = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        const scripted = scriptedFetch(summaryReview("Held review"));
+        let aborted = false;
+        const props = {
+          session,
+          profile: AGENT_PROFILE,
+          fetch: async (...args: Parameters<Fetch>) => {
+            const response = await scripted.fetch(...args);
+            if (scripted.calls.length === 1) {
+              entered.resolve();
+              args[1]?.signal?.addEventListener("abort", () => {
+                aborted = true;
+                resume.resolve();
+              });
+              await resume.promise;
+            }
+            return response;
+          },
+        };
+        const view = await mount(f.services, props);
+        await act(async () => {
+          clickReview(view.container, "Review");
+          await entered.promise;
+        });
+        const slot = bookkeepingSlot(
+          f.services.documentWork,
+          session.documentId,
+        );
+        await view.rerender(null);
+        await act(async () => {
+          (
+            await f.services.workspace.commands.closeTab(session.documentId)
+          )._unsafeUnwrap();
+        });
+        expect(f.services.workspace.session(session.documentId)).toBe(session);
+        expect(slot.busy()).toBe(true);
+        expect(departureBlocked(f.services)).toBe(true);
+        expect(inFlightWork(f.services)).toContain("pending document work");
+        const refused = await f.services.trash.remove(
+          article
+            ? { kind: "actor", id: "mara" }
+            : { kind: "scene", id: "dock" },
+          "Source",
+        );
+        expect(refused.ok).toBe(false);
+        const direct = await f.services.bible.execute(
+          article
+            ? { type: "removeActor", id: "mara" }
+            : { type: "removeScene", id: "dock" },
+        );
+        expect(direct.isErr()).toBe(true);
+        // Another document can be removed during this review.
+        const unrelated = stop
+          ? await f.services.trash.remove(
+              article
+                ? { kind: "scene", id: "dock" }
+                : { kind: "actor", id: "mara" },
+              "Other",
+            )
+          : { ok: true };
+        expect(unrelated.ok).toBe(true);
+        if (stop) {
+          await act(async () => {
+            await f.services.workspace.commands.openDocument(
+              session.documentId,
+            );
+          });
+          await view.rerender(props);
+          expect(view.container.textContent).toContain("Stop");
+          expect(scripted.calls).toHaveLength(1);
+          await act(() => clickReview(view.container, "Stop"));
+        } else {
+          await act(() => resume.resolve());
+          await waitFor(
+            () =>
+              !slot.busy() && !f.services.workspace.session(session.documentId),
+          );
+          const reopened = (
+            await f.services.workspace.commands.openDocument(session.documentId)
+          )._unsafeUnwrap();
+          expect(reopened).not.toBe(session);
+          await view.rerender({ ...props, session: reopened });
+        }
+        await waitFor(() => !slot.busy());
+        expect(aborted).toBe(stop);
+        if (stop) {
+          expect(view.container.textContent).not.toContain("Held review");
+          expect(departureBlocked(f.services)).toBe(false);
+        } else {
+          expect(view.container.textContent).toContain("Held review");
+          expect(slot.pending()).toBe(true);
+          await act(() => slot.discard());
+          expect(departureBlocked(f.services)).toBe(false);
+        }
+      });
+
+    test(`${name}: held Apply retains its status and rejects an affected queued removal at request time`, async () => {
+      const entered = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      let writes = 0;
+      const f = await setupWorld(
+        (storage) =>
+          createStorageConnection(
+            {
+              ...storage,
+              batch: (batch) => {
+                const applying = batch.some(
+                  (w) =>
+                    w.kind === "saveAgentRecord" &&
+                    w.record.kind === "bookkeeping-application",
+                );
+                const result = storage.batch(batch);
+                if (!applying) return result;
+                writes++;
+                entered.resolve();
+                return result.andThen((value) =>
+                  ResultAsync.fromSafePromise(resume.promise).map(() => value),
+                );
+              },
+            },
+            () => okAsync(storage),
+          ),
+        indexeddb,
+      );
+      const session = article ? f.articleSession : f.sceneSession;
+      const scripted = scriptedFetch(summaryReview("Applied exactly once"));
+      const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
+      const view = await mount(f.services, props);
+      await act(() => clickReview(view.container, "Review"));
+      await waitFor(
+        () =>
+          view.container.textContent?.includes("Applied exactly once") === true,
+      );
+      await act(async () => {
+        clickReview(view.container, "Apply");
+        await entered.promise;
+      });
+      await view.rerender(null);
+      await act(async () => {
+        await f.services.workspace.commands.closeTab(session.documentId);
+      });
+      const slot = bookkeepingSlot(f.services.documentWork, session.documentId);
+      expect(slot.busy()).toBe(true);
+      expect(departureBlocked(f.services)).toBe(true);
+      let refused = false;
+      let directRefused = false;
+      const remove = f.services.trash
+        .remove(
+          article
+            ? { kind: "actor", id: "mara" }
+            : { kind: "scene", id: "dock" },
+          "Source",
+        )
+        .then((r) => {
+          refused = !r.ok;
+        });
+      const direct = f.services.bible
+        .execute(
+          article
+            ? { type: "removeActor", id: "mara" }
+            : { type: "removeScene", id: "dock" },
+        )
+        .then((r) => {
+          directRefused = r.isErr();
+        });
+      await waitFor(() => refused && directRefused);
+      expect(writes).toBe(1);
+      await act(async () => {
+        await f.services.workspace.commands.openDocument(session.documentId);
+      });
+      await view.rerender(props);
+      expect(view.container.textContent).toContain("Applying…");
+      await act(() => resume.resolve());
+      await Promise.all([remove, direct]);
+      await waitFor(
+        () => !!view.container.querySelector('[data-state="applied"]'),
+      );
+      expect(writes).toBe(1);
+      expect(scripted.calls).toHaveLength(2);
+      expect(departureBlocked(f.services)).toBe(false);
+      expect(inFlightWork(f.services)).toBeNull();
+    });
+
+    test(`${name}: idle Trash withholds the review, restoration refuses old Apply, and discard is independent`, async () => {
+      const f = await setupWorld(undefined, indexeddb);
+      const session = article ? f.articleSession : f.sceneSession;
+      const scripted = scriptedFetch([
+        ...summaryReview("Old suggestion"),
+        ...summaryReview("Fresh review"),
+      ]);
+      const props = { session, profile: AGENT_PROFILE, fetch: scripted.fetch };
+      const view = await mount(f.services, props);
+      await act(() => clickReview(view.container, "Review"));
+      await waitFor(
+        () => view.container.textContent?.includes("Old suggestion") === true,
+      );
+      const slot = bookkeepingSlot(f.services.documentWork, session.documentId);
+      const writing = writingSlot(f.services.documentWork, session.documentId);
+      await act(() =>
+        updateWriting(writing, { direction: "Keep this direction" }),
+      );
+      const target = article
+        ? { kind: "actor" as const, id: "mara" }
+        : { kind: "scene" as const, id: "dock" };
+      await act(async () => {
+        expect((await f.services.trash.remove(target, "Source")).ok).toBe(true);
+      });
+      expect(view.container.textContent).toContain("Restore the source");
+      expect(view.container.textContent).not.toContain("Old suggestion");
+      await act(async () => {
+        expect((await f.services.trash.restore(target)).ok).toBe(true);
+      });
+      await act(async () => {
+        const reopened = (
+          await f.services.workspace.commands.openDocument(session.documentId)
+        )._unsafeUnwrap();
+        await view.rerender({ ...props, session: reopened });
+      });
+      expect(view.container.textContent).toContain("removed or restored");
+      expect(
+        [...view.container.querySelectorAll("button")].find(
+          (b) => b.textContent === "Apply",
+        )?.disabled,
+      ).toBe(true);
+      expect(scripted.calls).toHaveLength(2);
+      await act(() => slot.discard());
+      expect(writing.state.get().direction).toBe("Keep this direction");
+      expect(departureBlocked(f.services)).toBe(true);
+      await act(() => clickReview(view.container, "Review"));
+      await waitFor(
+        () => view.container.textContent?.includes("Fresh review") === true,
+      );
+      expect(slot.invalidated.get()).toBe(false);
+      expect(view.container.querySelector('[data-stale="true"]')).toBeNull();
+      await act(() => writing.discard());
+      expect(slot.pending()).toBe(true);
+      await act(() => slot.discard());
+      expect(departureBlocked(f.services)).toBe(false);
+    });
+  }
+}
+
+for (const article of [false, true]) {
+  test(`${article ? "article" : "scene"}: Home returns to the correct retained tool and owner, with independent discard`, async () => {
+    const f = await setupWorld();
+    const session = article ? f.articleSession : f.sceneSession;
+    const scripted = scriptedFetch(summaryReview("Home retained review"));
+    const review = bookkeepingSlot(f.services.documentWork, session.documentId);
+    await collectBookkeeping(
+      f.services,
+      review,
+      { session, activeKey: "", profile: AGENT_PROFILE, fetch: scripted.fetch },
+      "manual",
+    );
+    const writing = writingSlot(f.services.documentWork, session.documentId);
+    updateWriting(writing, { direction: "Independent direction" });
+    await f.services.workspace.commands.closeTab(session.documentId);
+    expect(f.services.workspace.session(session.documentId)).toBeUndefined();
+    container = document.createElement("div");
+    document.body.append(container);
+    const el = container;
+    root = createRoot(el);
+    const router = createAppRouter(
+      f.services.workspace,
+      createMemoryHistory({ initialEntries: ["/overview"] }),
+    );
+    await act(() =>
+      root?.render(
+        <AppProviders services={f.services}>
+          <RouterProvider router={router} />
+        </AppProviders>,
+      ),
+    );
+    await waitFor(
+      () => !!el.querySelector('[aria-label="Pending document work"]'),
+    );
+    expect(el.textContent).toContain(article ? "Mara Vance" : "At the Dock");
+    await act(() => clickReview(el, "Return to Bookkeeping"));
+    await waitFor(() => !!el.querySelector(".bookkeeping-list"));
+    expect(
+      el.querySelector('.document-toolbar [aria-expanded="true"]')?.textContent,
+    ).toContain("Bookkeeping");
+    expect(el.textContent).toContain("Home retained review");
+    expect(scripted.calls).toHaveLength(2);
+    if (article) {
+      expect(router.state.location.pathname).toBe("/world");
+      expect(router.state.location.search).toEqual({ at: "actor:mara" });
+    }
+    await act(() => clickReview(el, "Bookkeeping · Pending"));
+    expect(el.querySelector(".bookkeeping")?.parentElement?.hidden).toBe(true);
+    expect(departureBlocked(f.services)).toBe(true);
+    await act(() => router.navigate({ to: "/overview" }));
+    await waitFor(
+      () => !!el.querySelector('[aria-label="Pending document work"]'),
+    );
+    await act(() => clickReview(el, "Discard Bookkeeping"));
+    expect(review.pending()).toBe(false);
+    expect(writing.pending()).toBe(true);
+    expect(preventDeparture(f.services, "switching versions")).not.toBeNull();
+    await act(() => clickReview(el, "Return to Write & revise"));
+    await waitFor(() => !!el.querySelector(".writing-body"));
+    expect(el.querySelector(".writing-body textarea")?.textContent).toBe(
+      "Independent direction",
+    );
+    expect(scripted.calls).toHaveLength(2);
+    await act(() => writing.discard());
+    expect(departureBlocked(f.services)).toBe(false);
+  });
+}
+
+test("Home returns to the same Stop control after closing the last tab during collection", async () => {
+  const f = await setupWorld();
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let calls = 0;
+  const slot = bookkeepingSlot(f.services.documentWork, "dock");
+  const run = collectBookkeeping(
+    f.services,
+    slot,
+    {
+      session: f.sceneSession,
+      activeKey: "",
+      profile: AGENT_PROFILE,
+      fetch: async (_url, init) => {
+        calls++;
+        entered.resolve();
+        init?.signal?.addEventListener("abort", () => resume.resolve());
+        await resume.promise;
+        return Response.json({}, { status: 500 });
+      },
+    },
+    "manual",
+  );
+  await entered.promise;
+  await f.services.workspace.commands.closeTab("dock");
+  container = document.createElement("div");
+  document.body.append(container);
+  const el = container;
+  root = createRoot(el);
+  const router = createAppRouter(
+    f.services.workspace,
+    createMemoryHistory({ initialEntries: ["/overview"] }),
+  );
+  await act(() =>
+    root?.render(
+      <AppProviders services={f.services}>
+        <RouterProvider router={router} />
+      </AppProviders>,
+    ),
+  );
+  await waitFor(
+    () => el.textContent?.includes("Return to Bookkeeping · Running") === true,
+  );
+  await act(() => clickReview(el, "Return to Bookkeeping · Running"));
+  await waitFor(() => !!el.querySelector(".bookkeeping"));
+  await act(() => clickReview(el, "Stop"));
+  await run;
+  expect(calls).toBe(1);
+  expect(inFlightWork(f.services)).toBeNull();
+  expect(departureBlocked(f.services)).toBe(false);
+});
+
+test("Auto remains opt-in and keeps its 60 second cooldown and three-run allowance across remounts and discards", async () => {
+  const f = await setupWorld();
+  const scripted = scriptedFetch(
+    Array.from({ length: 4 }, (_, i) => summaryReview(`Auto ${i + 1}`)).flat(),
+  );
+  let time = 0;
+  const props = {
+    session: f.sceneSession,
+    profile: AGENT_PROFILE,
+    fetch: scripted.fetch,
+    now: () => time,
+  };
+  const view = await mount(f.services, props);
+  const slot = bookkeepingSlot(f.services.documentWork, "dock");
+  await act(async () => {
+    await collectBookkeeping(f.services, slot, props, "auto");
+  });
+  expect(scripted.calls).toHaveLength(0);
+  await act(() =>
+    view.container.querySelector<HTMLInputElement>("input")?.click(),
+  );
+  for (let i = 0; i < 4; i++) {
+    if (i > 0) {
+      await view.rerender(null);
+      await view.rerender(props);
+      expect(
+        view.container.querySelector<HTMLInputElement>("input")?.checked,
+      ).toBe(true);
+      // Turn it off and on as in the tab-trip regression, then discard.
+      await act(() => {
+        view.container.querySelector<HTMLInputElement>("input")?.click();
+      });
+      await act(() => {
+        view.container.querySelector<HTMLInputElement>("input")?.click();
+        slot.discard();
+      });
+    }
+    await act(async () => {
+      f.sceneSession.editor.tf.insertText("More ", {
+        at: { path: [0, 0], offset: 0 },
+      });
+      await f.sceneSession.flush();
+    });
+    if (i > 0) {
+      time = (i - 1) * 60_000 + 12_000;
+      await act(async () => {
+        await collectBookkeeping(f.services, slot, props, "auto");
+      });
+      expect(scripted.calls).toHaveLength(Math.min(i, 3) * 2);
+    }
+    time = i * 60_000;
+    await act(async () => {
+      await collectBookkeeping(f.services, slot, props, "auto");
+    });
+    expect(scripted.calls).toHaveLength(Math.min(i + 1, 3) * 2);
+    expect(slot.state.get().autoRunsUsed).toBe(Math.min(i + 1, 3));
+  }
+  expect(view.container.textContent).toContain("3/3");
+  const calls = scripted.calls.length;
+  await view.rerender(null);
+  await view.rerender(props);
+  expect(scripted.calls).toHaveLength(calls);
+});
+
+test("Equal document IDs in separate worlds have independent review slots, and readers cannot send or apply", async () => {
+  const one = await setupWorld(undefined, false, { worldId: "one" });
+  const two = await setupWorld(undefined, false, { worldId: "two" });
+  const reader = await setupWorld(undefined, false, {
+    worldId: "reader",
+    readOnly: true,
+  });
+  const scripted = scriptedFetch(summaryReview("Only world one"));
+  const slot = bookkeepingSlot(one.services.documentWork, "dock");
+  await collectBookkeeping(
+    one.services,
+    slot,
+    {
+      session: one.sceneSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    },
+    "manual",
+  );
+  expect(bookkeepingSlot(two.services.documentWork, "dock").pending()).toBe(
+    false,
+  );
+  const readSlot = bookkeepingSlot(reader.services.documentWork, "dock");
+  await collectBookkeeping(
+    reader.services,
+    readSlot,
+    {
+      session: reader.sceneSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    },
+    "manual",
+  );
+  expect(readSlot.pending()).toBe(false);
+  expect(scripted.calls).toHaveLength(2);
+});
+
+for (const indexeddb of [false, true]) {
+  test(`${indexeddb ? "IndexedDB" : "memory"}: a failed removal keeps the original review valid`, async () => {
+    let failMarker = true;
+    const f = await setupWorld((storage) => {
+      const guarded: StorageAdapter = {
+        ...storage,
+        close() {},
+        batch: (writes) =>
+          failMarker &&
+          writes.some(
+            (w) => w.kind === "saveStoryRecord" && w.record.kind === "trash",
+          )
+            ? errAsync(failure({ operation: "save" }, "marker refused"))
+            : storage.batch(writes),
+      };
+      return createStorageConnection(guarded, () => okAsync(guarded));
+    }, indexeddb);
+    const scripted = scriptedFetch(summaryReview("Original approval"));
+    const props = {
+      session: f.articleSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    };
+    const view = await mount(f.services, props);
+    await act(() => clickReview(view.container, "Review"));
+    await waitFor(
+      () => view.container.textContent?.includes("Original approval") === true,
+    );
+    const slot = bookkeepingSlot(f.services.documentWork, "doc-mara");
+    const review = slot.state.get().review;
+    await act(async () => {
+      expect(
+        (await f.services.trash.remove({ kind: "actor", id: "mara" }, "Mara"))
+          .ok,
+      ).toBe(false);
+    });
+    expect(slot.availability.get()).toBe("available");
+    expect(slot.revision.get()).toBe(0);
+    expect(slot.state.get().review).toBe(review);
+    expect(f.services.trash.suspended.get().size).toBe(0);
+    expect(view.container.querySelector('[data-stale="true"]')).toBeNull();
+    failMarker = false;
+    await act(() => clickReview(view.container, "Apply"));
+    await waitFor(
+      () => !!view.container.querySelector('[data-state="applied"]'),
+    );
+    expect(scripted.calls).toHaveLength(2);
+    expect(departureBlocked(f.services)).toBe(false);
+  });
+
+  test(`${indexeddb ? "IndexedDB" : "memory"}: superseding a review refuses its old callback even on identical prose`, async () => {
+    const f = await setupWorld(undefined, indexeddb);
+    const scripted = scriptedFetch([
+      ...summaryReview("Superseded"),
+      ...summaryReview("Current suggestion"),
+    ]);
+    const view = await mount(f.services, {
+      session: f.sceneSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    });
+    await act(() => clickReview(view.container, "Review"));
+    await waitFor(
+      () => view.container.textContent?.includes("Superseded") === true,
+    );
+    const slot = bookkeepingSlot(f.services.documentWork, "dock");
+    const old = slot.state.get().review?.suggestions[0];
+    if (!old) throw Error("Missing old suggestion");
+    await act(() => clickReview(view.container, "Re-review"));
+    await waitFor(
+      () => view.container.textContent?.includes("Current suggestion") === true,
+    );
+    await act(async () => {
+      await applyBookkeeping(f.services, slot, old);
+    });
+    const state = f.services.bible.state.get();
+    if (state.kind !== "ready") throw Error("Missing story");
+    expect(state.story.scenes[0]?.summary).toBe("Mara waits.");
+    expect(view.container.textContent).toContain("Current suggestion");
+    await act(() => clickReview(view.container, "Apply"));
+    await waitFor(
+      () => !!view.container.querySelector('[data-state="applied"]'),
+    );
+    expect(scripted.calls).toHaveLength(4);
+    expect(departureBlocked(f.services)).toBe(false);
+  });
+}
+
+test("An offscreen review refuses browser-restored Apply without claiming the prose changed, and a fresh review works", async () => {
+  const f = await setupWorld();
+  const scripted = scriptedFetch([
+    ...summaryReview("Before restoration"),
+    ...summaryReview("After restoration"),
+  ]);
+  const props = {
+    session: f.sceneSession,
+    profile: AGENT_PROFILE,
+    fetch: scripted.fetch,
+  };
+  const view = await mount(f.services, props);
+  await act(() => clickReview(view.container, "Review"));
+  await waitFor(
+    () => view.container.textContent?.includes("Before restoration") === true,
+  );
+  await view.rerender(null);
+  await act(() => {
+    pageTransition("pagehide");
+    pageTransition("pageshow");
+  });
+  await view.rerender(props);
+  expect(
+    view.container.querySelector(".bookkeeping-notice")?.textContent,
+  ).toContain("page returned from the browser cache");
+  expect(
+    view.container.querySelector(".bookkeeping-notice")?.textContent,
+  ).not.toContain("Prose changed");
+  expect(
+    [...view.container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Apply",
+    )?.disabled,
+  ).toBe(true);
+  expect(scripted.calls).toHaveLength(2);
+  await act(() => clickReview(view.container, "Re-review"));
+  await waitFor(
+    () => view.container.textContent?.includes("After restoration") === true,
+  );
+  await act(() => clickReview(view.container, "Apply"));
+  await waitFor(() => !!view.container.querySelector('[data-state="applied"]'));
+  expect(departureBlocked(f.services)).toBe(false);
+});
+
+test("Dismissing the last suggestion releases departure guards while retaining the completed result", async () => {
+  const f = await setupWorld();
+  const scripted = scriptedFetch(summaryReview("Dismiss me"));
+  const view = await mount(f.services, {
+    session: f.sceneSession,
+    profile: AGENT_PROFILE,
+    fetch: scripted.fetch,
+  });
+  await act(() => clickReview(view.container, "Review"));
+  await waitFor(
+    () => view.container.textContent?.includes("Dismiss me") === true,
+  );
+  expect(departureBlocked(f.services)).toBe(true);
+  await act(() => clickReview(view.container, "Dismiss"));
+  expect(view.container.textContent).toContain("All suggestions handled");
+  expect(departureBlocked(f.services)).toBe(false);
+});
+
+test("An offscreen automatic review stops on an edit and keeps its consumed allowance", async () => {
+  const f = await setupWorld();
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let aborted = false;
+  const props = {
+    session: f.sceneSession,
+    profile: AGENT_PROFILE,
+    fetch: async (_url: string, init?: RequestInit) => {
+      entered.resolve();
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+        resume.resolve();
+      });
+      await resume.promise;
+      return Response.json({}, { status: 500 });
+    },
+  };
+  const view = await mount(f.services, props);
+  await act(() =>
+    view.container.querySelector<HTMLInputElement>("input")?.click(),
+  );
+  const slot = bookkeepingSlot(f.services.documentWork, "dock");
+  let run: Promise<void> | undefined;
+  await act(async () => {
+    run = collectBookkeeping(f.services, slot, props, "auto");
+    await entered.promise;
+  });
+  await view.rerender(null);
+  await act(async () => {
+    f.sceneSession.editor.tf.insertText("Changed ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+    await f.sceneSession.flush();
+    await run;
+  });
+  expect(aborted).toBe(true);
+  expect(slot.state.get().autoRunsUsed).toBe(1);
+  expect(slot.busy()).toBe(false);
+  expect(slot.pending()).toBe(false);
+  await view.rerender(props);
+  expect(view.container.textContent).toContain("1/3");
+  expect(departureBlocked(f.services)).toBe(false);
+});

@@ -34,7 +34,7 @@ interface WorkEntry {
 
 /** One registry per world/version service lifetime. Slots contain data, not
  * editors. Only an operation holds the existing workspace session. Producers
- * own their payload and guard independently (Bookkeeping joins in gs2x). */
+ * own their payload and guard independently. */
 export function createDocumentWork(workspace: Workspace, version: string) {
   const entries = new Map<string, WorkEntry>();
   const all = createStore<readonly WorkEntry[]>([]);
@@ -42,11 +42,22 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     null,
   );
   let blocked = (_documentId: string) => false;
+  let departed = false;
+  const lifetime = createStore(0);
   const publish = () =>
     all.set([...entries.values()].filter((e) => e.pending()));
   return {
     scope: `${workspace.worldId}:${version}`,
     readOnly: workspace.readOnly,
+    lifetime,
+    departed: () => departed,
+    depart() {
+      departed = true;
+      lifetime.set(lifetime.get() + 1);
+    },
+    restore() {
+      departed = false;
+    },
     setBlocked(check: (documentId: string) => boolean) {
       blocked = check;
     },
