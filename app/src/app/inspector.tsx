@@ -1,9 +1,7 @@
 import { Plus, UserRoundPlus } from "lucide-react";
 import { activeStory } from "~/story/trash";
 import { useReloadGuard } from "~/workspace/reload-guard";
-import type { CommandError } from "~/workspace/workspace";
 import { describeCommandError } from "./environment";
-import { useNewScene } from "./rail";
 import { ReportMark, viewIcons } from "./view-icons";
 /**
  * The World inspector (DESIGN.md, World Inspector): the story bible read as
@@ -522,8 +520,6 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
   useReloadGuard(
     adding && text ? "Save or cancel the new record before reloading." : null,
   );
-  const [error, setError] = useState<CommandError | null>(null);
-  const newScene = useNewScene(setError);
   const report = reports[view];
   const Icon = view === "cast" ? UserRoundPlus : Plus;
   const save = async () => {
@@ -600,11 +596,11 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
               (view === "reader-order" && creatingScene.pending) ||
               undefined
             }
-            onClick={() =>
+            onClick={(event) =>
               view === "cast"
                 ? void articles.create({ kind: "person" })
                 : view === "reader-order"
-                  ? void newScene()
+                  ? void manuscript.createScene(undefined, event.currentTarget)
                   : setAdding(true)
             }
           >
@@ -613,7 +609,6 @@ function ReportStart({ view, empty }: { view: InspectorView; empty: boolean }) {
           </button>
         ))}
       {view === "cast" && <ArticleCreationProblem />}
-      {error && <p role="alert">{describeCommandError(error)}</p>}
     </div>
   );
 }

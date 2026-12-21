@@ -7,15 +7,11 @@ import {
   MessagesSquare,
   SlidersHorizontal,
 } from "lucide-react";
-import { useState } from "react";
 import { wikiTree } from "~/story/wiki";
-import type { CommandError } from "~/workspace/workspace";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
-import { describeCommandError } from "./environment";
 import { homeRecents } from "./home-recents";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
-import { useNewScene } from "./rail";
 import { tabRoute } from "./tab-routes";
 import { useNewTopic } from "./topics";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
@@ -45,8 +41,6 @@ export function HomePage() {
   const documents = useStore(workspace.documents);
   const links = useStore(articleDrafts.links);
   const navigate = useNavigate();
-  const [problem, setProblem] = useState<CommandError | null>(null);
-  const newScene = useNewScene(setProblem);
   const newTopic = useNewTopic();
   const story = reading.kind === "ready" ? reading.story : null;
   const recent =
@@ -100,7 +94,9 @@ export function HomePage() {
                 className={resume ? "button" : "button button-primary"}
                 disabled={state.kind !== "ready"}
                 aria-disabled={creating.pending || undefined}
-                onClick={() => void newScene()}
+                onClick={(event) =>
+                  void manuscript.createScene(undefined, event.currentTarget)
+                }
               >
                 <FilePlus2 size={17} />
                 New scene
@@ -135,11 +131,6 @@ export function HomePage() {
               <ArrowUpRight size={14} />
             </button>
           </div>
-        )}
-        {problem && (
-          <p className="save-problem" role="alert">
-            {describeCommandError(problem)}
-          </p>
         )}
       </header>
       {readProblem && (

@@ -1,8 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { activeStory } from "~/story/trash";
-import type { CommandError } from "~/workspace/workspace";
-import { describeCommandError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import type { ManuscriptEntry, SceneRow } from "./manuscript";
 import {
@@ -12,7 +10,6 @@ import {
   containerValue,
 } from "./manuscript-pages";
 import { PageFieldEditor } from "./page-field-editor";
-import { useNewScene } from "./rail";
 import { type ContainerKind, containerTab, tabRoute } from "./tab-routes";
 
 export function ContainerPage({
@@ -29,10 +26,6 @@ export function ContainerPage({
   const readProblem = useStore(bible.error);
   const pending = useStore(manuscriptPages.pendingNames);
   const creating = useStore(manuscript.creation);
-  const [creationProblem, setCreationProblem] = useState<CommandError | null>(
-    null,
-  );
-  const newScene = useNewScene(setCreationProblem);
   const drafts = [...CONTAINER_FIELDS, ...(kind === "book" ? BOOK_FIELDS : [])];
   // Observe every field even in the unavailable state, so saving/discard stays live.
   const edits = drafts.map(([key, label]) => ({
@@ -179,10 +172,9 @@ export function ContainerPage({
             className="button"
             disabled={!!parentId && !parent}
             aria-disabled={creating.pending || undefined}
-            onClick={() => {
-              setCreationProblem(null);
-              void newScene({ kind, id });
-            }}
+            onClick={(event) =>
+              void manuscript.createScene({ kind, id }, event.currentTarget)
+            }
           >
             New scene
           </button>
@@ -211,9 +203,6 @@ export function ContainerPage({
             Edit placement
           </button>
         </div>
-      )}
-      {creationProblem && (
-        <p role="alert">{describeCommandError(creationProblem)}</p>
       )}
       {view?.ungrouped && (
         <output>

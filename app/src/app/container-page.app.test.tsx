@@ -930,6 +930,74 @@ test("editing a synopsis during a held committed creation keeps the book and off
 });
 
 for (const width of [320, 860]) {
+  test(`failed rail creation reveals the error and recovery outside the drawer at ${width}px`, async () => {
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setViewport(size: { width: number; height: number }): void };
+    };
+    happyDOM.setViewport({ width, height: 900 });
+    try {
+      const base = createMemoryStorage();
+      let failWrite = true;
+      let failRead = false;
+      const f = await render({
+        storage: {
+          ...base,
+          close() {},
+          batch: (writes) => {
+            if (!writes.some((w) => w.kind === "saveDocument"))
+              return base.batch(writes);
+            if (failWrite)
+              return errAsync({
+                kind: "failure",
+                operation: "save",
+                message: "Disk full",
+                cause: null,
+              });
+            return base.batch(writes).map((value) => {
+              failRead = true;
+              return value;
+            });
+          },
+          documents: {
+            ...base.documents,
+            list: () =>
+              failRead
+                ? errAsync({
+                    kind: "failure",
+                    operation: "list",
+                    message: "Read failed",
+                    cause: null,
+                  })
+                : base.documents.list(),
+          },
+        },
+      });
+      const toggle = view.querySelector<HTMLButtonElement>(".rail-toggle");
+      if (!toggle) throw Error("Missing drawer toggle");
+      for (const expected of ["Disk full", "Open saved scene"]) {
+        await act(async () => toggle.click());
+        const trigger = button(
+          view.querySelector(".rail") ?? view,
+          "New scene",
+        );
+        await act(async () => {
+          trigger.focus();
+          trigger.click();
+        });
+        await until(() => !f.services.manuscript.creation.get().pending);
+        expect(view.querySelector("[data-rail-open]")).toBeNull();
+        expect(
+          view.querySelector(".scene-creation-notice")?.textContent,
+        ).toContain(expected);
+        failWrite = false;
+      }
+      expect(view.textContent).not.toContain("Disk full");
+      expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+    } finally {
+      happyDOM.setViewport({ width: 1024, height: 900 });
+    }
+  });
+
   test(`New scene closes the phone drawer and selects its title at ${width}px`, async () => {
     const { happyDOM } = window as unknown as {
       happyDOM: { setViewport(size: { width: number; height: number }): void };
@@ -997,6 +1065,8 @@ test("a stale page refuses a removed parent and follows a chapter's current stor
     })
   )._unsafeUnwrap();
   await act(async () => button(page(), "New scene").click());
-  expect(page().textContent).toContain("The chosen book is unavailable");
+  expect(view.querySelector(".scene-creation-notice")?.textContent).toContain(
+    "The chosen book is unavailable",
+  );
   expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
 });

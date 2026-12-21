@@ -56,7 +56,11 @@ export function createSceneCreation(
       dismissCreatedScene();
   });
 
-  const run = (destination?: SceneDestination, saved?: string) => {
+  const run = (
+    destination?: SceneDestination,
+    opener?: HTMLButtonElement,
+    saved?: string,
+  ) => {
     if (workspace.readOnly)
       return errAsync<{ documentId: string }, CommandError>({
         kind: "read_only",
@@ -75,9 +79,15 @@ export function createSceneCreation(
         departed = true;
     });
     // Editing or focusing another control is a departure even on the same page.
-    const opener = globalThis.document.activeElement;
+    // Pointer activation can leave focus elsewhere. A repeat press on the
+    // same button (including its SVG children) is still the original request.
     const leave = (event: Event) => {
-      if (event.type === "input" || event.target !== opener) departed = true;
+      if (
+        event.type === "input" ||
+        !opener ||
+        !event.composedPath().includes(opener)
+      )
+        departed = true;
     };
     for (const type of ["input", "focusin", "pointerdown"])
       globalThis.document.addEventListener(type, leave, true);
@@ -123,7 +133,6 @@ export function createSceneCreation(
           id = document.id;
           stored(id);
         }
-        creation.set({ pending: true, problem: null, saved: id });
         await bible.refresh();
         const documents = await workspace.refreshDocuments();
         const problem = bible.error.get();
@@ -220,26 +229,29 @@ export function createSceneCreation(
     });
     return pending;
   };
-  const reopenScene = () => {
+  const reopenScene = (opener?: HTMLButtonElement) => {
     const saved = creation.get().saved;
     return saved
-      ? run(savedDestination, saved)
+      ? run(savedDestination, opener, saved)
       : errAsync<{ documentId: string }, CommandError>({
           kind: "closed",
           documentId: "",
         });
   };
-  const createScene = (destination?: SceneDestination) => {
+  const createScene = (
+    destination?: SceneDestination,
+    opener?: HTMLButtonElement,
+  ) => {
     if (pending) return pending;
     if (
       retry &&
       retry.destination?.kind === destination?.kind &&
       retry.destination?.id === destination?.id
     )
-      return reopenScene();
+      return reopenScene(opener);
     retry = null;
     savedDestination = destination;
-    return run(destination);
+    return run(destination, opener);
   };
   return {
     creation,

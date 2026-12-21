@@ -43,3 +43,11 @@ Two immediate activations and retry after a failed document read previously crea
 At each width, checked an empty middle chapter, repeated titles, a root chapter, a chapter with only removed writing and a book-direct scene. Reloaded the named scenes and checked order, parents and numbering. Checked generic append from home, the rail and Scene order, plus split panes at 1,400px. Tests cover reader knowledge, stale parents, immediate prose, title selection, ordinary return, reader mode and failed reads. TypeScript, Biome and 2,540 tests across 131 files passed with `bun run check`.
 
 These trials used synthetic local worlds. Physical phones, deployed service workers and live sync remain unverified.
+
+### Round 1 corrections
+
+The initial click test skipped pointer events and the drawer trial pressed Escape before retrying. Both missed failures at 320px. The original submission saved one scene but left it unopened after a second press on the SVG. Both a refused write and a failed read left the drawer covering recovery.
+
+The request now tracks the activating button and its descendants. In Chromium at 320, 860 and 1,400px, two pointer presses on the icon during a held completion opened one document with its full title selected. This also passed when preventing mouse focus left focus on the drawer toggle or body. That simulates one browser difference and does not verify Safari.
+
+After a rail write or read failure the drawer now closes to reveal one shared notice. Verified recovery without Escape through 1,180px and at desktop width. Failed retries keep keyboard focus on Open saved scene. If the saved owner disappears during reopening, the notice explains why it cannot open. New attempts clear earlier errors. Leaving to type a synopsis still preserves the caret and offers the saved scene separately. The full app check passed TypeScript, Biome and 2,545 tests across 131 files.
