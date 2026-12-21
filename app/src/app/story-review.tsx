@@ -41,6 +41,8 @@ function recordName(value: JsonValue | null | undefined) {
   return String(
     value.name ??
       value.title ??
+      value.label ??
+      value.question ??
       value.text ??
       value.want ??
       value.id ??
@@ -100,6 +102,32 @@ function Value({
     ) : (
       <em>Empty list{cleared ? " (cleared)" : ""}</em>
     );
+  if (
+    value.kind === "candidate" &&
+    typeof value.questionId === "string" &&
+    typeof value.id === "string"
+  ) {
+    const question = records.get(
+      `openQuestion/${encodeURIComponent(value.questionId)}`,
+    );
+    const candidate =
+      object(question) && Array.isArray(question.candidates)
+        ? question.candidates.find((c) => object(c) && c.id === value.id)
+        : undefined;
+    return (
+      <span>
+        {object(candidate) && typeof candidate.answer === "string"
+          ? candidate.answer
+          : "Unavailable answer"}{" "}
+        <small>(candidate: {value.id})</small> for{" "}
+        <Reference
+          kind="openQuestion"
+          id={value.questionId}
+          records={records}
+        />
+      </span>
+    );
+  }
   if (typeof value.kind === "string" && typeof value.id === "string")
     return <Reference kind={value.kind} id={value.id} records={records} />;
   return (
@@ -142,9 +170,15 @@ export function StoryReviewContents({ proposal: p }: { proposal: Proposal }) {
               const fields = Object.entries(effect.fields ?? {}).filter(
                 ([key]) => key !== "id",
               );
-              const related = Object.entries({ ...before, ...after }).filter(
+              // Changed relationships are already in Before and After. Keep
+              // unchanged endpoints visible when only the wording changes.
+              const related = Object.entries(after).filter(
                 ([key, value]) =>
-                  referenceKinds[key] && typeof value === "string",
+                  !Object.hasOwn(effect.fields ?? {}, key) &&
+                  ((referenceKinds[key] && typeof value === "string") ||
+                    (key === "about" &&
+                      Array.isArray(value) &&
+                      value.length > 0)),
               );
               return (
                 <li key={effect.id}>
@@ -334,15 +368,17 @@ function ReviewControls({
       mounted = false;
     };
   }, [review]);
-  const decide = async (choice: "accept" | "decline") => {
-    await review[choice]();
+  // Focus only once the outcome exists in the committed DOM. A response
+  // must never pull focus back from another pane.
+  useEffect(() => {
+    if (!state.message) return;
     const active = document.activeElement;
     if (
       active === document.body ||
       (active && section.current?.contains(active))
     )
       outcome.current?.focus();
-  };
+  }, [state.message]);
   const p = state.proposal;
   return (
     <section
@@ -402,7 +438,7 @@ function ReviewControls({
                 className="button"
                 aria-disabled={Boolean(state.busy)}
                 onClick={() => {
-                  if (!state.busy) void decide("accept");
+                  if (!state.busy) void review.accept();
                 }}
               >
                 {state.busy === "accept"
@@ -417,7 +453,7 @@ function ReviewControls({
               className="button"
               aria-disabled={Boolean(state.busy)}
               onClick={() => {
-                if (!state.busy) void decide("decline");
+                if (!state.busy) void review.decline();
               }}
             >
               {state.busy === "decline" ? "Declining…" : "Decline changes"}
@@ -440,7 +476,6 @@ export function SavedStoryReviews() {
     void reviews.refresh();
   }, [reviews, reading]);
   if (
-    !inventory.loading &&
     !inventory.problem &&
     !inventory.proposals.length &&
     !inventory.invalid.length &&

@@ -117,3 +117,61 @@ reopening and stale callbacks. Check keyboard/focus and 320/860px rules, run the
 required app check, and issue the independent Atelier verdict. Keep Process,
 ordinary discussion policy, servers, builds, live services and shipping out of
 this review's changes.
+
+### Round 2
+
+I took over after the first review to fix 1-jku7 and two issues from
+Chromium trials. I reproduced all three blocking findings and the flash
+of an empty list during a refresh.
+
+A fact that changes only its text now shows its subjects alongside the
+edit. Changed relationships appear in Before and After. The review uses
+event and count labels, reader and author questions, and each candidate's
+answer within its own question. At 320px a trial with two answers sharing
+the same ID showed each beside the correct question. The same review named
+both events bounding a membership.
+
+A review opened during a cancelled departure or interrupted by a reconnect
+now reports how to reopen. Page invalidation retires mounted controls.
+A synthetic pagehide event in Chromium left no decision buttons until
+reopening. The reopened decision applied once and survived reload.
+
+Awaiting a decision now includes its inventory refresh and guard release.
+A held list read on each adapter demonstrated that the caller returned
+too early before this fix. The initiating pane focuses the rendered outcome.
+Empty worlds keep Story changes hidden during a held read.
+
+### Scratchpad width and decisions in split panes
+
+On an isolated Chromium run at 1,400px, the Scratchpad put Story changes
+in its 80px margin. The review needed 133px even with text wrapping. It now
+shares the heading's writing column. Measured widths matched the editor
+at 320, 860, 1,180, 1,400 and 1,800px, including both panes when split.
+At 1,400px the review had 620px in one pane and about 505px when split.
+
+Accepting in one pane left the other saying nothing had been applied, even
+though storage correctly refused a conflicting decline. Both panes now show
+the saved outcome and retire the controls when they reviewed the same copy
+in the same workspace and version. Competing decisions still run through
+the writer queue. Tests cover both orderings, closing and reopening, and
+an unrelated replacement with the same ID and timestamps.
+
+Nine further Chromium trials imported synthetic backups through the app
+at 320, 860 and 1,400px. Keyboard opening focused the heading, Escape
+returned to the opener, and reload showed the saved outcome without
+decision buttons. All seven controls measured at least 44px high with
+touch enabled. An unsupported proposal stayed unavailable beside a valid
+set. With two people called Keeper, the second joined the guild and the
+first person's notes were cleared. A separate decline applied no edits.
+The fixtures were prepared with the app's starter folders. In an earlier
+fixture without those folders, initial setup changed the implied filing
+destination, and acceptance correctly refused the changed effects.
+
+These were isolated Chromium trials with local fixtures, simulated
+responses and service workers disabled. They did not test a real phone,
+a deployed service worker, live models or live sync.
+
+The second submission passed `bun run check` with TypeScript, Biome
+and 2,919 tests in 137 files. All 71 focused review tests passed.
+The replacement, mixed-version and offline round-trip trials also passed
+on memory and fake IndexedDB. The existing React act warnings remain.

@@ -22,6 +22,7 @@ import { createLayerSource } from "./layers";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import {
+  reviewCall,
   reviewProfile,
   seedChoices,
   seedReview,
@@ -189,6 +190,158 @@ test("saved review opens offline, focuses the heading, shows exact relationships
   );
   expect(again.view.querySelector(".review-actions")).toBeNull();
 });
+
+test("text-only fact changes retain named subjects, including the exact answer within its question", async () => {
+  const f = await render();
+  const { bible, reviews } = f.services;
+  const questionId = "light/1";
+  await act(async () => {
+    for (const command of [
+      {
+        type: "addOpenQuestion",
+        id: questionId,
+        question: "Who lit the beacon?",
+        about: [],
+        conflict: false,
+      },
+      {
+        type: "addCandidate",
+        questionId,
+        id: "one",
+        answer: "The night watch",
+        touches: [],
+      },
+      { type: "addReaderQuestion", id: "reader", question: "Is anyone alive?" },
+      { type: "addCount", id: "boats", label: "Boats left", notes: "" },
+      { type: "addEvent", id: "fire", label: "Harbor Fire", summary: "" },
+      {
+        type: "addFact",
+        id: "f",
+        text: "A light",
+        about: [
+          { kind: "candidate", questionId, id: "one" },
+          { kind: "openQuestion", id: questionId },
+          { kind: "readerQuestion", id: "reader" },
+          { kind: "count", id: "boats" },
+          { kind: "event", id: "fire" },
+        ],
+      },
+    ] satisfies Parameters<typeof bible.execute>[0][]) {
+      (await bible.execute(command))._unsafeUnwrap();
+    }
+    let step = 0;
+    const staged = await reviews.stage(
+      {
+        binding: { profile: reviewProfile },
+        complete: () => {
+          const toolCalls =
+            step++ === 0
+              ? [
+                  reviewCall("updateFact", { id: "f", text: "A beacon" }),
+                  reviewCall("addEvent", {
+                    id: "dawn",
+                    label: "Coronation Dawn",
+                    summary: "",
+                  }),
+                ]
+              : [];
+          return okAsync({
+            text: "",
+            toolCalls,
+            logprobs: null,
+            model: null,
+            finishReason: toolCalls.length ? "tool_calls" : "stop",
+          });
+        },
+      },
+      { id: "events", source: { kind: "test", text: "The watch" } },
+    );
+    expect(staged._unsafeUnwrap().state).toBe("pending");
+  });
+  await click(f.view, "Open review");
+  await until(() => Boolean(f.view.querySelector(".review-effects")));
+  const effects = f.view.querySelector(".review-effects");
+  expect(effects?.textContent).toContain("Create event: Coronation Dawn");
+  const fact = [...(effects?.children ?? [])].find((row) =>
+    row.querySelector("h4")?.textContent?.startsWith("Update fact"),
+  );
+  const related = fact?.querySelector(".review-related")?.textContent;
+  for (const text of [
+    "Who lit the beacon?",
+    "The night watch",
+    "light/1",
+    "one",
+    "Is anyone alive?",
+    "Boats left",
+    "Harbor Fire",
+  ])
+    expect(related).toContain(text);
+  expect(fact?.querySelector(".review-fields")?.textContent).not.toContain(
+    "About",
+  );
+});
+
+test("invalidated open controls show how to recover instead of accepting stale clicks", async () => {
+  const storage = createMemoryStorage();
+  await seedReview(storage);
+  const f = await render({ storage });
+  await click(f.view, "Open review");
+  await until(() => Boolean(f.view.querySelector(".review-actions")));
+  await act(async () => f.services.reviews.invalidate());
+  expect(
+    f.view.querySelector(".story-review [role=alert]")?.textContent,
+  ).toContain("reopen");
+  expect(f.view.querySelector(".review-actions")).toBeNull();
+  await click(f.view, "Close review");
+  await click(f.view, "Open review");
+  await until(() => Boolean(f.view.querySelector(".review-actions")));
+  expect((await loadProposal(storage, "review"))._unsafeUnwrap().state).toBe(
+    "pending",
+  );
+});
+
+test("Scratchpad reviews stay in the writing column in both panes", async () => {
+  const storage = createMemoryStorage();
+  await seedReview(storage);
+  const f = await render({ storage, path: "/scratchpad", width: 1600 });
+  await click(f.view, "Open review");
+  await until(() => Boolean(f.view.querySelector(".review-effects")));
+  await act(async () => f.workspace.commands.splitRight());
+  await until(() => f.view.querySelectorAll(".saved-reviews").length === 2);
+  const panes = f.view.querySelectorAll(".pane");
+  expect(panes).toHaveLength(2);
+  for (const pane of panes) {
+    // A direct child of .sheet auto-flows into the narrow margin on desktop.
+    expect(pane.querySelector(".sheet-head .saved-reviews")).not.toBeNull();
+    expect(pane.querySelector(".sheet > .article-prose")).not.toBeNull();
+  }
+});
+
+for (const [action, outcome] of [
+  ["Accept all changes", "Already applied"],
+  ["Decline changes", "Declined. No changes"],
+] as const)
+  test(`${action} settles the same review in both panes without moving focus`, async () => {
+    const storage = createMemoryStorage();
+    await seedReview(storage);
+    const f = await render({ storage, width: 1600 });
+    await act(async () => f.workspace.commands.splitRight());
+    const [left, right] = f.view.querySelectorAll<HTMLElement>(".pane");
+    if (!left || !right) throw Error("Missing split panes");
+    await click(left, "Open review");
+    await click(right, "Open review");
+    await until(() => f.view.querySelectorAll(".review-actions").length === 2);
+    await click(right, action);
+    await until(() => right.querySelector(".review-outcome") !== null);
+    for (const pane of [left, right]) {
+      expect(pane.querySelector(".review-state")?.textContent).toContain(
+        outcome,
+      );
+      expect(pane.querySelector(".review-actions")).toBeNull();
+    }
+    expect(document.activeElement).toBe(right.querySelector(".review-outcome"));
+    expect(f.services.reviewWork.open.pending()).toBe(true);
+  });
 
 for (const width of [320, 860, 1600])
   test(`reviews remain usable with keyboard controls and split panes at ${width}px`, async () => {
@@ -428,6 +581,24 @@ test("failed and interrupted collection stay inspection-only and empty app ships
   expect(f.view.querySelector(".review-actions")).toBeNull();
   const empty = await render();
   expect(empty.services.reviews.inventory.get().proposals).toHaveLength(0);
+  const gate = deferred();
+  const records = empty.services.bible.storage.agentRecords;
+  const list = records.list.bind(records);
+  const pending = spyOn(records, "list").mockImplementation(() =>
+    ResultAsync.fromSafePromise(gate.promise).andThen(list),
+  );
+  let read: Promise<void> | undefined;
+  try {
+    await act(async () => {
+      read = empty.services.reviews.refresh();
+    });
+    expect(empty.services.reviews.inventory.get().loading).toBe(true);
+    expect(empty.view.querySelector(".saved-reviews")).toBeNull();
+  } finally {
+    gate.resolve();
+    await act(async () => await read);
+    pending.mockRestore();
+  }
 });
 
 test("failed local decision keeps its review and supports an offline retry with focus", async () => {
@@ -485,7 +656,10 @@ for (const timing of ["before", "during"] as const)
     f.services.appUpdate.setPersistence({
       flush: async () => {
         flushes++;
-        if (timing === "during") open();
+        if (timing === "during") {
+          open();
+          await handle?.ready;
+        }
       },
       hasUnsavedChanges: () => false,
     });
@@ -505,6 +679,9 @@ for (const timing of ["before", "during"] as const)
     );
     if (!handle) throw Error("missing review");
     await handle.ready;
+    expect(handle.state.get().busy).toBeNull();
+    if (timing === "during")
+      expect(handle.state.get().message).toContain("reopen");
     handle.close();
     const stale = handle.accept;
     const newerWorld = await render();

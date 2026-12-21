@@ -47,6 +47,12 @@ write preparation. Unrelated live edits retain the existing field guards.
 Headless ID-only decisions pin their current record before joining the queue;
 UI callers must supply the earlier displayed copy through the capability.
 
+Awaiting either decision includes refreshing the saved list and releasing
+the operation guard. An open pane showing the same proposal in the same
+version displays the outcome too. The initiating pane focuses the outcome
+after rendering it if the writer stayed there. If a switch or reconnect
+invalidates a mounted review, close and reopen it to check the saved state.
+
 `services.reviews.stage(options, spec, runOptions)` wraps the shared staging
 service with the full operation guard; Process can supply its binding and
 explicit source later. Model selection is unnecessary for listing, inspection

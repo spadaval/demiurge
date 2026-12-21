@@ -171,13 +171,15 @@ export function ScratchpadPage({ live }: { live: boolean }) {
   }, [scratchpad]);
   return (
     <section className="sheet inspector-sheet">
-      <header className="sheet-head inspector-head">
-        <h1 className="sheet-title">World Scratchpad</h1>
-        <p className="inspector-lede">
-          Ideas kept outside the manuscript and automatic model context.
-        </p>
-      </header>
-      <SavedStoryReviews />
+      <div className="sheet-head inspector-head">
+        <header>
+          <h1 className="sheet-title">World Scratchpad</h1>
+          <p className="inspector-lede">
+            Ideas kept outside the manuscript and automatic model context.
+          </p>
+        </header>
+        <SavedStoryReviews />
+      </div>
       <div className="article-prose">
         {session && !problem && (
           <>

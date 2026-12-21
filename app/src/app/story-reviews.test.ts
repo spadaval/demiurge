@@ -30,14 +30,18 @@ for (const adapter of ["memory", "indexeddb"]) {
   function reviews(db: StorageAdapter) {
     const work = createReviewWork();
     let scope = "world:main";
+    let active = true;
     const service = createStoryReviews({
       storage: db,
       work,
       readOnly: false,
       scope: () => scope,
-      active: () => true,
+      active: () => active,
     });
     return {
+      suspend: () => {
+        active = false;
+      },
       ...service,
       work,
       change: () => {
@@ -45,7 +49,101 @@ for (const adapter of ["memory", "indexeddb"]) {
       },
     };
   }
+  test(`${adapter}: a decision in a newer view never retargets an older review with the same ID`, async () => {
+    const db = await storage();
+    const original = await seedReview(db);
+    const service = reviews(db);
+    const older = service.open("review");
+    await older.ready;
+    const replacement = await seedReview(createMemoryStorage(), "Bea");
+    (
+      await db.batch([
+        { kind: "saveAgentRecord", record: proposalRecord(replacement) },
+      ])
+    )._unsafeUnwrap();
+    const newer = service.open("review");
+    await newer.ready;
+    expect((await newer.decline()).isOk()).toBe(true);
+    expect(older.state.get().proposal).toEqual(original);
+    expect((await older.accept()).isErr()).toBe(true);
+    expect((await loadStory(db))._unsafeUnwrap().actors).toHaveLength(0);
+    older.close();
+    newer.close();
+    db.close();
+  });
   for (const choice of ["accept", "decline"] as const) {
+    test(`${adapter}: ${choice} reports an unavailable workspace before any write`, async () => {
+      const db = await storage();
+      await seedReview(db);
+      const service = reviews(db);
+      const handle = service.open("review");
+      await handle.ready;
+      service.suspend();
+      expect((await handle[choice]()).isErr()).toBe(true);
+      expect(handle.state.get().message).toContain("reopen");
+      expect(handle.state.get().busy).toBeNull();
+      expect((await loadProposal(db, "review"))._unsafeUnwrap().state).toBe(
+        "pending",
+      );
+      handle.close();
+      db.close();
+    });
+
+    test(`${adapter}: awaiting ${choice} includes the inventory read and guard release`, async () => {
+      const db = await storage();
+      await seedReview(db);
+      const gate = deferred(),
+        entered = deferred();
+      const service = reviews({
+        ...db,
+        agentRecords: {
+          ...db.agentRecords,
+          list: () => {
+            entered.resolve();
+            return ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+              db.agentRecords.list(),
+            );
+          },
+        },
+      });
+      const handle = service.open("review");
+      await handle.ready;
+      const run = handle[choice]();
+      await entered.promise;
+      expect(service.work.operations.pending()).toBe(true);
+      gate.resolve();
+      expect((await run).isOk()).toBe(true);
+      expect(service.work.operations.pending()).toBe(false);
+      expect(service.inventory.get().proposals[0]?.state).toBe(
+        choice === "accept" ? "applied" : "declined",
+      );
+      handle.close();
+      db.close();
+    });
+    test(`${adapter}: concurrent opposite choices show the committed ${choice} in both panes`, async () => {
+      const db = await storage();
+      await seedReview(db);
+      const service = reviews(db);
+      const first = service.open("review");
+      const other = service.open("review");
+      await Promise.all([first.ready, other.ready]);
+      const [won, refused] = await Promise.all([
+        first[choice](),
+        other[choice === "accept" ? "decline" : "accept"](),
+      ]);
+      expect(won.isOk()).toBe(true);
+      expect(refused.isErr()).toBe(true);
+      for (const view of [first, other]) {
+        expect(view.state.get().proposal?.state).toBe(
+          choice === "accept" ? "applied" : "declined",
+        );
+        expect(view.state.get().busy).toBeNull();
+        view.close();
+      }
+      expect(service.work.open.pending()).toBe(false);
+      db.close();
+    });
+
     test(`${adapter}: ${choice} rejects unseen replacement queued after the displayed read with identical clocks`, async () => {
       const db = await storage();
       const shown = await seedReview(db);
@@ -99,7 +197,7 @@ for (const adapter of ["memory", "indexeddb"]) {
       reopened.close();
       db.close();
     });
-    for (const boundary of ["close", "scope", "invalidate"])
+    for (const boundary of ["close", "scope", "invalidate", "suspend"])
       test(`${adapter}: ${boundary} invalidates queued ${choice}, but operation remains guarded`, async () => {
         const db = await storage();
         const p = await seedReview(db),
@@ -120,17 +218,23 @@ for (const adapter of ["memory", "indexeddb"]) {
         const decision = handle[choice]();
         if (boundary === "scope") service.change();
         else if (boundary === "invalidate") service.invalidate();
+        else if (boundary === "suspend") service.suspend();
         else handle.close();
         expect(service.work.operations.pending()).toBe(true);
         gate.resolve();
         await blocking;
         expect((await decision).isErr()).toBe(true);
+        if (boundary !== "close") {
+          expect(handle.state.get().busy).toBeNull();
+          expect(handle.state.get().failed).toBe(true);
+          expect(handle.state.get().message).toContain("reopen");
+        }
+        expect(service.work.operations.pending()).toBe(false);
         expect((await loadProposal(db, p.id))._unsafeUnwrap().state).toBe(
           "pending",
         );
         handle.close();
         expect(service.work.open.pending()).toBe(false);
-        await service.refresh();
         db.close();
       });
     test(`${adapter}: ${choice} failure retries offline and duplicate acknowledgement is idempotent`, async () => {
