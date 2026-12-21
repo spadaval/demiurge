@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-221a
 title: 'Retry an unanswered discussion turn without duplicating the message'
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: [ bug, talk ]
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8135c83e-51c6-4448-a212-0757a5690463%3Adelegate-task%3Ac26c951f-c0b4-48d1-b22d-72ff89fd98c2
 ready: null
 trivial: null
 caused_by: null
