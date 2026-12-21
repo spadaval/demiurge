@@ -116,3 +116,4 @@ server, watch, deployment, external-service operation or bypass was performed he
 ### Responses
 
 - 1-3bm7.1: fixed in dcad94c9d730109deb4bc2f011859d3fd9763002
+- 1-3bm7.2: fixed in dcad94c9d730109deb4bc2f011859d3fd9763002
