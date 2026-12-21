@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-ub73
 title: See how many words are in this scene, chapter and book
-status: building
+status: in_review
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
