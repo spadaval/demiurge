@@ -17,6 +17,16 @@ created_at: 2026-12-21T18:42:29.209Z
 
 ## Goal
 
+Turn a validated active document into the words a reader sees and a formatted body for a manuscript. Do not count syntax as writing. Search, counts and Markdown need consistent treatment of hidden text and incomplete generation.
+
 ## Ready for review
 
+- [ ] Prove ten words for the fixture in decisions.md. Test headings, quotes, rules, lists, links, placeholders, cross-mark inline notes and unclosed brackets. Verify visible linked words count once and URL text and formatting do not add words. Compare complete plain and formatted outputs.
+- [ ] Test ready, stopped and generating segments and the currently active alternative. No hidden versions, segment metadata, placeholder instructions or unfinished generated words may appear. Preserve a divider even at zero words. Report invalid content and unresolved generation explicitly.
+- [ ] Check accented and decomposed writing, contractions, hyphens, decimals, punctuation, emoji and a language without spaces. Test missing and throwing Intl.Segmenter at startup and use. Label fallback totals approximate. Preserve offsets or match excerpts against the exact text shown.
+- [ ] Document the counting rule and exclusions with examples. Verify existing readable single-document Markdown, plain and model projections are unchanged.
+- [ ] Run `bun run check` in app.
+
 ## Scope
+
+A pure content projection and word counter, plus fixtures. Keep the existing general-purpose exports, model requests, story query counts, Plate data and JSON backup semantics intact. The download item owns container headings and file delivery.
