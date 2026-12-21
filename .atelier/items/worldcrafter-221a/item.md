@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-221a
 title: 'Retry an unanswered discussion turn without duplicating the message'
-status: in_review
+status: approved
 mission: worldcrafter-ygt7
 labels: [ bug, talk ]
 priority: medium
