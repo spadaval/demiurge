@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-7vtj
 title: Download the current manuscript as readable Markdown from World home
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-rub3
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A2b97087b-a979-40a8-a1f1-a6269fc10d5d%3Adelegate-task%3Abcdaa520-b6be-4081-bbd1-f641f425d039
 ready: null
 trivial: null
 caused_by: null
