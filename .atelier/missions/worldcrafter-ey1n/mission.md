@@ -48,3 +48,4 @@ The owner authorized the five missions in the authoring brief, reversible engine
 - 1-zkvv.1: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
 - 1-zkvv.2: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
 - 1-zkvv.4: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
+- 1-zkvv.3: declined: createSession compares canonical editor content with the stored original after initializing both versions and calls changed() on a difference. In memory and fake IndexedDB a writable reopen was unsaved and flush persisted ready without a manual edit. Readers kept generating. The revised plan tests both paths and requires a confirmed saved recovery before download.
