@@ -58,6 +58,7 @@ Subscribe `BlockerActions` (or `TrashConfirm`) to the blocker's store so `Save s
 ## Finding 3: Useful: Pressing Escape during an in-flight Wiki tree removal unmounts TrashConfirm
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in cb860af. Escape stays inside the pending confirmation and the regression verifies focus and retry after rollback. Checked in 2-pgus.
 
 In `app/src/app/trash-page.tsx` (lines 292–302), `TrashConfirm`'s `onKeyDown` only calls `event.stopPropagation()` when `!pending`. Inside `WikiTree` (`app/src/app/wiki-tree.tsx`, lines 343–353), the outer `<fieldset>` `onKeyDown` checks `WikiTree`'s own `pending` state, which remains `false` while `TrashConfirm` runs `trash.remove`. Pressing `Escape` while a Wiki-tree removal is in flight therefore bubbles to `WikiTree`, calls `change(null)`, and unmounts `TrashConfirm` mid-removal, losing any rollback error message, blocker actions, and focus target if the removal fails.
 
