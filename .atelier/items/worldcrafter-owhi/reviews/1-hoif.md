@@ -34,6 +34,7 @@ The value is well worth the complexity and risk, every Done when line holds, and
 ## Finding 1: Useful: Sidebar count link marks Discussions current on subject Talk pages and duplicates the /talk tab stop
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 1adaa6a and verified in 2-l409. The Discussions link now includes its count and owns the single keyboard stop. Chromium confirmed one current link on Discussions and none on scene and Scratchpad pages.
 
 In `app/src/app/rail.tsx:854-874`, the main `Discussions` link guards its current-page state with `search={{}}`, `activeOptions={{ exact: true }}`, and explicit `activeProps`/`inactiveProps`, whereas the adjacent `.foot-count` link was retargeted from `/inbox` to `/talk` without those guards:
 
