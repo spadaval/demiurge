@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-skjo
 title: Read active scene prose once in telling order without exposing hidden or disputed writing
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A7960a222-e7f7-499c-85ab-7539b12d4900%3Adelegate-task%3Ab399de8c-2a37-4e83-a6f0-d08b1774144a
 ready: null
 trivial: null
 caused_by: null
