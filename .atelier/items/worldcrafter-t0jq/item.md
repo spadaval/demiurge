@@ -12,6 +12,7 @@ blocked_by:
 - worldcrafter-70wn
 implementers:
 - thread:delegated-task:command%3Amcp%3Adb11e3b9-bd83-4f03-bf8e-062cea705b56%3Adelegate-task%3A7555cc5b-4cf7-4ef2-9722-f9da8ad8d19a
+- mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
 trivial: null
 caused_by: null
