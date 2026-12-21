@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-598n
 title: 'Start a discussion with the first message and rename it after sending'
-status: building
+status: in_review
 mission: worldcrafter-ygt7
 labels:
 - talk
