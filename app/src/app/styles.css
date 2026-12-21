@@ -6064,3 +6064,62 @@ output.trash-moved {
     align-items: center;
   }
 }
+
+/* An optional scene-record check, independent of the writing toolbar. */
+.scene-check-link {
+  display: inline-block;
+  min-height: 32px;
+  align-content: center;
+  font-family: var(--font-apparatus);
+}
+
+.scene-check {
+  margin-block: 16px;
+  border-block: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.scene-check summary {
+  cursor: pointer;
+  min-height: 32px;
+  align-content: center;
+}
+
+.scene-check-body {
+  padding-block-end: 12px;
+}
+
+.scene-check output {
+  display: block;
+  margin-block: 8px;
+}
+
+.scene-check-body > details {
+  border-block-start: 1px solid var(--rule);
+  padding-block: 4px;
+}
+
+.scene-check-body ul {
+  padding-inline-start: 20px;
+}
+
+.scene-check-body li {
+  margin-block: 8px;
+}
+
+.scene-check-body small {
+  color: var(--ink-3);
+}
+
+.scene-check-beats dd {
+  margin-inline-start: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .scene-check-link,
+  .scene-check summary,
+  .scene-check button {
+    min-height: 44px;
+  }
+}
