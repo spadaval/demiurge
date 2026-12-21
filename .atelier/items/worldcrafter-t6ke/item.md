@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-t6ke
 title: Stage linked story edits and apply the reviewed set once
-status: changes_requested
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
