@@ -42,5 +42,6 @@ In `app/src/app/styles.css` (line 6035), the 44px target rules for `.request-sli
 ## Finding 2: Useful: Stored-revision breakdown label test only asserts local pre-Send edits
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 36a6805c and verified in 2-hv0t. The stored revision test asserts the original assembly label separately from the unsent edit test. Six Chromium trials reopened revisions after reload.
 
 In `app/src/generate/ui.test.tsx` (lines 400–408), the test `"editing labels the original assembly before Send and stored revisions keep that label"` only renders an `AssembledRecord` and types into its user message textarea; it never renders a `RevisionRecord` with a `breakdown` prop to directly exercise the `record.origin === "revision"` branch in `app/src/generate/context-viewer.tsx` (line 154). The implementation (`edited || record.origin === "revision"`) is straightforward and visibly correct, so this does not block merge, but adding a second render assertion with a `RevisionRecord` and `breakdown={assembled.breakdown}` would make the test match its title.
