@@ -11,6 +11,7 @@ blocked_by: []
 implementers:
 - thread:delegated-task:command%3Amcp%3Aae95b015-c348-4d08-90ef-bad3f3303457%3Adelegate-task%3A715a0494-b183-40c4-8f4b-0826b6a47406
 - thread:delegated-task:command%3Amcp%3A4177f3f3-45d2-4246-bdcb-851c31d58397%3Adelegate-task%3Ac0c1a1b4-1355-4d66-85fb-01b268fa72fe
+- mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
 trivial: null
 caused_by: null
