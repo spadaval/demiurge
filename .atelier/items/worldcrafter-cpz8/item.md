@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cpz8
 title: Process a Scratchpad selection or the whole page without changing the original
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-t0jq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab9b2666f-9f91-429a-8f99-ef883d0ec4a2%3Adelegate-task%3A60031e6a-a130-458c-b218-e7686938cb15
 ready: null
 trivial: null
 caused_by: null
