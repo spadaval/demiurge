@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-tcct
 title: Discuss only the chosen Scratchpad text and keep excerpts separate
-status: in_review
+status: approved
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
