@@ -25,6 +25,7 @@ Give writers a readable review of the exact proposed records, changed fields and
 
 - [ ] Use a simulated set to test review, explicit acceptance, decline, retry and reopen through the app. Pending and failed saves, stale fields and already applied sets have distinct messages and usable focus.
 - [ ] Check keyboard, narrow layouts, split panes, readers, switching worlds and Versions during acceptance. Show no raw arguments as the primary explanation. Update PRODUCT.md and DESIGN.md.
+- [ ] Register open reviews and in-flight writes with the shared guard from worldcrafter-70wn. Verify refusal before and after flush. Closing a saved review releases the guard. After checkout or a world switch, stale callbacks cannot accept and reopening reads only current records.
 - [ ] Run `bun run check` in app.
 
 ## Scope

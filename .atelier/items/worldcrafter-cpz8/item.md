@@ -25,6 +25,7 @@ Offer Process on the live Scratchpad for a selection or the whole page. Let the 
 - [ ] Preserve the chosen text across toolbar focus. A lost selection cannot send the whole page. Exercise selection after an earlier whole-page run. Verify outgoing calls, saved packets, history, tool results and retries exclude unselected pad text.
 - [ ] With a simulated model create linked entries, facts and drives through the shared review. Test failure, cancel, retry, reload, switching and edits during generation. Never replace or clear the source. Retain first-save and ordinary context isolation.
 - [ ] Check keyboard, touch, split ownership and reader restrictions. Update PRODUCT.md, DESIGN.md and the relevant request documentation.
+- [ ] Start a stage-mode proposal through the shared service. Include model work and stage writes in the departure and checkout guards. No interrupted Process run can reach live execution on resume.
 - [ ] Run `bun run check` in app.
 
 ## Scope
