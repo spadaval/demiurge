@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-kd6e
 title: Keep newer summaries and prevent duplicate facts when applying Bookkeeping suggestions
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-g7yj
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A1c1e364e-b63b-448b-bef2-7d8761273f65%3Adelegate-task%3Aedf6849f-3e33-429a-b84e-02c1c8e8d646
 ready: null
 trivial: null
 caused_by: null
