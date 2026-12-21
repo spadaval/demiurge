@@ -51,3 +51,7 @@ The owner authorized the five missions in the authoring brief, reversible engine
 - 1-fsnj.1: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
 - 1-fsnj.2: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
 - 1-fsnj.3: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
+
+## Authorization
+
+- Go-ahead from owner for the plan at c0061a7bfa4260b89553e882ba330b22998e79ef, relayed by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-21T11:09:11.553Z: Continue this work. The five-mission authoring brief covers Mission 4’s readable request breakdown, At this point, steady article toolbar, retained previews and suggestions, and word-level comparisons on the shared revision-checked proposal contract. Bookkeeping approvals must protect newer human edits.
