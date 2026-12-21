@@ -49,6 +49,7 @@ import {
 } from "./article-drafts";
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
+import type { DocumentWork } from "./document-work";
 import { describeStorageError } from "./environment";
 import type { Generation } from "./generation";
 import type { SidebarStore } from "./sidebar";
@@ -289,6 +290,7 @@ export function trashEntries(
 }
 
 export interface TrashInput {
+  readonly documentWork: DocumentWork;
   readonly bible: Bible;
   readonly workspace: Workspace;
   readonly articles: Articles;
@@ -463,6 +465,11 @@ export function createTrash(input: TrashInput) {
         "Finish generation before moving writing to Trash.",
       );
     return loadStory(bible.storage).andThen((before) => {
+      if (input.documentWork.busy(removedDocuments(before, target)))
+        return refuse(
+          command,
+          "Finish or stop this document's operation before moving it to Trash.",
+        );
       const found = blockers(before, target);
       if (found.length > 0) return refuse(command, describeBlockers(found));
       const held = hold(target);
@@ -481,12 +488,20 @@ export function createTrash(input: TrashInput) {
         held.add(keys);
         const late = blockers(after.value, target);
         const busy = competing("guard");
-        if (late.length || busy) {
+        if (
+          late.length ||
+          busy ||
+          input.documentWork.busy(removedDocuments(after.value, target))
+        ) {
           held.release();
           return err({
             kind: "invalid_command",
             command: command.type,
-            message: busy ?? describeBlockers(late),
+            message:
+              busy ??
+              (late.length
+                ? describeBlockers(late)
+                : "Finish the document operation before moving it to Trash."),
           });
         }
         const article = articleOf(target);
@@ -507,6 +522,7 @@ export function createTrash(input: TrashInput) {
         return ok({
           rollback: async () => held.release(),
           afterCommit: async () => {
+            input.documentWork.removed(removedDocuments(after.value, target));
             held.committed();
             // Its tabs close in every pane; a sheet holding the prose shows
             // it in Trash once the bible reads the removal.

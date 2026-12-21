@@ -1,0 +1,76 @@
+# Return to unfinished writing
+
+Write & revise belongs to the current world, checked-out version and document,
+not the mounted toolbar. `createDocumentWork` lives in `AppServices`; each tool
+owns a separate typed slot. The registry stores data and operation counts. A
+request or mutation holds the workspace's existing session. Idle directions,
+previews and errors release that hold, so closing every view disposes the editor
+and reopening loads one session without sending again. The existing shell still
+chooses one live editor and mirrors any second view. First-article editor adoption
+and the reserved toolbar/save-status space are unchanged.
+
+A slot declares pending work and active operations independently. World home lists
+pending slots and opens their tool directly. The collapsed toolbar marks pending
+work. Explicit discard resets only that slot, and refuses during its operations.
+Bookkeeping can use its own `bookkeeping` slot; retaining its actual review payload
+and its validation contract belongs to worldcrafter-gs2x.
+
+The shared departure, Versions and browser-unload checks inspect these slots even
+when no toolbar is mounted. Automatic checkpoints inspect active operations but
+allow idle previews. Failed document/annotation saves keep an operation guard and
+session hold until the ordinary session retry saves the pending writes. A removal
+hold also prevents starting another operation on its document.
+
+Each writing draft keeps a clone of the canonical original document, its selected
+range or anchored beat, owner identity generations, target blocks and order,
+assignments, active branch identities, the original assembled request and response.
+A beat's original text is kept even when its displayed excerpt is empty. Insert
+and Keep recheck the current source. Keep checks again at the final apparatus
+mutation, after its asynchronous setup. Adding an inactive alternative may update
+the expected branch identity, but never adopts text edited while its save waited.
+A stale result stays copyable and discardable.
+
+Insert reserves one segment ID per request. Repeated activation during or after
+the write only flushes the same session. The provenance annotation uses that same
+segment identity and is saved atomically with the document. A failed save, an
+ordinary retry and an uncertain acknowledgement cannot allocate a second effect.
+Keep likewise records an attempted apparatus mutation and retries its existing
+sidecars rather than creating another alternative. A refusal before mutation does
+not consume the action.
+
+Trash refuses affected operations. Idle work permits removal when the existing
+summary, title, plan, generation and save guards allow it. A failed removal leaves
+its target valid. A successful removal hides the payload and invalidates its old
+target permanently. World home offers only restore guidance and discard while
+it is in Trash. Restoration makes the draft available for copy or discard and a
+fresh request; it cannot authorize the old target. Missing sources retain a
+discardable recovery entry. No new unsent-work persistence or backup copies are
+introduced. Reload recovers saved documents and requests, not unsent tool work.
+
+## Evidence and limits
+
+`app/src/app/writing-work.test.tsx` exercises real generation, document sessions,
+workspace leases and storage with simulated streaming responses. Memory and
+fake IndexedDB cases cover unchanged reopening for scenes, articles and loose
+writing; concurrent and sequential Insert; failed document/provenance writes,
+session retries and lost acknowledgements; alternative-save retry; same-ID edits,
+missing blocks, range splits and moves, changed beats, alternative activation and
+ownership; anchored sources with empty excerpts; failed removal, successful
+removal, restoration and orphan discard. Separate pending-review test data proves
+independent payloads and guards without retaining Bookkeeping itself.
+
+Rendered shell cases cover World home recovery, both split focus orders for each
+source kind, one live editor, retained directions/actions/drafts, held responses,
+partial streaming, errors, Stop, and recovery guidance without revealing removed
+work. Guard cases cover world/version departure, browser unload and active versus
+idle checkpoint eligibility. Reader requests cannot send or mutate storage; equal
+document IDs in different worlds use separate registries.
+
+The focused file passes 52 tests. The required `bun run check` in `app` passes
+typecheck, Biome and 3,662 tests across 150 files, using the task's requested
+`TMPDIR` and `NODE_OPTIONS=--max-old-space-size=4096`. `atelier check` validates the
+records and descriptors, and `git diff --check` reports no whitespace errors.
+
+These are local automated trials. The parent mission owns Chromium integration
+trials at 320, 860 and 1400 pixels and independent review. This item does not verify
+live providers, physical phones, Safari, deployed workers or cross-device sync.

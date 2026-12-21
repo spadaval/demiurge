@@ -17,6 +17,7 @@ import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Articles } from "./articles";
 import type { Bible } from "./bible";
+import type { DocumentWork } from "./document-work";
 import type { Environment } from "./environment";
 import type { Folders } from "./folders";
 import type { Generation } from "./generation";
@@ -39,6 +40,7 @@ import type { WorldManagement } from "./world-management";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
+  readonly documentWork: DocumentWork;
   readonly processScratchpad: ReturnType<typeof createScratchpadProcess>;
   readonly reviews: StoryReviews;
   readonly reviewWork: ReturnType<typeof createReviewWork>;

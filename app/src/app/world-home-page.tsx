@@ -134,6 +134,7 @@ export function HomePage() {
           </div>
         )}
       </header>
+      <PendingDocumentWork />
       <SavedStoryReviews />
       {readProblem && (
         <p className="notice notice-error" role="alert">
@@ -374,5 +375,57 @@ function HomeFieldEditor({
           : 2
       }
     />
+  );
+}
+
+function PendingDocumentWork() {
+  const { documentWork, workspace } = useServices();
+  const entries = useStore(documentWork.all);
+  const documents = useStore(workspace.documents);
+  const navigate = useNavigate();
+  if (!entries.length || workspace.readOnly) return null;
+  return (
+    <section aria-label="Pending document work">
+      <h2>Unfinished writing</h2>
+      {entries.map((entry) => (
+        <article key={`${entry.documentId}:${entry.tool}`}>
+          <p>
+            {documents.find((d) => d.id === entry.documentId)?.title ||
+              "Source document"}{" "}
+            · {entry.title}
+          </p>
+          {entry.availability.get() === "available" ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                documentWork.open(entry.documentId, entry.tool);
+                void navigate({
+                  to: "/doc/$documentId",
+                  params: { documentId: entry.documentId },
+                });
+              }}
+            >
+              Return to {entry.title}
+              {entry.busy() ? " · Running" : ""}
+            </button>
+          ) : (
+            <p>
+              {entry.availability.get() === "trash"
+                ? "Restore the source from Trash to recover this work. After restoration, copy or discard it and make a fresh request."
+                : "The source is unavailable. Discard this orphaned work."}
+            </p>
+          )}
+          <button
+            type="button"
+            className="button"
+            disabled={entry.busy()}
+            onClick={() => entry.discard()}
+          >
+            Discard {entry.title}
+          </button>
+        </article>
+      ))}
+    </section>
   );
 }
