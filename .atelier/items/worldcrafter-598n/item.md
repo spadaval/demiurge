@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-598n
-title: 'Talk: an unsent New topic tab survives a reload as "This topic doesn''t exist (any more)"'
+title: 'Start a discussion with the first message and rename it after sending'
 status: open
 mission: worldcrafter-ygt7
 labels:
