@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-gs2x
 title: Return to an unfinished Bookkeeping review without running it again
-status: changes_requested
+status: in_review
 mission: worldcrafter-b62u
 labels: []
 priority: medium
