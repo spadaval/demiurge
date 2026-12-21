@@ -24,8 +24,10 @@ From a scene, open At this point to see what happened, what the viewpoint charac
 
 ## Ready for review
 
-Author-side implementation and automated checks are complete. The mission
-lead owns browser integration, keyboard and width trials, as assigned.
+The lead took over for round 3 after browser trials exposed a Back regression.
+Review the history and event-end changes in 716e2c69, including unmodified
+mirror activation, the distinction between an unknown end and a known overlap,
+and the tests for each. Recheck the earlier timing and editor protections.
 
 - [x] Open the check from the scene record in the inspector, including a planned scene with no DocumentSession. Verify it creates no document and remains reachable from a written scene and in a read-only workspace.
 
@@ -39,6 +41,40 @@ lead owns browser integration, keyboard and width trials, as assigned.
 A compact on-demand scene check using active records and existing beat notes. Keep beat notes separate from typed disclosures. No prose inference, automatic tellings, second timeline or changes to existing knowledge semantics.
 
 ## Report
+
+### Round 3. Returning to prose and checking unfinished events
+
+The round 2 scene link opened the intended pane but replaced the browser entry
+for the prose. Back skipped the document at 320, 860 and 1,400 pixels. I took
+over to fix this before merge and to address the remaining timing case from
+review 2-vkuq. The change is in 716e2c69.
+
+Ordinary activation now focuses the originating pane and lets the router
+follow the link. The shell still handles Ctrl/Meta-click. Four mounted
+checks reproduced the lost history entry on the prior code. They now
+check both Back and Forward from writer, reader and mirror links.
+
+Finding 2-vkuq.3 also reproduced. A wreck before opening established that
+the storm containing it had begun. It left the end of the storm unknown.
+Both the event list and the viewpoint check now compare event completion
+with the opening instant. A test covers the unknown end, a half-open clock
+interval excluding the opening instant and a storm containing the
+opening event. No shared chronology or learning rules changed in round 3.
+
+The full check passed TypeScript, Biome and 3,921 tests across 155 files.
+Existing React act warnings appeared in other suites. All 42 local Chromium
+trials passed, including keyboard activation, reader access, saved note
+recovery, scene moves and Trash restoration at 320, 860 and 1,400 pixels.
+Seven additional Back and Forward trials passed, covering mouse and
+keyboard, live and mirror panes, a reader and an unfocused document beside
+World home. The storm cases passed at all three widths. Two worlds sharing
+scene and fact IDs kept distinct knowledge and beat notes through reload.
+A synthetic world with 200 extra scenes showed all 409 rows in 204 ms here,
+compared with 5,806 ms before the shared chronology work in round 2.
+These local runs do not verify physical phones, Safari, deployed workers,
+live providers or cross-device sync.
+
+### Round 2
 
 At this point now preserves mirror navigation and checks opening knowledge
 against recorded chronology. Round 2 took over the existing branch after
@@ -121,18 +157,6 @@ reruns. No browser success or resolution of the reported Chromium hang is
 claimed from Bun timings. Group membership is deliberately conservative when
 its interval cannot be proved across a source. Challenge those boundaries,
 non-strict constraints and shared-query parity during independent review.
-
-Next reviewer: run `atelier review worldcrafter-bp3y` using agent-factory.
-Read review 1-no0x and mission worldcrafter-b62u decisions section 4. Review
-both fixes and the additional ID/performance changes. Challenge strict
-opening versus during, same-time label invariance, unplaced disclosures,
-overlap and membership uncertainty, nested constraint-only openings, explicit
-knowledge, inactive accounts, complete structural-ID changes, one compilation
-and sort per check, and isolation after source/world changes. Confirm shared
-learning behavior, no writes/model calls, missing/read-failure recovery and
-mirror/editor navigation. The mission lead arranges independent review and
-browser trials. This implementation turn did not delegate, build, run a
-server or watch, merge, push, deploy or use an external service.
 
 ### Responses
 
