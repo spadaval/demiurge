@@ -158,3 +158,4 @@ workers remain unverified.
 
 - 1-2366.1: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
 - 1-2366.2: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
+- 2-zghw.3: fixed in 87982e586f05c4206f87dbd41328bcbc7899fe04
