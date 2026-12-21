@@ -258,9 +258,9 @@ async function startWorldTopic() {
 test("Discussions counts raised conversations separately from retained contradictions", async () => {
   await raise("The log and the storm disagree");
   const router = await render("/topics");
-  const count = query<HTMLAnchorElement>(".rail-foot .foot-count");
+  const count = query<HTMLElement>(".rail-foot .foot-count");
   expect(count?.textContent).toBe("· 1");
-  expect(count?.getAttribute("aria-label")).toBe(
+  expect(count?.closest("a")?.getAttribute("aria-label")).toBe(
     "Discussions, 1 raised by model",
   );
   const kept = storyContradictions(fixture).length;

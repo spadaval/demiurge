@@ -961,9 +961,8 @@ a {
 .foot-count {
   font-variant-numeric: tabular-nums;
   color: var(--accent);
-  text-decoration: none;
+  margin-left: auto;
   white-space: nowrap;
-  padding: 6px 9px;
 }
 .foot-list li:last-child {
   margin-top: 6px;
@@ -5515,7 +5514,6 @@ form.settings .settings-actions {
       .overview-link,
       .inspect-row,
       .foot-row,
-      .foot-count,
       .rail-action,
       .document-list a,
       .wiki-name,
@@ -5526,11 +5524,6 @@ form.settings .settings-actions {
       .manuscript-plan select
     ) {
     min-height: 44px;
-  }
-  .rail .foot-count {
-    display: grid;
-    place-items: center;
-    min-width: 44px;
   }
   .rail :is(.scene-row, .tree-fold, .wiki-row) {
     height: 44px;

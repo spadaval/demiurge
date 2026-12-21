@@ -314,13 +314,29 @@ test("Discussions counts model-raised topics and opens its composer and lists", 
     })
   )._unsafeUnwrap();
   const { view, router } = await renderWorld({ storage });
-  const count = view.querySelector<HTMLAnchorElement>(".rail-foot .foot-count");
+  const links = () =>
+    view.querySelectorAll<HTMLAnchorElement>('.rail-foot a[href="/talk"]');
+  const current = () =>
+    view.querySelectorAll<HTMLAnchorElement>(
+      '.rail-foot a[aria-current="page"]',
+    );
+  const count = view.querySelector<HTMLElement>(".rail-foot .foot-count");
   expect(count?.textContent).toBe("· 1");
-  expect(count?.getAttribute("aria-label")).toBe(
+  expect(links()).toHaveLength(1);
+  expect(count?.closest("a")).toBe(links()[0]);
+  expect(links()[0]?.getAttribute("aria-label")).toBe(
     "Discussions, 1 raised by model",
   );
-  await click(count as HTMLElement);
-  await until(() => router.state.location.pathname === "/talk", "Discussions");
+  for (const about of ["scene:any", "scratchpad"]) {
+    await act(() => router.navigate({ to: "/talk", search: { about } }));
+    await until(() => router.state.location.search.about === about);
+    expect(current()).toHaveLength(0);
+    await click(count as HTMLElement);
+    await until(() => router.state.location.search.about === undefined);
+    expect(router.state.location.pathname).toBe("/talk");
+    expect(current()).toHaveLength(1);
+    expect(current()[0]).toBe(links()[0]);
+  }
 });
 
 test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the panes take its width", async () => {

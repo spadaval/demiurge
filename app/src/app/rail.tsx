@@ -850,27 +850,28 @@ function SidebarFoot() {
   return (
     <footer className="rail-foot">
       <ul className="foot-list">
-        <li className="foot-row-line">
+        <li>
           <Link
             to="/talk"
             search={{}}
             activeOptions={{ exact: true }}
+            aria-label={
+              waiting > 0
+                ? `Discussions, ${waiting} raised by model`
+                : undefined
+            }
             className="foot-row"
             activeProps={{ "aria-current": current ? "page" : undefined }}
             inactiveProps={{ "aria-current": current ? "page" : undefined }}
           >
             <MessagesSquare size={17} aria-hidden="true" />
             Discussions
+            {waiting > 0 && (
+              <span className="foot-count" aria-hidden="true">
+                · {waiting}
+              </span>
+            )}
           </Link>
-          {waiting > 0 && (
-            <Link
-              to="/talk"
-              className="foot-count"
-              aria-label={`Discussions, ${waiting} raised by model`}
-            >
-              · {waiting}
-            </Link>
-          )}
         </li>
       </ul>
       <ul
