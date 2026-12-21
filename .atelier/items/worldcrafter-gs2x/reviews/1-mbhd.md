@@ -75,5 +75,6 @@ In `app/src/app/bookkeeping-work.ts` (`applyBookkeeping`, lines 239-253):
 ## Finding 3: Useful: Synchronous Trash refusal misses an active operation on a newly saved article whose first link is still only in articleDrafts.links
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in c1803175 and verified by 2-ij9q. Both removal paths check the temporary article link before queuing. Chromium refused the move immediately at 320, 860 and 1,400 px during first-link recovery.
 
 In `app/src/app/trash.ts` (`activeDocumentOperation`, lines 455-466), synchronous request-time refusal before `loadStory` joins the serialized writer queue computes affected documents solely from `removedDocuments(state.story, target)`. If an article's first prose was just saved and its link is still pending in `articleDrafts.links` (not yet reflected in `bible.state`), `removedDocuments(state.story, target)` returns an empty set, so a Trash request made while an `Apply` is held on that article can queue behind `Apply` in `loadStory` instead of refusing synchronously at request time. Including any `documentId` in `articleDrafts.links.get()` matching `target` closes that narrow window.
