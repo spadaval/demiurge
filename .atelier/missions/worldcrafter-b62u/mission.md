@@ -50,3 +50,4 @@ The owner authorized the five missions in the authoring brief, reversible engine
 - 1-eivb.2: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
 - 1-fsnj.1: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
 - 1-fsnj.2: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
+- 1-fsnj.3: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
