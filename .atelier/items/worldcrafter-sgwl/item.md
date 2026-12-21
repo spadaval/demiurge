@@ -237,3 +237,4 @@ The lead will settle the deferred findings after independent review.
 ### Responses
 
 - 1-lz4q.1: fixed in 6bffc5d676de8fda3c9aeb983260f21c3be06c57
+- 2-wia3.2: fixed in 0ecf622969b4d504efd4154898162046187c0945
