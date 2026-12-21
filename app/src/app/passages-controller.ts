@@ -109,6 +109,10 @@ export type RewriteTarget =
   | { readonly kind: "branch"; readonly branchId: string };
 
 export interface OfferRewriteOptions {
+  /** Recheck a retained preview at the final synchronous apparatus mutation. */
+  readonly valid?: () => boolean;
+  /** Called exactly when the authorized alternative enters the pending save. */
+  readonly onMutation?: (state: PassagesState) => void;
   /** Target prose to attach the rewrite alternative to. Defaults to current selection / caret block. */
   readonly target?: RewriteTarget;
   /** Generated rewrite text (parsed via `parseGeneratedText` for emphasis/links/paragraphs). */
@@ -132,6 +136,10 @@ export interface OfferRewriteResult {
 }
 
 export interface CreateBranchOptions {
+  /** Recheck a retained preview at the final synchronous apparatus mutation. */
+  readonly valid?: () => boolean;
+  /** Called exactly when the authorized alternative enters the pending save. */
+  readonly onMutation?: (state: PassagesState) => void;
   readonly label?: string;
   readonly text?: string;
   readonly blocks?: readonly TopBlock[];
@@ -143,6 +151,10 @@ export interface CreateBranchOptions {
 }
 
 export interface AddAlternativeOptions {
+  /** Recheck a retained preview at the final synchronous apparatus mutation. */
+  readonly valid?: () => boolean;
+  /** Called exactly when the authorized alternative enters the pending save. */
+  readonly onMutation?: (state: PassagesState) => void;
   readonly label?: string;
   readonly text?: string;
   readonly blocks?: readonly TopBlock[];
@@ -1819,6 +1831,11 @@ function createPassagesController(
     options: AddAlternativeOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      if (options.valid && !options.valid())
+        return fail({
+          kind: "empty_target",
+          reason: "The original passage has changed. Make a fresh request.",
+        });
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -1870,6 +1887,7 @@ function createPassagesController(
             b.id === branchId ? updatedBranch : b,
           ),
         };
+        options.onMutation?.(computeState());
         emit();
       } else {
         const run = inlineRun(readLiveBlocks(session), branch);
@@ -1901,6 +1919,7 @@ function createPassagesController(
             b.id === branchId ? updatedBranch : b,
           ),
         };
+        options.onMutation?.(computeState());
         emit();
       }
 
@@ -1933,6 +1952,11 @@ function createPassagesController(
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      if (options.valid && !options.valid())
+        return fail({
+          kind: "empty_target",
+          reason: "The original passage has changed. Make a fresh request.",
+        });
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const liveBlocks = readLiveBlocks(session);
@@ -1963,6 +1987,8 @@ function createPassagesController(
           ...(options.text !== undefined ? { text: options.text } : {}),
           ...(options.blocks !== undefined ? { blocks: options.blocks } : {}),
           ...(options.source !== undefined ? { source: options.source } : {}),
+          ...(options.valid ? { valid: options.valid } : {}),
+          ...(options.onMutation ? { onMutation: options.onMutation } : {}),
           activate: options.activate ?? true,
         });
       }
@@ -2023,6 +2049,7 @@ function createPassagesController(
         version: PASSAGES_SCHEMA_VERSION,
         branches: [...branchesData.branches, branch],
       };
+      options.onMutation?.(computeState());
       emit();
 
       const shouldActivate = options.activate ?? true;
@@ -2057,6 +2084,11 @@ function createPassagesController(
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      if (options.valid && !options.valid())
+        return fail({
+          kind: "empty_target",
+          reason: "The original passage has changed. Make a fresh request.",
+        });
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const liveBlock = readLiveBlocks(session).find((b) => b.id === blockId);
@@ -2096,6 +2128,8 @@ function createPassagesController(
             ? { inlines: options.inlines }
             : {}),
           ...(options.source !== undefined ? { source: options.source } : {}),
+          ...(options.valid ? { valid: options.valid } : {}),
+          ...(options.onMutation ? { onMutation: options.onMutation } : {}),
           activate: options.activate ?? true,
         });
       }
@@ -2159,6 +2193,7 @@ function createPassagesController(
         version: PASSAGES_SCHEMA_VERSION,
         branches: [...branchesData.branches, branch],
       };
+      options.onMutation?.(computeState());
       emit();
 
       const shouldActivate = options.activate ?? true;
@@ -2454,6 +2489,8 @@ function createPassagesController(
         ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
       };
       const shared = {
+        ...(options.valid ? { valid: options.valid } : {}),
+        ...(options.onMutation ? { onMutation: options.onMutation } : {}),
         text: options.text,
         source,
         activate: options.activate ?? false,

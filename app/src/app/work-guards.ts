@@ -14,7 +14,13 @@ export function createReviewWork() {
 
 type Work = Pick<
   AppServices,
-  "generation" | "talk" | "bible" | "trash" | "manuscript" | "reviewWork"
+  | "generation"
+  | "talk"
+  | "bible"
+  | "trash"
+  | "manuscript"
+  | "reviewWork"
+  | "documentWork"
 >;
 
 /** Includes request assembly, before a provider starts streaming. */
@@ -27,6 +33,8 @@ export function generating({
 
 /** Live checks are shared by checkout, departure and automatic checkpoints. */
 export function inFlightWork(services: Work): string | null {
+  if (services.documentWork.busy())
+    return "Finish or stop pending document work";
   if (generating(services)) return "Finish or stop generation";
   if (services.manuscript.creation.get().pending)
     return "Finish opening the scene";
@@ -55,6 +63,8 @@ export function preventDeparture(
   }
   const work = inFlightWork(services);
   if (work) return work.endsWith(".") ? work : `${work} before ${destination}.`;
+  if (services.documentWork.pending())
+    return `Finish or discard pending document work from World home before ${destination}.`;
   if (services.reviewWork.open.pending())
     return `Close the story review before ${destination}. Its saved proposal will remain available.`;
   if ([...services.talk.nextTurns.get().values()].some(nextEdited))

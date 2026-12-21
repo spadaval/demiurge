@@ -4,6 +4,7 @@ import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
 import { registerTrashGuard } from "~/story/store";
+import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -12,6 +13,7 @@ import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
+import { createDocumentWork } from "./document-work";
 import type { Environment } from "./environment";
 import { createFolders } from "./folders";
 import { createGeneration } from "./generation";
@@ -131,7 +133,12 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
+  const documentWork = createDocumentWork(
+    workspace,
+    input.history?.active ?? "main",
+  );
   const trash = createTrash({
+    documentWork,
     bible,
     workspace,
     articles,
@@ -141,6 +148,7 @@ export async function createAppServices(
     talk,
     sidebar,
   });
+  documentWork.setBlocked((id) => trash.suspended.get().has(id));
   registerTrashGuard(bible.storage, trash.prepare);
   const appUpdate =
     input.appUpdate ??
@@ -169,7 +177,19 @@ export async function createAppServices(
       !appUpdate.state.get().reloading &&
       workspace.connection.status.get().kind === "open",
   });
+  const reconcileWork = (confirmMissing: boolean) => {
+    const state = bible.state.get();
+    if (state.kind !== "ready" || bible.error.get()) return;
+    documentWork.reconcile(
+      trashedDocuments(state.story),
+      new Set(workspace.documents.get().map((d) => d.id)),
+      confirmMissing,
+    );
+  };
+  bible.state.subscribe(() => reconcileWork(false));
+  workspace.documents.subscribe(() => reconcileWork(true));
   const services: AppServices = {
+    documentWork,
     processScratchpad: createScratchpadProcess({
       reviews,
       profile: agent,

@@ -93,6 +93,7 @@ export interface Generation {
     signal: AbortSignal,
     onText: (text: string) => void,
     after?: string,
+    guard?: { authorize: () => Promise<boolean>; current: () => boolean },
   ): Promise<WritingResult>;
   readonly profile: ProfileStore;
   /**
@@ -468,7 +469,7 @@ export function createGeneration(options: GenerationOptions): Generation {
 
   return {
     profile,
-    async tryText(session, task, useIdeas, signal, onText, after) {
+    async tryText(session, task, useIdeas, signal, onText, after, guard) {
       trying++;
       try {
         const { documentId } = session;
@@ -506,6 +507,14 @@ export function createGeneration(options: GenerationOptions): Generation {
         );
         if (valid.isErr())
           return { ok: false, problem: describeGenerateError(valid.error) };
+        // Assembly and storage reads may yield while the writer edits.
+        if (guard && (!(await guard.authorize()) || !guard.current()))
+          return {
+            ok: false,
+            problem:
+              "The original passage or its ownership has changed. Select the passage and try again.",
+          };
+        if (signal.aborted) return { ok: false, problem: "Cancelled." };
         const reply = await send(target, record.request, {
           signal,
           onDelta: (d) => onText(d.text),
