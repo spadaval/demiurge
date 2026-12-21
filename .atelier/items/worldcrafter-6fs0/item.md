@@ -2,14 +2,13 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-6fs0
-title: Bring active article, chapter and chosen Scratchpad text into discussions
+title: Discuss an article or chapter using the active writing
 status: open
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-598n
-- worldcrafter-cpz8
 implementers: []
 ready: null
 trivial: null
