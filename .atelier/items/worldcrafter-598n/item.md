@@ -4,12 +4,13 @@ schema_version: 3
 id: worldcrafter-598n
 title: 'Talk: an unsent New topic tab survives a reload as "This topic doesn''t exist (any more)"'
 status: open
-mission: null
+mission: worldcrafter-ygt7
 labels:
 - talk
 - ui
 priority: medium
-blocked_by: []
+blocked_by:
+- worldcrafter-221a
 implementers: []
 ready: null
 trivial: null
