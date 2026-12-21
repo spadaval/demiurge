@@ -121,3 +121,7 @@ Revision limits: real browser layout and IME, physical phones, Safari, live
 sync and deployed workers are outside these local unit tests. No dependency
 patch, retry, delay, weakened check, live service, model request, build, server,
 watch, delegation, independent review, merge, push or deployment was used.
+
+### Responses
+
+- 1-2366.1: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
