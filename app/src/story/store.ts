@@ -474,7 +474,15 @@ export function storyWrites(
     }
     writes.push({
       kind: "saveStoryRecord",
-      record: { ...record, updatedAt: now },
+      record: {
+        ...record,
+        ...(old === undefined
+          ? { generation: crypto.randomUUID() }
+          : old.generation === undefined
+            ? {}
+            : { generation: old.generation }),
+        updatedAt: now,
+      },
     });
   }
   for (const id of before.keys()) {
@@ -599,6 +607,39 @@ export function updateStory<E>(
       loadNow(storage)
         .andThen((story) => change(story))
         .andThen((next) => saveNow(storage, next, now)),
+    onThrow,
+  );
+}
+
+/** Prepare companion records and a canonical story under the existing writer
+ * queue. The callback may read collections, but must not queue story work.
+ * Both the story and companions commit or abort together. */
+export function transactStory<T, E>(
+  storage: StorageAdapter,
+  prepare: (story: Story) => ResultAsync<
+    {
+      story: Story;
+      alongside: readonly BatchWrite[];
+      value: T;
+    },
+    E
+  >,
+  now: number = Date.now(),
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((before) => {
+        const baseline = canonical(json(before));
+        return prepare(before).andThen(({ story, alongside, value }) =>
+          (canonical(json(story)) === baseline
+            ? alongside.length
+              ? storage.batch(alongside)
+              : okAsync([])
+            : saveNow(storage, story, now, alongside)
+          ).map(() => value),
+        );
+      }),
     onThrow,
   );
 }

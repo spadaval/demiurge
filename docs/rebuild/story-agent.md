@@ -48,3 +48,9 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 - Writing a draft into the scene's document: the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.
 - Timeline values the model writes are asserted, as the CLI's are. Whether they should carry an `inferred` authority is a product call.
+
+## Staged proposals
+
+The separate [story proposal contract](story-proposals.md) stages a complete
+connected run for review without writing pending tools into a live session.
+Ordinary sessions retain the execution and approval policy described here.

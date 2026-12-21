@@ -316,12 +316,19 @@ const documentShape = shape<StoredDocument>(
   ["purpose"],
 );
 
-const storyRecordShape = shape<StoredStoryRecord>({
-  id: string,
-  kind: string,
-  data: json,
-  updatedAt: time,
-});
+const storyRecordShape = shape<StoredStoryRecord>(
+  {
+    id: string,
+    kind: string,
+    data: json,
+    generation: expect(
+      (v) => v === undefined || typeof v === "string",
+      "expected a generation string or absent",
+    ),
+    updatedAt: time,
+  },
+  ["generation"],
+);
 
 /** Each collection's record check and key. */
 const COLLECTIONS: {

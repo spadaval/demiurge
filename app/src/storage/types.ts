@@ -190,6 +190,8 @@ export interface StoredStoryRecord {
   readonly id: string;
   readonly kind: string;
   readonly data: JsonValue;
+  /** Stable across edits; replaced after deletion and recreation. Absent in legacy records. */
+  readonly generation?: string;
   /** Epoch milliseconds, set by the caller when the record last changed. */
   readonly updatedAt: number;
 }
