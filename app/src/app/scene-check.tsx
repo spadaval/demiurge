@@ -1,5 +1,6 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { use, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { validateDocument } from "~/content/schema";
 import { tellingWords } from "~/story/learning";
 import { formatRef, refKey } from "~/story/refs";
@@ -7,6 +8,7 @@ import { sceneCheck, viewpointTurnKey } from "~/story/scene-check";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
+import { activeTab } from "~/workspace/tabs";
 import { PaneIdContext } from "./beside";
 import { useServices, useStore } from "./hooks";
 import {
@@ -17,6 +19,7 @@ import {
 
 /** A writing-head link, shared by writers, readers and split-pane mirrors. */
 export function SceneCheckLink({ documentId }: { documentId: string }) {
+  const router = useRouter();
   const paneId = use(PaneIdContext);
   const { bible, workspace } = useServices();
   const reading = useStore(bible.state);
@@ -39,9 +42,17 @@ export function SceneCheckLink({ documentId }: { documentId: string }) {
           event.shiftKey
         )
           return;
-        // Mirror focus waits for activation. Let Link push the URL so Back
-        // returns to the prose instead of skipping the document.
-        if (paneId !== undefined) workspace.commands.focusPane(paneId);
+        if (paneId === undefined) return;
+        if (activeTab(workspace.tabs.get()) === documentId) {
+          workspace.commands.focusPane(paneId);
+          return;
+        }
+        // A mirror defers focus until activation. A third pane may still
+        // own the URL, even at this link's destination. Finish the shell's
+        // focus replace before Link pushes, or history batches them together
+        // and Back returns to the third pane's page.
+        flushSync(() => workspace.commands.focusPane(paneId));
+        router.history.flush();
       }}
     >
       At this point

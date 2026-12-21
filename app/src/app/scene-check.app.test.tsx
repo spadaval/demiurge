@@ -324,6 +324,49 @@ for (const activation of [
   });
 }
 
+for (const sameScene of [false, true]) {
+  test(`mirror history starts at its own prose with a third pane on ${sameScene ? "the same scene" : "World home"}`, async () => {
+    const storage = await seed();
+    const { view, workspace, router, requests } = await render(
+      storage,
+      "/doc/prose",
+    );
+    for (const count of [2, 3]) {
+      await act(async () => workspace.commands.splitRight());
+      await until(
+        () => view.querySelectorAll(".scene-check-link").length === count,
+      );
+    }
+    await act(async () => {
+      if (sameScene)
+        await router.navigate({
+          to: "/world",
+          search: { at: "scene:written" },
+        });
+      else await router.navigate({ to: "/overview" });
+    });
+    const third = view.querySelector('.pane[data-focused="true"]');
+    const other = sameScene ? ".scene-check" : ".home-next";
+    assert(third);
+    await until(() => third.querySelector(other) !== null);
+    const link = view.querySelector<HTMLAnchorElement>(
+      ".document-mirror .scene-check-link",
+    );
+    const origin = link?.closest(".pane");
+    assert(link && origin && origin !== third);
+    const before = (await storage.dump())._unsafeUnwrap();
+    await act(async () => link.focus());
+    expect(link.isConnected).toBe(true);
+    await act(async () => link.click());
+    await until(() => origin.querySelector(".scene-check") !== null);
+    expect(origin.getAttribute("data-focused")).toBe("true");
+    await checkHistory(router, origin);
+    expect(third.querySelector(other)).not.toBeNull();
+    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+    expect(requests()).toBe(0);
+  });
+}
+
 test("ordinary mirror prose still transfers the single live editor", async () => {
   const { view, workspace } = await render(await seed(), "/doc/prose");
   await act(async () =>
