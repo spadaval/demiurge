@@ -135,3 +135,4 @@ submitted head before the independent verdict.
 
 - 1-t75n.1: fixed in d07ac426bdef09960d8e9a8776c7941615a0638b
 - 1-t75n.2: fixed in d07ac426bdef09960d8e9a8776c7941615a0638b
+- 1-t75n.3: fixed in d07ac426bdef09960d8e9a8776c7941615a0638b
