@@ -80,5 +80,6 @@ When a chapter contains a scene created by **New scene** or **Start writing** (w
 ## Finding 4: Useful: readTopic validates pending.context.packet.scope as a TopicScope instead of an AgentScope
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in b0d1542 and verified by 2-wpv6. Pending packets use agentScopeProblem. A passage topic carries a scene packet
 
 In `app/src/talk/records.ts` (line 326), `readTopic` checks `p.context.packet.scope` with `topicScopeShapeProblem(p.context.packet.scope, data.version)`, which accepts `{ kind: "passage", ... }`. `ContextPacket["scope"]` is an `AgentScope` (never `"passage"`), and `app/src/storage/discussion-version.ts` (line 52) validates the same field with `agentScopeProblem`. Using `agentScopeProblem` in `readTopic` would keep both validators aligned on the packet contract.
