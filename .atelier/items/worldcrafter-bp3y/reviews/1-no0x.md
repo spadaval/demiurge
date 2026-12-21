@@ -62,5 +62,6 @@ Without changing `learning.ts` semantics, `sceneCheck` should verify fallback ho
 ## Finding 3: Useful: Scenes depicting nested (`during`) events get an undefined opening instant
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in a7f58c88 and verified in review 2-vkuq. Nested events now supply an opening when the recorded chronology establishes it.
 
 In `app/src/story/scene-check.ts:32-38`, `opens` only checks `span.opens` (selected by `eventsInStoryOrder`, which can break ties alphabetically) and requires `["before", "same"].includes(startOrder(span.opens, id))`. For a scene depicting `storm` and `discovery` with constraint `discovery during storm`, `storm.start <= discovery.start` gives `startOrder("storm", "discovery") === "same_or_before"`, so `opens` becomes `undefined` and every event and holding is reported as uncertain even though `storm` starts no later than every depicted event. Checking for a depicted event whose start is `before`, `same`, or `same_or_before` every other depicted event would preserve constraint-only timing for `during` relationships without guessing when starts are unordered.

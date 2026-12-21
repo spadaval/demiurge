@@ -28,6 +28,7 @@ Could not check:
 ## Finding 1: Useful: Unmodified mirror link click in a 3-pane layout with a third pane focused uses that third pane's URL
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 77e6ed9a and verified in review 4-j09e. Six three-pane Chromium trials now return to the originating prose with Back and reopen the scene with Forward.
 
 In a 3-pane layout where two panes show the same scene prose (`p1` live, `p2` mirror) and a third pane (`p3`) is focused on another sheet, `Pane`'s `focus` capture handler (`app/src/app/shell.tsx:729-739`) defers `focusPane(p2)` until activation on `.document-mirror a[href]`, so the browser URL stays on `p3`'s route until `click`. On an unmodified click of `.document-mirror .scene-check-link` in `p2`, `SceneCheckLink` (`app/src/app/scene-check.tsx:33-45`) calls `workspace.commands.focusPane(p2)` and relies on `<Link>` pushing `/world?at=scene:<id>` for `useUrlSync` (`app/src/app/shell.tsx:286-311`) to open the tab.
 
