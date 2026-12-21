@@ -64,3 +64,4 @@ Exact next reviewer task: Run `atelier review worldcrafter-6i2j` in a fresh revi
 
 - 1-kort.1: fixed in e80b4384441cc43c351f9fd577535e298d2781c1
 - 1-kort.2: fixed in e80b4384441cc43c351f9fd577535e298d2781c1
+- 1-kort.3: fixed in e80b4384441cc43c351f9fd577535e298d2781c1
