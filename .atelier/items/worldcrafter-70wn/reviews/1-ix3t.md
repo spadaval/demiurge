@@ -35,5 +35,6 @@ Limits: tests use happy-dom, `fake-indexeddb`, and stubbed LLM responses; physic
 ## Finding 1: Useful: stopping generateNext during assembly clears firing before prepare settles
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in dedddf8 and verified in 2-r8i5. Stop frees the send slot for retry while the pending save continues to block switching and automatic checkpoints.
 
 In `app/src/app/generation.ts` (`generateNext`, lines 563–571, and `stop`, lines 687–695), calling `stop(documentId)` while `assemble(...)` is still awaiting storage reads deletes `documentId` from `firing` immediately without waiting for `generator.prepare(...)` to settle. Because `generator.prepare(...)` persists the assembled request via `requests.save(...)`, `generation.isBusy()` drops to `false` while that in-flight assembly can still finish and write to `storage.requests`, allowing an immediate departure or automatic checkpoint to race with it. Unlike `openRequest` (which now tracks `assembling` until `finally`), `generateNext` has this pre-existing gap on cancellation. This change did not introduce or worsen it, and normal uncancelled `generateNext` assembly is already covered by `firing.size > 0`.
