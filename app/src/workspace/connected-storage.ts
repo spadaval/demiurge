@@ -165,6 +165,7 @@ export function createConnectedStorage(
       );
     },
     dump: () => run((storage) => storage.dump()),
+    readWriting: () => run((storage) => storage.readWriting()),
     restore: (records, options) => {
       const { collection = "documents" } = restoreContext(records);
       return write(

@@ -385,6 +385,12 @@ export type WorldRecords = {
   readonly [Name in CollectionName]: readonly CollectionRecords[Name][];
 };
 
+/** Current writing and every claim on it, without private revision/request history. */
+export type WritingRecords = Pick<
+  WorldRecords,
+  "documents" | "storyRecords" | "worldEntries"
+>;
+
 /**
  * The only way the app persists data. Deleting a document does not delete its
  * world entry, annotations or requests; callers delete those explicitly. Its
@@ -441,6 +447,12 @@ export interface StorageAdapter {
    * lands part-way through. For the world file (`storage/world-file.ts`).
    */
   dump(): ResultAsync<WorldRecords, StorageError>;
+  /**
+   * Read the current story, documents and legacy ownership in one consistent
+   * step, with detached values. No write can land between these collections.
+   * Does not load revisions, requests, annotations or discussion transcripts.
+   */
+  readWriting(): ResultAsync<WritingRecords, StorageError>;
   /**
    * Writes every record of `records` as one atomic step, inserting or
    * replacing by key and removing the tombstone of each key it writes.

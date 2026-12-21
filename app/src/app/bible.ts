@@ -158,6 +158,7 @@ export function watchStoryWrites(
     },
     agentRecords: storage.agentRecords,
     talkRecords: storage.talkRecords,
+    readWriting: () => storage.readWriting(),
     ...(guardedWrite
       ? {
           guardedWrite: <T, E extends { readonly kind: string }>(
