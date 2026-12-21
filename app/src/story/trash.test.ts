@@ -657,22 +657,36 @@ test("active disclosure and continuity suspend removed targets without rewriting
   expect(keys(removed).every((k) => keys(lighthouse).includes(k))).toBe(true);
 });
 
-test("a close refusal blocks removal, and a failed removal write reopens the saved document", async () => {
+test("unsaved writing blocks removal, and a failed removal write leaves the document open and writable", async () => {
   const base = createMemoryStorage();
   let refuseRemoval = false;
+  let refuseProse = false;
   const storage: StorageAdapter = {
     ...base,
+    close: () => {},
     batch: (writes) =>
-      refuseRemoval &&
-      writes.some(
-        (w) => w.kind === "saveStoryRecord" && w.record.kind === "trash",
-      )
+      (refuseRemoval &&
+        writes.some(
+          (w) => w.kind === "saveStoryRecord" && w.record.kind === "trash",
+        )) ||
+      (refuseProse && writes.some((w) => w.kind === "saveDocument"))
         ? errAsync({
             kind: "read_only",
             operation: "save",
             collection: "storyRecords",
           })
         : base.batch(writes),
+    documents: {
+      ...base.documents,
+      save: (record) =>
+        refuseProse
+          ? errAsync({
+              kind: "read_only",
+              operation: "save",
+              collection: "documents",
+            })
+          : base.documents.save(record),
+    },
   };
   (
     await saveStory(
@@ -705,24 +719,42 @@ test("a close refusal blocks removal, and a failed removal write reopens the sav
       worldName: null,
     },
   });
-  (await workspace.commands.openDocument("article"))._unsafeUnwrap();
-  const close = workspace.commands.closeTab;
-  workspace.commands.closeTab = (id) =>
-    errAsync({ kind: "still_open", documentId: id });
+  const session = (
+    await workspace.commands.openDocument("article")
+  )._unsafeUnwrap();
+  // Writing that cannot be saved refuses the removal and keeps the editor.
+  refuseProse = true;
+  session.editor.tf.select({ path: [0, 0], offset: 0 });
+  session.editor.tf.insertText("Unsaved ");
   expect(
     (await services.bible.execute({ type: "removeActor", id: "mara" })).isErr(),
   ).toBe(true);
   expect((await loadStory(storage))._unsafeUnwrap().trash).toBeUndefined();
-  workspace.commands.closeTab = close;
+  expect(workspace.tabs.get().panes[0]?.open).toContain("article");
+  session.editor.tf.insertText("still ");
+  expect(session.editor.api.string([])).toStartWith("Unsaved still ");
+  refuseProse = false;
+  await session.flush();
+  // A failed marker write keeps the tab, its session and its prose.
   refuseRemoval = true;
   expect(
     (await services.bible.execute({ type: "removeActor", id: "mara" })).isErr(),
   ).toBe(true);
   expect(workspace.session("article")).toBeDefined();
+  expect(workspace.tabs.get().panes[0]?.open).toContain("article");
   expect((await loadStory(storage))._unsafeUnwrap().trash).toBeUndefined();
   expect(
-    (await base.documents.load("article"))._unsafeUnwrap().content,
-  ).toEqual(document("article").content);
+    JSON.stringify(
+      (await base.documents.load("article"))._unsafeUnwrap().content,
+    ),
+  ).toContain("Unsaved still Secret prose");
+  session.editor.tf.insertText("and on.");
+  await session.flush();
+  expect(
+    JSON.stringify(
+      (await base.documents.load("article"))._unsafeUnwrap().content,
+    ),
+  ).toContain("Unsaved still and on.Secret prose");
 });
 
 test("an owner linked by a later sync still reserves its prose while in Trash", async () => {

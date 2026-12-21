@@ -3,7 +3,12 @@ import { toggleList } from "@platejs/list";
 import type { Value } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { type ContentDocument, validateDocument } from "~/content/schema";
-import { createDocumentEditor, type DocumentEditor } from "./document-editor";
+import {
+  createDocumentEditor,
+  type DocumentEditor,
+  isEditorSuspended,
+  suspendEditor,
+} from "./document-editor";
 
 const p = (text: string, id: string, extra: object = {}) => ({
   type: "p",
@@ -447,4 +452,24 @@ describe("placeholders", () => {
     editor.tf.insertData(dataTransfer({ "text/plain": "pasted" }));
     expect(content(editor)).toEqual([p("pasted", "ph")] as ContentDocument);
   });
+});
+
+test("a suspended editor takes selections but no writing until released", () => {
+  const editor = createDocumentEditor([p("Kept", "a")]);
+  editor.tf.select({ path: [0, 0], offset: 4 });
+  const release = suspendEditor(editor);
+  const second = suspendEditor(editor);
+  expect(isEditorSuspended(editor)).toBe(true);
+  editor.tf.insertText(" lost");
+  editor.tf.insertNodes(p("Also lost", "b"));
+  editor.tf.select({ path: [0, 0], offset: 0 });
+  expect(editor.api.string([])).toBe("Kept");
+  expect(editor.selection?.anchor.offset).toBe(0);
+  release();
+  release();
+  expect(isEditorSuspended(editor)).toBe(true);
+  second();
+  expect(isEditorSuspended(editor)).toBe(false);
+  editor.tf.insertText("Now ");
+  expect(editor.api.string([])).toBe("Now Kept");
 });

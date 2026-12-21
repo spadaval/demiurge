@@ -34,6 +34,11 @@ export interface TitleDraft {
    * the views had not read back gives way at the next reading.
    */
   observe(reading: unknown): void;
+  /**
+   * Drops what was typed and any refusal, so the field shows the stored
+   * name again. A rename already on its way still lands, unreported.
+   */
+  discard(): void;
 }
 
 /** What a saved rename says about the views. */
@@ -123,6 +128,11 @@ function createTitleDraft(): TitleDraft {
     },
     observe(reading) {
       if (unseen !== null && !Object.is(reading, unseen.reading)) giveWay();
+    },
+    discard() {
+      edited = false;
+      latest++;
+      giveWay();
     },
   };
 }

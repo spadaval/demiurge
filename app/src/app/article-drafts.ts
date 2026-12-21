@@ -59,6 +59,8 @@ export const articleDraftKey = (subject: ArticleSubject) =>
 export interface ArticleDrafts {
   /** The draft editor of an article with no document, the same one each time. */
   editor(subject: ArticleSubject): DocumentEditor;
+  /** Look up a first-prose editor without creating one during removal. */
+  existing(subject: ArticleSubject): DocumentEditor | undefined;
   /** Why the article's first write failed, until one succeeds. */
   problem(subject: ArticleSubject): Store<string | null>;
   /**
@@ -82,6 +84,11 @@ export interface ArticleDrafts {
    * session itself (or if the sheet couldn't).
    */
   show(editor: DocumentEditor): () => void;
+  /**
+   * Whether the article's first writing isn't in a session that saves yet:
+   * typed and not stored, being stored, or stored and not handed over.
+   */
+  unsaved(subject: ArticleSubject): boolean;
 }
 
 interface Draft {
@@ -309,14 +316,12 @@ export function createArticleDrafts(
     return draft;
   };
 
+  const unsavedDraft = (draft: Draft) =>
+    draft.writing !== null ||
+    (!draft.handed && (draft.documentId !== null || hasText(draft.editor)));
+
   workspace.track({
-    hasUnsavedChanges: () =>
-      allDrafts().some(
-        (draft) =>
-          draft.writing !== null ||
-          (!draft.handed &&
-            (draft.documentId !== null || hasText(draft.editor))),
-      ),
+    hasUnsavedChanges: () => allDrafts().some(unsavedDraft),
     flush: async () => {
       // A write in flight finishes and hands off; a failed write or
       // hand-off is tried again.
@@ -325,7 +330,13 @@ export function createArticleDrafts(
   });
 
   return {
+    unsaved: (subject) =>
+      allDrafts().some(
+        (draft) =>
+          draft.key === articleDraftKey(subject) && unsavedDraft(draft),
+      ),
     editor: (subject) => draftOf(subject).editor,
+    existing: (subject) => drafts.get(articleDraftKey(subject))?.editor,
     problem: (subject) => problemOf(articleDraftKey(subject)),
     links,
     pending: (documentId) => waiting.get(documentId)?.editor,

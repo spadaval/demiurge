@@ -5788,3 +5788,139 @@ form.settings .settings-actions {
     height: 44px;
   }
 }
+
+/* ── Trash (DESIGN.md, Trash) ─────────────────────────────────────────── */
+
+.trash-sheet .trash-lede {
+  margin: 8px 0 0;
+  max-width: 60ch;
+  color: var(--ink-2);
+}
+.trash-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.trash-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "kind restore"
+    "title restore"
+    "note restore";
+  align-items: center;
+  column-gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+.trash-kind {
+  grid-area: kind;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.trash-title {
+  grid-area: title;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.trash-row .trash-note {
+  grid-area: note;
+}
+.trash-note {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+.trash-restore {
+  grid-area: restore;
+}
+.trash-outcome {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.trash-outcome:focus {
+  outline: none;
+}
+.trash-problem {
+  margin-top: 16px;
+}
+.trash-action {
+  color: var(--ink-2);
+}
+.trash-action svg {
+  flex: none;
+}
+.trash-confirm {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  font-size: 14px;
+}
+.trash-confirm p {
+  margin: 0 0 10px;
+}
+.trash-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trash-confirm-button {
+  color: #f2aaa0;
+}
+.trash-confirm [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+.trash-moved,
+.trash-held {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+.document-removal {
+  margin-top: 10px;
+}
+.record-actions > p {
+  margin: 0 0 10px;
+}
+.wiki-form .trash-confirm {
+  margin: 0;
+  padding: 8px 10px;
+}
+.in-trash p + p {
+  margin-top: 8px;
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .trash-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "kind"
+      "title"
+      "note"
+      "restore";
+    row-gap: 4px;
+  }
+  .trash-restore {
+    justify-self: start;
+    margin-top: 6px;
+  }
+  .trash-sheet .button,
+  .trash-confirm .button,
+  .trash-action,
+  .notice .notice-action,
+  .notice .notice-dismiss {
+    min-height: 44px;
+  }
+}
+fieldset.trash-confirm {
+  min-width: 0;
+  margin-inline: 0;
+}
+output.trash-held,
+output.trash-moved {
+  display: block;
+}

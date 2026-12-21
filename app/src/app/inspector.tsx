@@ -1,7 +1,8 @@
 import { Plus, UserRoundPlus } from "lucide-react";
-import { activeStory } from "~/story/trash";
+import { activeStory, inTrash } from "~/story/trash";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { describeCommandError } from "./environment";
+import { MoveToTrash } from "./trash-page";
 import { ReportMark, viewIcons } from "./view-icons";
 /**
  * The World inspector (DESIGN.md, World Inspector): the story bible read as
@@ -2036,6 +2037,27 @@ type Field = { label: string; value: ReactNode; wide?: boolean };
 
 function RecordSheet({ subject }: { subject: Ref }) {
   const { story } = useInspector();
+  if (
+    (subject.kind === "scene" || isArticleSubject(subject)) &&
+    inTrash(story, subject)
+  ) {
+    // A stale link: say where it went, without showing what it holds.
+    return (
+      <>
+        <SheetHead
+          title="In Trash"
+          kind={subject.kind === "scene" ? "Scene" : "Article"}
+        >
+          This {subject.kind === "scene" ? "scene" : "article"} is in Trash. Its
+          prose, links and place are kept until you restore it.{" "}
+          <Link to="/trash" className="ref">
+            Open Trash
+          </Link>
+        </SheetHead>
+        {isArticleSubject(subject) && <ArticleSummary subject={subject} />}
+      </>
+    );
+  }
   if (!refExists(story, subject)) {
     return (
       <>
@@ -2536,7 +2558,10 @@ function TouchSection({
   );
 }
 
-/** Links out of the bible: an article's document, a scene's prose. */
+/**
+ * Links out of the bible (an article's document, a scene's prose), and
+ * Move to Trash for an article or a scene.
+ */
 function RecordActions({ subject }: { subject: Ref }) {
   const { story } = useInspector();
   const { workspace } = useServices();
@@ -2544,32 +2569,64 @@ function RecordActions({ subject }: { subject: Ref }) {
   if (isArticleSubject(subject)) {
     // The article's document, by the record's own link to it.
     const documentId = articleDocument(story, subject);
-    return documentId !== undefined &&
-      documents.some((d) => d.id === documentId) ? (
-      <p className="record-actions">
-        <Link to="/doc/$documentId" params={{ documentId }} className="ref">
-          Open the article in its own tab
-        </Link>
-      </p>
-    ) : null;
+    return (
+      <div className="record-actions">
+        {documentId !== undefined &&
+          documents.some((d) => d.id === documentId) && (
+            <p>
+              <Link
+                to="/doc/$documentId"
+                params={{ documentId }}
+                className="ref"
+              >
+                Open the article in its own tab
+              </Link>
+            </p>
+          )}
+        <MoveToTrash
+          key={formatRef(subject)}
+          target={subject}
+          name={refLabel(story, subject) || "Untitled"}
+        >
+          article
+        </MoveToTrash>
+      </div>
+    );
   }
   if (subject.kind === "scene") {
     const documentId = story.scenes.find(
       (s) => s.id === subject.id,
     )?.documentId;
+    const removal = (
+      <MoveToTrash
+        key={formatRef(subject)}
+        target={{ kind: "scene", id: subject.id }}
+        name={refLabel(story, subject) || "Untitled scene"}
+      >
+        scene
+      </MoveToTrash>
+    );
     if (documentId === undefined) {
       return (
-        <p className="record-actions ledger-empty">No prose linked yet.</p>
+        <div className="record-actions">
+          <p className="ledger-empty">No prose linked yet.</p>
+          {removal}
+        </div>
       );
     }
-    return documents.some((d) => d.id === documentId) ? (
-      <p className="record-actions">
-        <Link to="/doc/$documentId" params={{ documentId }} className="ref">
-          Open prose
-        </Link>
-      </p>
-    ) : (
-      <p className="record-actions ref-removed">Prose document (removed)</p>
+    return (
+      <div className="record-actions">
+        {documents.some((d) => d.id === documentId) ? (
+          <p>
+            <Link to="/doc/$documentId" params={{ documentId }} className="ref">
+              Open prose
+            </Link>
+          </p>
+        ) : (
+          <p className="ref-removed">Prose document (removed)</p>
+        )}
+        {removal}
+      </div>
     );
   }
   return null;

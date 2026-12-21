@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Settings2,
+  Trash2,
 } from "lucide-react";
 import {
   type CSSProperties,
@@ -837,7 +838,8 @@ const lensTitle = (id: InspectorView) =>
   INSPECTOR_VIEWS.find((view) => view.id === id)?.title ?? id;
 
 /**
- * The foot: Settings, World Talk and the open topics, three quiet rows.
+ * The foot: World Talk and the open topics, then the workspace controls:
+ * Versions, Trash and Settings, there even while Trash is empty.
  * World Talk carries the World inbox's count, a reference to its sheet,
  * only while something there needs the writer.
  */
@@ -887,6 +889,12 @@ function SidebarFoot() {
             <HistoryTrigger />
           </li>
         )}
+        <li>
+          <Link to="/trash" className="foot-row">
+            <Trash2 size={17} aria-hidden="true" />
+            Trash
+          </Link>
+        </li>
         <li>
           <Link to="/settings" className="foot-row">
             <Settings2 size={17} aria-hidden="true" />

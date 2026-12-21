@@ -41,6 +41,7 @@ import { useRowDrag } from "./drag";
 import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { folderTab, useActiveTab } from "./tab-routes";
+import { TrashConfirm } from "./trash-page";
 import { type Destination, flatFolders } from "./wiki-model";
 
 /** A row the writer acts on: a folder, or an article by its ref. */
@@ -320,34 +321,11 @@ export function WikiTree({
     },
     setMode: change,
     run,
-    remove: async (ref, name) => {
-      const command: StoryCommand =
-        ref.kind === "actor"
-          ? { type: "removeActor", id: ref.id }
-          : ref.kind === "object"
-            ? { type: "removeObject", id: ref.id }
-            : { type: "removeEntity", id: ref.id };
-      setPending(true);
-      const result = await bible.edit(command);
-      setPending(false);
-      if (result.isErr()) {
-        setOutcome({ kind: "error", text: describeError(result.error) });
-        return;
-      }
-      const answer = result.value;
-      if (!answer.ok) {
-        setOutcome({
-          kind: "error",
-          text: `Not changed: ${answer.error.message.replace(/\.?$/, ".")}`,
-        });
-        return;
-      }
-      const also =
-        answer.kind === "mutation" ? answer.warnings.alsoRemoved : [];
+    removed: (name) => {
       setOutcome({
         kind: "done",
-        text: `Moved “${name}” to Trash. Its prose and references are kept.`,
-        lines: also.length > 0 ? [`Also removed: ${also.join(", ")}.`] : [],
+        text: `Moved “${name}” to Trash. Its prose and references are kept, and Trash can restore it.`,
+        lines: [],
       });
       focusParent();
       setMode(null);
@@ -464,7 +442,8 @@ type TreeContext = {
   toggle(id: string): void;
   setMode(mode: Mode | null): void;
   run(command: StoryCommand, done: string): Promise<boolean>;
-  remove(ref: Ref, name: string): Promise<void>;
+  /** After a Move to Trash from the tree: say so and return focus. */
+  removed(name: string): void;
   folders: Destination[];
 };
 
@@ -665,7 +644,11 @@ function RowForm({ target, ...context }: TreeContext & { target: Target }) {
         )}
         <div className="wiki-form-buttons">
           {(["rename", "move", "delete"] as const).map((kind) => {
-            const label = kind[0]?.toUpperCase() + kind.slice(1);
+            // An article goes to Trash; a folder is deleted, its contents kept.
+            const label =
+              kind === "delete" && target.kind !== "folder"
+                ? "Move to Trash"
+                : kind[0]?.toUpperCase() + kind.slice(1);
             return (
               <button
                 key={kind}
@@ -722,17 +705,20 @@ function RowForm({ target, ...context }: TreeContext & { target: Target }) {
     );
   }
   return (
-    <Confirm
-      pending={context.pending}
-      label={`Yes, delete ${target.name}`}
-      onCancel={close}
-      onConfirm={() => void context.remove(target.ref, target.name)}
-    >
-      Move “{target.name}” to Trash? Its prose and references are kept for
-      restore.
-    </Confirm>
+    <div className="wiki-form">
+      <TrashConfirm
+        target={{ kind: articleKindOf(target.ref), id: target.ref.id }}
+        name={target.name}
+        onCancel={close}
+        onRemoved={() => context.removed(target.name)}
+      />
+    </div>
   );
 }
+
+/** The record kind of an article row; anything else in the tree is an entity. */
+const articleKindOf = (ref: Ref): "actor" | "object" | "entity" =>
+  ref.kind === "actor" || ref.kind === "object" ? ref.kind : "entity";
 
 function renameCommand(target: Target, name: string): StoryCommand {
   if (target.kind === "folder") {

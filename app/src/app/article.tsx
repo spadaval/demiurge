@@ -40,6 +40,7 @@ import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { useSuspended } from "./trash-page";
 
 export { type ArticleSubject, articleDraftKey, isArticleSubject };
 
@@ -91,6 +92,7 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
   const { text, problem } = useStore(draft.state);
+  const suspended = useSuspended([articleDraftKey(subject)]);
   // Each read of the bible, even one showing the same name.
   useEffect(() => draft.observe(state), [draft, state]);
   const commit = () =>
@@ -105,7 +107,7 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
         className="title-field sheet-title article-title"
         aria-label="Title"
         value={text ?? name}
-        readOnly={workspace.readOnly}
+        readOnly={workspace.readOnly || suspended}
         onChange={(event) => draft.type(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -133,6 +135,7 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
   const story = state.kind === "ready" ? state.story : null;
   const record = story ? articleRecord(story, subject) : undefined;
   const available = story !== null && refExists(story, subject);
+  const suspended = useSuspended([articleDraftKey(subject)]);
   if (!available && !edit.dirty && !edit.saving) return null;
   return (
     <div className="article-summary">
@@ -140,7 +143,7 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
         draft={draft}
         label="Summary"
         value={record?.summary ?? ""}
-        readOnly={workspace.readOnly || !available}
+        readOnly={workspace.readOnly || !available || suspended}
         save={() => articles.saveSummary(subject)}
         placeholder="A short introduction for the folder card."
       />
@@ -332,6 +335,11 @@ function WritableProse({
   );
   const problem = useStore(articleDrafts.problem(subject));
   const held = useHeld(workspace, documentId);
+  // Held by a removal to Trash: nothing more may be written here.
+  const suspended = useSuspended([
+    articleDraftKey(subject),
+    ...(documentId === undefined ? [] : [documentId]),
+  ]);
   // Until the hold follows a change of link, the last one's session isn't
   // this article's prose.
   const session =
@@ -351,8 +359,13 @@ function WritableProse({
           key={editor.id}
           session={session}
           editor={editor}
-          readOnly={session?.readOnly ?? false}
+          readOnly={(session?.readOnly ?? false) || suspended}
         />
+      )}
+      {suspended && (
+        <output className="trash-held">
+          Moving to Trash. Nothing more can be written here.
+        </output>
       )}
       {session !== null && <SaveProblem session={session} />}
       {/* With a draft, its problem says why its session isn't open. */}

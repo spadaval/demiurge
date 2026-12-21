@@ -1,5 +1,9 @@
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sceneOfDocument } from "~/story/scenes";
+import { isScratchpadId } from "~/story/scratchpad-id";
+import { articleOfDocument } from "~/story/store";
+import { ownedDocuments, trashedDocuments } from "~/story/trash";
 import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
@@ -8,6 +12,8 @@ import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
 import { useArticleOwner, useSessionName } from "./names";
+import type { TrashIdentity } from "./trash";
+import { InTrash, MoveToTrash, useSuspended } from "./trash-page";
 
 export { HomePage } from "./world-home-page";
 
@@ -33,9 +39,15 @@ export function DocumentPage({
   live?: boolean;
 }) {
   const workspace = useWorkspace();
+  const { bible } = useServices();
+  const reading = useStore(bible.state);
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
 
+  // Writing in Trash is never opened: a stale link says where it went.
+  const trashed =
+    reading.kind === "ready" && trashedDocuments(reading.story).has(documentId);
   useEffect(() => {
+    if (trashed) return;
     let current = true;
     setLoaded({ kind: "loading" });
     void workspace.commands
@@ -54,8 +66,9 @@ export function DocumentPage({
     return () => {
       current = false;
     };
-  }, [workspace, documentId, paneId]);
+  }, [workspace, documentId, paneId, trashed]);
 
+  if (trashed) return <InTrash what="writing" />;
   if (loaded.kind === "loading") return null;
   if (loaded.kind === "error") {
     return (
@@ -135,10 +148,18 @@ function DocumentView({ session }: { session: DocumentSession }) {
     state.kind === "ready"
       ? state.view.scenes.get(session.documentId)
       : undefined;
+  const article = useArticleOwner(session.documentId);
+  // Held by a removal to Trash: nothing more may be written here.
+  const suspended = useSuspended([
+    session.documentId,
+    ...(article === undefined ? [] : [articleDraftKey(article)]),
+  ]);
+  const readOnly = session.readOnly || suspended;
   return (
-    <Plate editor={session.editor} readOnly={session.readOnly}>
+    <Plate editor={session.editor} readOnly={readOnly}>
       <Sheet
         session={session}
+        readOnly={readOnly}
         head={
           <div className="document-head">
             <div className="head-margin">
@@ -149,13 +170,74 @@ function DocumentView({ session }: { session: DocumentSession }) {
               )}
               <SaveStatusLine session={session} />
             </div>
-            <TitleField session={session} />
+            <TitleField session={session} readOnly={readOnly} />
             <DocumentTools session={session} />
             <SaveProblem session={session} />
+            {suspended && (
+              <output className="trash-held">
+                Moving to Trash. Nothing more can be written here.
+              </output>
+            )}
+            {/* Kept while held, so its confirmation can report a rollback. */}
+            {!session.readOnly && (
+              <DocumentRemoval documentId={session.documentId} />
+            )}
           </div>
         }
       />
     </Plate>
+  );
+}
+
+/**
+ * Move to Trash for what a document tab shows: its scene, its article, or
+ * the loose draft itself. The Scratchpad has none.
+ */
+function DocumentRemoval({ documentId }: { documentId: string }) {
+  const { bible, articleDrafts, workspace, manuscript } = useServices();
+  const problem = useStore(bible.error);
+  const reading = useStore(bible.state);
+  const links = useStore(articleDrafts.links);
+  const documents = useStore(workspace.documents);
+  if (reading.kind !== "ready" || isScratchpadId(documentId)) return null;
+  const story = reading.story;
+  const scene = sceneOfDocument(story, documentId);
+  const article = articleOfDocument(story, documentId);
+  const pendingOwner = links.get(documentId);
+  let target: TrashIdentity;
+  let name: string;
+  let what: string;
+  if (scene) {
+    target = { kind: "scene", id: scene.id };
+    name = scene.title || "Untitled scene";
+    what = "scene";
+  } else if (article) {
+    target = article.ref;
+    name = article.name || "Untitled article";
+    what = "article";
+  } else if (
+    problem ||
+    pendingOwner ||
+    manuscript.pendingSceneId(documentId) !== undefined ||
+    ownedDocuments(story).has(documentId)
+  ) {
+    // Its owner's first link isn't read back yet: no loose action on it.
+    return null;
+  } else {
+    target = { kind: "document", id: documentId };
+    name = documents.find((d) => d.id === documentId)?.title || "Untitled";
+    what = "draft";
+  }
+  return (
+    <div className="document-removal">
+      <MoveToTrash
+        key={`${target.kind}:${target.id}`}
+        target={target}
+        name={name}
+      >
+        {what}
+      </MoveToTrash>
+    </div>
   );
 }
 
@@ -168,7 +250,13 @@ function DocumentView({ session }: { session: DocumentSession }) {
  * a refused one are kept per document (`TitleDrafts`), so the field that
  * mounts in the other pane carries on with them. A refusal is shown under it.
  */
-function TitleField({ session }: { session: DocumentSession }) {
+function TitleField({
+  session,
+  readOnly,
+}: {
+  session: DocumentSession;
+  readOnly: boolean;
+}) {
   const { manuscript, bible, titleDrafts, workspace } = useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(manuscript.titleFocus);
@@ -214,7 +302,7 @@ function TitleField({ session }: { session: DocumentSession }) {
         className="title-field"
         aria-label="Title"
         value={text ?? name}
-        readOnly={session.readOnly}
+        readOnly={readOnly}
         onChange={(event) => draft.type(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {

@@ -192,10 +192,8 @@ export function migrateWorldEntries(
   entries: readonly LegacyEntry[],
 ): Story {
   let next = story;
-  const migrated = new Set([
-    ...story.migratedEntries,
-    ...trashedDocuments(story),
-  ]);
+  const migrated = new Set(story.migratedEntries);
+  const hidden = trashedDocuments(story);
   const sorted = [...entries].sort((a, b) =>
     a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0,
   );
@@ -203,6 +201,7 @@ export function migrateWorldEntries(
     if (
       isScratchpadId(entry.documentId) ||
       entry.kind === "scene" ||
+      hidden.has(entry.documentId) ||
       migrated.has(entry.documentId)
     )
       continue;

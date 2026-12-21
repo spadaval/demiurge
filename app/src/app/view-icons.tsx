@@ -9,6 +9,7 @@ import {
   Settings2,
   Split,
   Timer,
+  Trash2,
   Users,
 } from "lucide-react";
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
@@ -18,6 +19,7 @@ import {
   folderOfTab,
   OVERVIEW_TAB,
   SETTINGS_TAB,
+  TRASH_TAB,
   worldTabAt,
 } from "./tab-routes";
 export const viewIcons = {
@@ -40,17 +42,19 @@ export function TabIcon({ tab }: { tab: string }) {
   const Icon =
     tab === SETTINGS_TAB
       ? Settings2
-      : tab === OVERVIEW_TAB
-        ? House
-        : page?.kind === "view"
-          ? viewIcons[page.view]
-          : page
-            ? BookOpen
-            : tab === SCRATCHPAD_TAB
-              ? FileText
-              : isSheetTab(tab)
-                ? MessagesSquare
-                : FileText;
+      : tab === TRASH_TAB
+        ? Trash2
+        : tab === OVERVIEW_TAB
+          ? House
+          : page?.kind === "view"
+            ? viewIcons[page.view]
+            : page
+              ? BookOpen
+              : tab === SCRATCHPAD_TAB
+                ? FileText
+                : isSheetTab(tab)
+                  ? MessagesSquare
+                  : FileText;
   return <Icon size={16} aria-hidden="true" />;
 }
 

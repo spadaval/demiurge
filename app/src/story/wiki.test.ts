@@ -688,6 +688,17 @@ describe("defaultFolder", () => {
 });
 
 describe("legacy world entries", () => {
+  test("opening a world with Trash skips hidden prose without marking it migrated", () => {
+    const removed = run(base, { type: "removeDocument", id: "loose" });
+    const late = { documentId: "loose", kind: "person", name: "Ivo" } as const;
+    expect(migrateWorldEntries(removed, [])).toEqual(removed);
+    expect(migrateWorldEntries(removed, [late])).toEqual(removed);
+    const restored = run(removed, { type: "restoreDocument", id: "loose" });
+    expect(migrateWorldEntries(restored, [late]).migratedEntries).toContain(
+      "loose",
+    );
+  });
+
   test("become records linked to their documents, once", () => {
     const story = migrateWorldEntries(seedStarterFolders(base), [
       { documentId: "doc-mara", kind: "person", name: "mara" },

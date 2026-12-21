@@ -86,6 +86,7 @@ import {
   OPEN_TOPICS_TAB,
   OVERVIEW_TAB,
   SETTINGS_TAB,
+  TRASH_TAB,
   tabOfPath,
   tabRoute,
   talkSubjectOfTab,
@@ -102,6 +103,7 @@ import {
   TopicPage,
   talkPageTitle,
 } from "./topics";
+import { TrashNotice, TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -783,6 +785,7 @@ function Pane({
           <div className="notices" aria-live="polite">
             <SceneCreationProblem />
             <UpdateNotice />
+            <TrashNotice />
             <Notices />
             {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
             <GenerationNotice />
@@ -857,6 +860,7 @@ function SheetView({
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
   if (tab === SETTINGS_TAB) return <SettingsSheet />;
+  if (tab === TRASH_TAB) return <TrashPage />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
     <DocumentPage
@@ -910,6 +914,7 @@ function TabStrip({
       return talkPageTitle(story.kind === "ready" ? story.story : null, about);
     }
     if (id === SETTINGS_TAB) return "Settings";
+    if (id === TRASH_TAB) return "Trash";
     const topic = topicOfTab(id);
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
@@ -1053,6 +1058,7 @@ function TabStrip({
           : worldTabAt(id) !== null || folderOfTab(id) !== null
             ? "World"
             : id === SETTINGS_TAB ||
+                id === TRASH_TAB ||
                 id === OVERVIEW_TAB ||
                 talkSubjectOfTab(id) !== null
               ? ""

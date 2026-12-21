@@ -19,6 +19,8 @@ export const INBOX_TAB = sheetTab("inbox");
 export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
 /** The Settings sheet. */
 export const SETTINGS_TAB = sheetTab("settings");
+/** The Trash sheet: removed writing, and Restore for each. */
+export const TRASH_TAB = sheetTab("trash");
 /** Folder IDs stay whole, including legacy slashes and colons. */
 export const folderTab = (id: string) => sheetTab(`folder/${id}`);
 export function folderOfTab(tab: string): string | null {
@@ -92,6 +94,7 @@ export function tabRoute(tab: string) {
   if (tab === INBOX_TAB) return { to: "/inbox" } as const;
   if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
   if (tab === SETTINGS_TAB) return { to: "/settings" } as const;
+  if (tab === TRASH_TAB) return { to: "/trash" } as const;
   return { to: "/doc/$documentId", params: { documentId: tab } } as const;
 }
 
@@ -128,6 +131,7 @@ export function tabOfPath(
   }
   // `/model` redirects to Settings; it is its tab too while it does.
   if (first === "settings" || first === "model") return SETTINGS_TAB;
+  if (first === "trash" && !second) return TRASH_TAB;
   if (first === "world") {
     return worldTab(typeof search.at === "string" ? search.at : WORLD_DEFAULT);
   }
