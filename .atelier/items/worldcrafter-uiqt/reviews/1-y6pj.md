@@ -35,11 +35,13 @@ The scope fits the outcome cleanly; no shrink or rejection is warranted.
 ## Finding 1: Useful: Narrow-width touch target query uses `pointer: coarse` and viewport width instead of `any-pointer: coarse` and pane container width
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 36a6805c and verified in 2-hv0t. Discard attempt and the request controls met the 44px target at 320, 860 and 1,400px with touch and in a 560px desktop pane.
 
 In `app/src/app/styles.css` (line 6035), the 44px target rules for `.request-slip button`, `.context-viewer button`, `.context-viewer summary`, and `.writing-body > article > details > summary` sit under `@media (max-width: 900px), (pointer: coarse)`. Elsewhere in `styles.css` (lines 872, 5514, 5945–5965, 5999–6014), touch/narrow rules use `@media (any-pointer: coarse)` and `@container pane (max-width: 860px)` so hybrid touch+trackpad devices and narrow split panes on wide (>900px) desktop viewports also get 44px targets. Additionally, the new `Discard attempt` button (`app/src/app/writing-tools.tsx`, line 412) inherits the existing ~37px `.writing-body .button` height rather than 44px at narrow widths. Narrow viewports (320px, 860px) and touch-only devices already match the current rule and `.context-viewer` wrapping is unconditional, so this does not block merge, but aligning with `any-pointer: coarse` / `@container pane` (and checking `Discard attempt` during the lead's Chromium pass) would keep touch sizing consistent across split panes and hybrid devices.
 
 ## Finding 2: Useful: Stored-revision breakdown label test only asserts local pre-Send edits
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 36a6805c and verified in 2-hv0t. The stored revision test asserts the original assembly label separately from the unsent edit test. Six Chromium trials reopened revisions after reload.
 
 In `app/src/generate/ui.test.tsx` (lines 400–408), the test `"editing labels the original assembly before Send and stored revisions keep that label"` only renders an `AssembledRecord` and types into its user message textarea; it never renders a `RevisionRecord` with a `breakdown` prop to directly exercise the `record.origin === "revision"` branch in `app/src/generate/context-viewer.tsx` (line 154). The implementation (`edited || record.origin === "revision"`) is straightforward and visibly correct, so this does not block merge, but adding a second render assertion with a `RevisionRecord` and `breakdown={assembled.breakdown}` would make the test match its title.
