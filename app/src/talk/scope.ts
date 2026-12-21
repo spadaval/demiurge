@@ -25,6 +25,8 @@ export function agentScope(scope: TopicScope): AgentScope {
   switch (scope.kind) {
     case "world":
       return { kind: "world" };
+    case "chapter":
+      return { kind: "chapter", chapter: scope.chapter };
     case "scene":
     case "passage":
       return { kind: "scene", scene: scope.scene };
@@ -35,6 +37,7 @@ export function agentScope(scope: TopicScope): AgentScope {
 
 /** The Label a scope kind is listed under in the rail. */
 export const SCOPE_GROUPS: Record<TopicScopeKind, string> = {
+  chapter: "Chapters",
   world: "World",
   scene: "Scenes",
   passage: "Passages",
@@ -89,6 +92,14 @@ export function currentRef(story: Story, text: string): string {
 export function scopeName(story: Story, scope: TopicScope): ScopeName {
   story = activeStory(story);
   switch (scope.kind) {
+    case "chapter": {
+      const chapter = story.chapters.find((c) => c.id === scope.chapter);
+      return {
+        kind: "Chapter",
+        name: chapter?.title || (chapter ? "Untitled chapter" : scope.chapter),
+        removed: chapter === undefined,
+      };
+    }
     case "world":
       return { kind: "World", name: "", removed: false };
     case "scene":
@@ -126,6 +137,10 @@ export function topicScopeProblem(
 ): string | undefined {
   story = activeStory(story);
   switch (scope.kind) {
+    case "chapter":
+      return story.chapters.some((c) => c.id === scope.chapter)
+        ? undefined
+        : `The story has no chapter ${scope.chapter}`;
     case "world":
       return undefined;
     case "scene":
@@ -164,6 +179,8 @@ export function firstMessageTitle(message: string): string {
 /** Passage drafts live on their scene's durable discussion route. */
 export function discussionSubject(scope: TopicScope): string {
   switch (scope.kind) {
+    case "chapter":
+      return `chapter:${scope.chapter}`;
     case "world":
       return "world";
     case "scene":
@@ -245,6 +262,8 @@ export function passageStale(content: JsonValue, scope: PassageScope): boolean {
 /** Whether two scopes are about the same thing, a passage's words included. */
 export function sameScope(a: TopicScope, b: TopicScope): boolean {
   switch (a.kind) {
+    case "chapter":
+      return b.kind === "chapter" && a.chapter === b.chapter;
     case "world":
       return b.kind === "world";
     case "scene":
@@ -280,6 +299,7 @@ export function recordTopicScope(ref: Ref): TopicScope {
  * world (World Talk), a scene with its passages, or one bible record.
  */
 export type TopicTarget =
+  | { kind: "chapter"; chapter: string }
   | { kind: "world" }
   | { kind: "scene"; scene: string }
   | { kind: "record"; ref: string };
@@ -297,6 +317,8 @@ export function refTarget(ref: Ref): TopicTarget {
  */
 export function targetText(target: TopicTarget): string {
   switch (target.kind) {
+    case "chapter":
+      return `chapter:${target.chapter}`;
     case "world":
       return "world";
     case "scene":
@@ -309,17 +331,15 @@ export function targetText(target: TopicTarget): string {
 /** The target `targetText` wrote, or null for text that names none. */
 export function parseTarget(text: string): TopicTarget | null {
   if (text === "world") return { kind: "world" };
+  if (text.startsWith("chapter:") && text.length > 8)
+    return { kind: "chapter", chapter: text.slice(8) };
   const ref = parseRef(text);
   return ref.isOk() ? refTarget(ref.value) : null;
 }
 
 /** The scope of a new topic started on a target's Talk page. */
 export function targetScope(target: TopicTarget): TopicScope {
-  return target.kind === "world"
-    ? { kind: "world" }
-    : target.kind === "scene"
-      ? { kind: "scene", scene: target.scene }
-      : { kind: "record", ref: target.ref };
+  return target;
 }
 
 /**
@@ -336,6 +356,8 @@ export function topicsOn(
     story === undefined ? ref : currentRef(story, ref);
   const on = (scope: TopicScope): boolean => {
     switch (target.kind) {
+      case "chapter":
+        return scope.kind === "chapter" && scope.chapter === target.chapter;
       case "world":
         return scope.kind === "world";
       case "record":

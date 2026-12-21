@@ -1,3 +1,4 @@
+import { discussionVersionProblem } from "../storage/discussion-version";
 /**
  * The sync protocol between a browser profile and the sync Worker
  * (`src/worker/`). One world syncs as a set of records keyed by
@@ -203,6 +204,13 @@ export function checkRecordKey(
 ): Check<SyncedRecord> {
   if (!isObject(record) || !isJson(record)) {
     return invalid(path, "expected a JSON object");
+  }
+  if (
+    (collection === "agentRecords" || collection === "talkRecords") &&
+    typeof record.kind === "string"
+  ) {
+    const problem = discussionVersionProblem(record.kind, record.data);
+    if (problem) return invalid(`${path}.data`, problem);
   }
   const fields = SYNC_FIELDS[collection];
   if (record[fields.key] !== key) {

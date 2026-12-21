@@ -57,6 +57,7 @@ export const articleDraftKey = (subject: ArticleSubject) =>
   `article:${formatRef(subject)}`;
 
 export interface ArticleDrafts {
+  hasUnsavedChanges(): boolean;
   /** The draft editor of an article with no document, the same one each time. */
   editor(subject: ArticleSubject): DocumentEditor;
   /** Look up a first-prose editor without creating one during removal. */
@@ -330,6 +331,7 @@ export function createArticleDrafts(
   });
 
   return {
+    hasUnsavedChanges: () => allDrafts().some(unsavedDraft),
     unsaved: (subject) =>
       allDrafts().some(
         (draft) =>

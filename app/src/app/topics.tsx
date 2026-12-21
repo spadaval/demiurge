@@ -460,6 +460,7 @@ function SubjectComposer({
 const OPEN_GROUPS = [
   "World",
   "Scenes",
+  "Chapters",
   "Passages",
   "Articles",
   "Records",
@@ -469,6 +470,8 @@ const OPEN_GROUPS = [
 function openGroupOf(topic: Topic): (typeof OPEN_GROUPS)[number] {
   const { scope } = topic;
   switch (scope.kind) {
+    case "chapter":
+      return "Chapters";
     case "world":
       return "World";
     case "scene":
@@ -614,6 +617,12 @@ function ScopeRef({ story, scope }: { story: Story; scope: TopicScope }) {
       ? story.scenes.find((s) => s.id === scope.scene)
       : undefined;
   if (removed) return <span className="ref-removed">{name} (removed)</span>;
+  if (scope.kind === "chapter")
+    return (
+      <Link to="/chapter" search={{ id: scope.chapter }} className="ref">
+        {name}
+      </Link>
+    );
   if (scene?.documentId !== undefined) {
     return (
       <Link
@@ -672,6 +681,8 @@ function PassageQuote({ scope }: { scope: TopicScope }) {
 /** What the model is given for a scope, said before the composer. */
 function seesLine(scope: TopicScope): string {
   switch (scope.kind) {
+    case "chapter":
+      return "The model sees this chapter and its active planned and written scenes in telling order, including their prose, and this topic. Scratchpad and Trash are excluded.";
     case "world":
       return "The model sees the premise, the scenes, the open questions and the contradictions, and this topic.";
     case "scene":
@@ -679,7 +690,7 @@ function seesLine(scope: TopicScope): string {
     case "passage":
       return "The model sees this passage, its scene, what the reader knows before it, what the scene touches, and this topic.";
     case "record":
-      return "The model sees this record, what it touches, the scenes that touch it, and this topic.";
+      return "The model sees this record, its linked article prose when available, what it touches, the scenes that touch it, and this topic. Scratchpad and Trash are excluded.";
   }
 }
 

@@ -1,3 +1,4 @@
+import { scopeVersion } from "./scope";
 /**
  * The story agent runner: a multi-turn tool-calling loop between a model and
  * the story bible, owned by the app rather than by a model vendor's agent
@@ -496,7 +497,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     const at = now();
     const systemPrompt = spec.systemPrompt ?? defaultSystemPrompt(spec.role);
     const session: AgentSession = {
-      version: AGENT_RECORD_VERSION,
+      version: scopeVersion(spec.scope),
       mode: "execute",
       id: spec.id ?? newId(),
       role: spec.role,

@@ -33,6 +33,8 @@ import type { StoryToolResult } from "../story/tools";
 import type { AgentScope, ContextPacket } from "./context";
 import { AGENT_ROLES, type AgentRole } from "./profiles";
 
+import { agentScopeProblem } from "./scope";
+
 export const AGENT_RECORD_VERSION = 1;
 
 /**
@@ -83,7 +85,7 @@ export type AgentSession = {
   mode?: "execute";
   /** Matches the current tool step only. Never infer this on legacy resume. */
   executionId?: string;
-  version: typeof AGENT_RECORD_VERSION;
+  version: 1 | 2;
   id: string;
   role: AgentRole;
   scope: AgentScope;
@@ -233,7 +235,7 @@ export function readSession(
   if (record.kind !== "session" || !isObject(data)) {
     return invalid("not a session record");
   }
-  if (data.version !== AGENT_RECORD_VERSION) {
+  if (data.version !== 1 && data.version !== 2) {
     return invalid(`session record version ${String(data.version)}`);
   }
   if (data.mode !== undefined && data.mode !== "execute")
@@ -246,15 +248,20 @@ export function readSession(
   if (!AGENT_ROLES.some((role) => role === data.role)) {
     return invalid(`unknown role ${String(data.role)}`);
   }
-  if (
-    !isObject(data.scope) ||
-    !["world", "scene", "record"].includes(String(data.scope.kind))
-  ) {
-    return invalid("no scope");
-  }
+  const scopeError = agentScopeProblem(data.scope, data.version);
+  if (scopeError) return invalid(scopeError);
   if (!Array.isArray(data.messages) || !Array.isArray(data.runs)) {
     return invalid("no messages");
   }
+  if (
+    data.runs.some(
+      (run) =>
+        !isObject(run) ||
+        !isObject(run.context) ||
+        agentScopeProblem(run.context.scope, data.version) !== undefined,
+    )
+  )
+    return invalid("invalid run context scope");
   if (
     data.toolSources !== undefined &&
     (!Array.isArray(data.toolSources) ||

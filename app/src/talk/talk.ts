@@ -20,6 +20,7 @@ import {
 } from "neverthrow";
 import {
   type AgentScope,
+  scopeName as agentScopeName,
   buildContextPacket,
   type ContextPacket,
   packetText,
@@ -79,6 +80,7 @@ import {
   type TopicScope,
   type TopicStatus,
   type TurnCall,
+  topicVersion,
 } from "./records";
 import {
   agentScope,
@@ -99,6 +101,8 @@ export type TalkModel = {
 
 export type TalkOptions = {
   storage: StorageAdapter;
+  /** Save current editor writing before assembling a new request. Never called by load. */
+  beforeContext?: () => Promise<Result<void, ScopeError>>;
   /** The model to use now; null when none is set up. */
   model: () => TalkModel | null;
   /**
@@ -650,6 +654,8 @@ export function createTalk(options: TalkOptions): Talk {
     // A failed first topic write may already have saved its empty session.
     const existing = await loadSession(fresh.session ?? topicSessionId(id));
     if (existing.isErr()) return err(existing.error);
+    const prepared = await optionsForContext();
+    if (prepared.isErr()) return err(prepared.error);
     const packet =
       edits?.context === undefined
         ? await buildContextPacket(storage, agentScope(fresh.scope))
@@ -783,6 +789,10 @@ export function createTalk(options: TalkOptions): Talk {
     return safeContext(topic, session, topic.pending?.context.packet);
   }
 
+  async function optionsForContext() {
+    return options.beforeContext ? options.beforeContext() : ok(undefined);
+  }
+
   async function safeContext(
     topic: Topic,
     session: AgentSession | null,
@@ -792,6 +802,14 @@ export function createTalk(options: TalkOptions): Talk {
     if (loaded.isErr()) return err(loaded.error);
     const story = activeStory(loaded.value);
     const problem = topicScopeProblem(story, topic.scope);
+    if (
+      packet &&
+      agentScopeName(agentScope(topic.scope)) !== agentScopeName(packet.scope)
+    )
+      return err({
+        kind: "invalid_scope",
+        message: "The request context belongs to a different subject.",
+      });
     if (problem)
       return err({
         kind: "invalid_scope",
@@ -1094,7 +1112,7 @@ export function createTalk(options: TalkOptions): Talk {
         }
         const at = now();
         const topic: Topic = {
-          version: TALK_RECORD_VERSION,
+          version: topicVersion(spec.scope),
           id,
           title,
           scope: spec.scope,
@@ -1220,6 +1238,8 @@ export function createTalk(options: TalkOptions): Talk {
                 };
             }
           }
+          const prepared = await optionsForContext();
+          if (prepared.isErr()) return err(prepared.error);
           const packet = await buildContextPacket(storage, scope);
           if (packet.isErr()) return err(packet.error);
           return ok({
@@ -1248,7 +1268,7 @@ export function createTalk(options: TalkOptions): Talk {
           const at = now();
           const author: TalkAuthor = spec.author;
           const topic: Topic = {
-            version: TALK_RECORD_VERSION,
+            version: topicVersion(spec.scope),
             id,
             title,
             scope: spec.scope,

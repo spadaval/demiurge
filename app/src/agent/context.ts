@@ -1,3 +1,5 @@
+import { projectProse } from "../content/projections";
+import { isScratchpadId } from "../story/scratchpad-id";
 import { activeStory } from "../story/trash";
 /**
  * The context packet: what the story agent is told about the bible at the
@@ -17,7 +19,7 @@ import { activeStory } from "../story/trash";
  * - Record: the record, what it touches, and the scenes that touch it.
  */
 
-import { errAsync, type Result, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, type Result, type ResultAsync } from "neverthrow";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import {
   type Contradiction,
@@ -33,16 +35,17 @@ import {
 } from "../story/queries";
 import { formatRef, parseRef } from "../story/refs";
 import { linkedSources } from "../story/sources";
-import { loadStory, type StoryStoreError } from "../story/store";
+import {
+  articleDocument,
+  loadStory,
+  type StoryStoreError,
+} from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 
-/** What a session works on: the whole story, one scene, or one record. */
-export type AgentScope =
-  | { kind: "world" }
-  | { kind: "scene"; scene: string }
-  /** A bible record by ref: `drive:keep-light`, `candidate:who/ferryman`. */
-  | { kind: "record"; ref: string };
+import type { AgentScope } from "./scope";
+
+export type { AgentScope } from "./scope";
 
 export type ContextSection = { title: string; lines: string[] };
 
@@ -99,18 +102,23 @@ export function buildContextPacket(
         includeWordCount: scope.kind !== "scene" || options.prose !== false,
       })
         .mapErr((error): ContextError => error)
-        .map((prose) => ({
-          scope,
-          sources: contextSources(story, scope, findings),
-          sections: sections(story, prose, scope, findings).filter(
-            (section) =>
-              scope.kind !== "scene" ||
-              ((options.prose !== false ||
-                section.title !== SCENE_PROSE_SECTION) &&
-                (options.touches !== false ||
-                  section.title !== TOUCHES_SECTION)),
-          ),
-        }));
+        .andThen((prose) =>
+          articleProse(storage, story, scope).map((article) => ({
+            scope,
+            sources: contextSources(story, scope, findings),
+            sections: [
+              ...sections(story, prose, scope, findings),
+              ...article,
+            ].filter(
+              (section) =>
+                scope.kind !== "scene" ||
+                ((options.prose !== false ||
+                  section.title !== SCENE_PROSE_SECTION) &&
+                  (options.touches !== false ||
+                    section.title !== TOUCHES_SECTION)),
+            ),
+          })),
+        );
     });
 }
 
@@ -124,6 +132,10 @@ export function scopeProblem(
     kind: "invalid_scope",
     message,
   });
+  if (scope.kind === "chapter")
+    return story.chapters.some((c) => c.id === scope.chapter)
+      ? undefined
+      : invalid(`The story has no chapter ${scope.chapter}`);
   if (scope.kind === "scene") {
     return story.scenes.some((scene) => scene.id === scope.scene)
       ? undefined
@@ -156,6 +168,8 @@ export function scopeName(scope: AgentScope): string {
   switch (scope.kind) {
     case "world":
       return "the whole story";
+    case "chapter":
+      return `chapter:${scope.chapter}`;
     case "scene":
       return `scene:${scope.scene}`;
     case "record":
@@ -177,6 +191,30 @@ function sections(
   findings: readonly Contradiction[],
 ): ContextSection[] {
   switch (scope.kind) {
+    case "chapter": {
+      const chapter = story.chapters.find((c) => c.id === scope.chapter);
+      return [
+        { title: `Chapter ${scope.chapter}`, lines: [JSON.stringify(chapter)] },
+        ...story.scenes
+          .filter((s) => s.chapterId === scope.chapter)
+          .flatMap((scene) => [
+            {
+              title: `Scene ${scene.id}`,
+              lines: linesOf(
+                showQuery(story, { kind: "scene", id: scene.id }, prose),
+              ),
+            },
+            {
+              title: `Prose of scene:${scene.id}`,
+              lines: [
+                prose.notRead.find((p) => p.scene === scene.id)?.message ??
+                  prose.prose.find((p) => p.scene === scene.id)?.text ??
+                  "(not written yet)",
+              ],
+            },
+          ]),
+      ];
+    }
     case "world":
       return worldSections(story, findings);
     case "scene":
@@ -297,6 +335,11 @@ function contextSources(
     const scenes = ref.isOk() ? scenesQuery(story, ref.value) : null;
     if (scenes?.isOk())
       for (const s of scenes.value.data) add({ kind: "scene", id: s.scene });
+  } else if (scope.kind === "chapter") {
+    for (const scene of story.scenes.filter(
+      (s) => s.chapterId === scope.chapter,
+    ))
+      add({ kind: "scene", id: scene.id });
   } else {
     const end =
       scope.kind === "world"
@@ -325,4 +368,50 @@ function contextSources(
     for (const k of story.knowledge) add({ kind: "knowledge", id: k.id });
   }
   return linkedSources(story, refs);
+}
+
+/** Read only the canonical, active article owner. Never follow a reserved pad link. */
+function articleProse(
+  storage: StorageAdapter,
+  story: Story,
+  scope: AgentScope,
+): ResultAsync<ContextSection[], ContextError> {
+  if (scope.kind !== "record") return okAsync([]);
+  const parsed = parseRef(scope.ref);
+  if (parsed.isErr()) return okAsync([]);
+  const ref = resolveRef(story, parsed.value);
+  if (!["actor", "object", "entity"].includes(ref.kind)) return okAsync([]);
+  const id = articleDocument(story, ref);
+  const section = (text: string): ContextSection[] => [
+    { title: "Its article prose", lines: [text] },
+  ];
+  if (id === undefined) return okAsync(section("(not written yet)"));
+  if (isScratchpadId(id))
+    return errAsync({
+      kind: "invalid_scope",
+      message: "An article cannot disclose the Scratchpad.",
+    });
+  return storage.documents
+    .load(id)
+    .mapErr((e): ContextError => e)
+    .andThen((doc) => {
+      if (doc.purpose !== undefined)
+        return errAsync<ContextSection[], ContextError>({
+          kind: "invalid_scope",
+          message: "An article cannot disclose the Scratchpad.",
+        });
+      const prose = projectProse(doc.content);
+      return okAsync(
+        section(
+          prose.isOk()
+            ? prose.value.text || "(not written yet)"
+            : `(document ${id} is not valid content)`,
+        ),
+      );
+    })
+    .orElse((error) =>
+      error.kind === "not_found"
+        ? okAsync(section(`(document ${id} does not exist)`))
+        : errAsync(error),
+    );
 }

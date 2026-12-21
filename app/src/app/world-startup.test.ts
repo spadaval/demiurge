@@ -297,14 +297,15 @@ test("resolution rejects a default removed after the initial registry read", asy
   registry.close();
 });
 
-for (const version of [6, 7]) {
+for (const version of [6, 7, 8]) {
   test(`a new reader leaves a v${version} writer connected, then v${version} cannot open upgraded documents`, async () => {
     const { factory, registry, start } = await fixture();
     const name = worldDatabaseName("default");
     let disconnected = false;
     const writer = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = factory.open(name, version);
-      open.onupgradeneeded = () => upgrade(open.result, 0, version);
+      open.onupgradeneeded = () =>
+        upgrade(open.result, 0, version, open.transaction ?? undefined);
       open.onsuccess = () => {
         open.result.onversionchange = () => {
           disconnected = true;

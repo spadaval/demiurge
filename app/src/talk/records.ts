@@ -31,9 +31,12 @@ import type {
 } from "../storage/types";
 
 export const TALK_RECORD_VERSION = 1;
+export const topicVersion = (scope: TopicScope): 1 | 2 =>
+  scope.kind === "chapter" ? 2 : 1;
 
 /** What a topic is about. Scenes and records are named as the bible names them. */
 export type TopicScope =
+  | { kind: "chapter"; chapter: string }
   | { kind: "world" }
   | { kind: "scene"; scene: string }
   /**
@@ -118,7 +121,7 @@ export type PendingTurn = {
 
 export type Topic = {
   pending?: PendingTurn;
-  version: typeof TALK_RECORD_VERSION;
+  version: 1 | 2;
   id: string;
   title: string;
   scope: TopicScope;
@@ -214,9 +217,18 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
-function scopeProblem(value: unknown): string | undefined {
+export function topicScopeShapeProblem(
+  value: unknown,
+  version: unknown = 1,
+): string | undefined {
   if (!isObject(value)) return "no scope";
   switch (value.kind) {
+    case "chapter":
+      return version === 2 &&
+        isString(value.chapter) &&
+        value.chapter.length > 0
+        ? undefined
+        : "invalid chapter scope version or identity";
     case "world":
       return undefined;
     case "scene":
@@ -272,7 +284,7 @@ export function readTopic(
   if (record.kind !== "topic" || !isObject(data)) {
     return invalid("not a topic record");
   }
-  if (data.version !== TALK_RECORD_VERSION) {
+  if (data.version !== 1 && data.version !== 2) {
     return invalid(`topic record version ${String(data.version)}`);
   }
   if (!isString(data.id) || !isString(data.title)) {
@@ -281,7 +293,9 @@ export function readTopic(
   if (!TOPIC_STATUSES.some((status) => status === data.status)) {
     return invalid(`unknown status ${String(data.status)}`);
   }
-  const problem = scopeProblem(data.scope) ?? authorProblem(data.startedBy);
+  const problem =
+    topicScopeShapeProblem(data.scope, data.version) ??
+    authorProblem(data.startedBy);
   if (problem !== undefined) return invalid(problem);
   if (
     !(data.session === null || isString(data.session)) ||
@@ -309,7 +323,8 @@ export function readTopic(
       !isString(p.context.text) ||
       !isObject(p.context.packet) ||
       !Array.isArray(p.context.packet.sections) ||
-      scopeProblem(p.context.packet.scope) !== undefined ||
+      topicScopeShapeProblem(p.context.packet.scope, data.version) !==
+        undefined ||
       !p.context.packet.sections.every(
         (s) =>
           isObject(s) &&

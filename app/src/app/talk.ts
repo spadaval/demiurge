@@ -44,6 +44,7 @@ import {
   describeTalkError,
   type Talk,
   type TalkError,
+  type TalkOptions,
   type TopicView,
   type TurnOptions,
   type TurnOutcome,
@@ -96,6 +97,7 @@ export type NextTurn =
   | { kind: "problem"; message: string };
 
 export interface AppTalkOptions {
+  readonly beforeContext?: TalkOptions["beforeContext"];
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
   readonly profile: ProfileStore;
@@ -236,6 +238,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const talk: Talk = createTalk({
     storage,
+    ...(options.beforeContext ? { beforeContext: options.beforeContext } : {}),
     defaults: options.defaults,
     model: () => {
       const current = profile.get();
@@ -713,6 +716,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (running.get().has(id)) return false;
       const sent = () => views.get().get(id)?.topic.messages ?? 0;
       const before = sent();
+      if (nextTurns.get().has(id) && !(await loadNext(id))) return false;
       const submitted = nextTurns.get().get(id);
       const edits = editsFor(id);
       if (edits.isErr()) {

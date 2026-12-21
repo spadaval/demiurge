@@ -1,3 +1,7 @@
+import {
+  discussionVersionProblem,
+  needsDiscussionV6,
+} from "./discussion-version";
 /**
  * The world file: a whole world as one JSON document, the exact export and
  * import of docs/rebuild/data-model-boundaries.md (Boundary 3). It holds
@@ -64,12 +68,18 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
  * 1 file reads as having none. 3: adds `talkRecords`; an older file reads as
  * having none. 4: Scratchpad ownership changes the document shape. Write
  * v3 for ordinary worlds. 5: Trash markers hide documents which earlier
- * readers would expose at ordinary document links.
+ * readers would expose at ordinary document links. 6: v2 discussion scopes.
+ * Write the lowest version these records require.
  */
-export const WORLD_FILE_VERSION = 5;
+export const WORLD_FILE_VERSION = 6;
 export function worldFileVersion(records: WorldRecords) {
-  if (records.storyRecords.some((r) => r.kind === "trash"))
-    return WORLD_FILE_VERSION;
+  if (
+    [...records.agentRecords, ...records.talkRecords].some((r) =>
+      needsDiscussionV6(r.kind, r.data),
+    )
+  )
+    return 6;
+  if (records.storyRecords.some((r) => r.kind === "trash")) return 5;
   return records.documents.some((d) => d.purpose !== undefined) ||
     records.storyRecords.some((r) => r.kind === "scratchpad")
     ? 4
@@ -85,6 +95,7 @@ const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
   3: COLLECTION_NAMES,
   4: COLLECTION_NAMES,
   5: COLLECTION_NAMES,
+  6: COLLECTION_NAMES,
 };
 
 /** A world file that can't be read: `path` locates the problem, e.g. `records.documents[2].title`. */
@@ -187,7 +198,9 @@ export function parseWorldFile(
         "version",
         required === 4
           ? "Scratchpad records require world file version 4"
-          : "Trash records require world file version 5",
+          : required === 5
+            ? "Trash records require world file version 5"
+            : "New discussion scopes require world file version 6",
       );
   }
   return records;
@@ -407,23 +420,27 @@ const COLLECTIONS: {
     key: (record) => record.id,
   },
   agentRecords: {
-    check: shape<StoredAgentRecord>({
-      id: string,
-      sessionId: string,
-      kind: string,
-      data: json,
-      updatedAt: time,
-    }),
+    check: discussionShape(
+      shape<StoredAgentRecord>({
+        id: string,
+        sessionId: string,
+        kind: string,
+        data: json,
+        updatedAt: time,
+      }),
+    ),
     key: (record) => record.id,
   },
   talkRecords: {
-    check: shape<StoredTalkRecord>({
-      id: string,
-      topicId: string,
-      kind: string,
-      data: json,
-      updatedAt: time,
-    }),
+    check: discussionShape(
+      shape<StoredTalkRecord>({
+        id: string,
+        topicId: string,
+        kind: string,
+        data: json,
+        updatedAt: time,
+      }),
+    ),
     key: (record) => record.id,
   },
 };
@@ -483,4 +500,14 @@ function checkRecords(
   }
   // Every collection was filled above with its own record type.
   return ok(records as unknown as WorldRecords);
+}
+
+function discussionShape<T extends { kind: string; data: unknown }>(
+  check: Checker<T>,
+): Checker<T> {
+  return (value, path) =>
+    check(value, path).andThen((record) => {
+      const problem = discussionVersionProblem(record.kind, record.data);
+      return problem ? invalid(join(path, "data"), problem) : ok(record);
+    });
 }

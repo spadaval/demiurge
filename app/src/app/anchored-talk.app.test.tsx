@@ -1036,3 +1036,180 @@ test("a failed subject refresh keeps the question and retry restores its passage
   );
   expect(stub.received).toHaveLength(0);
 });
+
+const discussionChapterId = "legacy:chapter/west/α %#?+";
+async function prepareChapter() {
+  const story = structuredClone(fixture);
+  story.chapters.push(
+    ...[discussionChapterId, "same-title"].map((id) => ({
+      id,
+      title: "Same title",
+      synopsis: "",
+      notes: "",
+      order: 0,
+    })),
+  );
+  (await saveStory(storage, story, 1001))._unsafeUnwrap();
+}
+
+for (const width of [320, 860, 1400])
+  test(`chapter Talk keeps complete IDs, focuses its composer and previews its request at ${width}px`, async () => {
+    await prepareChapter();
+    const before = window.innerWidth;
+    window.innerWidth = width;
+    try {
+      const router = await render(
+        `/chapter?id=${encodeURIComponent(discussionChapterId)}`,
+      );
+      await until(() => query(".talk-action") !== null);
+      await click(query(".talk-action"));
+      await until(
+        () => query(".composer textarea") === document.activeElement,
+        "focused question",
+      );
+      expect(router.state.location.search).toMatchObject({
+        about: `chapter:${discussionChapterId}`,
+      });
+      expect(text(".topic-scope")).toBe("Chapter · Same title");
+      expect(text(".composer-sees")).toContain("planned and written scenes");
+      const id = [...services.talk.drafts.get().keys()][0];
+      if (!id) throw Error("No draft");
+      await act(async () => services.talk.showSlip(id, { kind: "next" }));
+      await until(
+        () => services.talk.nextTurns.get().get(id)?.kind === "ready",
+      );
+      const next = services.talk.nextTurns.get().get(id);
+      expect(next?.kind === "ready" && next.base.packet.scope).toEqual({
+        kind: "chapter",
+        chapter: discussionChapterId,
+      });
+      await act(async () => services.talk.showSlip(id, null));
+      await startTopic("Chapter question", "What belongs here?");
+      const topic = services.talk.topics.get()[0];
+      expect(topic?.scope).toEqual({
+        kind: "chapter",
+        chapter: discussionChapterId,
+      });
+      expect(lastRequest().user).toContain(discussionChapterId);
+      const scopeLink = query<HTMLAnchorElement>(".topic-scope a");
+      expect(scopeLink?.getAttribute("href")).toContain("/chapter?");
+      await click(scopeLink);
+      await until(() => router.state.location.pathname === "/chapter");
+      expect(router.state.location.search).toMatchObject({
+        id: discussionChapterId,
+      });
+      expect(query(".collection-page")).not.toBeNull();
+    } finally {
+      window.innerWidth = before;
+    }
+  });
+
+test("a read-only chapter can browse Talk without creating a composer", async () => {
+  await prepareChapter();
+  await render(`/chapter?id=${encodeURIComponent(discussionChapterId)}`, true);
+  await click(query(".talk-action"));
+  await until(() => query(".talk-page") !== null);
+  expect(query(".composer")).toBeNull();
+  expect(services.talk.drafts.get().size).toBe(0);
+});
+
+test("an article discussion reads edits before autosave, for preview and Send", async () => {
+  (
+    await storage.documents.save({
+      id: "doc-lamp",
+      title: "Lamp",
+      content: [
+        { type: "p", id: "lamp-p", children: [{ text: "OLD STORED ARTICLE" }] },
+      ],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  await render("/doc/doc-lamp");
+  await until(() => workspace.session("doc-lamp") !== undefined);
+  const session = workspace.session("doc-lamp");
+  if (!session) throw Error("No article session");
+  await act(async () => {
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("BEFORE AUTOSAVE ");
+  });
+  expect(
+    JSON.stringify(
+      (await storage.documents.load("doc-lamp"))._unsafeUnwrap().content,
+    ),
+  ).not.toContain("BEFORE AUTOSAVE");
+  await click(query(".talk-action"));
+  await until(() => query(".composer textarea") !== null);
+  const id = [...services.talk.drafts.get().keys()][0];
+  if (!id) throw Error("No article draft");
+  await act(async () => services.talk.showSlip(id, { kind: "next" }));
+  await until(() => services.talk.nextTurns.get().get(id)?.kind === "ready");
+  const preview = services.talk.nextTurns.get().get(id);
+  expect(
+    preview?.kind === "ready" && JSON.stringify(preview.base.packet),
+  ).toContain("BEFORE AUTOSAVE");
+  await act(async () => {
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("NEWER UNSAVED WORDS ");
+    services.talk.showSlip(id, null);
+  });
+  await startTopic("Current article", "Read the current draft");
+  expect(lastRequest().user).toContain("NEWER UNSAVED WORDS BEFORE AUTOSAVE");
+  expect(lastRequest().user).toContain("OLD STORED ARTICLE");
+});
+
+test("a failed current prose save keeps the question and sends no stale article", async () => {
+  (
+    await storage.documents.save({
+      id: "doc-lamp",
+      title: "Lamp",
+      content: [
+        { type: "p", id: "lamp-p", children: [{ text: "Stored article" }] },
+      ],
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  await render("/doc/doc-lamp");
+  await until(() => workspace.session("doc-lamp") !== undefined);
+  const session = workspace.session("doc-lamp");
+  if (!session) throw Error("No article session");
+  await click(query(".talk-action"));
+  await until(() => services.talk.drafts.get().size === 1);
+  const id = [...services.talk.drafts.get().keys()][0];
+  if (!id) throw Error("No draft");
+  await act(async () => {
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("Unsaved current prose ");
+  });
+  const batch = storage.batch;
+  const saveDocument = storage.documents.save;
+  const refuse = () =>
+    errAsync({
+      kind: "ownership_conflict" as const,
+      message: "Simulated refused prose save",
+    });
+  storage.documents.save = (record) =>
+    record.id === "doc-lamp" ? refuse() : saveDocument(record);
+  storage.batch = (writes) =>
+    writes.some((w) => w.kind === "saveDocument" && w.record.id === "doc-lamp")
+      ? refuse()
+      : batch(writes);
+  try {
+    let sent = true;
+    await act(async () => {
+      sent = await services.talk.start(id, "Question", "Keep my question");
+    });
+    expect(sent).toBe(false);
+    expect(stub.received).toHaveLength(0);
+    expect(services.talk.unsent.get().get(id)?.text).toBe("Keep my question");
+    expect(services.talk.errors.get().get(id)).toContain(
+      "Save the current writing",
+    );
+    expect((await storage.talkRecords.list())._unsafeUnwrap()).toEqual([]);
+  } finally {
+    storage.batch = batch;
+    storage.documents.save = saveDocument;
+    await act(async () => {
+      await session.flush();
+    });
+  }
+});
