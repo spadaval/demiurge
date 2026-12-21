@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type {
   BibleBreakdown,
+  CardChoice,
   ContextBreakdown,
   SectionSelection,
 } from "~/context/builder";
@@ -15,7 +16,7 @@ import {
 } from "./agent-slip";
 import { draftOf, type RequestDraft, requestFromDraft } from "./draft";
 import { ARIA_SHORTCUTS, shortcutLabel } from "./shortcuts";
-import { count, Part } from "./slip-parts";
+import { count, Part, SentPart } from "./slip-parts";
 
 /**
  * The context viewer: one component for every request the app sends, set in
@@ -43,7 +44,16 @@ export function ContextViewer(props: ContextViewerProps) {
   }
 }
 
-export interface RequestViewerProps {
+export type RequestViewerProps = RequestViewerCommon &
+  (
+    | { readonly readOnly: true; readonly onSend?: never }
+    | {
+        readonly readOnly?: false;
+        readonly onSend: (edited: LlmRequest | null) => void;
+      }
+  );
+
+interface RequestViewerCommon {
   readonly kind?: "request";
   /** The stored request to show: assembled, or a revision. */
   readonly record: ContextRequest;
@@ -53,13 +63,6 @@ export interface RequestViewerProps {
    * describes the original, before the writer's edits), or null.
    */
   readonly breakdown?: ContextBreakdown | null;
-  /**
-   * Send was pressed. `edited` is the request as shown when the writer
-   * changed it, else null. The caller stores an edit as a revision
-   * (`Generator.revise`) and sends that revision, so what is sent is
-   * exactly what is shown.
-   */
-  readonly onSend: (edited: LlmRequest | null) => void;
   /** Disables sending, e.g. while a generation runs. */
   readonly disabled?: boolean;
   /**
@@ -81,6 +84,8 @@ export interface RequestViewerProps {
    * and the section actions wait for the new `record`.
    */
   readonly assembling?: boolean;
+  /** Prevent a second request replacing unsent edits in this viewer. */
+  readonly holdEdits?: () => () => void;
 }
 
 /**
@@ -93,23 +98,31 @@ function RequestViewer({
   record,
   breakdown = record.origin === "assembled" ? record.breakdown : null,
   onSend,
+  readOnly = false,
   disabled = false,
   sending = false,
   onStop,
   profileLabel,
   onSelectSections,
   assembling = false,
+  holdEdits,
 }: RequestViewerProps) {
-  const [draft, setDraft] = useState<RequestDraft>(() =>
-    draftOf(record.request),
-  );
-  useEffect(() => setDraft(draftOf(record.request)), [record]);
-
   const { request } = record;
-  const original = JSON.stringify(draftOf(request));
-  const edited = JSON.stringify(draft) !== original;
+  const original = draftOf(request);
+  const [source, setSource] = useState(record);
+  const [draft, setDraft] = useState<RequestDraft>(original);
+  // Reset before committing the new request. A layout effect would briefly
+  // treat the previous text as an edit and disable the focused section.
+  if (source !== record) {
+    setSource(record);
+    setDraft(original);
+  }
+  const edited = JSON.stringify(draft) !== JSON.stringify(original);
+  useLayoutEffect(() => {
+    if (edited && !readOnly) return holdEdits?.();
+  }, [edited, readOnly, holdEdits]);
   useReloadGuard(
-    edited
+    edited && !readOnly
       ? "Send or discard the edited model request before reloading."
       : null,
   );
@@ -145,107 +158,133 @@ function RequestViewer({
         ) : null}
       </header>
 
-      {breakdown ? <Breakdown breakdown={breakdown} /> : null}
+      {breakdown ? (
+        <>
+          {edited || record.origin === "revision" ? (
+            <p className="context-viewer-note">
+              Original assembly breakdown, before edits. The current request
+              below is authoritative; edits may change or remove this material.
+            </p>
+          ) : null}
+          <Breakdown breakdown={breakdown} />
+        </>
+      ) : (
+        <p className="context-viewer-note">
+          The original assembly breakdown is unavailable. Read the stored
+          request below.
+        </p>
+      )}
       {breakdown?.bible ? (
         <BibleSections
           bible={breakdown.bible}
           unit={breakdown.budget.unit}
-          {...(onSelectSections && !sending && record.origin === "assembled"
+          {...(onSelectSections &&
+          !readOnly &&
+          !sending &&
+          record.origin === "assembled"
             ? { onSelect: onSelectSections }
             : {})}
           assembling={assembling}
+          edited={edited}
         />
       ) : null}
 
-      <form
-        className="context-viewer-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (disabled || sending || built.isErr()) return;
-          onSend(edited ? built.value : null);
-        }}
-      >
-        <fieldset className="context-viewer-fields" disabled={sending}>
-          {draft.input?.kind === "chat"
-            ? draft.input.messages.map((message, index) => (
-                <Part
-                  // Messages are edited in place, never reordered.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: position is the identity
-                  key={index}
-                  label={`${ROLE_LABELS[message.role]} message`}
-                  kind={message.role}
-                  value={message.content}
-                  original={originalMessage(request, index)}
-                  onChange={(content) => setMessage(index, content)}
-                />
-              ))
-            : null}
-          {draft.input?.kind === "completion" ? (
+      {readOnly ? (
+        <RequestText request={request} />
+      ) : (
+        <form
+          className="context-viewer-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (disabled || assembling || sending || built.isErr()) return;
+            onSend?.(edited ? built.value : null);
+          }}
+        >
+          <fieldset
+            className="context-viewer-fields"
+            disabled={sending || assembling}
+          >
+            {draft.input?.kind === "chat"
+              ? draft.input.messages.map((message, index) => (
+                  <Part
+                    // Messages are edited in place, never reordered.
+                    // biome-ignore lint/suspicious/noArrayIndexKey: position is the identity
+                    key={index}
+                    label={`${ROLE_LABELS[message.role]} message`}
+                    kind={message.role}
+                    value={message.content}
+                    original={originalMessage(request, index)}
+                    onChange={(content) => setMessage(index, content)}
+                  />
+                ))
+              : null}
+            {draft.input?.kind === "completion" ? (
+              <Part
+                label="Prompt"
+                kind="prompt"
+                value={draft.input.prompt}
+                original={originalPrompt(request)}
+                onChange={(prompt) =>
+                  setDraft({ ...draft, input: { kind: "completion", prompt } })
+                }
+              />
+            ) : null}
+            {draft.input === null ? (
+              <p className="context-viewer-note">
+                The input isn't in the shape the {request.endpoint} endpoint
+                reads; it is shown with the parameters below.
+              </p>
+            ) : null}
             <Part
-              label="Prompt"
-              kind="prompt"
-              value={draft.input.prompt}
-              original={originalPrompt(request)}
-              onChange={(prompt) =>
-                setDraft({ ...draft, input: { kind: "completion", prompt } })
-              }
+              label="Parameters (JSON)"
+              kind="parameters"
+              value={draft.parameters}
+              original={original.parameters}
+              onChange={(parameters) => setDraft({ ...draft, parameters })}
+              code
             />
-          ) : null}
-          {draft.input === null ? (
-            <p className="context-viewer-note">
-              The input isn't in the shape the {request.endpoint} endpoint
-              reads; it is shown with the parameters below.
+          </fieldset>
+          {problem ? (
+            <p className="context-viewer-problem" role="alert">
+              {problem}
             </p>
           ) : null}
-          <Part
-            label="Parameters (JSON)"
-            kind="parameters"
-            value={draft.parameters}
-            original={draftOf(request).parameters}
-            onChange={(parameters) => setDraft({ ...draft, parameters })}
-            code
-          />
-        </fieldset>
-        {problem ? (
-          <p className="context-viewer-problem" role="alert">
-            {problem}
-          </p>
-        ) : null}
-        <div className="context-viewer-actions">
-          <button
-            type="button"
-            className="context-viewer-discard"
-            disabled={!edited || sending}
-            onClick={() => setDraft(draftOf(request))}
-          >
-            Discard edits
-          </button>
-          {sending ? (
-            <>
-              <output className="context-viewer-sending">Sending…</output>
-              <button
-                type="button"
-                className="context-viewer-stop"
-                onClick={onStop}
-                aria-keyshortcuts={ARIA_SHORTCUTS.stop}
-                title={shortcutLabel("stop")}
-              >
-                Stop
-              </button>
-            </>
-          ) : (
+          <div className="context-viewer-actions">
             <button
-              type="submit"
-              className="context-viewer-send"
-              disabled={disabled || assembling || problem !== null}
-              aria-keyshortcuts={ARIA_SHORTCUTS.generate}
-              title={shortcutLabel("generate")}
+              type="button"
+              className="context-viewer-discard"
+              disabled={!edited || sending}
+              onClick={() => setDraft(original)}
             >
-              {edited ? "Send edited request" : "Send"}
+              Discard edits
             </button>
-          )}
-        </div>
-      </form>
+            {sending ? (
+              <>
+                <output className="context-viewer-sending">Sending…</output>
+                <button
+                  type="button"
+                  className="context-viewer-stop"
+                  onClick={onStop}
+                  aria-keyshortcuts={ARIA_SHORTCUTS.stop}
+                  title={shortcutLabel("stop")}
+                >
+                  Stop
+                </button>
+              </>
+            ) : (
+              <button
+                type="submit"
+                className="context-viewer-send"
+                disabled={disabled || assembling || problem !== null}
+                aria-keyshortcuts={ARIA_SHORTCUTS.generate}
+                title={shortcutLabel("generate")}
+              >
+                {edited ? "Send edited request" : "Send"}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
     </section>
   );
 }
@@ -287,22 +326,52 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
           ? " Facts as of this scene."
           : " Not a scene: facts as at the start of the story."}
       </p>
+      <SentPart
+        label="Task and direction"
+        kind="instruction"
+        value={instruction.text}
+        state="at assembly"
+      />
+      <SentPart
+        label="Story window"
+        kind="window"
+        value={window.text}
+        state="at assembly"
+      />
       {instruction.writer ? (
         <p className="context-viewer-instruction">
           Your instruction: {instruction.writer}
         </p>
       ) : null}
+      <details className="context-viewer-priority">
+        <summary>Selection and budget order</summary>
+        <p>
+          Fixed instructions and the minimum story window come first, then
+          pinned bible sections, manually pinned cards, other included bible
+          sections and story window growth. Automatic scene links compete next,
+          then mentions nearest the cursor. Cards below remain in selection
+          priority order; the exact messages or prompt show their final order.
+        </p>
+      </details>
+      {!breakdown.bible ? (
+        <p className="context-viewer-note">
+          No story bible sections were recorded for this request.
+        </p>
+      ) : null}
       {cards.length > 0 ? (
         <ul className="context-viewer-cards" aria-label="World cards">
           {cards.map((card) => (
-            <li
-              key={card.entry}
-              data-included={String(card.included)}
-              title={card.text}
-            >
-              {card.title} · {card.reasons.join(", ")} · {count(card.size)}{" "}
-              {budget.unit}
-              {card.included ? "" : " · left out to fit the budget"}
+            <li key={card.entry} data-included={String(card.included)}>
+              <details>
+                <summary>
+                  {card.title} · {cardReasons(card)} · {count(card.size)}{" "}
+                  {budget.unit}
+                  {card.included
+                    ? " · included"
+                    : " · left out to fit the budget"}
+                </summary>
+                <div className="context-viewer-sent">{card.text}</div>
+              </details>
             </li>
           ))}
         </ul>
@@ -331,11 +400,13 @@ function BibleSections({
   unit,
   onSelect,
   assembling,
+  edited,
 }: {
   bible: BibleBreakdown;
   unit: string;
   onSelect?: (selection: SectionSelection) => void;
   assembling: boolean;
+  edited: boolean;
 }) {
   const selection: SectionSelection = {
     pinned: bible.sections.filter((s) => s.pinned).map((s) => s.title),
@@ -363,6 +434,12 @@ function BibleSections({
       <p className="context-viewer-bible-head">
         Story bible for <code>scene:{bible.scene}</code>
       </p>
+      {edited && onSelect && (
+        <p className="context-viewer-note">
+          Changing sections rebuilds the request. Send your edit or choose
+          Discard edits first.
+        </p>
+      )}
       {assembling ? (
         <output className="context-viewer-note">
           Putting the request together again…
@@ -375,37 +452,42 @@ function BibleSections({
       ) : null}
       <ul className="context-viewer-cards" aria-label="Story bible sections">
         {bible.sections.map((section) => (
-          <li
-            key={section.title}
-            data-included={String(section.included)}
-            title={section.text}
-          >
-            <span>
-              {section.title} · {count(section.size)} {unit}
-              {section.pinned ? " · pinned" : ""}
-              {section.excluded
-                ? " · left out"
-                : section.included
-                  ? ""
-                  : " · left out to fit the budget"}
-            </span>
+          <li key={section.title} data-included={String(section.included)}>
+            <details>
+              <summary>
+                {section.title} · {count(section.size)} {unit}
+                {section.pinned ? " · pinned" : ""}
+                {section.excluded
+                  ? " · left out by section choice"
+                  : section.included
+                    ? " · included"
+                    : " · left out to fit the budget"}
+              </summary>
+              <div className="context-viewer-sent">{section.text}</div>
+            </details>
             {onSelect ? (
               <span className="context-viewer-section-actions">
                 <button
                   type="button"
-                  disabled={assembling}
+                  disabled={edited}
+                  aria-disabled={assembling || undefined}
                   aria-pressed={section.pinned}
                   aria-label={`${section.pinned ? "Unpin" : "Pin"} ${section.title}`}
-                  onClick={() => pin(section.title, !section.pinned)}
+                  onClick={() =>
+                    !assembling && pin(section.title, !section.pinned)
+                  }
                 >
                   {section.pinned ? "Unpin" : "Pin"}
                 </button>
                 <button
                   type="button"
-                  disabled={assembling}
+                  disabled={edited}
+                  aria-disabled={assembling || undefined}
                   aria-pressed={section.excluded}
                   aria-label={`${section.excluded ? "Include" : "Leave out"} ${section.title}`}
-                  onClick={() => exclude(section.title, !section.excluded)}
+                  onClick={() =>
+                    !assembling && exclude(section.title, !section.excluded)
+                  }
                 >
                   {section.excluded ? "Include" : "Leave out"}
                 </button>
@@ -415,5 +497,62 @@ function BibleSections({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Uses only the saved evidence, never the current world's links or names. */
+function cardReasons(card: CardChoice): string {
+  const reasons: string[] = [];
+  if (card.selection) {
+    if (card.selection.manualPin) reasons.push("manually pinned");
+    if (card.selection.sceneLink)
+      reasons.push("automatically linked to this scene");
+  } else if (card.reasons.includes("pinned")) {
+    reasons.push("pinned or scene-linked (older request; source not recorded)");
+  }
+  if (card.reasons.includes("mentioned")) {
+    reasons.push(
+      card.mention
+        ? `matched “${card.mention.name}” in the story window`
+        : "mentioned (matched name not recorded)",
+    );
+  }
+  return reasons.join("; ");
+}
+
+function RequestText({ request }: { request: LlmRequest }) {
+  const draft = draftOf(request);
+  return (
+    <section aria-label="Stored request">
+      <p className="context-viewer-note">
+        Exact stored request. Inspection does not send it.
+      </p>
+      {draft.input?.kind === "chat"
+        ? draft.input.messages.map((message, index) => (
+            <SentPart
+              key={`${index}-${message.role}`}
+              label={`${ROLE_LABELS[message.role]} message`}
+              kind={message.role}
+              value={message.content}
+              state="stored"
+            />
+          ))
+        : null}
+      {draft.input?.kind === "completion" ? (
+        <SentPart
+          label="Prompt"
+          kind="prompt"
+          value={draft.input.prompt}
+          state="stored"
+        />
+      ) : null}
+      <SentPart
+        label="Parameters (JSON)"
+        kind="parameters"
+        value={draft.parameters}
+        code
+        state="stored"
+      />
+    </section>
   );
 }

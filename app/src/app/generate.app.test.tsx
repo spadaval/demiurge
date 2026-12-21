@@ -1082,7 +1082,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
         "[aria-label='Story bible sections'] li",
       ) ?? []),
     ].map((li) => [
-      li.querySelector("span")?.textContent ?? "",
+      li.querySelector("summary")?.textContent ?? "",
       li.getAttribute("data-included"),
     ]);
   const system = () =>
@@ -1144,6 +1144,60 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
   expect(system()).not.toContain("## The scene");
 });
 
+test("Prompt keeps unsent message and parameter edits until explicit discard", async () => {
+  await linkArrivalToDoc1();
+  await render(withProfile());
+  await generateNext();
+  const before = services.generation.slip.get()?.record.id;
+  for (const role of ["user", "parameters"]) {
+    const field = query<HTMLTextAreaElement>(
+      `.request-slip [data-role="${role}"] textarea`,
+    );
+    if (!field) throw new Error("Missing prompt field");
+    const original = field.value;
+    const change = role === "parameters" ? "{" : "Only the last paragraph.";
+    await type(field, change);
+    const pin = query<HTMLButtonElement>("button[aria-label='Pin The scene']");
+    expect(pin?.disabled).toBe(true);
+    expect(query(".request-slip")?.textContent).toContain("Discard edits");
+    await click(pin);
+    await act(async () => {
+      await services.generation.selectSections({
+        pinned: ["The scene"],
+        excluded: [],
+      });
+      await services.generation.openRequest("doc1");
+    });
+    expect(services.generation.slip.get()?.record.id).toBe(before);
+    expect(services.generation.sections("doc1").pinned).toEqual([]);
+    expect(field.value).toBe(change);
+    await click(button("Discard edits", ".request-slip"));
+    expect(field.value).toBe(original);
+    expect(pin?.disabled).toBe(false);
+  }
+  expect(received).toHaveLength(0);
+});
+
+test("rebuilding a section keeps keyboard focus off Send", async () => {
+  await linkArrivalToDoc1();
+  await render(withProfile());
+  await generateNext();
+  const pin = query<HTMLButtonElement>("button[aria-label='Pin The scene']");
+  if (!pin) throw new Error("Missing section pin");
+  pin.focus();
+  await click(pin);
+  await until(
+    () => pin.getAttribute("aria-pressed") === "true",
+    "section to be pinned",
+  );
+  await act(
+    async () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  );
+  expect(document.activeElement === pin).toBe(true);
+  expect(received).toHaveLength(0);
+});
+
 test("while a section change is put together, the old request can't be sent, and closing the slip drops it", async () => {
   await linkArrivalToDoc1();
   await render(withProfile());
@@ -1170,9 +1224,13 @@ test("while a section change is put together, the old request can't be sent, and
     "Putting the request together again",
   );
   expect(button("Send", ".request-slip")?.disabled).toBe(true);
-  expect(
-    query<HTMLButtonElement>("button[aria-label='Pin The scene']")?.disabled,
-  ).toBe(true);
+  expect(query<HTMLFieldSetElement>(".context-viewer-fields")?.disabled).toBe(
+    true,
+  );
+  const pin = query<HTMLButtonElement>("button[aria-label='Pin The scene']");
+  expect(pin?.getAttribute("aria-disabled")).toBe("true");
+  await click(pin);
+  expect(services.generation.sections("doc1").pinned).toEqual([]);
 
   // Neither Send nor a second change goes through meanwhile.
   await act(() => services.generation.sendSlip(null));

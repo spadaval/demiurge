@@ -2,6 +2,7 @@ import { nanoid, type TElement } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { parseGeneratedText } from "~/content/generated-text";
 import { type TopBlock, validateDocument } from "~/content/schema";
+import type { AssembledRecord } from "~/context/requests";
 import {
   PROVENANCE_VERSION,
   provenanceRecord,
@@ -15,7 +16,7 @@ import {
 } from "~/story/store";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { DocumentWork } from "./document-work";
-import type { Generation, WritingResult } from "./generation";
+import type { Generation, RequestDelivery, WritingResult } from "./generation";
 import {
   beatAnchoredBlocks,
   getPassagesController,
@@ -92,12 +93,19 @@ export interface WritingDraft extends Extract<WritingResult, { ok: true }> {
   alternative: boolean;
   applying: boolean;
 }
+export interface WritingAttempt {
+  job: Job;
+  record: AssembledRecord;
+  delivery: RequestDelivery;
+  problem: string;
+}
 export interface WritingState {
   job: Job;
   direction: string;
   beatId: string;
   cleared: string;
   drafts: WritingDraft[];
+  attempts: WritingAttempt[];
   pending: string | null;
   problem: string;
   note: string;
@@ -119,6 +127,7 @@ export function writingSlot(work: DocumentWork, documentId: string) {
       beatId: "",
       cleared: previous?.cleared ?? "",
       drafts: [],
+      attempts: [],
       pending: null,
       problem: "",
       note: "",
@@ -132,6 +141,7 @@ export function writingSlot(work: DocumentWork, documentId: string) {
       !!(
         s.direction.trim() ||
         s.drafts.length ||
+        s.attempts.length ||
         s.problem ||
         s.pending !== null ||
         s.beatId
@@ -417,8 +427,7 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
       after ?? undefined,
       { authorize, current },
     );
-    if (control.signal.aborted) return;
-    if (result.ok) {
+    if (result.ok && !control.signal.aborted) {
       const draft: WritingDraft = {
         ...result,
         job: input.job,
@@ -438,7 +447,28 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
         applying: false,
       };
       updateWriting(slot, { drafts: [draft, ...slot.state.get().drafts] });
-    } else updateWriting(slot, { problem: result.problem });
+    } else {
+      const problem = result.ok ? "Cancelled." : result.problem;
+      const record = result.record;
+      updateWriting(slot, {
+        problem,
+        ...(record
+          ? {
+              attempts: [
+                {
+                  job: input.job,
+                  record,
+                  delivery: result.ok
+                    ? "response"
+                    : (result.delivery ?? "not_sent"),
+                  problem,
+                },
+                ...slot.state.get().attempts,
+              ],
+            }
+          : {}),
+      });
+    }
   });
   updateWriting(slot, { pending: null, stop: null });
 }

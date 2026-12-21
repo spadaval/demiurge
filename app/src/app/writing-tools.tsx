@@ -1,6 +1,7 @@
 import { nanoid } from "platejs";
 import { useCallback, useEffect, useRef } from "react";
 import { type TopBlock, validateDocument } from "~/content/schema";
+import { ContextViewer } from "~/generate/context-viewer";
 import { labelOf } from "~/generate/profile";
 import { readProvenance } from "~/generate/provenance";
 import type { DocumentSession } from "~/workspace/document-session";
@@ -40,6 +41,7 @@ export function WritingTools({
     job,
     direction,
     drafts,
+    attempts,
     pending,
     problem,
     beatId,
@@ -387,14 +389,46 @@ export function WritingTools({
           </div>
           <details>
             <summary>Request</summary>
-            <pre>{JSON.stringify(draft.record.request.body, null, 2)}</pre>
+            <p>Response received.</p>
+            <ContextViewer record={draft.record} readOnly />
           </details>
         </article>
       ))}
-      {drafts.length > 0 && (
+      {attempts.map((attempt) => (
+        <article key={attempt.record.id}>
+          <small>{attempt.job} · Request attempt</small>
+          <p>
+            {attempt.delivery === "not_sent"
+              ? "Stopped before sending. This request was not sent."
+              : attempt.delivery === "unconfirmed"
+                ? "Delivery unconfirmed. No response was received; the server may have received the request."
+                : "Response received, but no usable draft was returned."}
+          </p>
+          <p>{attempt.problem}</p>
+          <details>
+            <summary>Request</summary>
+            <ContextViewer record={attempt.record} readOnly />
+          </details>
+          <button
+            type="button"
+            className="button"
+            disabled={slot.busy()}
+            onClick={() =>
+              patch({
+                attempts: attempts.filter((a) => a !== attempt),
+                problem: "",
+                note: "",
+              })
+            }
+          >
+            Discard attempt
+          </button>
+        </article>
+      ))}
+      {(drafts.length > 0 || attempts.length > 0) && (
         <small>
-          Directions and drafts stay in this world until reload. Return from
-          World home, or discard them when finished.
+          Directions, drafts and request attempts stay in this world until
+          reload. Return from World home, or discard them when finished.
         </small>
       )}
       <button

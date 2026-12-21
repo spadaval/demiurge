@@ -26,7 +26,9 @@ import {
 import { writingComparisonSource } from "./writing-comparison";
 import {
   applyWriting,
+  assignments,
   captureWritingSelection,
+  type Job,
   recheckWriting,
   runWriting,
   updateWriting,
@@ -1631,3 +1633,173 @@ test("an anchored beat comparison keeps the request tree after edits, and a miss
   expect(writingComparisonSource({ ...d, tree: [] })).toBeNull();
   expect(writingComparisonSource({ ...d, target: null })).toEqual([]);
 });
+
+for (const layout of ["chat", "completion"] as const) {
+  for (const job of Object.keys(assignments) as Job[]) {
+    test(`${layout} ${job}: saved read-only explanation includes the complete task without sending or reassembling`, async () => {
+      const f = await fixture("scene");
+      const providers = f.services.models.providers;
+      const catalog = providers.get();
+      providers
+        .save({
+          ...catalog,
+          roles: {
+            ...catalog.roles,
+            prose: {
+              ...catalog.roles.prose,
+              models: catalog.roles.prose.models.map((model) =>
+                layout === "completion" ? { ...model, layout } : model,
+              ),
+            },
+            ideas: {
+              ...catalog.roles.ideas,
+              models: catalog.roles.ideas.models.map((model) =>
+                layout === "completion" ? { ...model, layout } : model,
+              ),
+            },
+          },
+        })
+        ._unsafeUnwrap();
+      updateWriting(f.slot, { job });
+      if (job === "Draft beat") {
+        const controller = getPassagesController(f.session);
+        await controller.ready();
+        const beat = (
+          await controller.createBeat(
+            {
+              name: "Rain arrives",
+              summary: "The gate closes.",
+              purpose: "Force a choice",
+              learns: "The lock is new",
+              holdsBack: "The hidden key",
+            },
+            ["rain"],
+          )
+        )._unsafeUnwrap();
+        updateWriting(f.slot, { beatId: beat.id });
+      }
+      if (layout === "completion")
+        f.reply(
+          async () =>
+            new Response(
+              `data: ${JSON.stringify({ choices: [{ text: "New rain.", finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+              { headers: { "content-type": "text/event-stream" } },
+            ),
+        );
+      const d = await draft(f);
+      expect(d.record.breakdown.instruction.writer).toBeNull();
+      expect(d.record.breakdown.instruction.text).toContain(assignments[job]);
+      expect(d.record.breakdown.instruction.text).toContain("Listen closely");
+      if (job === "Draft beat")
+        for (const text of [
+          "Rain arrives",
+          "The gate closes.",
+          "Force a choice",
+          "The lock is new",
+          "The hidden key",
+        ])
+          expect(d.record.breakdown.instruction.text).toContain(text);
+      expect(JSON.parse(f.packets[0] ?? "null")).toEqual(d.record.request.body);
+      const stored = (await f.base.requests.list())._unsafeUnwrap();
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      cleanups.push(() => {
+        act(() => root.unmount());
+        host.remove();
+      });
+      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      await act(() =>
+        root.render(
+          <AppProviders services={f.services}>
+            <DocumentTools session={f.session} />
+          </AppProviders>,
+        ),
+      );
+      const request = host.querySelector(".context-viewer");
+      expect(request?.textContent).toContain(assignments[job]);
+      expect(
+        request?.querySelectorAll("button, textarea, input, select"),
+      ).toHaveLength(0);
+      const summary = request?.querySelector("summary");
+      if (!summary) throw Error("Missing explanation disclosure");
+      summary.focus();
+      expect(document.activeElement).toBe(summary);
+      expect(f.calls()).toBe(1);
+      expect((await f.base.requests.list())._unsafeUnwrap()).toEqual(stored);
+    });
+  }
+}
+
+for (const indexeddb of [false, true]) {
+  for (const outcome of [
+    "503",
+    "empty",
+    "network",
+    "stopped before send",
+  ] as const) {
+    test(`${indexeddb} ${outcome}: failed attempt keeps the assembled request through tab closure without claiming delivery`, async () => {
+      const f = await fixture("scene", indexeddb);
+      f.reply(async () => {
+        if (outcome === "network") throw Error("simulated lost connection");
+        return outcome === "503"
+          ? new Response("Unavailable", { status: 503 })
+          : stream("");
+      });
+      if (outcome === "stopped before send")
+        f.gateAssembly(async () => f.slot.state.get().stop?.());
+      await runWriting(f.slot, f.services.generation);
+      const attempt = f.slot.state.get().attempts[0];
+      expect(attempt).toBeDefined();
+      if (!attempt) throw Error("Missing attempt");
+      expect(attempt.delivery).toBe(
+        outcome === "network"
+          ? "unconfirmed"
+          : outcome === "stopped before send"
+            ? "not_sent"
+            : "response",
+      );
+      expect(f.slot.state.get().drafts).toHaveLength(0);
+      expect(attempt.record.breakdown.instruction.text).toContain(
+        "Listen closely",
+      );
+      const stored = (await f.base.requests.list())._unsafeUnwrap();
+      await f.workspace.commands.closeTab("doc");
+      const reopened = (
+        await f.workspace.commands.openDocument("doc")
+      )._unsafeUnwrap();
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      cleanups.push(() => {
+        act(() => root.unmount());
+        host.remove();
+      });
+      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      await act(() =>
+        root.render(
+          <AppProviders services={f.services}>
+            <DocumentTools session={reopened} />
+          </AppProviders>,
+        ),
+      );
+      expect(host.textContent).toContain(
+        outcome === "network"
+          ? "Delivery unconfirmed"
+          : outcome === "stopped before send"
+            ? "Stopped before sending"
+            : "Response received, but no usable draft",
+      );
+      expect(host.querySelector(".context-viewer")?.textContent).toContain(
+        attempt.record.breakdown.instruction.text,
+      );
+      expect(
+        host.querySelectorAll(
+          ".context-viewer button, .context-viewer textarea",
+        ),
+      ).toHaveLength(0);
+      expect(f.calls()).toBe(outcome === "stopped before send" ? 0 : 1);
+      expect((await f.base.requests.list())._unsafeUnwrap()).toEqual(stored);
+    });
+  }
+}

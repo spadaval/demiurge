@@ -438,12 +438,15 @@ function Gloss({
     [visibleKey, keyedKey, slipKey, notes],
   );
 
-  // A new slip: bring it into view, ready to send, and follow its size.
-  const slipId = slip?.record.id;
-  useEffect(() => {
+  // Rebuilding a section creates a new record in the same open slip.
+  // Focusing Send again could redirect Enter from the next section action.
+  const slipOpen = slip !== null;
+  useLayoutEffect(() => {
     const element = slipRef.current;
-    if (!slipId || !element) return;
+    if (!slipOpen || !element) return;
+    const opener = document.activeElement;
     const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== opener || element.contains(opener)) return;
       element.scrollIntoView?.({ block: "nearest" });
       // Ready to send with Enter, but only if Send can be seen.
       const send = element.querySelector<HTMLElement>(".context-viewer-send");
@@ -457,7 +460,7 @@ function Gloss({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [slipId]);
+  }, [slipOpen]);
 
   // Edits move words; measure once they've laid out.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the editor version is the trigger

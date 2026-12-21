@@ -386,6 +386,7 @@ export function RequestSlip({
       )}
       <ContextViewer
         record={slip.record}
+        holdEdits={generation.holdPromptEdits}
         breakdown={slip.breakdown}
         onSend={(edited) => void generation.sendSlip(edited)}
         disabled={(active !== null && !slip.sending) || placeGone}

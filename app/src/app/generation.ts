@@ -33,6 +33,7 @@ import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Manuscript } from "./manuscript";
+import { createPendingEdits } from "./pending-edits";
 
 /** A sentence about generation for the notice row. */
 export interface GenerationNotice {
@@ -82,9 +83,15 @@ export interface Slip {
  * (`generate/generator.ts`), the request slip, and what the writer is told.
  * Every command here reports failures in `notice`; none rejects.
  */
+export type RequestDelivery = "not_sent" | "unconfirmed" | "response";
 export type WritingResult =
   | { ok: true; record: AssembledRecord; text: string; model: string | null }
-  | { ok: false; problem: string };
+  | {
+      ok: false;
+      problem: string;
+      record?: AssembledRecord;
+      delivery?: RequestDelivery;
+    };
 export interface Generation {
   tryText(
     session: DocumentSession,
@@ -102,6 +109,8 @@ export interface Generation {
    */
   testConnection(profile: BackendProfile): Promise<ConnectionResult>;
   readonly slip: Store<Slip | null>;
+  /** Protect mounted Prompt edits from replacement until discarded or sent. */
+  holdPromptEdits(): () => void;
   readonly notice: Store<GenerationNotice | null>;
   dismissNotice(): void;
   /** The generation running in a document, if it is open. */
@@ -129,8 +138,7 @@ export interface Generation {
   /**
    * Pins or excludes bible sections for the slip's document and puts the
    * slip's request together again with them. Only for a slip showing a new
-   * request (not a segment's past one) that isn't sending; edits in the
-   * slip are discarded, as with any newly assembled request.
+   * request with no pending edits or send.
    */
   selectSections(selection: SectionSelection): Promise<void>;
   /** Shows the request that made a segment; sending it regenerates the segment. */
@@ -231,6 +239,15 @@ export function createGeneration(options: GenerationOptions): Generation {
   const requests: RequestStore = createRequestStore(storage);
   const generators = new WeakMap<DocumentSession, Generator>();
   const slip = createStore<Slip | null>(null);
+  const promptEdits = createPendingEdits();
+  const canReplacePrompt = () => {
+    if (!promptEdits.pending()) return true;
+    notice.set({
+      kind: "info",
+      text: "Send or discard your Prompt edits before opening another request.",
+    });
+    return false;
+  };
   const notice = createStore<GenerationNotice | null>(null);
   /** Each document's bible section pins and exclusions. */
   const selections = new Map<string, SectionSelection>();
@@ -431,6 +448,7 @@ export function createGeneration(options: GenerationOptions): Generation {
   };
 
   const openRequest = async (documentId: string, after?: string | null) => {
+    if (!canReplacePrompt()) return;
     const ticket = ++latestPreview;
     const startedOver = slip.get();
     const session = workspace.session(documentId);
@@ -443,7 +461,12 @@ export function createGeneration(options: GenerationOptions): Generation {
       const assembledOver = session.editor.children;
       const selection = sectionsOf(documentId);
       const prepared = await assemble(session, generator, current, after);
-      if (ticket !== latestPreview || slip.get() !== startedOver) return;
+      if (
+        ticket !== latestPreview ||
+        slip.get() !== startedOver ||
+        !canReplacePrompt()
+      )
+        return;
       if (prepared.isErr()) {
         if (startedOver?.assembling) {
           slip.set({ ...startedOver, assembling: false });
@@ -498,31 +521,50 @@ export function createGeneration(options: GenerationOptions): Generation {
         });
         if (prepared.isErr())
           return { ok: false, problem: describeGenerateError(prepared.error) };
-        if (signal.aborted) return { ok: false, problem: "Cancelled." };
         const record = prepared.value;
+        const refused = (problem: string): WritingResult => ({
+          ok: false,
+          record,
+          delivery: "not_sent",
+          problem,
+        });
+        if (signal.aborted) return refused("Cancelled.");
         const valid = await validateModelRequest(
           storage,
           documentId,
           record.trashState,
         );
-        if (valid.isErr())
-          return { ok: false, problem: describeGenerateError(valid.error) };
+        if (valid.isErr()) return refused(describeGenerateError(valid.error));
         // Assembly and storage reads may yield while the writer edits.
         if (guard && (!(await guard.authorize()) || !guard.current()))
-          return {
-            ok: false,
-            problem:
-              "The original passage or its ownership has changed. Select the passage and try again.",
-          };
-        if (signal.aborted) return { ok: false, problem: "Cancelled." };
+          return refused(
+            "The original passage or its ownership has changed. Select the passage and try again.",
+          );
+        if (signal.aborted) return refused("Cancelled.");
+        let delivery: RequestDelivery = "not_sent";
         const reply = await send(target, record.request, {
           signal,
           onDelta: (d) => onText(d.text),
-          ...(options.fetch ? { fetch: options.fetch } : {}),
+          fetch: async (url, init) => {
+            delivery = "unconfirmed";
+            const response = await (options.fetch ?? globalThis.fetch)(
+              url,
+              init,
+            );
+            delivery = "response";
+            return response;
+          },
         });
-        if (reply.isErr()) return { ok: false, problem: reply.error.message };
+        if (reply.isErr())
+          return { ok: false, record, delivery, problem: reply.error.message };
         const text = reply.value.text.trim();
-        if (!text) return { ok: false, problem: "The model returned no text." };
+        if (!text)
+          return {
+            ok: false,
+            record,
+            delivery,
+            problem: "The model returned no text.",
+          };
         return {
           ok: true,
           record,
@@ -538,6 +580,7 @@ export function createGeneration(options: GenerationOptions): Generation {
         ...(options.fetch ? { fetch: options.fetch } : {}),
       }),
     slip,
+    holdPromptEdits: promptEdits.hold,
     notice,
     dismissNotice: () => notice.set(null),
     active: (documentId) => generatorOf(documentId)?.active ?? IDLE,
@@ -600,7 +643,8 @@ export function createGeneration(options: GenerationOptions): Generation {
         !shown ||
         shown.sending ||
         shown.assembling ||
-        shown.replaces !== null
+        shown.replaces !== null ||
+        !canReplacePrompt()
       ) {
         return;
       }
@@ -617,15 +661,18 @@ export function createGeneration(options: GenerationOptions): Generation {
     },
 
     async showSegmentRequest(documentId, segmentId) {
+      if (!canReplacePrompt()) return;
       const generator = generatorOf(documentId);
       if (!generator) return;
       const found = await generator.segmentRequest(segmentId);
       if (found.isErr()) return fail(found.error);
       const { record, retargeted } = found.value;
+      const breakdown = await breakdownOf(record);
+      if (!canReplacePrompt()) return;
       slip.set({
         documentId,
         record,
-        breakdown: await breakdownOf(record),
+        breakdown,
         replaces: segmentId,
         sending: false,
         assembledOver: null,
