@@ -10,10 +10,24 @@ chooses one live editor and mirrors any second view. First-article editor adopti
 and the reserved toolbar/save-status space are unchanged.
 
 A slot declares pending work and active operations independently. World home lists
-pending slots and opens their tool directly. The collapsed toolbar marks pending
+pending slots with the current owner title and opens their tool directly, using
+the World Article route for owned articles. The collapsed toolbar marks pending
 work. Explicit discard resets only that slot, and refuses during its operations.
 Bookkeeping can use its own `bookkeeping` slot; retaining its actual review payload
 and its validation contract belongs to worldcrafter-gs2x.
+
+Selection is captured only while Write & revise is visible. The retained quote is
+the displayed and sent excerpt; selection alone does not create pending work.
+Clear excerpt and explicit discard suppress the current selection, so they cannot
+recreate work or leave an unsent quote on screen. Collapsed tools neither capture
+new selections nor overwrite a retained target. A captured selection includes its
+canonical source fingerprint and removal revision. A changed source, range order,
+anchor or active alternative requires clearing and selecting again; its direction
+survives. Reopening reuses that capture rather than adopting the current block by
+ID. Send checks it before preparing and checks the request's target and ownership
+after assembly, followed by a synchronous source check at dispatch. Draft beat
+omits the unrelated excerpt from both the UI and packet. Unanchored beats have no
+rewrite target, but still capture the selected beat for insertion validation.
 
 The shared departure, Versions and browser-unload checks inspect these slots even
 when no toolbar is mounted. Automatic checkpoints inspect active operations but
@@ -43,7 +57,14 @@ summary, title, plan, generation and save guards allow it. A failed removal leav
 its target valid. A successful removal hides the payload and invalidates its old
 target permanently. World home offers only restore guidance and discard while
 it is in Trash. Restoration makes the draft available for copy or discard and a
-fresh request; it cannot authorize the old target. Missing sources retain a
+fresh request; it cannot authorize the old target. Each removal advances a slot
+revision retained by its drafts and selection. Clearing the invalidation notice
+never resets that revision or authorizes an old draft. An idle empty slot is not
+invalidated. Per-draft discard clears a stale capture and its refusal, preserves
+the direction, and permits a fresh request without a second discard. New requests
+can coexist with old copyable drafts. Bible-only refreshes cannot infer missing
+prose from a stale document list during scene or first-article creation. Confirmed
+document-list refreshes still detect real orphans. Missing sources retain a
 discardable recovery entry. No new unsent-work persistence or backup copies are
 introduced. Reload recovers saved documents and requests, not unsent tool work.
 
@@ -66,8 +87,20 @@ work. Guard cases cover world/version departure, browser unload and active versu
 idle checkpoint eligibility. Reader requests cannot send or mutate storage; equal
 document IDs in different worlds use separate registries.
 
-The focused file passes 52 tests. The required `bun run check` in `app` passes
-typecheck, Biome and 3,662 tests across 150 files, using the task's requested
+Round 2 adds 19 regressions for selected-text discard with and without Clear
+excerpt; passive and retained selections while collapsed; inline and block-range
+edits before sending and after remount; visible stale quote refusal and disabled
+preview use; edits during a held real request-store save in assembly; unrelated
+second-paragraph excerpts with anchored and unanchored beats; creation refresh
+ordering; empty-slot Trash restoration; per-draft discard followed by fresh
+requests while old drafts remain unusable; pre-mutation mixed-beat and delayed
+setup refusals; reordered unchanged block ranges; and fresh requests beside
+retained invalid drafts.
+Outgoing fetch packets are intercepted and asserted, not inferred from draft
+metadata. Existing shell cases now assert owner titles and actual Article routes.
+
+The focused file passes 71 tests. The required `bun run check` in `app` passes
+typecheck, Biome and 3,681 tests across 150 files, using the task's requested
 `TMPDIR` and `NODE_OPTIONS=--max-old-space-size=4096`. `atelier check` validates the
 records and descriptors, and `git diff --check` reports no whitespace errors.
 

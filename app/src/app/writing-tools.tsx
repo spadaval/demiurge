@@ -1,5 +1,5 @@
 import { nanoid } from "platejs";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { type TopBlock, validateDocument } from "~/content/schema";
 import { labelOf } from "~/generate/profile";
 import { readProvenance } from "~/generate/provenance";
@@ -11,18 +11,27 @@ import {
   applyWriting,
   assignments,
   beatBrief,
+  captureWritingSelection,
   idea,
   type Job,
   recheckWriting,
   runWriting,
   updateWriting,
+  validWritingSelection,
   type WritingState,
+  writingDraftCurrent,
   writingSlot,
 } from "./writing-work";
 
 export { beatBrief, briefOf } from "./writing-work";
 
-export function WritingTools({ session }: { session: DocumentSession }) {
+export function WritingTools({
+  session,
+  active = true,
+}: {
+  session: DocumentSession;
+  active?: boolean;
+}) {
   const { generation, models, documentWork } = useServices();
   const slot = writingSlot(documentWork, session.documentId);
   const {
@@ -33,11 +42,11 @@ export function WritingTools({ session }: { session: DocumentSession }) {
     problem,
     beatId,
     note,
-    cleared,
     history,
     excerpt: retainedExcerpt,
   } = useStore(slot.state);
   const invalidated = useStore(slot.invalidated);
+  useStore(slot.revision);
   const availability = useStore(slot.availability);
   const patch = useCallback(
     (values: Partial<WritingState>) => updateWriting(slot, values),
@@ -64,18 +73,42 @@ export function WritingTools({ session }: { session: DocumentSession }) {
             .map(topBlockText)
             .join("\n\n")
         : "";
-  const excerpt = beat
-    ? ""
-    : selectedText && selectedText !== cleared
-      ? selectedText
-      : retainedExcerpt;
+  const excerpt = beat ? "" : retainedExcerpt;
+  // Text updates alone must not turn a retained selection into a new target.
+  const selectionKey = JSON.stringify(
+    selection &&
+      (selection.kind === "inline"
+        ? [
+            selection.kind,
+            selection.blockId,
+            selection.startOffset,
+            selection.endOffset,
+          ]
+        : [selection.kind, selection.blockIds, selection.collapsed]),
+  );
+  const observed = useRef({ active: false, key: selectionKey });
   useEffect(() => {
-    if (selectedText && selectedText !== cleared)
-      patch({
-        excerpt: selectedText,
-        selection: selection ? structuredClone(selection) : null,
-      });
-  }, [selectedText, cleared, selection, patch]);
+    const prior = observed.current;
+    observed.current = { active, key: selectionKey };
+    const current = slot.state.get();
+    if (active && current.cleared && current.cleared !== selectionKey)
+      updateWriting(slot, { cleared: "" });
+    if (
+      active &&
+      selectedText &&
+      selection &&
+      current.pending === null &&
+      current.cleared !== selectionKey &&
+      (!current.excerpt ||
+        (prior.active &&
+          prior.key !== selectionKey &&
+          validWritingSelection(slot, session)))
+    ) {
+      captureWritingSelection(slot, session, selection, selectedText);
+    }
+  }, [active, selectionKey, slot, session, selection, selectedText]);
+  const staleSelection =
+    !beat && !!excerpt && !validWritingSelection(slot, session);
   useEffect(() => {
     let active = true;
     void recheckWriting(slot, session, () => active);
@@ -117,6 +150,7 @@ export function WritingTools({ session }: { session: DocumentSession }) {
         Action
         <select
           value={job}
+          disabled={pending !== null}
           onChange={(e) => patch({ job: e.target.value as Job })}
         >
           {(Object.keys(assignments) as Job[]).map((key) => (
@@ -129,6 +163,7 @@ export function WritingTools({ session }: { session: DocumentSession }) {
           Beat
           <select
             value={beat?.id ?? ""}
+            disabled={pending !== null}
             onChange={(e) => patch({ beatId: e.target.value })}
           >
             <option value="">Free direction</option>
@@ -147,8 +182,14 @@ export function WritingTools({ session }: { session: DocumentSession }) {
           <button
             type="button"
             className="button"
+            disabled={pending !== null}
             onClick={() =>
-              patch({ cleared: selectedText, excerpt: "", selection: null })
+              patch({
+                cleared: selectionKey,
+                excerpt: "",
+                selection: null,
+                selectionStamp: null,
+              })
             }
           >
             Clear excerpt
@@ -165,6 +206,7 @@ export function WritingTools({ session }: { session: DocumentSession }) {
         <textarea
           rows={2}
           value={direction}
+          disabled={pending !== null}
           onChange={(e) => patch({ direction: e.target.value })}
           placeholder={
             job === "Draft beat"
@@ -179,7 +221,7 @@ export function WritingTools({ session }: { session: DocumentSession }) {
             type="button"
             className="button button-primary"
             disabled={
-              invalidated ||
+              staleSelection ||
               !target ||
               !!running ||
               (job === "Draft beat" && !direction.trim() && !beat && !excerpt)
@@ -201,6 +243,12 @@ export function WritingTools({ session }: { session: DocumentSession }) {
           {target ? labelOf(target) : "Choose a model in Settings."}
         </small>
       </div>
+      {staleSelection && (
+        <p role="alert">
+          The selected passage has changed. Clear the excerpt and select the
+          passage again. Your direction is kept.
+        </p>
+      )}
       {invalidated && (
         <output>
           The source was removed or restored. Copy or discard this work and
@@ -211,7 +259,10 @@ export function WritingTools({ session }: { session: DocumentSession }) {
         type="button"
         className="button"
         disabled={slot.busy()}
-        onClick={() => slot.discard()}
+        onClick={() => {
+          patch({ cleared: selectionKey });
+          slot.discard();
+        }}
       >
         Discard writing work
       </button>
@@ -232,7 +283,11 @@ export function WritingTools({ session }: { session: DocumentSession }) {
                 type="button"
                 className="button"
                 disabled={
-                  invalidated || !!running || pending !== null || draft.applying
+                  (!draft.alternative &&
+                    !writingDraftCurrent(slot, session, draft)) ||
+                  !!running ||
+                  pending !== null ||
+                  draft.applying
                 }
                 onClick={() => void applyWriting(slot, draft, "alternative")}
               >
@@ -243,7 +298,11 @@ export function WritingTools({ session }: { session: DocumentSession }) {
               type="button"
               className="button"
               disabled={
-                invalidated || !!running || pending !== null || draft.applying
+                (!draft.inserted &&
+                  !writingDraftCurrent(slot, session, draft)) ||
+                !!running ||
+                pending !== null ||
+                draft.applying
               }
               onClick={() => void applyWriting(slot, draft, "insert")}
             >
@@ -267,7 +326,19 @@ export function WritingTools({ session }: { session: DocumentSession }) {
               className="button"
               disabled={draft.applying || slot.busy()}
               onClick={() =>
-                patch({ drafts: drafts.filter((d) => d !== draft) })
+                patch({
+                  drafts: drafts.filter((d) => d !== draft),
+                  problem: "",
+                  note: "",
+                  ...(slot.invalidated.get()
+                    ? {
+                        excerpt: "",
+                        selection: null,
+                        selectionStamp: null,
+                        cleared: selectionKey,
+                      }
+                    : {}),
+                })
               }
             >
               Discard

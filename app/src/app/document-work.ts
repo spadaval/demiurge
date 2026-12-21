@@ -9,8 +9,10 @@ export interface DocumentWorkSlot<T> {
   readonly tool: string;
   readonly title: string;
   readonly availability: WritableStore<WorkAvailability>;
-  /** Removal/restoration permanently invalidates the captured target. */
+  /** Unsettled work predates removal. Clearing this notice cannot reset revision. */
   readonly invalidated: WritableStore<boolean>;
+  /** Captured targets retain this revision even after their slot is discarded. */
+  readonly revision: WritableStore<number>;
   pending(): boolean;
   busy(): boolean;
   discard(): void;
@@ -24,6 +26,7 @@ interface WorkEntry {
   readonly title: string;
   readonly availability: WritableStore<WorkAvailability>;
   readonly invalidated: WritableStore<boolean>;
+  readonly revision: WritableStore<number>;
   pending(): boolean;
   busy(): boolean;
   discard(): void;
@@ -58,7 +61,7 @@ export function createDocumentWork(workspace: Workspace, version: string) {
       tool: string,
       options: {
         title: string;
-        initial: () => T;
+        initial: (previous?: T) => T;
         pending: (state: T) => boolean;
         busy?: (state: T) => boolean;
       },
@@ -76,11 +79,12 @@ export function createDocumentWork(workspace: Workspace, version: string) {
         state,
         availability: createStore<WorkAvailability>("available"),
         invalidated: createStore(false),
+        revision: createStore(0),
         pending: () => operations > 0 || options.pending(state.get()),
         busy: () => operations > 0 || (options.busy?.(state.get()) ?? false),
         discard() {
           if (workspace.readOnly || slot.busy()) return;
-          state.set(options.initial());
+          state.set(options.initial(state.get()));
           slot.invalidated.set(false);
           publish();
         },
@@ -118,7 +122,10 @@ export function createDocumentWork(workspace: Workspace, version: string) {
           }
         },
       };
-      state.subscribe(publish);
+      state.subscribe(() => {
+        if (!slot.pending()) slot.invalidated.set(false);
+        publish();
+      });
       slot.availability.subscribe(publish);
       slot.invalidated.subscribe(publish);
       entries.set(key, slot);
@@ -134,18 +141,30 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     removed(documentIds: ReadonlySet<string>) {
       for (const entry of entries.values())
         if (documentIds.has(entry.documentId)) {
-          entry.invalidated.set(true);
+          if (entry.availability.get() === "available")
+            entry.revision.set(entry.revision.get() + 1);
+          if (entry.pending()) entry.invalidated.set(true);
           entry.availability.set("trash");
         }
     },
-    reconcile(trashed: ReadonlySet<string>, available: ReadonlySet<string>) {
+    reconcile(
+      trashed: ReadonlySet<string>,
+      available: ReadonlySet<string>,
+      confirmMissing = true,
+    ) {
       for (const entry of entries.values()) {
         const status = trashed.has(entry.documentId)
           ? "trash"
           : available.has(entry.documentId)
             ? "available"
             : "missing";
-        if (status !== "available") entry.invalidated.set(true);
+        // Bible notifications can precede the refreshed document list on creation.
+        if (status === "missing" && !confirmMissing) continue;
+        if (status !== "available") {
+          if (entry.availability.get() === "available")
+            entry.revision.set(entry.revision.get() + 1);
+          if (entry.pending()) entry.invalidated.set(true);
+        }
         entry.availability.set(status);
       }
     },

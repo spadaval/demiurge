@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { wikiTree } from "~/story/wiki";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
-import { homeRecents } from "./home-recents";
+import { homeRecents, type RecentWriting } from "./home-recents";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { SavedStoryReviews } from "./story-review";
@@ -134,7 +134,7 @@ export function HomePage() {
           </div>
         )}
       </header>
-      <PendingDocumentWork />
+      <PendingDocumentWork writing={recent?.writing ?? []} />
       <SavedStoryReviews />
       {readProblem && (
         <p className="notice notice-error" role="alert">
@@ -378,10 +378,13 @@ function HomeFieldEditor({
   );
 }
 
-function PendingDocumentWork() {
+function PendingDocumentWork({
+  writing,
+}: {
+  writing: readonly RecentWriting[];
+}) {
   const { documentWork, workspace } = useServices();
   const entries = useStore(documentWork.all);
-  const documents = useStore(workspace.documents);
   const navigate = useNavigate();
   if (!entries.length || workspace.readOnly) return null;
   return (
@@ -390,7 +393,7 @@ function PendingDocumentWork() {
       {entries.map((entry) => (
         <article key={`${entry.documentId}:${entry.tool}`}>
           <p>
-            {documents.find((d) => d.id === entry.documentId)?.title ||
+            {writing.find((d) => d.id === entry.documentId)?.title ||
               "Source document"}{" "}
             · {entry.title}
           </p>
@@ -400,10 +403,20 @@ function PendingDocumentWork() {
               className="button"
               onClick={() => {
                 documentWork.open(entry.documentId, entry.tool);
-                void navigate({
-                  to: "/doc/$documentId",
-                  params: { documentId: entry.documentId },
-                });
+                const source = writing.find((w) => w.id === entry.documentId);
+                void navigate(
+                  source?.article
+                    ? {
+                        to: "/world",
+                        search: {
+                          at: `${source.article.kind}:${source.article.id}`,
+                        },
+                      }
+                    : {
+                        to: "/doc/$documentId",
+                        params: { documentId: entry.documentId },
+                      },
+                );
               }}
             >
               Return to {entry.title}

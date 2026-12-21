@@ -22,7 +22,7 @@ import {
   offerRewriteAlternative,
   type RewriteTarget,
 } from "./passages-controller";
-import type { Beat } from "./passages-model";
+import { type Beat, topBlockText } from "./passages-model";
 
 export const assignments = {
   "Draft beat":
@@ -75,6 +75,7 @@ export function beatBrief(beat: Beat) {
 
 export interface WritingDraft extends Extract<WritingResult, { ok: true }> {
   job: Job;
+  sourceRevision: number;
   quote: string;
   target: RewriteTarget | null;
   /** Exact canonical source, including anchored beats with no excerpt. */
@@ -100,6 +101,7 @@ export interface WritingState {
   problem: string;
   note: string;
   history: TopBlock[][] | null;
+  selectionStamp: { fingerprint: string; revision: number } | null;
   selection: RewriteTarget | null;
   excerpt: string;
   stop: (() => void) | null;
@@ -107,17 +109,18 @@ export interface WritingState {
 export function writingSlot(work: DocumentWork, documentId: string) {
   return work.slot<WritingState>(documentId, "writing", {
     title: "Write & revise",
-    initial: () => ({
+    initial: (previous) => ({
       job: "Draft beat",
       direction: "",
       beatId: "",
-      cleared: "",
+      cleared: previous?.cleared ?? "",
       drafts: [],
       pending: null,
       problem: "",
       note: "",
       history: null,
       selection: null,
+      selectionStamp: null,
       excerpt: "",
       stop: null,
     }),
@@ -127,7 +130,6 @@ export function writingSlot(work: DocumentWork, documentId: string) {
         s.drafts.length ||
         s.problem ||
         s.pending !== null ||
-        s.excerpt ||
         s.beatId
       ),
     busy: (s) => s.pending !== null || s.drafts.some((d) => d.applying),
@@ -135,7 +137,14 @@ export function writingSlot(work: DocumentWork, documentId: string) {
 }
 export type WritingSlot = ReturnType<typeof writingSlot>;
 export function updateWriting(slot: WritingSlot, patch: Partial<WritingState>) {
-  slot.state.set({ ...slot.state.get(), ...patch });
+  const next = { ...slot.state.get(), ...patch };
+  if (
+    slot.invalidated.get() &&
+    next.drafts.every((d) => d.sourceRevision === slot.revision.get()) &&
+    (!next.selection || next.selectionStamp?.revision === slot.revision.get())
+  )
+    slot.invalidated.set(false);
+  slot.state.set(next);
 }
 const blocksOf = (session: DocumentSession) => {
   const result = validateDocument(canonicalize(session.editor.children));
@@ -146,6 +155,7 @@ function fingerprint(
   session: DocumentSession,
   target: RewriteTarget | null,
   after: string | null,
+  beatId: string | null = target?.kind === "beat" ? target.beatId : null,
 ) {
   const state = getPassagesController(session).state.get();
   const blocks = blocksOf(session);
@@ -169,10 +179,7 @@ function fingerprint(
     positions,
     blocks: ids.map((id) => blocks.find((b) => b.id === id) ?? null),
     anchors: ids.map((id) => state.anchors[id] ?? null),
-    beat:
-      target?.kind === "beat"
-        ? (state.beats.find((b) => b.id === target.beatId) ?? null)
-        : null,
+    beat: beatId ? (state.beats.find((b) => b.id === beatId) ?? null) : null,
     branches: state.branches
       .filter((b) =>
         b.kind === "blocks"
@@ -181,6 +188,57 @@ function fingerprint(
       )
       .map((b) => ({ id: b.id, scope: b.scope, active: b.activeVersionId })),
   });
+}
+const changedPassage =
+  "The original passage or its ownership has changed. Copy or discard this draft, then select the passage and try again.";
+const changedSelection =
+  "The selected passage has changed. Clear the excerpt and select the passage again. Your direction is kept.";
+
+/** Capture the source when selected, never adopt new prose merely because its ID survived. */
+export function captureWritingSelection(
+  slot: WritingSlot,
+  session: DocumentSession,
+  selection: RewriteTarget,
+  excerpt: string,
+) {
+  const captured = fingerprint(session, selection, null);
+  updateWriting(slot, {
+    selection: structuredClone(selection),
+    excerpt,
+    selectionStamp: captured
+      ? { fingerprint: captured, revision: slot.revision.get() }
+      : null,
+  });
+}
+export function validWritingSelection(
+  slot: WritingSlot,
+  session: DocumentSession,
+  input: WritingState = slot.state.get(),
+) {
+  if (!input.excerpt && !input.selection) return true;
+  const target = input.selection;
+  const blocks = blocksOf(session);
+  if (!target || !blocks) return false;
+  const text =
+    target.kind === "inline"
+      ? blocks.find((b) => b.id === target.blockId)
+      : null;
+  const selected =
+    target.kind === "inline"
+      ? text && topBlockText(text).slice(target.startOffset, target.endOffset)
+      : target.kind === "blocks"
+        ? target.blockIds
+            .map((id) => blocks.find((b) => b.id === id))
+            .map((b) => (b ? topBlockText(b) : ""))
+            .join("\n\n")
+        : null;
+  return (
+    selected === input.excerpt &&
+    (!input.selectionStamp ||
+      (input.selectionStamp.revision === slot.revision.get() &&
+        input.selectionStamp.fingerprint ===
+          fingerprint(session, target, null)))
+  );
 }
 async function ownerOf(session: DocumentSession) {
   const story = await session.connection.run(loadStory);
@@ -210,7 +268,7 @@ async function ownerOf(session: DocumentSession) {
   });
 }
 export async function runWriting(slot: WritingSlot, generation: Generation) {
-  if (slot.busy() || slot.invalidated.get()) return;
+  if (slot.busy()) return;
   const input = slot.state.get();
   const control = new AbortController();
   updateWriting(slot, {
@@ -228,8 +286,22 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
         ? state.beats.find((b) => b.id === input.beatId)
         : undefined;
     const anchored = beat ? beatAnchoredBlocks(state, beat.id) : [];
+    if (input.job === "Draft beat" && input.beatId && !beat) {
+      updateWriting(slot, {
+        problem:
+          "The selected beat is no longer available. Choose a beat again.",
+      });
+      return;
+    }
+    if (!beat && !validWritingSelection(slot, session, input)) {
+      updateWriting(slot, { problem: changedSelection });
+      return;
+    }
+    const quote = beat ? "" : input.excerpt;
     const target = beat
-      ? { kind: "beat" as const, beatId: beat.id }
+      ? anchored.length
+        ? { kind: "beat" as const, beatId: beat.id }
+        : null
       : input.selection;
     const after =
       anchored.at(-1)?.id ??
@@ -241,7 +313,7 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
       (session.editor.children.at(-1)?.id as string | undefined) ??
       null;
     const source = blocksOf(session);
-    const captured = fingerprint(session, target, after);
+    const captured = fingerprint(session, target, after, beat?.id);
     if (!source || !captured) {
       updateWriting(slot, {
         problem:
@@ -255,12 +327,25 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
       updateWriting(slot, { problem: "Could not read the source document." });
       return;
     }
+    const sourceRevision = slot.revision.get();
+    const current = () =>
+      slot.revision.get() === sourceRevision &&
+      slot.availability.get() === "available" &&
+      fingerprint(session, target, after, beat?.id) === captured;
+    const authorize = async () => {
+      const currentOwner = await ownerOf(session);
+      return currentOwner === owner && current();
+    };
+    if (!(await authorize())) {
+      updateWriting(slot, { problem: changedSelection });
+      return;
+    }
     const started = Date.now();
     const result = await generation.tryText(
       session,
       briefOf(
         input.job,
-        input.excerpt,
+        quote,
         [beat && beatBrief(beat), input.direction].filter(Boolean).join("\n"),
       ),
       idea(input.job),
@@ -270,16 +355,18 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
           pending: (slot.state.get().pending ?? "") + delta,
         }),
       after ?? undefined,
+      { authorize, current },
     );
     if (control.signal.aborted) return;
     if (result.ok) {
       const draft: WritingDraft = {
         ...result,
         job: input.job,
+        sourceRevision,
         tree,
         target,
         beatId: beat?.id ?? null,
-        quote: input.excerpt,
+        quote,
         after,
         fingerprint: captured,
         owner,
@@ -295,6 +382,17 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
   });
   updateWriting(slot, { pending: null, stop: null });
 }
+export function writingDraftCurrent(
+  slot: WritingSlot,
+  session: DocumentSession,
+  draft: WritingDraft,
+) {
+  return (
+    slot.revision.get() === draft.sourceRevision &&
+    fingerprint(session, draft.target, draft.after, draft.beatId) ===
+      draft.fingerprint
+  );
+}
 async function validDraft(
   session: DocumentSession,
   draft: WritingDraft,
@@ -303,7 +401,7 @@ async function validDraft(
   if (
     session.readOnly ||
     session.documentId !== draft.record.documentId ||
-    slot.invalidated.get()
+    slot.revision.get() !== draft.sourceRevision
   )
     return false;
   await getPassagesController(session).ready();
@@ -313,7 +411,8 @@ async function validDraft(
   return (
     active.isOk() &&
     (await ownerOf(session)) === draft.owner &&
-    fingerprint(session, draft.target, draft.after) === draft.fingerprint
+    fingerprint(session, draft.target, draft.after, draft.beatId) ===
+      draft.fingerprint
   );
 }
 /** Returning to a mounted view reads the current source without sending or
@@ -330,8 +429,7 @@ export async function recheckWriting(
     if (!active() || slot.state.get() !== state) return;
     if (!valid) {
       updateWriting(slot, {
-        problem:
-          "The original passage or its ownership has changed. Copy or discard this draft, then select the passage and try again.",
+        problem: changedPassage,
       });
       return;
     }
@@ -365,16 +463,26 @@ export async function applyWriting(
     await slot.operate(async (session) => {
       if (!(await validDraft(session, draft, slot))) {
         updateWriting(slot, {
-          problem:
-            "The original passage or its ownership has changed. Copy or discard this draft, then select the passage and try again.",
+          problem: changedPassage,
         });
         return;
       }
       // No asynchronous gap between this final live check and the mutation.
-      if (fingerprint(session, draft.target, draft.after) !== draft.fingerprint)
+      if (
+        fingerprint(session, draft.target, draft.after, draft.beatId) !==
+        draft.fingerprint
+      ) {
+        updateWriting(slot, { problem: changedPassage });
         return;
+      }
       if (kind === "alternative") {
-        if (!draft.target) return;
+        if (!draft.target) {
+          updateWriting(slot, {
+            problem:
+              "This draft has no passage to keep as an alternative. Insert or copy it instead.",
+          });
+          return;
+        }
         // The controller mutates the retained apparatus before saveWith. Mark
         // this attempt once, so a failed save can only flush those sidecars.
         const result = await offerRewriteAlternative(session, {
@@ -383,8 +491,8 @@ export async function applyWriting(
             draft.alternative = true;
           },
           valid: () =>
-            !slot.invalidated.get() &&
-            fingerprint(session, draft.target, draft.after) ===
+            slot.revision.get() === draft.sourceRevision &&
+            fingerprint(session, draft.target, draft.after, draft.beatId) ===
               draft.fingerprint,
           text: draft.text,
           label: draft.job,
@@ -392,7 +500,12 @@ export async function applyWriting(
         });
         // Adding an inactive version preserves the source but may create its
         // original branch. Capture that identity for a later Insert action.
-        const current = fingerprint(session, draft.target, draft.after);
+        const current = fingerprint(
+          session,
+          draft.target,
+          draft.after,
+          draft.beatId,
+        );
         const sourceOnly = (value: string) => {
           const data = JSON.parse(value) as Record<string, unknown>;
           delete data.branches;
@@ -405,18 +518,30 @@ export async function applyWriting(
             ? "Kept in Outline & versions. Your current text is unchanged."
             : "",
           problem: result.isErr()
-            ? "Could not save this version. Retry to save the same attempt."
+            ? draft.alternative
+              ? "Could not save this version. Retry to save the same attempt."
+              : "reason" in result.error
+                ? result.error.reason
+                : "Could not keep this alternative. The source is not writable."
             : "",
         });
         return;
       }
       const blocks = parseGeneratedText(draft.text);
-      if (!blocks.length) return;
+      if (!blocks.length) {
+        updateWriting(slot, {
+          problem: "The draft contains no insertable text. Copy or discard it.",
+        });
+        return;
+      }
       const index =
         draft.after === null
           ? session.editor.children.length
           : session.editor.children.findIndex((b) => b.id === draft.after) + 1;
-      if (!index && draft.after !== null) return;
+      if (!index && draft.after !== null) {
+        updateWriting(slot, { problem: changedPassage });
+        return;
+      }
       const segment: TElement = {
         type: "ai_segment",
         id: draft.insertionId,

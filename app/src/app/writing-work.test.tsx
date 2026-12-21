@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, okAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
@@ -23,6 +23,7 @@ import {
 } from "./work-guards";
 import {
   applyWriting,
+  captureWritingSelection,
   recheckWriting,
   runWriting,
   updateWriting,
@@ -102,11 +103,19 @@ async function fixture(
       )._unsafeUnwrap();
     }
   }
+  let prepareGate: (() => Promise<void>) | null = null;
   let failing = false;
   let loseAck = false;
   const storage: StorageAdapter = {
     ...base,
     close() {},
+    requests: {
+      ...base.requests,
+      save: (request) =>
+        ResultAsync.fromSafePromise(
+          prepareGate?.() ?? Promise.resolve(),
+        ).andThen(() => base.requests.save(request)),
+    },
     batch: (writes) => {
       if (failing) return errAsync(failure);
       const result = base.batch(writes);
@@ -149,6 +158,7 @@ async function fixture(
     retryDelayMs: 60000,
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
+  const packets: string[] = [];
   let calls = 0;
   let reply = async (_signal?: AbortSignal | null): Promise<Response> =>
     stream();
@@ -164,6 +174,7 @@ async function fixture(
     },
     fetch: async (_url, init) => {
       calls++;
+      packets.push(String(init?.body));
       return reply(init?.signal);
     },
   });
@@ -194,6 +205,10 @@ async function fixture(
     session,
     slot,
     calls: () => calls,
+    packets,
+    gateAssembly: (gate: () => Promise<void>) => {
+      prepareGate = gate;
+    },
     fail: (on: boolean) => {
       failing = on;
     },
@@ -554,8 +569,15 @@ for (const kind of ["loose", "scene", "article"] as const) {
         '[aria-label="Pending document work"] button',
       );
       expect(recovery?.textContent).toContain("Return to Write & revise");
+      expect(recovery?.parentElement?.textContent).toContain(
+        kind === "article" ? "Ada" : "Rain",
+      );
       await act(() => (recovery as HTMLButtonElement).click());
       await until(() => !!host.querySelector(".writing-body"));
+      if (kind === "article") {
+        expect(router.state.location.pathname).toBe("/world");
+        expect(router.state.location.search).toEqual({ at: "actor:person" });
+      }
       expect(
         host
           .querySelector(".writing-body textarea")
@@ -741,4 +763,430 @@ test("World home returns directly to Stop during a held request and Trash expose
   expect(recovery?.querySelector("button")?.textContent).toBe(
     "Discard Write & revise",
   );
+});
+
+async function writingView(f: Awaited<ReturnType<typeof fixture>>) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanups.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  await act(async () => {
+    f.services.documentWork.panels.set(new Map([["doc", 1]]));
+    root.render(
+      <AppProviders services={f.services}>
+        <DocumentTools session={f.session} />
+      </AppProviders>,
+    );
+    await getPassagesController(f.session).ready();
+  });
+  const button = (name: string) => {
+    const found = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === name,
+    );
+    if (!found) throw Error(`Missing button ${name}: ${host.textContent}`);
+    return found;
+  };
+  const select = async (paragraph = 0, start = 0, end = 22) => {
+    await act(async () => {
+      f.session.editor.tf.select({
+        anchor: { path: [paragraph, 0], offset: start },
+        focus: { path: [paragraph, 0], offset: end },
+      });
+      await Promise.resolve();
+    });
+  };
+  return { host, button, select };
+}
+
+for (const clearFirst of [false, true]) {
+  test(`discard selected writing releases guards and sends the visible excerpt only (clear first: ${clearFirst})`, async () => {
+    const f = await fixture();
+    f.slot.discard();
+    updateWriting(f.slot, { job: "Describe" });
+    const view = await writingView(f);
+    await view.select();
+    expect(view.host.querySelector("q")?.textContent).toBe(
+      "Rain tapped the glass.",
+    );
+    expect(f.slot.pending()).toBe(false);
+    if (clearFirst) await act(() => view.button("Clear excerpt").click());
+    await act(() =>
+      updateWriting(f.slot, { direction: "Preserve this direction" }),
+    );
+    await act(() => view.button("Discard writing work").click());
+    expect(view.host.querySelector("q")).toBeNull();
+    expect(f.slot.pending()).toBe(false);
+    expect(preventDeparture(f.services, "leaving this world")).toBeNull();
+    const unload = new Event("beforeunload", { cancelable: true });
+    const stopUnload = protectBrowserUnload(f.services, window);
+    window.dispatchEvent(unload);
+    stopUnload();
+    expect(unload.defaultPrevented).toBe(false);
+    await act(async () => {
+      updateWriting(f.slot, {
+        job: "Describe",
+        direction: "Describe the weather",
+      });
+      await runWriting(f.slot, f.services.generation);
+    });
+    expect(f.packets).toHaveLength(1);
+    expect(f.packets[0]).not.toContain("Excerpt:");
+    expect(view.host.querySelector("q")).toBeNull();
+    expect(view.host.textContent).not.toContain("Keep as alternative");
+  });
+}
+
+test("a collapsed writing tool never captures unrelated selection or overwrites its retained target", async () => {
+  const f = await fixture();
+  f.slot.discard();
+  const view = await writingView(f);
+  await view.select();
+  await act(() => view.button("Clear excerpt").click());
+  await act(() => view.button("Write & revise").click());
+  await view.select(1, 0, 3);
+  expect(f.slot.state.get().excerpt).toBe("");
+  expect(f.slot.pending()).toBe(false);
+  expect(view.host.textContent).not.toContain("· Pending");
+  const unload = new Event("beforeunload", { cancelable: true });
+  const stopUnload = protectBrowserUnload(f.services, window);
+  window.dispatchEvent(unload);
+  stopUnload();
+  expect(unload.defaultPrevented).toBe(false);
+  await act(() => view.button("Write & revise").click());
+  await view.select();
+  await act(() => updateWriting(f.slot, { direction: "Keep this target" }));
+  const retained = structuredClone(f.slot.state.get().selectionStamp);
+  await act(() => view.button("Write & revise · Pending").click());
+  await view.select(1, 0, 3);
+  expect(f.slot.state.get().excerpt).toBe("Rain tapped the glass.");
+  expect(f.slot.state.get().selectionStamp).toEqual(retained);
+  await act(() => view.button("Write & revise · Pending").click());
+  expect(view.host.querySelector("q")?.textContent).toBe(
+    "Rain tapped the glass.",
+  );
+});
+
+for (const range of [false, true]) {
+  for (const reopen of [false, true]) {
+    test(`pre-send ${range ? "block range" : "inline excerpt"} refuses same-ID changes${reopen ? " after reopening" : ""}`, async () => {
+      const f = await fixture();
+      captureWritingSelection(
+        f.slot,
+        f.session,
+        range
+          ? { kind: "blocks", blockIds: ["rain", "end"] }
+          : { kind: "inline", blockId: "rain", startOffset: 0, endOffset: 22 },
+        range
+          ? "Rain tapped the glass.\n\nShe waited."
+          : "Rain tapped the glass.",
+      );
+      f.session.editor.tf.replaceNodes(
+        {
+          type: "p",
+          id: "rain",
+          children: [{ text: "A clear sky over the whole harbor." }],
+        },
+        { at: [0] },
+      );
+      await f.session.flush();
+      if (reopen) {
+        await f.workspace.commands.closeTab("doc");
+        (await f.workspace.commands.openDocument("doc"))._unsafeUnwrap();
+      }
+      await runWriting(f.slot, f.services.generation);
+      expect(f.packets).toHaveLength(0);
+      expect(f.slot.state.get().drafts).toHaveLength(0);
+      expect(f.slot.state.get().problem).toContain(
+        "selected passage has changed",
+      );
+      expect(f.slot.state.get().direction).toBe("Listen closely");
+      expect(
+        (await f.base.annotations.listForDocument("doc"))._unsafeUnwrap(),
+      ).toHaveLength(0);
+    });
+  }
+}
+
+test("visible quote is refused after an edit before sending and stale previews cannot be offered for use", async () => {
+  const f = await fixture();
+  f.slot.discard();
+  updateWriting(f.slot, { job: "Describe", direction: "Keep the direction" });
+  const view = await writingView(f);
+  await view.select();
+  await act(async () => {
+    f.session.editor.tf.replaceNodes(
+      {
+        type: "p",
+        id: "rain",
+        children: [{ text: "A clear sky over the whole harbor." }],
+      },
+      { at: [0] },
+    );
+    await f.session.flush();
+  });
+  expect(view.host.querySelector("q")?.textContent).toBe(
+    "Rain tapped the glass.",
+  );
+  expect(view.button("Describe").disabled).toBe(true);
+  expect(view.host.textContent).toContain("selected passage has changed");
+  await act(() => view.button("Describe").click());
+  expect(f.packets).toHaveLength(0);
+  await act(() => view.button("Clear excerpt").click());
+  await view.select(0, 0, "A clear sky over the whole harbor.".length);
+  await act(async () => {
+    await runWriting(f.slot, f.services.generation);
+  });
+  expect(f.packets[0]).toContain(
+    "Excerpt:\\nA clear sky over the whole harbor.",
+  );
+  await act(async () => {
+    f.session.editor.tf.insertText("Changed ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+    await f.session.flush();
+  });
+  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(view.button("Insert after passage").disabled).toBe(true);
+  expect(f.slot.state.get().direction).toBe("Keep the direction");
+});
+
+test("an edit during delayed assembly refuses the actual outgoing request", async () => {
+  const f = await fixture();
+  captureWritingSelection(
+    f.slot,
+    f.session,
+    { kind: "blocks", blockIds: ["rain"] },
+    "Rain tapped the glass.",
+  );
+  let assembling = false;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  f.gateAssembly(() => {
+    assembling = true;
+    return gate;
+  });
+  const run = runWriting(f.slot, f.services.generation);
+  await until(() => assembling);
+  f.session.editor.tf.replaceNodes(
+    {
+      type: "p",
+      id: "rain",
+      children: [{ text: "A clear sky over the whole harbor." }],
+    },
+    { at: [0] },
+  );
+  await f.session.flush();
+  release();
+  await run;
+  expect(f.packets).toHaveLength(0);
+  expect(f.slot.state.get().drafts).toHaveLength(0);
+  expect(f.slot.state.get().problem).toContain("changed");
+  expect(f.slot.state.get().direction).toBe("Listen closely");
+});
+
+for (const anchored of [false, true]) {
+  test(`Draft beat omits the unrelated hidden excerpt in the UI and outgoing packet (${anchored})`, async () => {
+    const f = await fixture("scene");
+    const c = getPassagesController(f.session);
+    await c.ready();
+    const beat = (
+      await c.createBeat({ name: "Rain arrives" }, anchored ? ["rain"] : [])
+    )._unsafeUnwrap();
+    f.session.editor.tf.replaceNodes(
+      { type: "p", id: "end", children: [{ text: "The pier is empty." }] },
+      { at: [1] },
+    );
+    await f.session.flush();
+    captureWritingSelection(
+      f.slot,
+      f.session,
+      { kind: "blocks", blockIds: ["end"] },
+      "The pier is empty.",
+    );
+    updateWriting(f.slot, { job: "Draft beat", beatId: beat.id });
+    const view = await writingView(f);
+    expect(view.host.querySelector("q")).toBeNull();
+    await act(async () => {
+      await runWriting(f.slot, f.services.generation);
+    });
+    expect(f.packets).toHaveLength(1);
+    expect(f.packets[0]).not.toContain("Excerpt:");
+    expect(f.slot.state.get().drafts[0]?.quote).toBe("");
+    expect(view.host.textContent?.includes("Keep as alternative")).toBe(
+      anchored,
+    );
+    if (!anchored) {
+      const d = f.slot.state.get().drafts[0];
+      if (!d) throw Error("No draft");
+      await act(async () => {
+        await applyWriting(f.slot, d, "alternative");
+      });
+      expect(f.slot.state.get().problem).toContain("no passage");
+      expect(d.alternative).toBe(false);
+    }
+  });
+}
+
+for (const kind of ["scene", "article"] as const) {
+  test(`${kind} creation tolerates bible refresh ahead of the document list, but confirmed orphaning invalidates work`, async () => {
+    const f = await fixture(kind);
+    const fresh = { id: "fresh", title: "New writing", content, updatedAt: 1 };
+    if (kind === "scene")
+      (await addSceneWithDocument(f.base, fresh))._unsafeUnwrap();
+    else {
+      (await f.base.documents.save(fresh))._unsafeUnwrap();
+      (
+        await executeStoryCommand(f.base, {
+          type: "setArticleDocument",
+          ref: { kind: "actor", id: "person" },
+          documentId: "fresh",
+        })
+      )._unsafeUnwrap();
+    }
+    const slot = writingSlot(f.services.documentWork, "fresh");
+    updateWriting(slot, { job: "Describe", direction: "A new scene" });
+    await f.services.bible.refresh();
+    expect(f.workspace.documents.get().some((d) => d.id === "fresh")).toBe(
+      false,
+    );
+    expect(slot.availability.get()).toBe("available");
+    expect(slot.invalidated.get()).toBe(false);
+    await f.workspace.refreshDocuments();
+    await runWriting(slot, f.services.generation);
+    expect(f.calls()).toBe(1);
+    (await f.base.documents.delete("fresh"))._unsafeUnwrap();
+    await f.workspace.refreshDocuments();
+    expect(slot.availability.get()).toBe("missing");
+    expect(slot.invalidated.get()).toBe(true);
+    slot.discard();
+    expect(slot.pending()).toBe(false);
+    expect(slot.invalidated.get()).toBe(false);
+  });
+}
+
+test("discarding all work before Trash leaves an idle slot ready for a fresh request after restore", async () => {
+  const f = await fixture("scene");
+  await draft(f);
+  f.slot.discard();
+  await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
+  expect(f.slot.invalidated.get()).toBe(false);
+  await f.services.trash.restore({ kind: "scene", id: "doc" });
+  expect(f.slot.invalidated.get()).toBe(false);
+  updateWriting(f.slot, { job: "Describe", direction: "Fresh direction" });
+  await draft(f);
+  expect(f.calls()).toBe(2);
+});
+
+test("per-draft discard after restore permits a fresh request without another discard, while retained old drafts refuse both uses", async () => {
+  const f = await fixture("scene");
+  const old = await draft(f);
+  await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
+  await f.services.trash.restore({ kind: "scene", id: "doc" });
+  for (const action of ["insert", "alternative"] as const) {
+    await applyWriting(f.slot, old, action);
+    expect(f.slot.state.get().problem).toContain("changed");
+  }
+  const reopened = (
+    await f.workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  const view = await writingView({ ...f, session: reopened });
+  await act(() => view.button("Discard").click());
+  expect(f.slot.invalidated.get()).toBe(false);
+  expect(f.slot.state.get().excerpt).toBe("");
+  expect(f.slot.state.get().direction).toBe("Listen closely");
+  expect(view.button("Describe").disabled).toBe(false);
+  await act(async () => {
+    await runWriting(f.slot, f.services.generation);
+  });
+  expect(f.calls()).toBe(2);
+  const fresh = f.slot.state.get().drafts[0];
+  if (!fresh) throw Error("No fresh draft");
+  await act(async () => {
+    await applyWriting(f.slot, old, "insert");
+  });
+  expect(old.inserted).toBe(false);
+  await act(async () => {
+    await applyWriting(f.slot, fresh, "insert");
+  });
+  expect(fresh.inserted).toBe(true);
+});
+
+test("pre-mutation Keep refusal reports mixed beat assignments without promising a save retry", async () => {
+  const f = await fixture("scene");
+  const c = getPassagesController(f.session);
+  await c.ready();
+  (await c.createBeat({ name: "First" }, ["rain"]))._unsafeUnwrap();
+  (await c.createBeat({ name: "Second" }, ["end"]))._unsafeUnwrap();
+  captureWritingSelection(
+    f.slot,
+    f.session,
+    { kind: "blocks", blockIds: ["rain", "end"] },
+    "Rain tapped the glass.\n\nShe waited.",
+  );
+  const d = await draft(f);
+  await applyWriting(f.slot, d, "alternative");
+  expect(d.alternative).toBe(false);
+  expect(f.slot.state.get().problem).toContain("different beat assignments");
+  expect(f.slot.state.get().problem).not.toContain("Retry to save");
+  expect(c.state.get().branches).toHaveLength(0);
+});
+
+test("a pre-send block range cannot silently follow reordered unchanged blocks", async () => {
+  const f = await fixture();
+  captureWritingSelection(
+    f.slot,
+    f.session,
+    { kind: "blocks", blockIds: ["rain", "end"] },
+    "Rain tapped the glass.\n\nShe waited.",
+  );
+  f.session.editor.tf.moveNodes({ at: [1], to: [0] });
+  await f.session.flush();
+  await runWriting(f.slot, f.services.generation);
+  expect(f.packets).toHaveLength(0);
+  expect(f.slot.state.get().problem).toContain("changed");
+});
+
+test("Keep reports a change during asynchronous apparatus setup as a refusal before mutation", async () => {
+  const f = await fixture();
+  const d = await draft(f);
+  const c = getPassagesController(f.session);
+  const offer = c.offerRewrite;
+  c.offerRewrite = (options) => {
+    f.session.editor.tf.insertText("Changed ", {
+      at: { path: [0, 0], offset: 0 },
+    });
+    return offer(options);
+  };
+  await applyWriting(f.slot, d, "alternative");
+  expect(d.alternative).toBe(false);
+  expect(f.slot.state.get().problem).toContain("changed");
+  expect(f.slot.state.get().problem).not.toContain("Retry to save");
+  expect(c.state.get().branches).toHaveLength(0);
+});
+
+test("a fresh request after restoration does not authorize an old draft retained alongside it", async () => {
+  const f = await fixture("scene");
+  const old = await draft(f);
+  await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
+  await f.services.trash.restore({ kind: "scene", id: "doc" });
+  updateWriting(f.slot, {
+    excerpt: "",
+    selection: null,
+    selectionStamp: null,
+    direction: "Fresh restored writing",
+  });
+  const fresh = await draft(f);
+  expect(f.slot.state.get().drafts).toHaveLength(2);
+  for (const kind of ["insert", "alternative"] as const)
+    await applyWriting(f.slot, old, kind);
+  expect(old.inserted).toBe(false);
+  expect(old.alternative).toBe(false);
+  await applyWriting(f.slot, fresh, "insert");
+  expect(fresh.inserted).toBe(true);
+  expect(f.calls()).toBe(2);
 });

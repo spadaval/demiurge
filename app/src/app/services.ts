@@ -177,16 +177,17 @@ export async function createAppServices(
       !appUpdate.state.get().reloading &&
       workspace.connection.status.get().kind === "open",
   });
-  const reconcileWork = () => {
+  const reconcileWork = (confirmMissing: boolean) => {
     const state = bible.state.get();
     if (state.kind !== "ready" || bible.error.get()) return;
     documentWork.reconcile(
       trashedDocuments(state.story),
       new Set(workspace.documents.get().map((d) => d.id)),
+      confirmMissing,
     );
   };
-  bible.state.subscribe(reconcileWork);
-  workspace.documents.subscribe(reconcileWork);
+  bible.state.subscribe(() => reconcileWork(false));
+  workspace.documents.subscribe(() => reconcileWork(true));
   const services: AppServices = {
     documentWork,
     processScratchpad: createScratchpadProcess({

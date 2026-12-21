@@ -77,7 +77,7 @@ export function DocumentTools({
       {session &&
         [
           <Passages key="outline" session={session} />,
-          <WritingTools key="write" session={session} />,
+          <WritingTools key="write" session={session} active={active === 1} />,
           <Sources key="links" session={session} />,
           <Review key="review" session={session} />,
         ].map((tool, i) => (
