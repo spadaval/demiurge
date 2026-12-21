@@ -11,6 +11,8 @@ import { Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
+import type { ArticleSubject } from "./article-drafts";
+import { describeCommandError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import type {
   RemovalBlocker,
@@ -211,42 +213,96 @@ function TrashRow({
   );
 }
 
-/** The actions that settle one blocker, shown beside a refused removal. */
-function BlockerActions({ blocker }: { blocker: RemovalBlocker }) {
-  const { articles, titleDrafts } = useServices();
-  switch (blocker.kind) {
-    case "summary":
-      return blocker.saving ? null : (
-        <>
-          <button
-            type="button"
-            className="button"
-            onClick={() => void articles.saveSummary(blocker.subject)}
-          >
-            Save summary
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => articles.summary(blocker.subject).discard()}
-          >
-            Discard summary
-          </button>
-        </>
-      );
-    case "title":
-      return (
-        <button
-          type="button"
-          className="button"
-          onClick={() => titleDrafts.of(blocker.key).discard()}
-        >
-          Discard edited title
-        </button>
-      );
-    case "plan":
-      return null;
-  }
+/** Drafts can be edited from another pane or outlive the originating tab.
+ * Keep the refusal and its actions tied to the live draft. */
+function SummaryBlocker({
+  subject,
+  onSettled,
+}: {
+  subject: ArticleSubject;
+  onSettled: () => void;
+}) {
+  const { articles } = useServices();
+  const draft = articles.summary(subject);
+  const { dirty, saving, problem } = useStore(draft.state);
+  if (!dirty && !saving) return null;
+  return (
+    <>
+      <p className="save-problem" role={saving ? "status" : "alert"}>
+        {saving
+          ? "Saving summary…"
+          : problem
+            ? `Not moved. Summary not saved. ${problem} Save again or discard the summary.`
+            : "Not moved. Save or discard its unfinished summary first."}
+      </p>
+      <button
+        type="button"
+        className="button"
+        aria-disabled={saving || undefined}
+        onClick={() => {
+          if (saving) return;
+          void articles.saveSummary(subject).then(() => {
+            if (!draft.state.get().dirty) onSettled();
+          });
+        }}
+      >
+        {saving ? "Saving…" : "Save summary"}
+      </button>
+      <button
+        type="button"
+        className="button"
+        disabled={saving}
+        onClick={() => {
+          draft.discard();
+          onSettled();
+        }}
+      >
+        Discard summary
+      </button>
+    </>
+  );
+}
+
+function TitleBlocker({
+  draftKey,
+  onSettled,
+}: {
+  draftKey: string;
+  onSettled: () => void;
+}) {
+  const { titleDrafts } = useServices();
+  const draft = titleDrafts.of(draftKey);
+  const { problem } = useStore(draft.state);
+  if (!draft.hasPending()) return null;
+  return (
+    <>
+      <p className="save-problem" role="alert">
+        Not moved. {problem && describeCommandError(problem)} Save or discard
+        its edited title first.
+      </p>
+      <button
+        type="button"
+        className="button"
+        onClick={() => {
+          draft.discard();
+          onSettled();
+        }}
+      >
+        Discard edited title
+      </button>
+    </>
+  );
+}
+
+function PlanBlocker({ sceneId }: { sceneId: string }) {
+  const { sidebar } = useServices();
+  const { planTarget } = useStore(sidebar);
+  if (planTarget?.kind !== "scene" || planTarget.id !== sceneId) return null;
+  return (
+    <p className="save-problem" role="alert">
+      Not moved. Save or cancel the scene’s plan in the sidebar first.
+    </p>
+  );
 }
 
 /**
@@ -265,14 +321,33 @@ export function TrashConfirm({
   onCancel(): void;
   onRemoved(): void;
 }) {
-  const { trash } = useServices();
+  const { trash, articles } = useServices();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<RemovalProblem | null>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const labelId = useId();
   useEffect(() => confirm.current?.focus(), []);
+  const focusRetry = () => {
+    const active = document.activeElement;
+    const button = confirm.current;
+    if (
+      !active ||
+      active === document.body ||
+      !active.isConnected ||
+      button?.closest("fieldset")?.contains(active)
+    )
+      button?.focus();
+  };
   const run = async () => {
-    if (pending) return;
+    if (
+      pending ||
+      problem?.blockers.some(
+        (b) =>
+          b.kind === "summary" &&
+          articles.summary(b.subject).state.get().saving,
+      )
+    )
+      return;
     setPending(true);
     const result = await trash.remove(target, name);
     setPending(false);
@@ -281,23 +356,17 @@ export function TrashConfirm({
       return;
     }
     setProblem(result.problem);
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected)
-      confirm.current?.focus();
+    focusRetry();
   };
   return (
     <fieldset
       className="trash-confirm"
       aria-labelledby={labelId}
       onKeyDown={(event) => {
-        if (
-          event.key === "Escape" &&
-          !event.nativeEvent.isComposing &&
-          !pending
-        ) {
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
-          onCancel();
+          if (!pending) onCancel();
         }
       }}
     >
@@ -305,15 +374,35 @@ export function TrashConfirm({
         Move “{name}” to Trash? Its prose, links and place are kept, and Trash
         can restore it.
       </p>
-      {problem && (
+      {problem && !problem.blockers.length && (
         <p className="save-problem" role="alert">
           Not moved. {problem.message}
         </p>
       )}
       <div className="trash-confirm-actions">
-        {problem?.blockers.map((blocker) => (
-          <BlockerActions key={blockerKey(blocker)} blocker={blocker} />
-        ))}
+        {problem?.blockers.map((blocker) => {
+          const key = blockerKey(blocker);
+          switch (blocker.kind) {
+            case "summary":
+              return (
+                <SummaryBlocker
+                  key={key}
+                  subject={blocker.subject}
+                  onSettled={focusRetry}
+                />
+              );
+            case "title":
+              return (
+                <TitleBlocker
+                  key={key}
+                  draftKey={blocker.key}
+                  onSettled={focusRetry}
+                />
+              );
+            default:
+              return <PlanBlocker key={key} sceneId={target.id} />;
+          }
+        })}
         <button
           type="button"
           className="button trash-confirm-button"
@@ -356,7 +445,8 @@ export function MoveToTrash({
   /** What it is, after "Move": "scene", "article", "draft". */
   children?: ReactNode;
 }) {
-  const { workspace } = useServices();
+  const { workspace, trash } = useServices();
+  const notice = useStore(trash.notice);
   const [step, setStep] = useState<"idle" | "confirm" | "done">("idle");
   const trigger = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -367,7 +457,7 @@ export function MoveToTrash({
     }
   }, [step]);
   if (workspace.readOnly) return null;
-  if (step === "done")
+  if (step === "done" && notice && trashKey(notice.target) === trashKey(target))
     return <output className="trash-moved">Moved to Trash.</output>;
   if (step === "confirm")
     return (

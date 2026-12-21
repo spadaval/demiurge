@@ -699,74 +699,103 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
   expect(services.workspace.loaded.get().has("loose")).toBe(false);
 });
 
-test("a failed summary save with its tab closed refuses removal until the summary is saved or discarded", async () => {
-  const memory = reopenable();
-  await seed(memory);
-  const { view, services, router } = await renderWorld(memory);
-  await act(() =>
-    router.navigate({ to: "/world", search: { at: "entity:saltcombe" } }),
-  );
-  await until(
-    () => view.querySelector(".article-summary textarea") !== null,
-    "the summary",
-  );
-  const summary = view.querySelector<HTMLTextAreaElement>(
-    ".article-summary textarea",
-  );
-  if (!summary) throw new Error("No summary");
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    "value",
-  )?.set;
-  await act(async () => {
-    setter?.call(summary, "A harbour town");
-    summary.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  const batch = memory.batch;
-  memory.batch = () => failure("summary rejected");
-  await click(button(view, "Save summary"));
-  await until(
-    () => services.articles.summary(PLACE).state.get().problem !== null,
-    "the refusal",
-  );
-  memory.batch = batch;
-  await click(labelled(view, "Close Saltcombe"));
-  await until(
-    () => view.querySelector(".article-summary") === null,
-    "the tab to close",
-  );
+for (const resolution of ["save", "discard"] as const)
+  test(`a refused summary on a closed article shows retry progress and failure until ${resolution}`, async () => {
+    const memory = reopenable();
+    await seed(memory);
+    const { view, services, router } = await renderWorld(memory);
+    await act(() =>
+      router.navigate({ to: "/world", search: { at: "entity:saltcombe" } }),
+    );
+    await until(
+      () => view.querySelector(".article-summary textarea") !== null,
+      "the summary",
+    );
+    const summary = view.querySelector<HTMLTextAreaElement>(
+      ".article-summary textarea",
+    );
+    if (!summary) throw new Error("No summary");
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    await act(async () => {
+      setter?.call(summary, "A harbour town");
+      summary.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const batch = memory.batch;
+    memory.batch = () => failure("summary rejected");
+    await click(button(view, "Save summary"));
+    await until(
+      () => services.articles.summary(PLACE).state.get().problem !== null,
+      "the refusal",
+    );
+    memory.batch = batch;
+    await click(labelled(view, "Close Saltcombe"));
+    await until(
+      () => view.querySelector(".article-summary") === null,
+      "the tab to close",
+    );
 
-  // From the Wiki tree, with nothing of the article open.
-  await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
-  await click(labelled(view, "More actions for Saltcombe"));
-  await click(labelled(view, "Move to Trash Saltcombe"));
-  await confirmRemoval(view, "Saltcombe");
-  await until(
-    () => view.querySelector(".trash-confirm .save-problem") !== null,
-    "the refusal",
-  );
-  expect(view.querySelector(".trash-confirm .save-problem")?.textContent).toBe(
-    "Not moved. Save or discard its unfinished summary first.",
-  );
-  expect(inTrash(await stored(memory), PLACE)).toBe(false);
-  // Focus stays on the confirmation, now Try again.
-  expect(document.activeElement?.textContent).toBe("Try again");
-  await click(
-    button(view.querySelector(".trash-confirm") ?? view, "Discard summary"),
-  );
-  expect(services.articles.hasPending()).toBe(false);
-  await click(button(view, "Try again"));
-  await until(
-    () =>
-      view
-        .querySelector(".wiki-outcome")
-        ?.textContent?.includes("Moved “Saltcombe” to Trash") ?? false,
-    "the removal",
-  );
-  expect(inTrash(await stored(memory), PLACE)).toBe(true);
-  expect(preventSwitch(services)).toBeNull();
-  expect(services.workspace.hasUnsavedChanges()).toBe(false);
-});
+    // From the Wiki tree, with nothing of the article open.
+    await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
+    await click(labelled(view, "More actions for Saltcombe"));
+    await click(labelled(view, "Move to Trash Saltcombe"));
+    await confirmRemoval(view, "Saltcombe");
+    await until(
+      () => view.querySelector(".trash-confirm .save-problem") !== null,
+      "the refusal",
+    );
+    expect(
+      view.querySelector(".trash-confirm .save-problem")?.textContent,
+    ).toContain("summary rejected");
+    expect(inTrash(await stored(memory), PLACE)).toBe(false);
+    // Focus stays on the confirmation, now Try again.
+    expect(document.activeElement?.textContent).toBe("Try again");
+    const form = view.querySelector(".trash-confirm");
+    if (!form) throw new Error("No confirmation");
+    const gate = Promise.withResolvers<void>();
+    memory.batch = () =>
+      ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+        failure("retry refused"),
+      );
+    await click(button(form, "Save summary"));
+    expect(form.textContent).toContain("Saving");
+    expect(button(form, "Discard summary").disabled).toBe(true);
+    gate.resolve();
+    await until(
+      () => form.textContent?.includes("retry refused") ?? false,
+      "inline retry failure",
+    );
+    expect(services.articles.hasPending()).toBe(true);
+    memory.batch = batch;
+    const settleDraft = button(
+      form,
+      resolution === "save" ? "Save summary" : "Discard summary",
+    );
+    settleDraft.focus();
+    await click(settleDraft);
+    await until(() => !services.articles.hasPending(), "summary settled");
+    expect(form.querySelector('[role="alert"]')).toBeNull();
+    expect(form.textContent).not.toContain("Discard summary");
+    expect(document.activeElement).toBe(button(form, "Try again"));
+    expect(
+      (await stored(memory)).entities.find((e) => e.id === "saltcombe")
+        ?.summary,
+    ).toBe(resolution === "save" ? "A harbour town" : undefined);
+    expect(services.articles.hasPending()).toBe(false);
+    await click(button(view, "Try again"));
+    await until(
+      () =>
+        view
+          .querySelector(".wiki-outcome")
+          ?.textContent?.includes("Moved “Saltcombe” to Trash") ?? false,
+      "the removal",
+    );
+    expect(inTrash(await stored(memory), PLACE)).toBe(true);
+    expect(preventSwitch(services)).toBeNull();
+    expect(services.workspace.hasUnsavedChanges()).toBe(false);
+  });
 
 for (const mode of ["held", "failed"] as const)
   test(`with the refresh after a removal ${mode}, no editor of the article accepts writing in any pane, and nothing blocks departure`, async () => {
@@ -856,6 +885,82 @@ for (const mode of ["held", "failed"] as const)
       "the prose to take writing",
     );
   });
+
+test("after a failed marker read, a restore elsewhere releases both the held editor and future sessions", async () => {
+  const memory = createMemoryStorage();
+  await seed(memory);
+  const held = heldAfterMarker(memory, "failed");
+  const { services } = await renderWorld(held.storage);
+  const { workspace, trash, bible } = services;
+  const lease = workspace.hold("doc-mara");
+  const original = (await lease.session)._unsafeUnwrap();
+  await act(async () => {
+    expect((await trash.remove(MARA, "Mara")).ok).toBe(true);
+    await bible.refresh();
+  });
+  expect(bible.error.get()).not.toBeNull();
+  expect(isEditorSuspended(original.editor)).toBe(true);
+  (
+    await executeStoryCommand(memory, { type: "restoreActor", id: "mara" })
+  )._unsafeUnwrap();
+  held.release();
+  await act(() => bible.refresh());
+  expect(trash.suspended.get().size).toBe(0);
+  expect(isEditorSuspended(original.editor)).toBe(false);
+  expect(trash.notice.get()).toBeNull();
+  await act(() => lease.release());
+  await act(async () => {
+    const current = (
+      await workspace.commands.openDocument("doc-mara")
+    )._unsafeUnwrap();
+    expect(current).not.toBe(original);
+    expect(isEditorSuspended(current.editor)).toBe(false);
+    current.editor.tf.select({ path: [0, 0], offset: 0 });
+    current.editor.tf.insertText("Back. ");
+    await current.flush();
+  });
+  expect(
+    (await memory.documents.load("doc-mara"))._unsafeUnwrap().content,
+  ).toEqual(paragraph("Back. A ferrywoman."));
+});
+
+test("Escape during a Wiki removal preserves its error, retry and focus", async () => {
+  const memory = reopenable();
+  await seed(memory);
+  const { view } = await renderWorld(memory);
+  await until(() => !!view.querySelector(".wiki-tree"), "the tree");
+  await click(labelled(view, "More actions for Mara"));
+  await click(labelled(view, "Move to Trash Mara"));
+  const gate = Promise.withResolvers<void>();
+  const batch = memory.batch;
+  memory.batch = (writes) =>
+    writesMarker(writes)
+      ? ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+          failure("marker denied"),
+        )
+      : batch(writes);
+  await confirmRemoval(view, "Mara");
+  const pending = button(view, "Moving…");
+  const escapeKey = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    pending.dispatchEvent(escapeKey);
+  });
+  gate.resolve();
+  expect(escapeKey.defaultPrevented).toBe(true);
+  expect(pending.isConnected).toBe(true);
+  await until(
+    () =>
+      view
+        .querySelector(".trash-confirm")
+        ?.textContent?.includes("marker denied") ?? false,
+    "rollback error",
+  );
+  expect(document.activeElement).toBe(button(view, "Try again"));
+});
 
 test("a failed removal rolls back with the kept article tab, its selected document preview, content, editing and focus", async () => {
   const memory = reopenable();
@@ -1043,7 +1148,15 @@ test("an article's first prose is saved before its removal, and an unsaved title
       { kind: "title", key: "article:object:lamp" },
     ]);
   }
-  await act(async () => title.discard());
+  await click(button(view, "Move article to Trash"));
+  await confirmRemoval(view, "Brass lamp");
+  await until(
+    () => view.textContent?.includes("Discard edited title") ?? false,
+    "title refusal",
+  );
+  await click(button(view, "Discard edited title"));
+  expect(view.querySelector(".trash-confirm [role=alert]")).toBeNull();
+  expect(view.textContent).not.toContain("Discard edited title");
   await act(async () => {
     expect((await services.trash.remove(LAMP, "Brass lamp")).ok).toBe(true);
   });

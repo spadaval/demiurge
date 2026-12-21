@@ -323,6 +323,10 @@ export function createTrash(input: TrashInput) {
   let reads = 0;
 
   const publish = () => suspended.set(new Set(counts.keys()));
+  const clearNotice = (target: TrashIdentity) => {
+    const shown = notice.get();
+    if (shown && trashKey(shown.target) === trashKey(target)) notice.set(null);
+  };
 
   const hold = (target: TrashIdentity): Hold => {
     const keys = new Set<string>();
@@ -357,14 +361,21 @@ export function createTrash(input: TrashInput) {
         publish();
       },
       committed() {
-        const check = () => {
+        // The current reading can predate the commit. Only a new successful
+        // read (serialized with the write) can establish that a restore took
+        // place, even when the read of the removal itself failed.
+        const current = bible.state.get();
+        if (current.kind === "ready" && inTrash(current.story, target))
+          self.releaseViews();
+        stopReading = bible.state.subscribe(() => {
           const state = bible.state.get();
           if (state.kind !== "ready") return;
           if (inTrash(state.story, target)) self.releaseViews();
-          else if (!views) self.release();
-        };
-        stopReading = bible.state.subscribe(check);
-        check();
+          else {
+            self.release();
+            clearNotice(target);
+          }
+        });
       },
       releaseViews() {
         if (!views) return;
@@ -577,8 +588,7 @@ export function createTrash(input: TrashInput) {
       if (result.isErr()) return { ok: false, message: message(result.error) };
     }
     releaseTarget(target);
-    const shown = notice.get();
-    if (shown && trashKey(shown.target) === trashKey(target)) notice.set(null);
+    clearNotice(target);
     if (already || target.kind === "document")
       await workspace.refreshDocuments();
     await refresh();

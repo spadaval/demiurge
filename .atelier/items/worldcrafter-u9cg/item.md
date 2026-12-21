@@ -53,3 +53,11 @@ In isolated Chromium worlds at 320, 860 and 1,400px, used the keyboard to cancel
 At all three widths, held the read after removing an open article, refused a failed summary's removal and aborted a marker write with a kept article and active document preview. No stale typing reached storage, the summary stayed reachable, and rollback preserved selection of the preview and focus on retry. Checked stale links and active lists with nine markers, partial records and late prose. App tests cover reader tabs, concurrent edits, held sessions, retry, stale restore, active lookup and model context.
 
 In app, bun run check passed TypeScript, Biome and 2,562 tests across 132 files. The browser fixtures simulate storage failures and missing records. Physical phones, live sync and deployed service workers remain unverified. The density of the mobile list and prominence of removal controls remain visual judgments.
+
+### First review follow-up
+
+All three findings reproduced. A failed read could leave the article locked after a restore elsewhere. The hold now distinguishes the potentially old reading at commit from each subsequent successful read. The story store serializes reads with removal. Seeing the active identity again releases the old editor and stops suspending new sessions, even if the views never saw the marker.
+
+The Wiki confirmation now follows live title, summary and plan drafts. A repeated save failure shows its reason in place even with the article closed. Saving or discarding clears the warning and returns focus to Try again. Escape stays inside the confirmation while removal runs, so an aborted write still has a focus target and a visible retry.
+
+At 320, 860 and 1,400px in Chromium, blocked the reads after moving Ivo to Trash, simulated a restore by removing only his marker in an isolated test database, then used Try again. Verified that a new sentence committed to the same document alongside the original. Also held a summary retry, failed it again, saved from the confirmation, and pressed Escape during a separate removal that failed. Recovery controls fit the drawer and kept keyboard focus. All 21 reload and restore cycles and the earlier failure and visibility checks passed again. The full app check passed TypeScript, Biome and 2,565 tests across 132 files.
