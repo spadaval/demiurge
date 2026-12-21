@@ -452,6 +452,46 @@ describe("opening evidence uses chronology, never display ranks", () => {
     expect(row(uncertain)?.status).toBe("Opening knowledge uncertain");
   });
 
+  test("an earlier start cannot establish when a containing event ended", () => {
+    const story = run(
+      base,
+      { type: "addEvent", id: "storm", label: "Storm", summary: "" },
+      {
+        type: "constrain",
+        id: "inside",
+        a: "wreck",
+        b: "storm",
+        relation: "during",
+      },
+    );
+    // The wreck is over at opening, but the storm could still be raging.
+    const check = sceneCheck(story, "flashback");
+    expect(check?.happened.map((e) => e.id)).toEqual(["wreck"]);
+    expect(check?.uncertainEvents.map((e) => e.id)).toEqual(["storm"]);
+
+    // The upper bound of [0, 2) excludes the opening instant at 2.
+    const finished = run(story, {
+      type: "setPosition",
+      event: "storm",
+      frame: "world",
+      position: { start: 0, end: 2 },
+    });
+    const earlier = sceneCheck(finished, "flashback");
+    expect(earlier?.uncertainEvents).toEqual([]);
+    expect(earlier?.happened.some((e) => e.id === "storm")).toBe(true);
+
+    const ongoing = run(story, {
+      type: "constrain",
+      id: "still-raging",
+      a: "discovery",
+      b: "storm",
+      relation: "during",
+    });
+    const overlap = sceneCheck(ongoing, "flashback");
+    expect(overlap?.uncertainEvents).toEqual([]);
+    expect(overlap?.happened.map((e) => e.id)).toEqual(["wreck"]);
+  });
+
   test("nested during constraints establish an opening regardless of label or depict order", () => {
     const story = run(
       { ...tracked, timeline: { ...tracked.timeline, positions: [] } },

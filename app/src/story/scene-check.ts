@@ -87,13 +87,18 @@ export function sceneCheck(source: Story, sceneId: string) {
   const viewpoint = story.actors.find((a) => a.id === scene.viewpoint);
   // Reuse the shared typed learning sources, but prove their story-time
   // boundaries. Never use manuscript position or display ranks as evidence.
-  const prior = (ids: readonly string[]) => {
-    if (!opens || ids.length === 0) return "uncertain";
-    const orders = ids.map((id) => pointOrder(id, opens, "end"));
-    if (orders.every((o) => o === "before")) return "holds";
-    if (orders.some((o) => ["same", "after", "same_or_after"].includes(o)))
-      return "later";
+  const completion = (id: string) => {
+    if (!opens) return "uncertain";
+    const order = pointOrder(id, opens, "end");
+    if (order === "before") return "before";
+    if (["same", "after", "same_or_after"].includes(order)) return "atOrAfter";
     return "uncertain";
+  };
+  const prior = (ids: readonly string[]) => {
+    if (ids.length === 0) return "uncertain";
+    const times = ids.map(completion);
+    if (times.every((time) => time === "before")) return "holds";
+    return times.includes("atOrAfter") ? "later" : "uncertain";
   };
   const presence =
     (possible: boolean) => (id: string, ids: readonly string[]) => {
@@ -199,6 +204,15 @@ export function sceneCheck(source: Story, sceneId: string) {
         .map((turn) => [viewpointTurnKey(turn), turn]),
     ).values(),
   ].sort((a, b) => (places.get(a.event) ?? 0) - (places.get(b.event) ?? 0));
+  // Both lists answer whether the event finished before opening. An
+  // earlier start alone leaves the end of a containing event uncertain.
+  const happened: typeof events = [];
+  const uncertainEvents: typeof events = [];
+  for (const event of events) {
+    const timing = completion(event.id);
+    if (timing === "before") happened.push(event);
+    if (timing === "uncertain") uncertainEvents.push(event);
+  }
   return {
     story,
     scene,
@@ -206,16 +220,8 @@ export function sceneCheck(source: Story, sceneId: string) {
     opens,
     viewpoint,
     timeProblems: chronology.problems,
-    happened: opens
-      ? events.filter(
-          (e) => compareEvents(chronology, e.id, opens) === "before",
-        )
-      : [],
-    uncertainEvents: events.filter(
-      (e) =>
-        !opens ||
-        ["unordered", "contradictory"].includes(startOrder(e.id, opens)),
-    ),
+    happened,
+    uncertainEvents,
     depicted: events.filter((e) => scene.depicts.includes(e.id)),
     before,
     telling,

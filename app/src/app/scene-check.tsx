@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { validateDocument } from "~/content/schema";
 import { tellingWords } from "~/story/learning";
 import { formatRef, refKey } from "~/story/refs";
@@ -7,8 +7,7 @@ import { sceneCheck, viewpointTurnKey } from "~/story/scene-check";
 import { sceneOfDocument } from "~/story/scenes";
 import type { Ref, Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
-import { worldTab } from "~/workspace/tabs";
-import { useOpenBeside } from "./beside";
+import { PaneIdContext } from "./beside";
 import { useServices, useStore } from "./hooks";
 import {
   type Beat,
@@ -18,8 +17,8 @@ import {
 
 /** A writing-head link, shared by writers, readers and split-pane mirrors. */
 export function SceneCheckLink({ documentId }: { documentId: string }) {
-  const openBeside = useOpenBeside();
-  const { bible } = useServices();
+  const paneId = use(PaneIdContext);
+  const { bible, workspace } = useServices();
   const reading = useStore(bible.state);
   const scene =
     reading.kind === "ready"
@@ -40,8 +39,9 @@ export function SceneCheckLink({ documentId }: { documentId: string }) {
           event.shiftKey
         )
           return;
-        event.preventDefault();
-        openBeside(worldTab(formatRef({ kind: "scene", id: scene.id })), true);
+        // Mirror focus waits for activation. Let Link push the URL so Back
+        // returns to the prose instead of skipping the document.
+        if (paneId !== undefined) workspace.commands.focusPane(paneId);
       }}
     >
       At this point

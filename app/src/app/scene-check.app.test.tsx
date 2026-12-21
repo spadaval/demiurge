@@ -154,6 +154,18 @@ async function openCheck(view: HTMLElement) {
   await settle();
 }
 
+async function checkHistory(
+  router: ReturnType<typeof createAppRouter>,
+  pane: Element,
+) {
+  await act(async () => router.history.back());
+  await until(() => pane.querySelector(".scene-check-link") !== null);
+  expect(router.state.location.pathname).toBe("/doc/prose");
+  await act(async () => router.history.forward());
+  await until(() => pane.querySelector(".scene-check") !== null);
+  expect(router.state.location.pathname).toBe("/world");
+}
+
 for (const readOnly of [false, true]) {
   test(`a planned scene check is on demand without creating a session or document (${readOnly ? "reader" : "writer"})`, async () => {
     const storage = await seed();
@@ -181,7 +193,11 @@ for (const readOnly of [false, true]) {
 
   test(`writing links to the same check, without a fifth tool (${readOnly ? "reader" : "writer"})`, async () => {
     const storage = await seed();
-    const { view, requests } = await render(storage, "/doc/prose", readOnly);
+    const { view, requests, router } = await render(
+      storage,
+      "/doc/prose",
+      readOnly,
+    );
     expect(view.querySelectorAll(".document-toolbar > button").length).toBe(
       readOnly ? 0 : 4,
     );
@@ -210,6 +226,7 @@ for (const readOnly of [false, true]) {
       "reveals A differently worded discovery",
     );
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+    await checkHistory(router, view);
     expect(requests()).toBe(0);
   });
 }
@@ -222,7 +239,10 @@ for (const activation of [
 ] as const) {
   test(`mirror ${activation} preserves its link until activation and opens in the intended pane`, async () => {
     const storage = await seed();
-    const { view, workspace, requests } = await render(storage, "/doc/prose");
+    const { view, workspace, requests, router } = await render(
+      storage,
+      "/doc/prose",
+    );
     await act(async () =>
       view.querySelector<HTMLButtonElement>(".split-right")?.click(),
     );
@@ -298,6 +318,8 @@ for (const activation of [
       "Typed disclosures and withheld material",
     );
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
+    if (activation === "click" || activation === "keyboard")
+      await checkHistory(router, origin);
     expect(requests()).toBe(0);
   });
 }
