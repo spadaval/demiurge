@@ -9,6 +9,7 @@ import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
+import { createWriting } from "~/workspace/writing";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
@@ -121,6 +122,21 @@ export async function createAppServices(
   });
   const titleDrafts = createTitleDrafts();
   const articleDrafts = createArticleDrafts(bible, workspace);
+  const writing = createWriting({
+    workspace,
+    bible,
+    articleDrafts,
+    version: input.history?.active ?? "main",
+    ...(input.history?.store
+      ? {
+          currentVersion: async () => {
+            const result = await input.history?.store?.state();
+            return result?.isOk() ? result.value.catalog.active : null;
+          },
+        }
+      : {}),
+  });
+  await writing.refresh();
   const scratchpad = createScratchpad(bible, workspace);
   const home = createWorldHome({
     name: input.environment.worldName,
@@ -190,6 +206,7 @@ export async function createAppServices(
   workspace.documents.subscribe(() => reconcileWork(true));
   const services: AppServices = {
     documentWork,
+    writing,
     processScratchpad: createScratchpadProcess({
       reviews,
       profile: agent,

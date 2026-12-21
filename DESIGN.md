@@ -405,6 +405,12 @@ Discuss selection and Discuss whole page use the same exact capture and full-tex
 
 Replies show the original quote and a History accompanying sends disclosure containing the saved provider conversation, including model replies and tool results. The normal Context slip retains request edits and instructions. Editing the pad never refreshes the quoted excerpt. A different choice opens a separate discussion with empty history. An unfinished draft keeps its first choice across tabs and panes until sent or discarded. Saved Scratchpad discussions opens `/talk?about=scratchpad`; that route lists topics and links back to choose text but never creates a composer from the address. Only saved topics get individual links. Saved excerpts remain readable in old topic tabs and Versions; loading sends nothing. Ordinary discussion tools and inline renaming after send remain unchanged.
 
+### World manuscript total
+
+World home places one quiet total below its header, labelled Current manuscript for a writer and Saved manuscript for a reader. Use tabular numerals, the existing rule colour and a wrapping single-column layout. Refresh has a 44px minimum target. Loading and a failed whole read show no number. An incomplete manuscript replaces the number with an explanation and affected active scene titles plus telling-order positions, without naming hidden owners. Approximate totals say Approximately. Unsaved edits and failed saves are explicit; Retry saves is a writer action, while Refresh reads only. Both panes share the same in-memory selection. No counts are added to the rail or document tools.
+
+The workspace selection combines the coherent saved ownership read with permitted live editors. It retains ordered scene membership and classified pages for later Find and download. Stored interrupted generation cannot become countable merely because opening an editor normalized it: a successful save and fresh ready read are required. Text, source maps and editor selections never enter workspace preferences. See the [workspace writing contract](docs/rebuild/workspace-writing.md).
+
 ### Tabs
 
 Each pane has a scrollable strip. Every record, planning view and document has its own tab with an icon, title and visible close button. The selected tab meets the page, with a sea-green top edge in the focused pane. Drag between tabs to reorder them, onto another strip to move between panes, or to the right edge to split. A drop changes the layout without closing the document. When panes are temporarily combined on a narrow screen, the saved order stays intact.

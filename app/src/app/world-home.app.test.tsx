@@ -730,3 +730,173 @@ test("an initial failed bible read keeps actions and notes unavailable until a s
   await until(() => f.view.querySelector(".home-about textarea") !== null);
   expect(button(f.view, "New scene").disabled).toBe(false);
 });
+
+test("World home shows zero and live manuscript words, unsaved and failed saves with retry", async () => {
+  const base = createMemoryStorage();
+  let fail = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    documents: {
+      ...base.documents,
+      save: (record) =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "save",
+              message: "Disk full",
+              cause: null,
+            })
+          : base.documents.save(record),
+    },
+  };
+  const f = await render({ storage });
+  const total = () => f.view.querySelector('[aria-label="Current manuscript"]');
+  await until(() => total()?.textContent?.includes("0 words") === true);
+  await act(async () => {
+    (await f.services.manuscript.createScene())._unsafeUnwrap();
+  });
+  const id = f.workspace.documents.get()[0]?.id;
+  if (!id) throw Error("Missing scene");
+  const session = f.workspace.session(id);
+  if (!session) throw Error("Missing session");
+  await act(async () => {
+    f.workspace.commands.splitRight();
+    (await f.workspace.commands.openDocument(id))._unsafeUnwrap();
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("Visible [[private reminder]] words");
+  });
+  await act(() => f.router.navigate({ to: "/overview" }));
+  await until(() => total()?.textContent?.includes("2 words") === true);
+  expect(total()?.textContent).toContain("Includes unsaved writing");
+  fail = true;
+  await act(async () => {
+    await session.flush();
+  });
+  await until(
+    () => total()?.textContent?.includes("could not be saved") === true,
+  );
+  expect(total()?.textContent).toContain("2 words");
+  fail = false;
+  await act(async () => button(total() ?? f.view, "Retry saves").click());
+  await until(
+    () => total()?.textContent?.includes("could not be saved") === false,
+  );
+  expect(total()?.textContent).toContain("2 words");
+});
+
+test("reader gets saved total and Refresh, with loading, whole read failure and recovery", async () => {
+  const base = createMemoryStorage();
+  let fail = false,
+    hold = false;
+  const arrived = deferred(),
+    release = deferred();
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    readWriting: () => {
+      if (hold) {
+        arrived.resolve();
+        return ResultAsync.fromSafePromise(release.promise).andThen(() =>
+          base.readWriting(),
+        );
+      }
+      return fail
+        ? errAsync({
+            kind: "failure",
+            operation: "load",
+            message: "Unavailable",
+            cause: null,
+          })
+        : base.readWriting();
+    },
+  };
+  const f = await render({ storage, readOnly: true });
+  const total = () => f.view.querySelector('[aria-label="Saved manuscript"]');
+  await until(() => total()?.textContent?.includes("0 words") === true);
+  hold = true;
+  await act(async () => {
+    button(total() ?? f.view, "Refresh").click();
+    await arrived.promise;
+  });
+  expect(total()?.textContent).toContain("Reading manuscript");
+  expect(total()?.querySelector(".home-word-total")).toBeNull();
+  await act(async () => {
+    hold = false;
+    release.resolve();
+  });
+  await until(() => total()?.textContent?.includes("0 words") === true);
+  fail = true;
+  await act(async () => button(total() ?? f.view, "Refresh").click());
+  await until(
+    () => total()?.textContent?.includes("could not be read") === true,
+  );
+  expect(total()?.querySelector(".home-word-total")).toBeNull();
+  fail = false;
+  await act(async () => button(total() ?? f.view, "Refresh").click());
+  await until(() => total()?.textContent?.includes("0 words") === true);
+  expect(total()?.textContent).not.toContain("Retry saves");
+});
+
+test("incomplete totals identify only affected active scenes and approximate totals are labelled", async () => {
+  const storage = createMemoryStorage();
+  const f = await render({ storage });
+  await act(async () => {
+    (
+      await f.services.bible.execute({
+        type: "addScene",
+        id: "broken",
+        title: "Active affected scene",
+        summary: "",
+      })
+    )._unsafeUnwrap();
+    (
+      await f.services.bible.execute({
+        type: "setSceneDocument",
+        id: "broken",
+        documentId: "missing",
+      })
+    )._unsafeUnwrap();
+    await f.services.writing.refresh();
+  });
+  const total = () => f.view.querySelector('[aria-label="Current manuscript"]');
+  expect(total()?.textContent).toContain("Manuscript total incomplete");
+  expect(total()?.textContent).toContain("Active affected scene");
+  expect(total()?.textContent).not.toContain("0 words");
+  const Segmenter = Intl.Segmenter;
+  try {
+    Object.defineProperty(Intl, "Segmenter", {
+      configurable: true,
+      value: undefined,
+    });
+    await act(async () => {
+      (
+        await f.services.bible.execute({
+          type: "setSceneDocument",
+          id: "broken",
+          documentId: null,
+        })
+      )._unsafeUnwrap();
+      (await f.services.manuscript.createScene())._unsafeUnwrap();
+    });
+    const id = f.workspace.documents.get()[0]?.id;
+    if (!id) throw Error("Missing document");
+    await act(async () => {
+      const session = (
+        await f.workspace.commands.openDocument(id)
+      )._unsafeUnwrap();
+      session.editor.tf.select({ path: [0, 0], offset: 0 });
+      session.editor.tf.insertText("Two words");
+      await f.services.writing.refresh();
+    });
+    await act(() => f.router.navigate({ to: "/overview" }));
+    await until(
+      () => total()?.textContent?.includes("Approximately 2 words") === true,
+    );
+  } finally {
+    Object.defineProperty(Intl, "Segmenter", {
+      configurable: true,
+      value: Segmenter,
+    });
+  }
+});

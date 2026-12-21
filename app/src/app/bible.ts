@@ -29,6 +29,8 @@ export type BibleState =
 export interface Bible {
   /** Direct record, scene and citation changes outside document autosave. */
   readonly edits: ReturnType<typeof createPendingEdits>;
+  /** Invalidates writing immediately after a commit, even if the bible refresh fails. */
+  readonly committed: Store<number>;
   /** The active view only. Commands load and edit the complete stored graph. */
   readonly state: Store<BibleState>;
   /**
@@ -100,13 +102,18 @@ export function createBible(base: StorageAdapter): Bible {
   }
 
   const edits = createPendingEdits();
+  const committed = createStore(0);
   const storage = watchStoryWrites(
     base,
-    () => void refresh(),
+    () => {
+      committed.set(committed.get() + 1);
+      void refresh();
+    },
     () => error.get() !== null,
   );
   return {
     state,
+    committed,
     error,
     refresh,
     storage,

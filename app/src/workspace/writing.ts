@@ -1,0 +1,279 @@
+/** One ephemeral, ownership-checked view for counts, Find and manuscript delivery. */
+import type { ArticleDrafts } from "~/app/article-drafts";
+import type { Bible } from "~/app/bible";
+import { canonicalize } from "~/content/canonicalize";
+import { validateDocument } from "~/content/schema";
+import { subscribeDocumentEditor } from "~/editor/document-editor";
+import {
+  type ManuscriptProjection,
+  projectManuscript,
+} from "~/manuscript/projection";
+import {
+  readSavedWriting,
+  type SavedPage,
+  type SavedWriting,
+} from "~/manuscript/saved-view";
+import type { DocumentSession } from "./document-session";
+import { createStore } from "./store";
+import type { Workspace } from "./workspace";
+
+export type WritingPage = {
+  readonly page: SavedPage;
+  readonly projection: ManuscriptProjection | null;
+  readonly status: "saved" | "unsaved" | "failed";
+  readonly incomplete: boolean;
+};
+export type WritingState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "error"; readonly message: string }
+  | {
+      readonly kind: "ready";
+      readonly scope: string;
+      readonly saved: boolean;
+      readonly pages: readonly WritingPage[];
+      readonly scenes: readonly WritingPage[];
+      readonly words: number;
+      readonly approximate: boolean;
+      readonly manuscriptComplete: boolean;
+      readonly searchComplete: boolean;
+      readonly status: "saved" | "unsaved" | "failed";
+      readonly problems: SavedWriting["problems"];
+    };
+
+export function createWriting({
+  workspace,
+  bible,
+  articleDrafts,
+  version = "main",
+  currentVersion,
+}: {
+  workspace: Workspace;
+  bible: Bible;
+  articleDrafts: ArticleDrafts;
+  version?: string;
+  /** A checkout reloads the app; also reject a checkout racing a saved read. */
+  currentVersion?: () => Promise<string | null>;
+}) {
+  const state = createStore<WritingState>({ kind: "loading" });
+  const scope = `${workspace.worldId}:${version}`;
+  let saved: SavedWriting | null = null;
+  let epoch = 0;
+  let active = true;
+  let queued = false;
+  let pending: Promise<void> | null = null;
+  let reread = false;
+  const subscriptions = new Map<DocumentSession, () => void>();
+  // Identity caches ensure a key in one editor never projects another body.
+  let projections = new WeakMap<object, ManuscriptProjection | null>();
+  let recovered = new WeakMap<object, ManuscriptProjection | null>();
+  const project = (tree: object, live = false) => {
+    if (!projections.has(tree)) {
+      const result = projectManuscript(live ? canonicalize(tree) : tree);
+      projections.set(tree, result.isOk() ? result.value : null);
+    }
+    return projections.get(tree) ?? null;
+  };
+  const statusOf = (session: DocumentSession): WritingPage["status"] => {
+    const status = session.status.get().kind;
+    return status === "failed" || status === "invalid"
+      ? "failed"
+      : session.hasUnsavedChanges()
+        ? "unsaved"
+        : "saved";
+  };
+  const publish = () => {
+    if (!active || saved === null) return;
+    const drafts = workspace.readOnly ? [] : articleDrafts.writing();
+    const pages = saved.pages.map((page): WritingPage => {
+      if (!("body" in page))
+        return { page, projection: null, status: "saved", incomplete: false };
+      const body = page.body;
+      if (body.kind === "problem")
+        return { page, projection: null, status: "saved", incomplete: true };
+      const stored = body.kind === "ready" ? project(body.content) : null;
+      const session =
+        body.kind === "ready" && !workspace.readOnly
+          ? workspace.session(body.documentId)
+          : undefined;
+      const draft = drafts.find((d) =>
+        body.kind === "ready"
+          ? d.documentId === body.documentId
+          : page.kind === "article" &&
+            d.documentId === null &&
+            d.subject.kind === page.ref.kind &&
+            d.subject.id === page.ref.id,
+      );
+      const editor = session?.editor ?? draft?.editor;
+      let projection = stored;
+      if (editor) {
+        if (stored && !stored.complete) {
+          // Normalization is not proof of recovery. Reuse this projection until
+          // this editor changes or a new saved read releases the barrier.
+          if (!recovered.has(editor.children)) {
+            const blocked = new Set(stored.incompleteSegmentIds);
+            const live = validateDocument(canonicalize(editor.children));
+            const result = live.isOk()
+              ? projectManuscript(
+                  live.value.map((block) =>
+                    block.type === "ai_segment" && blocked.has(block.id)
+                      ? { ...block, status: "generating" as const }
+                      : block,
+                  ),
+                )
+              : live;
+            recovered.set(editor.children, result.isOk() ? result.value : null);
+          }
+          projection = recovered.get(editor.children) ?? null;
+        } else projection = project(editor.children, true);
+      }
+      return {
+        page,
+        projection,
+        status: session
+          ? statusOf(session)
+          : draft
+            ? draft.problem
+              ? "failed"
+              : articleDrafts.unsaved(draft.subject)
+                ? "unsaved"
+                : "saved"
+            : "saved",
+        incomplete:
+          (body.kind === "ready" && stored === null) ||
+          (editor !== undefined && projection === null) ||
+          stored?.complete === false ||
+          projection?.complete === false,
+      };
+    });
+    const scenes = pages.filter((p) => p.page.kind === "scene");
+    const manuscriptComplete =
+      saved.manuscriptComplete && scenes.every((p) => !p.incomplete);
+    state.set({
+      kind: "ready",
+      scope,
+      saved: workspace.readOnly,
+      pages,
+      scenes,
+      words: scenes.reduce(
+        (sum, p) => sum + (p.projection?.count.words ?? 0),
+        0,
+      ),
+      approximate: scenes.some((p) => p.projection?.count.approximate),
+      manuscriptComplete,
+      searchComplete: saved.searchComplete && pages.every((p) => !p.incomplete),
+      status: pages.some((p) => p.status === "failed")
+        ? "failed"
+        : pages.some((p) => p.status === "unsaved")
+          ? "unsaved"
+          : "saved",
+      problems: saved.problems,
+    });
+  };
+  const changed = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      publish();
+    });
+  };
+  const sessionsChanged = () => {
+    const current = new Set(
+      [...workspace.loaded.get()].flatMap((id) => {
+        const session = workspace.session(id);
+        return session ? [session] : [];
+      }),
+    );
+    for (const [session, stop] of subscriptions) {
+      if (current.has(session)) continue;
+      stop();
+      subscriptions.delete(session);
+    }
+    for (const session of current) {
+      if (subscriptions.has(session)) continue;
+      const stopEditor = subscribeDocumentEditor(session.editor, changed);
+      const stopStatus = session.status.subscribe(changed);
+      subscriptions.set(session, () => {
+        stopEditor();
+        stopStatus();
+      });
+    }
+    changed();
+  };
+  const clear = () => {
+    epoch++;
+    saved = null;
+    projections = new WeakMap();
+    recovered = new WeakMap();
+    state.set({ kind: "loading" });
+  };
+  const refresh = (): Promise<void> => {
+    if (!active) return Promise.resolve();
+    clear();
+    if (pending) {
+      reread = true;
+      return pending;
+    }
+    pending = (async () => {
+      do {
+        reread = false;
+        const ticket = epoch;
+        const before = currentVersion ? await currentVersion() : version;
+        const result = await readSavedWriting(bible.storage);
+        const after = currentVersion ? await currentVersion() : version;
+        if (!active || ticket !== epoch) continue;
+        if (before !== version || after !== version) {
+          state.set({
+            kind: "error",
+            message:
+              "The version changed. Reopen this world to read its writing.",
+          });
+        } else if (result.isErr()) {
+          state.set({
+            kind: "error",
+            message: "The manuscript could not be read. Refresh to try again.",
+          });
+        } else {
+          saved = result.value;
+          publish(); // Reads never capture live trees: use the newest editor now.
+        }
+      } while (reread && active);
+    })().finally(() => {
+      pending = null;
+    });
+    return pending;
+  };
+  const stops = [
+    bible.committed.subscribe(() => void refresh()),
+    workspace.documents.subscribe(() => void refresh()),
+    workspace.connection.status.subscribe(() => {
+      // An in-flight coherent read already retries against the new connection.
+      // Invalidating it on its own retry would loop on a persistent failure.
+      if (pending === null) void refresh();
+    }),
+    workspace.loaded.subscribe(sessionsChanged),
+    articleDrafts.changed.subscribe(changed),
+  ];
+  sessionsChanged();
+  return {
+    state,
+    refresh,
+    suspend() {
+      active = false;
+      clear();
+    },
+    resume() {
+      if (active) return;
+      active = true;
+      void refresh();
+    },
+    dispose() {
+      active = false;
+      clear();
+      for (const stop of stops) stop();
+      for (const stop of subscriptions.values()) stop();
+      subscriptions.clear();
+    },
+  };
+}
+export type Writing = ReturnType<typeof createWriting>;

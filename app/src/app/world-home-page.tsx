@@ -134,6 +134,7 @@ export function HomePage() {
           </div>
         )}
       </header>
+      <ManuscriptTotal />
       <PendingDocumentWork writing={recent?.writing ?? []} />
       <SavedStoryReviews />
       {readProblem && (
@@ -439,6 +440,99 @@ function PendingDocumentWork({
           </button>
         </article>
       ))}
+    </section>
+  );
+}
+
+/** A failed/incomplete read cannot masquerade as a current manuscript total. */
+function ManuscriptTotal() {
+  const { writing, workspace } = useServices();
+  const state = useStore(writing.state);
+  const label = workspace.readOnly ? "Saved manuscript" : "Current manuscript";
+  return (
+    <section className="home-manuscript" aria-label={label}>
+      <h2>{label}</h2>
+      {state.kind === "loading" ? (
+        <output>Reading manuscript…</output>
+      ) : state.kind === "error" ? (
+        <p role="alert">{state.message}</p>
+      ) : (
+        <>
+          <p className="home-word-total">
+            {state.manuscriptComplete
+              ? `${state.approximate ? "Approximately " : ""}${state.words.toLocaleString()} ${state.words === 1 ? "word" : "words"}`
+              : "Manuscript total incomplete"}
+          </p>
+          {!state.manuscriptComplete && (
+            <>
+              <p>
+                Some scene writing is unavailable or unfinished. Reopen
+                unfinished writing and save it, then refresh.
+              </p>
+              <ul>
+                {state.scenes
+                  .filter((scene) => scene.incomplete)
+                  .map(
+                    ({ page }) =>
+                      page.kind === "scene" && (
+                        <li key={page.id}>
+                          {page.title || "Untitled scene"} (Scene{" "}
+                          {page.index + 1})
+                        </li>
+                      ),
+                  )}
+              </ul>
+            </>
+          )}
+          {state.status !== "saved" && (
+            <output>
+              {state.status === "failed"
+                ? "Some writing could not be saved. This view includes unsaved edits. Retry its save before leaving."
+                : "Includes unsaved writing."}
+            </output>
+          )}
+          {state.status === "failed" && (
+            <>
+              <ul>
+                {state.pages
+                  .filter((p) => p.status === "failed")
+                  .map(({ page }) => (
+                    <li
+                      key={
+                        page.kind === "article"
+                          ? `${page.ref.kind}:${page.ref.id}`
+                          : `${page.kind}:${page.id}`
+                      }
+                    >
+                      {page.kind === "article"
+                        ? page.ref.title || "Untitled article"
+                        : page.title || "Untitled page"}
+                    </li>
+                  ))}
+              </ul>
+              {!workspace.readOnly && (
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() =>
+                    void workspace.flushAll().then(() => writing.refresh())
+                  }
+                >
+                  Retry saves
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+      <button
+        type="button"
+        className="button"
+        disabled={state.kind === "loading"}
+        onClick={() => void writing.refresh()}
+      >
+        Refresh
+      </button>
     </section>
   );
 }
