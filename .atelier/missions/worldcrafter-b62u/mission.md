@@ -43,3 +43,7 @@ Keep Night Edition continuation, Outline & versions, writing presets, Links & ci
 The owner authorized the five missions in the authoring brief, reversible engineering decisions, local checks, independent reviews, Atelier merges and pushes to master. Ask the owner before changing product direction, using credentials, incurring spend or taking security, data loss or irreversible decisions. No live services, deployment, dev servers, watches or skipped checks.
 
 ## Result
+
+## Plan responses
+
+- 1-eivb.1: fixed in b504eab26b85031c9a9ef2e53dd372d04a4b16c8
