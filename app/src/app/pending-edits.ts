@@ -12,6 +12,16 @@ export function createPendingEdits() {
   };
   return {
     pending: () => count > 0,
+    /** Hold a session control until it closes, or work until it settles. */
+    hold() {
+      count++;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        settled();
+      };
+    },
     track<T, E>(operation: ResultAsync<T, E>): ResultAsync<T, E> {
       count++;
       void operation.then(settled, settled);

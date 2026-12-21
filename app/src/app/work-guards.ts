@@ -1,0 +1,71 @@
+import type { AppServices } from "./hooks";
+import { pendingPageFields } from "./page-field";
+import { createPendingEdits } from "./pending-edits";
+import { nextEdited } from "./talk";
+
+/** Session controls and operations, never the existence of saved proposals.
+ * The review service holds `open` while its controls are attached, releasing
+ * on close. It holds or tracks `operations` for the entire stage/accept/decline
+ * operation, starting before its first asynchronous read and releasing on
+ * every exit. Closing a review must also invalidate its callbacks. */
+export function createReviewWork() {
+  return { open: createPendingEdits(), operations: createPendingEdits() };
+}
+
+type Work = Pick<
+  AppServices,
+  "generation" | "talk" | "bible" | "trash" | "manuscript" | "reviewWork"
+>;
+
+/** Includes request assembly, before a provider starts streaming. */
+export function generating({
+  generation,
+  talk,
+}: Pick<Work, "generation" | "talk">) {
+  return generation.isBusy() || talk.running.get().size > 0;
+}
+
+/** Live checks are shared by checkout, departure and automatic checkpoints. */
+export function inFlightWork(services: Work): string | null {
+  if (generating(services)) return "Finish or stop generation";
+  if (services.manuscript.creation.get().pending)
+    return "Finish opening the scene";
+  if (services.trash.removing.get().size || services.trash.restoring.get().size)
+    return "A Trash operation is still saving. Try again once it finishes.";
+  if (services.bible.edits.pending() || services.talk.hasPendingEdits())
+    return "An edit is still saving. Try again once it finishes.";
+  if (services.reviewWork.operations.pending())
+    return "A story proposal is still running. Try again once it finishes.";
+  return null;
+}
+
+export function preventDeparture(
+  services: AppServices,
+  destination: "switching versions" | "leaving this world",
+): string | null {
+  if (generating(services))
+    return `Finish or stop generation before ${destination}.`;
+  // A field owns its pending save. Keep its return destination visible
+  // instead of hiding it behind the generic Bible edit reason.
+  const pending = pendingPageFields(services);
+  if (pending) {
+    const saving =
+      services.bible.edits.pending() || services.talk.hasPendingEdits();
+    return `${saving ? "An edit is still saving. " : ""}Save or discard unfinished ${pending} before ${destination}.`;
+  }
+  const work = inFlightWork(services);
+  if (work) return work.endsWith(".") ? work : `${work} before ${destination}.`;
+  if (services.reviewWork.open.pending())
+    return `Close the story review before ${destination}. Its saved proposal will remain available.`;
+  if ([...services.talk.nextTurns.get().values()].some(nextEdited))
+    return `Send or discard the edited Talk request before ${destination}.`;
+  if (services.titleDrafts.hasPending())
+    return `Save or finish the edited title before ${destination}.`;
+  if (
+    [...services.talk.unsent.get().values()].some(
+      (draft) => draft.text || draft.title,
+    )
+  )
+    return `Send or clear unsent ${destination === "switching versions" ? "discussion" : "Talk"} drafts before ${destination}.`;
+  return null;
+}

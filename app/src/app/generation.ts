@@ -235,6 +235,7 @@ export function createGeneration(options: GenerationOptions): Generation {
   const selections = new Map<string, SectionSelection>();
   /** Counts `openRequest` calls: only the latest may show its request. */
   let assemblies = 0;
+  let assembling = 0;
   /** Each document's send or regenerate in progress. */
   const running = new Map<string, Promise<void>>();
   /**
@@ -434,28 +435,33 @@ export function createGeneration(options: GenerationOptions): Generation {
     const current = profile.get();
     if (!session || !generator) return;
     if (!current) return noModel();
-    const assembledOver = session.editor.children;
-    const selection = sectionsOf(documentId);
-    const prepared = await assemble(session, generator, current, after);
-    if (ticket !== assemblies || slip.get() !== startedOver) return;
-    if (prepared.isErr()) {
-      if (startedOver?.assembling) {
-        slip.set({ ...startedOver, assembling: false });
+    assembling++;
+    try {
+      const assembledOver = session.editor.children;
+      const selection = sectionsOf(documentId);
+      const prepared = await assemble(session, generator, current, after);
+      if (ticket !== assemblies || slip.get() !== startedOver) return;
+      if (prepared.isErr()) {
+        if (startedOver?.assembling) {
+          slip.set({ ...startedOver, assembling: false });
+        }
+        return fail(prepared.error);
       }
-      return fail(prepared.error);
+      const record = prepared.value;
+      clearGoneSections(documentId, selection, record);
+      slip.set({
+        documentId,
+        record,
+        breakdown: record.breakdown,
+        replaces: null,
+        sending: false,
+        assembledOver,
+        retargeted: false,
+        assembling: false,
+      });
+    } finally {
+      assembling--;
     }
-    const record = prepared.value;
-    clearGoneSections(documentId, selection, record);
-    slip.set({
-      documentId,
-      record,
-      breakdown: record.breakdown,
-      replaces: null,
-      sending: false,
-      assembledOver,
-      retargeted: false,
-      assembling: false,
-    });
   };
 
   return {
@@ -527,6 +533,7 @@ export function createGeneration(options: GenerationOptions): Generation {
     isBusy: () => {
       const shown = slip.get();
       return (
+        assembling > 0 ||
         trying > 0 ||
         firing.size > 0 ||
         running.size > 0 ||
