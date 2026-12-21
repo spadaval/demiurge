@@ -9,7 +9,7 @@ import {
   storyRecordId,
   storyToRecords,
 } from "../story/store";
-import type { Story, StoryError } from "../story/story";
+import type { Ref, Story, StoryError } from "../story/story";
 import { storyTool } from "../story/tools";
 import { MAX_KEY_LENGTH } from "../sync/protocol";
 
@@ -179,6 +179,28 @@ const field = (data: Record<string, JsonValue>, name: string): FieldValue => ({
   present: Object.hasOwn(data, name),
   value: data[name] ?? null,
 });
+// Candidates live inside their question. Guard only the referenced answer
+// so the writer can keep working on other answers during review.
+const candidatePrefix = "candidate/";
+function guardedField(
+  data: Record<string, JsonValue>,
+  name: string,
+): FieldValue {
+  if (!name.startsWith(candidatePrefix)) return field(data, name);
+  const id = name.slice(candidatePrefix.length);
+  const candidate = Array.isArray(data.candidates)
+    ? data.candidates.find((c) => object(c) && c.id === id)
+    : undefined;
+  if (!object(candidate)) return { present: false, value: null };
+  return {
+    present: true,
+    value: {
+      answer: candidate.answer ?? null,
+      rejected: candidate.rejected ?? null,
+      chosen: data.answer === id,
+    },
+  };
+}
 const authored = new Set(["createdAt", "updatedAt"]);
 
 /** The complete canonical effects, including defaults added by commands. */
@@ -321,20 +343,22 @@ export function planProposal(
     const record = stored.get(id);
     if (!record || !object(record.data)) continue;
     const data = record.data;
-    const endpoints: Identity[] = [];
+    const endpoints: (Identity | Ref)[] = [];
     const add = (kind: Identity["kind"], value: JsonValue | undefined) => {
       if (typeof value === "string") endpoints.push({ kind, id: value });
     };
     if (record.kind === "drive") add("actor", data.actorId);
-    if (record.kind === "membership") {
-      add("actor", data.member);
-      add("actor", data.group);
+    if (record.kind === "membership" || record.kind === "knowledge") {
       add("event", data.since);
       add("event", data.until);
     }
+    if (record.kind === "membership") {
+      add("actor", data.member);
+      add("actor", data.group);
+    }
     if (record.kind === "knowledge") {
       add("actor", data.actor);
-      if (object(data.what)) endpoints.push(data.what as Identity);
+      if (object(data.what)) endpoints.push(data.what as Ref);
     }
     if (record.kind === "version") {
       add("event", data.event);
@@ -343,17 +367,17 @@ export function planProposal(
     }
     if (record.kind === "fact" && Array.isArray(data.about))
       for (const ref of data.about) {
-        if (
-          object(ref) &&
-          typeof ref.kind === "string" &&
-          typeof ref.id === "string" &&
-          ref.kind !== "candidate"
-        )
-          endpoints.push(ref as Identity);
+        if (object(ref)) endpoints.push(ref as Ref);
       }
     for (const endpoint of endpoints) {
-      const found = requireRecord(endpoint, null, true);
+      const parent: Identity =
+        endpoint.kind === "candidate"
+          ? { kind: "openQuestion", id: endpoint.questionId }
+          : endpoint;
+      const found = requireRecord(parent, null, true);
       if (found.isErr()) return err(found.error);
+      if (endpoint.kind === "candidate")
+        guardFields.get(key(parent))?.add(candidatePrefix + endpoint.id);
     }
   }
   const order: number[] = [];
@@ -406,11 +430,14 @@ export function planProposal(
   for (const [id, fields] of guardFields) {
     const data = stored.get(id)?.data;
     if (!object(data)) return err(problem(`Invalid guarded record ${id}.`));
-    guards.push({
-      id,
-      generation: generations[id] ?? null,
-      fields: Object.fromEntries([...fields].map((f) => [f, field(data, f)])),
-    });
+    const baseline: Record<string, FieldValue> = {};
+    for (const name of fields) {
+      const value = guardedField(data, name);
+      if (name.startsWith(candidatePrefix) && !value.present)
+        return err(problem(`Missing reference ${id}/${name}.`));
+      baseline[name] = value;
+    }
+    guards.push({ id, generation: generations[id] ?? null, fields: baseline });
   }
   return ok({
     order,
@@ -441,7 +468,7 @@ export function checkGuards(
     )
       return err(problem(`Identity ${guard.id} changed since review.`));
     for (const [name, expected] of Object.entries(guard.fields))
-      if (!same(field(record.data, name), expected))
+      if (!same(guardedField(record.data, name), expected))
         return err(problem(`Field ${guard.id}.${name} changed since review.`));
     if (
       story.trash?.some(

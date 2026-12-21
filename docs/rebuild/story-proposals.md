@@ -85,8 +85,12 @@ transactions. Acceptance reloads and validates the proposal inside that queue,
 compares target fields (including absent fields and no-op edit intentions),
 relationship endpoints (including their identifying names or text), ownership
 and Trash, then simulates the set again. Semantic endpoints include scene
-titles, knowledge actors and belief state, nested knowledge subjects, and
-version events and authors. Existing article filing and folder ancestry do not
+titles, knowledge actors, belief state, start and end events, nested subjects,
+and version events and authors. When an existing fact or belief refers to
+a candidate answer, review checks the owning question and the referenced
+answer, including its selection and rejection status. Editing a different
+answer remains possible. Commands still cannot introduce candidate links.
+Existing article filing and folder ancestry do not
 become semantic dependencies. Explicit filing destinations and defaults that
 actually file new articles are guarded. Unrelated notes and folder renames
 survive; repairing a dangling folder does not invent a command dependency.

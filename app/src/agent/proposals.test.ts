@@ -850,10 +850,88 @@ for (const adapter of ["memory", "indexeddb"]) {
       f.storage.close();
     });
 
+  for (const link of ["knowledge", "fact"])
+    test(`${adapter}: ${link} guards the referenced answer within its question`, async () => {
+      const f = await fixture();
+      await seed(f.storage);
+      const questionId = "who";
+      await edit(f.storage, {
+        type: "addOpenQuestion",
+        id: questionId,
+        question: "Who kept the key?",
+        about: [],
+        conflict: false,
+      });
+      for (const id of ["keeper", "visitor"])
+        await edit(f.storage, {
+          type: "addCandidate",
+          questionId,
+          id,
+          answer: id,
+          touches: [],
+        });
+      const ref = { kind: "candidate", questionId, id: "keeper" } as const;
+      await edit(
+        f.storage,
+        link === "knowledge"
+          ? {
+              type: "addKnowledge",
+              id: "k",
+              actor: "ivo",
+              how: "believes",
+              what: ref,
+            }
+          : { type: "addFact", id: "f", text: "Original", about: [ref] },
+      );
+      const stage = async (id: string) => {
+        const proposal =
+          link === "knowledge"
+            ? call("new", "addFact", { id, text: id, about: ["knowledge:k"] })
+            : call("change", "updateFact", { id: "f", text: id });
+        const p = await value(
+          service(f.storage, sequence(answer(proposal), answer())).stage({
+            ...spec,
+            id,
+          }),
+        );
+        expect(p.state).toBe("pending");
+        return p.id;
+      };
+      const first = await stage("first");
+      await edit(f.storage, {
+        type: "updateCandidate",
+        questionId,
+        id: "visitor",
+        answer: "A stranger",
+      });
+      expect((await value(service(f.storage).accept(first))).state).toBe(
+        "applied",
+      );
+      const second = await stage("second");
+      await edit(f.storage, {
+        type: "updateCandidate",
+        questionId,
+        id: "keeper",
+        answer: "The old keeper",
+      });
+      await f.reopen();
+      expect(
+        (await service(f.storage).accept(second))._unsafeUnwrapErr(),
+      ).toMatchObject({
+        message: expect.stringContaining("candidate/keeper changed"),
+      });
+      expect((await value(loadProposal(f.storage, second))).state).toBe(
+        "pending",
+      );
+      f.storage.close();
+    });
+
   for (const change of [
     "scene title",
     "knowledge how",
     "knowledge actor",
+    "knowledge since",
+    "knowledge until",
     "nested fact",
     "version event",
     "version author",
@@ -912,6 +990,12 @@ for (const adapter of ["memory", "indexeddb"]) {
         by: ["ivo"],
         text: "Version",
       });
+      if (change === "knowledge since" || change === "knowledge until")
+        await edit(f.storage, {
+          type: "updateKnowledge",
+          id: "k",
+          ...(change === "knowledge since" ? { since: "e" } : { until: "e" }),
+        });
       if (change.startsWith("dangling")) {
         if (change === "dangling parent")
           await edit(f.storage, {
@@ -994,7 +1078,11 @@ for (const adapter of ["memory", "indexeddb"]) {
           id: "known",
           text: "Changed",
         });
-      if (change === "version event")
+      if (
+        change === "version event" ||
+        change === "knowledge since" ||
+        change === "knowledge until"
+      )
         await edit(f.storage, {
           type: "describeEvent",
           id: "e",

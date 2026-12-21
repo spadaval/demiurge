@@ -93,11 +93,29 @@ The in-process Worker accepted all four cases including a short-ID control.
 A proposal staged in memory, accepted on IndexedDB and synced back kept
 both actors, two 54-character markers and the applied outcome on both sides.
 
+### Round 4 knowledge references
+
+I reproduced both parts of 3-my7w.1 and the same stale-answer problem when
+editing a fact. A character's belief could point at a candidate answer that
+the planner looked up as a standalone record. A fact could point at the same
+answer and ignore a change to it. Renaming either event that bounds a belief
+also left a stale proposal acceptable.
+
+The planner now resolves those existing links through the owning question,
+checks the referenced answer and its selection and rejection status, and
+follows both event links. Direct proposal commands still cannot create links
+to candidates. A local trial ran 24 cases per adapter, including a belief
+linked through a fact and a belief linked directly to an answer. After
+restoring each saved world to a fresh adapter, changes to the referenced
+answer, its question or either event blocked acceptance and allowed decline.
+Edits to another answer, a same-ID answer in another question, or an
+unrelated event still allowed acceptance.
+
 ### Checks
 
 `NODE_OPTIONS=--max-old-space-size=4096 bun run check` passed on the final
-code: TypeScript, Biome (384 files), and 2,715 tests across 134 files with zero
-failures. The proposal suite now contains 140 tests.
+code: TypeScript, Biome (384 files), and 2,723 tests across 134 files with zero
+failures. The proposal suite now contains 148 tests.
 
 Disposable integration probes passed 120 dependency permutations per adapter,
 all endpoint/privacy/tamper probes, and seven size cases. No observed proposal
@@ -135,10 +153,12 @@ review and landing.
 
 In the Demiurge checkout, read `AGENTS.md`, run `atelier status`
 and `atelier review worldcrafter-t6ke`, and switch to `worldcrafter-t6ke`.
-Read the item, reviews `1-w332` and `2-b8n6`, the `worldcrafter-ygt7` mission and
+Read the item, reviews `1-w332`, `2-b8n6` and `3-my7w`, the `worldcrafter-ygt7` mission and
 `decisions.md` section 2, and `docs/rebuild/story-proposals.md`. Independently
-review the full change against every Done when. Check the round 3 key
-correction across ordinary story writes, staged changes and stale identities.
+review the full change against every Done when. Check round 4 against
+3-my7w.1, including links through facts, unrelated candidate edits, and
+both event bounds. Check the round 3 key correction across ordinary story
+writes, staged changes and stale identities.
 Check in-memory prose isolation, exclusion of Trash/loose/reserved Scratchpad
 documents, snapshot query semantics and recorded-answer replay; UTF-8 record
 and key bounds during collection, projected outcome and acceptance, and safe
