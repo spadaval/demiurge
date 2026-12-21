@@ -1,4 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { err, ok, okAsync } from "neverthrow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type BookkeepingBounds,
@@ -7,15 +8,16 @@ import {
   type BookkeepingSuggestion,
   captureProseSnapshot,
   type ProseSnapshot,
-  prepareSuggestionCommand,
   runBookkeeping,
 } from "~/agent/bookkeeping";
+import { applyBookkeepingApproval } from "~/agent/bookkeeping-approval";
 import { labelOf } from "~/generate/profile";
 import type { BackendProfile, Fetch } from "~/llm/types";
-import type { EditWarnings } from "~/story/tools";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useReloadGuard } from "~/workspace/reload-guard";
+import type { ArticleSubject } from "./article-drafts";
 import { useServices, useStore } from "./hooks";
+import { getPassagesController } from "./passages-controller";
 import "./bookkeeping.css";
 
 const DEFAULT_IDLE_DELAY_MS = 12_000;
@@ -70,31 +72,6 @@ export interface BookkeepingProps {
   readonly now?: () => number;
 }
 
-function summarizeWarnings(warnings: EditWarnings | null): string | undefined {
-  if (!warnings) return undefined;
-  const parts: string[] = [];
-  if (warnings.timelineProblems.length > 0) {
-    parts.push(
-      `${warnings.timelineProblems.length} timeline ${warnings.timelineProblems.length === 1 ? "issue" : "issues"} noted`,
-    );
-  }
-  if (warnings.contradictions.length > 0) {
-    parts.push(
-      `${warnings.contradictions.length} ${warnings.contradictions.length === 1 ? "contradiction" : "contradictions"} noted`,
-    );
-  }
-  if (
-    warnings.stale?.kind === "suspects" &&
-    warnings.stale.suspects.length > 0
-  ) {
-    const count = warnings.stale.suspects.length;
-    parts.push(
-      `${count} related ${count === 1 ? "record" : "records"} may need checking`,
-    );
-  }
-  return parts.length > 0 ? parts.join(" · ") : undefined;
-}
-
 function commandLabel(suggestion: BookkeepingSuggestion): string {
   switch (suggestion.command.type) {
     case "updateScene":
@@ -138,7 +115,8 @@ export function Bookkeeping({
   bounds,
   now = Date.now,
 }: BookkeepingProps) {
-  const { bible, workspace } = useServices();
+  const { bible, workspace, articles, reviewWork, history, appUpdate } =
+    useServices();
   const bibleState = useStore(bible.state);
 
   const readOnly = session.readOnly || workspace.readOnly;
@@ -176,6 +154,17 @@ export function Bookkeeping({
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const documentIdRef = useRef(session.documentId);
 
+  const liveRef = useRef({ session, activeKey, review, readOnly });
+  liveRef.current = { session, activeKey, review, readOnly };
+  const applyingRef = useRef(new Set<string>());
+  const dismissedRef = useRef(new Set<string>());
+  const reviewBranchesRef = useRef("");
+  const reviewScopeRef = useRef(history?.active);
+  const departedRef = useRef(false);
+  const lifetimeRef = useRef(0);
+  const [lifetime, setLifetime] = useState(0);
+  const reviewLifetimeRef = useRef(0);
+
   const clearIdleTimer = useCallback(() => {
     if (idleTimerRef.current !== null) {
       clearTimeout(idleTimerRef.current);
@@ -193,7 +182,21 @@ export function Bookkeeping({
 
   useEffect(() => {
     mountedRef.current = true;
+    const depart = () => {
+      departedRef.current = true;
+      lifetimeRef.current += 1;
+      setLifetime(lifetimeRef.current);
+      clearIdleTimer();
+      cancelActiveRun();
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) departedRef.current = false;
+    };
+    window.addEventListener("pagehide", depart);
+    window.addEventListener("pageshow", restore);
     return () => {
+      window.removeEventListener("pagehide", depart);
+      window.removeEventListener("pageshow", restore);
       mountedRef.current = false;
       clearIdleTimer();
       const active = activeRunRef.current;
@@ -202,11 +205,11 @@ export function Bookkeeping({
         activeRunRef.current = null;
       }
     };
-  }, [clearIdleTimer]);
+  }, [clearIdleTimer, cancelActiveRun]);
 
   const startReview = useCallback(
     async (source: "manual" | "auto") => {
-      if (profile === null) return;
+      if (profile === null || departedRef.current) return;
       if (activeRunRef.current !== null) return;
 
       const snapshot = captureProseSnapshot(session, {
@@ -248,29 +251,52 @@ export function Bookkeeping({
       const effectiveBounds: BookkeepingBounds | undefined =
         source === "auto" ? { ...AUTO_BOUNDS, ...bounds } : bounds;
 
-      const outcome = await runBookkeeping({
-        storage: bible.storage,
-        profile,
-        snapshot,
-        fallbackTitle: session.title.get(),
-        signal: controller.signal,
-        ...(effectiveBounds ? { bounds: effectiveBounds } : {}),
-        ...(fetchFn ? { fetch: fetchFn } : {}),
-        ...(streamFn ? { streamFn } : {}),
-        onProgress: (next) => {
-          if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
-          setProgress(next);
-        },
-      });
+      const initialLifetime = lifetimeRef.current;
+      const initialScope = history?.active;
+      const initialBranches = getPassagesController(session)
+        .state.get()
+        .branches.map((b) => b.activeVersionId)
+        .join("/");
+      const release = reviewWork.operations.hold();
+      let outcome: Awaited<ReturnType<typeof runBookkeeping>>;
+      try {
+        outcome = await runBookkeeping({
+          storage: bible.storage,
+          profile,
+          snapshot,
+          fallbackTitle: session.title.get(),
+          signal: controller.signal,
+          ...(effectiveBounds ? { bounds: effectiveBounds } : {}),
+          ...(fetchFn ? { fetch: fetchFn } : {}),
+          ...(streamFn ? { streamFn } : {}),
+          onProgress: (next) => {
+            if (!mountedRef.current || activeRunRef.current?.id !== runId)
+              return;
+            setProgress(next);
+          },
+        });
+      } catch (cause) {
+        if (mountedRef.current && activeRunRef.current?.id === runId) {
+          activeRunRef.current = null;
+          setProgress(null);
+          setErrorMessage(
+            `Could not complete the review. Re-review to try again. ${cause instanceof Error ? cause.message : "An unexpected error occurred."}`,
+          );
+        }
+        return;
+      } finally {
+        release();
+        if (mountedRef.current && activeRunRef.current?.id === runId)
+          setProgress(null);
+      }
 
       if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
       activeRunRef.current = null;
-      setProgress(null);
 
       // Re-capture live prose immediately in case the writer edited or switched
       // alternatives while the agent was running.
-      const afterSnapshot = captureProseSnapshot(session, {
-        activeKey,
+      const afterSnapshot = captureProseSnapshot(liveRef.current.session, {
+        activeKey: liveRef.current.activeKey,
         ...(maxProseChars !== undefined ? { maxProseChars } : {}),
       });
       liveSnapshotRef.current = afterSnapshot;
@@ -283,6 +309,10 @@ export function Bookkeeping({
       }
 
       lastReviewedFingerprintRef.current = snapshot.fingerprint;
+      reviewLifetimeRef.current = initialLifetime;
+      reviewScopeRef.current = initialScope;
+      reviewBranchesRef.current = initialBranches;
+      dismissedRef.current.clear();
       setReview(outcome.value);
       setStates(
         new Map(
@@ -296,6 +326,8 @@ export function Bookkeeping({
     [
       activeKey,
       bible.storage,
+      history,
+      reviewWork,
       bounds,
       clearIdleTimer,
       fetchFn,
@@ -395,7 +427,8 @@ export function Bookkeeping({
 
   const isStale =
     review !== null &&
-    (review.snapshot.documentId !== session.documentId ||
+    (reviewLifetimeRef.current !== lifetime ||
+      review.snapshot.documentId !== session.documentId ||
       review.snapshot.fingerprint !== liveSnapshot.fingerprint);
 
   const visibleSuggestions = useMemo(() => {
@@ -417,54 +450,75 @@ export function Bookkeeping({
     async (suggestion: BookkeepingSuggestion) => {
       if (!review || readOnly) return;
 
-      // Synchronous stale / alternative-switch guard right before applying.
-      const liveNow = captureProseSnapshot(session, {
-        activeKey,
-        ...(maxProseChars !== undefined ? { maxProseChars } : {}),
-      });
       if (
-        liveNow.documentId !== review.snapshot.documentId ||
-        liveNow.fingerprint !== review.snapshot.fingerprint
-      ) {
-        liveSnapshotRef.current = liveNow;
-        setLiveSnapshot(liveNow);
-        setStates((prev) => {
-          const next = new Map(prev);
-          next.set(suggestion.id, {
-            kind: "error",
+        !suggestion.approval ||
+        applyingRef.current.has(suggestion.approval.id)
+      )
+        return;
+      const reviewedLifetime = reviewLifetimeRef.current;
+      const scope = reviewScopeRef.current;
+      const branches = () =>
+        getPassagesController(session)
+          .state.get()
+          .branches.map((b) => b.activeVersionId)
+          .join("/");
+      const reviewedBranches = reviewBranchesRef.current;
+      const valid = () => {
+        const live = liveRef.current;
+        if (
+          !mountedRef.current ||
+          departedRef.current ||
+          lifetimeRef.current !== reviewedLifetime ||
+          live.session !== session ||
+          live.review !== review ||
+          live.readOnly ||
+          live.activeKey !== activeKey ||
+          history?.active !== scope ||
+          appUpdate.state.get().reloading ||
+          dismissedRef.current.has(suggestion.id)
+        )
+          return err({
+            kind: "invalid_story" as const,
+            message:
+              "This review has closed or changed. Re-review before applying.",
+          });
+        const snapshot = captureProseSnapshot(session, {
+          activeKey: live.activeKey,
+        });
+        if (
+          suggestion.approval?.sourceFingerprint !==
+            review.snapshot.fingerprint ||
+          snapshot.fingerprint !== review.snapshot.fingerprint ||
+          branches() !== reviewedBranches
+        )
+          return err({
+            kind: "invalid_story" as const,
             message:
               "Prose changed since this review. Re-review before applying.",
           });
-          return next;
-        });
-        return;
-      }
-
-      const currentBible = bible.state.get();
-      if (currentBible.kind !== "ready") {
-        setStates((prev) => {
-          const next = new Map(prev);
-          next.set(suggestion.id, {
-            kind: "error",
-            message: "The story bible is not ready yet.",
+        const command = suggestion.approval?.command;
+        if (
+          command?.type === "setArticleMetadata" &&
+          articles.pending(command.ref as ArticleSubject)
+        )
+          return err({
+            kind: "invalid_story" as const,
+            message:
+              "Save or discard the unfinished article summary, then re-review before applying.",
           });
-          return next;
-        });
-        return;
-      }
-
-      const prepared = prepareSuggestionCommand(suggestion, currentBible.story);
-      if (prepared.isErr()) {
-        setStates((prev) => {
-          const next = new Map(prev);
-          next.set(suggestion.id, {
+        return ok(undefined);
+      };
+      const allowed = valid();
+      if (allowed.isErr()) {
+        setStates((prev) =>
+          new Map(prev).set(suggestion.id, {
             kind: "error",
-            message: prepared.error,
-          });
-          return next;
-        });
+            message: allowed.error.message,
+          }),
+        );
         return;
       }
+      applyingRef.current.add(suggestion.approval.id);
 
       setStates((prev) => {
         const next = new Map(prev);
@@ -472,51 +526,89 @@ export function Bookkeeping({
         return next;
       });
 
-      const applied = await bible.edit(prepared.value);
-      if (!mountedRef.current) return;
+      const release = reviewWork.operations.hold();
+      try {
+        const applied = await applyBookkeepingApproval(
+          bible.storage,
+          suggestion.approval,
+          valid,
+          now(),
+          () =>
+            history?.store
+              ? history.store
+                  .state()
+                  .map((state) => state.catalog.active === scope)
+              : okAsync(true),
+        );
+        await bible.refresh();
+        if (!mountedRef.current || liveRef.current.review !== review) return;
 
-      if (applied.isErr()) {
+        if (applied.isErr()) {
+          setStates((prev) => {
+            const next = new Map(prev);
+            next.set(suggestion.id, {
+              kind: "error",
+              message:
+                applied.error.kind === "failure"
+                  ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${applied.error.message}`
+                  : applied.error.kind === "not_found"
+                    ? "The source document is unavailable. Restore it and re-review, or dismiss this suggestion."
+                    : "message" in applied.error
+                      ? applied.error.message
+                      : "This world is read-only.",
+            });
+            return next;
+          });
+          return;
+        }
+
+        if (bible.error.get() !== null) {
+          setStates((prev) =>
+            new Map(prev).set(suggestion.id, {
+              kind: "error",
+              message:
+                "The change was saved, but the story view could not be refreshed. Retry this suggestion to refresh the saved story.",
+            }),
+          );
+          return;
+        }
         setStates((prev) => {
           const next = new Map(prev);
           next.set(suggestion.id, {
-            kind: "error",
-            message: `Could not save to story bible (${applied.error.kind}).`,
+            kind: "applied",
+            ...(applied.value.note ? { note: applied.value.note } : {}),
           });
           return next;
         });
-        return;
+      } catch (cause) {
+        if (mountedRef.current && liveRef.current.review === review)
+          setStates((prev) =>
+            new Map(prev).set(suggestion.id, {
+              kind: "error",
+              message: `Could not confirm the save. Check the saved story, then retry this suggestion. ${cause instanceof Error ? cause.message : "An unexpected error occurred."}`,
+            }),
+          );
+      } finally {
+        applyingRef.current.delete(suggestion.approval.id);
+        release();
       }
-
-      const answer = applied.value;
-      if (!answer.ok) {
-        setStates((prev) => {
-          const next = new Map(prev);
-          next.set(suggestion.id, {
-            kind: "error",
-            message: answer.error.message,
-          });
-          return next;
-        });
-        return;
-      }
-
-      const warningNote =
-        answer.kind === "mutation"
-          ? summarizeWarnings(answer.warnings)
-          : undefined;
-      setStates((prev) => {
-        const next = new Map(prev);
-        next.set(suggestion.id, {
-          kind: "applied",
-          ...(warningNote !== undefined ? { note: warningNote } : {}),
-        });
-        return next;
-      });
     },
-    [activeKey, bible, maxProseChars, readOnly, review, session],
+    [
+      activeKey,
+      bible,
+      articles,
+      reviewWork,
+      history,
+      appUpdate,
+      now,
+      readOnly,
+      review,
+      session,
+    ],
   );
 
   const dismissSuggestion = useCallback((id: string) => {
+    dismissedRef.current.add(id);
     setStates((prev) => {
       const next = new Map(prev);
       next.set(id, { kind: "dismissed" });
@@ -525,6 +617,7 @@ export function Bookkeeping({
   }, []);
 
   const clearReview = useCallback(() => {
+    liveRef.current.review = null;
     setReview(null);
     setStates(new Map());
     setErrorMessage(null);

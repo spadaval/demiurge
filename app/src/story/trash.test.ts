@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import { prepareSuggestionCommand } from "../agent/bookkeeping";
 import { buildContextPacket } from "../agent/context";
+import { planStoryCommands } from "../agent/proposal-plan";
 import { createBible } from "../app/bible";
 import { worldTabTitle } from "../app/inspector";
 import { createLayerSource } from "../app/layers";
@@ -961,17 +961,10 @@ test("Gloss, Sources, Talk, stale titles and pending suggestions see only active
     }),
   ).toBe("Removed record");
   expect(
-    prepareSuggestionCommand(
-      {
-        kind: "summary",
-        id: "s",
-        title: "Mara",
-        text: "New",
-        subjects: [],
-        rationale: "",
-        command: { type: "updateActor", id: "mara", notes: "New" },
-      },
+    planStoryCommands(
       story,
+      [{ type: "updateActor", id: "mara", notes: "New" }],
+      {},
     ).isErr(),
   ).toBe(true);
   expect(

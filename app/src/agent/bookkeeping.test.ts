@@ -1,23 +1,30 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
+import { ok, okAsync } from "neverthrow";
 import { createDocumentEditor } from "../editor/document-editor";
 import { UPSTREAM_HEADER } from "../llm/proxy";
 import type { BackendProfile, Fetch, JsonObject } from "../llm/types";
+import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import {
   addArticleDocument,
   addSceneWithDocument,
+  executeStoryCommand,
   loadStory,
   saveStory,
+  updateStory,
 } from "../story/store";
 import { newStory, type Story } from "../story/story";
 import { runStoryCommand } from "../story/tools";
 import {
   captureProseSnapshot,
   isSnapshotStale,
-  prepareSuggestionCommand,
   runBookkeeping,
 } from "./bookkeeping";
+
+import { applyBookkeepingApproval } from "./bookkeeping-approval";
+import { planStoryCommands } from "./proposal-plan";
 
 const encoder = new TextEncoder();
 
@@ -137,12 +144,13 @@ function createScriptedFetch(turns: readonly ScriptedSseTurn[]): {
   return { fetch, requests };
 }
 
-async function seedWorld(): Promise<{
+async function seedWorld(
+  storage: StorageAdapter = createMemoryStorage(),
+): Promise<{
   storage: StorageAdapter;
   sceneDocId: string;
   articleDocId: string;
 }> {
-  const storage = createMemoryStorage();
   const base: Story = {
     ...newStory("A lighthouse keeper guards an abandoned harbor."),
     actors: [
@@ -455,12 +463,19 @@ describe("Pi agent bookkeeping", () => {
     const stillUnchanged = (await loadStory(storage))._unsafeUnwrap();
     expect(stillUnchanged).toEqual(beforeStory);
 
-    // Applying approved suggestions via existing bible commands updates the story.
+    // Apply the reviewed immutable plans through the serialized writer.
     for (const suggestion of review.suggestions) {
-      const current = (await loadStory(storage))._unsafeUnwrap();
-      const cmd = prepareSuggestionCommand(suggestion, current)._unsafeUnwrap();
-      const ran = (await runStoryCommand(storage, cmd, 2000))._unsafeUnwrap();
-      expect(ran.result.ok).toBe(true);
+      if (!suggestion.approval) throw new Error("Expected reviewed approval");
+      expect(
+        (
+          await applyBookkeepingApproval(
+            storage,
+            suggestion.approval,
+            () => ok(undefined),
+            2000,
+          )
+        ).isOk(),
+      ).toBe(true);
     }
     const updated = (await loadStory(storage))._unsafeUnwrap();
     expect(updated.scenes.find((s) => s.id === "arrival")?.summary).toContain(
@@ -573,14 +588,16 @@ describe("Pi agent bookkeeping", () => {
         ref,
         summary: "New concise summary",
       });
-      const current = (await loadStory(storage))._unsafeUnwrap();
-      const command = prepareSuggestionCommand(
-        suggestion,
-        current,
-      )._unsafeUnwrap();
+      if (!suggestion.approval) throw new Error("Expected reviewed approval");
       expect(
-        (await runStoryCommand(storage, command, 200))._unsafeUnwrap().result
-          .ok,
+        (
+          await applyBookkeepingApproval(
+            storage,
+            suggestion.approval,
+            () => ok(undefined),
+            200,
+          )
+        ).isOk(),
       ).toBe(true);
       const changed = (await loadStory(storage))._unsafeUnwrap();
       const records =
@@ -599,7 +616,9 @@ describe("Pi agent bookkeeping", () => {
         objects: changed.objects.filter((r) => r.id !== id),
         entities: changed.entities.filter((r) => r.id !== id),
       };
-      expect(prepareSuggestionCommand(suggestion, removed).isErr()).toBe(true);
+      expect(planStoryCommands(removed, [suggestion.command], {}).isErr()).toBe(
+        true,
+      );
     });
   }
 
@@ -730,3 +749,358 @@ describe("Pi agent bookkeeping", () => {
     ).toBe(true);
   });
 });
+
+test("Bookkeeping queries and typed plans keep the initial active snapshot during inference", async () => {
+  const { storage, sceneDocId } = await seedWorld();
+  const initial = (await loadStory(storage))._unsafeUnwrap().scenes[0]?.summary;
+  const snapshot = captureProseSnapshot({
+    documentId: sceneDocId,
+    editor: createDocumentEditor([
+      {
+        type: "p",
+        id: "live-p",
+        children: [{ text: "Unsaved active prose about Mara Vance." }],
+      },
+    ]),
+  });
+  const scripted = createScriptedFetch([
+    {
+      kind: "tool_calls",
+      calls: [
+        { id: "q", name: "show", args: { ref: "scene:arrival" } },
+        { id: "m", name: "mentions", args: { ref: "actor:mara" } },
+        { id: "s-query", name: "scenes", args: { ref: "actor:mara" } },
+      ],
+    },
+    {
+      kind: "tool_calls",
+      calls: [
+        {
+          id: "s",
+          name: "propose_summary",
+          args: { summary: "Suggested", rationale: "Evidence" },
+        },
+      ],
+    },
+    { kind: "text", text: "Done" },
+  ]);
+  let calls = 0;
+  const result = await runBookkeeping({
+    storage,
+    snapshot,
+    profile: proxiedProfile,
+    fallbackTitle: "Scene",
+    fetch: async (...args) => {
+      const response = await scripted.fetch(...args);
+      if (++calls === 1)
+        (
+          await executeStoryCommand(storage, {
+            type: "updateScene",
+            id: "arrival",
+            summary: "Saved during inference",
+          })
+        )._unsafeUnwrap();
+      return response;
+    },
+  });
+  const review = result._unsafeUnwrap();
+  expect(review.subject).toMatchObject({ currentSummary: initial });
+  expect(review.suggestions[0]?.previousText).toBe(initial);
+  expect(JSON.stringify(scripted.requests[1]?.body)).not.toContain(
+    "Saved during inference",
+  );
+  const messages = scripted.requests[1]?.body.messages;
+  if (!Array.isArray(messages)) throw new Error("Missing messages");
+  const toolReplies = messages.filter(
+    (message) =>
+      message !== null &&
+      typeof message === "object" &&
+      !Array.isArray(message) &&
+      message.role === "tool",
+  );
+  expect(toolReplies).toHaveLength(3);
+  const show = toolReplies.find(
+    (message) =>
+      message !== null &&
+      typeof message === "object" &&
+      !Array.isArray(message) &&
+      message.tool_call_id === "q",
+  );
+  expect(JSON.stringify(show)).toContain("(6 words)");
+  expect(JSON.stringify(show)).not.toContain("not valid content");
+  expect(JSON.stringify(toolReplies)).not.toContain("invalid content");
+  const mentions = toolReplies.find(
+    (message) =>
+      message !== null &&
+      typeof message === "object" &&
+      !Array.isArray(message) &&
+      message.tool_call_id === "m",
+  );
+  // mentions searches bible text, not manuscript prose. Keep that tool's contract.
+  expect(JSON.stringify(mentions)).toContain("No free text mentions it.");
+  const approval = review.suggestions[0]?.approval;
+  if (!approval) throw new Error("Missing typed plan");
+  expect(Object.isFrozen(approval.command)).toBe(true);
+  expect(
+    (
+      await applyBookkeepingApproval(storage, approval, () => ok(undefined))
+    ).isErr(),
+  ).toBe(true);
+});
+
+for (const restore of [false, true])
+  test(`Bookkeeping withholds further sends after source removal${restore ? " and restoration" : ""}`, async () => {
+    const { storage, sceneDocId } = await seedWorld();
+    const snapshot = captureProseSnapshot({
+      documentId: sceneDocId,
+      editor: createDocumentEditor([
+        { type: "p", children: [{ text: "Private source prose" }] },
+      ]),
+    });
+    const scripted = createScriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [{ id: "q", name: "show", args: { ref: "scene:arrival" } }],
+      },
+      { kind: "text", text: "Must not send" },
+    ]);
+    const result = await runBookkeeping({
+      storage,
+      snapshot,
+      profile: proxiedProfile,
+      fallbackTitle: "Scene",
+      fetch: async (...args) => {
+        const response = await scripted.fetch(...args);
+        (
+          await updateStory(
+            storage,
+            (story) =>
+              okAsync({ ...story, trash: [{ kind: "scene", id: "arrival" }] }),
+            2,
+          )
+        )._unsafeUnwrap();
+        if (restore)
+          (
+            await updateStory(
+              storage,
+              (story) => okAsync({ ...story, trash: [] }),
+              2,
+            )
+          )._unsafeUnwrap();
+        return response;
+      },
+    });
+    expect(result.isErr()).toBe(true);
+    expect(scripted.requests).toHaveLength(1);
+  });
+
+for (const adapter of ["memory", "indexeddb"] as const)
+  for (const subject of ["scene", "actor", "object", "entity"] as const)
+    for (const removal of [
+      "before",
+      "between turns",
+      "final response",
+    ] as const)
+      test(`${adapter}: ${subject} review with unrelated Trash ${removal}`, async () => {
+        const storage =
+          adapter === "memory"
+            ? createMemoryStorage()
+            : (
+                await openIndexedDbStorage({
+                  name: crypto.randomUUID(),
+                  factory: new IDBFactory(),
+                })
+              )._unsafeUnwrap();
+        await seedWorld(storage);
+        const edit = async (
+          command: Parameters<typeof executeStoryCommand>[1],
+        ) => (await executeStoryCommand(storage, command))._unsafeUnwrap();
+        try {
+          await edit({
+            type: "addActor",
+            id: "hidden-identity",
+            name: "Hidden name",
+            kind: "person",
+            notes: "Hidden notes",
+          });
+          (
+            await addArticleDocument(
+              storage,
+              { kind: "actor", id: "hidden-identity" },
+              {
+                id: "hidden-document",
+                title: "Hidden title",
+                updatedAt: 2,
+                content: [
+                  {
+                    type: "p",
+                    id: "hidden-p",
+                    children: [{ text: "Hidden manuscript" }],
+                  },
+                ],
+              },
+            )
+          )._unsafeUnwrap();
+          // Trash suspends these canonical links; a summary must not erase them.
+          (
+            await updateStory(storage, (story) =>
+              okAsync({
+                ...story,
+                scenes: story.scenes.map((scene) => ({
+                  ...scene,
+                  actors: ["hidden-identity"],
+                })),
+              }),
+            )
+          )._unsafeUnwrap();
+          await edit({
+            type: "addOpenQuestion",
+            id: "basis",
+            question: "Visible question",
+            conflict: false,
+            about: [{ kind: "actor", id: "hidden-identity" }],
+          });
+          await edit({
+            type: "addCandidate",
+            questionId: "basis",
+            id: "answer",
+            answer: "Visible answer",
+            touches: [{ kind: "actor", id: "hidden-identity" }],
+          });
+          let documentId = "arrival";
+          if (subject !== "scene") {
+            const ref = {
+              kind: subject,
+              id: subject === "actor" ? "mara" : "target",
+            };
+            if (subject === "object")
+              await edit({
+                type: "addObject",
+                id: "target",
+                name: "Target",
+                notes: "Keep notes",
+              });
+            if (subject === "entity")
+              await edit({
+                type: "addEntity",
+                id: "target",
+                name: "Target",
+                kind: "place",
+                notes: "Keep notes",
+              });
+            documentId = subject === "actor" ? "doc-mara" : `doc-${subject}`;
+            if (subject !== "actor")
+              (
+                await addArticleDocument(storage, ref, {
+                  id: documentId,
+                  title: "Target",
+                  updatedAt: 2,
+                  content: [
+                    {
+                      type: "p",
+                      id: "target-p",
+                      children: [{ text: "Stored target prose" }],
+                    },
+                  ],
+                })
+              )._unsafeUnwrap();
+          }
+          const remove = () =>
+            edit({ type: "removeActor", id: "hidden-identity" });
+          if (removal === "before") await remove();
+          const scripted = createScriptedFetch([
+            {
+              kind: "tool_calls",
+              calls: [
+                { id: "wiki", name: "wiki", args: {} },
+                {
+                  id: "source",
+                  name: "show",
+                  args: {
+                    ref:
+                      subject === "scene"
+                        ? "scene:arrival"
+                        : `${subject}:${subject === "actor" ? "mara" : "target"}`,
+                  },
+                },
+                {
+                  id: "question",
+                  name: "show",
+                  args: { ref: "openQuestion:basis" },
+                },
+                {
+                  id: "summary",
+                  name: "propose_summary",
+                  args: {
+                    summary: "Suggested summary",
+                    rationale: "Live prose",
+                  },
+                },
+              ],
+            },
+            { kind: "text", text: "Done" },
+          ]);
+          let sends = 0;
+          const result = await runBookkeeping({
+            storage,
+            profile: proxiedProfile,
+            fallbackTitle: "Target",
+            snapshot: captureProseSnapshot({
+              documentId,
+              editor: createDocumentEditor([
+                {
+                  type: "p",
+                  id: "live-p",
+                  children: [{ text: "Unsaved target prose" }],
+                },
+              ]),
+            }),
+            fetch: async (...args) => {
+              const response = await scripted.fetch(...args);
+              sends++;
+              if (
+                (removal === "between turns" && sends === 1) ||
+                (removal === "final response" && sends === 2)
+              )
+                await remove();
+              return response;
+            },
+          });
+          if (removal === "before") {
+            const review = result._unsafeUnwrap();
+            expect(sends).toBe(2);
+            const requests = JSON.stringify(scripted.requests);
+            for (const hidden of [
+              "hidden-identity",
+              "hidden-document",
+              "Hidden name",
+              "Hidden notes",
+              "Hidden manuscript",
+            ])
+              expect(requests).not.toContain(hidden);
+            const approval = review.suggestions[0]?.approval;
+            if (!approval) throw new Error("Missing approval");
+            await edit({ type: "removeEntity", id: "harbor" });
+            expect(
+              (
+                await applyBookkeepingApproval(storage, approval, () =>
+                  ok(undefined),
+                )
+              ).isOk(),
+            ).toBe(true);
+            expect(
+              (await loadStory(storage))._unsafeUnwrap().scenes[0]?.actors,
+            ).toEqual(["hidden-identity"]);
+          } else {
+            expect(result.isErr()).toBe(true);
+            if (result.isErr()) {
+              expect(result.error.kind).toBe("storage");
+              expect(result.error.message).toContain("re-review");
+              expect(result.error.message).not.toContain("[object Object]");
+            }
+            expect(sends).toBe(removal === "between turns" ? 1 : 2);
+          }
+        } finally {
+          storage.close();
+        }
+      });

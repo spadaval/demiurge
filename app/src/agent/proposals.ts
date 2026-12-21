@@ -1054,7 +1054,7 @@ export function createProposalDecisions(
 }
 
 /** Load only active owned prose, without opening Scratchpad or loose documents. */
-function loadSnapshotDocuments(
+export function loadSnapshotDocuments(
   storage: StorageAdapter,
   story: Story,
   offered: readonly string[],
