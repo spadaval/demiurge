@@ -220,7 +220,7 @@ test("subject composers use the sheet's full grid and retain phone targets", () 
   expect(rule(".talk-page > .topic-sheet")?.padding).toBe("0px 0px 32px");
   expect(rule(".topic-title-field:focus-visible")?.outlineOffset).toBe("3px");
   const controls =
-    ".topic-title-field, .discussion-discard, .topic-actions .text-action, .composer-actions .button";
+    ".topic-title-field, .discussion-discard, .talk-page .ledger-action, .composer-sees .text-action, .topic-actions .text-action, .composer-actions .button";
   expect(
     containerRule("max-width: 860px", controls)?.getPropertyValue("min-height"),
   ).toBe("44px");

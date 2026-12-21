@@ -26,7 +26,6 @@ import {
   recordTopicScope,
   refTarget,
   type TopicTarget,
-  targetScope,
   targetText,
   topicsOn,
 } from "~/talk/scope";
@@ -115,7 +114,8 @@ function useTalkOpener(target: TopicTarget | null) {
      */
     show(same: boolean) {
       if (target === null) return;
-      if (on.length === 0 && !talk.readOnly) talk.anchor(targetScope(target));
+      // TalkPage creates a composer only after a successful read. A passage
+      // may already own this scene route, even before its first keystroke.
       openBeside(talkTab(targetText(target)), same);
     },
   };

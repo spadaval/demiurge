@@ -1567,3 +1567,93 @@ test("Ctrl+Enter sends a Unicode first question without a title field", async ()
   ).toBe(question.trim());
   expect(chat(0)[0]?.content).toContain('Its topic is "日本語 🧑🏽‍🚀 é"');
 });
+
+test("New topic refocuses the current question without losing text", async () => {
+  await render("/talk");
+  await until(() => query(".composer textarea") !== null);
+  const field = query<HTMLTextAreaElement>(".composer textarea");
+  await type(field, "Remember");
+  const action = control("New topic", ".talk-page");
+  action?.focus();
+  await click(action);
+  expect(document.activeElement).toBe(field);
+  expect(field?.value).toBe("Remember");
+});
+
+test("a failed rename remains editable when closing the topic", async () => {
+  const { topic } = await raise("Old name");
+  await render(`/topic/${topic.id}`);
+  await until(() => query(".topic-title-field") !== null);
+  const title = query<HTMLInputElement>(".topic-title-field");
+  await type(title, "");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => text(".topic-error").includes("Name this topic"));
+  for (const action of ["Resolve", "Archive"]) {
+    await click(control(action, ".topic-head"));
+    expect(text(".topic-status")).toBe("Open");
+    expect(query(".topic-title-field")).toBe(title);
+    expect(preventDeparture(services, "leaving this world")).not.toBeNull();
+  }
+  await type(title, "New name");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  await click(control("Archive", ".topic-head"));
+  await until(() => text(".topic-status") === "Archived");
+  expect(text(".topic-title-row")).toContain("New name");
+  expect(preventDeparture(services, "leaving this world")).toBeNull();
+});
+
+test("a delayed topic or ledger read cannot replace a committed rename under the next edit", async () => {
+  const { topic } = await raise("First question");
+  await render(`/topic/${topic.id}`);
+  await until(() => query(".topic-title-field") !== null);
+  const records = storage.talkRecords;
+  const list = records.listForTopic,
+    ledger = records.listOfKind;
+  let release = () => {};
+  let reads = 0;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hold = async <T,>(rows: T) => {
+    reads++;
+    await held;
+    return rows;
+  };
+  records.listForTopic = (key) => list(key).map(hold);
+  records.listOfKind = (kind) => ledger(kind).map(hold);
+  const read = Promise.all([
+    services.talk.open(topic.id),
+    services.talk.refresh(),
+  ]);
+  await until(() => reads === 2);
+  const title = query<HTMLInputElement>(".topic-title-field");
+  await type(title, "Night crossing");
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect(title?.value).toBe("Night crossing");
+  release();
+  await act(async () => {
+    await read;
+  });
+  expect(title?.value).toBe("Night crossing");
+  expect(services.talk.topics.get()[0]?.title).toBe("Night crossing");
+  await type(title, `${title?.value} II`);
+  await act(() => {
+    title?.focus();
+    title?.blur();
+  });
+  await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect((await loadTopic(storage, topic.id))._unsafeUnwrap().topic.title).toBe(
+    "Night crossing II",
+  );
+});

@@ -403,12 +403,31 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const fail = (id: string, error: TalkError) =>
     setIn(errors, id, describeTalkError(error));
 
+  // A ledger, topic or reply read may already be in flight when the writer
+  // renames. Carry only titles committed since that read started across it.
+  let revision = 0;
+  const renames = new Map<
+    string,
+    { revision: number; title: string; updatedAt: number }
+  >();
+  function withRename(topic: Topic, since: number): Topic {
+    const change = renames.get(topic.id);
+    if (!change || change.revision <= since) return topic;
+    return {
+      ...topic,
+      title: change.title,
+      updatedAt: Math.max(topic.updatedAt, change.updatedAt),
+    };
+  }
+
   async function refresh() {
+    const since = revision;
     const [listed, read] = await Promise.all([
       talk.list(),
       loadStory(storage).map(activeStory),
     ]);
-    if (listed.isOk()) topics.set(listed.value);
+    if (listed.isOk())
+      topics.set(listed.value.map((topic) => withRename(topic, since)));
     if (read.isOk()) story.set(read.value);
     const failure = listed.isErr()
       ? describeTalkError(listed.error)
@@ -419,7 +438,10 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   }
 
   async function open(id: string) {
+    const previous = views.get().get(id);
     const loaded = await talk.load(id);
+    // A later save or turn already published a newer copy.
+    if (views.get().get(id) !== previous) return;
     const absent = new Set(missing.get());
     if (loaded.isOk()) {
       absent.delete(id);
@@ -491,6 +513,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         }
       }
     };
+    const since = revision;
     const outcome = await command({ signal: controller.signal, onEvent });
     controllers.delete(id);
     // Keep Send and Retry locked through reconciliation. Another question
@@ -510,13 +533,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     // topic instead of publishing the turn's older snapshot over that edit.
     if (view) {
       const latest = await talk.load(id);
-      setIn(
-        views,
-        id,
-        latest.isOk()
-          ? latest.value
-          : { ...view, topic: views.get().get(id)?.topic ?? view.topic },
-      );
+      const current = latest.isOk() ? latest.value : view;
+      setIn(views, id, { ...current, topic: withRename(current.topic, since) });
     }
     await refresh();
     setIn(running, id, undefined);
@@ -556,7 +574,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           setIn(
             errors,
             id,
-            "Your unfinished discussion still uses the first selection. Send it or choose Discard discussion draft, then select the other passage again.",
+            existing.kind === "passage" && scope.kind === "passage"
+              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard discussion draft, then select the other passage again."
+              : "This page already has an unfinished discussion. Send it or choose Discard discussion draft before changing what it covers.",
           );
           return id;
         }
@@ -691,12 +711,32 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
     async rename(id, title) {
       const renamed = await topicEdits.track(talk.rename(id, title));
-      if (renamed.isErr()) fail(id, renamed.error);
-      else if (unsent.get().get(id)?.title === title)
+      if (renamed.isErr()) return fail(id, renamed.error);
+      // Publish the committed title before releasing the input. Waiting on
+      // another read here lets a second edit start from the previous title.
+      const { title: saved, updatedAt } = renamed.value;
+      const since = revision;
+      renames.set(id, { revision: ++revision, title: saved, updatedAt });
+      const view = views.get().get(id);
+      if (view)
+        setIn(views, id, { ...view, topic: withRename(view.topic, since) });
+      topics.set(topics.get().map((topic) => withRename(topic, since)));
+      if (unsent.get().get(id)?.title === title)
         setUnsent(id, { title: "", renaming: false });
-      await Promise.all([open(id), refresh()]);
     },
     async setStatus(id, status) {
+      const draft = unsent.get().get(id);
+      if (
+        status !== "open" &&
+        (draft?.renaming || draft?.text || nextEdited(nextTurns.get().get(id)))
+      ) {
+        setIn(
+          errors,
+          id,
+          "Finish the title and send or clear unfinished discussion edits before closing this topic.",
+        );
+        return;
+      }
       const set = await topicEdits.track(talk.setStatus(id, status));
       if (set.isErr()) fail(id, set.error);
       await Promise.all([open(id), refresh()]);

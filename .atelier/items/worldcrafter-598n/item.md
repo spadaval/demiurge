@@ -99,3 +99,38 @@ at 320, 860 or 1400 pixels or native browser warning behavior. The parent lead
 owns isolated Chromium trials and independent review. No live provider,
 physical phone, sync, build, deployment, dev server, watch, delegation, review,
 merge or push was run. Unsent text is intentionally held only in memory.
+
+### First review follow-up
+
+The scene's Talk action now opens its subject without choosing a new scope.
+The receiving sheet checks the active story and topic list before it creates
+a composer. Returning to the scene keeps even an untouched passage. A changed
+passage refuses Send with no topic or request. Reloading with the same tab
+store recovers the scene route without the draft ID, words or anchor. Moving
+the scene to Trash hides the quote and leaves the question available to copy
+or discard. Restoration and retry after a failed story read bring it back.
+
+Resolve and Archive now keep the editor available while the topic has an
+unfinished title, message or request edit. Discarding a failed rename on
+close could have lost the writer's work. A separate trial delayed the read
+after saving “Night crossing”. Typing “ II” had appended it to the original
+question. The committed title now reaches the sheet and list before the
+field releases its draft. A delayed topic, list or reply read cannot undo
+the edit. New topic refocuses a current question. Context and New topic
+measured 18px high on touch screens and now measure at least 44px.
+
+Isolated Chromium trials at 320, 860 and 1,400px covered held replies, an
+older read overtaken by a rename, a refused first write, native reload
+warnings, passage selection and return, recovery after removal, and failed
+versus missing topic reads. The second rename saved “Night crossing II” at
+all three widths. Cancelling reload kept the words and confirming it opened
+an empty composer on the same subject. The interruption suite checked 18
+cases on the revision before the final story-read retry change, plus 12
+rapid retries. Tests used synthetic data and intercepted model requests.
+Physical phones, Safari, live providers, deployed service workers and
+cross-device sync remain unverified.
+
+The final app check passed TypeScript, Biome and 3,060 tests across 140
+files with 233,016 assertions. Existing React act warnings remain tracked
+under worldcrafter-d93c. Review the delayed title reads, scene and passage
+navigation, failed refresh, and blocked close with unfinished edits.

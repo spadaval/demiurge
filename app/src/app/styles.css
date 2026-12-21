@@ -5926,6 +5926,11 @@ output.trash-moved {
   display: block;
 }
 
+.composer-sees a.text-action {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* First-message drafts share the topic's prose measure and pane breakpoints. */
 .discussion-discard {
   grid-column: 2;
@@ -5942,6 +5947,8 @@ output.trash-moved {
 @container pane (max-width: 860px) {
   .topic-title-field,
   .discussion-discard,
+  .talk-page .ledger-action,
+  .composer-sees .text-action,
   .topic-actions .text-action,
   .composer-actions .button {
     min-height: 44px;
@@ -5951,6 +5958,8 @@ output.trash-moved {
 @media (any-pointer: coarse) {
   .topic-title-field,
   .discussion-discard,
+  .talk-page .ledger-action,
+  .composer-sees .text-action,
   .topic-actions .text-action,
   .composer-actions .button {
     min-height: 44px;

@@ -277,10 +277,17 @@ export function talkPageTitle(story: Story | null, subject: string): string {
  * pump. A subject with no topics says so in one sentence.
  */
 export function TalkPage({ subject }: { subject: string }) {
-  const { talk, topics, story } = useTalk();
+  const { talk, bible } = useServices();
+  const topics = useStore(talk.topics);
+  // The subject may have been created, removed or restored since the last
+  // discussion. Use the same active story as the page that opened it.
+  const current = useStore(bible.state);
+  const story = current.kind === "ready" ? current.story : null;
+  const page = useRef<HTMLElement>(null);
   const show = useShowTopic();
   const composer = useStore(talk.composers).get(subject);
-  const problem = useStore(talk.problem);
+  const readProblem = useStore(bible.error);
+  const problem = useStore(talk.problem) ?? readProblem;
   const target = parseTarget(subject);
   const scope = target === null ? null : targetScope(target);
   const invalid = story && scope ? topicScopeProblem(story, scope) : undefined;
@@ -312,7 +319,11 @@ export function TalkPage({ subject }: { subject: string }) {
   const name = story === null ? null : scopeName(story, scope);
   const title = world ? "World Talk" : "Talk";
   return (
-    <article className="sheet ledger-sheet talk-page" aria-label={title}>
+    <article
+      ref={page}
+      className="sheet ledger-sheet talk-page"
+      aria-label={title}
+    >
       <header className="sheet-head inspector-head">
         <h1 className="sheet-title">
           {world ? (
@@ -342,7 +353,7 @@ export function TalkPage({ subject }: { subject: string }) {
           <button
             type="button"
             className="text-action"
-            onClick={() => void talk.refresh()}
+            onClick={() => void Promise.all([talk.refresh(), bible.refresh()])}
           >
             Try again
           </button>
@@ -351,8 +362,12 @@ export function TalkPage({ subject }: { subject: string }) {
         <p className="notice" role="alert">
           {invalid}
         </p>
-      ) : composer && !talk.readOnly ? (
-        <SubjectComposer subject={subject} id={composer} />
+      ) : null}
+      {composer && !talk.readOnly ? (
+        <SubjectComposer
+          id={composer}
+          unavailable={Boolean(problem || invalid || !story)}
+        />
       ) : null}
       <div className="ledger">
         <ActionGroup
@@ -362,7 +377,14 @@ export function TalkPage({ subject }: { subject: string }) {
               <button
                 type="button"
                 className="text-action ledger-action"
-                onClick={() => void show(talk.anchor(scope))}
+                onClick={() => {
+                  const id = talk.anchor(scope);
+                  if (id === composer) {
+                    page.current
+                      ?.querySelector<HTMLTextAreaElement>(".composer textarea")
+                      ?.focus();
+                  } else void show(id);
+                }}
               >
                 New topic
               </button>
@@ -403,9 +425,34 @@ export function TalkPage({ subject }: { subject: string }) {
 }
 
 /** Draft IDs and quotes stay in memory; only a durable topic gets a link. */
-function SubjectComposer({ id }: { subject: string; id: string }) {
+function SubjectComposer({
+  id,
+  unavailable,
+}: {
+  id: string;
+  unavailable: boolean;
+}) {
   const { talk } = useServices();
   const draft = useStore(talk.drafts).get(id);
+  const message = useStore(talk.unsent).get(id)?.text;
+  if (draft && unavailable) {
+    return (
+      <div className="topic-sheet">
+        <p>
+          This draft is waiting for its subject. Your question stays in this tab
+          until you discard it or reload.
+        </p>
+        {message && <p className="turn-body">{message}</p>}
+        <button
+          type="button"
+          className="text-action discussion-discard"
+          onClick={() => talk.discardDraft(id)}
+        >
+          Discard discussion draft
+        </button>
+      </div>
+    );
+  }
   return draft ? <DraftSheet key={id} id={id} scope={draft} /> : null;
 }
 
@@ -533,8 +580,9 @@ export function TopicPage({ topicId }: { topicId: string }) {
 
 /** The scope line at a topic's head, the scope itself a reference. */
 function ScopeLine({ scope }: { scope: TopicScope }) {
-  const { talk } = useServices();
-  const story = useStore(talk.story);
+  const { bible } = useServices();
+  const current = useStore(bible.state);
+  const story = current.kind === "ready" ? current.story : null;
   if (story === null) {
     return <p className="topic-scope">{aboutLine(null, scope)}</p>;
   }
