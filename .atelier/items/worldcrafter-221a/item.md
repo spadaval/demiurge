@@ -2,10 +2,10 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-221a
-title: 'Talk: a message stored before a failed send is duplicated on resend'
+title: 'Retry an unanswered discussion turn without duplicating the message'
 status: open
-mission: null
-labels: [bug, talk]
+mission: worldcrafter-ygt7
+labels: [ bug, talk ]
 priority: medium
 blocked_by: []
 implementers: []
@@ -19,13 +19,14 @@ created_at: 2026-11-23T08:48:00.597232278Z
 
 Stop a talk message being stored twice. If the writer's message is stored and the send then fails before the turn starts (a storage error, for example), the message stays in the topic with no answer, and sending again adds a second copy. `worldcrafter-ywt3` made this rarer and did not remove it (its Report).
 
+Tie a retry to the saved turn, including the first send before its topic opens. Preserve intentional repeated messages.
+
 ## Done when
 
-- [ ] A test reproduces it: a send that fails after the writer's message is stored and before the run starts, then a second Send, leaves one copy of the message.
-- [ ] The cause is fixed in `app/src/talk/talk.ts` (for example by resuming the unanswered message, as Try again does, in place of storing a new one), not by hiding the duplicate in the view.
-- [ ] `cd app && bun run check` passes.
+- [ ] Interrupt after saving a message but before starting a run, during the run and before attaching its finished answer. Retry after reopen with one stored question and at most one attached answer. Exercise first and later turns and rapid activation.
+- [ ] Preserve the chosen context and prompt on retry. Test cancellation and intentional identical later questions. Do not infer identity from body text or promise exactly-once delivery to a remote provider.
+- [ ] Run `bun run check` in app.
 
 ## Scope
 
-In: `send` and `resume` in the talk commands and the topic sheet's Send.
-Out: the agent runner's own two-write gap (`worldcrafter-a8dl`).
+Talk commands and records, agent coordination, app retry controls and tests. Keep legacy topics readable.

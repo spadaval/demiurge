@@ -2,9 +2,9 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-a8dl
-title: 'Agent runner: an edit and its log step are two writes, and the busy lock is per runner'
+title: 'Save each agent edit and its result together across interruption'
 status: open
-mission: null
+mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by: []
@@ -25,14 +25,18 @@ Taken from deferred finding worldcrafter-667u/1-z9kc.1, in .atelier/items/worldc
 
 Also covers finding 2 of the same review (worldcrafter-667u/1-z9kc.2): the busy lock is a `Set` on one `createAgentRunner` instance, so two runners on the same adapter can run one session at once and the last write wins.
 
+At 9564156, fail the log write after a rename. A newer writer rename disappears on resume. Close the gap for all mutation calls, including already approved ones.
+
 ## Done when
 
-- [ ] A story edit and the agent step that records it are written in one `storage.batch`, or `resume` detects an edit that already landed and does not run it again; a test stops between the two writes and resumes.
-- [ ] Two runners on one `StorageAdapter` cannot run the same session at once, or `docs/rebuild/story-agent.md` states the one-runner-per-world rule and the UI and Worker items (`worldcrafter-w4mr`, `worldcrafter-ji5d`) are checked against it.
-- [ ] `docs/rebuild/story-agent.md` line on crash recovery matches the behaviour.
-- [ ] `cd app && bun run check` passes.
+- [ ] On memory and IndexedDB, interrupt before and after the batch. Store the story changes and answered session and step together. A failed batch leaves neither half. A missed acknowledgement and reopen cannot cause a second mutation or overwrite a newer writer edit.
+- [ ] Exercise two runners sharing an adapter across start, send, configure and resume. Refuse simultaneous ownership of the same session, release on every exit and allow unrelated sessions and ordinary edits during model calls.
+- [ ] Preserve query results, command validation, removal guards and rollback, previous logs, replay, cancellation and pause. A pre-change unanswered mutation with uncertain outcome needs explicit recovery without replaying it blindly.
+- [ ] Document interruption and recovery in docs/rebuild/story-agent.md.
+- [ ] Record execute mode for newly issued live calls. Preserve v1 session and step readers. Refuse stage mode and unknown modes on the live path. Keep an unmarked interrupted mutation inert even when its old stop reason is approval. Test explicit decline and an ordinary fresh call.
+- [ ] Keep ordinary logs at v1. Bind atomic provenance to the specific new step and its calls. A marker on another step or session must not enable a legacy mutation.
+- [ ] Run `bun run check` in app.
 
 ## Scope
 
-In: `app/src/agent/`, `app/src/story/tools.ts` where the batch has to be shared, `docs/rebuild/story-agent.md`.
-Out: multi-device sync of agent sessions.
+Agent records, runner, story tools and writer transaction. Keep the existing command path. Exclude multi-device locking and the new proposal UI.
