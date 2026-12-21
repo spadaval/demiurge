@@ -219,6 +219,30 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
   });
 }
 
+test("blank titles use readable headings without changing the saved source", async () => {
+  const storage = createMemoryStorage();
+  const story = await seed(storage);
+  (
+    await saveStory(storage, {
+      ...story,
+      books: story.books.map((b) => ({ ...b, title: "   " })),
+      chapters: story.chapters.map((c) => ({ ...c, title: "\t\n" })),
+      scenes: story.scenes.map((s) =>
+        s.id === "ten" ? { ...s, title: "\u00a0" } : s,
+      ),
+    })
+  )._unsafeUnwrap();
+  const before = (await exportWorld(storage))._unsafeUnwrap();
+  expect((await file(storage))._unsafeUnwrap().text).toBe(
+    expected
+      .replaceAll("The Salt Light", "Untitled book")
+      .replaceAll("The Lamp", "Untitled chapter")
+      .replace("### Arrival", "### Untitled scene"),
+  );
+  expect((await exportWorld(storage))._unsafeUnwrap()).toBe(before);
+  storage.close();
+});
+
 test("missing/conflicting parents flatten in place, headings escape, empty plans vanish and rules survive", async () => {
   const storage = createMemoryStorage();
   const story = await seed(storage);

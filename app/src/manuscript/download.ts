@@ -6,6 +6,12 @@ import type { SavedPage, SavedWriting } from "./saved-view";
 
 export type ManuscriptFile = { text: string; notices: readonly string[] };
 
+function titleOf(
+  page: Extract<SavedPage, { kind: "book" | "chapter" | "scene" }>,
+) {
+  return page.title.trim() ? page.title : `Untitled ${page.kind}`;
+}
+
 export function manuscriptMarkdown(writing: SavedWriting) {
   const books = new Map(
     writing.pages.flatMap((p) =>
@@ -29,10 +35,9 @@ export function manuscriptMarkdown(writing: SavedWriting) {
   const heading = (
     page: Extract<SavedPage, { kind: "book" | "chapter" }>,
     level: number,
-  ) =>
-    exportReadableMarkdownHeading(page.title || `Untitled ${page.kind}`, level);
+  ) => exportReadableMarkdownHeading(titleOf(page), level);
   for (const scene of writing.scenes) {
-    const label = `${scene.title || "Untitled scene"} (position ${scene.index + 1} in reading order)`;
+    const label = `${titleOf(scene)} (position ${scene.index + 1} in reading order)`;
     if (used.has(scene.id))
       return err([
         "The manuscript contains a repeated scene identity. Refresh and try again.",
@@ -85,7 +90,7 @@ export function manuscriptMarkdown(writing: SavedWriting) {
     )
       parts.push(heading(chapter, book ? 2 : 1));
     parts.push(
-      exportReadableMarkdownHeading(scene.title || "Untitled scene", depth),
+      exportReadableMarkdownHeading(titleOf(scene), depth),
       projection.value.markdown.trimEnd(),
     );
     previousBook = book?.id;

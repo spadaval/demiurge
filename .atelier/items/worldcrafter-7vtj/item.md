@@ -27,6 +27,7 @@ Download a readable .md manuscript from World home while offline. Distinguish it
 - [x] Offer Download manuscript on World home for writers and readers without a model or network. Say what the Markdown file includes and what only a JSON backup preserves. Use the current world name for a safe .md filename. Check keyboard access, narrow layouts, repeated activation, preparation and error feedback, fresh attempts and download cleanup.
 - [x] Compare the entire file with an independently written expected manuscript. Check telling order, repeated book and chapter names, direct book scenes after a chapter, independent chapters, unassigned writing, split groups, special characters and missing or conflicting parents. Each written scene appears once. Explain unresolved placement. Preserve active rich text, links, quotes, rules and heading levels as specified in decisions.md.
 - [x] Use the shared selection and projection. Verify closed notes crossing marks and links stay private, unmatched brackets survive and no inactive, removed, disputed, Scratchpad, Wiki, draft or discussion text reaches the file. Skip plans and empty sections, report omissions outside the file and explain when nothing is written.
+- [ ] Refuse a writer download when an included scene, book or chapter title has a pending or failed save or an unfinished edit. Check again at handoff, including a title edited in another pane during the final read. Keep the draft available. Explain how to resolve it, then verify the entire file on a fresh attempt after save or discard. Ignore unrelated fields and preserve saved-only reader access.
 - [x] Settle writer manuscript saves, reread and check version, membership, order, labels and active content before handing off the file. Change prose, switch an alternative, move or remove a scene, change version or leave during preparation. A stale attempt cannot deliver a file, replace newer writing or start a download later. Show how to try again. A reader downloads one coherent saved view without writes.
 - [x] Exercise memory and IndexedDB, missing and disputed scene bodies, interrupted generation, failed read and save, unconfirmed recovery, ordinary writer reopen and successful save, and reader refresh. Never export an apparently complete partial manuscript or open editors to repair it. A missing unrelated article must leave a complete manuscript usable. Check JSON and Git round trips, update PRODUCT.md and DESIGN.md and run bun run check in app.
 
@@ -134,3 +135,19 @@ storage read may finish, but it cannot deliver a file. JSON and Git paths and
 formats remain intact. No independent review, merge, push, live services,
 server, build, watch, deployment, delegation or other-item work was performed.
 The lead’s trial scripts were not edited.
+
+### Lead checks after the first review
+
+The first submission downloaded old headings in nine split-pane trials at
+1,400 pixels in Chromium. Failed saves for each kind of title, a scene rename
+that failed on blur, two unsaved container titles and three titles edited
+during the confirmation read all returned a success message. The new text
+was still visible in the other pane. The prose checks alone missed these
+edits because the heading drafts live outside the editor.
+
+Finding 1-2wk4.1 also reproduced. Spaces, a tab and newline, and a nonbreaking
+space produced empty headings for a book, chapter and scene. The formatter
+now falls back to the corresponding untitled label while preserving all
+nonblank titles. The new whole-file test failed before the fix and passed
+afterward. It also compares exact backups before and after the download.
+All 24 focused tests across the formatter, projection and download UI passed.
