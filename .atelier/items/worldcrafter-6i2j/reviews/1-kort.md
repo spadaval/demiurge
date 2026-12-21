@@ -102,5 +102,6 @@ Normal `Draft beat` and `Keep as alternative` flows regress two behaviors from p
 ## Finding 5: Useful: World home `PendingDocumentWork` opens World articles at `/doc/$documentId` with raw document titles
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in e80b438 and verified in 2-0y34. World home used the renamed article title and reopened its owner page at all three Chromium widths.
 
 In `app/src/app/world-home-page.tsx:393-407`, `PendingDocumentWork` derives the source label solely from `workspace.documents` (`documents.find((d) => d.id === entry.documentId)?.title || "Source document"`) and always navigates to `/doc/$documentId`. Unlike `Recent writing` on the same page (`world-home-page.tsx:253-269`, backed by `homeRecents`), it ignores renamed scene/article owner titles in `bible.state` and opens World articles as a raw document tab rather than `/world?at=<kind>:<id>` (and `app/src/app/writing-work.test.tsx:514-585` exercises `"article"` only via `/doc/doc`, not the Article sheet). Opening `/doc/$documentId` still shares the live editor safely, so this can be deferred or tightened alongside the fixes above.
