@@ -339,6 +339,124 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   expect(f.requests()).toBe(0);
 });
 
+for (const reader of [false, true])
+  for (const activation of ["pointer", "focus"])
+    test(`${reader ? "reader" : "writer"}: mirror count survives ${activation}, Refresh and a later prose transfer`, async () => {
+      const base = createMemoryStorage();
+      const f = await render({ storage: base, reader, path: "/doc/four" });
+      await act(async () => f.workspace.commands.splitRight());
+      await until(() => f.view.querySelector(".document-mirror") !== null);
+      const mirror = f.view.querySelector<HTMLElement>(".document-mirror");
+      const pane = mirror?.closest<HTMLElement>(".pane");
+      const details =
+        mirror?.querySelector<HTMLDetailsElement>(".writing-count");
+      const summary = details?.querySelector("summary");
+      assert(mirror && pane && details && summary);
+      const tabs = structuredClone(f.workspace.tabs.get());
+      const location = f.router.state.location.href;
+      const session = f.workspace.session("four");
+      const selection = structuredClone(session?.editor.selection);
+      await act(async () => {
+        if (activation === "pointer")
+          summary.dispatchEvent(
+            new MouseEvent("pointerdown", { bubbles: true }),
+          );
+        summary.focus();
+      });
+      expect(summary.isConnected).toBe(true);
+      expect(document.activeElement).toBe(summary);
+      await act(async () => summary.click());
+      expect(details.open).toBe(true);
+      const refresh = button(details, "Refresh");
+      const before = (await base.dump())._unsafeUnwrap();
+      await act(async () => {
+        refresh.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+        refresh.focus();
+        refresh.click();
+      });
+      await until(() => refresh.getAttribute("aria-disabled") === "false");
+      expect(details.isConnected).toBe(true);
+      expect(details.open).toBe(true);
+      expect(document.activeElement).toBe(refresh);
+      expect(f.workspace.tabs.get()).toEqual(tabs);
+      expect(f.router.state.location.href).toBe(location);
+      expect(session?.editor.selection).toEqual(selection);
+      expect((await base.dump())._unsafeUnwrap()).toEqual(before);
+      expect(f.requests()).toBe(0);
+      if (reader) expect(details.textContent).not.toContain("Retry saves");
+      const prose = mirror.querySelector(".mirror-prose");
+      assert(prose);
+      await act(async () =>
+        prose.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
+      );
+      await until(() => pane.querySelector(".prose") !== null);
+      expect(f.workspace.session("four")).toBe(session);
+      expect(f.view.querySelectorAll(".prose")).toHaveLength(1);
+      expect(pane.dataset.focused).toBe("true");
+    });
+
+test("scene records reset disclosure and Retry saves while another document is saving", async () => {
+  const base = createMemoryStorage();
+  let fail = false;
+  let hold = false;
+  const gate = Promise.withResolvers<void>();
+  cleanups.push(() => gate.resolve());
+  const storage = {
+    ...base,
+    documents: {
+      ...base.documents,
+      save: (record: Parameters<StorageAdapter["documents"]["save"]>[0]) =>
+        fail
+          ? errAsync(failure)
+          : hold
+            ? ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+                base.documents.save(record),
+              )
+            : base.documents.save(record),
+    },
+    batch: (writes: Parameters<StorageAdapter["batch"]>[0]) =>
+      fail
+        ? errAsync(failure)
+        : hold
+          ? ResultAsync.fromSafePromise(gate.promise).andThen(() =>
+              base.batch(writes),
+            )
+          : base.batch(writes),
+  };
+  const f = await render({ storage, path: "/world?at=scene%3Afour" });
+  await act(async () => {
+    const four = (
+      await f.workspace.commands.openDocument("four", { background: true })
+    )._unsafeUnwrap();
+    const six = (
+      await f.workspace.commands.openDocument("six", { background: true })
+    )._unsafeUnwrap();
+    four.editor.tf.select({ path: [0, 0], offset: 0 });
+    four.editor.tf.insertText("Unsaved ");
+    fail = true;
+    await four.flush();
+    fail = false;
+    six.editor.tf.select({ path: [0, 0], offset: 0 });
+    six.editor.tf.insertText("Pending ");
+    hold = true;
+    void six.flush();
+  });
+  const old = local(f, "scene");
+  await act(async () => old.querySelector("summary")?.click());
+  expect(old.hasAttribute("open")).toBe(true);
+  expect(button(old, "Retry saves")).toBeDefined();
+  await visit(f, "/world", undefined, "scene:plan");
+  const next = local(f, "scene");
+  expect(next).not.toBe(old);
+  expect(next.hasAttribute("open")).toBe(false);
+  expect(next.textContent).toContain("0 words");
+  expect(next.textContent).not.toContain("Retry saves");
+  await act(async () => {
+    hold = false;
+    gate.resolve();
+  });
+});
+
 test("a plan becomes prose once and counts its first character while its first link refresh is held", async () => {
   const base = createMemoryStorage();
   let hold = false;
@@ -531,6 +649,107 @@ for (const target of ["book", "chapter", "scene", "world"] as const)
     expect(local(f, "scene").textContent).toContain("1 word");
     expect(local(f, "scene").textContent).not.toContain("Four more");
   });
+
+for (const target of ["book", "chapter", "world"] as const)
+  for (const problem of [
+    "missing",
+    "invalid",
+    "disputed",
+    "generation",
+  ] as const)
+    test(`${target}: pending validation and ${problem} both stay visible with their recovery advice`, async () => {
+      const base = createMemoryStorage();
+      const story = countedStory();
+      if (problem === "disputed")
+        story.entities = [
+          {
+            id: "hidden",
+            name: "PRIVATE OWNER",
+            kind: "place",
+            notes: "",
+            documentId: "ten",
+          },
+        ];
+      await seedCounts(base, story);
+      if (problem === "missing")
+        (await base.documents.delete("ten"))._unsafeUnwrap();
+      else if (problem === "invalid" || problem === "generation")
+        (
+          await base.documents.save({
+            id: "ten",
+            title: "",
+            updatedAt: 1,
+            content:
+              problem === "invalid"
+                ? { invalid: "PRIVATE BODY" }
+                : [
+                    {
+                      type: "ai_segment",
+                      id: "stream",
+                      status: "generating",
+                      children: [
+                        {
+                          type: "p",
+                          id: "partial",
+                          children: [{ text: "PRIVATE BODY" }],
+                        },
+                      ],
+                    },
+                  ],
+          })
+        )._unsafeUnwrap();
+      let hold = false;
+      const gate = Promise.withResolvers<string | null>();
+      cleanups.push(() => gate.resolve("main"));
+      const f = await render({
+        storage: base,
+        seed: false,
+        currentVersion: () => (hold ? gate.promise : Promise.resolve("main")),
+      });
+      await act(async () => {
+        const session = (
+          await f.workspace.commands.openDocument("four")
+        )._unsafeUnwrap();
+        session.editor.tf.select({ path: [0, 0], offset: 0 });
+        session.editor.tf.insertText("Safe ");
+        hold = true;
+        (await f.workspace.commands.closeTab("four"))._unsafeUnwrap();
+      });
+      await visit(
+        f,
+        target === "world" ? "/overview" : `/${target}`,
+        target === "book" ? "first" : target === "chapter" ? "lamp" : undefined,
+      );
+      const node =
+        target === "world"
+          ? count(f.view, "Current manuscript")
+          : local(f, target);
+      expect(
+        node.querySelector("summary, .home-word-total")?.textContent,
+      ).toContain(
+        target === "world" ? "Manuscript total incomplete" : "Count incomplete",
+      );
+      expect(node.textContent).toContain("Checking saved writing…");
+      expect(node.textContent).toContain("Validation alone will not resolve");
+      expect(node.textContent).toContain("Refresh to read it again");
+      expect(node.textContent).not.toContain("Affected counts will return");
+      expect(node.textContent).not.toContain("PRIVATE");
+      expect(node.textContent).toContain(
+        problem === "missing"
+          ? "Saved writing is missing"
+          : problem === "invalid"
+            ? "Saved writing could not be read"
+            : problem === "disputed"
+              ? "Ownership could not be confirmed"
+              : "Unfinished generation. Reopen and save it",
+      );
+      await act(async () => {
+        hold = false;
+        gate.resolve("main");
+      });
+      expect(node.textContent).toContain("incomplete");
+      expect(node.textContent).not.toContain("Checking saved writing");
+    });
 
 test("reader Refresh is read-only, reports actual failures and retries without an obsolete number", async () => {
   const base = createMemoryStorage();

@@ -2086,7 +2086,10 @@ function RecordSheet({ subject }: { subject: Ref }) {
       <div className="record-fields">
         {subject.kind === "scene" && (
           <>
-            <WritingCount scope={{ kind: "scene", id: subject.id }} />
+            <WritingCount
+              key={`count:${subject.id}`}
+              scope={{ kind: "scene", id: subject.id }}
+            />
             <SceneCheck key={`check:${subject.id}`} sceneId={subject.id} />
             <StartSceneProse key={subject.id} sceneId={subject.id} />
           </>

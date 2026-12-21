@@ -75,11 +75,16 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
       setBusy(null);
     }
   };
+  const checking =
+    state.kind === "ready" && state.scenes.some((s) => s.checking);
+  const failedRead =
+    state.kind === "ready" &&
+    state.scenes.some((s) => s.incomplete && !s.checking);
   const number =
     state.kind === "ready"
       ? state.complete
         ? `${state.approximate ? "Approximately " : ""}${state.words.toLocaleString()} ${state.words === 1 ? "word" : "words"}`
-        : state.scenes.some((s) => s.checking)
+        : checking && !failedRead
           ? "Checking saved writing…"
           : `${world ? "Manuscript total" : "Count"} incomplete`
       : state.kind === "loading"
@@ -113,11 +118,19 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
           )}
           {!state.complete && (
             <>
-              <p>
-                {state.scenes.some((s) => s.checking)
-                  ? "Checking saved writing. Affected counts will return when validation finishes."
-                  : "Some scene writing could not be included. Refresh to read it again."}
-              </p>
+              {checking && (
+                <p>
+                  {failedRead
+                    ? "Some saved writing is still being checked. Validation alone will not resolve the other incomplete scenes."
+                    : "Checking saved writing. Affected counts will return when validation finishes."}
+                </p>
+              )}
+              {failedRead && (
+                <p>
+                  Some scene writing could not be included. Refresh to read it
+                  again.
+                </p>
+              )}
               <ul>
                 {state.scenes
                   .filter((scene) => scene.incomplete)

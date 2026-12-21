@@ -49,8 +49,11 @@ identities. A committed save immediately supersedes its previous projection
 while the version check is pending. Live editors remain usable; if an editor
 closes, that document has no projection and the affected view is incomplete
 until validation settles. Its `WritingPage.checking` flag distinguishes pending
-validation from an actual read failure. Count consumers show Checking saved
-writing without read-failure advice. Other documents remain live. Newer saves replace
+validation from an actual read failure. When validation is the only cause,
+count consumers show Checking saved writing without read-failure advice. Mixed
+scopes retain the incomplete heading and failure recovery advice alongside
+the pending scene row; validation alone cannot repair a different failed scene.
+Other documents remain live. Newer saves replace
 older validation tickets independently per document. Version failure withholds
 the view. Unknown documents, unresolved recovery, failed selections and saves
 racing full reads require coherent reads.
@@ -98,3 +101,28 @@ save status are calculated within the selected scenes. Only World home retains
 non-manuscript save failures in its workspace-wide status. Missing, disputed or
 unfinished prose withholds affected totals while unrelated scopes remain usable.
 Opening a page or its native count disclosure initiates no new writing read.
+
+Mirror count summaries and their actions are inspection controls. Pane focus
+capture leaves them mounted for pointer and keyboard use, just as it does
+mirror links. Refresh leaves pane focus and history unchanged; clicking mirror
+prose still transfers the live editor. Scene record counts are keyed by scene
+ID so disclosure and save-retry state cannot carry into another record.
+
+Document editors reconcile ordinary text input before Slate captures the
+selection it may later restore. Home/End can move the DOM selection before
+selectionchange reaches Slate. `InputSelectionPlugin` selects that current
+range only for cancelable, noncomposing insertText whose sole browser target
+matches the DOM selection inside this editor. It retains backwards direction
+and does not handle or cancel the input. At compositionstart it also
+synchronizes the current editor selection before Slate’s composing-state
+render can restore a stale caret or delete an old expanded selection. Both
+hooks skip Android, leaving its input manager in charge. Already-composing
+input, different replacement targets and other input types stay with Slate. No timer, dependency patch or
+persistence change is involved. The isolated native-input fixture withholds
+selectionchange and uses the installed Slate listener. It supplies the native
+DOM mutation when Slate allows native insertion, explicitly models composing
+state and verifies caret, subsequent input, Undo/Redo and links. Initial
+composition covers both collapsed and expanded stale selections. Separate
+negative controls disable only the corresponding hook and reproduce each
+failure. An Android fixture checks that neither hook changes its selection. These are event-order regressions,
+not a physical IME or browser-layout trial; Chromium reruns belong to the lead.
