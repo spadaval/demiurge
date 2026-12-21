@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cpz8
 title: Process a Scratchpad selection or the whole page without changing the original
-status: changes_requested
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
