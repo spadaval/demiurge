@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-owhi
 title: Open one Discussions page and keep unanswered contradictions in Continuity
-status: building
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
