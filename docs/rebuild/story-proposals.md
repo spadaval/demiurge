@@ -95,9 +95,12 @@ Authoring timestamps are not field-conflict checks. Commands never remint IDs.
 
 Stored story envelopes keep their original strict shape: `id`, `kind`, `data`
 and `updatedAt`. Identity tokens live in separate inert `agentRecords` of kind
-`story-identity`, at `story-identities/<URI-encoded-story-record-id>`. Their
-payload is `{ recordId, token }`. The story store writes them in the same batch
-as creation or deletion. Ordinary edits leave tokens unchanged. Recreation
+`story-identity`, at `story-identities/<URI-encoded-story-record-id>`. If the
+encoded marker would exceed the sync key limit, its key uses
+`story-identities/long/<hashRecord(recordId)>`. Readers verify the key against
+the full record ID in the marker. The payload is `{ recordId, token }`. The
+story store writes them in the same batch as creation or deletion.
+Ordinary edits leave tokens unchanged. Recreation
 gets a new token even with identical data and a fixed clock. Legacy records
 retain marker absence across edits; recreation introduces a token. Unchanged
 starter records need no marker, and staging itself creates no markers. JSON,

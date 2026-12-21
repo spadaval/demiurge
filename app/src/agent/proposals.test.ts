@@ -19,7 +19,7 @@ import {
 import { applyStoryCommands } from "../story/commands";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "../story/scratchpad-id";
 import { executeStoryCommand, loadStory, updateStory } from "../story/store";
-import { MAX_RECORD_BYTES } from "../sync/protocol";
+import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
 import {
   createProposalService,
   loadProposal,
@@ -1173,6 +1173,74 @@ for (const adapter of ["memory", "indexeddb"]) {
     );
     expect(await value(listSessions(f.storage))).toEqual([]);
     f.storage.close();
+  });
+
+  test(`${adapter}: a valid long story key stays syncable through direct writing, proposal and recreation`, async () => {
+    const f = await fixture();
+    const id = "界".repeat(80);
+    const add = {
+      type: "addActor",
+      id,
+      kind: "person",
+      name: "Original",
+      notes: "",
+    } as const;
+    await edit(f.storage, add, 1);
+    const other = "x".repeat(MAX_KEY_LENGTH - "actor/".length);
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(
+            call("rename", "updateActor", { id, name: "Renamed" }),
+            call("create", "addActor", {
+              id: other,
+              kind: "person",
+              name: "Other",
+              notes: "",
+            }),
+          ),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    expect(p.state).toBe("pending");
+    const reopened = await f.reopen();
+    for (const r of await value(reopened.agentRecords.list()))
+      expect(r.id.length).toBeLessThanOrEqual(MAX_KEY_LENGTH);
+    await value(
+      reopened.storyRecords.delete(`actor/${encodeURIComponent(id)}`),
+    );
+    await edit(reopened, add, 1);
+    expect(
+      (await service(reopened).accept(p.id))._unsafeUnwrapErr(),
+    ).toMatchObject({
+      message: expect.stringContaining("changed since review"),
+    });
+    const fresh = await value(
+      service(
+        reopened,
+        sequence(
+          answer(
+            call("create", "addActor", {
+              id: other,
+              kind: "person",
+              name: "Other",
+              notes: "",
+            }),
+          ),
+          answer(),
+        ),
+      ).stage({ ...spec, id: "fresh" }),
+    );
+    await value(service(reopened).accept(fresh.id));
+    const markers = (await value(reopened.agentRecords.list())).filter(
+      (r) => r.kind === "story-identity",
+    );
+    expect(markers).toHaveLength(2);
+    for (const r of markers)
+      expect(r.id.length).toBeLessThanOrEqual(MAX_KEY_LENGTH);
+    reopened.close();
   });
 
   test(`${adapter}: oversized durable keys are refused before publication`, async () => {

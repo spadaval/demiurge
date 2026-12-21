@@ -53,6 +53,8 @@ import type {
   StoredDocument,
   StoredStoryRecord,
 } from "../storage/types";
+import { MAX_KEY_LENGTH } from "../sync/protocol";
+import { hashRecord } from "../sync/state";
 import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,
@@ -456,13 +458,13 @@ export interface StorySaved {
  * new or whose content changed, stamped `now`, and a delete for each record
  * `next` doesn't have.
  */
-export function storyWrites(
+export async function storyWrites(
   stored: readonly StoredStoryRecord[],
   next: readonly StoryRecord[],
   now: number,
-): BatchWrite[] {
+): Promise<BatchWrite[]> {
   const before = new Map(stored.map((record) => [record.id, record]));
-  const writes: BatchWrite[] = [];
+  const writes: (BatchWrite | Promise<BatchWrite>)[] = [];
   for (const record of next) {
     const old = before.get(record.id);
     before.delete(record.id);
@@ -488,17 +490,27 @@ export function storyWrites(
   for (const id of before.keys()) {
     writes.push(identityWrite(id, now), { kind: "deleteStoryRecord", id });
   }
-  return writes;
+  return Promise.all(writes);
 }
 
 const identitySession = "story-identities";
-export const storyIdentityId = (recordId: string) =>
-  `${identitySession}/${encodeURIComponent(recordId)}`;
-function identityWrite(recordId: string, now: number): BatchWrite {
+// Story IDs already escape each component. Escaping the whole key again
+// can push a valid ID past the sync limit and block every other change.
+// The literal slash in long/ cannot occur in an encoded short key.
+async function storyIdentityId(recordId: string) {
+  const key = `${identitySession}/${encodeURIComponent(recordId)}`;
+  return key.length <= MAX_KEY_LENGTH
+    ? key
+    : `${identitySession}/long/${await hashRecord(recordId)}`;
+}
+async function identityWrite(
+  recordId: string,
+  now: number,
+): Promise<BatchWrite> {
   return {
     kind: "saveAgentRecord",
     record: {
-      id: storyIdentityId(recordId),
+      id: await storyIdentityId(recordId),
       sessionId: identitySession,
       kind: "story-identity",
       data: { recordId, token: crypto.randomUUID() },
@@ -513,6 +525,11 @@ export function loadStoryIdentities(storage: StorageAdapter) {
     .listForSession(identitySession)
     .andThen((records) => {
       const identities: Record<string, string | null> = {};
+      const checks: { recordId: string; key: string }[] = [];
+      const invalid = {
+        kind: "invalid_story" as const,
+        message: "Invalid story identity marker.",
+      };
       for (const r of records) {
         // Session IDs are caller supplied; another inert kind is not a marker.
         if (r.kind !== "story-identity") continue;
@@ -520,16 +537,23 @@ export function loadStoryIdentities(storage: StorageAdapter) {
           !isRecord(r.data) ||
           typeof r.data.recordId !== "string" ||
           typeof r.data.token !== "string" ||
-          !r.data.token ||
-          r.id !== storyIdentityId(r.data.recordId)
+          !r.data.token
         )
-          return err({
-            kind: "invalid_story" as const,
-            message: "Invalid story identity marker.",
-          });
+          return err(invalid);
+        checks.push({ recordId: r.data.recordId, key: r.id });
         identities[r.data.recordId] = r.data.token;
       }
-      return ok(identities);
+      return ResultAsync.fromPromise(
+        Promise.all(
+          checks.map(
+            async ({ recordId, key }) =>
+              (await storyIdentityId(recordId)) === key,
+          ),
+        ),
+        onThrow,
+      ).andThen((matches) =>
+        matches.every(Boolean) ? ok(identities) : err(invalid),
+      );
     });
 }
 
@@ -569,12 +593,16 @@ function saveNow(
   }
   return storyToRecords(story)
     .asyncAndThen((next) =>
-      storage.storyRecords.list().andThen((stored) =>
-        storyFromRecords(stored).map(() => ({
-          stored,
-          writes: storyWrites(stored, next, now),
-        })),
-      ),
+      storage.storyRecords
+        .list()
+        .andThen((stored) =>
+          storyFromRecords(stored).asyncAndThen(() =>
+            ResultAsync.fromPromise(
+              storyWrites(stored, next, now),
+              onThrow,
+            ).map((writes) => ({ stored, writes })),
+          ),
+        ),
     )
     .andThen(({ stored, writes }) => {
       const saved = writes.flatMap((write) =>

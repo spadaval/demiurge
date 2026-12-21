@@ -6,7 +6,6 @@ import { applyStoryCommands, type StoryCommand } from "../story/commands";
 import {
   canonical,
   type StoryRecordKind,
-  storyIdentityId,
   storyRecordId,
   storyToRecords,
 } from "../story/store";
@@ -374,13 +373,7 @@ export function planProposal(
   // Defaults such as implicit filing can affect fields not named by the call.
   const changed = effects(story, simulated.value.story);
   if (changed.isErr()) return err(changed.error);
-  if (
-    changed.value.some(
-      (effect) =>
-        effect.id.length > MAX_KEY_LENGTH ||
-        storyIdentityId(effect.id).length > MAX_KEY_LENGTH,
-    )
-  )
+  if (changed.value.some((effect) => effect.id.length > MAX_KEY_LENGTH))
     return err(problem("A proposed identity is too long to save and sync."));
   // A command that actually files an article also reviews its destination.
   // Derive defaults from canonical effects, without guarding an article's

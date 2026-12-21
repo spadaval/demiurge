@@ -77,11 +77,27 @@ both deferred findings, and the lead's compatibility, size and transcript probes
   invalid live sessions/topics now compare against their original agent-record
   baseline, which can include inert identity markers.
 
+### Round 3 sync correction
+
+I took over after the second review because ordinary actor creation broke
+sync for IDs the Worker accepts. An 80-character Unicode ID produced a
+726-character story key. The marker encoded that key again, reaching 1,225
+characters and blocking the entire push. The same problem blocked pushes containing an ASCII
+story key at the 1,024-character limit or a key containing punctuation.
+
+The store now hashes the full record ID with the existing sync helper only
+when its encoded marker would overflow. It verifies each marker against its
+full ID on read. The planner checks the actual story key. Both storage
+adapters refuse a stale proposal after a same-ID recreation at a fixed clock.
+The in-process Worker accepted all four cases including a short-ID control.
+A proposal staged in memory, accepted on IndexedDB and synced back kept
+both actors, two 54-character markers and the applied outcome on both sides.
+
 ### Checks
 
 `NODE_OPTIONS=--max-old-space-size=4096 bun run check` passed on the final
-code: TypeScript, Biome (384 files), and 2,713 tests across 134 files with zero
-failures. The proposal suite now contains 138 tests.
+code: TypeScript, Biome (384 files), and 2,715 tests across 134 files with zero
+failures. The proposal suite now contains 140 tests.
 
 Disposable integration probes passed 120 dependency permutations per adapter,
 all endpoint/privacy/tamper probes, and seven size cases. No observed proposal
@@ -119,9 +135,10 @@ review and landing.
 
 In the Demiurge checkout, read `AGENTS.md`, run `atelier status`
 and `atelier review worldcrafter-t6ke`, and switch to `worldcrafter-t6ke`.
-Read the item, review `1-w332`, the `worldcrafter-ygt7` mission and
+Read the item, reviews `1-w332` and `2-b8n6`, the `worldcrafter-ygt7` mission and
 `decisions.md` section 2, and `docs/rebuild/story-proposals.md`. Independently
-review the full change and round 2 corrections against every Done when.
+review the full change against every Done when. Check the round 3 key
+correction across ordinary story writes, staged changes and stale identities.
 Check in-memory prose isolation, exclusion of Trash/loose/reserved Scratchpad
 documents, snapshot query semantics and recorded-answer replay; UTF-8 record
 and key bounds during collection, projected outcome and acceptance, and safe
