@@ -90,6 +90,7 @@ import {
 } from "./inspector-model";
 import { manuscriptView, type SceneRow } from "./manuscript";
 import { SceneCheck } from "./scene-check";
+import { WritingCount } from "./writing-count";
 
 // ── The World tab ────────────────────────────────────────────────────────
 
@@ -2085,6 +2086,7 @@ function RecordSheet({ subject }: { subject: Ref }) {
       <div className="record-fields">
         {subject.kind === "scene" && (
           <>
+            <WritingCount scope={{ kind: "scene", id: subject.id }} />
             <SceneCheck key={`check:${subject.id}`} sceneId={subject.id} />
             <StartSceneProse key={subject.id} sceneId={subject.id} />
           </>

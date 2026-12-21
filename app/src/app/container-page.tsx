@@ -11,6 +11,7 @@ import {
 } from "./manuscript-pages";
 import { PageFieldEditor } from "./page-field-editor";
 import { type ContainerKind, containerTab, tabRoute } from "./tab-routes";
+import { WritingCount } from "./writing-count";
 
 export function ContainerPage({
   kind,
@@ -158,6 +159,7 @@ export function ContainerPage({
         </output>
       )}
       {field("title", `${kind === "book" ? "Book" : "Chapter"} title`)}
+      <WritingCount scope={{ kind, id }} />
       {field("synopsis", "Synopsis")}
       <details className="home-craft">
         <summary>Planning notes &amp; details</summary>

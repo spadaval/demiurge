@@ -252,3 +252,19 @@ test("Discussions keeps the composer before wrapping lists with phone targets", 
     )?.getPropertyValue("min-height"),
   ).toBe("44px");
 });
+
+test("page counts wrap within a narrow pane and reserve status space beside stable document tools", () => {
+  expect(rule(".writing-count")?.getPropertyValue("min-width")).toBe("0");
+  expect(rule(".writing-count")?.getPropertyValue("overflow-wrap")).toBe(
+    "anywhere",
+  );
+  expect(rule(".writing-count summary")?.getPropertyValue("min-height")).toBe(
+    "44px",
+  );
+  expect(rule(".writing-count .button")?.getPropertyValue("min-height")).toBe(
+    "44px",
+  );
+  expect(
+    rule(".writing-count summary small")?.getPropertyValue("min-height"),
+  ).toBe("1.4em");
+});

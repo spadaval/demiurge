@@ -1,7 +1,8 @@
 # Current writing in one workspace
 
 `createWriting` in `app/src/workspace/writing.ts` owns one ephemeral view for
-World home and later Find, local counts and manuscript download. App services
+World home, scene/scene-writing counts, book/chapter counts and later Find and
+manuscript download. App services
 create it once for the open world and version. No new durable state or index
 is written. The underlying [saved read](saved-writing.md) owns classification,
 privacy and telling order; the [projection](manuscript-projection.md) owns
@@ -47,7 +48,9 @@ already selected, safely owned ready body and retain unchanged projection
 identities. A committed save immediately supersedes its previous projection
 while the version check is pending. Live editors remain usable; if an editor
 closes, that document has no projection and the affected view is incomplete
-until validation settles. Other documents remain live. Newer saves replace
+until validation settles. Its `WritingPage.checking` flag distinguishes pending
+validation from an actual read failure. Count consumers show Checking saved
+writing without read-failure advice. Other documents remain live. Newer saves replace
 older validation tickets independently per document. Version failure withholds
 the view. Unknown documents, unresolved recovery, failed selections and saves
 racing full reads require coherent reads.
@@ -85,3 +88,13 @@ in reading order and distinguish unfinished generation from unreadable or
 unconfirmed ownership; only generation offers writer recovery advice.
 The mission lead owns real Chromium width checks. These tests do not establish physical phone, Safari, live sync or
 browser dictionary equivalence.
+
+`writingCount` selects scene, document, chapter, book or world scopes from this
+shared view by durable ID. Book membership uses each scene’s own bookId, never
+the sum of chapter counts. Filtering preserves telling order through split runs
+and conflicting or missing parents. Plans count zero; independent chapters and
+unassigned scenes remain in the world total. Completeness, approximation and
+save status are calculated within the selected scenes. Only World home retains
+non-manuscript save failures in its workspace-wide status. Missing, disputed or
+unfinished prose withholds affected totals while unrelated scopes remain usable.
+Opening a page or its native count disclosure initiates no new writing read.

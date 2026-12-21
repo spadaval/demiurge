@@ -23,6 +23,8 @@ export type WritingPage = {
   readonly projection: ManuscriptProjection | null;
   readonly status: "saved" | "unsaved" | "failed";
   readonly incomplete: boolean;
+  /** A closed editor's committed body is awaiting version validation. */
+  readonly checking: boolean;
 };
 export type WritingState =
   | { readonly kind: "loading" }
@@ -91,7 +93,13 @@ export function createWriting({
     const drafts = workspace.readOnly ? [] : articleDrafts.writing();
     const pages = saved.pages.map((page): WritingPage => {
       if (!("body" in page))
-        return { page, projection: null, status: "saved", incomplete: false };
+        return {
+          page,
+          projection: null,
+          status: "saved",
+          incomplete: false,
+          checking: false,
+        };
       const body = page.body;
       if (body.kind === "problem") {
         // Only malformed content has a safe owner whose repair can be retried.
@@ -104,6 +112,7 @@ export function createWriting({
           projection: null,
           status: session ? statusOf(session) : "saved",
           incomplete: true,
+          checking: false,
         };
       }
       const stored = body.kind === "ready" ? project(body.content) : null;
@@ -143,6 +152,10 @@ export function createWriting({
       return {
         page,
         projection,
+        checking:
+          body.kind === "ready" &&
+          verifying.has(body.documentId) &&
+          editor === undefined,
         status: draft
           ? draft.problem
             ? "failed"

@@ -6,6 +6,7 @@ import { createBible } from "~/app/bible";
 import { getPassagesController } from "~/app/passages-controller";
 import { parseGeneratedText } from "~/content/generated-text";
 import { startGeneration, unwrapSegment } from "~/editor/ai-segment";
+import { countedStory, seedCounts } from "~/manuscript/fixtures/counts";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter, StoredDocument } from "~/storage/types";
@@ -16,6 +17,7 @@ import { createStorageConnection } from "./connection";
 import type { Scheduler } from "./document-session";
 import { createWorkspace } from "./workspace";
 import { createWriting, type Writing } from "./writing";
+import { countProblem, writingCount } from "./writing-count";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -1077,6 +1079,10 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         else {
           expect(text(writing)).toBe("");
           expect(ready(writing).manuscriptComplete).toBe(false);
+          expect(ready(writing).scenes[0]?.checking).toBe(true);
+          const checking = ready(writing).scenes[0];
+          if (!checking) throw Error("Missing scene");
+          expect(countProblem(checking, false)).toBe("Checking saved writing…");
         }
         releaseRead.resolve();
         await tick();
@@ -1279,4 +1285,162 @@ test("reader refresh and authoritative document refresh notice equal-timestamp b
   await writer.writing.refresh();
   expect(ready(writer.writing).manuscriptComplete).toBe(false);
   expect(text(writer.writing)).not.toContain("Different");
+});
+
+for (const adapter of ["memory", "indexeddb"] as const) {
+  test(`${adapter}: local counts match scene IDs through conflicting and split placement, moves, Trash and restoration`, async () => {
+    const base =
+      adapter === "memory"
+        ? createMemoryStorage()
+        : (
+            await openIndexedDbStorage({
+              name: "scoped-counts",
+              factory: new IDBFactory(),
+            })
+          )._unsafeUnwrap();
+    cleanups.push(() => base.close());
+    await seedCounts(base);
+    const { writing, bible } = await fixture(base);
+    const count = (kind: "world" | "scene" | "chapter" | "book", id = "") => {
+      const result = writingCount(
+        writing.state.get(),
+        kind === "world" ? { kind } : { kind, id },
+      );
+      if (result.kind !== "ready") throw Error(result.kind);
+      return {
+        words: result.words,
+        complete: result.complete,
+        ids: result.scenes.map(({ page }) => page.kind === "scene" && page.id),
+      };
+    };
+    expect(count("world")).toEqual({
+      words: 28,
+      complete: true,
+      ids: ["ten", "four", "plan", "direct", "six", "root", "loose"],
+    });
+    expect(count("book", "first")).toEqual({
+      words: 17,
+      complete: true,
+      ids: ["ten", "four", "plan", "direct"],
+    });
+    expect(count("book", "second").words).toBe(6);
+    expect(count("chapter", "lamp").words).toBe(14);
+    expect(count("chapter", "empty")).toEqual({
+      words: 0,
+      complete: true,
+      ids: [],
+    });
+    expect(count("chapter", "independent").words).toBe(2);
+    expect(count("scene", "plan").words).toBe(0);
+    expect(count("scene", "loose").words).toBe(3);
+    const malformed = countedStory();
+    malformed.scenes = malformed.scenes.map((s) =>
+      s.id === "four"
+        ? { ...s, bookId: "second" }
+        : s.id === "direct"
+          ? { ...s, chapterId: "missing" }
+          : s,
+    );
+    (await saveStory(base, malformed))._unsafeUnwrap();
+    await writing.refresh();
+    expect(count("book", "first")).toEqual({
+      words: 13,
+      complete: true,
+      ids: ["ten", "plan", "direct"],
+    });
+    expect(count("book", "second")).toEqual({
+      words: 10,
+      complete: true,
+      ids: ["four", "six"],
+    });
+    expect(count("chapter", "lamp").words).toBe(14);
+    expect(count("world").words).toBe(28);
+    malformed.scenes = [
+      ...malformed.scenes.slice(0, 1),
+      ...malformed.scenes.slice(4, 5),
+      ...malformed.scenes.slice(1, 4),
+      ...malformed.scenes.slice(5),
+    ];
+    (await saveStory(base, malformed))._unsafeUnwrap();
+    await writing.refresh();
+    expect(count("book", "second").ids).toEqual(["six", "four"]);
+    (await saveStory(base, countedStory()))._unsafeUnwrap();
+    await bible.refresh();
+    (
+      await bible.execute({
+        type: "moveScene",
+        id: "four",
+        index: 4,
+        bookId: "second",
+        chapterId: "last",
+      })
+    )._unsafeUnwrap();
+    await writing.refresh();
+    expect(count("book", "first").words).toBe(13);
+    expect(count("chapter", "lamp").words).toBe(10);
+    (await bible.execute({ type: "removeScene", id: "four" }))._unsafeUnwrap();
+    await writing.refresh();
+    expect(count("world").words).toBe(24);
+    expect(count("book", "second").words).toBe(6);
+    (await bible.execute({ type: "restoreScene", id: "four" }))._unsafeUnwrap();
+    await writing.refresh();
+    expect(count("world").words).toBe(28);
+    expect(count("book", "second").words).toBe(10);
+    const reloaded = await fixture(base, { readOnly: true });
+    expect(
+      writingCount(reloaded.writing.state.get(), {
+        kind: "chapter",
+        id: "last",
+      }),
+    ).toMatchObject({ words: 10, complete: true });
+  });
+}
+
+test("scoped completeness and save status exclude unrelated missing pages and unsaved drafts", async () => {
+  const base = createMemoryStorage();
+  await seedCounts(base);
+  (await base.documents.delete("article"))._unsafeUnwrap();
+  let fail = false;
+  const { writing, workspace } = await fixture({
+    ...base,
+    documents: {
+      ...base.documents,
+      save: (record) =>
+        fail ? errAsync(failure) : base.documents.save(record),
+    },
+  });
+  expect(ready(writing).searchComplete).toBe(false);
+  expect(writingCount(writing.state.get(), { kind: "world" })).toMatchObject({
+    words: 28,
+    complete: true,
+  });
+  const draft = (
+    await workspace.commands.openDocument("draft")
+  )._unsafeUnwrap();
+  draft.editor.tf.select({ path: [0, 0], offset: 0 });
+  draft.editor.tf.insertText("Unsaved ");
+  await tick();
+  expect(
+    writingCount(writing.state.get(), { kind: "book", id: "first" }),
+  ).toMatchObject({ words: 17, complete: true, status: "saved" });
+  fail = true;
+  await draft.flush();
+  await tick();
+  expect(writingCount(writing.state.get(), { kind: "world" })).toMatchObject({
+    status: "failed",
+  });
+  expect(
+    writingCount(writing.state.get(), { kind: "chapter", id: "lamp" }),
+  ).toMatchObject({ words: 14, complete: true, status: "saved" });
+  (await base.documents.delete("four"))._unsafeUnwrap();
+  await writing.refresh();
+  expect(
+    writingCount(writing.state.get(), { kind: "book", id: "first" }),
+  ).toMatchObject({ complete: false });
+  expect(
+    writingCount(writing.state.get(), { kind: "book", id: "second" }),
+  ).toMatchObject({ words: 6, complete: true });
+  expect(
+    writingCount(writing.state.get(), { kind: "scene", id: "missing" }),
+  ).toEqual({ kind: "unavailable" });
 });
