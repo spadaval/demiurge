@@ -4,10 +4,11 @@ schema_version: 3
 id: worldcrafter-221a
 title: 'Talk: a message stored before a failed send is duplicated on resend'
 status: open
-mission: null
-labels: [bug, talk]
+mission: worldcrafter-ygt7
+labels: [ bug, talk ]
 priority: medium
-blocked_by: []
+blocked_by:
+- worldcrafter-a8dl
 implementers: []
 ready: null
 trivial: null
