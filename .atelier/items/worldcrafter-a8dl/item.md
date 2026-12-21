@@ -4,7 +4,7 @@ schema_version: 3
 id: worldcrafter-a8dl
 title: 'Agent runner: an edit and its log step are two writes, and the busy lock is per runner'
 status: open
-mission: null
+mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by: []
