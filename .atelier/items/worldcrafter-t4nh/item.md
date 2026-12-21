@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-t4nh
 title: Prompt slip says "Not a scene" and shows no world cards for a scene made with New scene
-status: open
+status: done
 mission: null
 labels:
 - generate
@@ -30,3 +30,7 @@ In a real (non-demo) world, the Prompt slip on a scene made with New scene says 
 ## Scope
 
 In: `app/src/context/`, `app/src/generate/context-viewer.tsx` and tests. Out: changing what the story-bible section holds (`worldcrafter-aq1r`).
+
+## Report
+
+Covered by worldcrafter-w7r1 at 6c6a7f0. app/src/context/unified-context.test.tsx builds a request for a new scene, verifies its bible scene position, Wiki cards and facts, and checks that an empty world omits the empty card list. Rechecked in local Chromium on 8c324a9 at 320, 860 and 1400 pixels. Prompt showed Facts as of this scene at every width.
