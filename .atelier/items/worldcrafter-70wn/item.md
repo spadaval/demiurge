@@ -103,3 +103,27 @@ cross-device sync or deployment behavior. Live review registration and its
 integration tests belong to worldcrafter-t0jq. Independent review and the
 parent's integration trials remain outstanding. No build, manual server,
 watch, live-service change, delegation, review, merge or push was performed.
+
+### Stop during request preparation
+
+I took over after the first review to check 1-ix3t.1. On both adapters,
+Stop prevented the model call, but switching was allowed while the assembled
+request could still be saved. With fake IndexedDB the automatic timer
+published once before that save and again afterwards.
+
+The send slot and the count of unfinished requests now have separate
+lifetimes. Stop frees the slot for an immediate retry. The pending count
+protects the save through completion, including on cancellation. Both
+adapters reproduced the early release before the fix. After the fix the
+same trial blocked both exits until the save finished. The timer published
+once after release. Immediate retry made one model call, and Stop without
+retry made none.
+
+In separate simulated trials both guards also caught 16 held operations
+across removal, restoration, scene creation and renaming. A mounted Versions
+dialog refused checkout in eight cases with an accept or decline registered
+manually, including closing the review while the decision was in progress.
+The live controls remain with worldcrafter-t0jq.
+
+After the fix, `bun run check` passed TypeScript, Biome and 2,848 tests
+across 135 files, including four new Stop and immediate retry cases.

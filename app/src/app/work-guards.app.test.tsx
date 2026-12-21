@@ -599,6 +599,56 @@ function checkpointClock() {
   };
 }
 
+for (const adapter of ["memory", "indexeddb"] as const) {
+  test(`${adapter}: Stop cancels the send but keeps the pending request save guarded`, async () => {
+    const f = await fixture(adapter);
+    const { services, store } = f;
+    const clock = checkpointClock();
+    if (store) await mount(f);
+    const read = store && spyOn(store, "state");
+    if (read) cleanups.push(() => read.mockRestore());
+    const held = start(f, "generation");
+    try {
+      await until(f.gate.entered);
+      await services.generation.stop("scene");
+      expect(services.generation.isBusy()).toBe(true);
+      expect(preventSwitch(services)).not.toBeNull();
+      expect(await services.appUpdate.leave(() => true)).toBe(false);
+      await clock.tick();
+      if (read) expect(read.mock.calls).toHaveLength(0);
+      expect((await f.base.requests.list())._unsafeUnwrap()).toHaveLength(0);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    expect(f.calls()).toBe(0);
+    expect((await f.base.requests.list())._unsafeUnwrap()).toHaveLength(1);
+    expect(preventSwitch(services)).toBeNull();
+    if (store) {
+      const publish = spyOn(store, "publish");
+      cleanups.push(() => publish.mockRestore());
+      await clock.tick();
+      await until(() => publish.mock.calls.length === 1);
+      expect(clock.starts()).toBe(1);
+    }
+    expect(await services.appUpdate.leave(() => true)).toBe(true);
+  });
+
+  test(`${adapter}: Stop permits a new request while the earlier assembly settles`, async () => {
+    const f = await fixture(adapter);
+    const { generation } = f.services;
+    const held = start(f, "generation");
+    await until(f.gate.entered);
+    await generation.stop("scene");
+    const retry = generation.generateNext("scene");
+    held.release();
+    await Promise.all([held.done, retry]);
+    expect(f.calls()).toBe(1);
+    expect(generation.isBusy()).toBe(false);
+    expect(preventSwitch(f.services)).toBeNull();
+  });
+}
+
 for (const operation of operations.filter((op) => op !== "review")) {
   for (const boundary of [
     "before",
