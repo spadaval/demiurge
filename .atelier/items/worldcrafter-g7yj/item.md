@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-g7yj
 title: Recheck saved decisions before retrying a write after reconnect
-status: building
+status: in_review
 mission: worldcrafter-b62u
 labels: []
 priority: medium
