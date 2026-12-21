@@ -61,3 +61,7 @@ All three findings reproduced. A failed read could leave the article locked afte
 The Wiki confirmation now follows live title, summary and plan drafts. A repeated save failure shows its reason in place even with the article closed. Saving or discarding clears the warning and returns focus to Try again. Escape stays inside the confirmation while removal runs, so an aborted write still has a focus target and a visible retry.
 
 At 320, 860 and 1,400px in Chromium, blocked the reads after moving Ivo to Trash, simulated a restore by removing only his marker in an isolated test database, then used Try again. Verified that a new sentence committed to the same document alongside the original. Also held a summary retry, failed it again, saved from the confirmation, and pressed Escape during a separate removal that failed. Recovery controls fit the drawer and kept keyboard focus. All 21 reload and restore cycles and the earlier failure and visibility checks passed again. The full app check passed TypeScript, Biome and 2,565 tests across 132 files.
+
+### Responses
+
+- 1-ey5m.1: fixed in cb860afe4ab732cd6545df52ca99c81a34ea9c88
