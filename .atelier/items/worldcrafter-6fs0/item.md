@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6fs0
 title: Discuss an article or chapter using the active writing
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-598n
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa66da4ac-5efc-41f2-8965-615d9a24907b%3Adelegate-task%3A6348fbf5-c09e-4afb-abc5-039e7fdf56db
 ready: null
 trivial: null
 caused_by: null
