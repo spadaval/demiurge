@@ -55,6 +55,8 @@ export type StopReason = "paused" | "step_limit" | "approval" | "model_error";
 
 /** One message from the writer, with the context it was sent with. */
 export type AgentRun = {
+  /** Durable discussion message identity; absent on earlier logs. */
+  messageId?: string;
   /** From 1. */
   index: number;
   message: string;

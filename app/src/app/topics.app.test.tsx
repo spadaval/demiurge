@@ -1170,3 +1170,58 @@ test("a refused profile default sends nothing, and the message and edits can be 
   expect(chat(1)[0]?.content).toBe(`${next}\n\nName names.`);
   expect(chat(1).at(-1)?.content).toStartWith("Only the log matters.");
 });
+
+test("a saved unanswered question offers Try again on reopen and stores one pair", async () => {
+  const { topic } = await raise("A saved question");
+  const batch = storage.batch;
+  let fail = true;
+  storage.batch = (writes) => {
+    if (
+      fail &&
+      writes.some(
+        (w) =>
+          w.kind === "saveAgentRecord" &&
+          w.record.kind === "session" &&
+          (w.record.data as { next: string }).next === "model",
+      )
+    ) {
+      fail = false;
+      return errAsync({
+        kind: "failure",
+        operation: "save",
+        message: "Interrupted before run",
+        cause: null,
+      });
+    }
+    return batch(writes);
+  };
+  // Leave a durable question before opening a fresh app session. The app's connection
+  // fixture deliberately cannot reopen a closed adapter after a storage failure.
+  const interrupted = await createTalk({
+    storage,
+    model: () => ({ binding: { profile: PROFILE }, label: "Planner" }),
+  }).send(topic.id, "Which is it?");
+  expect(interrupted.isErr()).toBe(true);
+  expect(fail).toBe(false);
+  storage.batch = batch;
+  await render(`/topic/${topic.id}`);
+  await until(
+    () => query(".turn-failure") !== null,
+    "reopened recovery control",
+  );
+  expect(control("Try again", ".turn-failure")).not.toBeNull();
+  expect(stub.received).toHaveLength(0);
+  stub.script(streamed(["The answer."]));
+  await click(control("Try again", ".turn-failure"));
+  await until(
+    () => !query(".turn-failure") && !query("[aria-busy]"),
+    "recovered answer",
+  );
+  const stored = (await loadTopic(storage, topic.id))._unsafeUnwrap();
+  expect(stored.messages.map((m) => m.body)).toEqual([
+    "The log says calm; the scene says gale.",
+    "Which is it?",
+    "The answer.",
+  ]);
+  expect(stub.received).toHaveLength(1);
+});

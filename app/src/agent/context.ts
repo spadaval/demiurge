@@ -31,6 +31,7 @@ import { formatRef, parseRef } from "../story/refs";
 import { loadStory, type StoryStoreError } from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
+import { TOUCH_KINDS, whatThisTouches } from "../story/touches";
 
 /** What a session works on: the whole story, one scene, or one record. */
 export type AgentScope =
@@ -44,6 +45,8 @@ export type ContextSection = { title: string; lines: string[] };
 export type ContextPacket = {
   scope: AgentScope;
   sections: ContextSection[];
+  /** Structured identities whose saved information may accompany a retry. */
+  sources?: string[];
 };
 
 /** The scope names a scene or record the bible doesn't have. */
@@ -93,6 +96,7 @@ export function buildContextPacket(
         .mapErr((error): ContextError => error)
         .map((prose) => ({
           scope,
+          sources: contextSources(story, scope),
           sections: sections(story, prose, scope).filter(
             (section) =>
               scope.kind !== "scene" ||
@@ -267,4 +271,56 @@ function recordSections(
       lines: linesOf(scenesQuery(story, ref)),
     },
   ];
+}
+
+/** Follow structured story links, never names or text, to retain visibility provenance.
+ * A connected record may supply a label in a query even when not shown in full. */
+function contextSources(story: Story, scope: AgentScope): string[] {
+  const refs = new Set<string>();
+  const add = (ref: Ref) => refs.add(formatRef(ref));
+  if (scope.kind === "record") {
+    const ref = parseRef(scope.ref);
+    if (ref.isOk()) add(resolveRef(story, ref.value));
+    const scenes = ref.isOk() ? scenesQuery(story, ref.value) : null;
+    if (scenes?.isOk())
+      for (const s of scenes.value.data) add({ kind: "scene", id: s.scene });
+  } else {
+    const end =
+      scope.kind === "world"
+        ? story.scenes.length
+        : story.scenes.findIndex((s) => s.id === scope.scene) + 1;
+    for (const s of story.scenes.slice(0, end))
+      add({ kind: "scene", id: s.id });
+  }
+  if (scope.kind === "world") {
+    for (const q of story.openQuestions) {
+      add({ kind: "openQuestion", id: q.id });
+      for (const ref of q.about) add(ref);
+      for (const c of q.candidates) for (const ref of c.touches) add(ref);
+    }
+    // Contradictions can involve records outside a scene or open question.
+    for (const f of story.facts) add({ kind: "fact", id: f.id });
+    for (const v of story.versions) add({ kind: "version", id: v.id });
+    for (const k of story.knowledge) add({ kind: "knowledge", id: k.id });
+  }
+  // Traverse the structured link graph. Text and repeated labels never identify a record.
+  for (const text of refs) {
+    const ref = parseRef(text);
+    if (ref.isErr()) continue;
+    const touched = whatThisTouches(story, ref.value);
+    if (touched.isOk())
+      for (const kind of TOUCH_KINDS)
+        for (const t of touched.value.direct[kind]) add(t.ref);
+  }
+  for (const [kind, records] of [
+    ["scene", story.scenes],
+    ["actor", story.actors],
+    ["object", story.objects],
+    ["entity", story.entities],
+  ] as const) {
+    for (const record of records)
+      if (record.documentId !== undefined && refs.has(`${kind}:${record.id}`))
+        refs.add(`document:${record.documentId}`);
+  }
+  return [...refs];
 }

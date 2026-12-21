@@ -21,6 +21,8 @@ import {
   type Result,
   type ResultAsync,
 } from "neverthrow";
+import type { ContextPacket } from "../agent/context";
+import type { Sampler } from "../llm/types";
 import type {
   JsonValue,
   StorageAdapter,
@@ -102,7 +104,20 @@ export type TurnCall = {
   summary: string;
 };
 
+/** Saved with the question, before its run is committed. Additive to v1 topics. */
+export type PendingTurn = {
+  messageId: string;
+  run: number;
+  request: {
+    systemPrompt: string;
+    model: string | null;
+    sampler: Sampler | null;
+  };
+  context: { packet: ContextPacket; text: string };
+};
+
 export type Topic = {
+  pending?: PendingTurn;
   version: typeof TALK_RECORD_VERSION;
   id: string;
   title: string;
@@ -275,6 +290,38 @@ export function readTopic(
     !(data.closedAt === null || typeof data.closedAt === "number")
   ) {
     return invalid("no session, message or answer count, or times");
+  }
+  if (data.pending !== undefined) {
+    const p = data.pending;
+    if (
+      !isObject(p) ||
+      !isString(p.messageId) ||
+      !Number.isInteger(p.run) ||
+      Number(p.run) < 1 ||
+      p.messageId !== messageRecordId(String(data.id), Number(data.messages)) ||
+      !isObject(p.request) ||
+      !isString(p.request.systemPrompt) ||
+      !(p.request.model === null || isString(p.request.model)) ||
+      !(p.request.sampler === null || isObject(p.request.sampler)) ||
+      !isObject(p.context) ||
+      !isString(p.context.text) ||
+      !isObject(p.context.packet) ||
+      !Array.isArray(p.context.packet.sections) ||
+      scopeProblem(p.context.packet.scope) !== undefined ||
+      !p.context.packet.sections.every(
+        (s) =>
+          isObject(s) &&
+          isString(s.title) &&
+          Array.isArray(s.lines) &&
+          s.lines.every(isString),
+      ) ||
+      (p.context.packet.sources !== undefined &&
+        (!Array.isArray(p.context.packet.sources) ||
+          !p.context.packet.sources.every(isString)))
+    )
+      return invalid(
+        "invalid pending turn; restore a valid backup before retrying",
+      );
   }
   // The fields the app reads were checked above.
   return ok(data as unknown as Topic);

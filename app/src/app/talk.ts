@@ -480,6 +480,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     unsent,
     setUnsent,
     async start(id, title, message) {
+      if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
       if (scope === undefined) return false;
       const edits = editsFor(id);
@@ -511,6 +512,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return done;
     },
     async send(id, message) {
+      if (running.get().has(id)) return false;
       const sent = () => views.get().get(id)?.topic.messages ?? 0;
       const before = sent();
       const edits = editsFor(id);
@@ -534,7 +536,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       return done;
     },
     async resume(id) {
-      await turn(id, (run) => talk.resume(id, run));
+      const done = await turn(id, (run) => talk.resume(id, run));
+      nextAfter(id, done);
     },
     stop(id) {
       controllers.get(id)?.abort();

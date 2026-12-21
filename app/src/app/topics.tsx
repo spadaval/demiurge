@@ -1140,14 +1140,19 @@ function RunningTurnView({
 function StoppedTurn({ id, stop }: { id: string; stop: TurnStop }) {
   const { talk } = useServices();
   const [text, action] =
-    stop.reason === "model_error"
+    stop.reason === "unanswered"
       ? [
-          `The model call failed: ${stop.error ?? "no reason given"}.`,
+          "Your message is saved without an answer. Retry its saved turn.",
           "Try again",
         ]
-      : stop.reason === "step_limit"
-        ? ["The model made as many calls as one turn may.", "Go on"]
-        : ["The turn stopped before the model answered.", "Go on"];
+      : stop.reason === "model_error"
+        ? [
+            `The model call failed: ${stop.error ?? "no reason given"}.`,
+            "Try again",
+          ]
+        : stop.reason === "step_limit"
+          ? ["The model made as many calls as one turn may.", "Go on"]
+          : ["The turn stopped before the model answered.", "Go on"];
   return (
     <li className="turn-entry">
       <div className="turn turn-model">
@@ -1206,6 +1211,7 @@ function Composer({
   const text = useStore(talk.unsent).get(id)?.text ?? "";
   const next = useStore(talk.nextTurns).get(id);
   const slipShown = useStore(talk.slips).get(id)?.kind === "next";
+  const pending = useStore(talk.views).get(id)?.topic.pending;
   const setText = (value: string) => talk.setUnsent(id, { text: value });
   const field = useId();
   const edits =
@@ -1214,13 +1220,15 @@ function Composer({
     ? "This tab is read-only."
     : running
       ? "A turn is running."
-      : !titled
-        ? "Name this topic first."
-        : text.trim() === ""
-          ? "Write something to send."
-          : edits?.isErr()
-            ? "Fix the next turn's request first."
-            : null;
+      : pending
+        ? "Try the saved turn again before sending a new message."
+        : !titled
+          ? "Name this topic first."
+          : text.trim() === ""
+            ? "Write something to send."
+            : edits?.isErr()
+              ? "Fix the next turn's request first."
+              : null;
   // The talk service clears what is sent, and keeps what wasn't taken.
   const submit = async () => {
     if (!blocked) await send(text);
