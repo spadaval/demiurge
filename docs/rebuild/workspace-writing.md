@@ -141,3 +141,8 @@ The Android fixture checks that neither hook changes its selection.
 To exercise the opposite event order, the fixture sends consecutive digits,
 punctuation, Backspace and typing, and Enter followed by typing or composition
 within a single React batch. Check both the resulting text and the caret.
+
+Find consumes this service through [the Find contract](find.md). Each page
+also exposes permitted current metadata through `WritingPage.metadata`.
+Metadata subscriptions read existing field/title stores, including competing
+sidebar and page names, without changing count or download save policy.

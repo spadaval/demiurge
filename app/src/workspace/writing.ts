@@ -21,9 +21,15 @@ import type { DocumentSession } from "./document-session";
 import { deliverManuscript } from "./manuscript-download";
 import { createStore } from "./store";
 import type { Workspace } from "./workspace";
+import {
+  savedMetadata,
+  type WritingMetadata,
+  type WritingMetadataSource,
+} from "./writing-metadata";
 
 export type WritingPage = {
   readonly page: SavedPage;
+  readonly metadata: WritingMetadata;
   readonly projection: ManuscriptProjection | null;
   readonly status: "saved" | "unsaved" | "failed";
   readonly incomplete: boolean;
@@ -54,6 +60,7 @@ export function createWriting({
   version = "main",
   currentVersion,
   titleCheckpoint,
+  metadata,
 }: {
   workspace: Workspace;
   bible: Bible;
@@ -61,6 +68,7 @@ export function createWriting({
   version?: string;
   /** A checkout reloads the app; also reject a checkout racing a saved read. */
   currentVersion?: () => Promise<string | null>;
+  metadata?: WritingMetadataSource;
   titleCheckpoint?: () => (titles: readonly ManuscriptTitle[]) => boolean;
 }) {
   const state = createStore<WritingState>({ kind: "loading" });
@@ -100,9 +108,13 @@ export function createWriting({
     if (!active || saved === null) return;
     const drafts = workspace.readOnly ? [] : articleDrafts.writing();
     const pages = saved.pages.map((page): WritingPage => {
+      const visibleMetadata = workspace.readOnly
+        ? savedMetadata(page)
+        : (metadata?.read(page) ?? savedMetadata(page));
       if (!("body" in page))
         return {
           page,
+          metadata: visibleMetadata,
           projection: null,
           status: "saved",
           incomplete: false,
@@ -117,6 +129,7 @@ export function createWriting({
             : undefined;
         return {
           page,
+          metadata: visibleMetadata,
           projection: null,
           status: session ? statusOf(session) : "saved",
           incomplete: true,
@@ -159,6 +172,7 @@ export function createWriting({
       }
       return {
         page,
+        metadata: visibleMetadata,
         projection,
         checking:
           body.kind === "ready" &&
@@ -360,6 +374,7 @@ export function createWriting({
     changed();
   };
   const stops = [
+    ...(metadata?.changes.map((source) => source.subscribe(changed)) ?? []),
     bible.committed.subscribe(() => {
       lifetime++;
       void refresh();

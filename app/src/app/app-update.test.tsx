@@ -18,6 +18,7 @@ import {
   type ServiceWorkerContainerLike,
   type WorkerLike,
 } from "./app-update";
+import { documentDraftKey } from "./draft-key";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { offerRewriteAlternative } from "./passages-controller";
@@ -594,7 +595,9 @@ describe("UpdateNotice and safe reload guards", () => {
 
     // 1. Unfinished title draft blocks reload.
     await act(async () => {
-      services.titleDrafts.of("doc1").type("Chapter One Revised");
+      services.titleDrafts
+        .of(documentDraftKey("doc1"))
+        .type("Chapter One Revised");
     });
     let reloaded = true;
     await act(async () => {
@@ -605,7 +608,7 @@ describe("UpdateNotice and safe reload guards", () => {
     expect(reloads).toBe(0);
     await act(async () => {
       services.titleDrafts
-        .of("doc1")
+        .of(documentDraftKey("doc1"))
         .commit(() => okAsync({ seen: true, reading: 1 }));
     });
     await until(() => !services.titleDrafts.hasPending(), "title saved");
@@ -1004,7 +1007,9 @@ for (const timing of ["before", "after"] as const) {
         if (cause === "bible")
           services.bible.edits.track(ResultAsync.fromSafePromise(gate));
         if (cause === "title")
-          services.titleDrafts.of("doc1").type("Unfinished title");
+          services.titleDrafts
+            .of(documentDraftKey("doc1"))
+            .type("Unfinished title");
         if (cause === "Talk")
           services.talk.setUnsent(services.talk.draft({ kind: "world" }), {
             text: "Unsent question",

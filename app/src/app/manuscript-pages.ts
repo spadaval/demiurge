@@ -41,6 +41,7 @@ export function createManuscriptPages(bible: Bible, workspace: Workspace) {
     string,
     Map<ContainerField, ReturnType<typeof createPageField>>
   >();
+  const changed = createStore(0);
   const pendingNames = createStore<ReadonlyMap<string, string>>(new Map());
   const record = (kind: ContainerKind, id: string) => {
     const state = bible.state.get();
@@ -70,6 +71,7 @@ export function createManuscriptPages(bible: Bible, workspace: Workspace) {
       });
       fields.set(key, draft);
       draft.state.subscribe(() => {
+        changed.set(changed.get() + 1);
         const pending = [...(drafts.get(tab)?.values() ?? [])].some(
           (d) => d.state.get().dirty || d.state.get().saving,
         );
@@ -88,6 +90,9 @@ export function createManuscriptPages(bible: Bible, workspace: Workspace) {
     return draft;
   };
   return {
+    changed,
+    peek: (kind: ContainerKind, id: string, key: ContainerField) =>
+      drafts.get(containerTab(kind, id))?.get(key),
     field,
     /** Only headings, without creating fields or submitting explicit saves. */
     titleCheckpoint() {

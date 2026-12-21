@@ -18,6 +18,7 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     string,
     Map<FolderField, ReturnType<typeof createPageField>>
   >();
+  const changed = createStore(0);
   // Keep a route back to an unfinished edit even if another writer removes
   // the folder and its original tab has been closed.
   const pendingNames = createStore<ReadonlyMap<string, string>>(new Map());
@@ -49,7 +50,10 @@ export function createFolders(bible: Bible, workspace: Workspace) {
         key === "name" ? (text) => text.trim() : undefined,
       );
       fields.set(key, draft);
-      draft.state.subscribe(() => track(id));
+      draft.state.subscribe(() => {
+        changed.set(changed.get() + 1);
+        track(id);
+      });
     }
     return draft;
   };
@@ -69,6 +73,8 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     }
   });
   return {
+    changed,
+    peek: (id: string, key: FolderField) => drafts.get(id)?.get(key),
     field,
     creation,
     titleFocus,

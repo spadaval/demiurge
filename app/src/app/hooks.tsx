@@ -9,6 +9,7 @@ import type { ProfileStore } from "~/generate/profile";
 import type { ProviderStore } from "~/generate/providers";
 import type { LayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
+import type { Find } from "~/workspace/find";
 import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
@@ -43,6 +44,7 @@ import type { WorldManagement } from "./world-management";
 export interface AppServices {
   readonly documentWork: DocumentWork;
   readonly writing: Writing;
+  readonly find: Find;
   readonly processScratchpad: ReturnType<typeof createScratchpadProcess>;
   readonly reviews: StoryReviews;
   readonly reviewWork: ReturnType<typeof createReviewWork>;

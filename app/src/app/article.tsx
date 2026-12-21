@@ -35,6 +35,7 @@ import {
 } from "./article-drafts";
 import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
+import { type DraftKey, documentDraftKey } from "./draft-key";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
@@ -54,17 +55,16 @@ export function editorKeyOf(
   story: Story | null,
   tab: { readonly documentId: string } | { readonly record: Ref } | null,
   links: ReadonlyMap<string, ArticleSubject>,
-): string | null {
+): DraftKey | null {
   if (tab === null) return null;
-  if ("documentId" in tab) return tab.documentId;
+  if ("documentId" in tab) return documentDraftKey(tab.documentId);
   if (!isArticleSubject(tab.record)) return null;
   const documentId =
-    story === null ? undefined : articleDocument(story, tab.record);
-  return (
-    documentId ??
-    pendingArticleDocument(links, tab.record) ??
-    articleDraftKey(tab.record)
-  );
+    (story === null ? undefined : articleDocument(story, tab.record)) ??
+    pendingArticleDocument(links, tab.record);
+  return documentId === undefined
+    ? articleDraftKey(tab.record)
+    : documentDraftKey(documentId);
 }
 
 /** The article's name, as its title field; it renames the record. */
@@ -338,7 +338,7 @@ function WritableProse({
   // Held by a removal to Trash: nothing more may be written here.
   const suspended = useSuspended([
     articleDraftKey(subject),
-    ...(documentId === undefined ? [] : [documentId]),
+    ...(documentId === undefined ? [] : [documentDraftKey(documentId)]),
   ]);
   // Until the hold follows a change of link, the last one's session isn't
   // this article's prose.

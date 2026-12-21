@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import type { ArticleSubject } from "./article-drafts";
+import type { DraftKey } from "./draft-key";
 import { describeCommandError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import type {
@@ -267,7 +268,7 @@ function TitleBlocker({
   draftKey,
   onSettled,
 }: {
-  draftKey: string;
+  draftKey: DraftKey;
   onSettled: () => void;
 }) {
   const { titleDrafts } = useServices();
@@ -573,7 +574,7 @@ export function InTrash({ what }: { what: string }) {
 }
 
 /** Whether a removal to Trash holds any of these editor or field keys. */
-export function useSuspended(keys: readonly string[]): boolean {
+export function useSuspended(keys: readonly DraftKey[]): boolean {
   const { trash } = useServices();
   const held = useStore(trash.suspended);
   return keys.some((key) => held.has(key));

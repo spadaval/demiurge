@@ -7,6 +7,7 @@ import { registerTrashGuard } from "~/story/store";
 import { trashedDocuments } from "~/story/trash";
 import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
+import { createFind } from "~/workspace/find";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { createWriting } from "~/workspace/writing";
@@ -15,6 +16,7 @@ import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
 import { createDocumentWork } from "./document-work";
+import { documentDraftKey } from "./draft-key";
 import type { Environment } from "./environment";
 import { createFolders } from "./folders";
 import { createGeneration } from "./generation";
@@ -36,6 +38,7 @@ import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
 import { createWorldHome } from "./world-home";
 import type { WorldManagement } from "./world-management";
+import { createWritingMetadata } from "./writing-metadata";
 
 export interface AppServicesInput {
   readonly workspace: Workspace;
@@ -124,7 +127,16 @@ export async function createAppServices(
   const articleDrafts = createArticleDrafts(bible, workspace);
   const manuscriptPages = createManuscriptPages(bible, workspace);
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
+  const folders = createFolders(bible, workspace);
+  const articles = createArticles(bible, workspace);
   const writing = createWriting({
+    metadata: createWritingMetadata({
+      titleDrafts,
+      manuscriptPages,
+      sidebar,
+      articles,
+      folders,
+    }),
     workspace,
     bible,
     articleDrafts,
@@ -137,7 +149,7 @@ export async function createAppServices(
           (title) =>
             plan(title) &&
             (title.kind === "scene"
-              ? scene(title.documentId)
+              ? scene(documentDraftKey(title.documentId))
               : container(title.kind, title.id)),
         );
     },
@@ -160,8 +172,6 @@ export async function createAppServices(
     bible,
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
-  const folders = createFolders(bible, workspace);
-  const articles = createArticles(bible, workspace);
   const documentWork = createDocumentWork(
     workspace,
     input.history?.active ?? "main",
@@ -177,7 +187,9 @@ export async function createAppServices(
     talk,
     sidebar,
   });
-  documentWork.setBlocked((id) => trash.suspended.get().has(id));
+  documentWork.setBlocked((id) =>
+    trash.suspended.get().has(documentDraftKey(id)),
+  );
   registerTrashGuard(bible.storage, trash.prepare);
   const appUpdate =
     input.appUpdate ??
@@ -220,6 +232,7 @@ export async function createAppServices(
   const services: AppServices = {
     documentWork,
     writing,
+    find: createFind(writing),
     processScratchpad: createScratchpadProcess({
       reviews,
       profile: agent,
