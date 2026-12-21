@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-b8lv
 title: Open Find from the keyboard or phone and return to the right pane
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-sgwl
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A354ebab4-9066-4e80-b4e2-ee427693359d%3Adelegate-task%3Af156b648-b51e-42ac-b3f9-3cb3ce11824f
 ready: null
 trivial: null
 caused_by: null
