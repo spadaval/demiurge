@@ -13,22 +13,61 @@ agent `binding`, and optionally `complete` and `now` for simulation. It exposes:
   `spec.offered` can narrow the supported tools; the binding's tool policy
   still applies. The default limit is 12 model calls, with a maximum of 32
   and 256 tool calls across the attempt.
-- `accept(runId)` accepts the complete pending set. Repeated acceptance returns
+- `accept(runId, reviewed?)` accepts the complete pending set. Repeated acceptance returns
   the recorded applied outcome without running commands again.
-- `decline(runId)` declines a pending or collecting attempt. A late model answer
+- `decline(runId, reviewed?)` declines a pending or collecting attempt. A late model answer
   cannot revive a declined attempt. A repeated decline is harmless.
-- `loadProposal`, `listProposals` and `readProposal` validate durable proposals.
+- `loadProposal` and `readProposal` strictly validate individual durable proposals.
+  `listProposals` returns valid siblings; `proposalInventory` also returns inert
+  diagnostics for unsupported or invalid entries so imports cannot hide valid reviews.
   A saved collecting, failed, cancelled or declined attempt cannot be accepted.
   A retry needs a fresh run ID. There is no staged resume through the live runner.
 - `replayProposal` checks a completed recording against a private memory copy.
   It cannot publish to the original adapter. Incomplete recordings are refused
   instead of being promoted into an acceptable subset.
 
-Source choice, one outstanding Process attempt per world, displaying the model
-and packet before sending, opening and closing review controls, and guards for
-world departure and Versions belong to the callers in worldcrafter-t0jq and
-worldcrafter-cpz8. They must bind callbacks to the active world and current
-version. A durable proposal alone does not hold the writer in that world.
+Source choice, one outstanding Process attempt per world and displaying the model
+and packet before sending belong to Process in worldcrafter-cpz8. The reusable
+review service binds controls to the active world and version. A durable
+proposal alone does not hold the writer in that world.
+
+## Review controls and offline decisions
+
+`app/src/app/story-reviews.ts` connects durable proposals to `services.reviews`.
+`open(runId)` immediately holds `services.reviewWork.open` and returns a
+capability with `state`, `ready`, `accept`, `decline` and idempotent `close`.
+It keeps a private copy of the exact displayed proposal. Both decisions pass
+that copy, callback validity and the active stored version into
+`createProposalDecisions(storage)`, which requires no model binding or network.
+The queued transaction reloads and validates the record and compares full
+pending content, rather than IDs or authoring timestamps. Matching terminal
+outcomes remain idempotent after interrupted acknowledgements. The story store
+also checks callback validity immediately before its batch, after asynchronous
+write preparation. Unrelated live edits retain the existing field guards.
+Headless ID-only decisions pin their current record before joining the queue;
+UI callers must supply the earlier displayed copy through the capability.
+
+Awaiting either decision includes refreshing the saved list and releasing
+the operation guard. An open pane showing the same proposal in the same
+version displays the outcome too. The initiating pane focuses the outcome
+after rendering it if the writer stayed there. If a switch or reconnect
+invalidates a mounted review, close and reopen it to check the saved state.
+
+`services.reviews.stage(options, spec, runOptions)` wraps the shared staging
+service with the full operation guard; Process can supply its binding and
+explicit source later. Model selection is unnecessary for listing, inspection
+or decisions. Close detaches the controls immediately, while an operation
+already running keeps its own guard through settlement. Scope changes,
+provider-root unmount and page departure invalidate callbacks. Version checkout
+already reloads the page, so reopening always gets a fresh capability. The
+current catalog's active version is also rechecked inside the decision queue.
+
+`SavedStoryReviews` is mounted on World home and Scratchpad, and
+`StoryReviewPanel` and `StoryReviewContents` are reusable by a producer. These
+surfaces read only stored proposals. Tests seed simulated sets; the application
+ships no fixture proposals or Process button. Exact effects, identity-qualified
+relationships, cleared/absent fields and dependency order precede the chosen
+source disclosure. Invalid records show diagnostics without decision controls.
 
 ## What staging does
 

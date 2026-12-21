@@ -12,6 +12,7 @@ import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { homeRecents } from "./home-recents";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
+import { SavedStoryReviews } from "./story-review";
 import { tabRoute } from "./tab-routes";
 import { useNewTopic } from "./topics";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
@@ -133,6 +134,7 @@ export function HomePage() {
           </div>
         )}
       </header>
+      <SavedStoryReviews />
       {readProblem && (
         <p className="notice notice-error" role="alert">
           {readProblem} Recent writing is unavailable until ownership can be

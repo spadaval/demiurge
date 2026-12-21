@@ -17,6 +17,7 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { SavedStoryReviews } from "./story-review";
 
 /** One editor per world, kept across mounts and first-write failures. */
 export function createScratchpad(bible: Bible, workspace: Workspace) {
@@ -170,12 +171,15 @@ export function ScratchpadPage({ live }: { live: boolean }) {
   }, [scratchpad]);
   return (
     <section className="sheet inspector-sheet">
-      <header className="sheet-head inspector-head">
-        <h1 className="sheet-title">World Scratchpad</h1>
-        <p className="inspector-lede">
-          Ideas kept outside the manuscript and automatic model context.
-        </p>
-      </header>
+      <div className="sheet-head inspector-head">
+        <header>
+          <h1 className="sheet-title">World Scratchpad</h1>
+          <p className="inspector-lede">
+            Ideas kept outside the manuscript and automatic model context.
+          </p>
+        </header>
+        <SavedStoryReviews />
+      </div>
       <div className="article-prose">
         {session && !problem && (
           <>
