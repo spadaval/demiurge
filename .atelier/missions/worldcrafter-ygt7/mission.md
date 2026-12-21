@@ -42,3 +42,7 @@ Keep the existing story commands and the two primary places. Exclude a global ch
 The owner delegated implementation of the [authoring brief](../../../docs/shaping/demiurge-ia-authoring-rework.md), local tests, independent reviews, Atelier merges and pushes to master. The lead decides reversible engineering details. Scratchpad Process always requires review. Changing the approval policy of ordinary discussions needs the owner's answer. Leave that behavior unchanged until decided and continue independent work. Pause any affected step for product judgment, irreversible changes, credentials, spend, security or data loss. No deployment, live service changes, dev servers or watches.
 
 ## Result
+
+## Plan responses
+
+- 1-ttkm.1: fixed in 413ae963abc312ba894f2e297d1bdf1471d4ebcc
