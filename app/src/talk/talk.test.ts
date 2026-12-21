@@ -286,6 +286,7 @@ describe("a topic with the model", () => {
 
   test("nothing is stored for a topic without a title, a message, a model or a scope the bible has", async () => {
     const t = talk();
+    const before = await value(storage.agentRecords.list());
     const base = {
       title: "A topic",
       scope: { kind: "world" as const },
@@ -310,7 +311,7 @@ describe("a topic with the model", () => {
     current = null;
     expect(await failed(t.start(base))).toEqual({ kind: "no_model" });
     expect(await value(listTopics(storage))).toEqual([]);
-    expect(await value(storage.agentRecords.list())).toEqual([]);
+    expect(await value(storage.agentRecords.list())).toEqual(before);
     expect(stub.received).toEqual([]);
   });
 

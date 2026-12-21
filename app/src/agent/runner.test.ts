@@ -114,6 +114,7 @@ async function started(options: Parameters<AgentRunner["start"]>[0]) {
 
 describe("starting a session", () => {
   test("refuses a scope the bible doesn't have", async () => {
+    const before = await value(storage.agentRecords.list());
     const r = runner();
     for (const scope of [
       { kind: "scene", scene: "nowhere" } as const,
@@ -124,7 +125,7 @@ describe("starting a session", () => {
         (await r.start({ role: "plan", scope }))._unsafeUnwrapErr(),
       ).toMatchObject({ kind: "invalid_scope" });
     }
-    expect(await value(storage.agentRecords.list())).toEqual([]);
+    expect(await value(storage.agentRecords.list())).toEqual(before);
   });
 
   test("keeps the system prompt it is given, and refuses a taken ID", async () => {

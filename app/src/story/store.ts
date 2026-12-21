@@ -53,6 +53,8 @@ import type {
   StoredDocument,
   StoredStoryRecord,
 } from "../storage/types";
+import { MAX_KEY_LENGTH } from "../sync/protocol";
+import { hashRecord } from "../sync/state";
 import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,
@@ -78,6 +80,7 @@ import {
   type StoryError,
   storyFromJson,
 } from "./story";
+import { holdsOnlyStarterRecords } from "./wiki";
 
 export type StoryStoreError = StorageError | StoryError;
 
@@ -455,13 +458,13 @@ export interface StorySaved {
  * new or whose content changed, stamped `now`, and a delete for each record
  * `next` doesn't have.
  */
-export function storyWrites(
+export async function storyWrites(
   stored: readonly StoredStoryRecord[],
   next: readonly StoryRecord[],
   now: number,
-): BatchWrite[] {
+): Promise<BatchWrite[]> {
   const before = new Map(stored.map((record) => [record.id, record]));
-  const writes: BatchWrite[] = [];
+  const writes: (BatchWrite | Promise<BatchWrite>)[] = [];
   for (const record of next) {
     const old = before.get(record.id);
     before.delete(record.id);
@@ -472,15 +475,86 @@ export function storyWrites(
     ) {
       continue;
     }
+    // Identity markers use the existing inert agent envelope. Starter records
+    // need none until deletion; legacy records retain absence across edits.
+    if (old === undefined && !holdsOnlyStarterRecords([record]))
+      writes.push(identityWrite(record.id, now));
     writes.push({
       kind: "saveStoryRecord",
-      record: { ...record, updatedAt: now },
+      record: {
+        ...record,
+        updatedAt: now,
+      },
     });
   }
   for (const id of before.keys()) {
-    writes.push({ kind: "deleteStoryRecord", id });
+    writes.push(identityWrite(id, now), { kind: "deleteStoryRecord", id });
   }
-  return writes;
+  return Promise.all(writes);
+}
+
+const identitySession = "story-identities";
+// Story IDs already escape each component. Escaping the whole key again
+// can push a valid ID past the sync limit and block every other change.
+// The literal slash in long/ cannot occur in an encoded short key.
+async function storyIdentityId(recordId: string) {
+  const key = `${identitySession}/${encodeURIComponent(recordId)}`;
+  return key.length <= MAX_KEY_LENGTH
+    ? key
+    : `${identitySession}/long/${await hashRecord(recordId)}`;
+}
+async function identityWrite(
+  recordId: string,
+  now: number,
+): Promise<BatchWrite> {
+  return {
+    kind: "saveAgentRecord",
+    record: {
+      id: await storyIdentityId(recordId),
+      sessionId: identitySession,
+      kind: "story-identity",
+      data: { recordId, token: crypto.randomUUID() },
+      updatedAt: now,
+    },
+  };
+}
+
+/** Absent markers are legacy identities, never authoring timestamps. */
+export function loadStoryIdentities(storage: StorageAdapter) {
+  return storage.agentRecords
+    .listForSession(identitySession)
+    .andThen((records) => {
+      const identities: Record<string, string | null> = {};
+      const checks: { recordId: string; key: string }[] = [];
+      const invalid = {
+        kind: "invalid_story" as const,
+        message: "Invalid story identity marker.",
+      };
+      for (const r of records) {
+        // Session IDs are caller supplied; another inert kind is not a marker.
+        if (r.kind !== "story-identity") continue;
+        if (
+          !isRecord(r.data) ||
+          typeof r.data.recordId !== "string" ||
+          typeof r.data.token !== "string" ||
+          !r.data.token
+        )
+          return err(invalid);
+        checks.push({ recordId: r.data.recordId, key: r.id });
+        identities[r.data.recordId] = r.data.token;
+      }
+      return ResultAsync.fromPromise(
+        Promise.all(
+          checks.map(
+            async ({ recordId, key }) =>
+              (await storyIdentityId(recordId)) === key,
+          ),
+        ),
+        onThrow,
+      ).andThen((matches) =>
+        matches.every(Boolean) ? ok(identities) : err(invalid),
+      );
+    });
 }
 
 const serialised = createCommandQueue();
@@ -519,12 +593,16 @@ function saveNow(
   }
   return storyToRecords(story)
     .asyncAndThen((next) =>
-      storage.storyRecords.list().andThen((stored) =>
-        storyFromRecords(stored).map(() => ({
-          stored,
-          writes: storyWrites(stored, next, now),
-        })),
-      ),
+      storage.storyRecords
+        .list()
+        .andThen((stored) =>
+          storyFromRecords(stored).asyncAndThen(() =>
+            ResultAsync.fromPromise(
+              storyWrites(stored, next, now),
+              onThrow,
+            ).map((writes) => ({ stored, writes })),
+          ),
+        ),
     )
     .andThen(({ stored, writes }) => {
       const saved = writes.flatMap((write) =>
@@ -599,6 +677,39 @@ export function updateStory<E>(
       loadNow(storage)
         .andThen((story) => change(story))
         .andThen((next) => saveNow(storage, next, now)),
+    onThrow,
+  );
+}
+
+/** Prepare companion records and a canonical story under the existing writer
+ * queue. The callback may read collections, but must not queue story work.
+ * Both the story and companions commit or abort together. */
+export function transactStory<T, E>(
+  storage: StorageAdapter,
+  prepare: (story: Story) => ResultAsync<
+    {
+      story: Story;
+      alongside: readonly BatchWrite[];
+      value: T;
+    },
+    E
+  >,
+  now: number = Date.now(),
+) {
+  return serialised(
+    storage,
+    () =>
+      loadNow(storage).andThen((before) => {
+        const baseline = canonical(json(before));
+        return prepare(before).andThen(({ story, alongside, value }) =>
+          (canonical(json(story)) === baseline
+            ? alongside.length
+              ? storage.batch(alongside)
+              : okAsync([])
+            : saveNow(storage, story, now, alongside)
+          ).map(() => value),
+        );
+      }),
     onThrow,
   );
 }
