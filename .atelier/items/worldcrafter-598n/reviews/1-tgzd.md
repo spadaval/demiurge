@@ -73,6 +73,7 @@ Add app-level tests in `app/src/app/anchored-talk.app.test.tsx` exercising:
 ## Finding 3: Useful: Resolving or archiving a topic after a failed inline rename leaves renaming: true blocking departure with no visible input
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 9eb8d39 and d715c95. A refused rename keeps its field and blocks closing. Resolve and Archive wait for a valid save, recheck newer drafts and clear obsolete warnings. Verified by 3-nbu6 and twelve Chromium cases across three widths.
 
 Because `TopicSheet` (`app/src/app/topics.tsx:744-769`) now stores inline rename state in `talk.unsent` with `renaming: true` and `preventDeparture()` / `protectBrowserUnload()` (`app/src/app/work-guards.ts:64-89`) checks `draft.renaming`, closing a topic while a rename failed leaves `renaming: true` stranded without a visible control:
 
