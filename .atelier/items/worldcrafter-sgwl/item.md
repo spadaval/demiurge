@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-sgwl
 title: Find pages and remembered lines without mixing worlds or showing removed writing
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-rub3
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A73632dff-ca4f-4bff-af72-4c9328165b84%3Adelegate-task%3A1e1e92d3-d1b8-4454-849b-394712a30000
 ready: null
 trivial: null
 caused_by: null
