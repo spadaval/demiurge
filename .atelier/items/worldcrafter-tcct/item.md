@@ -19,6 +19,15 @@ created_at: 2026-12-21T03:31:53.346Z
 
 ## Goal
 
-## Ready for review
+Start an anchored discussion from the Scratchpad with a deliberate choice of a passage or the full page. Resume the same thread without exposing more of the pad. An old link alone grants no access to the source.
+
+## Done when
+
+- [ ] Reuse the input preview and excerpt capture from worldcrafter-cpz8 with the scope handling from worldcrafter-6fs0. Keep replies tied to the original excerpt. Show the history they send. A different excerpt starts a separate thread.
+- [ ] Test a selection after a whole-page discussion, edits during a reply, lost focus, Stop, retry, reload and two panes. Inspect requests, logs and profile defaults for text outside the chosen excerpt. Do not expose Scratchpad prose to any other scope.
+- [ ] Check saved tabs, old sessions, scope validation, import, Versions, read-only access and keyboard and touch controls. Update PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md.
+- [ ] Run `bun run check` in app.
 
 ## Scope
+
+Scratchpad discussion launch, scope, excerpt and request history. Reuse the existing provider and proposal policy. No new authority to edit the story.

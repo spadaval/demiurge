@@ -33,7 +33,7 @@ The writer can turn a chosen passage or the whole Scratchpad into a reviewable s
 
 - **Enablers.** worldcrafter-a8dl commits edits with agent results. worldcrafter-t6ke stages connected changes. worldcrafter-70wn protects checkout during pending work. worldcrafter-221a ties a retry to its unanswered turn.
 - **First complete path.** worldcrafter-t0jq presents a saved set for review. worldcrafter-cpz8 connects Process to that contract. Land both safety items before Process.
-- **Discussions.** worldcrafter-598n starts and names a discussion. worldcrafter-6fs0 connects scopes and contextual prose. worldcrafter-owhi consolidates navigation and keeps contradictions visible.
+- **Discussions.** worldcrafter-598n starts and names a discussion. worldcrafter-6fs0 supplies active article and chapter text. worldcrafter-tcct reuses the Process selection boundary for a Scratchpad discussion. worldcrafter-owhi consolidates navigation and keeps contradictions visible.
 
 Keep the existing story commands and the two primary places. Exclude a global chat sidebar, new models, automatic Scratchpad disclosure, passage rewriting, migration of bookkeeping suggestions, authoring tool changes, global search, counts, manuscript export and purge. No model-raised topic tool is required.
 
