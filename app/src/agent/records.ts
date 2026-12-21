@@ -10,8 +10,7 @@
  *     <session>/step/000001        AgentStep
  *
  * A session and its current step are saved in one batch, so the two always
- * agree. A step's story-record mutations are written by the story store in
- * their own step, before the records that log them.
+ * agree. A successful mutation includes both records in the story batch.
  */
 
 import { err, ok, type Result, type ResultAsync } from "neverthrow";
@@ -74,6 +73,10 @@ export type AgentRun = {
 };
 
 export type AgentSession = {
+  /** Absent on v1 sessions from before atomic tool completion. */
+  mode?: "execute";
+  /** Matches the current tool step only. Never infer this on legacy resume. */
+  executionId?: string;
   version: typeof AGENT_RECORD_VERSION;
   id: string;
   role: AgentRole;
@@ -133,6 +136,8 @@ export type StepCall = {
 };
 
 export type AgentStep = {
+  /** Shared with the session that received this batch of tool calls. */
+  executionId?: string;
   version: typeof AGENT_RECORD_VERSION;
   session: string;
   /** From 1, across the session. */
@@ -225,6 +230,13 @@ export function readSession(
   if (data.version !== AGENT_RECORD_VERSION) {
     return invalid(`session record version ${String(data.version)}`);
   }
+  if (data.mode !== undefined && data.mode !== "execute")
+    return invalid("not a live agent session");
+  if (
+    data.id !== record.sessionId ||
+    record.id !== sessionRecordId(record.sessionId)
+  )
+    return invalid("wrong session identity");
   if (!AGENT_ROLES.some((role) => role === data.role)) {
     return invalid(`unknown role ${String(data.role)}`);
   }
@@ -253,7 +265,7 @@ export function readSession(
   return ok(data as unknown as AgentSession);
 }
 
-/** A stored step. Steps are only ever read back to inspect or replay. */
+/** A stored step can be resumed or declined. Neither may write a different step. */
 export function readStep(
   record: StoredAgentRecord,
 ): Result<AgentStep, AgentRecordError> {
@@ -262,6 +274,9 @@ export function readStep(
     record.kind !== "step" ||
     !isObject(data) ||
     data.version !== AGENT_RECORD_VERSION ||
+    data.session !== record.sessionId ||
+    typeof data.index !== "number" ||
+    record.id !== stepRecordId(record.sessionId, data.index) ||
     !isObject(data.request) ||
     !isObject(data.response) ||
     !Array.isArray(data.calls)

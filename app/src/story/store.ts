@@ -49,6 +49,7 @@ import type {
   JsonValue,
   StorageAdapter,
   StorageError,
+  StoredAgentRecord,
   StoredDocument,
   StoredStoryRecord,
 } from "../storage/types";
@@ -499,6 +500,9 @@ function saveNow(
   story: Story,
   now: number,
   alongside: readonly BatchWrite[] = [],
+  prepareLog?: (
+    changes: readonly StoryRecordChange[],
+  ) => ResultAsync<readonly StoredAgentRecord[], StoryStoreError>,
 ) {
   if (
     alongside.some(
@@ -549,10 +553,14 @@ function saveNow(
         return [];
       });
       const done: StorySaved = { saved, deleted, changes };
-      const all = [...alongside, ...writes];
-      return all.length === 0
-        ? okAsync(done)
-        : storage.batch(all).map(() => done);
+      const commit = (log: readonly StoredAgentRecord[]) => {
+        const all: BatchWrite[] = [...alongside, ...writes];
+        for (const record of log) all.push({ kind: "saveAgentRecord", record });
+        return all.length === 0
+          ? okAsync(done)
+          : storage.batch(all).map(() => done);
+      };
+      return prepareLog ? prepareLog(changes).andThen(commit) : commit([]);
     });
 }
 
@@ -640,10 +648,17 @@ function prepareRemoval(storage: StorageAdapter, command: StoryCommand) {
   return prepare;
 }
 
+/** Prepare the agent's exact answer under the writer queue, before the
+ * combined save. Only read documents here, never queue a second command. */
+type CommandLog = (
+  edit: StoryExecuted,
+) => ResultAsync<readonly StoredAgentRecord[], StoryStoreError>;
+
 export function executeStoryCommand(
   storage: StorageAdapter,
   command: StoryCommand,
   now: number = Date.now(),
+  log?: CommandLog,
 ) {
   const prepare = prepareRemoval(storage, command);
   return prepare.andThen((prepared) =>
@@ -651,7 +666,9 @@ export function executeStoryCommand(
       storage,
       () =>
         loadNow(storage).andThen((story) =>
-          saveAfter(storage, story, command, now),
+          validateLooseCommand(storage, story, command).andThen(() =>
+            saveChanged(storage, story, command, now, log),
+          ),
         ),
       onThrow,
     )
@@ -663,17 +680,6 @@ export function executeStoryCommand(
       .andThen((result) =>
         ResultAsync.fromSafePromise(prepared.afterCommit()).map(() => result),
       ),
-  );
-}
-
-function saveAfter(
-  storage: StorageAdapter,
-  story: Story,
-  command: StoryCommand,
-  now: number,
-) {
-  return validateLooseCommand(storage, story, command).andThen(() =>
-    saveChanged(storage, story, command, now),
   );
 }
 
@@ -709,18 +715,24 @@ function saveChanged(
   story: Story,
   command: StoryCommand,
   now: number,
+  log?: CommandLog,
 ) {
   const change = applyStoryCommand(story, command, now);
   if (change.isErr()) {
     return errAsync<StoryExecuted, StoryStoreError>(change.error);
   }
-  return saveNow(storage, change.value.story, now).map(
-    ({ changes }): StoryExecuted => ({
-      ...change.value,
-      before: story,
-      changes,
-    }),
-  );
+  const executed = (changes: readonly StoryRecordChange[]): StoryExecuted => ({
+    ...change.value,
+    before: story,
+    changes,
+  });
+  return saveNow(
+    storage,
+    change.value.story,
+    now,
+    [],
+    log ? (changes) => log(executed(changes)) : undefined,
+  ).map(({ changes }) => executed(changes));
 }
 
 export type SceneDestination = { kind: "book" | "chapter"; id: string };
