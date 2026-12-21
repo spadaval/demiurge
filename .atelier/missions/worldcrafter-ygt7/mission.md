@@ -5,7 +5,7 @@ id: worldcrafter-ygt7
 title: Review story changes, process Scratchpad ideas and discuss the writing in place
 status: open
 labels: []
-lead: null
+lead: mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 planners:
 - mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
