@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-7vtj
 title: Download the current manuscript as readable Markdown from World home
-status: approved
+status: in_review
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
