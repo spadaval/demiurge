@@ -51,3 +51,7 @@ The initial click test skipped pointer events and the drawer trial pressed Escap
 The request now tracks the activating button and its descendants. In Chromium at 320, 860 and 1,400px, two pointer presses on the icon during a held completion opened one document with its full title selected. This also passed when preventing mouse focus left focus on the drawer toggle or body. That simulates one browser difference and does not verify Safari.
 
 After a rail write or read failure the drawer now closes to reveal one shared notice. Verified recovery without Escape through 1,180px and at desktop width. Failed retries keep keyboard focus on Open saved scene. If the saved owner disappears during reopening, the notice explains why it cannot open. New attempts clear earlier errors. Leaving to type a synopsis still preserves the caret and offers the saved scene separately. The full app check passed TypeScript, Biome and 2,545 tests across 131 files.
+
+### Responses
+
+- 1-5mjr.1: fixed in ec9709e17ba969e331b221d46a83394c2b945bca
