@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-rub3
 title: Show the current manuscript total on World home as writing changes
-status: building
+status: in_review
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
