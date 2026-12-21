@@ -65,6 +65,7 @@ Call `setPreview(null)` at the start of `choose(...)` so any prior preview is im
 ## Finding 3: Useful: `scratchpadSelection` drops a non-collapsed selection created in the same Slate change batch as a content edit
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in b375a2c and verified in 2-m03a. The observer now captures a selection made in the same batch as an edit before blur
 
 In `app/src/app/scratchpad-selection.ts` (lines 22–33), when `observe()` detects `next !== baseline`, it sets `baseline = next; chosen = null; return;` and skips inspecting `editor.selection`.
 
