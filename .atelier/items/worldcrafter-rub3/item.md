@@ -60,3 +60,4 @@ Limits: a closed document awaiting save validation temporarily contributes no pr
 
 - 1-y2cr.1: fixed in e67b400f060ed8b91d3fb41bb37b8adaa8c35fd7
 - 1-y2cr.2: fixed in e67b400f060ed8b91d3fb41bb37b8adaa8c35fd7
+- 2-vw03.3: fixed in 2241f4f27cd54d12afe8c25e6f1ae9a07bb6d187
