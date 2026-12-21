@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-gs2x
 title: Return to an unfinished Bookkeeping review without running it again
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-kd6e
 - worldcrafter-6i2j
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A098a6f77-9cba-428f-a267-f906a953b5d8%3Adelegate-task%3A0dd6f5f4-6b0e-4c71-8a7c-a302650f15d0
 ready: null
 trivial: null
 caused_by: null
