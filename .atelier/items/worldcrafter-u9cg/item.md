@@ -65,3 +65,4 @@ At 320, 860 and 1,400px in Chromium, blocked the reads after moving Ivo to Trash
 ### Responses
 
 - 1-ey5m.1: fixed in cb860afe4ab732cd6545df52ca99c81a34ea9c88
+- 1-ey5m.2: fixed in cb860afe4ab732cd6545df52ca99c81a34ea9c88
