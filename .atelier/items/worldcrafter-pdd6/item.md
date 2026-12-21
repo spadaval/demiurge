@@ -37,6 +37,8 @@ A pure content projection and word counter, plus fixtures. Keep the existing gen
 
 ## Report
 
+### First submission
+
 Find, manuscript counts and manuscript Markdown can now use the same visible
 body without counting Markdown syntax or exposing closed writer notes.
 `projectManuscript` validates the active canonical tree and returns plain
@@ -96,3 +98,34 @@ Bun and fake IndexedDB, so they do not establish browser dictionary
 equivalence, browser UI behavior or live services. No independent review,
 merge, push, deployment, dev server, build or live model/service call was
 performed for this item.
+
+### Revision after the first review
+
+I took over the approved item to fix 1-2nhw.1 before the download work
+uses this projection. Cutting a private note could leave a link containing
+only a space. The link disappeared, but a code mark on the space produced
+backticks in the manuscript. The projection now keeps only the text of a
+whitespace-only label. Surviving words still keep their marks and links.
+The standalone serializer is unchanged.
+
+The new regression failed on the original code. All 57 whitespace cases
+reproduced the failure with code marks. Bold, italic and strikethrough
+already passed. All 228 cases passed after the change. A separate Bun
+check covered 2,640 link placements under native, absent, throwing and
+interrupted word segmentation, including 180 multilingual placements.
+
+Local Chromium counted ten words in the formatted passage under all four
+conditions and marked the three fallback results approximate. Six saved
+world fixtures gave the same projections before and after JSON restore in
+IndexedDB. The complete manuscript contained 28 words. A missing scene
+left 24 and a disputed scene left 23, both incomplete. A missing article
+kept all 28 manuscript words while making search incomplete. These checks
+exercise the data and formatting functions. Live totals and download
+delivery still need their own checks.
+
+I also ran all 2,640 placements and the 228 mark checks in offline
+Chromium. Each of the four segmentation configurations passed all 2,868
+cases and mapped all 32,748 visible UTF-16 positions back to the source.
+
+The full `bun run check` passed TypeScript, Biome on 439 files and all
+3,972 tests across 159 files. The existing React act warnings remain.

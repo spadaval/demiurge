@@ -110,7 +110,7 @@ function cutInlines(children: Inline[], cuts: readonly TextRange[]): Inline[] {
     if (!leaves.some((leaf) => /\S/.test(leaf.text))) {
       // A consumed label must lose its destination. Retain any whitespace as
       // ordinary text, or dropping the link could join the words on its sides.
-      for (const leaf of leaves) appendText(out, leaf);
+      for (const leaf of leaves) appendText(out, { text: leaf.text });
       continue;
     }
     if (out.length === 0 || "type" in (out.at(-1) as Inline))

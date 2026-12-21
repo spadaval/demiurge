@@ -203,6 +203,28 @@ describe("manuscript body", () => {
     }
   });
 
+  test("code marks stay on surviving link labels and leave no empty code span", () => {
+    const tree = (label: string) => [
+      p(
+        "a",
+        { text: "He [[private" },
+        {
+          type: "a",
+          url: "signal-light",
+          children: [{ text: ` reminder]]${label}`, code: true }],
+        },
+        { text: "stopped." },
+      ),
+    ];
+    const spaces = project(tree(" "));
+    expect(spaces.markdown).toBe("He stopped.\n");
+    expect(spaces.plain.text).toBe("He stopped.");
+    expect(spaces.count.words).toBe(2);
+    expect(project(tree(" almost ")).markdown).toBe(
+      "He[`  almost  `](signal-light)stopped.\n",
+    );
+  });
+
   test("rules survive at zero words; placeholders, generating segments and metadata do not", () => {
     const tree: ContentDocument = [
       {
