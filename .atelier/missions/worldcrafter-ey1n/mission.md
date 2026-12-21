@@ -49,3 +49,7 @@ The owner authorized the five missions in the authoring brief, reversible engine
 - 1-zkvv.2: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
 - 1-zkvv.4: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
 - 1-zkvv.3: declined: createSession compares canonical editor content with the stored original after initializing both versions and calls changed() on a difference. In memory and fake IndexedDB a writable reopen was unsaved and flush persisted ready without a manual edit. Readers kept generating. The revised plan tests both paths and requires a confirmed saved recovery before download.
+
+## Authorization
+
+- Go-ahead from owner for the plan at d7227e0c3e247316c6c543bc896100466a506aec, relayed by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-21T18:54:22.105Z: Continue this work. The fifth mission of the authorized authoring brief covers global search, scene/chapter/book/world word counts and readable Markdown manuscript export using one shared active-prose selection in telling order that excludes trashed items.
