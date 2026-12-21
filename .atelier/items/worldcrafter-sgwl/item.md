@@ -194,3 +194,7 @@ writer editor remains authoritative after an unsupported direct backing-store
 overwrite; Find does not replace/discard that editor and still checks ownership
 and version. No Find UI, live service/model, server, build, watcher, deployment,
 delegation, review, merge, push, other item or deferred record was touched.
+
+### Responses
+
+- 1-lz4q.1: fixed in 6bffc5d676de8fda3c9aeb983260f21c3be06c57
