@@ -125,3 +125,4 @@ watch, delegation, independent review, merge, push or deployment was used.
 ### Responses
 
 - 1-2366.1: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
+- 1-2366.2: fixed in 8206607de5fc46e01a2b74c7f0d032d506647c10
