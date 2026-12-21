@@ -58,6 +58,7 @@ Exclude `"\u0130"` from `this.direct` (a scan over all Unicode code points confi
 ## Finding 2: Useful: extract() can omit a short match when a very long grapheme overlaps the leading context window
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 6bffc5d6. A long preceding grapheme can no longer crowd a short match out of the extract. The 36 original highlight cases passed in Bun and Chromium on the merged app.
 
 In `app/src/find/text.ts` (lines 71–76), `extract()` chooses `start` up to 60 UTF-16 units before `match.start`, only resets `start` to `match.start` when `match.start >= start + 240`, and then snaps `end` back to `segments.containing(Math.min(length, start + 240))?.index`.
 

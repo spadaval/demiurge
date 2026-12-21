@@ -36,3 +36,13 @@ The [shared writing view](../../../docs/rebuild/workspace-writing.md) now suppli
 - An unaccented e followed by a combining acute in the query should find the single character é in “Café sails.” Check the other direction too. In the loose draft, `.*` and `[a-z]?` are literal text. Keep the displayed extract and highlight on the right characters.
 
 These are expected matches for the sample. Verify Find itself and keep the [dialog](../../items/worldcrafter-b8lv/item.md) separate. For scale, include a common query with many hits and a rare phrase near the end of the million-word example. Record the time and storage work for initial and repeated queries.
+
+## Returning to prose after Find
+
+In local Chromium, [Find](../../../docs/rebuild/find.md) returned the expected pages for all 38 prepared queries in memory and IndexedDB. The sample has three chapters called The Lamp, two books with the same title and a chapter whose ID is the string `true`. Another chapter ID contains a slash, spaces, punctuation and Greek text. Use the application's existing route encoding. A hit on an alias opens its article, a planned scene has no prose document and a disputed body must stay hidden even when the record title matches.
+
+Opening a result starts a fresh ownership read. The shared writing view enters loading during that read. Keep the dialog responsive to cancellation. If the writer presses Escape, changes the query or opens a different Find dialog before the read finishes, the old callback must not navigate. A fresh read may also move a row, so identify the chosen result by page instead of row number. No storage read is needed for typing a query.
+
+The [keyboard decision](decisions.md) distinguishes what was selected when Find opened from the selection Slate had last recorded. After cancelling, type immediately and check the resulting prose. The existing [input handling](../../../docs/rebuild/workspace-writing.md) protects rapid edits while React still owes the editor a render.
+
+For a collapsed caret control, click inside the paragraph. I found an [earlier arrow-key problem](../../items/worldcrafter-plnj/item.md) at a5600e6b without Find. After Home then Right, the caret jumped from 0 to 6 before the shortcut. End then Left jumped from 18 to 4. Keep that reproduction separate. Verify that Find preserves the range present on shortcut keydown, including after these sequences.

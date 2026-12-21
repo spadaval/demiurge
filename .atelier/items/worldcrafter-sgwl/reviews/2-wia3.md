@@ -64,5 +64,6 @@ Fix:
 
 ## Finding 3: Useful: editorKeyOf and tabEditorKey still compare raw document IDs against encoded articleDraftKey
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 0ecf6229 and verified in review 3-qokg. In a 1,400-pixel Chromium split, both editors remained writable across focus changes, first article save and reload with a loose document ID equal to the article key.
 
 In `app/src/app/article.tsx:54-69` (`editorKeyOf`) and `app/src/app/shell.tsx:530-543` (`tabEditorKey`), a document tab produces its raw `documentId` while an unlinked article tab produces `articleDraftKey(tab.record)`. If an imported loose document has an ID equal to `articleDraftKey(subject)` (one of the ID shapes tested in `article.app.test.tsx:2261`) and is open in a split pane alongside that unlinked article, `livePane` (`app/src/app/shell.tsx:549-559`) treats both panes as sharing one prose editor and renders the unfocused pane as a mirror instead of editable prose. This was pre-existing (previously colliding on `"article:kind:id"`, now shifted to `'["article","kind","id"]'`), so the change did not worsen it; encoding document IDs in `editorKeyOf`/`tabEditorKey` with `documentDraftKey` can close this cleanly as follow-up work.
