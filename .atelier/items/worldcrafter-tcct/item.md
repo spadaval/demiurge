@@ -71,3 +71,4 @@ The revised app passed TypeScript, Biome and all 3,152 tests across 143 files, i
 
 - 1-ub4p.1: fixed in a928e56a5e138eceda5137da71e15e3f4504335b
 - 1-ub4p.2: fixed in a928e56a5e138eceda5137da71e15e3f4504335b
+- 1-ub4p.3: fixed in a928e56a5e138eceda5137da71e15e3f4504335b
