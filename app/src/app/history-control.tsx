@@ -11,33 +11,15 @@ import { createPortal } from "react-dom";
 import type { Repository } from "~/history/repository";
 import type { RevisionStorage } from "~/storage/revisions";
 import { type AppServices, useServices } from "./hooks";
-import { pendingPageFields } from "./page-field";
+import { generating, inFlightWork, preventDeparture } from "./work-guards";
 import "./history.css";
 
 type Dialog = typeof import("./history-dialog").default;
 const HistoryContext = createContext<ReactNode>(null);
 
-export function generating(services: AppServices) {
-  const { workspace, talk, generation } = services;
-  return (
-    talk.running.get().size > 0 ||
-    [...workspace.loaded.get()].some((id) => generation.active(id).get())
-  );
-}
+export { generating };
 export function preventSwitch(services: AppServices) {
-  if (generating(services))
-    return "Finish or stop generation before switching versions.";
-  if (services.manuscript.creation.get().pending)
-    return "Finish opening the scene before switching versions.";
-  const { talk } = services;
-  const pending = pendingPageFields(services);
-  if (pending)
-    return `Save or discard unfinished ${pending} before switching versions.`;
-  if (services.titleDrafts.hasPending())
-    return "Save or correct the unfinished title before switching.";
-  if ([...talk.unsent.get().values()].some((m) => m.text || m.title))
-    return "Send or clear unsent discussion drafts before switching.";
-  return null;
+  return preventDeparture(services, "switching versions");
 }
 
 /** One controller for the workspace lifetime, independent of rail and panes. */
@@ -152,7 +134,7 @@ function WriterHistory({
       !openNow.current &&
       !document.hidden &&
       !services.workspace.hasUnsavedChanges() &&
-      !generating(services);
+      !inFlightWork(services);
     // Capture persisted work without interrupting autosave. The dialog pins
     // its own checkpoint, so its comparisons cannot change underneath it.
     const tick = async () => {
@@ -171,7 +153,7 @@ function WriterHistory({
           setAutoProblem("");
           return;
         }
-        const saved = await loaded.checkpoint();
+        const saved = await loaded.checkpoint(undefined, eligible);
         if (disposed || (saved.isErr() && saved.error.kind === "concurrent"))
           return;
         setAutoProblem(saved.isErr() ? saved.error.message : "");

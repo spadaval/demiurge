@@ -236,19 +236,21 @@ export function createAppManuscript(
     };
     const saved = identity.stored
       ? ResultAsync.fromSafePromise(Promise.resolve(identity.id))
-      : bible.edits
-          .track(startSceneDocument(storage, sceneId, document))
-          .mapErr(describeSceneError);
-    const pending = saved.andThen((id) => {
-      identity.id = id;
-      identity.stored = true;
-      show();
-      // Do not wait for a bible refresh to open this known document.
-      void workspace.refreshDocuments();
-      return workspace.commands
-        .openDocument(id)
-        .map(() => ({ documentId: id }));
-    });
+      : startSceneDocument(storage, sceneId, document).mapErr(
+          describeSceneError,
+        );
+    const pending = bible.edits.track(
+      saved.andThen((id) => {
+        identity.id = id;
+        identity.stored = true;
+        show();
+        // Do not wait for a bible refresh to open this known document.
+        void workspace.refreshDocuments();
+        return workspace.commands
+          .openDocument(id)
+          .map(() => ({ documentId: id }));
+      }),
+    );
     identity.pending = pending;
     void pending.then(() => {
       delete identity.pending;

@@ -20,12 +20,12 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
-import { pendingPageFields } from "./page-field";
 import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
-import { createAppTalk, nextEdited } from "./talk";
+import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
+import { createReviewWork, preventDeparture } from "./work-guards";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
 import { createWorldHome } from "./world-home";
@@ -134,38 +134,8 @@ export async function createAppServices(
     flush: () => workspace.flushAll(),
     hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
   });
-  appUpdate.addGuard(() => {
-    if (generation.isBusy() || talk.running.get().size > 0) {
-      return "Finish or stop generation before leaving this world.";
-    }
-    if (bible.edits.pending() || talk.hasPendingEdits()) {
-      return "An edit is still saving. Try again once it finishes.";
-    }
-    if ([...talk.nextTurns.get().values()].some(nextEdited)) {
-      return "Send or discard the edited Talk request before leaving this world.";
-    }
-    if (titleDrafts.hasPending()) {
-      return "Save or finish the edited title before leaving this world.";
-    }
-    const pending = pendingPageFields({
-      sidebar,
-      folders,
-      home,
-      articles,
-      manuscriptPages,
-    });
-    if (pending)
-      return `Save or discard unfinished ${pending} before leaving this world.`;
-    if (
-      [...talk.unsent.get().values()].some(
-        (draft) => draft.text.trim() !== "" || draft.title.trim() !== "",
-      )
-    ) {
-      return "Send or clear unsent Talk drafts before leaving this world.";
-    }
-    return null;
-  });
-  return {
+  const services: AppServices = {
+    reviewWork: createReviewWork(),
     workspace,
     ...(home.worlds ? { worlds: home.worlds } : {}),
     home,
@@ -209,4 +179,6 @@ export async function createAppServices(
     trash,
     appUpdate,
   };
+  appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));
+  return services;
 }

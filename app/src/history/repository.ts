@@ -98,22 +98,32 @@ export class Repository {
     private readonly saves: PendingSaves,
   ) {}
 
-  checkpoint(message?: string) {
+  /** Automatic callers recheck eligibility across reads and immediately before
+   * publication. Manual checkpoints retain their existing flush semantics. */
+  checkpoint(message?: string, eligible?: () => boolean) {
     return attempt(async () => {
+      const guard = () => {
+        if (eligible && !eligible()) throw new RevisionConflict();
+      };
+      guard();
       const milestone = message === undefined ? undefined : label(message);
       await this.saves.flushAll();
+      guard();
       if (this.saves.hasUnsavedChanges())
         throw new Error(
           "Save your outstanding changes before making a checkpoint.",
         );
       const state = checked(await this.store.state());
+      guard();
       if (!milestone && state.working === state.captured) return state;
       const records = checked(await this.storage.dump());
+      guard();
       const catalog = structuredClone(state.catalog);
       const current = catalog.drafts.length ? draft(catalog) : undefined;
       const git = gitFiles(undefined, this.store);
       const parent = current ? await revision(git, current.head) : undefined;
       const tree = await documentTree(git, records, parent?.root);
+      guard();
       if (!milestone && parent?.root === tree)
         return checked(
           await this.store.publish(state, catalog, new Map(), null),
@@ -132,6 +142,7 @@ export class Repository {
       );
       if (current) current.head = head;
       else catalog.drafts.push({ id: "main", name: "Main", base: head, head });
+      guard();
       return checked(
         await this.store.publish(state, catalog, git.files, title),
       );

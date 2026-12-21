@@ -233,8 +233,11 @@ export function createGeneration(options: GenerationOptions): Generation {
   const notice = createStore<GenerationNotice | null>(null);
   /** Each document's bible section pins and exclusions. */
   const selections = new Map<string, SectionSelection>();
-  /** Counts `openRequest` calls: only the latest may show its request. */
-  let assemblies = 0;
+  /** Only the latest preview may show its request. */
+  let latestPreview = 0;
+  /** Stop releases the send slot immediately, but preparing either a preview
+   * or a direct request can still save a request until the read finishes. */
+  let pendingAssemblies = 0;
   /** Each document's send or regenerate in progress. */
   const running = new Map<string, Promise<void>>();
   /**
@@ -427,35 +430,40 @@ export function createGeneration(options: GenerationOptions): Generation {
   };
 
   const openRequest = async (documentId: string, after?: string | null) => {
-    const ticket = ++assemblies;
+    const ticket = ++latestPreview;
     const startedOver = slip.get();
     const session = workspace.session(documentId);
     const generator = generatorOf(documentId);
     const current = profile.get();
     if (!session || !generator) return;
     if (!current) return noModel();
-    const assembledOver = session.editor.children;
-    const selection = sectionsOf(documentId);
-    const prepared = await assemble(session, generator, current, after);
-    if (ticket !== assemblies || slip.get() !== startedOver) return;
-    if (prepared.isErr()) {
-      if (startedOver?.assembling) {
-        slip.set({ ...startedOver, assembling: false });
+    pendingAssemblies++;
+    try {
+      const assembledOver = session.editor.children;
+      const selection = sectionsOf(documentId);
+      const prepared = await assemble(session, generator, current, after);
+      if (ticket !== latestPreview || slip.get() !== startedOver) return;
+      if (prepared.isErr()) {
+        if (startedOver?.assembling) {
+          slip.set({ ...startedOver, assembling: false });
+        }
+        return fail(prepared.error);
       }
-      return fail(prepared.error);
+      const record = prepared.value;
+      clearGoneSections(documentId, selection, record);
+      slip.set({
+        documentId,
+        record,
+        breakdown: record.breakdown,
+        replaces: null,
+        sending: false,
+        assembledOver,
+        retargeted: false,
+        assembling: false,
+      });
+    } finally {
+      pendingAssemblies--;
     }
-    const record = prepared.value;
-    clearGoneSections(documentId, selection, record);
-    slip.set({
-      documentId,
-      record,
-      breakdown: record.breakdown,
-      replaces: null,
-      sending: false,
-      assembledOver,
-      retargeted: false,
-      assembling: false,
-    });
   };
 
   return {
@@ -527,8 +535,8 @@ export function createGeneration(options: GenerationOptions): Generation {
     isBusy: () => {
       const shown = slip.get();
       return (
+        pendingAssemblies > 0 ||
         trying > 0 ||
-        firing.size > 0 ||
         running.size > 0 ||
         shown?.sending === true ||
         shown?.assembling === true ||
@@ -557,9 +565,11 @@ export function createGeneration(options: GenerationOptions): Generation {
       firing.set(documentId, fire);
       const selection = sectionsOf(documentId);
       let prepared: Awaited<ReturnType<typeof assemble>>;
+      pendingAssemblies++;
       try {
         prepared = await assemble(session, generator, current, undefined);
       } finally {
+        pendingAssemblies--;
         if (firing.get(documentId) === fire) firing.delete(documentId);
       }
       // Stopped, or the document closed (or reopened as a new session),
@@ -589,11 +599,12 @@ export function createGeneration(options: GenerationOptions): Generation {
       const assembling: Slip = { ...shown, assembling: true };
       slip.set(assembling);
       const rebuilt = openRequest(shown.documentId, shown.record.after);
-      const ticket = assemblies;
+      const ticket = latestPreview;
       await rebuilt;
       // It gave up before assembling (the document closed, say), and no
       // later request is on its way.
-      if (slip.get() === assembling && assemblies === ticket) slip.set(shown);
+      if (slip.get() === assembling && latestPreview === ticket)
+        slip.set(shown);
     },
 
     async showSegmentRequest(documentId, segmentId) {

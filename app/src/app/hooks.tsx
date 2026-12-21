@@ -28,6 +28,7 @@ import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
+import type { createReviewWork } from "./work-guards";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
 import type { WorldHome } from "./world-home";
@@ -35,6 +36,7 @@ import type { WorldManagement } from "./world-management";
 
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
+  readonly reviewWork: ReturnType<typeof createReviewWork>;
   readonly workspace: Workspace;
   readonly worlds?: WorldManagement;
   readonly home: WorldHome;
