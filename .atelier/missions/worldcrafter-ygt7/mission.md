@@ -47,3 +47,4 @@ The owner delegated implementation of the [authoring brief](../../../docs/shapin
 
 - 1-ttkm.1: fixed in 413ae963abc312ba894f2e297d1bdf1471d4ebcc
 - 1-ttkm.2: fixed in 413ae963abc312ba894f2e297d1bdf1471d4ebcc
+- 1-ttkm.3: fixed in 413ae963abc312ba894f2e297d1bdf1471d4ebcc
