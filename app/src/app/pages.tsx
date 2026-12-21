@@ -15,6 +15,7 @@ import { useArticleOwner, useSessionName } from "./names";
 import { SceneCheckLink } from "./scene-check";
 import type { TrashIdentity } from "./trash";
 import { InTrash, MoveToTrash, useSuspended } from "./trash-page";
+import { SceneWritingCount } from "./writing-count";
 
 export { HomePage } from "./world-home-page";
 
@@ -129,6 +130,7 @@ function DocumentMirror({ session }: { session: DocumentSession }) {
         <div className="document-head">
           <p className="title-field mirror-title">{title}</p>
           <SceneCheckLink documentId={session.documentId} />
+          <SceneWritingCount documentId={session.documentId} />
           <p className="mirror-note">
             Open in another pane too. Click here to edit it in this pane.
           </p>
@@ -174,6 +176,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
             </div>
             <TitleField session={session} readOnly={readOnly} />
             <SceneCheckLink documentId={session.documentId} />
+            <SceneWritingCount documentId={session.documentId} />
             <DocumentTools session={session} />
             <SaveProblem session={session} />
             {suspended && (

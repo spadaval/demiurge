@@ -1,7 +1,8 @@
 # Current writing in one workspace
 
 `createWriting` in `app/src/workspace/writing.ts` owns one ephemeral view for
-World home and later Find, local counts and manuscript download. App services
+World home, scene/scene-writing counts, book/chapter counts and later Find and
+manuscript download. App services
 create it once for the open world and version. No new durable state or index
 is written. The underlying [saved read](saved-writing.md) owns classification,
 privacy and telling order; the [projection](manuscript-projection.md) owns
@@ -47,7 +48,12 @@ already selected, safely owned ready body and retain unchanged projection
 identities. A committed save immediately supersedes its previous projection
 while the version check is pending. Live editors remain usable; if an editor
 closes, that document has no projection and the affected view is incomplete
-until validation settles. Other documents remain live. Newer saves replace
+until validation settles. Its `WritingPage.checking` flag distinguishes pending
+validation from an actual read failure. When validation is the only cause,
+count consumers show Checking saved writing without read-failure advice. Mixed
+scopes retain the incomplete heading and failure recovery advice alongside
+the pending scene row; validation alone cannot repair a different failed scene.
+Other documents remain live. Newer saves replace
 older validation tickets independently per document. Version failure withholds
 the view. Unknown documents, unresolved recovery, failed selections and saves
 racing full reads require coherent reads.
@@ -85,3 +91,45 @@ in reading order and distinguish unfinished generation from unreadable or
 unconfirmed ownership; only generation offers writer recovery advice.
 The mission lead owns real Chromium width checks. These tests do not establish physical phone, Safari, live sync or
 browser dictionary equivalence.
+
+`writingCount` selects scene, document, chapter, book or world scopes from this
+shared view by durable ID. Book membership uses each scene’s own bookId, never
+the sum of chapter counts. Filtering preserves telling order through split runs
+and conflicting or missing parents. Plans count zero; independent chapters and
+unassigned scenes remain in the world total. Completeness, approximation and
+save status are calculated within the selected scenes. Only World home retains
+non-manuscript save failures in its workspace-wide status. Missing, disputed or
+unfinished prose withholds affected totals while unrelated scopes remain usable.
+Opening a page or its native count disclosure initiates no new writing read.
+
+Mirror count summaries and their actions are inspection controls. Pane focus
+capture leaves them mounted for pointer and keyboard use, just as it does
+mirror links. Refresh leaves pane focus and history unchanged; clicking mirror
+prose still transfers the live editor. Scene record counts are keyed by scene
+ID so disclosure and save-retry state cannot carry into another record.
+
+Document editors reconcile ordinary text input before Slate captures the
+selection it may later restore. Home/End can move the DOM selection before
+selectionchange reaches Slate. `InputSelectionPlugin` selects that current
+range only for cancelable, noncomposing insertText whose sole browser target
+matches the DOM selection inside this editor. It retains backwards direction
+and does not handle or cancel the input. At compositionstart it also
+synchronizes the current editor selection before Slate’s composing-state
+render can restore a stale caret or delete an old expanded selection. Both
+hooks skip Android, leaving its input manager in charge. Already-composing
+input, different replacement targets and other input types stay with Slate.
+
+The editor can also be ahead of the browser. When a second event arrives
+before React renders the previous edit, the DOM still shows the old text
+and caret. Both hooks leave Slate’s selection alone while its node map is
+dirty. Keep the direct `slate-dom` dependency aligned with Plate so the
+hooks read the same `IS_NODE_MAP_DIRTY` map that Slate updates.
+
+The isolated input fixture withholds `selectionchange` and uses Slate’s
+installed listener. It supplies the DOM mutation for native insertion and
+checks the caret, composition, subsequent typing, Undo, Redo and links.
+Separate controls disable each hook and reproduce the stale selection.
+The Android fixture checks that neither hook changes its selection.
+To exercise the opposite event order, the fixture sends consecutive digits,
+punctuation, Backspace and typing, and Enter followed by typing or composition
+within a single React batch. Check both the resulting text and the caret.

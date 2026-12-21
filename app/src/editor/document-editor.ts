@@ -31,6 +31,7 @@ import {
   LinkElement,
   PlaceholderElement,
 } from "./elements";
+import { InputSelectionPlugin } from "./input-selection-plugin";
 import { LayerParagraphPlugin, LayerPlugin } from "./layer-plugin";
 import { linkAttributes } from "./links";
 import { PassagePlugin } from "./passage-plugin";
@@ -206,6 +207,7 @@ const AUTOFORMAT_RULES: AutoformatRule[] = [
 export const documentPlugins = [
   BlockIdPlugin,
   MissingNodePlugin,
+  InputSelectionPlugin,
   LayerParagraphPlugin,
   H1Plugin,
   H2Plugin,
