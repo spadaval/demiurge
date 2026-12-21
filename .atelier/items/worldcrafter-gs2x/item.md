@@ -23,8 +23,8 @@ Retain pending suggestions and their original approval checks in the same worksp
 
 ## Ready for review
 
-- [ ] Leave during collection, after review and during Apply. Return from another page, a split pane and a closed tab. Preserve progress, Stop, evidence, dismissal, applied outcomes, retry errors and unchanged review targets. Assert provider and write counts.
-- [ ] Verify stale refusal after editing the summary or prose elsewhere, switching alternatives, losing the owner or restoring from Trash. Exercise explicit discard, readers, duplicate IDs across worlds, reload and checkout guards, teardown and bounded opt-in review without offscreen starts or resets on remount.
+- [ ] A writer returning during collection, review or Apply can see pending status and reach Stop or the same result. Returning never starts a second request or write. Keep opt-in limits intact.
+- [ ] Use the same recovery entry and Trash rules as worldcrafter-6i2j. Protect active operations, hide idle removed material, allow explicit discard and refuse a restored or superseded review. Verify release of departure guards.
 - [ ] Run `bun run check` in app.
 
 ## Scope

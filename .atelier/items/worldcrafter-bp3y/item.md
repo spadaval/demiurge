@@ -21,8 +21,11 @@ From a scene, open At this point to see what happened, what the viewpoint charac
 
 ## Ready for review
 
+- [ ] Open the check from the scene record in the inspector, including a planned scene with no DocumentSession. Verify it creates no document and remains reachable from a written scene and in a read-only workspace.
+
 - [ ] Test an out-of-order revelation, a competing account, a belief beginning or ending at an event, withholding versus telling and a differently worded beat note. Check the same fact untracked, explicitly known and believed, even when viewpointGap returns undefined for all three. Cover no viewpoint, unplaced events and missing prose.
 - [ ] Check a planned and written scene, including a move, Trash and restoration. Watch ordering and disclosures update without changing the story, annotations or model input. Verify readers, split panes, keyboard and phone widths. Update PRODUCT.md and DESIGN.md.
+- [ ] On written scenes, make that same check reachable from the writing in readers and split panes. Read saved beat annotations without mounting an editable controller. Verify no new toolbar button, annotation writes or model calls, including on missing data or read failure.
 - [ ] Run `bun run check` in app.
 
 ## Scope

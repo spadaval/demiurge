@@ -24,6 +24,7 @@ Let a writer diagnose an unexpected result from the request itself. Today a link
 - [ ] In Prompt and every Write & revise preset, inspect a saved breakdown without sending again. Explain automatic links, manual pins, the actual matched name or alias and overlaps. Distinguish omitted cards, excluded sections, tight budgets, a shortened prose window and missing data. Include the full task and beat direction even when the writer instruction is null. Show which material actually went out.
 - [ ] Compare captured chat and completion payloads, order and budget choices with unchanged inputs before and after the change. Test mixed reasons, aliases, old requests with ambiguous pins, malformed additions, a fresh scene, the legacy path, JSON and Git round trips and prior readers. Do not reinterpret a past request using today's world.
 - [ ] Keep Prompt editing, retargeting, section controls and revision history. Label an earlier breakdown when text was edited. Write & revise offers a read-only explanation without a second Send. Check both surfaces by keyboard and at narrow widths. Update PRODUCT.md and DESIGN.md.
+- [ ] After a failed send or empty response, keep the assembled request available for inspection. Distinguish a failure before sending from a received response. Do not claim delivery or produce another request just to explain an attempt.
 - [ ] Run `bun run check` in app.
 
 ## Scope

@@ -23,7 +23,7 @@ Help a writer see the exact words added or removed without losing the original t
 
 ## Ready for review
 
-- [ ] Use one accessible comparison for changed text in story proposals, Bookkeeping summaries and Write & revise rewrites with a known source. Show new material as additions and identify stale sources. Preserve whole-set Process review, per-suggestion Bookkeeping and explicit writing actions.
+- [ ] Use one accessible comparison for changed text in story proposals, Bookkeeping summaries and Write & revise rewrites, including anchored beats with an empty excerpt. Show new material as additions and identify stale sources. Preserve whole-set Process review, per-suggestion Bookkeeping and explicit writing actions.
 - [ ] Test empty changes, punctuation, whitespace, combining characters, non-Latin text, repeated words and long input. Bound work on large comparisons and keep full versions readable. At phone widths and by keyboard verify additions and removals are distinguishable without color and the reviewed bytes match what the action uses.
 - [ ] Run `bun run check` in app.
 
