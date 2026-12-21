@@ -1,4 +1,4 @@
-import { scopeVersion } from "./scope";
+import { sameAgentScope, scopeVersion } from "./scope";
 /**
  * The story agent runner: a multi-turn tool-calling loop between a model and
  * the story bible, owned by the app rather than by a model vendor's agent
@@ -562,7 +562,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const given = run.context;
       if (
         given !== undefined &&
-        scopeName(given.packet.scope) !== scopeName(session.scope)
+        !sameAgentScope(given.packet.scope, session.scope)
       ) {
         return err({
           kind: "not_ready",

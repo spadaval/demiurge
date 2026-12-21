@@ -17,6 +17,7 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { ScratchpadDiscussion } from "./scratchpad-discussion";
 import { ScratchpadProcess } from "./scratchpad-process-ui";
 import { SavedStoryReviews } from "./story-review";
 
@@ -244,7 +245,12 @@ export function ScratchpadPage({ live }: { live: boolean }) {
           live &&
           !workspace.readOnly &&
           !session?.readOnly &&
-          !problem && <ScratchpadProcess editor={editor} />}
+          !problem && (
+            <>
+              <ScratchpadProcess editor={editor} />
+              <ScratchpadDiscussion editor={editor} />
+            </>
+          )}
       </div>
       <div className="article-prose">
         {session && !problem && (

@@ -1,3 +1,4 @@
+import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 /**
  * Talk pages in the Night Edition (DESIGN.md, Topics): the World inbox and the resolved-and-archived ledger sheets, and the
  * topic sheet with its turns and composer. Every topic is about one thing;
@@ -266,8 +267,9 @@ export function talkPageTitle(story: Story | null, subject: string): string {
   const target = parseTarget(subject);
   if (target === null) return "Talk";
   if (target.kind === "world") return "World Talk";
+  if (target.kind === "scratchpad") return "Scratchpad discussions";
   if (story === null) return "Talk";
-  return `Talk: ${scopeName(story, targetScope(target)).name}`;
+  return `Talk: ${scopeName(story, target).name}`;
 }
 
 /**
@@ -312,11 +314,12 @@ export function TalkPage({ subject }: { subject: string }) {
       </div>
     );
   }
-  if (scope === null) return null;
+
   const open = on.filter((topic) => topic.status === "open");
   const closed = on.filter((topic) => topic.status !== "open");
   const world = target.kind === "world";
-  const name = story === null ? null : scopeName(story, scope);
+  const name =
+    story === null || scope === null ? null : scopeName(story, scope);
   const title = world ? "World Talk" : "Talk";
   return (
     <article
@@ -331,13 +334,16 @@ export function TalkPage({ subject }: { subject: string }) {
           ) : (
             <>
               {"Talk · "}
-              {name?.kind ?? SCOPE_GROUPS[scope.kind]}
-              {story !== null && name !== null && name.name !== "" && (
-                <>
-                  {" "}
-                  <ScopeRef story={story} scope={scope} />
-                </>
-              )}
+              {name?.kind ?? (scope ? SCOPE_GROUPS[scope.kind] : "Scratchpad")}
+              {story !== null &&
+                scope !== null &&
+                name !== null &&
+                name.name !== "" && (
+                  <>
+                    {" "}
+                    <ScopeRef story={story} scope={scope} />
+                  </>
+                )}
             </>
           )}
         </h1>
@@ -363,6 +369,16 @@ export function TalkPage({ subject }: { subject: string }) {
           {invalid}
         </p>
       ) : null}
+      {target.kind === "scratchpad" && !composer && (
+        <p className="inspector-lede">
+          A link grants no access to the pad.{" "}
+          <Link to="/scratchpad" className="ref">
+            Open Scratchpad
+          </Link>{" "}
+          and choose Discuss selection or Discuss whole page to preview a fresh
+          discussion.
+        </p>
+      )}
       {composer && !talk.readOnly ? (
         <SubjectComposer
           id={composer}
@@ -373,7 +389,7 @@ export function TalkPage({ subject }: { subject: string }) {
         <ActionGroup
           label="Open"
           action={
-            talk.readOnly || problem || invalid || !story ? null : (
+            talk.readOnly || problem || invalid || !story || !scope ? null : (
               <button
                 type="button"
                 className="text-action ledger-action"
@@ -462,6 +478,7 @@ const OPEN_GROUPS = [
   "Scenes",
   "Chapters",
   "Passages",
+  "Scratchpad",
   "Articles",
   "Records",
 ] as const;
@@ -470,6 +487,8 @@ const OPEN_GROUPS = [
 function openGroupOf(topic: Topic): (typeof OPEN_GROUPS)[number] {
   const { scope } = topic;
   switch (scope.kind) {
+    case "scratchpad":
+      return "Scratchpad";
     case "chapter":
       return "Chapters";
     case "world":
@@ -612,6 +631,12 @@ function ScopeLine({ scope }: { scope: TopicScope }) {
 function ScopeRef({ story, scope }: { story: Story; scope: TopicScope }) {
   const { name, removed } = scopeName(story, scope);
   if (name === "") return null;
+  if (scope.kind === "scratchpad")
+    return (
+      <Link to="/scratchpad" className="ref">
+        {name}
+      </Link>
+    );
   const scene =
     scope.kind === "scene" || scope.kind === "passage"
       ? story.scenes.find((s) => s.id === scope.scene)
@@ -664,6 +689,8 @@ function PassageQuote({ scope }: { scope: TopicScope }) {
       current = false;
     };
   }, [talk, scope]);
+  if (scope.kind === "scratchpad")
+    return <ScratchpadInputPreview text={scope.excerpt} />;
   if (scope.kind !== "passage") return null;
   return (
     <>
@@ -681,6 +708,8 @@ function PassageQuote({ scope }: { scope: TopicScope }) {
 /** What the model is given for a scope, said before the composer. */
 function seesLine(scope: TopicScope): string {
   switch (scope.kind) {
+    case "scratchpad":
+      return "The model sees the immutable chosen excerpt above and this discussion’s saved history, including model replies and tool results. Additional automatic context: none. Edits to the pad are never reread. Choose another excerpt to start a separate thread. Ordinary discussion tools remain available.";
     case "chapter":
       return "The model sees this chapter and its active planned and written scenes in telling order, including their prose, and this topic. Scratchpad and Trash are excluded.";
     case "world":
@@ -1350,12 +1379,19 @@ function Composer({
 }) {
   const { talk, models, workspace } = useServices();
   const paneId = use(PaneIdContext);
-  const needsModel = useStore(models.agent) === null;
+  const profile = useStore(models.agent);
+  const needsModel = profile === null;
   const running = useStore(talk.running).has(id);
   const text = useStore(talk.unsent).get(id)?.text ?? "";
   const next = useStore(talk.nextTurns).get(id);
   const slipShown = useStore(talk.slips).get(id)?.kind === "next";
-  const pending = useStore(talk.views).get(id)?.topic.pending;
+  const view = useStore(talk.views).get(id);
+  const pending = view?.topic.pending;
+  const savedModel = view
+    ? view.scratchpad?.model
+    : scope.kind === "scratchpad" && profile
+      ? talk.defaults.get(profile.name, "plan").model
+      : undefined;
   const setText = (value: string) => {
     talk.setUnsent(id, { text: value });
     const draft = talk.drafts.get().get(id);
@@ -1382,6 +1418,30 @@ function Composer({
   };
   return (
     <div className="composer-entry">
+      {scope.kind === "scratchpad" && (
+        <div className="process-preview scratchpad-history">
+          <p>
+            Model:{" "}
+            {next?.kind === "ready"
+              ? next.draft.model || next.base.profileModel || "Server default"
+              : profile
+                ? savedModel || profile.model || "Server default"
+                : "Not set up"}{" "}
+            · {profile?.label ?? profile?.name ?? "Agent & Talk"}
+          </p>
+          <p>
+            {view
+              ? "Replies keep the original excerpt. The saved conversation below accompanies subsequent sends."
+              : "This fresh discussion has no earlier conversation. Review the chosen text above before Send."}
+          </p>
+          <details>
+            <summary>History accompanying sends</summary>
+            <pre>
+              {JSON.stringify(view?.scratchpad?.history ?? [], null, 2)}
+            </pre>
+          </details>
+        </div>
+      )}
       {slipShown && <NextSlip id={id} next={next} />}
       <form
         className="composer"

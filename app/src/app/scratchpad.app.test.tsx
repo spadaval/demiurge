@@ -478,6 +478,26 @@ for (const decision of [null, "Decline changes", "Accept all changes"]) {
   });
 }
 
+test("Process completion leaves keyboard focus on Discuss selection", async () => {
+  const reply = Promise.withResolvers<Response>();
+  const { view, services } = await render("/scratchpad", "owned", 320, {
+    fetch: () => reply.promise,
+  });
+  configureAgent(services);
+  await click(view, "Process whole page");
+  await click(view, "Send for review");
+  const discuss = button(view, "Discuss selection");
+  await act(() => discuss.focus());
+  await act(async () => {
+    reply.resolve(modelAnswer());
+  });
+  await until(() => !!view.querySelector(".review-list button"));
+  await until(() => !services.processScratchpad.state.get().running);
+  expect(document.activeElement).toBe(discuss);
+  expect(view.querySelector(".story-review")).toBeNull();
+  expect(preventSwitch(services)).toBeNull();
+});
+
 test("typing immediately after returning to a Process selection preserves the passage", async () => {
   const { services, view, workspace, storage } = await render(
     "/scratchpad",
@@ -550,4 +570,240 @@ test("an arrow immediately after Home uses the current browser caret", async () 
     );
     expect(start).toBe(0);
   });
+});
+
+for (const width of [320, 860, 1600]) {
+  test(`Scratchpad discussion previews a fresh selection after a whole-page thread and shares its draft across panes at ${width}px`, async () => {
+    const packets: string[] = [];
+    let hold: Promise<void> | undefined;
+    const fetch: Fetch = async (_url, init) => {
+      packets.push(String(init.body));
+      if (hold) await hold;
+      return new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { role: "assistant", content: "Ready" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    const f = await render("/scratchpad", undefined, width, { fetch });
+    await act(() => configureAgent(f.services));
+    const editor = f.services.scratchpad.state.get().editor;
+    if (!editor) throw Error("No editor");
+    await act(async () => {
+      editor.tf.insertText("OUTSIDE chosen", {
+        at: { path: [0, 0], offset: 0 },
+      });
+      await f.workspace.flushAll();
+    });
+    await click(f.view, "Discuss whole page");
+    await until(() => f.services.talk.composers.get().has("scratchpad"));
+    const whole = f.services.talk.composers.get().get("scratchpad");
+    if (!whole) throw Error("No whole-page draft");
+    expect(f.view.querySelector(".topic-sheet blockquote")?.textContent).toBe(
+      "OUTSIDE chosen",
+    );
+    expect(f.view.querySelector(".topic-sheet")?.textContent).toContain(
+      "no earlier conversation",
+    );
+    expect(f.view.querySelector(".topic-sheet")?.textContent).toContain(
+      "configured-agent",
+    );
+    await act(async () =>
+      f.services.talk.setUnsent(whole, { text: "Read all" }),
+    );
+    await click(f.view, "Send");
+    await until(
+      () => f.services.talk.views.get().get(whole)?.topic.messages === 2,
+    );
+    await act(async () => f.router.navigate({ to: "/scratchpad" }));
+    await act(async () => {
+      editor.tf.select({
+        anchor: { path: [0, 0], offset: 8 },
+        focus: { path: [0, 0], offset: 14 },
+      });
+    });
+    await act(async () => {
+      button(f.view, "Discuss selection").focus();
+      editor.tf.deselect();
+    });
+    await click(f.view, "Discuss selection");
+    const selected = f.services.talk.composers.get().get("scratchpad");
+    if (!selected) throw Error("No selected draft");
+    expect(selected).not.toBe(whole);
+    await click(f.view, "Context");
+    await until(
+      () => f.services.talk.nextTurns.get().get(selected)?.kind === "ready",
+    );
+    expect(f.view.querySelector(".topic-sheet blockquote")?.textContent).toBe(
+      "chosen",
+    );
+    expect(f.view.querySelector(".topic-sheet")?.textContent).not.toContain(
+      "OUTSIDE",
+    );
+    await click(f.view, "Context");
+    expect(f.services.talk.nextTurns.get().get(selected)).toMatchObject({
+      base: { history: [] },
+    });
+    await act(async () =>
+      f.services.talk.setUnsent(selected, { text: "Read selection" }),
+    );
+    expect(preventSwitch(f.services)).toContain("unsent");
+    // Another pane cannot silently replace this unsent choice.
+    await act(async () => {
+      const kept = f.services.talk.anchor({
+        kind: "scratchpad",
+        choice: "whole-page",
+        excerpt: "OTHER CHOICE",
+      });
+      expect(kept).toBe(selected);
+    });
+    expect(f.services.talk.drafts.get().get(selected)).toMatchObject({
+      excerpt: "chosen",
+    });
+    expect(f.view.textContent).toContain("unfinished discussion");
+    const release = Promise.withResolvers<void>();
+    hold = release.promise;
+    const composer =
+      f.view.querySelector<HTMLTextAreaElement>(".composer textarea");
+    if (!composer) throw Error("Missing composer");
+    await act(async () =>
+      composer.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    await until(() => packets.length === 2);
+    expect(preventSwitch(f.services)).toContain("Finish or stop generation");
+    await act(async () => {
+      editor.tf.insertText(" NEW PRIVATE WRITING", {
+        at: { path: [0, 0], offset: 14 },
+      });
+      await f.workspace.flushAll();
+      await f.services.talk.rename(selected, "Renamed after send");
+    });
+    await act(async () => {
+      release.resolve();
+    });
+    await until(() => !f.services.talk.running.get().has(selected));
+    expect(packets[1]).toContain("chosen");
+    expect(packets[1]).not.toContain("OUTSIDE");
+    expect(packets[1]).not.toContain("NEW PRIVATE WRITING");
+    expect(f.services.talk.views.get().get(selected)?.topic.title).toBe(
+      "Renamed after send",
+    );
+    expect(
+      f.workspace.tabs
+        .get()
+        .panes.flatMap((p) => p.open)
+        .some((t) => t.includes(selected)),
+    ).toBe(true);
+    hold = undefined;
+    await act(() => root?.unmount());
+    container?.remove();
+    const reopened = await render(`/topic/${selected}`, undefined, width, {
+      storage: f.storage,
+      fetch,
+    });
+    await until(() => reopened.services.talk.views.get().has(selected));
+    // The saved conversation is local, even without a model on this device.
+    expect(
+      reopened.view.querySelector(".scratchpad-history pre")?.textContent,
+    ).toContain("Read selection");
+    await act(() => configureAgent(reopened.services));
+    expect(packets).toHaveLength(2);
+    expect(
+      reopened.view.querySelector(".topic-sheet blockquote")?.textContent,
+    ).toBe("chosen");
+    expect(
+      reopened.view.querySelector<HTMLInputElement>(".topic-title-row input")
+        ?.value,
+    ).toBe("Renamed after send");
+    const history = [...reopened.view.querySelectorAll("details")].find(
+      (d) =>
+        d.querySelector("summary")?.textContent ===
+        "History accompanying sends",
+    );
+    expect(history?.textContent).toContain("Read selection");
+    expect(history?.textContent).toContain("Ready");
+    expect(history?.textContent).not.toContain("Read all");
+    await act(async () =>
+      reopened.services.talk.setUnsent(selected, { text: "Continue" }),
+    );
+    await click(reopened.view, "Send");
+    await until(() => !reopened.services.talk.running.get().has(selected));
+    const messages = JSON.parse(
+      history?.querySelector("pre")?.textContent ?? "null",
+    );
+    const sent = JSON.parse(packets[2] ?? "{}").messages;
+    expect(messages).toEqual([
+      ...sent.filter((m: { role: string }) => m.role !== "system"),
+      { role: "assistant", content: "Ready" },
+    ]);
+    expect(history?.textContent).toContain("Continue");
+    expect(packets[2]).toContain("chosen");
+    expect(packets[2]).not.toContain("OUTSIDE");
+    expect(packets[2]).not.toContain("NEW PRIVATE WRITING");
+  });
+}
+
+test("an excerpt needs no model to show history and never flushes unrelated writing", async () => {
+  const { services, view, storage, workspace } = await render(
+    "/scratchpad",
+    "owned",
+    320,
+    {
+      fetch: async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"role":"assistant","content":"A reply"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          { headers: { "Content-Type": "text/event-stream" } },
+        ),
+    },
+  );
+  let flushes = 0;
+  workspace.track({
+    hasUnsavedChanges: () => true,
+    flush: async () => {
+      flushes++;
+    },
+  });
+  await click(view, "Discuss whole page");
+  const id = services.talk.composers.get().get("scratchpad");
+  if (!id) throw Error("Missing draft");
+  expect(view.querySelector(".scratchpad-history pre")?.textContent).toBe("[]");
+  await act(() => configureAgent(services));
+  await click(view, "Context");
+  await until(() => services.talk.nextTurns.get().get(id)?.kind === "ready");
+  await act(async () => services.talk.setUnsent(id, { text: "My question" }));
+  await click(view, "Send");
+  await until(() => !services.talk.running.get().has(id));
+  expect(flushes).toBe(0);
+  expect(view.querySelector(".scratchpad-history pre")?.textContent).toContain(
+    "A reply",
+  );
+  await act(() => root?.unmount());
+  container?.remove();
+  const reader = await render(`/topic/${id}`, undefined, 320, {
+    reader: true,
+    storage,
+  });
+  await until(() => reader.services.talk.views.get().has(id));
+  const history = reader.view.querySelector(".scratchpad-history pre");
+  expect(history?.textContent).toContain("My question");
+  expect(history?.textContent).toContain("A reply");
+  expect(button(reader.view, "Send").disabled).toBe(true);
+});
+
+test("a Scratchpad discussion URL opens a list without manufacturing a disclosure, including for readers", async () => {
+  const f = await render("/talk?about=scratchpad", "owned", 320);
+  expect(f.view.textContent).toContain("A link grants no access");
+  expect(f.services.talk.composers.get().size).toBe(0);
+  expect(f.view.querySelector(".composer")).toBeNull();
+  expect(f.view.textContent).not.toContain("Private idea");
+  await act(() => root?.unmount());
+  container?.remove();
+  const reader = await render("/scratchpad", "owned", 860, { reader: true });
+  expect(reader.view.textContent).not.toContain("Discuss selection");
+  expect(reader.view.textContent).not.toContain("Discuss whole page");
 });

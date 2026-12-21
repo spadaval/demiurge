@@ -31,7 +31,7 @@ import {
   turnTrace,
 } from "~/agent/inspect";
 import type { EditScope, NextTurnEdits } from "~/agent/next-turn";
-import type { JsonObject, LlmRequest, Sampler } from "~/llm/types";
+import type { ChatMessage, JsonObject, LlmRequest, Sampler } from "~/llm/types";
 import { count, Part, ScopeChoice, SentPart, scopeState } from "./slip-parts";
 
 /** Where a request goes, for the slip's target line. */
@@ -408,6 +408,8 @@ export function AgentTurnSlip({
 
 /** What the next turn would send, before the writer's edits. */
 export type NextTurnBase = {
+  /** Exact saved conversation accompanying the next question, including tool results. */
+  history?: readonly ChatMessage[];
   systemPrompt: string;
   /** The model the session asks for in place of its profile's, or null. */
   model: string | null;

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { labelOf } from "~/generate/profile";
 import { useServices, useStore } from "./hooks";
+import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import { scratchpadSelection } from "./scratchpad-selection";
 import { StoryReviewPanel } from "./story-review";
@@ -23,6 +24,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   const [message, setMessage] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const previousReview = useRef(state.review);
+  const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const title = useId();
@@ -58,7 +60,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
     const active = document.activeElement;
     if (
       completed &&
-      (active === document.body || active?.closest(".scratchpad-process"))
+      (active === document.body || panel.current?.contains(active))
     ) {
       setReview(completed);
     } else if (
@@ -109,6 +111,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   }
   return (
     <section
+      ref={panel}
       className="scratchpad-process"
       aria-label="Process Scratchpad ideas"
     >
@@ -179,19 +182,14 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
             {labelOf(preview.profile)}
           </p>
           <p>Destination: {preview.request.url}</p>
-          <p>Chosen text:</p>
-          <blockquote>{preview.source.text}</blockquote>
+          <ScratchpadInputPreview text={preview.source.text} />
           <p>
             Additional context: none. This fresh attempt has no earlier
             conversation. Only the chosen text and the instructions below go
             out. Later steps include this attempt’s model replies and queued
             tool results.
           </p>
-          <p>
-            Saved requests travel with the world. Stop cannot recall requests
-            already sent. Accepting or declining leaves the original writing
-            intact.
-          </p>
+          <p>Accepting or declining leaves the original writing intact.</p>
           <details>
             <summary>Instructions, tools and model options</summary>
             <p>{preview.prompt}</p>
