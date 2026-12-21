@@ -201,3 +201,7 @@ mid-preview. Check closing pending and terminal panels across navigation
 and pane changes. Exercise rapid first-save selection, mixed edit and
 selection batches, a collapsed caret in a previously selected passage,
 intentional replacement of selected text, and typing through completion.
+
+### Responses
+
+- 1-kcbx.1: fixed in b375a2c078b58e5dd9ecb56d442e9d5bfaf6b37e
