@@ -175,3 +175,7 @@ The second submission passed `bun run check` with TypeScript, Biome
 and 2,919 tests in 137 files. All 71 focused review tests passed.
 The replacement, mixed-version and offline round-trip trials also passed
 on memory and fake IndexedDB. The existing React act warnings remain.
+
+### Responses
+
+- 1-jku7.1: fixed in ab58c6ae7fa14879c6f094697bf6ad2ee6a5e5eb
