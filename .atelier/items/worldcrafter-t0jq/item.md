@@ -180,3 +180,4 @@ on memory and fake IndexedDB. The existing React act warnings remain.
 
 - 1-jku7.1: fixed in ab58c6ae7fa14879c6f094697bf6ad2ee6a5e5eb
 - 1-jku7.2: fixed in ab58c6ae7fa14879c6f094697bf6ad2ee6a5e5eb
+- 1-jku7.3: fixed in ab58c6ae7fa14879c6f094697bf6ad2ee6a5e5eb
