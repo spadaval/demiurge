@@ -10,6 +10,7 @@ import {
 } from "~/content/projections";
 import { type TopBlock, validateDocument } from "~/content/schema";
 import { startGeneration, unwrapSegment } from "~/editor/ai-segment";
+import { projectManuscript } from "~/manuscript/projection";
 import { createMemoryStorage } from "~/storage/memory";
 import type {
   JsonValue,
@@ -397,6 +398,82 @@ describe("beat outline, anchors, reorder and undo", () => {
 });
 
 describe("passage branching: block and inline alternatives", () => {
+  test("manuscript counts and Markdown follow only the active alternative", async () => {
+    const storage = createMemoryStorage();
+    await seedDocument(storage, "doc-1", [
+      {
+        type: "p",
+        id: "original",
+        children: [{ text: "Original ending stays." }],
+      },
+    ]);
+    const session = await createSession(storage);
+    try {
+      const ctrl = getPassagesController(session);
+      const alternative = (
+        await ctrl.branchBlocks(["original"], {
+          label: "HIDDEN SIDE RECORD LABEL",
+          text: "New [[private reminder]] ending.",
+          activate: false,
+        })
+      )._unsafeUnwrap();
+      const current = () =>
+        projectManuscript(
+          canonicalize(session.editor.children),
+        )._unsafeUnwrap();
+      expect(current().plain.text).toBe("Original ending stays.");
+      expect(current().markdown).toBe("Original ending stays.\n");
+      expect(current().count.words).toBe(3);
+      (
+        await ctrl.switchAlternative(
+          alternative.branchId,
+          alternative.versionId,
+        )
+      )._unsafeUnwrap();
+      expect(current().plain.text).toBe("New ending.");
+      expect(current().markdown).toBe("New ending.\n");
+      expect(current().count.words).toBe(2);
+      (await ctrl.restoreOriginal(alternative.branchId))._unsafeUnwrap();
+      expect(current().plain.text).toBe("Original ending stays.");
+      expect(current().count.words).toBe(3);
+    } finally {
+      session.dispose();
+    }
+  });
+
+  test("manuscript omits live partials and includes text once a writer stops generation", async () => {
+    const storage = createMemoryStorage();
+    await seedDocument(storage, "doc-1", [
+      { type: "p", id: "before", children: [{ text: "Before." }] },
+    ]);
+    const session = await createSession(storage);
+    try {
+      const started = startGeneration(session.editor, "stream", {
+        kind: "insert",
+        index: 1,
+      });
+      expect(started).toBeDefined();
+      if (!started) throw new Error("Generation was not inserted");
+      started.generation.render(parseGeneratedText("Words arriving"), 0);
+      const current = () =>
+        projectManuscript(
+          canonicalize(session.editor.children),
+        )._unsafeUnwrap();
+      expect(current().plain.text).toBe("Before.");
+      expect(current().count.words).toBe(1);
+      expect(current().incompleteSegmentIds).toEqual(["stream"]);
+      session.editor.tf.select({ path: [1, 0, 0], offset: 14 });
+      session.editor.tf.insertText("!");
+      expect(started.generation.state).toBe("stopped");
+      expect(current().plain.text).toBe("Before.\nWords arriving!");
+      expect(current().markdown).toBe("Before.\n\nWords arriving!\n");
+      expect(current().count.words).toBe(3);
+      expect(current().complete).toBe(true);
+    } finally {
+      session.dispose();
+    }
+  });
+
   test("block branch preserves original formatting, edits independently, switches/restores, and keeps active prose only", async () => {
     const storage = createMemoryStorage();
     await seedDocument(storage);

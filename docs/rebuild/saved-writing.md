@@ -73,7 +73,7 @@ content, disputed claims, reserved writing and suppressed active scenes
 have no body in the result. Ready trees retain their exact validated saved
 content, which holds the active passage alternative and stored generation
 status. Reader-visible projection and generation eligibility belong to the
-content and workspace items.
+[manuscript projection](manuscript-projection.md) and workspace items.
 
 `manuscriptComplete` means no included active scene has an ownership or
 read problem. It does not promise that generation is finished or that a

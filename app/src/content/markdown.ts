@@ -615,6 +615,25 @@ type ReadableItem = { indent: number; column: number };
 export function exportReadableMarkdown(
   value: unknown,
 ): Result<string, ContentError> {
+  return exportReadableBody(value, 0);
+}
+
+/**
+ * The same readable serialization beneath a manuscript scene heading.
+ * Callers prepare the manuscript tree first; this only shifts real headings,
+ * never escaped heading-like text or dividers. Standalone export stays at 0.
+ */
+export function exportReadableMarkdownBody(
+  value: unknown,
+  sceneHeadingDepth: 1 | 2 | 3,
+): Result<string, ContentError> {
+  return exportReadableBody(value, sceneHeadingDepth);
+}
+
+function exportReadableBody(
+  value: unknown,
+  headingDepth: number,
+): Result<string, ContentError> {
   return validateDocument(value).map((document) => {
     let out = "";
     let open: ReadableItem[] = [];
@@ -661,7 +680,10 @@ export function exportReadableMarkdown(
         case "h1":
         case "h2":
         case "h3":
-          out += readableHeading(Number(block.type.slice(1)), block.children);
+          out += readableHeading(
+            Math.min(6, Number(block.type.slice(1)) + headingDepth),
+            block.children,
+          );
           break;
         case "blockquote":
           out += writeReadableInlines(block.children, true)

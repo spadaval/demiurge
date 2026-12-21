@@ -23,6 +23,7 @@ import {
   legacyClaimsEntries,
   legacyClaimsStory,
 } from "./fixtures/legacy-claims";
+import { projectManuscript } from "./projection";
 import {
   readSavedWriting,
   type SavedBody,
@@ -97,6 +98,75 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
               factory: new IDBFactory(),
             }),
           );
+
+    test("scene, article and loose draft Find bodies share note cuts without changing saved writing or backup", async () => {
+      const storage = await open();
+      try {
+        await value(
+          saveStory(storage, {
+            ...newStory(""),
+            scenes: [scene("s", "scene-body")],
+            actors: [
+              {
+                id: "a",
+                name: "Article",
+                kind: "person",
+                notes: "",
+                documentId: "article-body",
+              },
+            ],
+          }),
+        );
+        for (const id of ["scene-body", "article-body", "draft-body"]) {
+          await value(
+            storage.documents.save({
+              ...document(id),
+              content: [
+                {
+                  type: "p",
+                  id: "body",
+                  children: [
+                    { text: "He stopped. [[check " },
+                    { text: "the", bold: true },
+                    { text: " " },
+                    {
+                      type: "a",
+                      url: "private-destination",
+                      children: [{ text: "date]]" }],
+                    },
+                    { text: " Rain fell." },
+                  ],
+                },
+              ],
+            }),
+          );
+        }
+        const backup = await value(exportWorld(storage));
+        const view = await value(readSavedWriting(storage));
+        const bodies = view.pages.flatMap((page) =>
+          "body" in page && page.body.kind === "ready"
+            ? [{ kind: page.kind, content: page.body.content }]
+            : [],
+        );
+        expect(bodies.map((body) => body.kind)).toEqual([
+          "scene",
+          "article",
+          "draft",
+        ]);
+        for (const body of bodies) {
+          const result = projectManuscript(body.content)._unsafeUnwrap();
+          expect(result.plain.text).toBe("He stopped. Rain fell.");
+          expect(result.markdown).toBe("He stopped. Rain fell.\n");
+          expect(result.count.words).toBe(4);
+          expect(projectPlain(body.content)._unsafeUnwrap().text).toContain(
+            "[[check the date]]",
+          );
+        }
+        expect(await value(exportWorld(storage))).toBe(backup);
+      } finally {
+        storage.close();
+      }
+    });
 
     test("keeps exact identities in telling order through moves, Trash and restore", async () => {
       const storage = await open();
