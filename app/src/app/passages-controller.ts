@@ -112,7 +112,7 @@ export interface OfferRewriteOptions {
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
-  readonly onMutation?: () => void;
+  readonly onMutation?: (state: PassagesState) => void;
   /** Target prose to attach the rewrite alternative to. Defaults to current selection / caret block. */
   readonly target?: RewriteTarget;
   /** Generated rewrite text (parsed via `parseGeneratedText` for emphasis/links/paragraphs). */
@@ -139,7 +139,7 @@ export interface CreateBranchOptions {
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
-  readonly onMutation?: () => void;
+  readonly onMutation?: (state: PassagesState) => void;
   readonly label?: string;
   readonly text?: string;
   readonly blocks?: readonly TopBlock[];
@@ -154,7 +154,7 @@ export interface AddAlternativeOptions {
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
-  readonly onMutation?: () => void;
+  readonly onMutation?: (state: PassagesState) => void;
   readonly label?: string;
   readonly text?: string;
   readonly blocks?: readonly TopBlock[];
@@ -1881,13 +1881,13 @@ function createPassagesController(
           versions: [...branch.versions, newVersion],
           updatedAt: now,
         };
-        options.onMutation?.();
         branchesData = {
           ...branchesData,
           branches: branchesData.branches.map((b) =>
             b.id === branchId ? updatedBranch : b,
           ),
         };
+        options.onMutation?.(computeState());
         emit();
       } else {
         const run = inlineRun(readLiveBlocks(session), branch);
@@ -1913,13 +1913,13 @@ function createPassagesController(
           versions: [...branch.versions, newVersion],
           updatedAt: now,
         };
-        options.onMutation?.();
         branchesData = {
           ...branchesData,
           branches: branchesData.branches.map((b) =>
             b.id === branchId ? updatedBranch : b,
           ),
         };
+        options.onMutation?.(computeState());
         emit();
       }
 
@@ -2045,11 +2045,11 @@ function createPassagesController(
         updatedAt: now,
       };
 
-      options.onMutation?.();
       branchesData = {
         version: PASSAGES_SCHEMA_VERSION,
         branches: [...branchesData.branches, branch],
       };
+      options.onMutation?.(computeState());
       emit();
 
       const shouldActivate = options.activate ?? true;
@@ -2189,11 +2189,11 @@ function createPassagesController(
         updatedAt: now,
       };
 
-      options.onMutation?.();
       branchesData = {
         version: PASSAGES_SCHEMA_VERSION,
         branches: [...branchesData.branches, branch],
       };
+      options.onMutation?.(computeState());
       emit();
 
       const shouldActivate = options.activate ?? true;

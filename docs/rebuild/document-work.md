@@ -23,11 +23,18 @@ recreate work or leave an unsent quote on screen. Collapsed tools neither captur
 new selections nor overwrite a retained target. A captured selection includes its
 canonical source fingerprint and removal revision. A changed source, range order,
 anchor or active alternative requires clearing and selecting again; its direction
-survives. Reopening reuses that capture rather than adopting the current block by
+survives. During annotation loading, retain the selected prose and range without
+stamping empty anchors or alternatives. Complete the capture only when the loaded
+apparatus is ready and that source is unchanged; an intervening edit requires
+Clear excerpt and deliberate reselection. Send stays disabled during loading.
+Reopening reuses that capture rather than adopting the current block by
 ID. Send checks it before preparing and checks the request's target and ownership
 after assembly, followed by a synchronous source check at dispatch. Draft beat
 omits the unrelated excerpt from both the UI and packet. Unanchored beats have no
-rewrite target, but still capture the selected beat for insertion validation.
+rewrite target, but still capture the selected beat and its complete anchored-block
+list for insertion validation. If a selected beat disappears, keep its unavailable
+choice visible until the writer chooses another beat or Free direction. Refuse
+Send without clearing the direction, previews or other tool work.
 
 The shared departure, Versions and browser-unload checks inspect these slots even
 when no toolbar is mounted. Automatic checkpoints inspect active operations but
@@ -40,8 +47,11 @@ range or anchored beat, owner identity generations, target blocks and order,
 assignments, active branch identities, the original assembled request and response.
 A beat's original text is kept even when its displayed excerpt is empty. Insert
 and Keep recheck the current source. Keep checks again at the final apparatus
-mutation, after its asynchronous setup. Adding an inactive alternative may update
-the expected branch identity, but never adopts text edited while its save waited.
+mutation, after its asynchronous setup. Fingerprints include all versions of
+relevant branches. Only the synchronous callback for our own mutation advances
+the expected apparatus, before notifications and saving. A pre-mutation refusal
+never changes the captured target. A later concurrent version or prose edit cannot
+be adopted when the save returns; retry only flushes our existing effect.
 A stale result stays copyable and discardable.
 
 Insert reserves one segment ID per request. Repeated activation during or after
@@ -99,8 +109,17 @@ retained invalid drafts.
 Outgoing fetch packets are intercepted and asserted, not inferred from draft
 metadata. Existing shell cases now assert owner titles and actual Article routes.
 
-The focused file passes 71 tests. The required `bun run check` in `app` passes
-typecheck, Biome and 3,681 tests across 150 files, using the task's requested
+Round 3 adds 24 regressions across both adapters. They cover missing selected beats
+with and without remaining beats, preserved directions/drafts/independent reviews,
+unchanged and edited selections during held annotation reads, Clear and Discard
+during loading, concurrent creation and extension of inactive alternatives,
+changes after our own Keep mutation, new anchors on previously unanchored beats
+before use and during assembly, and a valid failed-Keep retry followed by Insert.
+The new cases fail 22 times against the prior runtime, with two valid-retry controls
+passing. The unchanged 71 prior tests plus these cases pass 95 tests.
+
+The required `bun run check` in `app` passes typecheck, Biome and 3,705 tests
+across 150 files, using the task's requested
 `TMPDIR` and `NODE_OPTIONS=--max-old-space-size=4096`. `atelier check` validates the
 records and descriptors, and `git diff --check` reports no whitespace errors.
 

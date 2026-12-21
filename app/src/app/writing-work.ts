@@ -20,6 +20,7 @@ import {
   beatAnchoredBlocks,
   getPassagesController,
   offerRewriteAlternative,
+  type PassagesState,
   type RewriteTarget,
 } from "./passages-controller";
 import { type Beat, topBlockText } from "./passages-model";
@@ -101,7 +102,10 @@ export interface WritingState {
   problem: string;
   note: string;
   history: TopBlock[][] | null;
-  selectionStamp: { fingerprint: string; revision: number } | null;
+  selectionStamp:
+    | { fingerprint: string; revision: number }
+    | { fingerprint: null; revision: number; source: string | null }
+    | null;
   selection: RewriteTarget | null;
   excerpt: string;
   stop: (() => void) | null;
@@ -156,8 +160,9 @@ function fingerprint(
   target: RewriteTarget | null,
   after: string | null,
   beatId: string | null = target?.kind === "beat" ? target.beatId : null,
+  state: PassagesState = getPassagesController(session).state.get(),
 ) {
-  const state = getPassagesController(session).state.get();
+  if (state.status !== "ready") return null;
   const blocks = blocksOf(session);
   if (!blocks) return null;
   const ids =
@@ -180,19 +185,68 @@ function fingerprint(
     blocks: ids.map((id) => blocks.find((b) => b.id === id) ?? null),
     anchors: ids.map((id) => state.anchors[id] ?? null),
     beat: beatId ? (state.beats.find((b) => b.id === beatId) ?? null) : null,
+    beatBlocks: beatId
+      ? beatAnchoredBlocks(state, beatId).map((b) => b.id)
+      : [],
     branches: state.branches
       .filter((b) =>
         b.kind === "blocks"
           ? b.scope.blockIds.some((id) => ids.includes(id))
           : ids.includes(b.scope.blockId),
       )
-      .map((b) => ({ id: b.id, scope: b.scope, active: b.activeVersionId })),
+      .map((b) => ({
+        id: b.id,
+        scope: b.scope,
+        active: b.activeVersionId,
+        versions: b.versions,
+      })),
   });
 }
 const changedPassage =
   "The original passage or its ownership has changed. Copy or discard this draft, then select the passage and try again.";
 const changedSelection =
   "The selected passage has changed. Clear the excerpt and select the passage again. Your direction is kept.";
+
+/** Prose can be selected before apparatus has loaded. Retain its source without
+ * treating the controller's initial empty annotations as authoritative. */
+function selectionSource(session: DocumentSession, target: RewriteTarget) {
+  const blocks = blocksOf(session);
+  if (!blocks) return null;
+  const ids =
+    target.kind === "inline"
+      ? [target.blockId]
+      : target.kind === "blocks"
+        ? target.blockIds
+        : [];
+  return JSON.stringify({
+    target,
+    positions: ids.map((id) => blocks.findIndex((b) => b.id === id)),
+    blocks: ids.map((id) => blocks.find((b) => b.id === id) ?? null),
+  });
+}
+
+export function completeWritingSelection(
+  slot: WritingSlot,
+  session: DocumentSession,
+  input: WritingState = slot.state.get(),
+) {
+  const stamp = input.selectionStamp;
+  if (
+    !input.selection ||
+    !stamp ||
+    stamp.fingerprint !== null ||
+    stamp.revision !== slot.revision.get() ||
+    !stamp.source ||
+    stamp.source !== selectionSource(session, input.selection)
+  )
+    return input;
+  const captured = fingerprint(session, input.selection, null);
+  if (!captured) return input;
+  const selectionStamp = { fingerprint: captured, revision: stamp.revision };
+  if (slot.state.get().selectionStamp === stamp)
+    updateWriting(slot, { selectionStamp });
+  return { ...input, selectionStamp };
+}
 
 /** Capture the source when selected, never adopt new prose merely because its ID survived. */
 export function captureWritingSelection(
@@ -207,7 +261,11 @@ export function captureWritingSelection(
     excerpt,
     selectionStamp: captured
       ? { fingerprint: captured, revision: slot.revision.get() }
-      : null,
+      : {
+          fingerprint: null,
+          revision: slot.revision.get(),
+          source: selectionSource(session, selection),
+        },
   });
 }
 export function validWritingSelection(
@@ -236,6 +294,7 @@ export function validWritingSelection(
     selected === input.excerpt &&
     (!input.selectionStamp ||
       (input.selectionStamp.revision === slot.revision.get() &&
+        input.selectionStamp.fingerprint !== null &&
         input.selectionStamp.fingerprint ===
           fingerprint(session, target, null)))
   );
@@ -269,7 +328,7 @@ async function ownerOf(session: DocumentSession) {
 }
 export async function runWriting(slot: WritingSlot, generation: Generation) {
   if (slot.busy()) return;
-  const input = slot.state.get();
+  let input = slot.state.get();
   const control = new AbortController();
   updateWriting(slot, {
     pending: "",
@@ -280,6 +339,7 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
   await slot.operate(async (session) => {
     const controller = getPassagesController(session);
     await controller.ready();
+    input = completeWritingSelection(slot, session, input);
     const state = controller.state.get();
     const beat =
       input.job === "Draft beat"
@@ -487,8 +547,18 @@ export async function applyWriting(
         // this attempt once, so a failed save can only flush those sidecars.
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
-          onMutation: () => {
+          onMutation: (state) => {
             draft.alternative = true;
+            // Only our exact synchronous mutation can advance the expected
+            // apparatus. A refusal or a later concurrent edit cannot bless it.
+            const current = fingerprint(
+              session,
+              draft.target,
+              draft.after,
+              draft.beatId,
+              state,
+            );
+            if (current) draft.fingerprint = current;
           },
           valid: () =>
             slot.revision.get() === draft.sourceRevision &&
@@ -498,21 +568,6 @@ export async function applyWriting(
           label: draft.job,
           ...(draft.model ? { model: draft.model } : {}),
         });
-        // Adding an inactive version preserves the source but may create its
-        // original branch. Capture that identity for a later Insert action.
-        const current = fingerprint(
-          session,
-          draft.target,
-          draft.after,
-          draft.beatId,
-        );
-        const sourceOnly = (value: string) => {
-          const data = JSON.parse(value) as Record<string, unknown>;
-          delete data.branches;
-          return JSON.stringify(data);
-        };
-        if (current && sourceOnly(current) === sourceOnly(draft.fingerprint))
-          draft.fingerprint = current;
         updateWriting(slot, {
           note: result.isOk()
             ? "Kept in Outline & versions. Your current text is unchanged."

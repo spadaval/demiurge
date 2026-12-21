@@ -27,6 +27,8 @@ import {
   recheckWriting,
   runWriting,
   updateWriting,
+  validWritingSelection,
+  writingDraftCurrent,
   writingSlot,
 } from "./writing-work";
 
@@ -104,6 +106,7 @@ async function fixture(
     }
   }
   let prepareGate: (() => Promise<void>) | null = null;
+  let annotationGate: (() => Promise<void>) | null = null;
   let failing = false;
   let loseAck = false;
   const storage: StorageAdapter = {
@@ -115,6 +118,13 @@ async function fixture(
         ResultAsync.fromSafePromise(
           prepareGate?.() ?? Promise.resolve(),
         ).andThen(() => base.requests.save(request)),
+    },
+    annotations: {
+      ...base.annotations,
+      listForDocument: (id) =>
+        ResultAsync.fromSafePromise(
+          annotationGate?.() ?? Promise.resolve(),
+        ).andThen(() => base.annotations.listForDocument(id)),
     },
     batch: (writes) => {
       if (failing) return errAsync(failure);
@@ -208,6 +218,9 @@ async function fixture(
     packets,
     gateAssembly: (gate: () => Promise<void>) => {
       prepareGate = gate;
+    },
+    gateAnnotations: (gate: () => Promise<void>) => {
+      annotationGate = gate;
     },
     fail: (on: boolean) => {
       failing = on;
@@ -765,7 +778,10 @@ test("World home returns directly to Stop during a held request and Trash expose
   );
 });
 
-async function writingView(f: Awaited<ReturnType<typeof fixture>>) {
+async function writingView(
+  f: Awaited<ReturnType<typeof fixture>>,
+  waitForReady = true,
+) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -780,7 +796,7 @@ async function writingView(f: Awaited<ReturnType<typeof fixture>>) {
         <DocumentTools session={f.session} />
       </AppProviders>,
     );
-    await getPassagesController(f.session).ready();
+    if (waitForReady) await getPassagesController(f.session).ready();
   });
   const button = (name: string) => {
     const found = [...host.querySelectorAll("button")].find(
@@ -1190,3 +1206,288 @@ test("a fresh request after restoration does not authorize an old draft retained
   expect(fresh.inserted).toBe(true);
   expect(f.calls()).toBe(2);
 });
+
+for (const indexeddb of [false, true]) {
+  describe(indexeddb ? "round 3 IndexedDB" : "round 3 memory", () => {
+    for (const anotherBeat of [false, true]) {
+      test(`a removed selected beat requires an explicit choice and preserves other work (another beat: ${anotherBeat})`, async () => {
+        const f = await fixture("scene", indexeddb);
+        const old = await draft(f);
+        const c = getPassagesController(f.session);
+        const removed = (await c.createBeat({ name: "Gone" }))._unsafeUnwrap();
+        if (anotherBeat) await c.createBeat({ name: "Still here" });
+        updateWriting(f.slot, {
+          job: "Draft beat",
+          beatId: removed.id,
+          direction: "Keep my intention",
+        });
+        const review = f.services.documentWork.slot("doc", "bookkeeping", {
+          title: "Bookkeeping",
+          initial: () => ({ proposal: "Independent review" }),
+          pending: (s) => !!s.proposal,
+          busy: () => false,
+        });
+        const view = await writingView(f);
+        await act(async () => {
+          (await c.deleteBeat(removed.id))._unsafeUnwrap();
+        });
+        const beatSelect = view.host.querySelectorAll("select")[1];
+        expect(beatSelect?.value).toBe(removed.id);
+        expect(beatSelect?.selectedOptions[0]?.textContent).toBe(
+          "Selected beat unavailable",
+        );
+        expect(view.host.textContent).toContain("Choose another beat or Free");
+        expect(view.button("Draft beat").disabled).toBe(true);
+        // A direct call refuses too, and must not reinterpret the missing beat
+        // as the unrelated retained excerpt or free direction.
+        await act(async () => runWriting(f.slot, f.services.generation));
+        expect(f.calls()).toBe(1);
+        expect(f.slot.state.get().beatId).toBe(removed.id);
+        expect(f.slot.state.get().direction).toBe("Keep my intention");
+        expect(f.slot.state.get().drafts).toEqual([old]);
+        await act(() => {
+          if (!beatSelect) throw Error("missing beat choice");
+          beatSelect.value = "";
+          beatSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        expect(f.slot.state.get().beatId).toBe("");
+        expect(f.slot.state.get().problem).toBe("");
+        expect(f.slot.state.get().drafts[0]).toBe(old);
+        expect(review.state.get().proposal).toBe("Independent review");
+        await act(() => {
+          view.button("Discard").click();
+          updateWriting(f.slot, { direction: "" });
+        });
+        expect(f.slot.pending()).toBe(false);
+        expect(review.pending()).toBe(true);
+      });
+    }
+
+    for (const action of ["unchanged", "edit", "clear", "discard"] as const) {
+      test(`selection during a held annotation read: ${action}`, async () => {
+        const f = await fixture("scene", indexeddb);
+        const c = getPassagesController(f.session);
+        await c.ready();
+        const beat = (
+          await c.createBeat({ name: "Rain" }, ["rain"])
+        )._unsafeUnwrap();
+        await c.branchInline("rain", 0, 4, { text: "Snow", activate: false });
+        f.slot.discard();
+        updateWriting(f.slot, {
+          job: "Describe",
+          direction: "Keep this direction",
+        });
+        await f.workspace.commands.closeTab("doc");
+        let release = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        f.gateAnnotations(() => gate);
+        cleanups.push(release);
+        const session = (
+          await f.workspace.commands.openDocument("doc")
+        )._unsafeUnwrap();
+        const controller = getPassagesController(session);
+        expect(controller.state.get().status).toBe("loading");
+        const view = await writingView({ ...f, session }, false);
+        await view.select();
+        expect(f.slot.state.get().selectionStamp?.fingerprint).toBeNull();
+        expect(view.button("Describe").disabled).toBe(true);
+        expect(view.host.textContent).not.toContain(
+          "selected passage has changed",
+        );
+        if (action === "edit") {
+          await act(async () => {
+            session.editor.tf.insertText("New ", {
+              at: { path: [0, 0], offset: 0 },
+            });
+            await Promise.resolve();
+          });
+        } else if (action === "clear" || action === "discard") {
+          await act(() =>
+            view
+              .button(
+                action === "clear" ? "Clear excerpt" : "Discard writing work",
+              )
+              .click(),
+          );
+        }
+        await act(async () => {
+          release();
+          await controller.ready();
+        });
+        expect(controller.state.get().anchors.rain).toBe(beat.id);
+        expect(controller.state.get().branches).toHaveLength(1);
+        if (action === "edit") {
+          expect(f.slot.state.get().excerpt).toBe("Rain tapped the glass.");
+          expect(validWritingSelection(f.slot, session)).toBe(false);
+          expect(view.button("Describe").disabled).toBe(true);
+          await act(async () => runWriting(f.slot, f.services.generation));
+          expect(f.calls()).toBe(0);
+          expect(f.slot.state.get().problem).toContain(
+            "selected passage has changed",
+          );
+          expect(f.slot.state.get().direction).toBe("Keep this direction");
+          // Clear and deliberately select the changed source before sending.
+          await act(() => view.button("Clear excerpt").click());
+          await view.select(1, 0, 3);
+          await view.select(0, 0, 26);
+          expect(validWritingSelection(f.slot, session)).toBe(true);
+        } else if (action === "unchanged") {
+          expect(validWritingSelection(f.slot, session)).toBe(true);
+          expect(view.host.textContent).not.toContain(
+            "selected passage has changed",
+          );
+          const captured = f.slot.state.get().selectionStamp?.fingerprint;
+          expect(captured).toContain(beat.id);
+          expect(captured).toContain("versions");
+          await act(async () => runWriting(f.slot, f.services.generation));
+          expect(f.calls()).toBe(1);
+          expect(f.packets[0]).toContain("Excerpt:");
+          expect(f.packets[0]).toContain("Rain tapped the glass.");
+        } else {
+          expect(f.slot.state.get().excerpt).toBe("");
+          expect(f.slot.state.get().selectionStamp).toBeNull();
+          expect(view.host.querySelector("q")).toBeNull();
+          expect(f.slot.state.get().direction).toBe(
+            action === "clear" ? "Keep this direction" : "",
+          );
+        }
+      });
+    }
+
+    for (const existing of [false, true]) {
+      test(`a competing alternative during Keep never advances a refused target (existing branch: ${existing})`, async () => {
+        const f = await fixture("scene", indexeddb);
+        const c = getPassagesController(f.session);
+        await c.ready();
+        if (existing)
+          await c.branchInline("rain", 0, 22, {
+            text: "Earlier",
+            activate: false,
+          });
+        const d = await draft(f);
+        const captured = d.fingerprint;
+        const offer = c.offerRewrite;
+        c.offerRewrite = (options) =>
+          c
+            .branchInline("rain", 0, 22, {
+              text: "Concurrent",
+              activate: false,
+            })
+            .andThen(() => offer(options));
+        await applyWriting(f.slot, d, "alternative");
+        expect(d.alternative).toBe(false);
+        expect(d.fingerprint).toBe(captured);
+        expect(f.slot.state.get().problem).toContain("changed");
+        expect(f.slot.state.get().problem).not.toContain("Retry to save");
+        c.offerRewrite = offer;
+        const before = JSON.stringify(c.state.get().branches);
+        await applyWriting(f.slot, d, "alternative");
+        await applyWriting(f.slot, d, "insert");
+        expect(d.alternative).toBe(false);
+        expect(d.inserted).toBe(false);
+        expect(d.fingerprint).toBe(captured);
+        expect(JSON.stringify(c.state.get().branches)).toBe(before);
+        expect(f.session.editor.children).toEqual(content);
+        expect(
+          (await f.base.annotations.listForDocument("doc"))
+            ._unsafeUnwrap()
+            .filter((a) => a.kind === "ai_provenance"),
+        ).toHaveLength(0);
+      });
+    }
+
+    test("Keep captures only its mutation when another version arrives before the result returns", async () => {
+      const f = await fixture("scene", indexeddb);
+      const d = await draft(f);
+      const c = getPassagesController(f.session);
+      const offer = c.offerRewrite;
+      c.offerRewrite = (options) =>
+        offer(options).andThen((kept) =>
+          c
+            .addAlternative(kept.branchId, {
+              text: "Concurrent",
+              activate: false,
+            })
+            .map(() => kept),
+        );
+      await applyWriting(f.slot, d, "alternative");
+      expect(d.alternative).toBe(true);
+      expect(c.state.get().branches[0]?.versions).toHaveLength(3);
+      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(false);
+      // Retry only saves the already-consumed Keep effect. It cannot authorize
+      // an Insert against the apparatus that arrived after that mutation.
+      await applyWriting(f.slot, d, "alternative");
+      expect(c.state.get().branches[0]?.versions).toHaveLength(3);
+      await applyWriting(f.slot, d, "insert");
+      expect(d.inserted).toBe(false);
+      expect(f.session.editor.children).toEqual(content);
+    });
+
+    for (const duringAssembly of [false, true]) {
+      test(`anchoring an unanchored beat elsewhere refuses ${duringAssembly ? "the outgoing request" : "Insert"}`, async () => {
+        const f = await fixture("scene", indexeddb);
+        const c = getPassagesController(f.session);
+        await c.ready();
+        const beat = (
+          await c.createBeat({ name: "Unwritten" })
+        )._unsafeUnwrap();
+        updateWriting(f.slot, { job: "Draft beat", beatId: beat.id });
+        if (duringAssembly) {
+          f.gateAssembly(async () => {
+            (await c.anchorBlocks(["rain"], beat.id))._unsafeUnwrap();
+          });
+          await runWriting(f.slot, f.services.generation);
+          expect(f.calls()).toBe(0);
+          expect(f.slot.state.get().drafts).toHaveLength(0);
+          expect(f.slot.state.get().problem).toContain("changed");
+        } else {
+          const d = await draft(f);
+          expect(d.target).toBeNull();
+          const captured = d.fingerprint;
+          (await c.anchorBlocks(["rain"], beat.id))._unsafeUnwrap();
+          expect(writingDraftCurrent(f.slot, f.session, d)).toBe(false);
+          const view = await writingView(f);
+          expect(view.button("Insert after passage").disabled).toBe(true);
+          for (let attempt = 0; attempt < 2; attempt++)
+            await act(async () => applyWriting(f.slot, d, "insert"));
+          expect(d.inserted).toBe(false);
+          expect(d.fingerprint).toBe(captured);
+          expect(f.session.editor.children).toEqual(content);
+          expect(
+            (await f.base.annotations.listForDocument("doc"))
+              ._unsafeUnwrap()
+              .filter((a) => a.kind === "ai_provenance"),
+          ).toHaveLength(0);
+        }
+      });
+    }
+
+    test("our unchanged Keep permits Insert, while retry preserves its exact effect", async () => {
+      const f = await fixture("scene", indexeddb);
+      const d = await draft(f);
+      f.fail(true);
+      await applyWriting(f.slot, d, "alternative");
+      expect(d.alternative).toBe(true);
+      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      f.fail(false);
+      await applyWriting(f.slot, d, "alternative");
+      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      await applyWriting(f.slot, d, "insert");
+      await applyWriting(f.slot, d, "insert");
+      expect(d.inserted).toBe(true);
+      expect(
+        f.session.editor.children.filter((b) => b.type === "ai_segment"),
+      ).toHaveLength(1);
+      expect(
+        getPassagesController(f.session).state.get().branches[0]?.versions,
+      ).toHaveLength(2);
+      expect(
+        (await f.base.annotations.listForDocument("doc"))
+          ._unsafeUnwrap()
+          .filter((a) => a.kind === "ai_provenance"),
+      ).toHaveLength(1);
+    });
+  });
+}

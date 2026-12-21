@@ -12,6 +12,7 @@ import {
   assignments,
   beatBrief,
   captureWritingSelection,
+  completeWritingSelection,
   idea,
   type Job,
   recheckWriting,
@@ -63,6 +64,8 @@ export function WritingTools({
   const state = useStore(controller.state);
   const beat =
     job === "Draft beat" ? state.beats.find((b) => b.id === beatId) : undefined;
+  const selectedBeat = job === "Draft beat" && !!beatId;
+  const missingBeat = selectedBeat && state.status === "ready" && !beat;
   const selection = state.selection;
   const selectedText =
     selection?.kind === "inline"
@@ -73,7 +76,7 @@ export function WritingTools({
             .map(topBlockText)
             .join("\n\n")
         : "";
-  const excerpt = beat ? "" : retainedExcerpt;
+  const excerpt = selectedBeat ? "" : retainedExcerpt;
   // Text updates alone must not turn a retained selection into a new target.
   const selectionKey = JSON.stringify(
     selection &&
@@ -90,7 +93,10 @@ export function WritingTools({
   useEffect(() => {
     const prior = observed.current;
     observed.current = { active, key: selectionKey };
-    const current = slot.state.get();
+    const current =
+      state.status === "ready"
+        ? completeWritingSelection(slot, session)
+        : slot.state.get();
     if (active && current.cleared && current.cleared !== selectionKey)
       updateWriting(slot, { cleared: "" });
     if (
@@ -106,9 +112,20 @@ export function WritingTools({
     ) {
       captureWritingSelection(slot, session, selection, selectedText);
     }
-  }, [active, selectionKey, slot, session, selection, selectedText]);
+  }, [
+    active,
+    selectionKey,
+    slot,
+    session,
+    selection,
+    selectedText,
+    state.status,
+  ]);
   const staleSelection =
-    !beat && !!excerpt && !validWritingSelection(slot, session);
+    state.status === "ready" &&
+    !selectedBeat &&
+    !!excerpt &&
+    !validWritingSelection(slot, session);
   useEffect(() => {
     let active = true;
     void recheckWriting(slot, session, () => active);
@@ -158,15 +175,27 @@ export function WritingTools({
           ))}
         </select>
       </label>
-      {job === "Draft beat" && state.beats.length > 0 && (
+      {job === "Draft beat" && (state.beats.length > 0 || beatId) && (
         <label>
           Beat
           <select
-            value={beat?.id ?? ""}
-            disabled={pending !== null}
-            onChange={(e) => patch({ beatId: e.target.value })}
+            value={beatId}
+            disabled={pending !== null || state.status !== "ready"}
+            onChange={(e) =>
+              patch({
+                beatId: e.target.value,
+                ...(missingBeat ? { problem: "" } : {}),
+              })
+            }
           >
             <option value="">Free direction</option>
+            {beatId && !beat && (
+              <option value={beatId} disabled>
+                {state.status === "ready"
+                  ? "Selected beat unavailable"
+                  : "Loading selected beat…"}
+              </option>
+            )}
             {state.beats.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -175,6 +204,12 @@ export function WritingTools({
           </select>
           {beat && <small className="writing-quote">{beatBrief(beat)}</small>}
         </label>
+      )}
+      {missingBeat && (
+        <p role="alert">
+          The selected beat is no longer available. Choose another beat or Free
+          direction. Your direction and drafts are kept.
+        </p>
       )}
       {excerpt ? (
         <div className="writing-quote">
@@ -221,6 +256,8 @@ export function WritingTools({
             type="button"
             className="button button-primary"
             disabled={
+              state.status !== "ready" ||
+              missingBeat ||
               staleSelection ||
               !target ||
               !!running ||
