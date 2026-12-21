@@ -119,9 +119,9 @@ async function fixture(
   const story = countedStory();
   await seedCounts(base, {
     ...story,
-    scenes: story.scenes.filter((s) =>
-      ["ten", "four", "direct", "loose", "plan"].includes(s.id),
-    ),
+    scenes: story.scenes
+      .filter((s) => ["ten", "four", "direct", "loose", "plan"].includes(s.id))
+      .map((s) => (s.id === "ten" ? { ...s, id: "scene-ten" } : s)),
   });
   (
     await base.documents.save({
@@ -225,7 +225,7 @@ async function fixture(
   );
   const view = document.createElement("div");
   document.body.append(view);
-  const root = createRoot(view);
+  let root = createRoot(view);
   await act(async () =>
     root.render(
       <AppProviders services={services}>
@@ -325,6 +325,20 @@ async function fixture(
   return {
     services,
     workspace,
+    unmount: async () => {
+      await act(async () => root.unmount());
+    },
+    remount: async () => {
+      root = createRoot(view);
+      await act(async () =>
+        root.render(
+          <AppProviders services={services}>
+            <RouterProvider router={router} />
+          </AppProviders>,
+        ),
+      );
+      await settle();
+    },
     view,
     storage,
     urls,
@@ -614,5 +628,312 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     expect(await f.urls[0]?.text()).toBe(
       replacement("scene", "Still on its way"),
     );
+  });
+}
+
+// These use the real sidebar form beside the mounted World home. The written
+// scene deliberately has a different scene ID and document ID.
+for (const adapter of ["memory", "indexeddb"] as const) {
+  for (const kind of ["book", "chapter", "scene"] as const) {
+    const target = {
+      kind,
+      id: kind === "book" ? "first" : kind === "chapter" ? "lamp" : "scene-ten",
+    };
+    for (const scenario of [
+      "unfinished",
+      "failed",
+      "pending",
+      "late-read",
+      "late-version",
+      "cancel-during",
+      "hidden-failed",
+      "hidden-pending",
+    ] as const) {
+      test(`${adapter}: sidebar ${kind} ${scenario} refuses download and requires a fresh explicit retry`, async () => {
+        const f = await fixture(adapter, kind);
+        const plan = () => {
+          const form =
+            f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+          assert(form);
+          return form;
+        };
+        const title = () => {
+          const input = plan().querySelector<HTMLInputElement>("input");
+          assert(input);
+          return input;
+        };
+        const done = () =>
+          button(f.home(), "Download manuscript").getAttribute(
+            "aria-disabled",
+          ) === "false";
+        // The adjacent row button must open the actual contributing owner.
+        const link = f.view.querySelector(
+          kind === "scene"
+            ? '.scene-list a[href="/doc/ten"]'
+            : `[data-container-tab="${containerTab(kind, target.id)}"]`,
+        );
+        assert(link);
+        const edit = link
+          .closest(".manuscript-item")
+          ?.querySelector<HTMLButtonElement>(".manuscript-edit");
+        assert(edit);
+        await act(async () => edit.click());
+        if (scenario === "late-read") f.holdRead(2);
+        if (scenario === "late-version" || scenario === "cancel-during")
+          f.holdVersion();
+        if (
+          scenario === "late-read" ||
+          scenario === "late-version" ||
+          scenario === "cancel-during"
+        ) {
+          await f.download(false);
+          await (scenario === "late-read"
+            ? f.readStarted.promise
+            : f.versionStarted.promise);
+        }
+        await type(title(), "Sidebar title");
+        if (scenario === "failed" || scenario === "hidden-failed")
+          f.refuse(true);
+        if (scenario === "pending" || scenario === "hidden-pending")
+          f.holdWrite();
+        if (
+          ["failed", "hidden-failed", "pending", "hidden-pending"].includes(
+            scenario,
+          )
+        ) {
+          await act(async () => button(plan(), "Save plan").click());
+          if (scenario === "pending" || scenario === "hidden-pending")
+            await f.writeStarted.promise;
+          else
+            await until(() => plan().querySelector('[role="alert"]') !== null);
+        }
+        if (scenario.startsWith("hidden")) {
+          await f.unmount();
+          expect(f.view.querySelector(".manuscript-plan")).toBeNull();
+          await f.remount();
+        }
+        if (scenario === "cancel-during")
+          await act(async () => button(plan(), "Cancel").click());
+        const before = f.writes();
+        if (
+          scenario === "late-read" ||
+          scenario === "late-version" ||
+          scenario === "cancel-during"
+        ) {
+          await act(async () => {
+            f.readRelease.resolve();
+            f.versionRelease.resolve();
+          });
+          await until(done);
+        } else await f.download();
+        expect(f.urls).toHaveLength(0);
+        expect(f.writes()).toBe(before);
+        expect(f.home().querySelector('[role="alert"]')?.textContent).toContain(
+          "sidebar",
+        );
+        if (scenario !== "cancel-during")
+          expect(title().value).toBe("Sidebar title");
+        f.refuse(false);
+        if (scenario === "pending" || scenario === "hidden-pending") {
+          await act(async () => f.writeRelease.resolve());
+          await until(() => f.view.querySelector(".manuscript-plan") === null);
+        } else if (scenario !== "cancel-during") {
+          await act(async () => button(plan(), "Save plan").click());
+          await until(() => f.view.querySelector(".manuscript-plan") === null);
+        }
+        expect(f.urls).toHaveLength(0);
+        await f.download();
+        expect(f.urls).toHaveLength(1);
+        expect(await f.urls[0]?.text()).toBe(
+          scenario === "cancel-during"
+            ? expected
+            : replacement(kind, "Sidebar title"),
+        );
+      });
+    }
+    test(`${adapter}: sidebar ${kind} cancellation preserves saved headings on a fresh retry`, async () => {
+      const f = await fixture(adapter, kind);
+      await act(async () => f.services.sidebar.requestPlan(target));
+      const plan = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+      assert(plan);
+      const input = plan.querySelector("input");
+      assert(input);
+      await type(input, "Cancel this title");
+      await f.download();
+      expect(f.urls).toHaveLength(0);
+      await act(async () => button(plan, "Cancel").click());
+      expect(f.urls).toHaveLength(0);
+      await f.download();
+      expect(await f.urls[0]?.text()).toBe(expected);
+    });
+  }
+}
+
+for (const adapter of ["memory", "indexeddb"] as const) {
+  for (const kind of ["book", "chapter", "scene"] as const) {
+    const target = {
+      kind,
+      id: kind === "book" ? "first" : kind === "chapter" ? "lamp" : "scene-ten",
+    };
+    for (const placement of [
+      "untouched",
+      "changed",
+      "pending",
+      "failed",
+      "late-cancel",
+    ] as const) {
+      test(`${adapter}: sidebar ${kind} ${placement} placement without a title edit permits a complete saved file`, async () => {
+        const f = await fixture(adapter, kind);
+        if (placement === "late-cancel") {
+          f.holdVersion();
+          await f.download(false);
+          await f.versionStarted.promise;
+        }
+        await act(async () => f.services.sidebar.requestPlan(target));
+        const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+        assert(form);
+        if (["changed", "pending", "failed"].includes(placement)) {
+          const place = form.querySelector<HTMLSelectElement>(
+            "label:last-of-type select",
+          );
+          assert(place);
+          await act(async () => {
+            place.value = "end";
+            place.dispatchEvent(new Event("change", { bubbles: true }));
+          });
+        }
+        if (placement === "pending" || placement === "failed") {
+          if (placement === "pending") f.holdWrite();
+          else f.refuse(true);
+          await act(async () => button(form, "Save plan").click());
+          if (placement === "pending") await f.writeStarted.promise;
+          else await until(() => form.querySelector('[role="alert"]') !== null);
+        }
+        const before = f.writes();
+        if (placement === "late-cancel") {
+          await act(async () => button(form, "Cancel").click());
+          await act(async () => f.versionRelease.resolve());
+          await until(() => f.urls.length === 1);
+        } else await f.download();
+        expect(f.urls).toHaveLength(1);
+        expect(await f.urls[0]?.text()).toBe(expected);
+        expect(f.writes()).toBe(before);
+      });
+    }
+    for (const refused of [false, true]) {
+      test(`${adapter}: sidebar ${kind} save ${refused ? "fails" : "completes"} while unmounted without losing its result`, async () => {
+        const f = await fixture(adapter, kind);
+        await act(async () => f.services.sidebar.requestPlan(target));
+        const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+        const input = form?.querySelector("input");
+        assert(form && input);
+        await type(input, "Settles while away");
+        f.holdWrite();
+        await act(async () => button(form, "Save plan").click());
+        await f.writeStarted.promise;
+        await f.unmount();
+        f.refuse(refused);
+        await act(async () => f.writeRelease.resolve());
+        await until(() => !f.services.bible.edits.pending());
+        await f.remount();
+        expect(f.urls).toHaveLength(0);
+        if (refused) {
+          const recovered =
+            f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+          assert(recovered);
+          expect(recovered.querySelector("input")?.value).toBe(
+            "Settles while away",
+          );
+          expect(
+            recovered.querySelector('[role="alert"]')?.textContent,
+          ).toContain("refused");
+          await f.download();
+          expect(f.urls).toHaveLength(0);
+          f.refuse(false);
+          await act(async () => button(recovered, "Save plan").click());
+          await until(() => f.services.sidebar.get().planTarget === null);
+        }
+        await f.download();
+        expect(await f.urls[0]?.text()).toBe(
+          replacement(kind, "Settles while away"),
+        );
+      });
+    }
+    test(`${adapter}: sidebar and page ${kind} drafts remain independent until each is resolved`, async () => {
+      const f = await fixture(adapter, kind);
+      await act(async () => f.services.sidebar.requestPlan(target));
+      const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+      const input = form?.querySelector("input");
+      assert(form && input);
+      await type(input, "Sidebar draft");
+      await type(f.input(), "Page draft");
+      await f.download();
+      expect(f.urls).toHaveLength(0);
+      expect(input.value).toBe("Sidebar draft");
+      expect(f.input().value).toBe("Page draft");
+      await act(async () => button(form, "Cancel").click());
+      await f.download();
+      expect(f.urls).toHaveLength(0);
+      expect(f.input().value).toBe("Page draft");
+      await f.save();
+      expect(f.urls).toHaveLength(0);
+      await f.download();
+      expect(await f.urls[0]?.text()).toBe(replacement(kind, "Page draft"));
+    });
+  }
+  for (const target of [
+    { kind: "book", id: "second" },
+    { kind: "chapter", id: "empty" },
+    { kind: "scene", id: "four" },
+    { kind: "scene", id: "plan" },
+    { kind: "scene", id: "ten" }, // document ID is not a scene identity
+    { kind: "book" },
+    { kind: "chapter" },
+    { kind: "scene" },
+  ] as const) {
+    test(`${adapter}: sidebar ${target.kind} ${"id" in target ? target.id : "new"} noncontributing title stays outside the checkpoint`, async () => {
+      const f = await fixture(adapter, "book");
+      f.holdVersion();
+      await f.download(false);
+      await f.versionStarted.promise;
+      await act(async () => f.services.sidebar.requestPlan(target));
+      const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+      const input = form?.querySelector("input");
+      assert(form && input);
+      await type(input, "Unrelated title");
+      await act(async () => button(form, "Cancel").click());
+      await act(async () => f.versionRelease.resolve());
+      await until(() => f.urls.length === 1);
+      expect(await f.urls[0]?.text()).toBe(expected);
+      await act(async () => f.services.sidebar.requestPlan(target));
+      const reopened = f.view.querySelector<HTMLInputElement>(
+        ".manuscript-plan input",
+      );
+      assert(reopened);
+      await type(reopened, "Still unrelated");
+      const before = f.writes();
+      await f.download();
+      expect(await f.urls[1]?.text()).toBe(expected);
+      expect(f.writes()).toBe(before);
+      expect(reopened.value).toBe("Still unrelated");
+    });
+  }
+  test(`${adapter}: reader ignores even retained sidebar title work without writes`, async () => {
+    const f = await fixture(adapter, "book", true);
+    await act(async () => {
+      for (const target of [
+        { kind: "book", id: "first" },
+        { kind: "chapter", id: "lamp" },
+        { kind: "scene", id: "scene-ten" },
+      ] as const) {
+        const draft = f.services.sidebar.planDrafts.of(target);
+        draft.type("Saved", "Writer draft");
+        draft.begin();
+      }
+    });
+    const before = f.writes();
+    await f.download();
+    expect(await f.urls[0]?.text()).toBe(expected);
+    expect(f.writes()).toBe(before);
   });
 }

@@ -6,7 +6,7 @@ import type { SavedPage, SavedWriting } from "./saved-view";
 
 /** Exact owners whose headings contribute to the file, including flattened scenes. */
 export type ManuscriptTitle =
-  | { readonly kind: "scene"; readonly documentId: string }
+  | { readonly kind: "scene"; readonly id: string; readonly documentId: string }
   | { readonly kind: "book" | "chapter"; readonly id: string };
 export type ManuscriptFile = {
   text: string;
@@ -91,7 +91,11 @@ export function manuscriptMarkdown(writing: SavedWriting) {
         `${label}: parent assignments are missing or conflict. Included at level 1 in its telling position.`,
       );
     if (book && book.id !== previousBook) parts.push(heading(book, 1));
-    titles.push({ kind: "scene", documentId: scene.body.documentId });
+    titles.push({
+      kind: "scene",
+      id: scene.id,
+      documentId: scene.body.documentId,
+    });
     if (book && !includedBooks.has(book.id))
       titles.push({ kind: "book", id: book.id });
     if (chapter && !includedChapters.has(chapter.id))

@@ -230,3 +230,80 @@ record, seven production modules, two test files and four relevant docs.
 `atelier check` and `atelier check --staged` passed. No review record or other
 item is staged. This is submitted for a fresh independent round 2 review;
 Chromium integration reruns remain the mission lead's work.
+
+### Sidebar title ownership fix for finding 2-5h0v.1
+
+The review finding holds. The earlier title checkpoint covered the page title
+stores but missed the sidebar's actual rename path. `ManuscriptPlan` held its
+rename, pending save and error only in React state, and scene heading owners
+carried a document ID without the scene ID used by the sidebar. Three mounted
+memory regressions failed before the fix: unfinished book, chapter and scene
+titles each produced an object URL and a file containing the old heading.
+
+Sidebar rename work now belongs to the session's sidebar store, keyed by
+record kind and ID. Download captures its revisions alongside both page title
+stores before the first await and checks the exact contributing owners at
+selection and final handoff. Scene heading owners now carry scene and document
+IDs so the two draft paths remain independently guarded even when the IDs
+differ. Unfinished, pending and refused sidebar titles block the file without
+submitting the form or replacing its input. Typing and then cancelling during
+preparation still changes that owner's revision. Save or Cancel permits only
+a fresh explicit download. Recovery feedback names the sidebar, Manuscript,
+Save plan, Cancel and waiting for or retrying a submitted save.
+
+The store retains rename text, pending state and errors through form unmounts.
+A delayed result updates the store without a mounted form and cannot close a
+replacement plan for another owner. Cancellation never clears a pending write.
+Page drafts and sidebar drafts remain independent; resolving the sidebar does
+not discard or authorize a page draft. Untouched titles still follow saved
+page names. Placement-only work, new plans, omitted scenes, unused containers
+and unrelated identities do not become title blockers. Readers retain the
+saved-only path and make no writes.
+
+The sibling-path audit checked the scene `TitleField` and `manuscript.rename`,
+book/chapter `ContainerPage` and `manuscriptPages.save`, rail row edits and
+Edit placement (both mount `ManuscriptPlan`), and the inspector's scene sheet.
+The inspector offers placement and scene metadata rather than an additional
+inline heading-title editor. Article/Wiki, folder, Talk, version and World
+registry names are not manuscript heading owners. Their existing paths remain
+unchanged. Existing story-commit, selection, prose, version, generation and
+lifetime checks remain in place, as does the whitespace fallback. Deferred
+1-2wk4.1 settlement and its review record remain the mission lead's work.
+
+Evidence:
+
+- 120 new mounted application cases cover both memory and fake IndexedDB.
+  They cover all three title kinds through actual sidebar row controls, dirty,
+  failed, held and late edits, cancellation during the final await, save/discard
+  retry, remount with a pending or refused save, and saves completing or failing
+  while unmounted. Complete hand-written expected Markdown files are compared
+  after fresh attempts. The written scene deliberately has different scene
+  and document IDs.
+- Controls cover untouched and changed placement forms, pending/refused
+  placement saves without a title edit, opening/cancelling an untouched form
+  during preparation, independent simultaneous page drafts, new and omitted
+  headings, unrelated identities, cancellation of unrelated work during the
+  final await and reader zero-write access. Refused attempts and later save
+  settlement create no download URL. The prior 66 page-title cases still pass.
+- The four targeted suites pass 244 tests and 2,061 assertions with no failures:
+  title/download mounted cases, existing container and manuscript application
+  cases, and the full-file formatter/backup cases. Existing manuscript UI tests
+  emit React act warnings; the title/download suite emits none.
+- PRODUCT.md, DESIGN.md and the download/workspace contracts now describe
+  sidebar ownership, recovery, independent drafts and scoped exclusions.
+
+The first placement fault-gate trial used Keep this position, which correctly
+made no storage write. The tests now request an actual move before holding or
+refusing it; no production retry, delay or suppression was added.
+
+Final validation passed with
+`TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY NODE_OPTIONS=--max-old-space-size=4096 bun run check`:
+TypeScript, Biome (455 files), 4,277 tests across 165 files, 257,013 assertions
+and zero failures. `git diff --check`, `git diff --cached --check`, exact
+12-file staged scope inspection, `atelier check` and `atelier check --staged`
+also passed. Only this item record, six production modules, one mounted
+test file and four relevant docs are staged. Chromium integration scripts
+and reruns were neither edited nor run. No review, merge, push, build,
+server, watcher, live service, delegation, bypass, performance work or deferred
+finding settlement was performed. The draft retention added here lasts within
+this world session; it does not promise unsaved work survives a browser reload.

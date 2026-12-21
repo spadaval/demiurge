@@ -15,7 +15,7 @@ const changed = () =>
   ]);
 const unsettledTitle = () =>
   err([
-    "An included manuscript title is unfinished, saving, failed, or changed during preparation. Reopen its page if closed. Finish or retry the scene title with Enter, or save or discard the book/chapter title. Then download manuscript again.",
+    "An included manuscript title is unfinished, saving, failed, or changed during preparation. In the sidebar, reopen Manuscript if hidden, then Save plan or Cancel the title edit; wait for a pending save and retry a failed save. On its page, finish or retry the scene title with Enter, or save or discard the book/chapter title. Reopen a closed page if needed. Then download manuscript again.",
   ]);
 // Only metadata that determines this manuscript belongs in the comparison.
 const placement = (view: SavedWriting) =>

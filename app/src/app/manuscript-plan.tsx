@@ -21,7 +21,7 @@ export function ManuscriptPlan({
   target: PlanTarget;
   onClose: () => void;
 }) {
-  const { bible, workspace } = useServices();
+  const { bible, workspace, sidebar } = useServices();
   const state = useStore(bible.state);
   const story = state.kind === "ready" ? activeStory(state.story) : null;
   const original =
@@ -36,9 +36,8 @@ export function ManuscriptPlan({
   const [id] = useState(() => target.id ?? nanoid());
   // Placement and the page can stay open together. Untouched titles follow
   // the page and never issue a rename when saving a move.
-  const [rename, setRename] = useState<{ from: string; to: string } | null>(
-    null,
-  );
+  const draft = sidebar.planDrafts.of(target);
+  const { rename, pending, problem } = useStore(draft.state);
   const title = rename?.to ?? original?.title ?? "";
   const [book, setBook] = useState(
     original && "bookId" in original
@@ -51,8 +50,6 @@ export function ManuscriptPlan({
       : (target.chapterId ?? ""),
   );
   const [before, setBefore] = useState(target.id ? "keep" : "end");
-  const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState("");
   if (!story || workspace.readOnly) return null;
   const moving = story.scenes.filter((s) =>
     kind === "book"
@@ -110,20 +107,19 @@ export function ManuscriptPlan({
             ),
         );
   const submit = async () => {
-    if (pending || workspace.readOnly) return;
+    if (draft.state.get().pending || workspace.readOnly) return;
     if (
       original &&
       rename &&
       rename.from !== original.title &&
       title !== original.title
     ) {
-      setProblem(
+      draft.problem(
         `The title changed to “${original.title}”. Edit the title here to confirm a rename, or cancel the plan.`,
       );
       return;
     }
-    setPending(true);
-    setProblem("");
+    draft.begin();
     let index =
       before === "keep"
         ? Math.min(currentIndex, rest.length)
@@ -139,8 +135,7 @@ export function ManuscriptPlan({
     if (before.startsWith("c:")) {
       const peer = peers.find((c) => c.id === before.slice(2));
       if (!peer) {
-        setPending(false);
-        setProblem("That destination has changed. Choose it again.");
+        draft.settle("That destination has changed. Choose it again.");
         return;
       }
       index = story.scenes
@@ -194,16 +189,19 @@ export function ManuscriptPlan({
     const saved = await bible.edits.track(
       executeStoryCommands(bible.storage, commands),
     );
-    setPending(false);
     if (saved.isErr()) {
-      setProblem(
+      draft.settle(
         saved.error.kind === "read_only"
           ? "This tab is read-only."
           : "message" in saved.error
             ? saved.error.message
             : "The plan could not be saved. Try again.",
       );
-    } else onClose();
+    } else {
+      draft.settle(null);
+      const current = sidebar.get().planTarget;
+      if (current?.kind === target.kind && current.id === target.id) onClose();
+    }
   };
   return (
     <form
@@ -250,8 +248,7 @@ export function ManuscriptPlan({
           <input
             value={title}
             onChange={(e) => {
-              setRename({ from: original?.title ?? "", to: e.target.value });
-              setProblem("");
+              draft.type(original?.title ?? "", e.target.value);
             }}
           />
         </label>
