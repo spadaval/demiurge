@@ -57,5 +57,6 @@ In `app/src/workspace/writing.ts` (lines 90–92), any `body.kind === "problem"`
 ## Finding 4: Useful: `Retry saves` and `Refresh` buttons have no spacing between them
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in e67b400f and verified in 2-vw03. Chromium measured a seven-pixel gap and both controls at least 44 pixels high at all three widths.
 
 In `app/src/app/world-home-page.tsx` (lines 513–535) and `app/src/app/styles.css` (lines 6127–6144), `Retry saves` and `Refresh` render as sibling `inline-flex` `.button` elements inside `.home-manuscript` with no wrapper flex gap or margin, so their borders sit flush against each other horizontally and when wrapped on narrow viewports. Grouping the action buttons in a wrapping flex container with a small gap would keep both 44px targets visually distinct.
