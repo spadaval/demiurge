@@ -14,6 +14,7 @@ blocked_by:
 - worldcrafter-70wn
 implementers:
 - thread:delegated-task:command%3Amcp%3A8067ad24-24d6-46c2-859b-e8045ad0d0a8%3Adelegate-task%3Ad8471a35-485d-4508-b6a0-0cebb1ddbd47
+- mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
 trivial: null
 caused_by: worldcrafter-rmce
