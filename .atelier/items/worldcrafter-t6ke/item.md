@@ -139,3 +139,4 @@ services, merge or push. The lead handles integration trials and landing.
 
 - 1-w332.1: fixed in d3423004d1f187c9be9feb626bfaf61d98095862
 - 1-w332.2: fixed in d3423004d1f187c9be9feb626bfaf61d98095862
+- 1-w332.3: fixed in d3423004d1f187c9be9feb626bfaf61d98095862
