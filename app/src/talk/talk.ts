@@ -22,6 +22,7 @@ import {
   type AgentScope,
   buildContextPacket,
   type ContextPacket,
+  packetText,
   type ScopeError,
 } from "../agent/context";
 import {
@@ -51,13 +52,16 @@ import {
   type AgentEvent,
   type Complete,
   createAgentRunner,
+  type RunOptions,
   type RunOutcome,
 } from "../agent/runner";
 import { mergeSampler } from "../llm/client";
 import type { ChatMessage, Fetch, Sampler } from "../llm/types";
 import type { StorageAdapter, StorageError } from "../storage/types";
+import { parseRef } from "../story/refs";
 import { loadStory, type StoryStoreError } from "../story/store";
-import type { Story } from "../story/story";
+import { refExists, resolveRef, type Story } from "../story/story";
+import { activeStory, inTrash, trashedDocuments } from "../story/trash";
 import {
   type LoadTopicError,
   listTopics,
@@ -79,6 +83,8 @@ import {
 import {
   agentScope,
   findTopicPrompt,
+  passageStale,
+  sameScope,
   TOPIC_PROMPT_HEADING,
   topicPrompt,
   topicScopeProblem,
@@ -126,12 +132,12 @@ export type TalkError =
   /** A turn is running in this topic. */
   | { kind: "turn_running"; id: string }
   /** The topic's last turn stopped before the model answered: resume it. */
-  | { kind: "turn_stopped"; id: string; reason: StopReason }
+  | { kind: "turn_stopped"; id: string; reason: TurnStop["reason"] }
   | { kind: "topic_exists"; id: string };
 
 /** Why the model's turn stopped before it answered, when it did. */
 export type TurnStop = {
-  reason: StopReason;
+  reason: StopReason | "unanswered";
   /** The failed model call's message, for `model_error`. */
   error: string | null;
 };
@@ -240,6 +246,14 @@ export interface Talk {
   ): ResultAsync<NextTurnRequest, TalkError>;
 }
 
+function detachedPassage(story: Story, scope: TopicScope): boolean {
+  return (
+    scope.kind === "passage" &&
+    story.scenes.find((s) => s.id === scope.scene)?.documentId !==
+      scope.documentId
+  );
+}
+
 /** The agent session a topic's turns run in. */
 export const topicSessionId = (topic: string) => `talk-${topic}`;
 
@@ -339,12 +353,20 @@ function runText(steps: readonly AgentStep[]): string {
     .join("\n\n");
 }
 
+// Shared by every Talk instance on an adapter, including both panes.
+const adapterRuns = new WeakMap<StorageAdapter, Set<string>>();
+const adapterQueues = new WeakMap<
+  StorageAdapter,
+  Map<string, Promise<unknown>>
+>();
+
 export function createTalk(options: TalkOptions): Talk {
   const { storage } = options;
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const defaults = options.defaults ?? memoryDefaults();
-  const running = new Set<string>();
+  const running = adapterRuns.get(storage) ?? new Set<string>();
+  adapterRuns.set(storage, running);
 
   /** Runs `work` unless a turn of `id` is running. */
   function exclusive<T>(
@@ -403,7 +425,9 @@ export function createTalk(options: TalkOptions): Talk {
     return ok({ reason: stopped, error });
   }
 
-  const queues = new Map<string, Promise<unknown>>();
+  const queues =
+    adapterQueues.get(storage) ?? new Map<string, Promise<unknown>>();
+  adapterQueues.set(storage, queues);
 
   /**
    * Runs `work` after every earlier write of topic `id` has finished, so two
@@ -493,8 +517,10 @@ export function createTalk(options: TalkOptions): Talk {
     if (
       session.next !== "user" ||
       run === 0 ||
-      last?.role !== "assistant" ||
-      "tool_calls" in last
+      !(
+        (last?.role === "assistant" && !("tool_calls" in last)) ||
+        (last?.role === "tool" && session.runs.at(-1)?.endedByRemoval)
+      )
     ) {
       return ok(undefined);
     }
@@ -503,6 +529,16 @@ export function createTalk(options: TalkOptions): Talk {
     if (stored.value === null || stored.value.answered >= run) {
       return ok(undefined);
     }
+    if (
+      stored.value.pending &&
+      (stored.value.pending.run !== run ||
+        stored.value.pending.messageId !== session.runs.at(-1)?.messageId)
+    )
+      return err({
+        kind: "invalid_scope",
+        message:
+          "The finished answer does not match this saved question. Restore a consistent backup before retrying.",
+      });
     const steps = await runSteps(session, run);
     if (steps.isErr()) return err(steps.error);
     const final = steps.value.at(-1);
@@ -531,11 +567,15 @@ export function createTalk(options: TalkOptions): Talk {
         index,
         author,
         body: runText(steps.value),
+        ...(session.runs.at(-1)?.endedByRemoval
+          ? { endedByRemoval: true }
+          : {}),
         calls: steps.value.flatMap((step) => step.calls.map(turnCall)),
         createdAt: at,
       };
+      const { pending: _pending, ...answered } = topic;
       return ok({
-        topic: { ...topic, messages: index, answered: run, updatedAt: at },
+        topic: { ...answered, messages: index, answered: run, updatedAt: at },
         messages: [message],
       });
     });
@@ -557,7 +597,14 @@ export function createTalk(options: TalkOptions): Talk {
     if (log.isErr()) return err(log.error);
     const stop = await sessionStop(log.value.topic);
     if (stop.isErr()) return err(stop.error);
-    return ok({ ...log.value, stop: stop.value });
+    return ok({
+      ...log.value,
+      stop:
+        stop.value ??
+        (log.value.topic.pending
+          ? { reason: "unanswered", error: null }
+          : null),
+    });
   }
 
   /** Records the model's answer when the run is done, and reports the turn. */
@@ -596,18 +643,23 @@ export function createTalk(options: TalkOptions): Talk {
   ): Promise<Result<TurnOutcome, TalkError>> {
     const agent = runner(model);
     const id = fresh.id;
-    let session = fresh.session;
-    if (session === null) {
-      const sessionId = topicSessionId(id);
-      // A session left by a first turn whose topic failed to save is reused:
-      // it holds no message yet, since the session starts before the save.
-      const left = await storage.agentRecords.load(sessionRecordId(sessionId));
-      if (left.isOk()) {
-        session = sessionId;
-      } else if (left.error.kind !== "not_found") {
-        return err(left.error);
-      }
-    }
+    const { edits, ...options } = run;
+    // Check before creating a session, applying defaults or consuming the draft.
+    // A failed first topic write may already have saved its empty session.
+    const existing = await loadSession(fresh.session ?? topicSessionId(id));
+    if (existing.isErr()) return err(existing.error);
+    const packet =
+      edits?.context === undefined
+        ? await buildContextPacket(storage, agentScope(fresh.scope))
+        : ok(edits.context.packet);
+    if (packet.isErr()) return err(packet.error);
+    const context = edits?.context ?? {
+      packet: packet.value,
+      text: packetText(packet.value),
+    };
+    const allowed = await safeContext(fresh, existing.value, context.packet);
+    if (allowed.isErr()) return err(allowed.error);
+    let session = existing.value?.id ?? fresh.session;
     if (session === null) {
       const story = await loadStory(storage);
       if (story.isErr()) return err(story.error);
@@ -633,11 +685,20 @@ export function createTalk(options: TalkOptions): Talk {
     const sessionId = session;
     // The writer's edits are applied before their message is stored, so a
     // refused default or session change stores nothing and can be sent again.
-    const { edits, ...options } = run;
     if (edits !== undefined && Object.keys(edits).length > 0) {
       const prepared = await prepare(sessionId, fresh, model, edits);
       if (prepared.isErr()) return err(prepared.error);
     }
+    const preparedSession = await loadSession(sessionId);
+    if (preparedSession.isErr()) return err(preparedSession.error);
+    if (preparedSession.value === null)
+      return err({ kind: "no_session", id: sessionId });
+    const nextRun = preparedSession.value.runs.length + 1;
+    const request = {
+      systemPrompt: preparedSession.value.systemPrompt,
+      model: preparedSession.value.model ?? null,
+      sampler: preparedSession.value.sampler ?? null,
+    };
     const at = now();
     const saved = await commit(id, (stored) => {
       const base = stored ?? fresh;
@@ -653,16 +714,240 @@ export function createTalk(options: TalkOptions): Talk {
         createdAt: at,
       };
       return ok({
-        topic: { ...base, session: sessionId, messages: index, updatedAt: at },
+        topic: {
+          ...base,
+          session: sessionId,
+          messages: index,
+          updatedAt: at,
+          pending: {
+            messageId: message.id,
+            run: nextRun,
+            request,
+            context,
+          },
+        },
         messages: [message],
       });
     });
     if (saved.isErr()) return err(saved.error);
-    const context = edits?.context;
-    const outcome = await agent.send(sessionId, text, {
-      ...options,
-      ...(context === undefined ? {} : { context }),
-    });
+    return recover(id, model, options);
+  }
+
+  /** Recheck current subject and every saved packet before reusing conversation history.
+   * Ordinary edits are allowed: only loss of a structured source or passage refuses recovery. */
+  async function safe(
+    topic: Topic,
+    session: AgentSession,
+  ): Promise<Result<void, TalkError>> {
+    const current = await loadTopicRecord(storage, topic.id);
+    if (current.isErr()) return err(current.error);
+    if (
+      !current.value ||
+      current.value.status !== "open" ||
+      !sameScope(current.value.scope, topic.scope) ||
+      current.value.session !== topic.session ||
+      JSON.stringify(current.value.pending) !== JSON.stringify(topic.pending)
+    )
+      return err({
+        kind: "invalid_scope",
+        message:
+          "This discussion changed or closed. Reopen it from the active world before trying again.",
+      });
+    return safeContext(topic, session, topic.pending?.context.packet);
+  }
+
+  async function safeContext(
+    topic: Topic,
+    session: AgentSession | null,
+    packet?: ContextPacket,
+  ): Promise<Result<void, TalkError>> {
+    const loaded = await loadStory(storage);
+    if (loaded.isErr()) return err(loaded.error);
+    const story = activeStory(loaded.value);
+    const problem = topicScopeProblem(story, topic.scope);
+    if (problem)
+      return err({
+        kind: "invalid_scope",
+        message: `${problem}. Restore the subject from Trash before trying again.`,
+      });
+    if (topic.scope.kind === "passage") {
+      const scope = topic.scope;
+      const doc = await storage.documents.load(scope.documentId);
+      if (doc.isErr() && doc.error.kind !== "not_found") return err(doc.error);
+      if (
+        detachedPassage(story, scope) ||
+        doc.isErr() ||
+        passageStale(doc.value.content, scope)
+      )
+        return err({
+          kind: "invalid_scope",
+          message:
+            "The passage changed or moved. Restore the original passage or start a new discussion from the current scene.",
+        });
+    }
+    // A hard-deleted fact or drive isn't in Trash. Checking every old
+    // reference for existence would block the tool that just deleted it.
+    if (!loaded.value.trash?.length) return ok(undefined);
+    const hiddenDocs = trashedDocuments(loaded.value);
+    const hidden = (source: string) => {
+      if (source.startsWith("document:"))
+        return hiddenDocs.has(source.slice(9));
+      const ref = parseRef(source);
+      if (ref.isErr()) return true;
+      // Resolve against the canonical graph: activeStory omits aliases to Trash.
+      const target = resolveRef(loaded.value, ref.value);
+      return (
+        inTrash(loaded.value, target) ||
+        (refExists(loaded.value, target) && !refExists(story, target))
+      );
+    };
+    if (
+      session?.messages.some((m) => m.role === "tool") &&
+      (!session.toolSources || session.toolSources.some(hidden))
+    ) {
+      return err({
+        kind: "invalid_scope",
+        message:
+          "This discussion's saved tool results may include writing in Trash. Restore it or start a new discussion before sending.",
+      });
+    }
+    const packets = [
+      ...(session?.runs.map((r) => r.context) ?? []),
+      ...(packet ? [packet] : []),
+    ];
+    for (const packet of packets) {
+      if (packet.sources) {
+        if (packet.sources.some(hidden))
+          return err({
+            kind: "invalid_scope",
+            message:
+              "This discussion's saved context includes writing in Trash. Restore it or start a new discussion before sending.",
+          });
+      } else {
+        // Old packets have no identity provenance. Never guess it from labels or prose.
+        const fresh = await buildContextPacket(storage, packet.scope);
+        if (fresh.isErr()) return err(fresh.error);
+        if (packetText(fresh.value) !== packetText(packet))
+          return err({
+            kind: "invalid_scope",
+            message:
+              "This older turn's saved context cannot be verified after changes to Trash. Restore the original context or start a new discussion. The saved question is kept.",
+          });
+      }
+    }
+    return ok(undefined);
+  }
+
+  /** Identity and run position, rather than text equality, decide what remains to do. */
+  async function recover(
+    id: string,
+    model: TalkModel | null,
+    run: TurnOptions,
+  ): Promise<Result<TurnOutcome, TalkError>> {
+    const stored = await loadTopicRecord(storage, id);
+    if (stored.isErr()) return err(stored.error);
+    if (!stored.value) return err({ kind: "no_topic", id });
+    const topic = stored.value;
+    // Attaching a finished answer is entirely local, including when no provider is configured.
+    const reconciled = await reconcile(topic, model);
+    if (reconciled.isErr()) return err(reconciled.error);
+    const current = await loadTopicRecord(storage, id);
+    if (current.isErr()) return err(current.error);
+    if (!current.value) return err({ kind: "no_topic", id });
+    const loaded = await loadSession(
+      current.value.session ?? topicSessionId(id),
+    );
+    if (loaded.isErr()) return err(loaded.error);
+    if (!loaded.value)
+      return err({ kind: "no_session", id: topicSessionId(id) });
+    const session = loaded.value;
+    const pending = current.value.pending;
+    if (!pending && session.next === "user") {
+      const shown = await view(id);
+      if (shown.isErr()) return err(shown.error);
+      const { stop, ...log } = shown.value;
+      return ok({ log, stop, status: "done" });
+    }
+    if (current.value.status !== "open")
+      return err({ kind: "topic_closed", id, status: current.value.status });
+    if (!model) return err({ kind: "no_model" });
+    const valid = await safe(current.value, session);
+    if (valid.isErr()) return err(valid.error);
+    const currentTopic = current.value;
+    const validate = (live: AgentSession) =>
+      new ResultAsync(safe(currentTopic, live)).mapErr(
+        (error): AgentError => ({
+          kind: "not_ready",
+          id: session.id,
+          message: describeTalkError(error),
+        }),
+      );
+    // A passage maps to a scene for the runner, but losing the document
+    // also removes the subject. End before another tool or provider call.
+    const endsTurnAfterEdit: RunOptions["endsTurnAfterEdit"] = (
+      after,
+      result,
+    ) =>
+      result.changes.some(
+        (change) => change.kind === "trash" && change.after !== null,
+      ) ||
+      topicScopeProblem(after, currentTopic.scope) !== undefined ||
+      detachedPassage(after, currentTopic.scope);
+    const agent = runner(model);
+    if (
+      pending &&
+      (session.systemPrompt !== pending.request.systemPrompt ||
+        (session.model ?? null) !== pending.request.model ||
+        JSON.stringify(session.sampler ?? null) !==
+          JSON.stringify(pending.request.sampler))
+    ) {
+      const configured = await agent.configure(session.id, pending.request);
+      if (configured.isErr()) return err(configured.error);
+    }
+    let outcome: Result<RunOutcome, TalkError>;
+    if (pending && session.runs.length < pending.run) {
+      if (session.runs.length !== pending.run - 1 || session.next !== "user")
+        return err({
+          kind: "invalid_scope",
+          message:
+            "This turn no longer matches its saved session. Restore a consistent backup before retrying.",
+        });
+      const log = await loadTopic(storage, id);
+      if (log.isErr()) return err(log.error);
+      const message = log.value.messages.find(
+        (m) => m.id === pending.messageId && m.author.kind === "human",
+      );
+      if (!message)
+        return err({
+          kind: "invalid_scope",
+          message:
+            "The saved question is missing. Restore a consistent backup before retrying.",
+        });
+      outcome = await agent.send(session.id, message.body, {
+        ...run,
+        context: pending.context,
+        messageId: pending.messageId,
+        validate,
+        endsTurnAfterEdit,
+      });
+    } else {
+      if (
+        pending &&
+        (session.runs.length !== pending.run ||
+          session.runs.at(-1)?.messageId !== pending.messageId)
+      )
+        return err({
+          kind: "invalid_scope",
+          message:
+            "This turn no longer matches its saved run. Restore a consistent backup before retrying.",
+        });
+      outcome = await agent.resume(session.id, {
+        ...run,
+        retryCancelled: !!pending,
+        validate,
+        endsTurnAfterEdit,
+      });
+    }
     if (outcome.isErr()) return err(outcome.error);
     return finish(id, model, outcome.value);
   }
@@ -824,38 +1109,15 @@ export function createTalk(options: TalkOptions): Talk {
         if (stop.value !== null) {
           return err({ kind: "turn_stopped", id, reason: stop.value.reason });
         }
+        if (topic.pending)
+          return err({ kind: "turn_stopped", id, reason: "unanswered" });
         return take(topic, text, model.value, run);
       });
     },
 
     resume(id, run = {}) {
       return exclusive(id, async () => {
-        const model = modelNow();
-        if (model.isErr()) return err(model.error);
-        const stored = await loadTopicRecord(storage, id);
-        if (stored.isErr()) return err(stored.error);
-        const topic = stored.value;
-        if (topic === null) return err({ kind: "no_topic", id });
-        if (topic.status !== "open") {
-          return err({ kind: "topic_closed", id, status: topic.status });
-        }
-        const stop = await sessionStop(topic);
-        if (stop.isErr()) return err(stop.error);
-        if (stop.value === null) {
-          // Nothing to go on with: record an answer a failed save left out.
-          const reconciled = await reconcile(topic, model.value);
-          if (reconciled.isErr()) return err(reconciled.error);
-          const shown = await view(id);
-          if (shown.isErr()) return err(shown.error);
-          const { stop: none, ...log } = shown.value;
-          return ok({ log, status: "done", stop: none });
-        }
-        const outcome = await runner(model.value).resume(
-          topic.session ?? topicSessionId(id),
-          run,
-        );
-        if (outcome.isErr()) return err(outcome.error);
-        return finish(id, model.value, outcome.value);
+        return recover(id, options.model(), run);
       });
     },
 

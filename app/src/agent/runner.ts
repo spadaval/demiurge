@@ -43,6 +43,7 @@ import type {
 } from "../llm/types";
 import type { StorageAdapter } from "../storage/types";
 import { loadStory } from "../story/store";
+import type { Story } from "../story/story";
 import {
   executeStoryToolCall,
   STORY_TOOLS,
@@ -142,6 +143,10 @@ export type AgentEvent =
   | { kind: "call"; step: number; call: StepCall };
 
 export type RunOptions = {
+  /** Recheck the caller’s durable scope before every provider or tool call. */
+  validate?: (session: AgentSession) => ResultAsync<void, AgentError>;
+  /** Check the caller's full scope inside the mutation transaction, before saving the next step. */
+  endsTurnAfterEdit?: (after: Story, result: StoryToolRun) => boolean;
   /** Aborting cancels the run. */
   signal?: AbortSignal;
   /**
@@ -153,6 +158,7 @@ export type RunOptions = {
 };
 
 export type MessageOptions = RunOptions & {
+  messageId?: string;
   /**
    * The context to send instead of a fresh packet: `packet`, assembled for
    * this session's scope and shown to the writer, and `text`, the packet as
@@ -174,6 +180,8 @@ export type SessionChanges = {
 };
 
 export type ResumeOptions = RunOptions & {
+  /** Explicit recovery of a cancelled discussion run, without another user message. */
+  retryCancelled?: boolean;
   /**
    * When the model's calls wait (for approval, or after a pause between
    * them): refuse the ones not run yet, with this reason, instead of running
@@ -381,6 +389,7 @@ function prepareAnswer(
   at: number,
   finishedAt: number,
   run: StoryToolRun,
+  endLocally = false,
 ) {
   const answered: StepCall = {
     call,
@@ -403,11 +412,42 @@ function prepareAnswer(
     updatedAt: finishedAt,
     next: unanswered(messages).length === 0 ? "model" : "tools",
   };
+  if (session.toolSources !== undefined && run.sources)
+    next.toolSources = [...new Set([...session.toolSources, ...run.sources])];
   const updated: AgentStep = {
     ...step,
     calls: [...step.calls, answered],
     finishedAt,
   };
+  // Returning to the provider would replay the very material the discussion
+  // just removed. Finish locally in the same batch as the marker and trace.
+  const last = session.runs.at(-1);
+  if (last && endLocally) {
+    next.runs = [
+      ...session.runs.slice(0, -1),
+      { ...last, endedByRemoval: true },
+    ];
+    for (const other of unanswered(messages)) {
+      const result = refusedCall(
+        other,
+        "removed_context",
+        "This call did not run because the previous edit removed discussion material.",
+      );
+      messages.push({
+        role: "tool",
+        tool_call_id: other.id,
+        content: storyToolResultContent(result),
+      });
+      updated.calls.push({
+        call: other,
+        result,
+        changes: [],
+        at: finishedAt,
+        finishedAt,
+      });
+    }
+    next.next = "user";
+  }
   return { session: next, step: updated, answered };
 }
 
@@ -545,6 +585,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const index = session.runs.length + 1;
       const at = now();
       session.runs.push({
+        ...(run.messageId === undefined ? {} : { messageId: run.messageId }),
         index,
         message,
         context: packet,
@@ -594,6 +635,13 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const loaded = await loadSession(id);
       if (loaded.isErr()) return err(loaded.error);
       const session = loaded.value;
+      if (
+        session.next === "user" &&
+        run.retryCancelled &&
+        session.runs.length > 0
+      ) {
+        session.next = "model";
+      }
       if (session.next === "user") {
         return err({
           kind: "not_ready",
@@ -660,6 +708,10 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     run: RunOptions,
     runIndex: number,
   ): Promise<Result<RunOutcome, AgentError>> {
+    // Start tracking even on a resumed discussion, but never certify an
+    // earlier transcript containing tool results without source identities.
+    if (run.validate && !session.messages.some((m) => m.role === "tool"))
+      session.toolSources = [];
     const binding = bindings[session.role];
     // The session's model, if it has one, goes to the binding's server.
     const profile =
@@ -718,6 +770,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         return saved.isErr() ? err(saved.error) : ok(outcome("done"));
       }
       if (run.shouldPause?.()) return stop("paused");
+      const valid = await run.validate?.(session);
+      if (valid?.isErr()) return err(valid.error);
+      if (signal?.aborted) return cancel();
 
       if (session.next === "model") {
         if (modelCalls >= session.maxSteps) return stop("step_limit");
@@ -760,6 +815,20 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           startedAt,
           finishedAt: now(),
         };
+        // A provider may finish after Stop even when it ignores AbortSignal.
+        // Keep the interrupted step, but never append its late answer or tools.
+        if (signal?.aborted) {
+          step.response = {
+            ok: false,
+            error: {
+              kind: "aborted",
+              message: "The writer stopped this request",
+            },
+          };
+          session.steps = index;
+          touch(step);
+          return cancel();
+        }
         session.steps = index;
         delete session.executionId;
         touch(step);
@@ -839,6 +908,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       for (const call of waiting) {
         if (signal?.aborted) return cancel();
         if (run.shouldPause?.()) return stop("paused");
+        const valid = await run.validate?.(session);
+        if (valid?.isErr()) return err(valid.error);
+        if (signal?.aborted) return cancel();
         // Run the call with the arguments the model wrote, so a broken
         // argument text is refused with what was wrong with it.
         const position =
@@ -853,8 +925,16 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         // answer if the story transaction aborts.
         const currentStep = step;
         let prepared: ReturnType<typeof prepareAnswer> | undefined;
-        const log = (run: StoryToolRun) => {
-          prepared = prepareAnswer(session, currentStep, call, at, now(), run);
+        const log = (toolRun: StoryToolRun, after: Story) => {
+          prepared = prepareAnswer(
+            session,
+            currentStep,
+            call,
+            at,
+            now(),
+            toolRun,
+            run.endsTurnAfterEdit?.(after, toolRun),
+          );
           return [sessionRecord(prepared.session), stepRecord(prepared.step)];
         };
         const ran = offered.names.has(call.function.name)
@@ -871,6 +951,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         Object.assign(session, answer.session);
         Object.assign(step, answer.step);
         onEvent?.({ kind: "call", step: step.index, call: answer.answered });
+        if (answer.session.next === "user") return ok(outcome("done"));
       }
       session.next = "model";
     }

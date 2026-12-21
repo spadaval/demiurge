@@ -318,21 +318,20 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       : ok(edits.value);
   }
 
-  /**
-   * A writer's message was stored. When its turn ran, its edits went with
-   * it and the next turn starts fresh. When the turn failed before it ran,
-   * the session may hold the prompt and model edits now (they were applied
-   * first), so the request is read again and what isn't in it yet, such as
-   * an edited context, stays the writer's.
-   */
-  function nextAfter(id: string, ran: boolean) {
-    if (ran) {
-      nextReads.delete(id);
-      setIn(nextTurns, id, undefined);
-      if (slips.get().get(id)?.kind === "next") void loadNext(id);
-    } else if (nextTurns.get().has(id)) {
-      void loadNext(id);
-    }
+  // The composer stays editable during a send. A refusal returns both
+  // pieces to the writer for review, without sending either automatically.
+  function restoreQuestion(id: string, message: string) {
+    const next = unsent.get().get(id)?.text;
+    setUnsent(id, { text: next ? `${message}\n\n${next}` : message });
+  }
+
+  /** The question owns the submitted edits as soon as it commits, even
+   * if the runner never started. A retry consumes no new draft. */
+  function nextAfter(id: string, submitted: NextTurn | undefined) {
+    if (nextTurns.get().get(id) !== submitted) return;
+    nextReads.delete(id);
+    setIn(nextTurns, id, undefined);
+    if (slips.get().get(id)?.kind === "next") void loadNext(id);
   }
 
   const setIn = <T>(
@@ -434,19 +433,22 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     };
     const outcome = await command({ signal: controller.signal, onEvent });
     controllers.delete(id);
-    setIn(running, id, undefined);
+    // Keep Send and Retry locked through reconciliation. Another question
+    // here would change the message count used to settle this submission.
+    let view: TopicView | undefined;
     if (outcome.isOk()) {
       const { log, stop } = outcome.value;
-      setIn(views, id, { ...log, stop });
+      view = { ...log, stop };
     } else {
       fail(id, outcome.error);
-      // Shows what was stored before the failure. A new topic may have
-      // nothing stored, and the turn's error is the one to show.
+      // A failed write may have committed. Keep the original error if
+      // this was the first question and there is no stored topic to open.
       const loaded = await talk.load(id);
-      if (loaded.isOk()) setIn(views, id, loaded.value);
+      if (loaded.isOk()) view = loaded.value;
     }
-    // A turn may have changed the bible, and the topic list's order.
     await refresh();
+    if (view) setIn(views, id, view);
+    setIn(running, id, undefined);
     return outcome.isOk();
   }
 
@@ -480,8 +482,10 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     unsent,
     setUnsent,
     async start(id, title, message) {
+      if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
       if (scope === undefined) return false;
+      const submitted = nextTurns.get().get(id);
       const edits = editsFor(id);
       if (edits.isErr()) {
         setIn(errors, id, edits.error);
@@ -497,22 +501,27 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
           ),
         message,
       );
-      if (topics.get().some((topic) => topic.id === id)) {
+      if (
+        views.get().has(id) ||
+        topics.get().some((topic) => topic.id === id)
+      ) {
         // Stored once it got that far, whatever the turn came to.
         setIn(drafts, id, undefined);
-        nextAfter(id, done);
+        nextAfter(id, submitted);
         // The title is the topic's now; text typed during the turn is the
         // writer's next message, so it stays.
         setUnsent(id, { title: "" });
       } else {
         // Nothing was stored: the writer's text stays theirs to send.
-        setUnsent(id, { text: message });
+        restoreQuestion(id, message);
       }
       return done;
     },
     async send(id, message) {
+      if (running.get().has(id)) return false;
       const sent = () => views.get().get(id)?.topic.messages ?? 0;
       const before = sent();
+      const submitted = nextTurns.get().get(id);
       const edits = editsFor(id);
       if (edits.isErr()) {
         setIn(errors, id, edits.error);
@@ -529,12 +538,17 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         message,
       );
       // Not stored: the writer's text and edits stay theirs to send.
-      if (sent() <= before) setUnsent(id, { text: message });
-      else nextAfter(id, done);
+      if (sent() <= before) restoreQuestion(id, message);
+      else nextAfter(id, submitted);
       return done;
     },
     async resume(id) {
       await turn(id, (run) => talk.resume(id, run));
+      if (
+        slips.get().get(id)?.kind === "next" &&
+        !nextEdited(nextTurns.get().get(id))
+      )
+        await loadNext(id);
     },
     stop(id) {
       controllers.get(id)?.abort();

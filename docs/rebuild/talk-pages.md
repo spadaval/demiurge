@@ -72,6 +72,12 @@ type TalkAuthor =
 
 type Topic = {
   id: string;
+  pending?: {
+    messageId: string;         // durable question, not its text
+    run: number;              // reserved agent run position
+    request: { systemPrompt: string; model: string | null; sampler: Sampler | null };
+    context: { packet: ContextPacket; text: string };
+  };
   title: string;
   scope: TopicScope;
   status: "open" | "resolved" | "archived";
@@ -91,7 +97,17 @@ type TalkMessage = {
 };
 ```
 
-A topic's turns run through the story agent runner (`docs/rebuild/story-agent.md`) as one `plan` session per topic, in the agent scope its scope maps to (a passage's model sees its scene, and the passage is quoted in the topic's prompt). A session started on a topic that already has turns (one the model raised) takes them up as its conversation. The full request, tool arguments and results stay in the agent records; a message keeps a reference to them and a one-line summary of each call. A model message is recorded from the run's stored steps, and `answered` says which run it was, so an answer whose save failed is recorded on the next load, send or Try again, once. Every write of a topic goes through one queue per topic, so a rename during a turn isn't lost. A topic whose passage goes stale (its words are no longer all there, in the same blocks, at the same occurrence: `talk/passage.ts`) falls back to the scene.
+A topic's turns run through the story agent runner (`docs/rebuild/story-agent.md`) as one `plan` session per topic, in the agent scope its scope maps to (a passage's model sees its scene, and the passage is quoted in the topic's prompt). A session started on a topic that already has turns (one the model raised) takes them up as its conversation. The full request, tool arguments and results stay in the agent records; a message keeps a reference to them and a one-line summary of each call. A model message is recorded from the run's stored steps, and `answered` says which run it was. The question and `pending` recovery record commit together before the run starts. The pending record also snapshots the edited prompt, model override and sampler, so later session configuration cannot retarget a saved turn. Its run saves the durable `messageId`. A retry checks that identity and the reserved run position, starts the missing run with its saved packet and edited context, resumes an interrupted run, or attaches its finished answer. Answer attachment and removal of `pending` commit together. Failures before commit and lost acknowledgements after commit can both be retried without copying the question or attaching a second answer. Identical questions sent after an answer remain independent messages. These are local storage guarantees; a request whose acknowledgement was lost may have reached the provider.
+
+No request is sent by load. Loading may reconcile a finished answer locally, including offline without a configured provider. Stop keeps a recoverable unanswered question and offers Try again. A late provider answer after Stop is discarded. An explicit retry continues that same run, including recorded tool results, rather than appending its question again. The app holds Send while a saved turn awaits retry, and keeps newer typing. All Talk instances on one adapter share the per-topic run exclusion and write queue, so a rename and rapid sends from two panes cannot overwrite each other.
+
+Talk checks the active subject, passage and saved sources before it takes the writer's message. It checks again against the running session before each tool and provider call, including resumed calls. A refused first send leaves the draft intact. A refusal after a question has committed preserves the pending turn. That turn already owns its request edits. Retrying uses those edits and leaves the next message's edits alone.
+
+The saved context includes the identities of connected records and documents. A World discussion tracks both the member and the group named in a membership contradiction, even when no scene mentions either one. The session also keeps the union of sources for its tool results outside the provider messages. Focused lookups follow record links. Text searches, broad reports and edit reports conservatively cover the active owners they could include. Moving even an indirectly linked source to Trash can require restoring it or starting a fresh discussion. Folds resolve through the canonical aliases. Ordinary field edits and deleting a fact or drive outside the subject do not require restoration. Older packets are compared with a fresh rendering when there is material in Trash. Older tool transcripts without source identities cannot be checked with material in Trash, so they stay readable but cannot be resent until it is restored.
+
+Tool permissions and approval settings are unchanged. When a discussion tool removes its own subject, detaches the quoted passage from its scene or moves writing to Trash, the edit, tool result, refusals of any remaining calls and local end of the run commit together. The topic attaches the trace without sending the removed material back for a closing reply. A lost acknowledgement is recoverable from this same saved run. The notice explaining the local stop is separate from model text.
+
+A passage whose words have gone still appears at the scene's end in the Notes layer. That visual fallback does not authorize resending its saved quote.
 
 The World inbox (`app/src/talk/inbox.ts`) is every open topic a model started, newest first, then the contradictions the story keeps (`storyContradictions`).
 

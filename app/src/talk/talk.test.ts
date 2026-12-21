@@ -407,7 +407,7 @@ describe("a topic with the model", () => {
     controller.abort();
     const outcome = await value(running);
     expect(outcome.status).toBe("cancelled");
-    expect(outcome.stop).toBeNull();
+    expect(outcome.stop?.reason).toBe("unanswered");
     expect(outcome.log.messages.map((m) => m.author.kind)).toEqual(["human"]);
   });
 });

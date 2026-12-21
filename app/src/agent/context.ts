@@ -20,7 +20,11 @@ import { activeStory } from "../story/trash";
 import { errAsync, type Result, type ResultAsync } from "neverthrow";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import {
-  contradictionsQuery,
+  type Contradiction,
+  storyContradictions,
+} from "../story/contradictions";
+import {
+  contradictionReport,
   listQuery,
   readerOrderQuery,
   scenesQuery,
@@ -28,6 +32,7 @@ import {
   touchesQuery,
 } from "../story/queries";
 import { formatRef, parseRef } from "../story/refs";
+import { linkedSources } from "../story/sources";
 import { loadStory, type StoryStoreError } from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
@@ -44,6 +49,8 @@ export type ContextSection = { title: string; lines: string[] };
 export type ContextPacket = {
   scope: AgentScope;
   sections: ContextSection[];
+  /** Structured identities whose saved information may accompany a retry. */
+  sources?: string[];
 };
 
 /** The scope names a scene or record the bible doesn't have. */
@@ -85,6 +92,7 @@ export function buildContextPacket(
     .andThen((story) => {
       const problem = scopeProblem(story, scope);
       if (problem !== undefined) return errAsync(problem);
+      const findings = scope.kind === "world" ? storyContradictions(story) : [];
       // The editor supplies its own window for writing. A saved word count
       // can be stale and changes the prefix before the rest of the bible.
       return storedProse(storage, story, {
@@ -93,7 +101,8 @@ export function buildContextPacket(
         .mapErr((error): ContextError => error)
         .map((prose) => ({
           scope,
-          sections: sections(story, prose, scope).filter(
+          sources: contextSources(story, scope, findings),
+          sections: sections(story, prose, scope, findings).filter(
             (section) =>
               scope.kind !== "scene" ||
               ((options.prose !== false ||
@@ -165,10 +174,11 @@ function sections(
   story: Story,
   prose: StoredProse,
   scope: AgentScope,
+  findings: readonly Contradiction[],
 ): ContextSection[] {
   switch (scope.kind) {
     case "world":
-      return worldSections(story);
+      return worldSections(story, findings);
     case "scene":
       return sceneSections(story, prose, scope.scene);
     case "record":
@@ -178,7 +188,10 @@ function sections(
 
 const orNone = (lines: string[]) => (lines.length === 0 ? ["(none)"] : lines);
 
-function worldSections(story: Story): ContextSection[] {
+function worldSections(
+  story: Story,
+  findings: readonly Contradiction[],
+): ContextSection[] {
   return [
     { title: "Premise", lines: [story.premise.trim() || "(none yet)"] },
     {
@@ -189,7 +202,7 @@ function worldSections(story: Story): ContextSection[] {
       title: "Open questions",
       lines: orNone(listQuery(story, "open-question").lines),
     },
-    { title: "Contradictions", lines: contradictionsQuery(story).lines },
+    { title: "Contradictions", lines: contradictionReport(findings).lines },
   ];
 }
 
@@ -267,4 +280,49 @@ function recordSections(
       lines: linesOf(scenesQuery(story, ref)),
     },
   ];
+}
+
+/** Follow structured story links, never names or text, to retain visibility provenance.
+ * A connected record may supply a label in a query even when not shown in full. */
+function contextSources(
+  story: Story,
+  scope: AgentScope,
+  findings: readonly Contradiction[],
+): string[] {
+  const refs = new Set<string>();
+  const add = (ref: Ref) => refs.add(formatRef(ref));
+  if (scope.kind === "record") {
+    const ref = parseRef(scope.ref);
+    if (ref.isOk()) add(resolveRef(story, ref.value));
+    const scenes = ref.isOk() ? scenesQuery(story, ref.value) : null;
+    if (scenes?.isOk())
+      for (const s of scenes.value.data) add({ kind: "scene", id: s.scene });
+  } else {
+    const end =
+      scope.kind === "world"
+        ? story.scenes.length
+        : story.scenes.findIndex((s) => s.id === scope.scene) + 1;
+    for (const s of story.scenes.slice(0, end))
+      add({ kind: "scene", id: s.id });
+  }
+  if (scope.kind === "world") {
+    for (const q of story.openQuestions) {
+      add({ kind: "openQuestion", id: q.id });
+      for (const ref of q.about) add(ref);
+      for (const c of q.candidates) for (const ref of c.touches) add(ref);
+    }
+    // Contradictions can involve records outside a scene or open question.
+    const memberships = new Set(
+      findings.flatMap((f) => (f.source === "membership" ? [f.id] : [])),
+    );
+    for (const m of story.memberships) {
+      if (!memberships.has(m.id)) continue;
+      add({ kind: "actor", id: m.member });
+      add({ kind: "actor", id: m.group });
+    }
+    for (const f of story.facts) add({ kind: "fact", id: f.id });
+    for (const v of story.versions) add({ kind: "version", id: v.id });
+    for (const k of story.knowledge) add({ kind: "knowledge", id: k.id });
+  }
+  return linkedSources(story, refs);
 }
