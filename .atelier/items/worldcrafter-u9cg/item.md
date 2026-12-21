@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-u9cg
 title: Restore removed writing from Trash without exposing it in Drafts
-status: open
+status: building
 mission: worldcrafter-ncx2
 labels: []
 priority: medium
@@ -14,7 +14,8 @@ blocked_by:
 - worldcrafter-z98y
 - worldcrafter-x5h8
 - worldcrafter-5cci
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A41af6a53-5dd6-4c1e-821f-1e49fc93284a%3Adelegate-task%3A41c85886-8cfd-431f-a642-47eac8105bee
 ready: null
 trivial: null
 caused_by: null
