@@ -51,3 +51,7 @@ The owner delegated implementation of the [authoring brief](../../../docs/shapin
 - 1-a44f.1: fixed in 1fdf9e366ae3edcc1d9fc08244ac6b1a01a407ae
 - 1-a44f.2: fixed in 1fdf9e366ae3edcc1d9fc08244ac6b1a01a407ae
 - 1-a44f.3: fixed in 1fdf9e366ae3edcc1d9fc08244ac6b1a01a407ae
+
+## Authorization
+
+- Go-ahead from owner for the plan at fecbb60c9bad910453b092000dffe175c201ac75, relayed by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891, 2026-12-21T03:34:14.175Z: Execute the program across its five sequenced, bounded Atelier missions. Mission 3 covers the shared staged-proposal contract, Scratchpad Process and anchored Discussions. Allow inline renaming after send. Leave any change to ordinary discussion approval for the owner.
