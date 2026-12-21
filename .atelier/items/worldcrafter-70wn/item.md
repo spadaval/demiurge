@@ -4,7 +4,7 @@ schema_version: 3
 id: worldcrafter-70wn
 title: Protect pending edits and generation when switching versions
 status: open
-mission: null
+mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by: []
