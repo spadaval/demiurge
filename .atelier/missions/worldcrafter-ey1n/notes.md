@@ -25,3 +25,14 @@ A separate example tests repeated group titles. Move Leaving the lamp to the sec
 The [shared view](../../../docs/rebuild/workspace-writing.md) can display unsaved words before a writer's save succeeds. Check that a failed save leaves the current text editable and delivers no file. Verify that a reader can still download the previous saved manuscript. In local Chromium, appending the sentence `Gulls [[keep private]] cry.` to Watch change during a forced save failure raised the writer's total from 28 to 30. The reader still saw 28. After Retry saves and a reader refresh both saw 30. Check that the new file contains `Gulls cry.` and that the note remains in the editor.
 
 An unrelated problem with an article does not make the manuscript incomplete. Keep the safety check specific to what reaches the file.
+
+## What a remembered phrase should find
+
+The [shared writing view](../../../docs/rebuild/workspace-writing.md) now supplies active pages and projected text. The [Find checklist](../../items/worldcrafter-sgwl/item.md) names the searchable fields because a hit on private notes could otherwise pass a test for finding a book by synopsis. In a local sample with 26 saved pages, I checked 38 queries against the selected fields and projected prose before building Find. These examples distinguish pages even when their names repeat.
+
+- In Leaving the lamp, `He stopped. [[check the date]] Rain fell.` has a note spanning a bold word and a link. Searching for `stopped. Rain` should find this scene. The phrase `check the date` should find only Quiet, where the opening brackets are unmatched. Looking for `stopped.` should return Leaving the lamp before Quiet.
+- Three chapters are named The Lamp. A Wiki object is named The lamp. A fifth page, Leaving the lamp, has a partial title match. The four exact matches should precede it. The repeated chapters need their own locations or positions even though two parent books share a name.
+- The scene Quiet and a character alias Quiet both outrank a loose draft containing “A quiet wind.” The character also has the authored alias Fiore and a legacy alias Old salt. Each should open the same character. The old document title does not name another page.
+- An unaccented e followed by a combining acute in the query should find the single character é in “Café sails.” Check the other direction too. In the loose draft, `.*` and `[a-z]?` are literal text. Keep the displayed extract and highlight on the right characters.
+
+These are expected matches for the sample. Verify Find itself and keep the [dialog](../../items/worldcrafter-b8lv/item.md) separate. For scale, include a common query with many hits and a rare phrase near the end of the million-word example. Record the time and storage work for initial and repeated queries.
