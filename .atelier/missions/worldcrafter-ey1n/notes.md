@@ -15,3 +15,13 @@ In a local Chromium fixture, the two books called The Salt Light listed scenes w
 In a second copy, one four-word scene named the first chapter and the second book. The direct scene referenced a missing chapter. The page lists now gave 13 and 10 words for the books and still 14 for the first chapter. The world still had 28 words. Summing chapter totals for a book would miscount both cases.
 
 When I closed a scene after enclosing three words in a private note and adding one word, both panes withheld the old total of 28 during the version check and returned to 26. While waiting, World home said “Writing could not be read” and suggested Refresh. The read had succeeded. Distinguish a pending check from a failed read when sharing count messages across these pages.
+
+## Checking the whole download
+
+For the [Markdown download](../../items/worldcrafter-7vtj/item.md), compare the file with a hand-written manuscript. A correct total alone would miss a misplaced scene. In the 28-word example above, the first book has a chapter with two written scenes. Watch change follows directly under that book, Quiet stands on its own and another book named The Salt Light follows Quiet. The scene headings therefore use levels 3, 3, 2, 1 and 3. The two plans supply no headings. The first scene's own level 2 heading becomes level 5. The word “light” stays linked and the unmatched opening brackets in Quiet stay visible.
+
+A separate example tests repeated group titles. Move Leaving the lamp to the second book and its chapter. Assign Quiet to the first book and its opening chapter. Leave the telling order unchanged. Both books have the same title. The file should still have four level 1 book headings in the order first, second, first, second. Watch change follows the third heading at level 2. The total stays at 28 words.
+
+The [shared view](../../../docs/rebuild/workspace-writing.md) can display unsaved words before a writer's save succeeds. Check that a failed save leaves the current text editable and delivers no file. Verify that a reader can still download the previous saved manuscript. In local Chromium, appending the sentence `Gulls [[keep private]] cry.` to Watch change during a forced save failure raised the writer's total from 28 to 30. The reader still saw 28. After Retry saves and a reader refresh both saw 30. Check that the new file contains `Gulls cry.` and that the note remains in the editor.
+
+An unrelated problem with an article does not make the manuscript incomplete. Keep the safety check specific to what reaches the file.
