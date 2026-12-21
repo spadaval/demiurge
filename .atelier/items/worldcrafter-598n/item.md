@@ -139,6 +139,7 @@ navigation, failed refresh, and blocked close with unfinished edits.
 
 - 1-tgzd.1: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
 - 1-tgzd.2: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
+- 2-h3wi.3: fixed in d715c95cc009c77e2bb946e52b5a5521400b8279
 
 ### Second review follow-up
 
