@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-70wn
 title: Protect pending edits and generation when switching versions
-status: approved
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
