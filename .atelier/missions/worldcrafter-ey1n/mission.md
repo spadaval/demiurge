@@ -5,7 +5,7 @@ id: worldcrafter-ey1n
 title: Find writing, count it and export a readable manuscript
 status: open
 labels: []
-lead: null
+lead: mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 planners:
 - mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
