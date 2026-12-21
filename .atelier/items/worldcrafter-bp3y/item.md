@@ -136,3 +136,4 @@ server or watch, merge, push, deploy or use an external service.
 ### Responses
 
 - 1-no0x.1: fixed in a7f58c88d7dafd894998043a7e54f73c725e94ce
+- 1-no0x.2: fixed in a7f58c88d7dafd894998043a7e54f73c725e94ce
