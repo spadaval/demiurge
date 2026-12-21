@@ -14,12 +14,31 @@ created_at: 2026-12-21T10:51:55.891Z
 
 ## Why
 
+On 19 December 2026 the owner asked for [writing tools that explain their suggestions and respect the writer’s edits](../../../docs/shaping/demiurge-ia-authoring-rework.md#5-reconciling-documenttools-and-night-edition). At 8c324a9, applying an older Bookkeeping suggestion overwrote a newer saved summary. Leaving a tab lost the work under review. A linked article appeared to be a manual pin and the first letter on a new article pushed the text down.
+
 ## Outcome
+
+A writer can leave a draft, return to the same suggestions and compare the exact changes before acting. A stale approval cannot replace newer work. From the writing, the writer can check what the scene has established and why the model saw particular material.
 
 ## Success criteria
 
+- Save a newer summary between Review and Apply and during a queued Apply. Reopen the article and check the writer’s text and notes. Exercise the same protection on scenes, facts and discrepancies with simulated models, memory and IndexedDB. Verify unrelated edits, Trash, changed links, recreated records, failure, retry and a lost acknowledgement. One approval creates at most one change.
+- Type through first save on a new article. Check caret position and focus on success and failure. Split, join, undo and reload anchored paragraphs with the toolbar absent. Keep beat assignments and passage alternatives intact.
+- Switch tabs and panes mid-request and after completion. Recover the direction, previews and unapplied suggestions without extra model calls. Compare changed words and inspect the complete source and proposal. Try accepting after editing the target, changing alternatives or reopening the document. Check dismissal, departure, Versions and Trash even when the tools are offscreen.
+- Compare Prompt and Write & revise explanations against captured chat and completion requests. Distinguish manual pins, automatic links and matching names. Account for exclusions, budget cuts and window limits. Verify ordering, edited requests, save and reload, old requests and a fresh scene.
+- Use a flashback, a mistaken belief, a withheld fact, a planned scene and a beat note that differs from the recorded telling. Verify “At this point” against story time and reader order before and after a move and Trash restoration. Check untracked information without sending a request or changing the story.
+- Run `bun run check` on each item and assembled master. Test keyboard, split panes, readers, two worlds and local Chromium at 320, 860 and desktop widths. Keep Scratchpad and Trash out of automatic requests. Update PRODUCT.md and DESIGN.md. Leave toolbar density, comparison readability and discoverability to the owner. Local trials do not verify live providers, physical phones, Safari, deployed workers or cross-device sync.
+
 ## Scope
 
+- **First complete path.** worldcrafter-kd6e protects an individual Bookkeeping approval from the simulated review through the final write and reload.
+- **Enablers.** worldcrafter-vfow keeps the first keystroke steady and tracks anchors with the editor. worldcrafter-6i2j carries writing previews across panes and supplies the shared lifetime and departure guards.
+- **Delivery.** worldcrafter-gs2x retains Bookkeeping reviews with their original checks. worldcrafter-z2ab compares the words the writer is reviewing. worldcrafter-uiqt explains saved requests in both writing surfaces. worldcrafter-bp3y shows the scene knowledge check on demand.
+
+Keep Night Edition continuation, Outline & versions, writing presets, Links & citations, Bookkeeping and the current model roles. Exclude background discovery, inferred timeline changes, automatic draft restoration after reload, a new approval policy for Discussions, partial acceptance of Process sets, search, counts and export.
+
 ## Authority
+
+The owner authorized the five missions in the authoring brief, reversible engineering decisions, local checks, independent reviews, Atelier merges and pushes to master. Ask the owner before changing product direction, using credentials, incurring spend or taking security, data loss or irreversible decisions. No live services, deployment, dev servers, watches or skipped checks.
 
 ## Result
