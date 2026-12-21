@@ -74,6 +74,7 @@ import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
+import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
 import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
@@ -181,7 +182,6 @@ export function Shell() {
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [railOpen, narrow]);
-  const onError = (error: CommandError) => setMessage({ kind: "error", error });
   return (
     <HistoryControl>
       <div
@@ -200,7 +200,6 @@ export function Shell() {
         )}
         <Rail
           active={active}
-          onError={onError}
           onCollapse={toggleSidebar}
           onNavigate={narrow ? followRailLink : undefined}
         />
@@ -782,6 +781,7 @@ function Pane({
         </header>
         {focused && (
           <div className="notices" aria-live="polite">
+            <SceneCreationProblem />
             <UpdateNotice />
             <Notices />
             {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}

@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
-import { preserveSiblingPlacement } from "./containers";
+import { containerPosition, preserveSiblingPlacement } from "./containers";
 /** Trash keeps identities, ownership and references in the canonical story.
  * activeStory is a read projection only. Never persist it. */
 import type { Ref, Story } from "./story";
@@ -292,6 +292,22 @@ export function canonicalMoveIndex(
   };
   const inBook = inside("bookId", book);
   const inChapter = inside("chapterId", chapter);
+  // Hidden neighbors can collapse several canonical boundaries into one
+  // visible position. Filling an empty container must use its own boundary,
+  // rather than the rightmost otherwise valid gap between hidden runs.
+  if (command.type === "moveScene") {
+    const kind = chapter !== undefined ? "chapter" : "book";
+    const target = chapter ?? book;
+    const key = kind === "chapter" ? "chapterId" : "bookId";
+    const container = (kind === "chapter" ? story.chapters : story.books).find(
+      (c) => c.id === target,
+    );
+    if (container && !rest.some((s) => s[key] === target)) {
+      const at = containerPosition({ ...story, scenes: rest }, container, kind);
+      if (at >= left && at <= right && inBook(at) && inChapter(at))
+        return ok(at);
+    }
+  }
   if (start >= left && start <= right && inBook(start) && inChapter(start))
     return ok(start);
   for (let at = right; at >= left; at--)

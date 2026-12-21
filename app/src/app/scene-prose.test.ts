@@ -215,3 +215,137 @@ test("competing storage starts return one owner, and refused multi-command forms
   expect(refused.isErr()).toBe(true);
   expect((await loadStory(storage))._unsafeUnwrap()).toEqual(before);
 });
+
+test("new-scene requests coalesce through a held commit and split departure suppresses opening", async () => {
+  const base = createMemoryStorage();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let committed = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      base.batch(writes).andThen((result) => {
+        if (!writes.some((w) => w.kind === "saveDocument"))
+          return okAsync(result);
+        committed = true;
+        return ResultAsync.fromSafePromise(gate).map(() => result);
+      }),
+  };
+  const f = await setup(storage);
+  f.workspace.commands.openSheet("sheet:overview");
+  const first = f.manuscript.createScene();
+  const duplicate = f.manuscript.createScene();
+  expect(first).toBe(duplicate);
+  // The command queue has reached the batch before we change panes.
+  for (let i = 0; i < 100 && !committed; i++) await Promise.resolve();
+  expect(committed).toBe(true);
+  f.workspace.commands.splitRight();
+  const destination = f.workspace.tabs.get().activePaneId;
+  release();
+  const id = (await first)._unsafeUnwrap().documentId;
+  expect(f.workspace.tabs.get().activePaneId).toBe(destination);
+  expect(f.manuscript.titleFocus.get()).toBeNull();
+  expect(f.manuscript.creation.get().saved).toBe(id);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+  (await f.manuscript.reopenScene())._unsafeUnwrap();
+  expect(f.workspace.tabs.get().activePaneId).toBe(destination);
+  expect(
+    f.workspace.tabs.get().panes.find((p) => p.id === destination)?.active,
+  ).toBe(id);
+});
+
+test("failed creations write no pair; read-only creation and missing current parents refuse", async () => {
+  const base = createMemoryStorage();
+  (
+    await executeStoryCommand(base, {
+      type: "addBook",
+      id: "book",
+      title: "Book",
+    })
+  )._unsafeUnwrap();
+  let fail = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      fail && writes.some((w) => w.kind === "saveDocument")
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "disk full",
+            cause: null,
+          })
+        : base.batch(writes),
+  };
+  const f = await setup(storage);
+  fail = true;
+  expect(
+    (await f.manuscript.createScene({ kind: "book", id: "book" })).isErr(),
+  ).toBe(true);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(0);
+  expect((await loadStory(base))._unsafeUnwrap().scenes).toHaveLength(0);
+  fail = false;
+  expect(
+    (await f.manuscript.createScene({ kind: "book", id: "gone" })).isErr(),
+  ).toBe(true);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(0);
+  (
+    await f.manuscript.createScene({ kind: "book", id: "book" })
+  )._unsafeUnwrap();
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+  const reader = await setup(base, true);
+  expect((await reader.manuscript.createScene())._unsafeUnwrapErr()).toEqual({
+    kind: "read_only",
+  });
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+});
+
+test("a failed read retries only the same destination; choosing another book creates independently", async () => {
+  const base = createMemoryStorage();
+  (
+    await executeStoryCommands(base, [
+      { type: "addBook", id: "one", title: "Same" },
+      { type: "addBook", id: "two", title: "Same" },
+    ])
+  )._unsafeUnwrap();
+  let fail = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    documents: {
+      ...base.documents,
+      list: () =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "list",
+              message: "offline",
+              cause: null,
+            })
+          : base.documents.list(),
+    },
+  };
+  const f = await setup(storage);
+  fail = true;
+  expect(
+    (await f.manuscript.createScene({ kind: "book", id: "one" })).isErr(),
+  ).toBe(true);
+  const first = f.manuscript.creation.get().saved;
+  expect(first).not.toBeNull();
+  fail = false;
+  const second = (
+    await f.manuscript.createScene({ kind: "book", id: "two" })
+  )._unsafeUnwrap().documentId;
+  expect(second).not.toBe(first);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(2);
+  const story = (await loadStory(base))._unsafeUnwrap();
+  expect(
+    story.scenes.map((s) => [s.documentId, s.bookId, s.chapterId]),
+  ).toEqual([
+    [first ?? "", "one", undefined],
+    [second, "two", undefined],
+  ]);
+});

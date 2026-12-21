@@ -169,7 +169,25 @@ function DocumentView({ session }: { session: DocumentSession }) {
  * mounts in the other pane carries on with them. A refusal is shown under it.
  */
 function TitleField({ session }: { session: DocumentSession }) {
-  const { manuscript, bible, titleDrafts } = useServices();
+  const { manuscript, bible, titleDrafts, workspace } = useServices();
+  const title = useRef<HTMLInputElement>(null);
+  const focus = useStore(manuscript.titleFocus);
+  const panes = useStore(workspace.tabs);
+  useEffect(() => {
+    const ownPane =
+      title.current?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ??
+      panes.activePaneId;
+    if (
+      focus?.tab !== session.documentId ||
+      focus.paneId !== ownPane ||
+      panes.activePaneId !== ownPane ||
+      !title.current
+    )
+      return;
+    title.current.focus();
+    title.current.select();
+    manuscript.titleFocus.set(null);
+  }, [manuscript, focus, panes, session.documentId]);
   const name = useSessionName(session);
   // An article's document shares its Article sheet's draft.
   const article = useArticleOwner(session.documentId);
@@ -192,6 +210,7 @@ function TitleField({ session }: { session: DocumentSession }) {
   return (
     <>
       <input
+        ref={title}
         className="title-field"
         aria-label="Title"
         value={text ?? name}

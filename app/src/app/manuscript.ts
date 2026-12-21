@@ -11,7 +11,6 @@ import { sceneNow } from "~/story/learning";
 import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import {
-  addSceneWithDocument,
   articleOfDocument,
   type StoryStoreError,
   startSceneDocument,
@@ -33,6 +32,7 @@ import {
 import type { WorldStore } from "~/world/store";
 import { activeStory } from "../story/trash";
 import type { Bible } from "./bible";
+import { createSceneCreation } from "./scene-creation";
 import type { Renamed } from "./title-drafts";
 
 /** A scene as the rail and header show it. */
@@ -82,7 +82,7 @@ export type ManuscriptState =
   | { readonly kind: "ready"; readonly view: ManuscriptView }
   | { readonly kind: "error"; readonly message: string };
 
-export interface Manuscript {
+export interface Manuscript extends ReturnType<typeof createSceneCreation> {
   readonly timeline: TimelineStore;
   readonly state: Store<ManuscriptState>;
   /** A first link can commit before the bible refresh, even without a timeline. */
@@ -93,12 +93,6 @@ export interface Manuscript {
   startProse(
     sceneId: string,
   ): ResultAsync<{ readonly documentId: string }, CommandError>;
-  /**
-   * Creates an empty document and a scene of the bible whose prose it is, at
-   * the end of the reading order, and opens it as the active tab. Both are
-   * written in one step: if either can't be, neither is.
-   */
-  createScene(): ResultAsync<{ readonly documentId: string }, CommandError>;
   /**
    * Renames what the document holds: the scene whose prose it is, with
    * `updateScene` (a linked document's name is its scene's title, stored
@@ -216,29 +210,10 @@ export function createAppManuscript(
     show();
   };
 
-  const createScene = () => {
-    if (workspace.readOnly) {
-      return errAsync<{ documentId: string }, CommandError>({
-        kind: "read_only",
-      });
-    }
-    const document: StoredDocument = {
-      id: nanoid(),
-      title: UNTITLED,
-      content: [{ type: "p", id: nanoid(), children: [{ text: "" }] }],
-      updatedAt: Date.now(),
-    };
-    return bible.edits
-      .track(addSceneWithDocument(storage, document, document.updatedAt))
-      .mapErr(describeSceneError)
-      .andThen(() =>
-        ResultAsync.fromSafePromise(bible.refresh()).andThen(() =>
-          workspace.refreshDocuments(),
-        ),
-      )
-      .andThen(() => workspace.commands.openDocument(document.id))
-      .map(() => ({ documentId: document.id }));
-  };
+  const sceneCreation = createSceneCreation(workspace, bible, (id) => {
+    prose.set(id, { id, stored: true });
+    show();
+  });
 
   const startProse = (
     sceneId: string,
@@ -364,7 +339,7 @@ export function createAppManuscript(
     timeline,
     state,
     refresh,
-    createScene,
+    ...sceneCreation,
     startProse,
     storedProseId,
     rename,

@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
-import { loadStory } from "~/story/store";
+import { executeStoryCommand, loadStory } from "~/story/store";
 import { refLabel } from "~/story/touches";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -996,4 +996,174 @@ test("a saved title kept through a failed read gives way when reads recover to t
   await until(() => titleIn(right)?.value === "Untitled");
   expect(sceneRows(view)).toEqual(["1 Untitled"]);
   expect(titleIn(right)?.value).toBe("Untitled");
+});
+
+for (const focus of [true, false]) {
+  test(`a second pointer press on the scene icon keeps the opening request (button focus: ${focus})`, async () => {
+    const f = await renderWorld();
+    const trigger = button(
+      f.view.querySelector<HTMLElement>(".home") ?? f.view,
+      "New scene",
+    );
+    const icon = trigger.querySelector("svg path");
+    if (!icon) throw Error("Missing New scene icon");
+    await act(async () => {
+      if (focus) trigger.focus();
+      else expect(document.activeElement).not.toBe(trigger);
+      trigger.click();
+      (focus ? icon : trigger).dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true }),
+      );
+      trigger.click();
+    });
+    await until(() => !f.services.manuscript.creation.get().pending);
+    expect((await story(f.storage)).scenes).toHaveLength(1);
+    expect(f.services.manuscript.creation.get().saved).toBeNull();
+    expect(document.activeElement?.matches(".title-field")).toBe(true);
+  });
+}
+
+test("same-turn activations share one kept scene and title selection is consumed once", async () => {
+  const f = await renderWorld();
+  await act(async () => {
+    const trigger = button(f.view, "New scene");
+    trigger.focus();
+    trigger.click();
+    trigger.click();
+  });
+  await until(() => !!f.view.querySelector(".prose"));
+  const scene = (await story(f.storage)).scenes[0];
+  if (!scene?.documentId) throw Error("Missing created scene");
+  expect((await story(f.storage)).scenes).toHaveLength(1);
+  expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
+  const title = f.view.querySelector<HTMLInputElement>(
+    '.document-head input[aria-label="Title"]',
+  );
+  if (!title) throw Error("Missing title");
+  expect(document.activeElement).toBe(title);
+  expect([title.selectionStart, title.selectionEnd]).toEqual([
+    0,
+    title.value.length,
+  ]);
+  expect(f.workspace.tabs.get().panes[0]?.preview).not.toBe(scene.documentId);
+  await typeTitle(f.view, "First input", { leave: false });
+  title.setSelectionRange(2, 2);
+  await act(async () => f.services.bible.refresh());
+  expect(title.value).toBe("First input");
+  expect([title.selectionStart, title.selectionEnd]).toEqual([2, 2]);
+  await act(async () =>
+    title.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    ),
+  );
+  const session = f.workspace.session(scene.documentId);
+  if (!session) throw Error("Missing session");
+  await act(async () => {
+    session.editor.tf.select(session.editor.api.end([]));
+    session.editor.tf.insertText("First prose.");
+  });
+  await act(async () => f.workspace.flushAll());
+  await act(async () => f.router.navigate({ to: "/overview" }));
+  await act(async () =>
+    f.router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: scene.documentId ?? "" },
+    }),
+  );
+  expect(document.activeElement).not.toBe(
+    f.view.querySelector('.document-head input[aria-label="Title"]'),
+  );
+  expect(f.view.querySelector(".drafts")).toBeNull();
+  expect((await story(f.storage)).scenes[0]?.title).toBe("First input");
+  expect(
+    JSON.stringify(
+      (await f.storage.documents.load(scene.documentId))._unsafeUnwrap()
+        .content,
+    ),
+  ).toContain("First prose.");
+});
+
+test("a committed scene survives failed document reads and the reachable retry never creates another pair", async () => {
+  const base = createMemoryStorage();
+  let fail = false;
+  const storage: StorageAdapter = {
+    ...base,
+    close() {},
+    batch: (writes) =>
+      base.batch(writes).map((result) => {
+        if (writes.some((w) => w.kind === "saveDocument")) fail = true;
+        return result;
+      }),
+    documents: {
+      ...base.documents,
+      list: () =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "list",
+              message: "Document reads offline",
+              cause: null,
+            })
+          : base.documents.list(),
+    },
+  };
+  const f = await renderWorld(storage);
+  await act(async () => button(f.view, "New scene").click());
+  await until(() => !!f.services.manuscript.creation.get().saved);
+  const id = f.services.manuscript.creation.get().saved;
+  const reopen = button(f.view, "Open saved scene");
+  reopen.focus();
+  await act(async () => reopen.click());
+  expect(document.activeElement).toBe(reopen);
+  expect(button(f.view, "Open saved scene")).toBe(reopen);
+  await act(async () => button(f.view, "New scene").click());
+  expect((await loadStory(base))._unsafeUnwrap().scenes).toHaveLength(1);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+  fail = false;
+  await act(async () => button(f.view, "Open saved scene").click());
+  await until(() => f.router.state.location.pathname === `/doc/${id}`);
+  expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
+  expect(f.services.manuscript.creation.get().saved).toBeNull();
+  await act(async () => f.router.navigate({ to: "/overview" }));
+  await act(async () => button(f.view, "New scene").click());
+  expect((await loadStory(base))._unsafeUnwrap().scenes).toHaveLength(2);
+});
+
+test("Scene order creates directly and splits keep a single title draft without a new selection", async () => {
+  const f = await renderWorld();
+  await act(async () =>
+    f.router.navigate({ to: "/world", search: { at: "reader-order" } }),
+  );
+  const report = f.view.querySelector<HTMLElement>(".report-start");
+  if (!report) throw Error("Missing scene-order start");
+  await act(async () => button(report, "New scene").click());
+  await until(() => !!f.view.querySelector(".prose"));
+  await typeTitle(f.view, "Split first input", { leave: false });
+  const { left, right } = await splitScene(f.view);
+  expect(titleIn(right)?.value).toBe("Split first input");
+  expect(document.activeElement).not.toBe(titleIn(right));
+  await moveTo(left);
+  expect(titleIn(left)?.value).toBe("Split first input");
+  expect(f.services.manuscript.titleFocus.get()).toBeNull();
+  expect((await story(f.storage)).scenes).toHaveLength(1);
+  expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
+});
+
+test("retry explains when the saved scene was removed before reopening", async () => {
+  const f = await renderWorld();
+  await act(async () => {
+    const pending = f.services.manuscript.createScene();
+    f.view.dispatchEvent(new Event("input", { bubbles: true }));
+    await pending;
+  });
+  const id = f.services.manuscript.creation.get().saved;
+  if (!id) throw Error("Missing saved scene");
+  (
+    await executeStoryCommand(f.storage, { type: "removeScene", id })
+  )._unsafeUnwrap();
+  await act(async () => button(f.view, "Open saved scene").click());
+  expect(f.view.querySelector(".scene-creation-notice")?.textContent).toContain(
+    "The saved scene is unavailable.",
+  );
+  expect(f.view.textContent).not.toContain("Open saved scene");
 });

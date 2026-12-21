@@ -60,6 +60,7 @@ import {
   type StoryChange,
   type StoryCommand,
 } from "./commands";
+import { containerPosition } from "./containers";
 import { CRAFT_FIELDS, TIME_FIELDS } from "./metadata";
 import {
   isScratchpadId,
@@ -722,16 +723,21 @@ function saveChanged(
   );
 }
 
+export type SceneDestination = { kind: "book" | "chapter"; id: string };
+
 /**
  * Adds a scene at the end of the telling order whose prose is `document`, a
  * new document: the scene takes the document's ID and title, and continues
- * the last scene's book and chapter. The document and the scene's records are
+ * the last scene's book and chapter. An explicit destination instead appends
+ * within that current book or chapter, including its empty boundary. A book
+ * destination creates a direct child. The document and the scene's records are
  * written in one batch, so either both are stored or neither is.
  */
 export function addSceneWithDocument(
   storage: StorageAdapter,
   document: StoredDocument,
   now: number = Date.now(),
+  destination?: SceneDestination,
 ) {
   return serialised(
     storage,
@@ -744,18 +750,52 @@ export function addSceneWithDocument(
             message: "This prose belongs to Trash. Restore its owner first.",
           });
         const last = story.scenes.at(-1);
-        const bookId = last?.bookId ?? null;
-        const chapterId = last?.chapterId ?? null;
+        let bookId = last?.bookId ?? null;
+        let chapterId = last?.chapterId ?? null;
+        let index = activeStory(story).scenes.length;
+        if (destination) {
+          const container = (
+            destination.kind === "book" ? story.books : story.chapters
+          ).find((c) => c.id === destination.id);
+          if (!container)
+            return errAsync<StoryExecuted, StoryStoreError>({
+              kind: "invalid_command",
+              command: "addScene",
+              message: `The chosen ${destination.kind} is unavailable.`,
+            });
+          const chapter =
+            destination.kind === "chapter"
+              ? story.chapters.find((c) => c.id === container.id)
+              : undefined;
+          bookId =
+            destination.kind === "book"
+              ? container.id
+              : (chapter?.bookId ?? null);
+          chapterId = chapter?.id ?? null;
+          const key = destination.kind === "book" ? "bookId" : "chapterId";
+          const end = story.scenes.reduce(
+            (end, scene, i) => (scene[key] === container.id ? i + 1 : end),
+            -1,
+          );
+          const boundary =
+            end === -1
+              ? containerPosition(story, container, destination.kind)
+              : end;
+          const visible = new Set(activeStory(story).scenes.map((s) => s.id));
+          index = story.scenes
+            .slice(0, boundary)
+            .filter((s) => visible.has(s.id)).length;
+        }
         const commands: StoryCommand[] = [
           { type: "addScene", id, title: document.title, summary: "" },
           { type: "setSceneDocument", id, documentId: id },
-          ...(bookId === null && chapterId === null
+          ...(!destination && bookId === null && chapterId === null
             ? []
             : [
                 {
                   type: "moveScene" as const,
                   id,
-                  index: activeStory(story).scenes.length,
+                  index,
                   bookId,
                   chapterId,
                 },

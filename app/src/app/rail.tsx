@@ -1,9 +1,4 @@
-import {
-  Link,
-  useNavigate,
-  useRouterState,
-  useSearch,
-} from "@tanstack/react-router";
+import { Link, useRouterState, useSearch } from "@tanstack/react-router";
 import {
   File,
   FilePlus2,
@@ -28,7 +23,6 @@ import { isScratchpadId } from "~/story/scratchpad-id";
 import { activeStory, ownedDocuments, trashedDocuments } from "~/story/trash";
 import { worldInbox } from "~/talk/inbox";
 import { activeTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
-import type { CommandError } from "~/workspace/workspace";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
 import { HistoryTrigger } from "./history-control";
@@ -57,12 +51,10 @@ import { WorldSwitcher } from "./world-chooser";
  */
 export function Rail({
   active,
-  onError,
   onCollapse,
   onNavigate,
 }: {
   active: string | null;
-  onError: (error: CommandError) => void;
   onCollapse: () => void;
   onNavigate: (() => void) | undefined;
 }) {
@@ -105,7 +97,7 @@ export function Rail({
         </button>
       </div>
       <div className="sidebar-sections">
-        <StorySection active={active} onError={onError} />
+        <StorySection active={active} onNavigate={onNavigate} />
         <WorldSection active={active} activeHome={activeHome} />
       </div>
       <SidebarFoot />
@@ -214,16 +206,16 @@ function SidebarSection({
  */
 function StorySection({
   active,
-  onError,
+  onNavigate,
 }: {
   active: string | null;
-  onError: (error: CommandError) => void;
+  onNavigate: (() => void) | undefined;
 }) {
   const { bible, manuscript, workspace, sidebar } = useServices();
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
+  const creating = useStore(manuscript.creation);
   const view = state.kind === "ready" ? state.view : null;
-  const newScene = useNewScene(onError);
   const editing = useStore(sidebar).planTarget;
   const setEditing = (target: PlanTarget | null) => sidebar.requestPlan(target);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -283,8 +275,23 @@ function StorySection({
           <button
             type="button"
             className="rail-action"
-            onClick={() => void newScene()}
+            onClick={async (event) => {
+              const trigger = event.currentTarget;
+              const initialFocus = document.activeElement;
+              const result = await manuscript.createScene(undefined, trigger);
+              // Errors do not change the URL. Reveal the pane notice unless
+              // the writer has already moved on to another drawer control.
+              if (
+                result.isErr() &&
+                trigger.closest("[data-rail-open]") &&
+                (document.activeElement === initialFocus ||
+                  document.activeElement === trigger ||
+                  document.activeElement === document.body)
+              )
+                onNavigate?.();
+            }}
             disabled={view === null}
+            aria-disabled={creating.pending || undefined}
           >
             <FilePlus2 size={16} aria-hidden="true" />
             New scene
@@ -299,20 +306,6 @@ function StorySection({
       </SidebarSection>
     </SidebarSection>
   );
-}
-
-/** Makes a scene at the end of the manuscript and opens it. */
-export function useNewScene(onError: (error: CommandError) => void) {
-  const { manuscript } = useServices();
-  const navigate = useNavigate();
-  return async () => {
-    const created = await manuscript.createScene();
-    if (created.isErr()) return onError(created.error);
-    await navigate({
-      to: "/doc/$documentId",
-      params: { documentId: created.value.documentId },
-    });
-  };
 }
 
 /** Documents that are no scene's prose and no Wiki article's. */

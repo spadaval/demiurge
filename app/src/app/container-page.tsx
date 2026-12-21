@@ -25,6 +25,7 @@ export function ContainerPage({
   const manuscriptState = useStore(manuscript.state);
   const readProblem = useStore(bible.error);
   const pending = useStore(manuscriptPages.pendingNames);
+  const creating = useStore(manuscript.creation);
   const drafts = [...CONTAINER_FIELDS, ...(kind === "book" ? BOOK_FIELDS : [])];
   // Observe every field even in the unavailable state, so saving/discard stays live.
   const edits = drafts.map(([key, label]) => ({
@@ -166,6 +167,17 @@ export function ContainerPage({
       </details>
       {!workspace.readOnly && (
         <div className="collection-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={!!parentId && !parent}
+            aria-disabled={creating.pending || undefined}
+            onClick={(event) =>
+              void manuscript.createScene({ kind, id }, event.currentTarget)
+            }
+          >
+            New scene
+          </button>
           {kind === "book" && (
             <button
               type="button"
@@ -204,7 +216,7 @@ export function ContainerPage({
           <h2>In this {kind}</h2>
           {entries.length === 0 ? (
             <p className="home-caption">
-              This {kind} is empty. Plan{" "}
+              This {kind} is empty. Start a new scene or plan{" "}
               {kind === "book" ? "a chapter or " : ""}a scene to begin.
             </p>
           ) : (
