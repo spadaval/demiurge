@@ -205,3 +205,4 @@ intentional replacement of selected text, and typing through completion.
 ### Responses
 
 - 1-kcbx.1: fixed in b375a2c078b58e5dd9ecb56d442e9d5bfaf6b37e
+- 1-kcbx.2: fixed in b375a2c078b58e5dd9ecb56d442e9d5bfaf6b37e
