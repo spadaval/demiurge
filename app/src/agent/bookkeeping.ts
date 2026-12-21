@@ -40,7 +40,7 @@ import {
   loadStory,
   loadStoryIdentities,
   saveStory,
-  storyToRecords,
+  storyRecordId,
   transactStory,
 } from "../story/store";
 import { type Ref, refExists, type Story } from "../story/story";
@@ -996,6 +996,33 @@ function lastAssistantText(messages: readonly { role: string }[]): string {
   return "";
 }
 
+/** Enumerate a read projection without passing it to the canonical serializer. */
+function activeIdentities(story: Story): string[] {
+  const active = activeStory(story);
+  return (
+    [
+      ["actor", active.actors],
+      ["object", active.objects],
+      ["entity", active.entities],
+      ["scene", active.scenes],
+      ["drive", active.drives],
+      ["fact", active.facts],
+      ["knowledge", active.knowledge],
+      ["version", active.versions],
+      ["membership", active.memberships],
+      ["openQuestion", active.openQuestions],
+      ["readerQuestion", active.readerQuestions],
+      ["count", active.counts],
+      ["event", active.timeline.events],
+      ["book", active.books],
+      ["chapter", active.chapters],
+      ["folder", active.folders],
+    ] as const
+  ).flatMap(([kind, records]) =>
+    records.map((record) => storyRecordId(kind, record.id)),
+  );
+}
+
 /**
  * Runs a bounded Pi Agent Core bookkeeping review on `options.snapshot`.
  *
@@ -1074,260 +1101,287 @@ export async function runBookkeeping(
   if (sourcePlan.isErr())
     return err({ kind: "storage", message: sourcePlan.error.message });
   const frozen = createMemoryStorage();
-  const imported = await saveStory(frozen, activeStory(story));
-  if (imported.isErr())
-    return err({
-      kind: "storage",
-      message: "Could not capture the story snapshot.",
-    });
-  const copied = await frozen.batch(
-    documents.map((record) => ({
-      kind: "saveDocument" as const,
-      record:
-        record.id === snapshot.documentId
-          ? {
-              ...record,
-              content: [{ type: "p", children: [{ text: snapshot.prose }] }],
-            }
-          : record,
-    })),
-  );
-  if (copied.isErr())
-    return err({ kind: "storage", message: "Could not capture active prose." });
-  // Queries and proposals share one active snapshot. Before each further send,
-  // refuse removed/recreated material even if no view observed its removal.
-  const snapshotRecords = storyToRecords(activeStory(story))._unsafeUnwrap();
-  let unavailable = false;
-  const canSend = async () => {
-    const current = await loadStory(storage);
-    const identities = await loadStoryIdentities(storage);
-    if (current.isErr() || identities.isErr()) return false;
-    if (trashedDocuments(current.value).has(snapshot.documentId)) return false;
-    const source = await storage.documents.load(snapshot.documentId);
-    if (source.isErr() || source.value.purpose !== undefined) return false;
-    if (
-      checkGuards(
-        current.value,
-        identities.value,
-        sourcePlan.value.guards,
-        true,
-      ).isErr()
-    )
-      return false;
-    const live = new Set(
-      storyToRecords(activeStory(current.value))
-        ._unsafeUnwrap()
-        .map((r) => r.id),
-    );
-    return snapshotRecords.every(
-      (r) =>
-        live.has(r.id) &&
-        (identities.value[r.id] ?? null) === (generations[r.id] ?? null) &&
-        (identities.value[`trash/${r.id}`] ?? null) ===
-          (generations[`trash/${r.id}`] ?? null),
-    );
-  };
-  onProgress?.({ phase: "loading", detail: "Loading Pi agent…" });
-  const runtime = await loadPiBookkeepingRuntime();
-  if (signal?.aborted) {
-    return err({
-      kind: "aborted",
-      message: "Bookkeeping review was cancelled.",
-    });
-  }
-
-  const maxTurns = options.bounds?.maxTurns ?? BOOKKEEPING_LIMITS.maxTurns;
-  const maxToolCalls =
-    options.bounds?.maxToolCalls ?? BOOKKEEPING_LIMITS.maxToolCalls;
-  const maxSuggestions =
-    options.bounds?.maxSuggestions ?? BOOKKEEPING_LIMITS.maxSuggestions;
-  const maxToolResultChars =
-    options.bounds?.maxToolResultChars ?? BOOKKEEPING_LIMITS.maxToolResultChars;
-  const maxOutputTokens =
-    options.bounds?.maxOutputTokens ?? BOOKKEEPING_LIMITS.maxOutputTokens;
-
-  const suggestions: BookkeepingSuggestion[] = [];
-  const toolTrace: BookkeepingToolTrace[] = [];
-  let turns = 0;
-  let toolCalls = 0;
-  let reachedLimit = false;
-
-  const queryTools = createQueryTools(frozen, maxToolResultChars, (entry) => {
-    toolTrace.push(entry);
-  });
-  const proposalTools = createProposalTools(
-    story,
-    subject,
-    maxSuggestions,
-    suggestions,
-    (entry) => {
-      toolTrace.push(entry);
-    },
-  );
-
-  const transport: StreamFn =
-    options.streamFn ??
-    createLlmStreamFn(profile, runtime.ai, {
-      ...(options.fetch ? { fetch: options.fetch } : {}),
-      maxOutputTokens,
-      ...(options.stream !== undefined ? { stream: options.stream } : {}),
-    });
-
-  const agent = new runtime.Agent({
-    initialState: {
-      systemPrompt: buildSystemPrompt(subject),
-      model: modelForProfile(profile, maxOutputTokens),
-      thinkingLevel: "off",
-      tools: [...queryTools, ...proposalTools],
-    },
-    streamFn: async (...args) => {
-      if (signal?.aborted || !(await canSend())) {
-        unavailable = true;
-        throw new Error(
-          "The review source or snapshot was removed or replaced. Restore it and re-review.",
-        );
-      }
-      return transport(...args);
-    },
-    toolExecution: "sequential",
-    identity: { attribution: null },
-    beforeToolCall: async ({ toolCall }) => {
-      if (signal?.aborted) {
-        return { block: true, reason: "Review cancelled.", terminate: true };
-      }
-      if (toolCalls >= maxToolCalls) {
-        reachedLimit = true;
-        return {
-          block: true,
-          reason: `Bookkeeping tool-call limit (${maxToolCalls}) reached. Stop calling tools.`,
-          terminate: true,
-        };
-      }
-      toolCalls += 1;
-      onProgress?.({
-        phase: "tool",
-        detail: `Running ${toolCall.name}…`,
-      });
-      return undefined;
-    },
-    finishTurn: async () => {
-      turns += 1;
-      if (turns >= maxTurns) {
-        reachedLimit = true;
-        return { action: "end" };
-      }
-      return undefined;
-    },
-  });
-
-  const handleAbort = () => agent.abort();
-  signal?.addEventListener("abort", handleAbort, { once: true });
-
-  let failedMessage: AssistantMessage | null = null;
-  const unsubscribe = agent.subscribe((event: AgentEvent) => {
-    if (event.type === "turn_start") {
-      onProgress?.({
-        phase: "thinking",
-        detail:
-          turns === 0
-            ? "Reviewing against story bible…"
-            : "Analyzing findings…",
-      });
-    } else if (
-      event.type === "message_end" &&
-      event.message.role === "assistant"
-    ) {
-      const assistant = event.message as AssistantMessage;
-      if (
-        assistant.stopReason === "error" ||
-        assistant.stopReason === "aborted"
-      ) {
-        failedMessage = assistant;
-      }
-    }
-  });
-
   try {
-    await agent.prompt(buildUserPrompt(subject, snapshot));
-    await agent.waitForIdle();
-  } catch (cause) {
+    const imported = await saveStory(frozen, story);
+    if (imported.isErr())
+      return err({
+        kind: "storage",
+        message: "Could not capture the story snapshot.",
+      });
+    const copied = await frozen.batch(
+      documents.map((record) => ({
+        kind: "saveDocument" as const,
+        record:
+          record.id === snapshot.documentId
+            ? {
+                ...record,
+                content: [
+                  {
+                    type: "p",
+                    id: "bookkeeping-live",
+                    children: [{ text: snapshot.prose }],
+                  },
+                ],
+              }
+            : record,
+      })),
+    );
+    if (copied.isErr())
+      return err({
+        kind: "storage",
+        message: "Could not capture active prose.",
+      });
+    // Queries and proposals share one active snapshot. Before each further send,
+    // refuse removed/recreated material even if no view observed its removal.
+    const snapshotRecords = activeIdentities(story);
+    const removed = (): BookkeepingError => ({
+      kind: "storage",
+      message:
+        "The review source or snapshot was removed or replaced. Restore it and re-review.",
+    });
+    const unreadable = (): BookkeepingError => ({
+      kind: "storage",
+      message:
+        "Could not check the current story. Reconnect storage, then re-review.",
+    });
+    let unavailable: BookkeepingError | null = null;
+    const canSend = async (): Promise<Result<void, BookkeepingError>> => {
+      const current = await loadStory(storage);
+      const identities = await loadStoryIdentities(storage);
+      if (current.isErr() || identities.isErr()) return err(unreadable());
+      if (trashedDocuments(current.value).has(snapshot.documentId))
+        return err(removed());
+      const source = await storage.documents.load(snapshot.documentId);
+      if (source.isErr())
+        return err(
+          source.error.kind === "not_found" ? removed() : unreadable(),
+        );
+      if (source.value.purpose !== undefined) return err(removed());
+      if (
+        checkGuards(
+          current.value,
+          identities.value,
+          sourcePlan.value.guards,
+          true,
+        ).isErr()
+      )
+        return err(removed());
+      const live = new Set(activeIdentities(current.value));
+      return snapshotRecords.every(
+        (id) =>
+          live.has(id) &&
+          (identities.value[id] ?? null) === (generations[id] ?? null) &&
+          (identities.value[`trash/${id}`] ?? null) ===
+            (generations[`trash/${id}`] ?? null),
+      )
+        ? ok(undefined)
+        : err(removed());
+    };
+    onProgress?.({ phase: "loading", detail: "Loading Pi agent…" });
+    const runtime = await loadPiBookkeepingRuntime();
     if (signal?.aborted) {
       return err({
         kind: "aborted",
         message: "Bookkeeping review was cancelled.",
       });
     }
-    return err({
-      kind: "model",
-      message: cause instanceof Error ? cause.message : String(cause),
-    });
-  } finally {
-    unsubscribe();
-    signal?.removeEventListener("abort", handleAbort);
-  }
 
-  if (signal?.aborted) {
-    return err({
-      kind: "aborted",
-      message: "Bookkeeping review was cancelled.",
-    });
-  }
+    const maxTurns = options.bounds?.maxTurns ?? BOOKKEEPING_LIMITS.maxTurns;
+    const maxToolCalls =
+      options.bounds?.maxToolCalls ?? BOOKKEEPING_LIMITS.maxToolCalls;
+    const maxSuggestions =
+      options.bounds?.maxSuggestions ?? BOOKKEEPING_LIMITS.maxSuggestions;
+    const maxToolResultChars =
+      options.bounds?.maxToolResultChars ??
+      BOOKKEEPING_LIMITS.maxToolResultChars;
+    const maxOutputTokens =
+      options.bounds?.maxOutputTokens ?? BOOKKEEPING_LIMITS.maxOutputTokens;
 
-  const failure = failedMessage as AssistantMessage | null;
-  if (failure !== null) {
-    if (failure.stopReason === "aborted") {
+    const suggestions: BookkeepingSuggestion[] = [];
+    const toolTrace: BookkeepingToolTrace[] = [];
+    let turns = 0;
+    let toolCalls = 0;
+    let reachedLimit = false;
+
+    const queryTools = createQueryTools(frozen, maxToolResultChars, (entry) => {
+      toolTrace.push(entry);
+    });
+    const proposalTools = createProposalTools(
+      story,
+      subject,
+      maxSuggestions,
+      suggestions,
+      (entry) => {
+        toolTrace.push(entry);
+      },
+    );
+
+    const transport: StreamFn =
+      options.streamFn ??
+      createLlmStreamFn(profile, runtime.ai, {
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        maxOutputTokens,
+        ...(options.stream !== undefined ? { stream: options.stream } : {}),
+      });
+
+    const agent = new runtime.Agent({
+      initialState: {
+        systemPrompt: buildSystemPrompt(subject),
+        model: modelForProfile(profile, maxOutputTokens),
+        thinkingLevel: "off",
+        tools: [...queryTools, ...proposalTools],
+      },
+      streamFn: async (...args) => {
+        if (signal?.aborted)
+          throw new Error("Bookkeeping review was cancelled.");
+        const allowed = await canSend();
+        if (allowed.isErr()) {
+          unavailable = allowed.error;
+          throw new Error(allowed.error.message);
+        }
+        return transport(...args);
+      },
+      toolExecution: "sequential",
+      identity: { attribution: null },
+      beforeToolCall: async ({ toolCall }) => {
+        if (signal?.aborted) {
+          return { block: true, reason: "Review cancelled.", terminate: true };
+        }
+        if (toolCalls >= maxToolCalls) {
+          reachedLimit = true;
+          return {
+            block: true,
+            reason: `Bookkeeping tool-call limit (${maxToolCalls}) reached. Stop calling tools.`,
+            terminate: true,
+          };
+        }
+        toolCalls += 1;
+        onProgress?.({
+          phase: "tool",
+          detail: `Running ${toolCall.name}…`,
+        });
+        return undefined;
+      },
+      finishTurn: async () => {
+        turns += 1;
+        if (turns >= maxTurns) {
+          reachedLimit = true;
+          return { action: "end" };
+        }
+        return undefined;
+      },
+    });
+
+    const handleAbort = () => agent.abort();
+    signal?.addEventListener("abort", handleAbort, { once: true });
+
+    let failedMessage: AssistantMessage | null = null;
+    const unsubscribe = agent.subscribe((event: AgentEvent) => {
+      if (event.type === "turn_start") {
+        onProgress?.({
+          phase: "thinking",
+          detail:
+            turns === 0
+              ? "Reviewing against story bible…"
+              : "Analyzing findings…",
+        });
+      } else if (
+        event.type === "message_end" &&
+        event.message.role === "assistant"
+      ) {
+        const assistant = event.message as AssistantMessage;
+        if (
+          assistant.stopReason === "error" ||
+          assistant.stopReason === "aborted"
+        ) {
+          failedMessage = assistant;
+        }
+      }
+    });
+
+    try {
+      await agent.prompt(buildUserPrompt(subject, snapshot));
+      await agent.waitForIdle();
+    } catch (cause) {
+      if (signal?.aborted) {
+        return err({
+          kind: "aborted",
+          message: "Bookkeeping review was cancelled.",
+        });
+      }
+      return err(
+        unavailable ?? {
+          kind: "model",
+          message: cause instanceof Error ? cause.message : String(cause),
+        },
+      );
+    } finally {
+      unsubscribe();
+      signal?.removeEventListener("abort", handleAbort);
+    }
+
+    if (signal?.aborted) {
       return err({
         kind: "aborted",
-        message: failure.errorMessage ?? "Bookkeeping review was cancelled.",
+        message: "Bookkeeping review was cancelled.",
       });
     }
-    return err({
-      kind: "model",
-      message:
-        failure.errorMessage ??
-        agent.state.errorMessage ??
-        "The bookkeeping model request failed.",
-    });
-  }
 
-  if (unavailable || !(await canSend()))
-    return err({
-      kind: "storage",
-      message:
-        "The review source or snapshot was removed or replaced. Restore it and re-review.",
-    });
-  const reviewed: BookkeepingSuggestion[] = [];
-  for (const suggestion of suggestions) {
-    const planned = planBookkeepingApproval(
-      story,
-      generations,
-      suggestion.command,
-      snapshot.documentId,
-      owner,
-      snapshot.fingerprint,
-    );
-    if (planned.isErr())
-      return err({ kind: "storage", message: planned.error.message });
-    reviewed.push(
-      Object.freeze({
-        ...suggestion,
-        command: planned.value.command,
-        approval: planned.value,
-      }),
-    );
-  }
-  frozen.close();
-  const note = lastAssistantText(agent.state.messages);
-  onProgress?.({ phase: "done", detail: "Review ready." });
+    if (unavailable) return err(unavailable);
+    const allowed = await canSend();
+    if (allowed.isErr()) return err(allowed.error);
 
-  return ok({
-    snapshot,
-    subject,
-    suggestions: reviewed,
-    toolTrace,
-    note,
-    turns,
-    toolCalls,
-    reachedLimit,
-  });
+    const failure = failedMessage as AssistantMessage | null;
+    if (failure !== null) {
+      if (failure.stopReason === "aborted") {
+        return err({
+          kind: "aborted",
+          message: failure.errorMessage ?? "Bookkeeping review was cancelled.",
+        });
+      }
+      return err({
+        kind: "model",
+        message:
+          failure.errorMessage ??
+          agent.state.errorMessage ??
+          "The bookkeeping model request failed.",
+      });
+    }
+
+    const reviewed: BookkeepingSuggestion[] = [];
+    for (const suggestion of suggestions) {
+      const planned = planBookkeepingApproval(
+        story,
+        generations,
+        suggestion.command,
+        snapshot.documentId,
+        owner,
+        snapshot.fingerprint,
+      );
+      if (planned.isErr())
+        return err({ kind: "storage", message: planned.error.message });
+      reviewed.push(
+        Object.freeze({
+          ...suggestion,
+          command: planned.value.command,
+          approval: planned.value,
+        }),
+      );
+    }
+    const note = lastAssistantText(agent.state.messages);
+    onProgress?.({ phase: "done", detail: "Review ready." });
+
+    return ok({
+      snapshot,
+      subject,
+      suggestions: reviewed,
+      toolTrace,
+      note,
+      turns,
+      toolCalls,
+      reachedLimit,
+    });
+  } finally {
+    frozen.close();
+  }
 }

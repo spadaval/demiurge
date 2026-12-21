@@ -40,93 +40,93 @@ From Bookkeeping review and the live editor through the story writer. Keep exist
 
 ## Report
 
-Bookkeeping Apply now authorizes one immutable reviewed command inside the
-story writer queue. A newer summary or unfinished field cannot be overwritten,
-and retry cannot create a second fact or discrepancy from the same suggestion.
-Independent suggestions retain their own Apply and Dismiss controls.
+Bookkeeping applies one immutable reviewed command to its original target once.
+Newer saved or unfinished summaries survive stale Apply, and receipt-based retry
+cannot create another fact or discrepancy. Round 2 also restores reviews in
+worlds containing Trash and permits fresh reviews after browser page restoration.
 
-Implementation:
+Round 1 findings and the lead's additional reproduction:
 
-- [bookkeeping-approval.ts](../../../app/src/agent/bookkeeping-approval.ts)
-  freezes each typed command, source fingerprint, owner, field/identity guards,
-  effects and application ID. It reuses the planner below tool parsing and
-  `transactStory` from `worldcrafter-g7yj` at `4f6357d`.
-- Each effect and its exact `bookkeeping-application` receipt commit atomically.
-  Reopened attempts and deliberate retries reconcile that receipt before
-  considering pending field effects. A matching value without the receipt
-  cannot claim authorship. The old pre-queue `prepareSuggestionCommand` path,
-  including its collision reminting, is removed; its tests now use guarded
-  approval or the pure planner.
-- Subject resolution, query answers and suggestions use one active snapshot.
-  The captured live source supplies its query prose. Before another model turn,
-  removed/recreated snapshot records stop disclosure. Typed guards also compare
-  the source, owner, subject and nested endpoints' Trash generations, including
-  remove/restore with identical fields and no intermediate view refresh.
-- App callbacks recheck the current review, version, branch, source and live
-  summary draft at the final write boundary and on reconnect. Operation guards
-  last through settlement and Bible refresh. Errors keep visible retry or
-  re-review guidance. A saved effect whose visible refresh failed can recover
-  without another effect. Notes and unrelated edits survive.
-- Generic proposal tool lists, `PROCESS_TOOLS`, saved Process validation,
-  ordinary tools and automatic review defaults/bounds remain intact. Typed
-  absent-generation checks are explicit so existing Process reviews retain
-  their prior semantics. Documentation is in
-  [story-proposals.md](../../../docs/rebuild/story-proposals.md), PRODUCT.md
-  and DESIGN.md.
+- **1-t75n.1:** The private query adapter now saves the canonical story. Queries
+  still derive an active projection; neither serialization nor saving accepts
+  that projection. Active identity enumeration no longer calls the serializer
+  or `_unsafeUnwrap`. Availability checks return typed storage errors, including
+  during the final response. The private adapter closes in `finally`. The UI
+  releases its running state and operation guard on failures and shows recovery.
+- **1-t75n.2:** Explicit targets and new references must be active. Pre-existing
+  canonical relationships may remain suspended, including scene actors,
+  viewpoint, drives and facts, open-question subjects and candidate touches.
+  Their identities, fields and present Trash markers remain guarded. Related
+  document markers are included. Candidate cycles revisit newly discovered
+  candidate fields. Restoring a hidden link or cycling its marker invalidates
+  the old approval; unrelated removals leave the approval actionable. Apply
+  preserves the canonical suspended links.
+- **1-t75n.3:** The frozen live prose paragraph has a valid block ID. The
+  regression inspects actual `role: tool` messages: `show` reports six words
+  from the unsaved editor, rather than the older stored manuscript or an invalid
+  content error. The finding's claims about `mentions` and `scenes` reading
+  manuscript prose do not hold: they query Bible text and relationships. Their
+  existing behavior and the offered tool lists remain intact.
+- **1-t75n.4:** Completion captures the current session and active alternative
+  through `liveRef`, so an equal-text alternative switch during inference stays
+  visibly stale and Apply is disabled. The lead retains settlement of deferred
+  findings; no deferred finding was dropped here.
+- **Page restoration:** Each departure advances a lifetime counter, cancels
+  inference and invalidates the existing review. Persisted `pageshow` permits a
+  fresh run without resetting that counter. An approval waiting on reconnect
+  remains invalid after restoration, even when fields have identical text.
+  Late inference callbacks cannot replace a fresh result. Live summary typing
+  survives the old refusal and still blocks a new Apply until resolved.
+
+The original immutable typed plans, attributable atomic application receipts,
+queued/reopened write checks, independent suggestions and visible retry remain.
+Generic proposal offers, Scratchpad `PROCESS_TOOLS`, saved Process validation,
+automatic review defaults and all existing bounds are unchanged. The design is
+in [story-proposals.md](../../../docs/rebuild/story-proposals.md), PRODUCT.md
+and DESIGN.md.
 
 Evidence:
 
+- [bookkeeping.test.ts](../../../app/src/agent/bookkeeping.test.ts) covers both
+  memory and fake-indexeddb across scene and all three article subjects, with
+  unrelated Trash present before review, removal between turns and removal
+  during the final response. Captured tool replies omit hidden IDs, names,
+  notes and manuscript prose, including suspended question/candidate links.
+  Initial live prose and field baselines remain frozen during inference.
 - [bookkeeping-approval.test.ts](../../../app/src/agent/bookkeeping-approval.test.ts)
-  covers memory and fake-indexeddb, actual IndexedDB close/reopen, all four typed
-  commands, queued summaries, absent/no-op fields, fixed-clock recreation,
-  affected versus unrelated Trash, nested candidate endpoints, ambiguous
-  collisions, failures before commit, lost acknowledgements, a second failure,
-  later unrelated writing and deliberate retry. Application IDs and effect IDs
-  stay fixed. A receipt also preserves a later summary after an uncertain save.
-- [bookkeeping.test.ts](../../../app/src/agent/bookkeeping.test.ts) exercises
-  simulated inference with frozen queries and original field baselines, edits
-  during inference, and removal/restoration before another send.
-  [bookkeeping.test.tsx](../../../app/src/app/bookkeeping.test.tsx) exercises
-  the app's Review/Apply path, live typing during reconnect and asynchronous
-  write preparation, equal-text alternative switches, closed controls,
-  independent suggestions, double Apply and visible two-failure retry for all
-  three suggestion kinds. It also verifies saved-effect/view-refresh recovery.
-- The focused five-file suite passed 261 tests with zero failures, including
-  existing proposal and Trash regressions.
-- Negative control: the newer-summary app regression fails against the
-  original `4f6357d` Bookkeeping production files. It waits for the refusal the
-  old implementation never provides. Both revised files were restored in a
-  `finally` block before the final check.
-- Lead-provided Chromium evidence at `4f6357d` reported 12 of 45 baseline cases
-  passing at 320/860/1400px. Disposable logs were
-  `/tmp/b62u-trials/g7yj2-{summary,effects,queue}.log` and `queue.test.ts`.
-  This implementation does not claim revised browser results; the lead owns
-  rerunning those trials against the submitted commit.
+  covers suspended scene, question and candidate links, restoration cycles,
+  related document markers and candidate cycles on both adapters. It also keeps
+  the existing newer-writing, lost-acknowledgement, retry, identity and receipt
+  regressions. Hidden endpoints cannot be introduced as new references.
+- [bookkeeping.test.tsx](../../../app/src/app/bookkeeping.test.tsx) covers fresh
+  runs after persisted page restoration, old callbacks settling afterward,
+  approvals held across reconnect/restoration, preserved live drafts, the
+  equal-text inference switch and recovery after both a final-response removal
+  and an unexpected read failure. Fresh reviews can apply once valid.
+- Full `bun run check` passed: TypeScript, Biome over 412 files and **3,465 tests
+  across 147 files**, zero failures. This round adds 58 regression cases. The
+  command used `TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY` and
+  `NODE_OPTIONS=--max-old-space-size=4096`. Existing React `act(...)` warnings
+  remain tracked by `worldcrafter-d93c`.
 
-Validation: `bun run check` passed with typecheck, Biome and all 3,407 tests
-across 147 files, zero failed. It used
-`TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY` and
-`NODE_OPTIONS=--max-old-space-size=4096`. The existing React `act(...)` warnings
-remain tracked by `worldcrafter-d93c`. `atelier check` and `git diff --check`
-passed before staging. `atelier check --staged` and
-`git diff --cached --check` also passed. The staged diff contains only the
-13 intended implementation, regression, documentation and item-report files.
-
-Limits: local tests use simulated providers, memory and fake-indexeddb. They do
-not establish physical-device, real-browser, live-provider, deployed-service or
-cross-tab/device behavior. Pending Bookkeeping reviews remain in memory;
-retaining them across navigation is separate work. No build, dev server, watch,
+Limits: these are local simulated-provider, memory and fake-indexeddb results.
+Inference conservatively stops if any captured active record is removed or
+recreated, so no further send can expose it. A completed approval only guards
+its affected identities and is not revoked by an unrelated removal. The lead
+reported 54 initial Chromium passes and the subsequent negative controls; this
+round makes no new browser claim. No browser work, server, watch, build,
 deployment, external service, bypass, delegation, independent review, merge or
-push was performed. The lead owns browser trials and the fresh review.
+push was performed. Pending reviews remain in memory; retention across
+navigation is separate work.
 
-Next reviewer task: use Agent Factory, run
-`atelier review worldcrafter-kd6e` in a fresh thread, and review round 1.
-Independently verify immutable typed plans stay below tool parsing; all three
-tool lists and saved Process reviews remain compatible; and a single suggestion
-cannot overwrite newer saved/draft writing or create another effect after lost
-acknowledgement, a second failure and a later unrelated edit. Check source,
-owner, subject, nested endpoints and Trash generations through remove/restore,
-the final live field/prose/alternative/lifetime checks on every attempt,
-attributable receipts, operation guards, Bible refresh and visible recovery.
-The lead should rerun its 45 Chromium cases at all three widths against the
-submitted commit, then record any fresh findings before the independent verdict.
+Next reviewer task: use Agent Factory, run `atelier status` and
+`atelier review worldcrafter-kd6e` in a fresh reviewer thread, and review round 2.
+Recheck 1-t75n.1–3 against the implementation and tool-role evidence; also check
+1-t75n.4 and persisted pagehide/pageshow with old approvals held across reconnect
+and old inference callbacks finishing after a fresh run. Verify hidden records
+stay out of query answers while canonical links and relevant Trash generations
+remain protected, unrelated removals preserve completed approvals, all existing
+newer-writing/receipt guarantees hold, and Process/tool lists/automatic bounds
+remain compatible. The lead should rerun its 54 Chromium trials and the unrelated
+Trash, final-response and page-restoration controls at 320/860/1400px against the
+submitted head before the independent verdict.

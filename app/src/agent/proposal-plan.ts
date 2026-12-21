@@ -9,8 +9,15 @@ import {
   storyRecordId,
   storyToRecords,
 } from "../story/store";
-import type { Ref, Story, StoryError } from "../story/story";
+import {
+  REF_KINDS,
+  type Ref,
+  refExists,
+  type Story,
+  type StoryError,
+} from "../story/story";
 import { storyTool } from "../story/tools";
+import { activeStory, trashedDocuments } from "../story/trash";
 import { MAX_KEY_LENGTH } from "../sync/protocol";
 
 /** Deliberately bounded: prose, removal, restoration and bookkeeping need
@@ -330,6 +337,11 @@ function planCommands(
   const records = storyToRecords(story);
   if (records.isErr()) return err(records.error);
   const stored = new Map(records.value.map((r) => [r.id, r]));
+  const active = trashGenerations ? activeStory(story) : story;
+  if (sourceDocument && trashedDocuments(story).has(sourceDocument))
+    return err(
+      problem("The source document is in Trash. Restore it and re-review."),
+    );
   const creates = new Map<string, number>();
   for (const [i, p] of parsed.entries())
     if (p.create) {
@@ -344,6 +356,7 @@ function planCommands(
     r: Identity,
     at: number | null,
     endpoint = false,
+    suspendedLink = false,
   ): Result<void, ProposalProblem> => {
     const id = key(r);
     const creator = creates.get(id);
@@ -352,7 +365,14 @@ function planCommands(
       return ok(undefined);
     }
     const record = stored.get(id);
-    if (!record || story.trash?.some((t) => t.kind === r.kind && t.id === r.id))
+    if (
+      !record ||
+      (!suspendedLink &&
+        (story.trash?.some((t) => t.kind === r.kind && t.id === r.id) ||
+          (trashGenerations &&
+            REF_KINDS.some((kind) => kind === r.kind) &&
+            !refExists(active, r as Ref))))
+    )
       return err(problem(`Missing or trashed reference ${id}.`));
     const fields = guardFields.get(id) ?? new Set<string>();
     for (const f of [
@@ -428,71 +448,95 @@ function planCommands(
   // A target's pre-existing relationship endpoints are part of the review,
   // even when an update changes only its text. Walk with a visited set so
   // ordinary canonical relationship cycles remain readable.
-  const visited = new Set<string>();
-  for (const id of guardFields.keys()) {
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const record = stored.get(id);
-    if (!record || !object(record.data)) continue;
-    const data = record.data;
-    const endpoints: (Identity | Ref)[] = [];
-    const add = (kind: Identity["kind"], value: JsonValue | undefined) => {
-      if (typeof value === "string") endpoints.push({ kind, id: value });
-    };
-    if (record.kind === "drive") add("actor", data.actorId);
-    if (record.kind === "membership" || record.kind === "knowledge") {
-      add("event", data.since);
-      add("event", data.until);
-    }
-    if (record.kind === "membership") {
-      add("actor", data.member);
-      add("actor", data.group);
-    }
-    if (record.kind === "knowledge") {
-      add("actor", data.actor);
-      if (object(data.what)) endpoints.push(data.what as Ref);
-    }
-    if (record.kind === "version") {
-      add("event", data.event);
-      if (Array.isArray(data.by))
-        for (const actor of data.by) add("actor", actor);
-    }
-    if (trashGenerations && record.kind === "scene") {
-      add("actor", data.viewpoint);
-      for (const [kind, values] of [
-        ["actor", data.actors],
-        ["event", data.depicts],
-        ["drive", data.pressures],
-      ] as const)
-        if (Array.isArray(values)) for (const value of values) add(kind, value);
-      for (const name of [
-        "reveals",
-        "implies",
-        "withholds",
-        "plants",
-        "paysOff",
-      ])
-        if (Array.isArray(data[name]))
-          for (const ref of data[name])
-            if (object(ref)) endpoints.push(ref as Ref);
-    }
-    if (
-      (record.kind === "fact" ||
-        (trashGenerations && record.kind === "openQuestion")) &&
-      Array.isArray(data.about)
+  const visited = new Map<string, string>();
+  const signature = (fields: Set<string>) => JSON.stringify([...fields].sort());
+  while (
+    [...guardFields].some(
+      ([id, fields]) => visited.get(id) !== signature(fields),
     )
-      for (const ref of data.about) {
-        if (object(ref)) endpoints.push(ref as Ref);
+  ) {
+    for (const [id, fields] of guardFields) {
+      if (visited.get(id) === signature(fields)) continue;
+      visited.set(id, signature(fields));
+      const record = stored.get(id);
+      if (!record || !object(record.data)) continue;
+      const data = record.data;
+      const endpoints: (Identity | Ref)[] = [];
+      const add = (kind: Identity["kind"], value: JsonValue | undefined) => {
+        if (typeof value === "string") endpoints.push({ kind, id: value });
+      };
+      if (record.kind === "drive") add("actor", data.actorId);
+      if (record.kind === "membership" || record.kind === "knowledge") {
+        add("event", data.since);
+        add("event", data.until);
       }
-    for (const endpoint of endpoints) {
-      const parent: Identity =
-        endpoint.kind === "candidate"
-          ? { kind: "openQuestion", id: endpoint.questionId }
-          : endpoint;
-      const found = requireRecord(parent, null, true);
-      if (found.isErr()) return err(found.error);
-      if (endpoint.kind === "candidate")
-        guardFields.get(key(parent))?.add(candidatePrefix + endpoint.id);
+      if (record.kind === "membership") {
+        add("actor", data.member);
+        add("actor", data.group);
+      }
+      if (record.kind === "knowledge") {
+        add("actor", data.actor);
+        if (object(data.what)) endpoints.push(data.what as Ref);
+      }
+      if (record.kind === "version") {
+        add("event", data.event);
+        if (Array.isArray(data.by))
+          for (const actor of data.by) add("actor", actor);
+      }
+      if (trashGenerations && record.kind === "scene") {
+        add("actor", data.viewpoint);
+        for (const [kind, values] of [
+          ["actor", data.actors],
+          ["event", data.depicts],
+          ["drive", data.pressures],
+        ] as const)
+          if (Array.isArray(values))
+            for (const value of values) add(kind, value);
+        for (const name of [
+          "reveals",
+          "implies",
+          "withholds",
+          "plants",
+          "paysOff",
+        ])
+          if (Array.isArray(data[name]))
+            for (const ref of data[name])
+              if (object(ref)) endpoints.push(ref as Ref);
+      }
+      if (
+        (record.kind === "fact" ||
+          (trashGenerations && record.kind === "openQuestion")) &&
+        Array.isArray(data.about)
+      )
+        for (const ref of data.about) {
+          if (object(ref)) endpoints.push(ref as Ref);
+        }
+      if (
+        trashGenerations &&
+        record.kind === "openQuestion" &&
+        Array.isArray(data.candidates)
+      )
+        for (const candidate of data.candidates) {
+          if (
+            !object(candidate) ||
+            typeof candidate.id !== "string" ||
+            !guardFields.get(id)?.has(candidatePrefix + candidate.id) ||
+            !Array.isArray(candidate.touches)
+          )
+            continue;
+          for (const ref of candidate.touches)
+            if (object(ref)) endpoints.push(ref as Ref);
+        }
+      for (const endpoint of endpoints) {
+        const parent: Identity =
+          endpoint.kind === "candidate"
+            ? { kind: "openQuestion", id: endpoint.questionId }
+            : endpoint;
+        const found = requireRecord(parent, null, true, trashGenerations);
+        if (found.isErr()) return err(found.error);
+        if (endpoint.kind === "candidate")
+          guardFields.get(key(parent))?.add(candidatePrefix + endpoint.id);
+      }
     }
   }
   const order: number[] = [];
@@ -555,14 +599,24 @@ function planCommands(
     guards.push({ id, generation: generations[id] ?? null, fields: baseline });
   }
   if (trashGenerations) {
-    const targets = [...guards.map((g) => g.id)];
+    const targets = new Set(guards.map((g) => g.id));
     if (sourceDocument)
-      targets.push(`document/${encodeURIComponent(sourceDocument)}`);
+      targets.add(`document/${encodeURIComponent(sourceDocument)}`);
+    for (const guard of guards) {
+      const data = stored.get(guard.id)?.data;
+      if (object(data) && typeof data.documentId === "string")
+        targets.add(`document/${encodeURIComponent(data.documentId)}`);
+    }
     for (const target of targets) {
       const id = `trash/${target}`;
-      if (stored.has(id))
-        return err(problem(`Reference ${target} is in Trash.`));
-      guards.push({ id, generation: generations[id] ?? null, fields: null });
+      // Existing canonical links may be suspended. Pin the present marker
+      // so restoring it cannot revive this approval. Explicit targets and new
+      // references already passed the active-record check above.
+      guards.push({
+        id,
+        generation: generations[id] ?? null,
+        fields: stored.has(id) ? {} : null,
+      });
     }
   }
   return ok({
@@ -605,6 +659,7 @@ export function checkGuards(
       if (!same(guardedField(record.data, name), expected))
         return err(problem(`Field ${guard.id}.${name} changed since review.`));
     if (
+      !guards.some((g) => g.id === `trash/${guard.id}` && g.fields !== null) &&
       story.trash?.some(
         (t) => `${t.kind}/${encodeURIComponent(t.id)}` === guard.id,
       )

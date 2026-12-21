@@ -629,6 +629,8 @@ for (const change of [
   "prose edit",
   "equal-text alternative",
   "closed review",
+  "page restore",
+  "page restore and draft",
 ] as const) {
   test(`Apply refuses a ${change} introduced while storage reopens`, async () => {
     const entered = Promise.withResolvers<void>(),
@@ -663,17 +665,10 @@ for (const change of [
       ),
     );
     const scripted = scriptedFetch([
-      {
-        kind: "tool_calls",
-        calls: [
-          {
-            id: "summary",
-            name: "propose_summary",
-            args: { summary: "Suggested", rationale: "From source" },
-          },
-        ],
-      },
-      { kind: "text", text: "Done" },
+      ...summaryReview("Suggested"),
+      ...(change === "page restore" || change === "page restore and draft"
+        ? summaryReview("Fresh suggestion")
+        : []),
     ]);
     const props = {
       session: articleSession,
@@ -709,6 +704,16 @@ for (const change of [
       });
     if (change === "equal-text alternative")
       await rerender({ ...props, activeKey: "b" });
+    if (change === "page restore" || change === "page restore and draft") {
+      await act(async () => {
+        pageTransition("pagehide");
+        pageTransition("pageshow");
+        if (change === "page restore and draft")
+          services.articles
+            .summary({ kind: "actor", id: "mara" })
+            .type("Newer live summary");
+      });
+    }
     if (change === "closed review")
       await act(async () => {
         root?.unmount();
@@ -731,7 +736,46 @@ for (const change of [
     }
     if (change === "prose edit")
       expect(el.textContent).toContain("Prose changed");
-    expect(scripted.calls).toHaveLength(2);
+    if (change === "page restore" || change === "page restore and draft") {
+      expect(el.textContent).toContain("Re-review before applying");
+      expect(el.querySelector(".bookkeeping")?.getAttribute("data-stale")).toBe(
+        "true",
+      );
+      if (change === "page restore and draft")
+        expect(
+          services.articles.summary({ kind: "actor", id: "mara" }).state.get()
+            .text,
+        ).toBe("Newer live summary");
+      await act(async () => {
+        [...el.querySelectorAll("button")]
+          .find((b) => b.textContent?.trim() === "Re-review")
+          ?.click();
+      });
+      await waitFor(
+        () =>
+          el.textContent?.includes("Fresh suggestion") === true &&
+          !services.reviewWork.operations.pending(),
+      );
+      expect(scripted.calls).toHaveLength(4);
+      expect(
+        el.querySelector(".bookkeeping")?.getAttribute("data-stale"),
+      ).toBeNull();
+      await act(async () => {
+        [...el.querySelectorAll("button")]
+          .find((b) => b.textContent?.trim() === "Apply")
+          ?.click();
+      });
+      await waitFor(() => !services.reviewWork.operations.pending());
+      if (change === "page restore")
+        expect(el.querySelector('[data-state="applied"]')).not.toBeNull();
+      else {
+        expect(el.textContent).toContain("unfinished article summary");
+        expect(
+          services.articles.summary({ kind: "actor", id: "mara" }).state.get()
+            .text,
+        ).toBe("Newer live summary");
+      }
+    } else expect(scripted.calls).toHaveLength(2);
   });
 }
 
@@ -1078,3 +1122,179 @@ test("A saved suggestion offers visible refresh recovery without another effect"
   expect(state.story.actors[0]?.summary).toBe("Saved suggestion");
   expect(effects).toBe(1);
 });
+
+function pageTransition(type: "pagehide" | "pageshow") {
+  const event = new Event(type);
+  Object.defineProperty(event, "persisted", { value: true });
+  window.dispatchEvent(event);
+}
+
+const summaryReview = (summary: string): ScriptedTurn[] => [
+  {
+    kind: "tool_calls",
+    calls: [
+      {
+        id: "summary",
+        name: "propose_summary",
+        args: { summary, rationale: "Source" },
+      },
+    ],
+  },
+  { kind: "text", text: "Done" },
+];
+
+test("A manual inference finishing after an equal-text alternative switch stays visibly stale", async () => {
+  const { services, sceneSession } = await setupWorld();
+  const entered = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>();
+  const scripted = scriptedFetch(summaryReview("Suggested"));
+  let first = true;
+  const props = {
+    session: sceneSession,
+    profile: AGENT_PROFILE,
+    activeKey: "a",
+    fetch: async (...args: Parameters<Fetch>) => {
+      const response = await scripted.fetch(...args);
+      if (first) {
+        first = false;
+        entered.resolve();
+        await resume.promise;
+      }
+      return response;
+    },
+  };
+  const { container: el, rerender } = await mount(services, props);
+  await act(async () => {
+    [...el.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === "Review")
+      ?.click();
+    await entered.promise;
+  });
+  await rerender({ ...props, activeKey: "b" });
+  await act(async () => {
+    resume.resolve();
+  });
+  await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+  expect(el.querySelector(".bookkeeping")?.getAttribute("data-stale")).toBe(
+    "true",
+  );
+  expect(
+    [...el.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Apply",
+    )?.disabled,
+  ).toBe(true);
+  expect(services.reviewWork.operations.pending()).toBe(false);
+});
+
+test("Restored pages accept a fresh run and permanently discard the old in-flight callback", async () => {
+  const { services, sceneSession } = await setupWorld();
+  const entered = Promise.withResolvers<void>(),
+    resume = Promise.withResolvers<void>();
+  const old = scriptedFetch(summaryReview("Obsolete suggestion"));
+  const fresh = scriptedFetch(summaryReview("Fresh suggestion"));
+  let first = true;
+  const { container: el } = await mount(services, {
+    session: sceneSession,
+    profile: AGENT_PROFILE,
+    fetch: async (...args) => {
+      if (!first) return fresh.fetch(...args);
+      first = false;
+      const response = await old.fetch(...args);
+      entered.resolve();
+      await resume.promise;
+      return response;
+    },
+  });
+  const button = (label: string) =>
+    [...el.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  await act(async () => {
+    button("Review")?.click();
+    await entered.promise;
+  });
+  await act(async () => {
+    pageTransition("pagehide");
+    pageTransition("pageshow");
+  });
+  await act(async () => {
+    button("Review")?.click();
+  });
+  await waitFor(() => el.textContent?.includes("Fresh suggestion") === true);
+  await act(async () => {
+    resume.resolve();
+  });
+  await waitFor(() => !services.reviewWork.operations.pending());
+  expect(el.textContent).not.toContain("Obsolete suggestion");
+  expect(el.textContent).toContain("Fresh suggestion");
+  expect(fresh.calls).toHaveLength(2);
+  await act(async () => {
+    button("Apply")?.click();
+  });
+  await waitFor(() => !!el.querySelector('[data-state="applied"]'));
+});
+
+for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
+  test(`${failureKind} during final response releases the running UI and offers another review`, async () => {
+    let failRead = false;
+    const { services, sceneSession } = await setupWorld((storage) =>
+      createStorageConnection(
+        {
+          ...storage,
+          documents: {
+            ...storage.documents,
+            load: (id) => {
+              if (failRead) throw new Error("Snapshot read failed");
+              return storage.documents.load(id);
+            },
+          },
+        },
+        () => okAsync(storage),
+      ),
+    );
+    const scripted = scriptedFetch([
+      ...summaryReview("First"),
+      ...summaryReview("Recovered"),
+    ]);
+    const { container: el } = await mount(services, {
+      session: sceneSession,
+      profile: AGENT_PROFILE,
+      fetch: async (...args) => {
+        const response = await scripted.fetch(...args);
+        if (scripted.calls.length === 2) {
+          if (failureKind === "unexpected read") failRead = true;
+          else
+            (
+              await runStoryCommand(services.bible.storage, {
+                type: "removeEntity",
+                id: "harbor",
+              })
+            )._unsafeUnwrap();
+        }
+        return response;
+      },
+    });
+    const button = () =>
+      [...el.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === "Review",
+      );
+    await act(async () => {
+      button()?.click();
+    });
+    await waitFor(
+      () =>
+        el.textContent?.includes(
+          failureKind === "unexpected read"
+            ? "Could not complete the review"
+            : "removed or replaced",
+        ) === true,
+    );
+    expect(services.reviewWork.operations.pending()).toBe(false);
+    expect(button()?.disabled).toBe(false);
+    failRead = false;
+    await act(async () => {
+      button()?.click();
+    });
+    await waitFor(() => el.textContent?.includes("Recovered") === true);
+    expect(services.reviewWork.operations.pending()).toBe(false);
+  });

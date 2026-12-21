@@ -500,6 +500,217 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       storage.close();
     });
   }
+  for (const relationship of ["scene", "openQuestion", "candidate"] as const)
+    for (const change of [
+      "none",
+      "restore",
+      "restore cycle",
+      "unrelated",
+    ] as const)
+      test(`${adapter}: ${relationship} suspended canonical links survive ${change}`, async () => {
+        const { storage, plan } = await fixture();
+        const edit = async (command: StoryCommand) =>
+          (await executeStoryCommand(storage, command, 1))._unsafeUnwrap();
+        await edit({
+          type: "addDrive",
+          id: "hidden-drive",
+          actorId: "actor",
+          want: "Wait",
+          stakes: "Delay",
+          method: "Wait",
+        });
+        await edit({
+          type: "addFact",
+          id: "hidden-fact",
+          text: "Hidden",
+          about: [{ kind: "actor", id: "actor" }],
+        });
+        await edit({
+          type: "addOpenQuestion",
+          id: "basis",
+          question: "Why?",
+          conflict: false,
+          about: [{ kind: "actor", id: "actor" }],
+        });
+        await edit({
+          type: "addCandidate",
+          questionId: "basis",
+          id: "first",
+          answer: "Maybe",
+          touches: [{ kind: "object", id: "object" }],
+        });
+        (
+          await updateStory(storage, (story) =>
+            okAsync({
+              ...story,
+              scenes: story.scenes.map((scene) => ({
+                ...scene,
+                viewpoint: "actor",
+                actors: ["actor"],
+                pressures: ["hidden-drive"],
+                reveals: [{ kind: "fact" as const, id: "hidden-fact" }],
+              })),
+            }),
+          )
+        )._unsafeUnwrap();
+        await edit({ type: "removeActor", id: "actor" });
+        await edit({ type: "removeObject", id: "object" });
+        const command: StoryCommand =
+          relationship === "scene"
+            ? { type: "updateScene", id: "scene", summary: "Suggestion" }
+            : {
+                type: "addFact",
+                id: "reviewed",
+                text: "Reviewed",
+                about: [
+                  relationship === "openQuestion"
+                    ? { kind: "openQuestion", id: "basis" }
+                    : { kind: "candidate", questionId: "basis", id: "first" },
+                ],
+              };
+        const approval = await plan(command);
+        // Hidden endpoints are allowed only as pre-existing canonical links.
+        const story = (await loadStory(storage))._unsafeUnwrap();
+        const identities = (await loadStoryIdentities(storage))._unsafeUnwrap();
+        expect(
+          planBookkeepingApproval(
+            story,
+            identities,
+            {
+              type: "addFact",
+              id: "forbidden",
+              text: "New hidden link",
+              about: [{ kind: "actor", id: "actor" }],
+            },
+            "doc",
+          ).isErr(),
+        ).toBe(true);
+        if (change === "restore" || change === "restore cycle") {
+          await edit({ type: "restoreActor", id: "actor" });
+          if (change === "restore cycle")
+            await edit({ type: "removeActor", id: "actor" });
+        }
+        if (change === "unrelated")
+          await edit({ type: "removeEntity", id: "entity" });
+        expect(
+          (await applyBookkeepingApproval(storage, approval, valid)).isOk(),
+        ).toBe(change === "none" || change === "unrelated");
+        const after = (await loadStory(storage))._unsafeUnwrap();
+        expect(after.scenes[0]?.actors).toEqual(["actor"]);
+        expect(after.scenes[0]?.pressures).toEqual(["hidden-drive"]);
+        expect(after.openQuestions[0]?.about).toEqual([
+          { kind: "actor", id: "actor" },
+        ]);
+        expect(after.openQuestions[0]?.candidates[0]?.touches).toEqual([
+          { kind: "object", id: "object" },
+        ]);
+        storage.close();
+      });
+  test(`${adapter}: a candidate cycle guards a later-discovered suspended endpoint`, async () => {
+    const { storage, plan } = await fixture();
+    const edit = async (command: StoryCommand) =>
+      (await executeStoryCommand(storage, command, 1))._unsafeUnwrap();
+    await edit({
+      type: "addOpenQuestion",
+      id: "basis",
+      question: "Why?",
+      conflict: false,
+      about: [],
+    });
+    for (const id of ["first", "second"])
+      await edit({
+        type: "addCandidate",
+        questionId: "basis",
+        id,
+        answer: id,
+        touches: [],
+      });
+    await edit({
+      type: "updateCandidate",
+      questionId: "basis",
+      id: "first",
+      touches: [{ kind: "candidate", questionId: "basis", id: "second" }],
+    });
+    await edit({
+      type: "updateCandidate",
+      questionId: "basis",
+      id: "second",
+      touches: [
+        { kind: "candidate", questionId: "basis", id: "first" },
+        { kind: "entity", id: "entity" },
+      ],
+    });
+    await edit({ type: "removeEntity", id: "entity" });
+    const approval = await plan({
+      type: "addFact",
+      id: "reviewed",
+      text: "Reviewed",
+      about: [{ kind: "candidate", questionId: "basis", id: "first" }],
+    });
+    await edit({ type: "restoreEntity", id: "entity" });
+    expect(
+      (await applyBookkeepingApproval(storage, approval, valid)).isErr(),
+    ).toBe(true);
+    expect((await loadStory(storage))._unsafeUnwrap().facts).toHaveLength(0);
+    storage.close();
+  });
+  test(`${adapter}: a suspended endpoint's document Trash marker cannot be restored unnoticed`, async () => {
+    const { storage, plan } = await fixture();
+    (
+      await storage.documents.save({
+        id: "article",
+        title: "Actor",
+        content: [
+          { type: "p", id: "article-p", children: [{ text: "Actor prose" }] },
+        ],
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+    (
+      await executeStoryCommand(storage, {
+        type: "setArticleDocument",
+        ref: { kind: "actor", id: "actor" },
+        documentId: "article",
+      })
+    )._unsafeUnwrap();
+    (
+      await updateStory(storage, (story) =>
+        okAsync({
+          ...story,
+          scenes: story.scenes.map((scene) => ({
+            ...scene,
+            actors: ["actor"],
+          })),
+          trash: [{ kind: "document", id: "article" }],
+        }),
+      )
+    )._unsafeUnwrap();
+    const approval = await plan({
+      type: "updateScene",
+      id: "scene",
+      summary: "Suggestion",
+    });
+    (
+      await updateStory(storage, (story) => okAsync({ ...story, trash: [] }))
+    )._unsafeUnwrap();
+    expect(
+      (await applyBookkeepingApproval(storage, approval, valid)).isErr(),
+    ).toBe(true);
+    (
+      await updateStory(storage, (story) =>
+        okAsync({ ...story, trash: [{ kind: "document", id: "doc" }] }),
+      )
+    )._unsafeUnwrap();
+    expect(
+      planBookkeepingApproval(
+        (await loadStory(storage))._unsafeUnwrap(),
+        (await loadStoryIdentities(storage))._unsafeUnwrap(),
+        approval.command,
+        "doc",
+      ).isErr(),
+    ).toBe(true);
+    storage.close();
+  });
   test(`${adapter}: final live guard after asynchronous preparation rejects unfinished edits`, async () => {
     const { storage, plan } = await fixture();
     const approval = await plan({

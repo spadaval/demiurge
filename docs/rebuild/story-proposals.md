@@ -242,9 +242,13 @@ Saved Process sets retain their existing validation and indivisible decision.
 
 Collection captures the canonical story, identity generations and active owned
 prose under the story queue. Subject resolution, references, queries and each
-suggestion's plan use that snapshot. Queries run on a private memory adapter;
-the selected document's query prose comes from the captured live editor.
-Scratchpad, loose unrelated documents and Trash never enter the query copy.
+suggestion's plan use that snapshot. A private memory adapter holds the canonical
+story; each query derives its active read projection. Projections are never
+serialized or saved. Only active owned documents enter the copy, with the selected
+document's prose supplied by a valid paragraph block from the captured live editor.
+Scratchpad, loose unrelated documents and trashed prose are excluded. Query answers
+omit suspended links and hidden records. `show` reports the live scene's word count;
+`mentions` and `scenes` retain their Bible-text and relationship query contracts.
 A check before every model turn refuses further sends if snapshot material was
 removed or recreated, including a remove/restore with unchanged fields. It
 also checks the source's current ownership and availability. An edit during
@@ -259,7 +263,11 @@ record, and the source document's Trash record. A restored owner or referenced
 record therefore cannot revive the old review. An unrelated Trash change does
 not invalidate the approval. Existing candidate references pin the referenced
 answer, selection and rejection status; generic staged tools still cannot
-introduce candidate links.
+introduce candidate links. Pre-existing canonical links to hidden records remain
+intact and do not block a review. Their record identities and present Trash markers
+are guarded, including an endpoint's document marker and nested candidate touches.
+Restoring a suspended link invalidates that review; introducing a new hidden
+reference remains refused.
 
 `applyBookkeepingApproval` uses the watched Bible adapter and `transactStory`.
 Every initial or reopened preparation reads the canonical story, owner and
@@ -288,7 +296,11 @@ unfinished summary typing and re-review to authorize a changed field or source.
 An uncertain save can be checked in the active Bible and retried from the same
 review. Dismiss writes nothing, and another independent suggestion remains
 separately actionable. Automatic review stays off by default with its existing
-turn, tool, idle and usage limits. Pending suggestions remain in memory; keeping
+turn, tool, idle and usage limits. Page departure permanently invalidates the
+current review and aborts inference. A persisted `pageshow` permits a fresh review,
+without reviving pre-departure approvals or callbacks. Inference and Apply release
+the operation guard on errors and show retry or re-review guidance. Pending
+suggestions remain in memory; keeping
 them across navigation is a separate producer-lifetime item.
 
 The regression tests cover memory and fake-indexeddb, actual IndexedDB reopen,

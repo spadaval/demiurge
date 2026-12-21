@@ -161,6 +161,9 @@ export function Bookkeeping({
   const reviewBranchesRef = useRef("");
   const reviewScopeRef = useRef(history?.active);
   const departedRef = useRef(false);
+  const lifetimeRef = useRef(0);
+  const [lifetime, setLifetime] = useState(0);
+  const reviewLifetimeRef = useRef(0);
 
   const clearIdleTimer = useCallback(() => {
     if (idleTimerRef.current !== null) {
@@ -181,11 +184,19 @@ export function Bookkeeping({
     mountedRef.current = true;
     const depart = () => {
       departedRef.current = true;
+      lifetimeRef.current += 1;
+      setLifetime(lifetimeRef.current);
+      clearIdleTimer();
       cancelActiveRun();
     };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) departedRef.current = false;
+    };
     window.addEventListener("pagehide", depart);
+    window.addEventListener("pageshow", restore);
     return () => {
       window.removeEventListener("pagehide", depart);
+      window.removeEventListener("pageshow", restore);
       mountedRef.current = false;
       clearIdleTimer();
       const active = activeRunRef.current;
@@ -240,35 +251,52 @@ export function Bookkeeping({
       const effectiveBounds: BookkeepingBounds | undefined =
         source === "auto" ? { ...AUTO_BOUNDS, ...bounds } : bounds;
 
+      const initialLifetime = lifetimeRef.current;
       const initialScope = history?.active;
       const initialBranches = getPassagesController(session)
         .state.get()
         .branches.map((b) => b.activeVersionId)
         .join("/");
       const release = reviewWork.operations.hold();
-      const outcome = await runBookkeeping({
-        storage: bible.storage,
-        profile,
-        snapshot,
-        fallbackTitle: session.title.get(),
-        signal: controller.signal,
-        ...(effectiveBounds ? { bounds: effectiveBounds } : {}),
-        ...(fetchFn ? { fetch: fetchFn } : {}),
-        ...(streamFn ? { streamFn } : {}),
-        onProgress: (next) => {
-          if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
-          setProgress(next);
-        },
-      }).finally(release);
+      let outcome: Awaited<ReturnType<typeof runBookkeeping>>;
+      try {
+        outcome = await runBookkeeping({
+          storage: bible.storage,
+          profile,
+          snapshot,
+          fallbackTitle: session.title.get(),
+          signal: controller.signal,
+          ...(effectiveBounds ? { bounds: effectiveBounds } : {}),
+          ...(fetchFn ? { fetch: fetchFn } : {}),
+          ...(streamFn ? { streamFn } : {}),
+          onProgress: (next) => {
+            if (!mountedRef.current || activeRunRef.current?.id !== runId)
+              return;
+            setProgress(next);
+          },
+        });
+      } catch (cause) {
+        if (mountedRef.current && activeRunRef.current?.id === runId) {
+          activeRunRef.current = null;
+          setProgress(null);
+          setErrorMessage(
+            `Could not complete the review. Re-review to try again. ${cause instanceof Error ? cause.message : "An unexpected error occurred."}`,
+          );
+        }
+        return;
+      } finally {
+        release();
+        if (mountedRef.current && activeRunRef.current?.id === runId)
+          setProgress(null);
+      }
 
       if (!mountedRef.current || activeRunRef.current?.id !== runId) return;
       activeRunRef.current = null;
-      setProgress(null);
 
       // Re-capture live prose immediately in case the writer edited or switched
       // alternatives while the agent was running.
-      const afterSnapshot = captureProseSnapshot(session, {
-        activeKey,
+      const afterSnapshot = captureProseSnapshot(liveRef.current.session, {
+        activeKey: liveRef.current.activeKey,
         ...(maxProseChars !== undefined ? { maxProseChars } : {}),
       });
       liveSnapshotRef.current = afterSnapshot;
@@ -281,6 +309,7 @@ export function Bookkeeping({
       }
 
       lastReviewedFingerprintRef.current = snapshot.fingerprint;
+      reviewLifetimeRef.current = initialLifetime;
       reviewScopeRef.current = initialScope;
       reviewBranchesRef.current = initialBranches;
       dismissedRef.current.clear();
@@ -398,7 +427,8 @@ export function Bookkeeping({
 
   const isStale =
     review !== null &&
-    (review.snapshot.documentId !== session.documentId ||
+    (reviewLifetimeRef.current !== lifetime ||
+      review.snapshot.documentId !== session.documentId ||
       review.snapshot.fingerprint !== liveSnapshot.fingerprint);
 
   const visibleSuggestions = useMemo(() => {
@@ -425,6 +455,7 @@ export function Bookkeeping({
         applyingRef.current.has(suggestion.approval.id)
       )
         return;
+      const reviewedLifetime = reviewLifetimeRef.current;
       const scope = reviewScopeRef.current;
       const branches = () =>
         getPassagesController(session)
@@ -437,6 +468,7 @@ export function Bookkeeping({
         if (
           !mountedRef.current ||
           departedRef.current ||
+          lifetimeRef.current !== reviewedLifetime ||
           live.session !== session ||
           live.review !== review ||
           live.readOnly ||
@@ -548,6 +580,14 @@ export function Bookkeeping({
           });
           return next;
         });
+      } catch (cause) {
+        if (mountedRef.current && liveRef.current.review === review)
+          setStates((prev) =>
+            new Map(prev).set(suggestion.id, {
+              kind: "error",
+              message: `Could not confirm the save. Check the saved story, then retry this suggestion. ${cause instanceof Error ? cause.message : "An unexpected error occurred."}`,
+            }),
+          );
       } finally {
         applyingRef.current.delete(suggestion.approval.id);
         release();
