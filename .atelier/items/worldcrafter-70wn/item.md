@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-70wn
 title: Protect pending edits and generation when switching versions
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aad337868-1751-4b86-8282-300e2404479d%3Adelegate-task%3Ae4d0d738-143c-4337-85b4-27dd2df018dc
 ready: null
 trivial: null
 caused_by: null
