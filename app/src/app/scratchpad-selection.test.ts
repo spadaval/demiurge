@@ -46,3 +46,17 @@ test("collapsed, absent and stale ranges never become whole-page choices", async
   expect(second?.valid()).toBe(false);
   boundary.dispose();
 });
+
+test("a selection made in the same batch as an edit survives toolbar blur", async () => {
+  const editor = fixture();
+  const boundary = scratchpadSelection(editor);
+  editor.tf.withoutNormalizing(() => {
+    editor.tf.insertText("new ", { at: { path: [0, 0], offset: 11 } });
+    editor.tf.select(range);
+  });
+  await Promise.resolve();
+  editor.tf.deselect();
+  await Promise.resolve();
+  expect(boundary.capture(false)?.text).toBe("new Choose this\nand this");
+  boundary.dispose();
+});

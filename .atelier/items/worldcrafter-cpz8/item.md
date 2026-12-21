@@ -58,8 +58,8 @@ The reusable `scratchpadSelection` boundary captures an exact cross-block range
 through keyboard or pointer toolbar focus. Missing, collapsed, out-of-bounds,
 changed or disposed choices cannot authorize a broader request. Whole page is
 always a separate explicit choice. Preview changes need a fresh choice. Closing,
-unmounting and pagehide invalidate an unsent preview. Completing collection
-opens the shared review without stealing focus from continued writing.
+unmounting and pagehide invalidate an unsent preview. The second round below revises how
+the writer returns to a completed review.
 
 The confirmed source/spec and model binding are copied synchronously before the
 story queue, including nested sampler options and the tool offer. The preview
@@ -139,3 +139,65 @@ policy is unchanged. Check keyboard/touch and 320/860px behavior, run the requir
 app check, and issue an independent Atelier verdict. Keep servers, builds, live
 services, delegation, merge and push out of the review's changes. The parent owns
 separate Chromium trials and merge.
+
+### Round 2
+
+I took over after 1-kcbx. Both blocking findings reproduced in Chromium.
+Closing a declined review and returning to the pad reopened the panel and
+showed a stale "Ready to review" message. Now only a new completion can open
+a review automatically. The saved list owns the outcome. Pending, declined
+and accepted reviews stay closed across navigation and release the Versions
+and departure guards. A writer who is typing can finish and open the review
+from the saved list.
+
+After a whole-page preview, choosing Process selection with a collapsed
+range showed a refusal but left Send for review active. Pressing it sent the
+whole page to a simulated provider. Choosing a scope now immediately revokes
+the prior preview, including when the new choice fails. The selection
+observer also records the range left by a batch that edits and selects
+together. A regression test confirms it survives blur (1-kcbx.3).
+
+Chromium exposed a separate way to lose the passage. While the response was
+held, I clicked back into the pad, pressed Ctrl+End and entered text. Slate
+inserted at the browser caret but restored the old selection. The next input
+replaced the passage. At 320px a completed review also pushed the editor to
+a position more than 3,900px below the top of the viewport while it still
+had focus. The writable pad now reads the browser range on blur and
+reconciles a stale expanded selection before input. This also captures a
+selection immediately after first save. An incoming review leaves the caret
+visible while the writer types.
+
+An immediate arrow after Ctrl+Home or Ctrl+End also moved from Slate's older
+position. The pad now checks that position before a horizontal arrow. I used
+Shift and the arrow keys in both directions to select across two paragraphs
+at each width. I checked the actual selection before activating Process.
+Each preview and first request matched those words.
+
+I ran isolated Chromium trials at 320, 860 and 1,400px. I declined a whole
+page, set a two-paragraph DOM selection and tapped Process selection. I
+failed the last response, then used Shift+Tab and Enter to retry with a
+reverse DOM selection. The preview matched the first outgoing body. The
+selection requests and saved proposals excluded both surrounding markers.
+Nothing changed in the story until acceptance after reload. Two actors, a
+membership, a fact and a drive appeared together, and the original pad
+survived reload. Changing the preview source or refusing a selection sent
+nothing. Stop and continued typing preserved later edits. At 320px the caret
+stayed inside the 720px viewport after the set arrived. In split panes one
+editor owned Process and a second browser tab could inspect the saved set
+without creating or accepting one.
+
+These trials used synthetic writing, intercepted responses and disabled
+service workers. They do not verify physical phones, Safari, live providers,
+deployed service workers or cross-device sync.
+
+The revised submission passed the 32 focused tests and the full app check.
+TypeScript and Biome passed. All 2,951 tests passed across 139 files.
+The existing React act warnings remain. The held queue trials on memory
+and fake IndexedDB again kept both the original model and the selection
+in the outgoing calls and stored attempt.
+
+For re-review, check both refusals and ordinary choices when changing scope
+mid-preview. Check closing pending and terminal panels across navigation
+and pane changes. Exercise rapid first-save selection, mixed edit and
+selection batches, a collapsed caret in a previously selected passage,
+intentional replacement of selected text, and typing through completion.

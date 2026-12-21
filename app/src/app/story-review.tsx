@@ -320,11 +320,9 @@ function stateText(p: Proposal) {
 export function StoryReviewPanel({
   id,
   onClose,
-  focusOnOpen = true,
 }: {
   id: string;
   onClose: () => void;
-  focusOnOpen?: boolean;
 }) {
   const { reviews } = useServices();
   const [review, setReview] = useState<StoryReview | null>(null);
@@ -334,11 +332,7 @@ export function StoryReviewPanel({
     return opened.close;
   }, [reviews, id]);
   return review ? (
-    <ReviewControls
-      review={review}
-      onClose={onClose}
-      focusOnOpen={focusOnOpen}
-    />
+    <ReviewControls review={review} onClose={onClose} />
   ) : (
     <output>Opening review…</output>
   );
@@ -347,11 +341,9 @@ export function StoryReviewPanel({
 function ReviewControls({
   review,
   onClose,
-  focusOnOpen,
 }: {
   review: StoryReview;
   onClose: () => void;
-  focusOnOpen: boolean;
 }) {
   const { workspace } = useServices();
   const state = useStore(review.state);
@@ -366,7 +358,6 @@ function ReviewControls({
       const active = document.activeElement;
       if (
         mounted &&
-        focusOnOpen &&
         (active === opener ||
           active === document.body ||
           (active && section.current?.contains(active)))
@@ -376,7 +367,7 @@ function ReviewControls({
     return () => {
       mounted = false;
     };
-  }, [review, focusOnOpen]);
+  }, [review]);
   // Focus only once the outcome exists in the committed DOM. A response
   // must never pull focus back from another pane.
   useEffect(() => {

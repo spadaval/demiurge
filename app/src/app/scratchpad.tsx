@@ -1,6 +1,6 @@
-import { nanoid } from "platejs";
+import { nanoid, RangeApi } from "platejs";
 import { Plate, PlateContent } from "platejs/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { canonicalize } from "~/content/canonicalize";
 import { validateDocument } from "~/content/schema";
 import {
@@ -164,9 +164,69 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
   return { state, open, save };
 }
 
+// Slate can still hold the earlier Process selection when a writer clicks
+// back into the pad and types before the browser dispatches selectionchange.
+// In that case it inserts at the DOM caret, then restores the old selection,
+// so the very next input replaces the passage. Reconcile before Slate edits.
+// Capture the current range on toolbar blur for the same reason.
+function useScratchpadSelection(editor: DocumentEditor | null) {
+  const field = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = field.current;
+    if (!editor || !element) return;
+    const reconcile = (event: Event) => {
+      // Slate moves a plain horizontal arrow from its own selection. The
+      // browser may just have moved to Home/End. Leave extensions to it.
+      if (
+        event instanceof KeyboardEvent &&
+        (event.isComposing ||
+          event.shiftKey ||
+          (event.key !== "ArrowLeft" && event.key !== "ArrowRight"))
+      )
+        return;
+      if (
+        event instanceof InputEvent &&
+        (event.isComposing ||
+          !editor.selection ||
+          RangeApi.isCollapsed(editor.selection))
+      )
+        return;
+      const selection = element.ownerDocument.getSelection();
+      if (
+        !selection?.anchorNode ||
+        !element.contains(selection.anchorNode) ||
+        !selection.focusNode ||
+        !element.contains(selection.focusNode)
+      )
+        return;
+      const current = editor.api.toSlateRange(selection, {
+        exactMatch: false,
+        suppressThrow: true,
+      });
+      if (
+        current &&
+        (!editor.selection || !RangeApi.equals(current, editor.selection))
+      )
+        editor.tf.select(current);
+    };
+    element.addEventListener("beforeinput", reconcile, true);
+    element.addEventListener("keydown", reconcile, true);
+    element.addEventListener("blur", reconcile, true);
+    return () => {
+      element.removeEventListener("beforeinput", reconcile, true);
+      element.removeEventListener("keydown", reconcile, true);
+      element.removeEventListener("blur", reconcile, true);
+    };
+  }, [editor]);
+  return field;
+}
+
 export function ScratchpadPage({ live }: { live: boolean }) {
   const { scratchpad, workspace } = useServices();
   const { editor, session, problem } = useStore(scratchpad.state);
+  const field = useScratchpadSelection(
+    live && !workspace.readOnly ? editor : null,
+  );
   useEffect(() => {
     void scratchpad.open();
   }, [scratchpad]);
@@ -203,6 +263,7 @@ export function ScratchpadPage({ live }: { live: boolean }) {
             >
               <PlateContent
                 className="prose"
+                ref={field}
                 aria-label="Scratchpad text"
                 placeholder="Write an idea…"
               />

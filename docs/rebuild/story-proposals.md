@@ -230,7 +230,12 @@ request without reading other writing. Later steps carry only this attempt's
 model messages and queued acknowledgements. Mixed commands can link forward
 to later creates; the shared staged contract validates the complete graph.
 
-Preview and source changes need another explicit choice. Reload never sends,
+Choosing a scope immediately revokes any open preview, even when the new
+choice fails. A changed source needs another explicit choice. The editor
+captures the browser range on blur and reconciles a stale selection before
+editing so returning to the pad cannot replace the submitted passage.
+An arriving review stays in the saved list while the writer is typing.
+Returning to the pad never reopens a dismissed panel. Reload never sends,
 and interrupted proposals remain outside live session/step readers and resume.
 A collecting attempt recovered after interruption can only be inspected or
 declined. Failed/cancelled attempts allow a new choice and fresh attempt; they

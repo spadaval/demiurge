@@ -22,7 +22,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
-  const focusReview = useRef(true);
+  const previousReview = useRef(state.review);
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const title = useId();
@@ -50,26 +50,44 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
     };
   }, [preview, reviewWork]);
   useEffect(() => {
-    if (state.review) {
-      // Collection can finish while the writer is typing or in another pane.
-      const active = document.activeElement;
-      focusReview.current =
-        active === document.body ||
-        Boolean(active?.closest(".scratchpad-process"));
-      setReview(state.review);
+    // Only a newly completed attempt can open here. Returning to a sheet
+    // must not reopen a closed review or take focus from another editor.
+    const completed = state.review;
+    if (completed === previousReview.current) return;
+    previousReview.current = completed;
+    const active = document.activeElement;
+    if (
+      completed &&
+      (active === document.body || active?.closest(".scratchpad-process"))
+    ) {
+      setReview(completed);
+    } else if (
+      completed &&
+      active instanceof HTMLElement &&
+      active.isContentEditable &&
+      editor.api.isFocused()
+    ) {
+      // The saved list above the pad can grow while the writer types.
+      const node = document.getSelection()?.focusNode;
+      if (node && active.contains(node))
+        node.parentElement?.scrollIntoView({ block: "nearest" });
     }
-  }, [state.review]);
+  }, [state.review, editor]);
   const outstanding = inventory.proposals.find(
     (p) => p.state === "pending" || p.state === "collecting",
   );
   function choose(whole: boolean, button: HTMLButtonElement) {
+    // A fresh disclosure choice revokes the previous one even if we
+    // cannot capture the new range or prepare its request.
+    preview?.close();
+    setPreview(null);
     trigger.current = button;
     setMessage(null);
     if (outstanding) {
-      focusReview.current = true;
       setReview(outstanding.id);
       return;
     }
+    setReview(null);
     const choice = boundary.current?.capture(whole);
     if (!choice) {
       setMessage(
@@ -83,7 +101,9 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
     if (prepared.isErr()) setMessage(prepared.error);
     else setPreview(prepared.value);
   }
+  const notice = message ?? state.message;
   function close() {
+    preview?.close();
     setPreview(null);
     trigger.current?.focus();
   }
@@ -124,9 +144,7 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
           Collecting story changes for review… You can keep writing.
         </output>
       )}
-      {(message || state.message) && (
-        <output>{message ?? state.message}</output>
-      )}
+      {!preview && notice && <output>{notice}</output>}
       {outstanding && !state.running && (
         <p>
           A saved set needs your decision. Either Process button opens its
@@ -201,7 +219,6 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
         <StoryReviewPanel
           key={review}
           id={review}
-          focusOnOpen={focusReview.current}
           onClose={() => {
             setReview(null);
             trigger.current?.focus();

@@ -345,6 +345,9 @@ for (const width of [320, 860, 1600]) {
     expect(
       JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
     ).toContain("OUTSIDE chosen LATER");
+    expect(view.querySelector(".story-review")).toBeNull();
+    await click(view, "Process selection");
+    await until(() => !!view.querySelector(".review-state"));
     await click(view, "Decline changes");
     await click(view, "Close review");
     await click(view, "Process selection");
@@ -422,4 +425,129 @@ test("editing or leaving an unsubmitted preview invalidates its send", async () 
   await act(() => window.dispatchEvent(new Event("pagehide")));
   expect(f.view.querySelector(".process-preview")).toBeNull();
   expect(requests).toBe(0);
+});
+
+test("refusing a selection revokes a whole-page preview and its send control", async () => {
+  let calls = 0;
+  const { view, services } = await render("/scratchpad", "owned", 320, {
+    fetch: async () => {
+      calls++;
+      return modelAnswer();
+    },
+  });
+  configureAgent(services);
+  await click(view, "Process whole page");
+  const send = button(view, "Send for review");
+  await click(view, "Process selection");
+  expect(view.textContent).toContain("Select the words again");
+  expect(view.querySelector(".process-preview")).toBeNull();
+  await act(() => send.click());
+  expect(calls).toBe(0);
+  expect(preventSwitch(services)).toBeNull();
+});
+
+for (const decision of [null, "Decline changes", "Accept all changes"]) {
+  test(`closed Process reviews stay closed on return (${decision ?? "pending"})`, async () => {
+    const { view, services, router } = await render(
+      "/scratchpad",
+      "owned",
+      860,
+      { fetch: async () => modelAnswer() },
+    );
+    configureAgent(services);
+    await click(view, "Process whole page");
+    await click(view, "Send for review");
+    await until(() => !!view.querySelector(".review-state"));
+    if (decision) {
+      await click(view, decision);
+      await until(() => !!view.querySelector(".review-outcome"));
+    }
+    await click(view, "Close review");
+    await act(async () => {
+      await router.navigate({ to: "/overview" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/scratchpad" });
+    });
+    await until(() => !!view.querySelector(".scratchpad-process"));
+    expect(view.querySelector(".story-review")).toBeNull();
+    expect(view.textContent).not.toContain("Ready to review");
+    expect(preventSwitch(services)).toBeNull();
+    expect(preventDeparture(services, "leaving this world")).toBeNull();
+    expect(view.querySelector(".review-list button")).not.toBeNull();
+  });
+}
+
+test("typing immediately after returning to a Process selection preserves the passage", async () => {
+  const { services, view, workspace, storage } = await render(
+    "/scratchpad",
+    "owned",
+  );
+  const editor = services.scratchpad.state.get().editor;
+  const field = view.querySelector<HTMLElement>(
+    '[aria-label="Scratchpad text"]',
+  );
+  const text = field?.querySelector("[data-slate-string]")?.firstChild;
+  if (!editor || !field || !text) throw Error("No editable pad");
+  await act(async () => {
+    editor.tf.select({
+      anchor: { path: [0, 0], offset: 7 },
+      focus: { path: [0, 0], offset: 0 },
+    });
+  });
+  await act(async () => {
+    field.focus();
+    document.getSelection()?.collapse(text, 12);
+    // The browser has moved its caret but Slate still holds the old range.
+    const event = new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType: "insertText",
+      data: " after",
+    });
+    field.dispatchEvent(event);
+    // happy-dom has no native Slate input handler. Inspect the selection
+    // synchronously before emulating the two edits.
+    expect(editor.selection?.anchor.offset).toBe(12);
+    expect(editor.selection?.focus.offset).toBe(12);
+    editor.tf.insertText(" after");
+    editor.tf.insertText(" still typing");
+    await workspace.flushAll();
+  });
+  expect(
+    JSON.stringify((await loadScratchpad(storage))._unsafeUnwrap()),
+  ).toContain("Private idea after still typing");
+});
+
+test("an arrow immediately after Home uses the current browser caret", async () => {
+  const { services, view } = await render("/scratchpad", "owned");
+  const editor = services.scratchpad.state.get().editor;
+  const field = view.querySelector<HTMLElement>(
+    '[aria-label="Scratchpad text"]',
+  );
+  const text = field?.querySelector("[data-slate-string]")?.firstChild;
+  if (!editor || !field || !text) throw Error("No editable pad");
+  await act(async () => {
+    field.focus();
+    editor.tf.select({ path: [0, 0], offset: 9 });
+    document.getSelection()?.collapse(text, 0);
+    let start: number | undefined;
+    // Read the position at the start of the bubble phase, before Slate
+    // handles the arrow in React's delegated keydown handler.
+    field.addEventListener(
+      "keydown",
+      () => {
+        start = editor.selection?.focus.offset;
+      },
+      { once: true },
+    );
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(start).toBe(0);
+  });
 });

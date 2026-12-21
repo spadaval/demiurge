@@ -120,10 +120,8 @@ export function createScratchpadProcess(input: {
               ? {
                   running: false,
                   review: result.value.id,
-                  message:
-                    result.value.state === "pending"
-                      ? "Ready to review. The original writing is unchanged."
-                      : `No changes applied. ${result.value.reason ?? "This attempt is incomplete."} Choose the text again to start a fresh attempt.`,
+                  // The live inventory owns status once the run has a record.
+                  message: null,
                 }
               : {
                   running: false,

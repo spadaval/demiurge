@@ -23,8 +23,8 @@ export function scratchpadSelection(editor: DocumentEditor) {
     const next = content(editor);
     if (next !== baseline) {
       baseline = next;
+      // An edit and a new selection can arrive in the same batch.
       chosen = null;
-      return;
     }
     if (editor.selection)
       chosen = RangeApi.isCollapsed(editor.selection)
