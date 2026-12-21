@@ -50,6 +50,7 @@ Render scene-creation errors and recovery inside the rail (matching `wiki-tree.t
 ## Finding 3: Useful: SceneCreationProblem hides unavailable-scene errors, unmounts during pending retry, and World home / Scene order keep stale write errors
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in ec9709e and verified in 2-r2u2. A shared notice reports missing owners, keeps retry focus and clears earlier write errors. The manuscript and container page tests cover all three cases.
 
 Three smaller recovery edge cases in `scene-create.tsx`, `world-home-page.tsx`, and `inspector.tsx`:
 
