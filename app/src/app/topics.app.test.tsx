@@ -1310,3 +1310,79 @@ test("a discussion removal shows the local outcome and the calls that could not 
   expect(stub.received).toHaveLength(1);
   expect(query(".turn-failure")).toBeNull();
 });
+
+for (const later of [false, true])
+  test(`a refused ${later ? "later" : "first"} send keeps writing typed while checking the failed save`, async () => {
+    const app = createAppTalk({
+      storage,
+      profile: createStore(PROFILE),
+      defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+      readOnly: false,
+    });
+    const id = app.draft({ kind: "world" });
+    if (later) {
+      stub.script(streamed(["Yes"]));
+      expect(await app.start(id, "Ferry", "Ready?")).toBe(true);
+    }
+    const batch = storage.batch;
+    storage.batch = (writes) =>
+      writes.some((w) => w.kind === "saveTalkRecord")
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "Question refused",
+            cause: null,
+          })
+        : batch(writes);
+    const list = storage.talkRecords.listOfKind;
+    let reading = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storage.talkRecords.listOfKind = (kind) =>
+      list(kind).map(async (records) => {
+        reading = true;
+        await held;
+        return records;
+      });
+    app.setUnsent(id, { text: "First thought" });
+    const sent = later
+      ? app.send(id, "First thought")
+      : app.start(id, "Ferry", "First thought");
+    await until(() => reading, "checking the failed send");
+    const busy = app.running.get().has(id);
+    app.setUnsent(id, { text: "Second thought" });
+    release();
+    expect(await sent).toBe(false);
+    expect(app.unsent.get().get(id)?.text).toBe(
+      "First thought\n\nSecond thought",
+    );
+    expect(busy).toBe(true);
+    expect(app.running.get().has(id)).toBe(false);
+    expect(stub.received).toHaveLength(Number(later));
+  });
+
+test("a failed topic list refresh cannot return a committed first question to the composer", async () => {
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const id = app.draft({ kind: "world" });
+  app.setUnsent(id, { title: "Ferry", text: "Ready?" });
+  storage.talkRecords.listOfKind = () =>
+    errAsync({
+      kind: "failure",
+      operation: "list",
+      message: "Cannot list topics",
+      cause: null,
+    });
+  stub.script(streamed(["Yes"]));
+  expect(await app.start(id, "Ferry", "Ready?")).toBe(true);
+  expect(app.views.get().get(id)?.messages).toHaveLength(2);
+  expect(app.drafts.get().has(id)).toBe(false);
+  expect(app.unsent.get().get(id)).toEqual({ title: "", text: "" });
+  expect(stub.received).toHaveLength(1);
+});

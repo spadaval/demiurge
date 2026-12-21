@@ -145,6 +145,8 @@ export type AgentEvent =
 export type RunOptions = {
   /** Recheck the caller’s durable scope before every provider or tool call. */
   validate?: (session: AgentSession) => ResultAsync<void, AgentError>;
+  /** Check the caller's full scope inside the mutation transaction, before saving the next step. */
+  endsTurnAfterEdit?: (after: Story, result: StoryToolRun) => boolean;
   /** Aborting cancels the run. */
   signal?: AbortSignal;
   /**
@@ -387,7 +389,7 @@ function prepareAnswer(
   at: number,
   finishedAt: number,
   run: StoryToolRun,
-  after?: Story,
+  endLocally = false,
 ) {
   const answered: StepCall = {
     call,
@@ -420,14 +422,7 @@ function prepareAnswer(
   // Returning to the provider would replay the very material the discussion
   // just removed. Finish locally in the same batch as the marker and trace.
   const last = session.runs.at(-1);
-  if (
-    after &&
-    last &&
-    (run.changes.some(
-      (change) => change.kind === "trash" && change.after !== null,
-    ) ||
-      scopeProblem(after, session.scope))
-  ) {
+  if (last && endLocally) {
     next.runs = [
       ...session.runs.slice(0, -1),
       { ...last, endedByRemoval: true },
@@ -938,7 +933,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
             at,
             now(),
             toolRun,
-            run.validate ? after : undefined,
+            run.endsTurnAfterEdit?.(after, toolRun),
           );
           return [sessionRecord(prepared.session), stepRecord(prepared.step)];
         };

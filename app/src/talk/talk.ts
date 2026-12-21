@@ -52,6 +52,7 @@ import {
   type AgentEvent,
   type Complete,
   createAgentRunner,
+  type RunOptions,
   type RunOutcome,
 } from "../agent/runner";
 import { mergeSampler } from "../llm/client";
@@ -243,6 +244,14 @@ export interface Talk {
     id: string,
     unsent?: UnsentTopic,
   ): ResultAsync<NextTurnRequest, TalkError>;
+}
+
+function detachedPassage(story: Story, scope: TopicScope): boolean {
+  return (
+    scope.kind === "passage" &&
+    story.scenes.find((s) => s.id === scope.scene)?.documentId !==
+      scope.documentId
+  );
 }
 
 /** The agent session a topic's turns run in. */
@@ -763,11 +772,10 @@ export function createTalk(options: TalkOptions): Talk {
       });
     if (topic.scope.kind === "passage") {
       const scope = topic.scope;
-      const scene = story.scenes.find((s) => s.id === scope.scene);
       const doc = await storage.documents.load(scope.documentId);
       if (doc.isErr() && doc.error.kind !== "not_found") return err(doc.error);
       if (
-        scene?.documentId !== scope.documentId ||
+        detachedPassage(story, scope) ||
         doc.isErr() ||
         passageStale(doc.value.content, scope)
       )
@@ -874,6 +882,17 @@ export function createTalk(options: TalkOptions): Talk {
           message: describeTalkError(error),
         }),
       );
+    // A passage maps to a scene for the runner, but losing the document
+    // also removes the subject. End before another tool or provider call.
+    const endsTurnAfterEdit: RunOptions["endsTurnAfterEdit"] = (
+      after,
+      result,
+    ) =>
+      result.changes.some(
+        (change) => change.kind === "trash" && change.after !== null,
+      ) ||
+      topicScopeProblem(after, currentTopic.scope) !== undefined ||
+      detachedPassage(after, currentTopic.scope);
     const agent = runner(model);
     if (
       pending &&
@@ -909,6 +928,7 @@ export function createTalk(options: TalkOptions): Talk {
         context: pending.context,
         messageId: pending.messageId,
         validate,
+        endsTurnAfterEdit,
       });
     } else {
       if (
@@ -925,6 +945,7 @@ export function createTalk(options: TalkOptions): Talk {
         ...run,
         retryCancelled: !!pending,
         validate,
+        endsTurnAfterEdit,
       });
     }
     if (outcome.isErr()) return err(outcome.error);

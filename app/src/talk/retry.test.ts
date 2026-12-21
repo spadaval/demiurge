@@ -10,7 +10,7 @@ import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import documents from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, loadStory, saveStory } from "../story/store";
-import { parseStory } from "../story/story";
+import { newStory, parseStory } from "../story/story";
 import { loadTopic, type TopicScope, topicRecord } from "./records";
 import { createTalk, type TalkModel, topicSessionId } from "./talk";
 
@@ -38,6 +38,13 @@ const answer = (text = "Answer"): Completion => ({
   logprobs: null,
   model: null,
 });
+const overloaded = () =>
+  errAsync({
+    kind: "http" as const,
+    url: "https://example.invalid",
+    status: 503,
+    message: "Overloaded",
+  });
 const interrupted = () =>
   errAsync({
     kind: "failure" as const,
@@ -309,13 +316,7 @@ for (const adapter of ["memory", "indexeddb"])
     ])
       test(`retry refuses removed ${testScope.kind} context before calling the provider`, async () => {
         const env = await setup(adapter);
-        const failed: Complete = () =>
-          errAsync({
-            kind: "http",
-            url: "https://example.invalid",
-            status: 503,
-            message: "Overloaded",
-          });
+        const failed: Complete = () => overloaded();
         (
           await env.service(model, failed).start({ ...spec, scope: testScope })
         )._unsafeUnwrap();
@@ -338,25 +339,162 @@ for (const adapter of ["memory", "indexeddb"])
         env.storage.close();
       });
 
+    const passage = {
+      kind: "passage",
+      scene: "storm-night",
+      documentId: "doc-storm-night",
+      blockId: "b_storm1",
+      quote: "The wind took the shutters first.",
+    } as const;
+
+    for (const mode of ["start", "retry", "scene"] as const)
+      test(`detaching the document ends only the passage discussion (${mode})`, async () => {
+        const retry = mode === "retry";
+        const local = mode !== "scene";
+        const env = await setup(adapter);
+        const tool: Complete = (_, req) => {
+          env.requests.push(req.body);
+          if (env.requests.length > 1) return okAsync(answer());
+          return okAsync({
+            ...answer(""),
+            toolCalls: [
+              {
+                id: "unlink",
+                type: "function",
+                function: {
+                  name: "setSceneDocument",
+                  arguments: JSON.stringify({
+                    id: passage.scene,
+                    documentId: null,
+                  }),
+                },
+              },
+              {
+                id: "skip",
+                type: "function",
+                function: { name: "list", arguments: "{}" },
+              },
+            ],
+          });
+        };
+        const start = { ...spec, scope: local ? passage : scope };
+        if (retry) {
+          (
+            await env.service(model, () => overloaded()).start(start)
+          )._unsafeUnwrap();
+          await env.reopen();
+        }
+        const service = env.service(model, tool);
+        const result = (
+          await (retry ? service.resume(spec.id) : service.start(start))
+        )._unsafeUnwrap();
+        expect(result.status).toBe("done");
+        expect(env.requests).toHaveLength(local ? 1 : 2);
+        expect(result.log.messages[1]?.calls.map((c) => c.ok)).toEqual([
+          true,
+          !local,
+        ]);
+        expect(result.log.messages[1]?.endedByRemoval).toBe(local || undefined);
+        await env.reopen();
+        (await env.service(null).resume(spec.id))._unsafeUnwrap();
+        const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+        expect(log.topic.pending).toBeUndefined();
+        expect(log.messages).toHaveLength(2);
+        expect(
+          (await loadStory(env.storage))
+            ._unsafeUnwrap()
+            .scenes.find((s) => s.id === passage.scene)?.documentId,
+        ).toBeUndefined();
+        env.storage.close();
+      });
+
+    for (const [id, retry, conflict] of [
+      ["member", false, true],
+      ["group", true, true],
+      ["member", false, false],
+    ] as const)
+      test(`World tracks the removed ${id} only for a displayed membership (conflict: ${conflict}, retry: ${retry})`, async () => {
+        const env = await setup(adapter);
+        (
+          await saveStory(
+            env.storage,
+            {
+              ...newStory(""),
+              timeline: fixture.timeline,
+              actors: [
+                {
+                  id: "member",
+                  name: "Private member",
+                  kind: "person",
+                  notes: "",
+                },
+                {
+                  id: "group",
+                  name: "Private group",
+                  kind: "organization",
+                  notes: "",
+                },
+              ],
+              memberships: [
+                {
+                  id: "conflict",
+                  member: "member",
+                  group: "group",
+                  since: conflict ? "tide" : "storm",
+                  until: conflict ? "storm" : "tide",
+                },
+              ],
+            },
+            2,
+          )
+        )._unsafeUnwrap();
+        (
+          await env
+            .service(model, (_, req) => {
+              env.requests.push(req.body);
+              return retry ? overloaded() : okAsync(answer());
+            })
+            .start({ ...spec, scope: { kind: "world" } })
+        )._unsafeUnwrap();
+        expect(JSON.stringify(env.requests[0]).includes("Private member")).toBe(
+          conflict,
+        );
+        expect(JSON.stringify(env.requests[0]).includes("Private group")).toBe(
+          conflict,
+        );
+        (
+          await executeStoryCommand(env.storage, { type: "removeActor", id }, 3)
+        )._unsafeUnwrap();
+        await env.reopen();
+        const attempt = () =>
+          retry
+            ? env.service().resume(spec.id)
+            : env.service().send(spec.id, "Why?");
+        if (!conflict) {
+          (await attempt())._unsafeUnwrap();
+          expect(env.requests).toHaveLength(2);
+          env.storage.close();
+          return;
+        }
+        expect((await attempt())._unsafeUnwrapErr().kind).toBe("invalid_scope");
+        expect(env.requests).toHaveLength(1);
+        (
+          await executeStoryCommand(
+            env.storage,
+            { type: "restoreActor", id },
+            4,
+          )
+        )._unsafeUnwrap();
+        (await attempt())._unsafeUnwrap();
+        expect(env.requests).toHaveLength(2);
+        env.storage.close();
+      });
+
     test("stale passage anchors refuse retry without disclosing saved words", async () => {
       const env = await setup(adapter);
-      const passage: TopicScope = {
-        kind: "passage",
-        scene: "storm-night",
-        documentId: "doc-storm-night",
-        blockId: "b_storm1",
-        quote: "The wind took the shutters first.",
-      };
       (
         await env
-          .service(model, () =>
-            errAsync({
-              kind: "http",
-              url: "https://example.invalid",
-              status: 503,
-              message: "Overloaded",
-            }),
-          )
+          .service(model, () => overloaded())
           .start({ ...spec, scope: passage })
       )._unsafeUnwrap();
       const doc = (
@@ -444,12 +582,7 @@ for (const adapter of ["memory", "indexeddb"])
               ],
             });
           return phase === "retry" || phase === "legacy"
-            ? errAsync({
-                kind: "http",
-                url: "https://example.invalid",
-                status: 503,
-                message: "Overloaded",
-              })
+            ? overloaded()
             : okAsync(answer());
         };
         const first = await env
@@ -613,13 +746,6 @@ for (const adapter of ["memory", "indexeddb"])
 
     test("a changed passage refuses first and later messages before saving either", async () => {
       const env = await setup(adapter);
-      const passage: TopicScope = {
-        kind: "passage",
-        scene: "storm-night",
-        documentId: "doc-storm-night",
-        blockId: "b_storm1",
-        quote: "The wind took the shutters first.",
-      };
       (await env.service().start({ ...spec, scope: passage }))._unsafeUnwrap();
       const doc = (
         await env.storage.documents.load(passage.documentId)
@@ -724,16 +850,7 @@ for (const adapter of ["memory", "indexeddb"])
         )
       )._unsafeUnwrap();
       (
-        await env
-          .service(model, () =>
-            errAsync({
-              kind: "http",
-              url: "https://example.invalid",
-              status: 503,
-              message: "Overloaded",
-            }),
-          )
-          .start(spec)
+        await env.service(model, () => overloaded()).start(spec)
       )._unsafeUnwrap();
       (
         await executeStoryCommand(
@@ -785,16 +902,7 @@ for (const adapter of ["memory", "indexeddb"])
     test("an older stopped session remains readable and explicitly resumable", async () => {
       const env = await setup(adapter);
       (
-        await env
-          .service(model, () =>
-            errAsync({
-              kind: "http",
-              url: "https://example.invalid",
-              status: 503,
-              message: "Overloaded",
-            }),
-          )
-          .start(spec)
+        await env.service(model, () => overloaded()).start(spec)
       )._unsafeUnwrap();
       const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
       const { pending: _pending, ...topic } = log.topic;

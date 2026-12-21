@@ -96,6 +96,18 @@ Across those widths, 18 imported subject and context cases and nine tool-history
 
 The final app check with NODE_OPTIONS=--max-old-space-size=4096 passed TypeScript, Biome on 400 files and all 3,025 tests across 140 files. The focused retry and topic suites passed 95 tests. React act warnings remain in other app fixtures.
 
+### Second review follow-up
+
+Both follow-ups reproduced on memory and IndexedDB. A World contradiction named a member and group with no other links to the discussion. Removing either let the saved names travel in a later request. The packet now uses the same findings to render the report and track both actors. An unrelated membership with no displayed contradiction does not block sending.
+
+A passage tool could unlink the scene document and strand an unanswered question. Talk now checks the full subject against the proposed edit inside the transaction. Losing the passage ends the turn with the saved edit and skips later calls. An ordinary scene discussion can continue when the same document is detached. The tests cover an initial send, retry and offline reopen.
+
+A Chromium trial showed an error before the rejected question reappeared. Holding the topic list read reproduced a second problem on both first and later sends. Restoring the question overwrote anything typed in the meantime. The app now keeps Send and Retry locked while checking the save and returns the refused question above the new words for the writer to review. A successful first question stays sent even if the topic list fails to refresh.
+
+In isolated Chromium at 320, 860 and 1,400 pixels, six retries with the member or group in Trash issued zero requests. All six restored cases issued one intercepted request each with both names. At each width, detaching a passage on retry left one question and one local outcome after reload. The second tool did not run. A follow-up kept both the refused text and the text typed during the held read. These checks used synthetic worlds and simulated providers.
+
+The 24 interruption trials on both adapters and the earlier Chromium recovery and visibility cases passed again. Six Chromium trials across the three widths also confirmed that retry used the saved context while the next question kept its separate edits. With `NODE_OPTIONS=--max-old-space-size=4096`, `bun run check` passed TypeScript, Biome on 400 files and 3,040 tests across 140 files. React act warnings remain in the suite.
+
 ### Responses
 
 - 1-5j0l.1: fixed in e693ba8644a6b5d84bafcbc98176da5683273b5a

@@ -1350,8 +1350,14 @@ export function contradictionData(c: Contradiction): ContradictionData {
 export function contradictionsQuery(
   story: Story,
 ): QueryResult<ContradictionData[]> {
-  story = activeStory(story);
-  const found = storyContradictions(story).map(contradictionData);
+  return contradictionReport(storyContradictions(story));
+}
+
+/** Format the same findings the context packet uses to track named records. */
+export function contradictionReport(
+  findings: readonly Contradiction[],
+): QueryResult<ContradictionData[]> {
+  const found = findings.map(contradictionData);
   return {
     lines:
       found.length === 0
