@@ -555,7 +555,8 @@ function PassageQuote({ scope }: { scope: TopicScope }) {
       <blockquote className="excerpt">{scope.quote}</blockquote>
       {stale && (
         <p className="topic-stale">
-          The passage has changed; this topic now follows the scene.
+          The passage changed. This note stays with the scene. Restore the
+          passage or start a new discussion to send another message.
         </p>
       )}
     </>
@@ -859,6 +860,12 @@ function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
           )}
         </div>
         <TalkBody text={message.body} />
+        {message.endedByRemoval && (
+          <p className="notice">
+            The edit removed material from this discussion. The turn ended here.
+            Check the tool results below before continuing.
+          </p>
+        )}
         <ToolCalls calls={message.calls} />
       </div>
       {open && author.kind === "model" && (

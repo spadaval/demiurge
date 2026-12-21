@@ -384,6 +384,262 @@ for (const adapter of ["memory", "indexeddb"])
       env.storage.close();
     });
 
+    for (const phase of ["during", "retry", "later", "legacy"] as const)
+      test(`a saved tool answer cannot disclose an unlinked character after removal (${phase})`, async () => {
+        const env = await setup(adapter);
+        const remove = () =>
+          executeStoryCommand(
+            env.storage,
+            { type: "removeActor", id: "ada" },
+            4,
+          );
+        (
+          await executeStoryCommand(
+            env.storage,
+            {
+              type: "addActor",
+              id: "ada",
+              kind: "person",
+              name: "Ada",
+              notes: "Private oath",
+            },
+            2,
+          )
+        )._unsafeUnwrap();
+        const batch = env.storage.batch;
+        if (phase === "during") {
+          env.storage.batch = (writes) => {
+            const saved = batch(writes);
+            if (
+              !writes.some(
+                (w) =>
+                  w.kind === "saveAgentRecord" &&
+                  w.record.kind === "session" &&
+                  readSession(w.record)._unsafeUnwrap().messages.at(-1)
+                    ?.role === "tool",
+              )
+            )
+              return saved;
+            env.storage.batch = batch;
+            return saved.map(async (snapshots) => {
+              (await remove())._unsafeUnwrap();
+              return snapshots;
+            });
+          };
+        }
+        const complete: Complete = (_, req) => {
+          env.requests.push(req.body);
+          if (env.requests.length === 1)
+            return okAsync({
+              ...answer(""),
+              toolCalls: [
+                {
+                  id: "lookup",
+                  type: "function",
+                  function: {
+                    name: "show",
+                    arguments: JSON.stringify({ ref: "actor:ada" }),
+                  },
+                },
+              ],
+            });
+          return phase === "retry" || phase === "legacy"
+            ? errAsync({
+                kind: "http",
+                url: "https://example.invalid",
+                status: 503,
+                message: "Overloaded",
+              })
+            : okAsync(answer());
+        };
+        const first = await env
+          .service(model, complete)
+          .start({ ...spec, scope: { kind: "world" } });
+        expect(JSON.stringify(env.requests[0])).not.toContain("Private oath");
+        if (phase === "during") {
+          expect(first.isErr()).toBe(true);
+          expect(env.requests).toHaveLength(1);
+        } else {
+          expect(first._unsafeUnwrap().status).toBe(
+            phase === "later" ? "done" : "stopped",
+          );
+          expect(JSON.stringify(env.requests[1])).toContain("Private oath");
+          (await remove())._unsafeUnwrap();
+        }
+        if (phase === "legacy") {
+          const session = readSession(
+            (
+              await env.storage.agentRecords.load(sessionRecordId(sessionId))
+            )._unsafeUnwrap(),
+          )._unsafeUnwrap();
+          delete session.toolSources;
+          (
+            await env.storage.agentRecords.save(sessionRecord(session))
+          )._unsafeUnwrap();
+        }
+        await env.reopen();
+        const before = env.requests.length;
+        const refused =
+          phase === "later"
+            ? await env.service().send(spec.id, "Why?")
+            : await env.service().resume(spec.id);
+        expect(refused.isErr()).toBe(true);
+        expect(env.requests).toHaveLength(before);
+        (
+          await executeStoryCommand(
+            env.storage,
+            { type: "restoreActor", id: "ada" },
+            5,
+          )
+        )._unsafeUnwrap();
+        if (phase === "later") {
+          const original = (
+            await loadTopic(env.storage, spec.id)
+          )._unsafeUnwrap();
+          expect(original.messages).toHaveLength(2);
+          expect(original.topic.pending).toBeUndefined();
+          (await env.service().send(spec.id, "Why?"))._unsafeUnwrap();
+        } else (await env.service().resume(spec.id))._unsafeUnwrap();
+        expect(env.requests).toHaveLength(before + 1);
+        expect(JSON.stringify(env.requests.at(-1))).toContain("Private oath");
+        env.storage.close();
+      });
+
+    for (const [toolName, id, subject] of [
+      ["removeFact", fixture.facts[0]?.id, false],
+      ["removeFact", fixture.facts[0]?.id, true],
+      ["removeActor", "mara", false],
+    ] as const)
+      test(`a ${subject ? "record" : "world"} discussion's ${toolName} finishes without replaying removed writing`, async () => {
+        const env = await setup(adapter);
+        let calls = 0;
+        const tool: Complete = () =>
+          okAsync(
+            calls++ === 0
+              ? {
+                  ...answer(""),
+                  toolCalls: [
+                    {
+                      id: "remove",
+                      type: "function",
+                      function: {
+                        name: toolName,
+                        arguments: JSON.stringify({ id }),
+                      },
+                    },
+                    {
+                      id: "later",
+                      type: "function",
+                      function: { name: "list", arguments: "{}" },
+                    },
+                  ],
+                }
+              : answer("Finished"),
+          );
+        const continues = toolName === "removeFact" && !subject;
+        const result = (
+          await env.service(model, tool).start({
+            ...spec,
+            scope: subject
+              ? { kind: "record", ref: `fact:${id}` }
+              : { kind: "world" },
+          })
+        )._unsafeUnwrap();
+        expect(result.status).toBe("done");
+        expect(result.log.messages[1]?.calls.map((c) => c.ok)).toEqual([
+          true,
+          continues,
+        ]);
+        expect(calls).toBe(continues ? 2 : 1);
+        await env.reopen();
+        (await env.service(null).resume(spec.id))._unsafeUnwrap();
+        const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+        expect(log.messages).toHaveLength(2);
+        expect(log.topic.pending).toBeUndefined();
+        if (continues)
+          (await env.service().send(spec.id, "Continue"))._unsafeUnwrap();
+        env.storage.close();
+      });
+
+    test("a folded record follows the active target even with unrelated Trash", async () => {
+      const env = await setup(adapter);
+      const original = (await loadStory(env.storage))._unsafeUnwrap();
+      (
+        await saveStory(
+          env.storage,
+          {
+            ...original,
+            aliases: [{ kind: "actor", from: "old", to: "mara" }],
+          },
+          10,
+        )
+      )._unsafeUnwrap();
+      (
+        await env
+          .service()
+          .start({ ...spec, scope: { kind: "record", ref: "actor:old" } })
+      )._unsafeUnwrap();
+      const stored = (await loadStory(env.storage))._unsafeUnwrap();
+      (
+        await saveStory(
+          env.storage,
+          {
+            ...stored,
+            actors: stored.actors.filter((a) => a.id !== "mara"),
+            aliases: [
+              ...stored.aliases,
+              { kind: "actor", from: "mara", to: "ivo" },
+            ],
+            trash: [{ kind: "document", id: "other" }],
+          },
+          11,
+        )
+      )._unsafeUnwrap();
+      (await env.service().send(spec.id, "Again"))._unsafeUnwrap();
+      expect(env.requests).toHaveLength(2);
+      (
+        await executeStoryCommand(
+          env.storage,
+          { type: "removeActor", id: "ivo" },
+          12,
+        )
+      )._unsafeUnwrap();
+      expect((await env.service().send(spec.id, "Hidden")).isErr()).toBe(true);
+      expect(
+        (await loadTopic(env.storage, spec.id))._unsafeUnwrap().messages,
+      ).toHaveLength(4);
+      env.storage.close();
+    });
+
+    test("a changed passage refuses first and later messages before saving either", async () => {
+      const env = await setup(adapter);
+      const passage: TopicScope = {
+        kind: "passage",
+        scene: "storm-night",
+        documentId: "doc-storm-night",
+        blockId: "b_storm1",
+        quote: "The wind took the shutters first.",
+      };
+      (await env.service().start({ ...spec, scope: passage }))._unsafeUnwrap();
+      const doc = (
+        await env.storage.documents.load(passage.documentId)
+      )._unsafeUnwrap();
+      (
+        await env.storage.documents.save({ ...doc, content: [] })
+      )._unsafeUnwrap();
+      expect((await env.service().send(spec.id, "New")).isErr()).toBe(true);
+      expect(
+        (
+          await env.service().start({ ...spec, id: "new", scope: passage })
+        ).isErr(),
+      ).toBe(true);
+      expect((await loadTopic(env.storage, "new")).isErr()).toBe(true);
+      const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+      expect(log.messages).toHaveLength(2);
+      expect(log.topic.pending).toBeUndefined();
+      expect(env.requests).toHaveLength(1);
+      env.storage.close();
+    });
     test("removed context prevents paused tools from running, and restoring it permits recovery", async () => {
       const env = await setup(adapter);
       // Pause after saving tool calls, before executing any, by using the runner event boundary.

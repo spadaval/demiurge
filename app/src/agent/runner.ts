@@ -43,6 +43,7 @@ import type {
 } from "../llm/types";
 import type { StorageAdapter } from "../storage/types";
 import { loadStory } from "../story/store";
+import type { Story } from "../story/story";
 import {
   executeStoryToolCall,
   STORY_TOOLS,
@@ -143,7 +144,7 @@ export type AgentEvent =
 
 export type RunOptions = {
   /** Recheck the caller’s durable scope before every provider or tool call. */
-  validate?: () => ResultAsync<void, AgentError>;
+  validate?: (session: AgentSession) => ResultAsync<void, AgentError>;
   /** Aborting cancels the run. */
   signal?: AbortSignal;
   /**
@@ -386,6 +387,7 @@ function prepareAnswer(
   at: number,
   finishedAt: number,
   run: StoryToolRun,
+  after?: Story,
 ) {
   const answered: StepCall = {
     call,
@@ -408,11 +410,49 @@ function prepareAnswer(
     updatedAt: finishedAt,
     next: unanswered(messages).length === 0 ? "model" : "tools",
   };
+  if (session.toolSources !== undefined && run.sources)
+    next.toolSources = [...new Set([...session.toolSources, ...run.sources])];
   const updated: AgentStep = {
     ...step,
     calls: [...step.calls, answered],
     finishedAt,
   };
+  // Returning to the provider would replay the very material the discussion
+  // just removed. Finish locally in the same batch as the marker and trace.
+  const last = session.runs.at(-1);
+  if (
+    after &&
+    last &&
+    (run.changes.some(
+      (change) => change.kind === "trash" && change.after !== null,
+    ) ||
+      scopeProblem(after, session.scope))
+  ) {
+    next.runs = [
+      ...session.runs.slice(0, -1),
+      { ...last, endedByRemoval: true },
+    ];
+    for (const other of unanswered(messages)) {
+      const result = refusedCall(
+        other,
+        "removed_context",
+        "This call did not run because the previous edit removed discussion material.",
+      );
+      messages.push({
+        role: "tool",
+        tool_call_id: other.id,
+        content: storyToolResultContent(result),
+      });
+      updated.calls.push({
+        call: other,
+        result,
+        changes: [],
+        at: finishedAt,
+        finishedAt,
+      });
+    }
+    next.next = "user";
+  }
   return { session: next, step: updated, answered };
 }
 
@@ -673,6 +713,10 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     run: RunOptions,
     runIndex: number,
   ): Promise<Result<RunOutcome, AgentError>> {
+    // Start tracking even on a resumed discussion, but never certify an
+    // earlier transcript containing tool results without source identities.
+    if (run.validate && !session.messages.some((m) => m.role === "tool"))
+      session.toolSources = [];
     const binding = bindings[session.role];
     // The session's model, if it has one, goes to the binding's server.
     const profile =
@@ -731,7 +775,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         return saved.isErr() ? err(saved.error) : ok(outcome("done"));
       }
       if (run.shouldPause?.()) return stop("paused");
-      const valid = await run.validate?.();
+      const valid = await run.validate?.(session);
       if (valid?.isErr()) return err(valid.error);
       if (signal?.aborted) return cancel();
 
@@ -869,7 +913,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       for (const call of waiting) {
         if (signal?.aborted) return cancel();
         if (run.shouldPause?.()) return stop("paused");
-        const valid = await run.validate?.();
+        const valid = await run.validate?.(session);
         if (valid?.isErr()) return err(valid.error);
         if (signal?.aborted) return cancel();
         // Run the call with the arguments the model wrote, so a broken
@@ -886,8 +930,16 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         // answer if the story transaction aborts.
         const currentStep = step;
         let prepared: ReturnType<typeof prepareAnswer> | undefined;
-        const log = (run: StoryToolRun) => {
-          prepared = prepareAnswer(session, currentStep, call, at, now(), run);
+        const log = (toolRun: StoryToolRun, after: Story) => {
+          prepared = prepareAnswer(
+            session,
+            currentStep,
+            call,
+            at,
+            now(),
+            toolRun,
+            run.validate ? after : undefined,
+          );
           return [sessionRecord(prepared.session), stepRecord(prepared.step)];
         };
         const ran = offered.names.has(call.function.name)
@@ -904,6 +956,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         Object.assign(session, answer.session);
         Object.assign(step, answer.step);
         onEvent?.({ kind: "call", step: step.index, call: answer.answered });
+        if (answer.session.next === "user") return ok(outcome("done"));
       }
       session.next = "model";
     }

@@ -57,6 +57,8 @@ export type StopReason = "paused" | "step_limit" | "approval" | "model_error";
 export type AgentRun = {
   /** Durable discussion message identity; absent on earlier logs. */
   messageId?: string;
+  /** The last tool removed the subject or moved writing to Trash. */
+  endedByRemoval?: true;
   /** From 1. */
   index: number;
   message: string;
@@ -75,6 +77,8 @@ export type AgentRun = {
 };
 
 export type AgentSession = {
+  /** Union of identities read by tools in this conversation. Missing on older logs. */
+  toolSources?: string[];
   /** Absent on v1 sessions from before atomic tool completion. */
   mode?: "execute";
   /** Matches the current tool step only. Never infer this on legacy resume. */
@@ -251,6 +255,12 @@ export function readSession(
   if (!Array.isArray(data.messages) || !Array.isArray(data.runs)) {
     return invalid("no messages");
   }
+  if (
+    data.toolSources !== undefined &&
+    (!Array.isArray(data.toolSources) ||
+      !data.toolSources.every((s) => typeof s === "string"))
+  )
+    return invalid("invalid tool sources");
   if (!NEXT_MOVES.includes(data.next)) {
     return invalid(`unknown next move ${String(data.next)}`);
   }

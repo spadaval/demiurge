@@ -69,6 +69,7 @@ import {
 } from "./queries";
 import { formatRef } from "./refs";
 import { RENDER_SECTION_NAMES } from "./render";
+import { linkedSources } from "./sources";
 import {
   executeStoryCommand,
   loadStory,
@@ -1327,11 +1328,16 @@ const invalidArguments = (tool: string, issues: Issue[]) =>
 
 /** A tool's result, and the story records it changed (none for a query). */
 export type StoryToolRun = {
+  /** For the session log only. Never part of the returned model message. */
+  sources?: string[];
   result: StoryToolResult;
   changes: readonly StoryRecordChange[];
 };
 
-type MutationLog = (answer: StoryToolRun) => readonly StoredAgentRecord[];
+type MutationLog = (
+  answer: StoryToolRun,
+  after: Story,
+) => readonly StoredAgentRecord[];
 
 const answered = (result: StoryToolResult) =>
   okAsync<StoryToolRun, StoryStoreError>({ result, changes: [] });
@@ -1393,7 +1399,25 @@ export function runStoryTool(
             changes: [],
           };
         }
+        // Take the identities from the same projection as the answer, before
+        // any later edit. Trace and mentions can draw on unrelated prose.
+        const root =
+          ["show", "touches", "scenes", "backlinks"].includes(name) &&
+          typeof args === "object" &&
+          args !== null &&
+          "ref" in args &&
+          typeof args.ref === "string"
+            ? args.ref
+            : undefined;
         return {
+          ...(log
+            ? {
+                sources: linkedSources(
+                  story,
+                  root ? new Set([root]) : undefined,
+                ),
+              }
+            : {}),
           result: {
             ok: true,
             tool: name,
@@ -1470,8 +1494,14 @@ function runMutation(
     log
       ? (edit) =>
           reportFor(edit).map((answer) => {
+            answer.sources = [
+              ...new Set([
+                ...linkedSources(edit.before),
+                ...linkedSources(edit.story),
+              ]),
+            ];
             logged = answer;
-            return log(answer);
+            return log(answer, edit.story);
           })
       : undefined,
   )
@@ -1507,15 +1537,12 @@ export function executeStoryToolCall(
         invalidArguments(name, [{ path: "", message: args.error.message }]),
       )
     : runStoryTool(storage, name, args.value, now, log);
-  return run.map(
-    ({ result, changes }): StoryToolRun & { message: ToolResultMessage } => ({
-      result,
-      changes,
-      message: {
-        role: "tool",
-        tool_call_id: call.id,
-        content: storyToolResultContent(result),
-      },
-    }),
-  );
+  return run.map((run): StoryToolRun & { message: ToolResultMessage } => ({
+    ...run,
+    message: {
+      role: "tool",
+      tool_call_id: call.id,
+      content: storyToolResultContent(run.result),
+    },
+  }));
 }

@@ -142,6 +142,8 @@ export type Topic = {
 };
 
 export type TalkMessage = {
+  /** The tool trace ends this turn without sending removed material again. */
+  endedByRemoval?: true;
   version: typeof TALK_RECORD_VERSION;
   /** `<topic>/message/000001`. */
   id: string;
@@ -351,6 +353,7 @@ export function readMessage(
     !isString(data.topic) ||
     typeof data.index !== "number" ||
     !isString(data.body) ||
+    (data.endedByRemoval !== undefined && data.endedByRemoval !== true) ||
     typeof data.createdAt !== "number"
   ) {
     return invalid("no ID, topic, index, body or time");

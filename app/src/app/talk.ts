@@ -318,21 +318,13 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       : ok(edits.value);
   }
 
-  /**
-   * A writer's message was stored. When its turn ran, its edits went with
-   * it and the next turn starts fresh. When the turn failed before it ran,
-   * the session may hold the prompt and model edits now (they were applied
-   * first), so the request is read again and what isn't in it yet, such as
-   * an edited context, stays the writer's.
-   */
-  function nextAfter(id: string, ran: boolean) {
-    if (ran) {
-      nextReads.delete(id);
-      setIn(nextTurns, id, undefined);
-      if (slips.get().get(id)?.kind === "next") void loadNext(id);
-    } else if (nextTurns.get().has(id)) {
-      void loadNext(id);
-    }
+  /** The question owns the submitted edits as soon as it commits, even
+   * if the runner never started. A retry consumes no new draft. */
+  function nextAfter(id: string, submitted: NextTurn | undefined) {
+    if (nextTurns.get().get(id) !== submitted) return;
+    nextReads.delete(id);
+    setIn(nextTurns, id, undefined);
+    if (slips.get().get(id)?.kind === "next") void loadNext(id);
   }
 
   const setIn = <T>(
@@ -483,6 +475,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
       if (scope === undefined) return false;
+      const submitted = nextTurns.get().get(id);
       const edits = editsFor(id);
       if (edits.isErr()) {
         setIn(errors, id, edits.error);
@@ -501,7 +494,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (topics.get().some((topic) => topic.id === id)) {
         // Stored once it got that far, whatever the turn came to.
         setIn(drafts, id, undefined);
-        nextAfter(id, done);
+        nextAfter(id, submitted);
         // The title is the topic's now; text typed during the turn is the
         // writer's next message, so it stays.
         setUnsent(id, { title: "" });
@@ -515,6 +508,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (running.get().has(id)) return false;
       const sent = () => views.get().get(id)?.topic.messages ?? 0;
       const before = sent();
+      const submitted = nextTurns.get().get(id);
       const edits = editsFor(id);
       if (edits.isErr()) {
         setIn(errors, id, edits.error);
@@ -532,12 +526,16 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       );
       // Not stored: the writer's text and edits stay theirs to send.
       if (sent() <= before) setUnsent(id, { text: message });
-      else nextAfter(id, done);
+      else nextAfter(id, submitted);
       return done;
     },
     async resume(id) {
-      const done = await turn(id, (run) => talk.resume(id, run));
-      nextAfter(id, done);
+      await turn(id, (run) => talk.resume(id, run));
+      if (
+        slips.get().get(id)?.kind === "next" &&
+        !nextEdited(nextTurns.get().get(id))
+      )
+        await loadNext(id);
     },
     stop(id) {
       controllers.get(id)?.abort();

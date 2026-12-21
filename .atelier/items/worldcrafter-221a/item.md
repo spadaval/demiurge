@@ -81,3 +81,17 @@ These are local storage guarantees, not exactly-once delivery to a provider.
 No live provider, Chromium, physical-device, live sync, build or deployment trial was
 run. The lead owns independent review, Chromium trials and merge. No review,
 merge or push was performed by this implementation task.
+
+### First review follow-up
+
+The first review found that a deletion could strand the question that requested it. The guard now checks for hidden material and follows article redirects. Deleting an incidental fact or drive does not block the next call. When a tool removes the subject itself or moves writing to Trash, the turn finishes with the edit and its trace. Any remaining calls in that response are recorded as skipped. A notice explains why there is no further model reply. This keeps the conversation from sending the removed material back to the provider.
+
+Before saving a first or later question, Talk checks the subject, passage, chosen packet and prior history. A stale quote still has a note on the scene, but cannot be sent. The composer retains a refused message. A committed question consumes the submitted request edits even when its run fails to start. Retry leaves edits for the next question alone. Sending while an unstarted question awaits retry reports unanswered.
+
+A separate trial found that an unlinked character's notes survived in a saved tool answer. In memory and IndexedDB, both show and render resent those notes after removal during a run, on retry and in a later turn. All 12 cases now refuse the request. The runner checks the current session including tool answers recorded since the turn began. Focused lookups follow links. Whole-story searches and edit reports conservatively track active owners. An older tool transcript without sources cannot be resent with material in Trash.
+
+Isolated Chromium trials used simulated responses at 320, 860 and 1,400 pixels. In 18 interrupted first and later turns, each question had one answer after recovery and no request ran on reload. In 12 repeat-activation trials, two retry clicks issued one request and kept the next identical message ready to send. Sending it intentionally then stored a second pair. A separate 24-case memory and IndexedDB trial produced one pair per case. Losing a response before its local commit required a second provider call in four cases.
+
+Across those widths, 18 imported subject and context cases and nine tool-history cases checked removed, restored and unrelated material. A removal followed by a list call in one response saved the removal, showed the skipped call before and after reload, and retained the refused follow-up in the composer. No physical phone, live provider, live sync or deployed service worker was tested.
+
+The final app check with NODE_OPTIONS=--max-old-space-size=4096 passed TypeScript, Biome on 400 files and all 3,025 tests across 140 files. The focused retry and topic suites passed 95 tests. React act warnings remain in other app fixtures.

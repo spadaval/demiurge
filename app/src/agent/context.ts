@@ -28,10 +28,10 @@ import {
   touchesQuery,
 } from "../story/queries";
 import { formatRef, parseRef } from "../story/refs";
+import { linkedSources } from "../story/sources";
 import { loadStory, type StoryStoreError } from "../story/store";
 import { type StoredProse, storedProse } from "../story/stored-prose";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
-import { TOUCH_KINDS, whatThisTouches } from "../story/touches";
 
 /** What a session works on: the whole story, one scene, or one record. */
 export type AgentScope =
@@ -303,24 +303,5 @@ function contextSources(story: Story, scope: AgentScope): string[] {
     for (const v of story.versions) add({ kind: "version", id: v.id });
     for (const k of story.knowledge) add({ kind: "knowledge", id: k.id });
   }
-  // Traverse the structured link graph. Text and repeated labels never identify a record.
-  for (const text of refs) {
-    const ref = parseRef(text);
-    if (ref.isErr()) continue;
-    const touched = whatThisTouches(story, ref.value);
-    if (touched.isOk())
-      for (const kind of TOUCH_KINDS)
-        for (const t of touched.value.direct[kind]) add(t.ref);
-  }
-  for (const [kind, records] of [
-    ["scene", story.scenes],
-    ["actor", story.actors],
-    ["object", story.objects],
-    ["entity", story.entities],
-  ] as const) {
-    for (const record of records)
-      if (record.documentId !== undefined && refs.has(`${kind}:${record.id}`))
-        refs.add(`document:${record.documentId}`);
-  }
-  return [...refs];
+  return linkedSources(story, refs);
 }
