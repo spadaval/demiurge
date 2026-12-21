@@ -349,11 +349,9 @@ function WritableProse({
   const editor = session?.editor ?? draft;
   return (
     <div className="article-prose">
-      {session !== null && (
-        <p className="article-status">
-          <SaveStatusLine session={session} />
-        </p>
-      )}
+      <p className="article-status">
+        {session !== null && <SaveStatusLine session={session} />}
+      </p>
       {editor !== undefined && (
         <ProseEditor
           key={editor.id}
@@ -392,7 +390,7 @@ function ProseEditor({
 }) {
   return (
     <Plate editor={editor} readOnly={readOnly}>
-      {session && <DocumentTools session={session} />}
+      {!readOnly && <DocumentTools session={session ?? null} />}
       {session && <ArticleRequest session={session} />}
       <SegmentActionsContext
         value={(segment) =>

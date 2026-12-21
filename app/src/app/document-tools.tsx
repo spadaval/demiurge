@@ -1,5 +1,5 @@
 import { BookMarked, ClipboardCheck, ListTree, PenLine } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
 import { useServices, useStore } from "./hooks";
@@ -15,16 +15,15 @@ const tools = [
   "Bookkeeping",
 ] as const;
 
-export function DocumentTools({ session }: { session: DocumentSession }) {
+export function DocumentTools({
+  session,
+}: {
+  session: DocumentSession | null;
+}) {
   const id = useId();
   const [active, setActive] = useState<number | null>(null);
   const [visited, setVisited] = useState<number[]>([]);
-  // Anchor inheritance must work as soon as a document is reopened,
-  // including when the writer never expands the outline.
-  useEffect(() => {
-    if (!session.readOnly) getPassagesController(session);
-  }, [session]);
-  if (session.readOnly) return null;
+  if (session?.readOnly) return null;
   return (
     <div className="document-tools">
       <div className="document-toolbar">
@@ -35,6 +34,7 @@ export function DocumentTools({ session }: { session: DocumentSession }) {
             <button
               type="button"
               key={title}
+              disabled={session === null}
               aria-expanded={active === i}
               aria-controls={id + i}
               onClick={() => {
@@ -48,16 +48,17 @@ export function DocumentTools({ session }: { session: DocumentSession }) {
           );
         })}
       </div>
-      {[
-        <Passages key="outline" session={session} />,
-        <WritingTools key="write" session={session} />,
-        <Sources key="links" session={session} />,
-        <Review key="review" session={session} />,
-      ].map((tool, i) => (
-        <div key={tool.key} id={id + i} hidden={active !== i}>
-          {visited.includes(i) && tool}
-        </div>
-      ))}
+      {session &&
+        [
+          <Passages key="outline" session={session} />,
+          <WritingTools key="write" session={session} />,
+          <Sources key="links" session={session} />,
+          <Review key="review" session={session} />,
+        ].map((tool, i) => (
+          <div key={tool.key} id={id + i} hidden={active !== i}>
+            {session && visited.includes(i) && tool}
+          </div>
+        ))}
     </div>
   );
 }

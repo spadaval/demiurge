@@ -27,12 +27,13 @@ import { canonicalize } from "~/content/canonicalize";
 import { type Inline, type TopBlock, validateDocument } from "~/content/schema";
 import {
   type BoundaryChange,
+  type PassageHooks,
   PassagePlugin,
   type PassageTransition,
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
-import type { AnnotationRecord } from "~/storage/types";
+import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
@@ -570,6 +571,16 @@ function createPassagesController(
   let unreadableBranches: string | undefined;
   let loadStatus: "loading" | "ready" | "error" = "loading";
   let loadError: string | null = null;
+  let storageError: StorageError | null = null;
+  let disposed = false;
+  // Keep semantic transitions in order, rather than guessing from the final
+  // paragraph IDs. Undo, paste and a split at zero can all reuse an ID.
+  const deferred: Array<() => void> = [];
+  const afterLoad = (action: () => void) => {
+    if (disposed) return;
+    if (loadStatus !== "ready") deferred.push(action);
+    else action();
+  };
   let revision = 0;
   let pendingDirtyBeats = false;
   let pendingDirtyBranches = false;
@@ -586,6 +597,8 @@ function createPassagesController(
   const refreshReadings = () => {
     if (
       !hasBranchesRecord ||
+      loadStatus !== "ready" ||
+      disposed ||
       unreadableBranches !== undefined ||
       session.readOnly ||
       lastReadTree === session.editor.children
@@ -647,7 +660,7 @@ function createPassagesController(
     tracked.clear();
     if (readingsDirty) branchesData = { ...branchesData, branches };
   };
-  session.onSaving(() => {
+  const stopReadings = session.onSaving(() => {
     refreshReadings();
     if (!readingsDirty) return null;
     readingsDirty = false;
@@ -656,6 +669,11 @@ function createPassagesController(
       branchesData,
       session.now(),
     );
+  });
+  const stopAnchors = session.onSaving(() => {
+    if (!pendingDirtyBeats || unreadableBeats !== undefined) return null;
+    pendingDirtyBeats = false;
+    return serializeBeatsRecord(session.documentId, beatsData, session.now());
   });
 
   function trackEdit(
@@ -754,7 +772,7 @@ function createPassagesController(
     readonly beats?: boolean;
     readonly branches?: boolean;
   }): Promise<Result<void, PassageError>> => {
-    if (session.readOnly) return err({ kind: "read_only" });
+    if (session.readOnly || disposed) return err({ kind: "read_only" });
     const annotations: AnnotationRecord[] = [];
     const now = session.now();
     if (flags.beats) {
@@ -793,7 +811,7 @@ function createPassagesController(
     readonly beats?: boolean;
     readonly branches?: boolean;
   }) => {
-    if (session.readOnly) return;
+    if (session.readOnly || disposed) return;
     if (flags.beats && unreadableBeats === undefined) pendingDirtyBeats = true;
     if (flags.branches && unreadableBranches === undefined) {
       pendingDirtyBranches = true;
@@ -802,6 +820,7 @@ function createPassagesController(
     flushScheduled = true;
     const job = Promise.resolve().then(async () => {
       flushScheduled = false;
+      if (disposed) return;
       const writeBeats = pendingDirtyBeats;
       const writeBranches = pendingDirtyBranches;
       pendingDirtyBeats = false;
@@ -886,14 +905,14 @@ function createPassagesController(
   };
 
   // Register PassagePlugin hooks on this session's editor.
-  session.editor.setOptions(PassagePlugin, {
+  const passageOptions: { hooks: PassageHooks } = {
     hooks: {
       hasAnchors: () => hasBeatsRecord && unreadableBeats === undefined,
-      getAnchor: (blockId) =>
-        blockId in beatsData.anchors ? beatsData.anchors[blockId] : undefined,
-      assignAnchor: (blockId, beatId) => {
-        if (unreadableBeats !== undefined) return;
+      inheritAnchor: (blockId, sourceId) => {
+        if (!hasBeatsRecord || unreadableBeats !== undefined) return;
         if (blockId in beatsData.anchors) return;
+        const beatId = sourceId === null ? null : beatsData.anchors[sourceId];
+        if (beatId === undefined) return;
         beatsData = {
           ...beatsData,
           anchors: { ...beatsData.anchors, [blockId]: beatId },
@@ -1069,14 +1088,30 @@ function createPassagesController(
         }
       },
     },
+  };
+  const hooks = passageOptions.hooks;
+  session.editor.setOptions(PassagePlugin, {
+    hooks: {
+      ...hooks,
+      hasAnchors: () => loadStatus !== "ready" || hooks.hasAnchors(),
+      hasInlineReadings: () =>
+        loadStatus !== "ready" || hooks.hasInlineReadings(),
+      inheritAnchor: (...args) => afterLoad(() => hooks.inheritAnchor(...args)),
+      onBoundary: (...args) => afterLoad(() => hooks.onBoundary?.(...args)),
+      onRename: (...args) => afterLoad(() => hooks.onRename?.(...args)),
+      onTransition: (...args) => afterLoad(() => hooks.onTransition?.(...args)),
+      onTextEdit: (...args) => afterLoad(() => hooks.onTextEdit?.(...args)),
+    },
   });
 
   // Initial load from StorageAdapter.annotations
-  const initialLoad = (async () => {
+  const loadAnnotations = async () => {
     const result = await session.connection.run((storage) =>
       storage.annotations.listForDocument(session.documentId),
     );
+    if (disposed) return;
     if (result.isErr()) {
+      storageError = result.error;
       loadStatus = "error";
       loadError =
         result.error.kind === "failure"
@@ -1136,14 +1171,33 @@ function createPassagesController(
 
     loadStatus = "ready";
     loadError = null;
+    storageError = null;
+    for (const action of deferred.splice(0)) action();
     refreshReadings();
     emit();
-  })();
+  };
+  const initialLoad = loadAnnotations();
+  const stopPreparing = session.beforeSaving(async () => {
+    await initialLoad;
+    // A later save retries the failed metadata read, retaining all edits.
+    if (storageError !== null) await loadAnnotations();
+    return storageError === null ? ok(undefined) : err(storageError);
+  });
+  session.onDispose(() => {
+    disposed = true;
+    deferred.length = 0;
+    session.editor.setOption(PassagePlugin, "hooks", null);
+    stopReadings();
+    stopAnchors();
+    stopPreparing();
+  });
 
   const guardWritable = (
     check: "beats" | "branches" | "both",
   ): PassageError | null => {
-    if (session.readOnly) return { kind: "read_only" };
+    if (session.readOnly || disposed) return { kind: "read_only" };
+    if (loadStatus === "error")
+      return { kind: "storage", message: loadError ?? "Cannot read passages." };
     refreshReadings();
     if (
       (check === "beats" || check === "both") &&
