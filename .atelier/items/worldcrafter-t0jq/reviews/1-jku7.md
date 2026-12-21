@@ -70,5 +70,6 @@ Wrap `decide()`'s full settlement (`state.set`, `await refresh()`, and `finally 
 ## Finding 4: Useful: Empty worlds flash the Story changes loading section on every bible refresh
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in ab58c6a and verified in 2-rein. Empty worlds keep Story changes hidden while reading the saved list.
 
 In `app/src/app/story-review.tsx:438-466`, `SavedStoryReviews` calls `reviews.refresh()` whenever `bible.state` changes, setting `inventory.loading = true`, and renders `<section class="saved-reviews"><h2>Story changes</h2><output>Reading saved proposals…</output><button>Refresh reviews</button></section>` whenever `inventory.loading` is true. On worlds with no saved proposals (including before Process ships), every story edit on World home or Scratchpad briefly mounts and unmounts the entire Story changes section. Keeping the section hidden while `loading` if there are no proposals, invalid entries, problems, or open review avoids layout shift on empty worlds.
