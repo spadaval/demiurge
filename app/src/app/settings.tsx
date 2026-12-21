@@ -135,6 +135,10 @@ function WorldFileSettings() {
         starts its own Git history. Provider connections and credentials are
         excluded.
       </p>
+      <p className="settings-lede">
+        For a readable Markdown copy of scene prose, use Download manuscript on
+        World home.
+      </p>
       <div className="settings-actions settings-file-actions">
         <button
           type="button"

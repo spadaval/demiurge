@@ -550,6 +550,16 @@ function writeReadableInlines(children: Inline[], lineStart: boolean): string {
   return writer.out.replace(/^(?:\\\n)+/, "").replace(/(?:\\\n)+$/, "");
 }
 
+/** Escaped, single-line titles for manuscript book, chapter and scene headings. */
+export function exportReadableMarkdownHeading(
+  title: string,
+  level: number,
+): string {
+  return readableHeading(level, [
+    { text: title.replace(/[\r\n\u2028\u2029]/g, " ") },
+  ]);
+}
+
 /** A heading's text on one line, its line breaks as spaces. */
 function readableHeading(level: number, children: Inline[]): string {
   const flat = children.map(

@@ -1,8 +1,8 @@
 # Current writing in one workspace
 
 `createWriting` in `app/src/workspace/writing.ts` owns one ephemeral view for
-World home, scene/scene-writing counts, book/chapter counts and later Find and
-manuscript download. App services
+World home, scene/scene-writing counts, book/chapter counts and Find.
+Its download preparation uses the same saved selector and projection; see [the download contract](manuscript-download.md). App services
 create it once for the open world and version. No new durable state or index
 is written. The underlying [saved read](saved-writing.md) owns classification,
 privacy and telling order; the [projection](manuscript-projection.md) owns

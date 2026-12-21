@@ -1,0 +1,136 @@
+import { err, ok } from "neverthrow";
+import { canonicalize } from "~/content/canonicalize";
+import { type ManuscriptFile, manuscriptMarkdown } from "~/manuscript/download";
+import { readSavedWriting, type SavedWriting } from "~/manuscript/saved-view";
+import type { StorageAdapter } from "~/storage/types";
+import type { Workspace } from "./workspace";
+
+const changed = () =>
+  err([
+    "Writing, placement or version changed while preparing the manuscript. Download manuscript again for a fresh attempt.",
+  ]);
+// Only metadata that determines this manuscript belongs in the comparison.
+const placement = (view: SavedWriting) =>
+  JSON.stringify({
+    scenes: view.scenes.map(({ body, ...scene }) => ({
+      ...scene,
+      body: body.kind === "ready" ? body.documentId : body,
+    })),
+    containers: view.pages
+      .filter((p) => p.kind === "book" || p.kind === "chapter")
+      .map((p) =>
+        p.kind === "book"
+          ? [p.kind, p.id, p.title]
+          : [p.kind, p.id, p.title, p.bookId],
+      ),
+  });
+
+/** No captured tree is ever written. Existing sessions save themselves; fresh saved trees supply the file. */
+export async function deliverManuscript({
+  workspace,
+  storage,
+  currentVersion,
+  valid,
+  deliver,
+}: {
+  workspace: Workspace;
+  storage: StorageAdapter;
+  currentVersion: () => Promise<boolean>;
+  valid: () => boolean;
+  /** Synchronous browser handoff, after the last check and with no intervening await. */
+  deliver: (file: ManuscriptFile) => void;
+}) {
+  const sessions = new Map(
+    [...workspace.loaded.get()].flatMap((id) => {
+      const session = workspace.session(id);
+      return session
+        ? [
+            [
+              id,
+              {
+                session,
+                tree: session.editor.children,
+              },
+            ] as const,
+          ]
+        : [];
+    }),
+  );
+  if (!valid() || !(await currentVersion()) || !valid()) return changed();
+  const initial = await readSavedWriting(storage);
+  if (!valid()) return changed();
+  if (initial.isErr())
+    return err([
+      "The manuscript could not be read. Refresh, then download again.",
+    ]);
+  const ids = initial.value.scenes.flatMap((s) =>
+    s.body.kind === "ready" ? [s.body.documentId] : [],
+  );
+  const unchanged = () =>
+    valid() &&
+    (workspace.readOnly ||
+      ids.every((id) => {
+        const captured = sessions.get(id);
+        const current = workspace.session(id);
+        return captured
+          ? current === captured.session &&
+              current.editor.children === captured.tree
+          : current === undefined;
+      }));
+  if (!unchanged() || !(await currentVersion()) || !unchanged())
+    return changed();
+  if (!workspace.readOnly) {
+    // A missing/disputed owner cannot authorize a save from this path.
+    if (!initial.value.manuscriptComplete)
+      return manuscriptMarkdown(initial.value);
+    for (const id of ids) {
+      if (!unchanged()) return changed();
+      const captured = sessions.get(id);
+      if (!captured) continue;
+      const status = await captured.session.flush();
+      if (!unchanged()) return changed();
+      if (
+        captured.session.hasUnsavedChanges() ||
+        (status.kind !== "saved" && !captured.session.readOnly)
+      )
+        return err([
+          "Scene writing could not be saved. Your edits remain in the editor. Retry saves, then download manuscript again.",
+        ]);
+    }
+  }
+  // Readers use precisely one coherent saved selection and never flush sessions.
+  const confirmed = workspace.readOnly
+    ? initial
+    : await readSavedWriting(storage);
+  if (!unchanged() || !(await currentVersion()) || !unchanged())
+    return changed();
+  if (confirmed.isErr())
+    return err([
+      "The saved manuscript could not be confirmed. Refresh, then download again.",
+    ]);
+  if (placement(initial.value) !== placement(confirmed.value)) return changed();
+  const originalScenes = new Map(
+    initial.value.scenes.map((scene) => [scene.id, scene]),
+  );
+  for (const scene of confirmed.value.scenes) {
+    if (scene.body.kind !== "ready") continue;
+    const id = scene.body.documentId;
+    const captured = workspace.readOnly ? undefined : sessions.get(id);
+    const old = originalScenes.get(scene.id);
+    const expected = captured
+      ? JSON.stringify(canonicalize(captured.tree))
+      : old?.body.kind === "ready"
+        ? JSON.stringify(old.body.content)
+        : undefined;
+    if (
+      JSON.stringify(scene.body.content) !== expected ||
+      captured?.session.hasUnsavedChanges()
+    )
+      return changed();
+  }
+  const file = manuscriptMarkdown(confirmed.value);
+  if (file.isErr()) return file;
+  if (!unchanged()) return changed();
+  deliver(file.value);
+  return ok(file.value);
+}

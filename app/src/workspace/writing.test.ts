@@ -1444,3 +1444,434 @@ test("scoped completeness and save status exclude unrelated missing pages and un
     writingCount(writing.state.get(), { kind: "scene", id: "missing" }),
   ).toEqual({ kind: "unavailable" });
 });
+
+const download = (writing: Writing, signal = new AbortController().signal) => {
+  const files: string[] = [];
+  return {
+    files,
+    result: writing.download((file) => files.push(file.text), signal),
+  };
+};
+for (const adapter of ["memory", "IndexedDB"] as const) {
+  const openDownloadStorage = async () =>
+    adapter === "memory"
+      ? createMemoryStorage()
+      : (
+          await openIndexedDbStorage({
+            name: crypto.randomUUID(),
+            factory: new IDBFactory(),
+          })
+        )._unsafeUnwrap();
+  test(`${adapter}: export saves split writer once, refuses failed saves, readers retain saved prose and refresh`, async () => {
+    const base = await openDownloadStorage();
+    await seed(base);
+    let refuse = false,
+      writes = 0;
+    const storage: StorageAdapter = {
+      ...base,
+      documents: {
+        ...base.documents,
+        save: (record) => {
+          writes++;
+          return refuse ? errAsync(failure) : base.documents.save(record);
+        },
+      },
+      batch: (batch) => {
+        writes++;
+        return refuse ? errAsync(failure) : base.batch(batch);
+      },
+    };
+    const writer = await fixture(storage);
+    const session = (
+      await writer.workspace.commands.openDocument("doc")
+    )._unsafeUnwrap();
+    writer.workspace.commands.splitRight();
+    expect(
+      (await writer.workspace.commands.openDocument("doc"))._unsafeUnwrap(),
+    ).toBe(session);
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("Gulls [[keep private]] cry. ");
+    await tick();
+    refuse = true;
+    const failed = download(writer.writing);
+    expect((await failed.result).isErr()).toBe(true);
+    expect(failed.files).toEqual([]);
+    expect(JSON.stringify(session.editor.children)).toContain("keep private");
+    expect(session.hasUnsavedChanges()).toBe(true);
+    const reader = await fixture(storage, { readOnly: true });
+    const before = writes;
+    const saved = download(reader.writing);
+    expect((await saved.result).isOk()).toBe(true);
+    expect(saved.files).toEqual(["# Same title\n\nOriginal words.\n"]);
+    expect(writes).toBe(before);
+    refuse = false;
+    const fresh = download(writer.writing);
+    expect((await fresh.result).isOk()).toBe(true);
+    expect(writes).toBe(before + 1);
+    expect(fresh.files).toEqual([
+      "# Same title\n\nGulls cry. Original words.\n",
+    ]);
+    await reader.writing.refresh();
+    const refreshed = download(reader.writing);
+    expect((await refreshed.result).isOk()).toBe(true);
+    expect(refreshed.files).toEqual(fresh.files);
+    base.close();
+  });
+
+  test(`${adapter}: interrupted generation requires normal writer reopen, successful save and confirmed read`, async () => {
+    const base = await openDownloadStorage();
+    await seed(base);
+    (
+      await base.documents.save({
+        ...doc("doc", ""),
+        content: [
+          { type: "p", id: "safe", children: [{ text: "Safe text." }] },
+          {
+            type: "ai_segment",
+            id: "interrupted",
+            status: "generating",
+            children: [
+              {
+                type: "p",
+                id: "partial",
+                children: [{ text: "Recovered [[PRIVATE]] words." }],
+              },
+            ],
+          },
+        ],
+      })
+    )._unsafeUnwrap();
+    let refuse = false,
+      failConfirm = false,
+      blockRead = false;
+    const storage: StorageAdapter = {
+      ...base,
+      documents: {
+        ...base.documents,
+        save: (record) => {
+          if (refuse) return errAsync(failure);
+          const result = base.documents.save(record);
+          if (failConfirm) blockRead = true;
+          return result;
+        },
+      },
+      batch: (batch) => {
+        if (refuse) return errAsync(failure);
+        const result = base.batch(batch);
+        if (failConfirm) blockRead = true;
+        return result;
+      },
+      readWriting: () => (blockRead ? errAsync(failure) : base.readWriting()),
+    };
+    const writer = await fixture(storage);
+    const reader = await fixture(storage, { readOnly: true });
+    for (const writing of [writer.writing, reader.writing]) {
+      const blocked = download(writing);
+      expect((await blocked.result).isErr()).toBe(true);
+      expect(blocked.files).toEqual([]);
+    }
+    expect(writer.workspace.loaded.get().size).toBe(0);
+    const session = (
+      await writer.workspace.commands.openDocument("doc")
+    )._unsafeUnwrap();
+    expect(JSON.stringify(session.editor.children)).toContain('"ready"');
+    refuse = true;
+    const failed = download(writer.writing);
+    expect((await failed.result).isErr()).toBe(true);
+    expect(failed.files).toEqual([]);
+    refuse = false;
+    failConfirm = true;
+    const unconfirmed = download(writer.writing);
+    expect((await unconfirmed.result).isErr()).toBe(true);
+    expect(unconfirmed.files).toEqual([]);
+    expect(session.hasUnsavedChanges()).toBe(false);
+    blockRead = false;
+    failConfirm = false;
+    const recovered = download(writer.writing);
+    expect((await recovered.result).isOk()).toBe(true);
+    expect(recovered.files).toEqual([
+      "# Same title\n\nSafe text.\n\nRecovered words.\n",
+    ]);
+    await reader.writing.refresh();
+    const refreshed = download(reader.writing);
+    expect((await refreshed.result).isOk()).toBe(true);
+    expect(refreshed.files).toEqual(recovered.files);
+    base.close();
+  });
+}
+
+test("export blocks missing/disputed scene bodies and read failures, but ignores unrelated missing articles", async () => {
+  const base = createMemoryStorage();
+  await seedCounts(base);
+  let fail = false;
+  const storage: StorageAdapter = {
+    ...base,
+    readWriting: () => (fail ? errAsync(failure) : base.readWriting()),
+  };
+  const { writing } = await fixture(storage);
+  (await base.documents.delete("article"))._unsafeUnwrap();
+  const good = download(writing);
+  expect((await good.result).isOk()).toBe(true);
+  expect(good.files[0]).not.toContain("PRIVATE");
+  (await base.documents.delete("four"))._unsafeUnwrap();
+  const missing = download(writing);
+  expect((await missing.result)._unsafeUnwrapErr().join(" ")).toContain(
+    "position 2",
+  );
+  expect(missing.files).toEqual([]);
+  await seedCounts(base);
+  const story = countedStory();
+  (
+    await saveStory(base, {
+      ...story,
+      entities: story.entities.map((e) => ({ ...e, documentId: "ten" })),
+    })
+  )._unsafeUnwrap();
+  const disputed = download(writing);
+  expect((await disputed.result).isErr()).toBe(true);
+  expect(disputed.files).toEqual([]);
+  fail = true;
+  const unread = download(writing);
+  expect((await unread.result).isErr()).toBe(true);
+  expect(unread.files).toEqual([]);
+});
+
+for (const change of [
+  "prose",
+  "alternative",
+  "move",
+  "remove",
+  "label",
+  "owner",
+  "version",
+  "leave",
+  "cancel",
+] as const) {
+  test(`export rejects late ${change} while a coherent read is delayed; retry uses current writing`, async () => {
+    const base = createMemoryStorage();
+    await seed(base);
+    let block = false;
+    const gate = deferred<void>();
+    const started = deferred<void>();
+    const storage: StorageAdapter = {
+      ...base,
+      readWriting: () => {
+        if (!block) return base.readWriting();
+        block = false;
+        return ResultAsync.fromSafePromise(
+          (async () => {
+            const captured = await base.readWriting();
+            started.resolve();
+            await gate.promise;
+            return captured;
+          })(),
+        ).andThen((r) => r);
+      },
+    };
+    let version = "main";
+    const { workspace, writing, bible } = await fixture(storage, {
+      currentVersion: async () => version,
+    });
+    const session = (
+      await workspace.commands.openDocument("doc")
+    )._unsafeUnwrap();
+    const controller = new AbortController();
+    block = true;
+    const pending = download(writing, controller.signal);
+    await started.promise;
+    if (change === "prose") {
+      session.editor.tf.select({ path: [0, 0], offset: 0 });
+      session.editor.tf.insertText("Newest ");
+    } else if (change === "alternative") {
+      const ctrl = getPassagesController(session);
+      const alternative = (
+        await ctrl.branchBlocks(["prose"], {
+          label: "Inactive",
+          text: "ACTIVE ONLY [[PRIVATE]]",
+          activate: false,
+        })
+      )._unsafeUnwrap();
+      (
+        await ctrl.switchAlternative(
+          alternative.branchId,
+          alternative.versionId,
+        )
+      )._unsafeUnwrap();
+    } else if (change === "version") version = "different";
+    else if (change === "leave") writing.suspend();
+    else if (change === "cancel") controller.abort();
+    else {
+      const story = { ...newStory(""), scenes: [scene("one", "doc")] };
+      const next =
+        change === "move"
+          ? {
+              ...story,
+              scenes: [
+                { ...scene("two", "other") },
+                { ...scene("one", "doc") },
+              ],
+            }
+          : change === "remove"
+            ? { ...story, scenes: [] }
+            : change === "label"
+              ? {
+                  ...story,
+                  scenes: [{ ...scene("one", "doc"), title: "Renamed" }],
+                }
+              : {
+                  ...story,
+                  entities: [
+                    {
+                      id: "owner",
+                      name: "PRIVATE OWNER",
+                      kind: "place" as const,
+                      notes: "",
+                      documentId: "doc",
+                    },
+                  ],
+                };
+      (await saveStory(base, next))._unsafeUnwrap();
+      // A committed app change invalidates even before the delayed read returns.
+      (
+        await bible.execute({ type: "setPremise", premise: "Committed" })
+      )._unsafeUnwrap();
+    }
+    gate.resolve();
+    expect((await pending.result).isErr()).toBe(true);
+    expect(pending.files).toEqual([]);
+    if (change === "prose") {
+      expect(JSON.stringify(session.editor.children)).toContain("Newest");
+      const fresh = download(writing);
+      expect((await fresh.result).isOk()).toBe(true);
+      expect(fresh.files).toEqual(["# Same title\n\nNewest Original words.\n"]);
+    }
+    if (change === "alternative") {
+      const fresh = download(writing);
+      expect((await fresh.result).isOk()).toBe(true);
+      expect(fresh.files[0]).toContain("ACTIVE ONLY");
+      expect(fresh.files[0]).not.toContain("Original");
+      expect(fresh.files[0]).not.toContain("PRIVATE");
+    }
+  });
+}
+
+test("writer refuses storage membership/content changes between initial and confirmation reads", async () => {
+  for (const change of ["content", "order", "owner", "label"] as const) {
+    const base = createMemoryStorage();
+    await seed(base, [scene("one", "doc"), scene("two", "other")]);
+    (await base.documents.save(doc("other", "Second scene.")))._unsafeUnwrap();
+    let reads = 0,
+      armed = false;
+    const storage: StorageAdapter = {
+      ...base,
+      readWriting: () =>
+        ResultAsync.fromSafePromise(
+          (async () => {
+            if (armed && ++reads === 2) {
+              const scenes = [scene("one", "doc"), scene("two", "other")];
+              if (change === "content")
+                (
+                  await base.documents.save(doc("doc", "Replaced"))
+                )._unsafeUnwrap();
+              else
+                (
+                  await saveStory(base, {
+                    ...newStory(""),
+                    scenes:
+                      change === "order"
+                        ? scenes.reverse()
+                        : change === "owner"
+                          ? [scene("one", "other"), scene("two", "doc")]
+                          : scenes.map((s) => ({ ...s, title: "Changed" })),
+                  })
+                )._unsafeUnwrap();
+            }
+            return await base.readWriting();
+          })(),
+        ).andThen((r) => r),
+    };
+    const { writing } = await fixture(storage);
+    armed = true;
+    const pending = download(writing);
+    expect((await pending.result).isErr()).toBe(true);
+    expect(pending.files).toEqual([]);
+  }
+});
+
+test("typing during an in-flight export save keeps newer edits and refuses the captured manuscript", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  const gate = deferred<void>(),
+    started = deferred<void>();
+  let hold = false;
+  const storage: StorageAdapter = {
+    ...base,
+    documents: {
+      ...base.documents,
+      save: (record) => {
+        if (!hold) return base.documents.save(record);
+        hold = false;
+        return ResultAsync.fromSafePromise(
+          (async () => {
+            started.resolve();
+            await gate.promise;
+            return await base.documents.save(record);
+          })(),
+        ).andThen((r) => r);
+      },
+    },
+  };
+  const { workspace, writing } = await fixture(storage);
+  const session = (
+    await workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  session.editor.tf.select({ path: [0, 0], offset: 0 });
+  session.editor.tf.insertText("First ");
+  await tick();
+  hold = true;
+  const pending = download(writing);
+  await started.promise;
+  session.editor.tf.insertText("Newest ");
+  await tick();
+  gate.resolve();
+  expect((await pending.result).isErr()).toBe(true);
+  expect(pending.files).toEqual([]);
+  expect(JSON.stringify(session.editor.children)).toContain(
+    "First Newest Original",
+  );
+  expect(session.hasUnsavedChanges()).toBe(true);
+  const fresh = download(writing);
+  expect((await fresh.result).isOk()).toBe(true);
+  expect(fresh.files).toEqual([
+    "# Same title\n\nFirst Newest Original words.\n",
+  ]);
+});
+
+test("a change during the final version check cannot deliver the prepared manuscript", async () => {
+  const base = createMemoryStorage();
+  await seed(base);
+  let checks = 0,
+    armed = false;
+  const gate = deferred<void>(),
+    started = deferred<void>();
+  const { workspace, writing } = await fixture(base, {
+    currentVersion: async () => {
+      if (armed && ++checks === 3) {
+        started.resolve();
+        await gate.promise;
+      }
+      return "main";
+    },
+  });
+  const session = (
+    await workspace.commands.openDocument("doc")
+  )._unsafeUnwrap();
+  armed = true;
+  const pending = download(writing);
+  await started.promise;
+  session.editor.tf.select({ path: [0, 0], offset: 0 });
+  session.editor.tf.insertText("Late ");
+  gate.resolve();
+  expect((await pending.result).isErr()).toBe(true);
+  expect(pending.files).toEqual([]);
+});
