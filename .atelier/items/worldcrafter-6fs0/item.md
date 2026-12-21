@@ -51,3 +51,19 @@ Limits: these are local tests with simulated providers, happy-dom and fake Index
 
 
 Reviewer task: Read AGENTS.md, this item and Report, mission worldcrafter-ygt7 and decisions sections 2 and 4, PRODUCT.md, DESIGN.md and talk-pages.md. Run `atelier status`, then `atelier review worldcrafter-6fs0`. Independently inspect the item branch against master. Verify full prose for all four article families and aliases, chapter IDs/order/planned scenes/unassigned material, current unsaved prose and failed saves, Scratchpad/Trash exclusion, missing subjects/stale passages, scope and profile-prompt safety, first-question/rename/retry behavior, mixed v1/v2 logs, conditional World v6, JSON v1–v6, Git v3–v6 retaining v5 Trash, downgraded wrappers/manifests, both sync validators and v8 writer protection through v9. Check the tests against those claims and rerun `NODE_OPTIONS=--max-old-space-size=4096 bun run check` in app. Write the independent findings and run `atelier verdict`. Do not implement, delegate, merge, push, start a dev server/watch/build or use live providers/services. The lead handles Chromium trials separately.
+
+### First review follow-up
+
+The original scope check skipped malformed v1 and unversioned topics and sessions. The file, device and Worker checks now validate supplied scopes even in older records. Historical rows without either field still round-trip. A pending passage question keeps the quote on the topic and uses a scene in its agent packet. The topic reader now checks that packet with the agent validator. Empty and whitespace-only documents in a chapter show the same “not written yet” message as planned scenes.
+
+A follow-up used to refresh Context before taking the send lock. Closing a failed preview could hide the next failure. Holding the article read in Chromium also reproduced lost typing at all three widths. First questions and follow-ups now take the lock and clear only the submitted question before preparing the request. On failure the question returns above any new typing. Tests cover a second Send, preservation of request edits, and both outcomes of the held read.
+
+All 33 isolated Chromium cases passed across 320, 860 and 1,400px with intercepted model replies.
+
+- Each article family sent its own linked prose. Chapter Talk followed the second of two chapters named Fog through its escaped ID. The request kept a planned scene between written scenes in telling order. Neither the unrelated prose nor the Scratchpad and Trash markers used to detect disclosure appeared in the requests.
+- A failed article save kept the question without sending. Closing a failed Context preview and sending again showed the refusal. One explicit retry after recovery got one answer. New typing during a delayed preview refresh stayed in the composer and out of the sent message.
+- A v6 export reopened the same topic in a new world and linked to the correct chapter without a second request. Labelling that export v3, v4 or v5 blocked import before allocation. Recovery and sidebar selection both left an active v8 writer connected. Its final edit survived the v9 upgrade and opened in a second reader.
+
+The checks used synthetic data. Physical phones, Safari, deployed service workers, live providers and live cross-device sync remain unverified.
+
+The focused run passed 146 tests. The full app check passed TypeScript, Biome and 3,094 tests across 142 files. Review the older scope boundary, the pending agent packet, blank chapter prose and the send lock across preview reads and failure recovery.

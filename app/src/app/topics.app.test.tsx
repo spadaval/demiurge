@@ -1763,3 +1763,98 @@ test("a queued close keeps a failed rename and newer writing available", async (
   expect(app.views.get().get(id)?.topic.status).toBe("archived");
   expect(app.errors.get().has(id)).toBe(false);
 });
+
+for (const refuse of [false, true])
+  test(`a follow-up keeps new writing when its held preview refresh ${refuse ? "fails" : "succeeds"}`, async () => {
+    const app = createAppTalk({
+      storage,
+      profile: createStore(PROFILE),
+      defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+      readOnly: false,
+    });
+    const id = app.draft({ kind: "world" });
+    stub.script(streamed(["Yes"]));
+    expect(await app.start(id, "Ferry", "Ready?")).toBe(true);
+    app.showSlip(id, { kind: "next" });
+    await until(() => app.nextTurns.get().get(id)?.kind === "ready");
+    const next = app.nextTurns.get().get(id);
+    if (next?.kind !== "ready") throw Error("Missing preview");
+    app.setNextDraft(id, { ...next.draft, context: "My revised context" });
+    const list = storage.storyRecords.list;
+    let reading = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storage.storyRecords.list = () => {
+      storage.storyRecords.list = list;
+      reading = true;
+      return ResultAsync.fromSafePromise(held).andThen(() =>
+        refuse
+          ? errAsync({
+              kind: "failure" as const,
+              operation: "load" as const,
+              message: "Read refused",
+              cause: null,
+            })
+          : list(),
+      );
+    };
+    if (!refuse) stub.script(streamed(["Later"]));
+    app.setUnsent(id, { text: "Follow up" });
+    const sending = app.send(id, "Follow up");
+    await until(() => reading);
+    try {
+      expect(app.running.get().has(id)).toBe(true);
+      expect(app.unsent.get().get(id)?.text).toBe("");
+      app.setUnsent(id, { text: "New thought" });
+      expect(await app.send(id, "New thought")).toBe(false);
+    } finally {
+      release();
+    }
+    expect(await sending).toBe(!refuse);
+    expect(app.unsent.get().get(id)?.text).toBe(
+      refuse ? "Follow up\n\nNew thought" : "New thought",
+    );
+    expect(stub.received).toHaveLength(refuse ? 1 : 2);
+    expect(nextEdited(app.nextTurns.get().get(id))).toBe(refuse);
+    if (!refuse) {
+      const messages = JSON.stringify(chat(1));
+      expect(messages).toContain("My revised context");
+      expect(messages).toContain("Follow up");
+      expect(messages).not.toContain("New thought");
+    }
+  });
+
+test("a closed failed preview still explains why the follow-up could not be sent", async () => {
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const id = app.draft({ kind: "world" });
+  stub.script(streamed(["Yes"]));
+  expect(await app.start(id, "Ferry", "Ready?")).toBe(true);
+  const list = storage.storyRecords.list;
+  storage.storyRecords.list = () =>
+    errAsync({
+      kind: "failure",
+      operation: "load",
+      message: "Read refused",
+      cause: null,
+    });
+  app.showSlip(id, { kind: "next" });
+  await until(() => app.nextTurns.get().get(id)?.kind === "problem");
+  app.showSlip(id, null);
+  app.setUnsent(id, { text: "Why?" });
+  expect(await app.send(id, "Why?")).toBe(false);
+  expect(app.errors.get().get(id)).toContain("could not be refreshed");
+  expect(app.unsent.get().get(id)?.text).toBe("Why?");
+  expect(stub.received).toHaveLength(1);
+  storage.storyRecords.list = list;
+  stub.script(streamed(["Because"]));
+  expect(await app.send(id, "Why?")).toBe(true);
+  expect(app.errors.get().has(id)).toBe(false);
+  expect(stub.received).toHaveLength(2);
+});

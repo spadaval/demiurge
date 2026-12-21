@@ -28,6 +28,7 @@ import {
   listTopics,
   loadTopic,
   type ModelAuthor,
+  messageRecordId,
   readMessage,
   readTopic,
   type Topic,
@@ -782,6 +783,25 @@ describe("stored talk records", () => {
         updatedAt: 1,
         closedAt: null,
       });
+    // A passage belongs to the topic. Its pending agent packet uses the scene.
+    const topic = record({});
+    const data = Object(topic.data);
+    const pending = (scope: TopicScope) =>
+      readTopic({
+        ...topic,
+        data: {
+          ...data,
+          messages: 1,
+          pending: {
+            messageId: messageRecordId("t1", 1),
+            run: 1,
+            request: { systemPrompt: "", model: null, sampler: null },
+            context: { text: "", packet: { scope, sections: [] } },
+          },
+        },
+      });
+    expect(pending({ kind: "scene", scene: "s" }).isOk()).toBe(true);
+    expect(pending(data.scope).isErr()).toBe(true);
     expect(readTopic(record({})).isOk()).toBe(true);
     expect(readTopic(record({ occurrence: 2, through: "c" })).isOk()).toBe(
       true,

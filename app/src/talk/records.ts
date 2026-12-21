@@ -22,6 +22,7 @@ import {
   type ResultAsync,
 } from "neverthrow";
 import type { ContextPacket } from "../agent/context";
+import { agentScopeProblem } from "../agent/scope";
 import type { Sampler } from "../llm/types";
 import type {
   JsonValue,
@@ -323,8 +324,7 @@ export function readTopic(
       !isString(p.context.text) ||
       !isObject(p.context.packet) ||
       !Array.isArray(p.context.packet.sections) ||
-      topicScopeShapeProblem(p.context.packet.scope, data.version) !==
-        undefined ||
+      agentScopeProblem(p.context.packet.scope, data.version) !== undefined ||
       !p.context.packet.sections.every(
         (s) =>
           isObject(s) &&

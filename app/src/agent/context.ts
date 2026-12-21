@@ -206,11 +206,7 @@ function sections(
             },
             {
               title: `Prose of scene:${scene.id}`,
-              lines: [
-                prose.notRead.find((p) => p.scene === scene.id)?.message ??
-                  prose.prose.find((p) => p.scene === scene.id)?.text ??
-                  "(not written yet)",
-              ],
+              lines: [sceneProse(prose, scene.id)],
             },
           ]),
       ];
@@ -258,8 +254,6 @@ function sceneSections(
       ? []
       : [scene.viewpoint]),
   ];
-  const text = prose.prose.find((p) => p.scene === id)?.text;
-  const notRead = prose.notRead.find((n) => n.scene === id);
   return [
     { title: "The scene", lines: show({ kind: "scene", id }) },
     {
@@ -290,15 +284,18 @@ function sceneSections(
     },
     {
       title: SCENE_PROSE_SECTION,
-      lines: [
-        notRead !== undefined
-          ? `(could not be read: ${notRead.message})`
-          : text === undefined || text.trim() === ""
-            ? "(not written yet)"
-            : text.trimEnd(),
-      ],
+      lines: [sceneProse(prose, id)],
     },
   ];
+}
+
+function sceneProse(prose: StoredProse, id: string): string {
+  const notRead = prose.notRead.find((n) => n.scene === id);
+  if (notRead) return `(could not be read: ${notRead.message})`;
+  return (
+    prose.prose.find((p) => p.scene === id)?.text.trimEnd() ||
+    "(not written yet)"
+  );
 }
 
 function recordSections(

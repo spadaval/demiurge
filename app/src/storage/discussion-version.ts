@@ -36,20 +36,21 @@ export function discussionVersionProblem(
   if (!object(data)) return undefined; // Historical opaque payloads remain data.
   if (data.version !== undefined && data.version !== 1 && data.version !== 2)
     return "unsupported discussion record version";
-  const scopeProblem = (scope: unknown) => {
-    return kind === "topic"
-      ? topicScopeShapeProblem(scope, data.version)
-      : agentScopeProblem(scope, data.version);
-  };
-  if (data.version === 2 || needsDiscussionV6(kind, data)) {
-    if (data.version !== 2) return "chapter scopes require record version 2";
-    if (scopeProblem(data.scope)) return "invalid discussion scope";
+  // Old opaque rows can have neither field. A supplied scope must always
+  // be readable, even when the payload predates the version field.
+  const version = data.version ?? 1;
+  if (data.scope !== undefined || data.version !== undefined) {
+    const problem =
+      kind === "topic"
+        ? topicScopeShapeProblem(data.scope, version)
+        : agentScopeProblem(data.scope, version);
+    if (problem) return "invalid discussion scope";
   }
   if (
     object(data.pending) &&
     object(data.pending.context) &&
     object(data.pending.context.packet) &&
-    agentScopeProblem(data.pending.context.packet.scope, data.version)
+    agentScopeProblem(data.pending.context.packet.scope, version)
   )
     return "invalid pending context scope";
   if (
@@ -58,7 +59,7 @@ export function discussionVersionProblem(
       (r) =>
         object(r) &&
         object(r.context) &&
-        agentScopeProblem(r.context.scope, data.version),
+        agentScopeProblem(r.context.scope, version),
     )
   )
     return "invalid run context scope";

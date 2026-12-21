@@ -118,6 +118,31 @@ async function setup(adapter: string) {
 
 for (const adapter of ["memory", "indexeddb"])
   describe(`${adapter} discussions of writing`, () => {
+    test("a linked blank scene and a planned scene both show that prose is unwritten", async () => {
+      const { storage } = await setup(adapter);
+      const story = (await loadStory(storage))._unsafeUnwrap();
+      const id = story.scenes.find((s) => s.id === "arrival")?.documentId;
+      if (!id) throw Error("missing arrival prose");
+      for (const text of ["", "   "]) {
+        (
+          await storage.documents.save({
+            id,
+            title: "Arrival",
+            content: content(text),
+            updatedAt: 3,
+          })
+        )._unsafeUnwrap();
+        const packet = (
+          await buildContextPacket(storage, agentScope(scope))
+        )._unsafeUnwrap();
+        for (const scene of ["arrival", "quiet"])
+          expect(
+            packet.sections.find((s) => s.title === `Prose of scene:${scene}`)
+              ?.lines,
+          ).toEqual(["(not written yet)"]);
+      }
+    });
+
     test("chapter requests keep identity, planned scenes and telling order through backup and legacy siblings", async () => {
       const { storage, talk, requests } = await setup(adapter);
       const story = (await loadStory(storage))._unsafeUnwrap();

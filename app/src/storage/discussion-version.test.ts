@@ -9,6 +9,7 @@ import {
 } from "../history/git";
 import { checkRecordKey } from "../sync/protocol";
 import { createMemoryStorage } from "./memory";
+import type { JsonValue } from "./types";
 import {
   checkStoredRecord,
   parseWorldFile,
@@ -51,6 +52,35 @@ for (const [collection, record] of [
   ["talkRecords", topic],
   ["agentRecords", session],
 ] as const) {
+  test(`${collection} validates supplied scopes in older records and retains opaque rows`, async () => {
+    const records = await emptyRecords();
+    const check = (data: JsonValue, valid: boolean) => {
+      const row = { ...record, data };
+      expect(checkStoredRecord(collection, row).isOk()).toBe(valid);
+      expect(checkRecordKey(collection, row.id, row, "record").isOk()).toBe(
+        valid,
+      );
+      const file = {
+        format: "demiurge-world",
+        version: 3,
+        records: { ...records, [collection]: [row] },
+      };
+      expect(parseWorldFile(JSON.stringify(file)).isOk()).toBe(valid);
+    };
+    check({ title: "Legacy" }, true);
+    for (const fields of [{}, { version: 1 }] as const) {
+      check({ ...fields, scope: { kind: "world" } }, true);
+      for (const scope of [
+        { kind: "scratchpad", quote: "private" },
+        { kind: "future" },
+        { kind: "scene" },
+        { kind: "record", ref: 42 },
+        { kind: "chapter", chapter: "too new" },
+      ] as const)
+        check({ ...fields, scope }, false);
+    }
+  });
+
   test(`${collection} refuses v2 chapter records hidden inside v3–5 files and accepts v6 on device and Worker`, async () => {
     const records = await emptyRecords();
     if (collection === "talkRecords") records.talkRecords.push(topic);
