@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-t6ke
 title: Stage linked story edits and apply the reviewed set once
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-a8dl
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad4546895-dfb1-4263-9a29-95a297abd816%3Adelegate-task%3A906ea3a5-31e5-4738-9e3e-3924746fc45f
 ready: null
 trivial: null
 caused_by: null
