@@ -57,6 +57,14 @@ export const articleDraftKey = (subject: ArticleSubject) =>
   `article:${formatRef(subject)}`;
 
 export interface ArticleDrafts {
+  /** In-memory first prose, including the gap before session adoption. */
+  readonly changed: Store<number>;
+  writing(): readonly {
+    subject: ArticleSubject;
+    editor: DocumentEditor;
+    documentId: string | null;
+    problem: string | null;
+  }[];
   hasUnsavedChanges(): boolean;
   /** The draft editor of an article with no document, the same one each time. */
   editor(subject: ArticleSubject): DocumentEditor;
@@ -123,6 +131,8 @@ export function createArticleDrafts(
   workspace: Workspace,
 ): ArticleDrafts {
   /** Drafts not stored yet, by article: an article's next writing. */
+  const changed = createStore(0);
+  const notify = () => changed.set(changed.get() + 1);
   const drafts = new Map<string, Draft>();
   /**
    * Drafts stored and waiting for their document's session to take them, by
@@ -188,6 +198,7 @@ export function createArticleDrafts(
     if (draft.writing !== null) return draft.writing;
     const writing = work().finally(() => {
       draft.writing = null;
+      notify();
     });
     draft.writing = writing;
     return writing;
@@ -301,6 +312,7 @@ export function createArticleDrafts(
           onChange: () => {
             // Once stored, the draft waits for its session to take it.
             if (created.documentId === null) void write(created);
+            notify();
           },
         }),
         problem: problemOf(key),
@@ -313,6 +325,7 @@ export function createArticleDrafts(
       draft = created;
       drafts.set(key, draft);
       byEditor.set(created.editor, created);
+      notify();
     }
     return draft;
   };
@@ -331,6 +344,16 @@ export function createArticleDrafts(
   });
 
   return {
+    changed,
+    writing: () =>
+      allDrafts()
+        .filter((draft) => !draft.handed)
+        .map((draft) => ({
+          subject: draft.subject,
+          editor: draft.editor,
+          documentId: draft.documentId,
+          problem: draft.problem.get(),
+        })),
     hasUnsavedChanges: () => allDrafts().some(unsavedDraft),
     unsaved: (subject) =>
       allDrafts().some(

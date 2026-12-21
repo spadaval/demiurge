@@ -1,0 +1,87 @@
+# Current writing in one workspace
+
+`createWriting` in `app/src/workspace/writing.ts` owns one ephemeral view for
+World home and later Find, local counts and manuscript download. App services
+create it once for the open world and version. No new durable state or index
+is written. The underlying [saved read](saved-writing.md) owns classification,
+privacy and telling order; the [projection](manuscript-projection.md) owns
+visible words, source maps and Markdown.
+
+A ready state retains classified pages, permitted metadata and aliases,
+ordered scenes with durable container membership, each visible projection,
+problems, manuscript/search completeness, approximate counting and save status.
+Consumers use `projection.plain.text` for visible matches, not the saved tree.
+Only scene projections contribute to `words`. An article problem alone leaves
+the manuscript complete. Plans have no body and contribute zero. Incomplete
+manuscripts retain usable projections for later tools but World home withholds
+the apparent total. A failed whole read returns no pages or current total.
+
+Writers overlay each permitted document session once, independently of how
+many panes show it. First article prose stays with its article before its
+first link commits and while the offered editor awaits session adoption.
+Article and loose-draft live bodies participate in the page view, never the
+manuscript total. Reading opens no sessions, recovers nothing and calls no
+model. Readers overlay no editors and Refresh performs only a coherent read.
+Retry saves is an explicit writer action that flushes workspace writing and
+reads again. It remains available after failure or an unconfirmed read, and
+disappears once a ready view has no failed saves or saves still in progress,
+including after automatic retry and saves from another pane. Unrelated unsaved
+writing does not keep the retry action around; a pending save does.
+
+A saved interrupted generation establishes a recovery barrier for its document.
+Until a fresh ready read confirms recovery, the service keeps that document's
+saved safe projection and withholds its entire live tree. Accept can unwrap,
+rename or merge the recovered blocks, so segment IDs cannot reliably identify
+recovered prose. Failed saves and failed confirmation reads cannot release the
+barrier. This deliberately delays other live edits in the recovering document;
+other documents continue updating live. A stream first observed in an active
+editor is tracked separately: autosaving its generating state does not turn
+Stop into interrupted recovery. Readers and reopened editors still require a
+saved ready read. No editor normalization or generation behavior is changed.
+
+Story commits invalidate the view before the bible refresh completes, including
+when that refresh fails. Authoritative document-list reads, reconnects and
+explicit Refresh also reread. Ordinary successful local saves publish their
+committed record through `workspace.documentChanges`; they replace only an
+already selected, safely owned ready body and retain unchanged projection
+identities. A committed save immediately supersedes its previous projection
+while the version check is pending. Live editors remain usable; if an editor
+closes, that document has no projection and the affected view is incomplete
+until validation settles. Other documents remain live. Newer saves replace
+older validation tickets independently per document. Version failure withholds
+the view. Unknown documents, unresolved recovery, failed selections and saves
+racing full reads require coherent reads.
+These cases invalidate before awaiting version checks, so an overlapping read
+cannot publish the pre-save body, including newly closed private writer notes.
+Timestamps are never revision tokens. In-flight reads coalesce one subsequent
+read; an epoch rejects superseded completions. A read releases its pending slot
+before publishing, so a refresh requested by a ready subscriber starts new work.
+Delivery overlays the latest live editors rather than a captured editor tree. A version identity check surrounds
+each read when history is available. World departure and page-cache suspension
+clear the view; return reads again. Checkout/world switches create new services.
+An in-flight coherent read already retries after reconnect, so its own reconnect
+notification must not enqueue an endless sequence of reads on persistent failure.
+
+Editor and save-status notifications coalesce in a microtask. Projections are
+cached by immutable tree identity, including the recovery barrier projection.
+Typing and ordinary autosaves reproject the changed body only and sum cached
+scene counts. Typing reads no storage; autosaves avoid full-library reads.
+Full reads still validate and project all current bodies; there is no
+cross-refresh body cache that can resurrect removed writing.
+
+Permanent service tests cover memory and fake IndexedDB recovery, split/closed
+sessions, undo, alternatives, first article adoption and failed saves, plans,
+membership, removal with failed refresh, stale reads, versions, worlds,
+reconnection and a million-word fixture. App tests cover the World home states,
+reader Refresh and writer retry. The million-word test drives six actual
+scheduled autosaves in single and split panes with equal timestamps, counts full
+reads and verifies every unchanged projection identity. Focus tests retain Refresh on failure and success,
+retain Retry saves through pending recovery and confirmation reads, and move
+to Refresh after success only while focus remains on Retry saves. The same
+rule applies when recovery succeeds outside the button's own operation.
+Busy actions reject repeated dispatch without
+removing the focused button. Incomplete rows explicitly label their position
+in reading order and distinguish unfinished generation from unreadable or
+unconfirmed ownership; only generation offers writer recovery advice.
+The mission lead owns real Chromium width checks. These tests do not establish physical phone, Safari, live sync or
+browser dictionary equivalence.

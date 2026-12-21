@@ -12,6 +12,7 @@ import type { Fetch } from "~/llm/types";
 import { ReloadGuards } from "~/workspace/reload-guard";
 import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
+import type { Writing } from "~/workspace/writing";
 import type { WorldStore } from "~/world/store";
 import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
@@ -41,6 +42,7 @@ import type { WorldManagement } from "./world-management";
 /** Everything the app's views use, created once at startup. */
 export interface AppServices {
   readonly documentWork: DocumentWork;
+  readonly writing: Writing;
   readonly processScratchpad: ReturnType<typeof createScratchpadProcess>;
   readonly reviews: StoryReviews;
   readonly reviewWork: ReturnType<typeof createReviewWork>;
@@ -100,11 +102,16 @@ export function AppProviders({
   useEffect(() => {
     const invalidate = () => {
       services.reviews.invalidate();
+      services.writing.suspend();
       services.documentWork.depart();
     };
+    services.writing.resume();
     services.documentWork.restore();
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) services.documentWork.restore();
+      if (event.persisted) {
+        services.writing.resume();
+        services.documentWork.restore();
+      }
     };
     window.addEventListener("pagehide", invalidate);
     window.addEventListener("pageshow", restore);

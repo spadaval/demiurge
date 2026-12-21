@@ -6123,3 +6123,33 @@ output.trash-moved {
     min-height: 44px;
   }
 }
+
+.home-manuscript {
+  border-block: 1px solid var(--rule);
+  padding-block: 1.25rem;
+  margin-block: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.home-manuscript h2 {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.home-word-total {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  margin-block: 0.5rem;
+}
+.home-manuscript .button {
+  min-height: 44px;
+}
+
+.home-manuscript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+.home-manuscript-actions [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
