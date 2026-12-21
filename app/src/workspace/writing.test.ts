@@ -24,6 +24,13 @@ afterEach(() => {
 const tick = async () => {
   for (let i = 0; i < 15; i++) await Promise.resolve();
 };
+function deferred<T>() {
+  let resolve = (_value: T) => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 const scene = (id: string, documentId?: string): Scene => ({
   id,
   title: "Same title",
@@ -38,7 +45,7 @@ const scene = (id: string, documentId?: string): Scene => ({
   paysOff: [],
   ...(documentId === undefined ? {} : { documentId }),
 });
-const doc = (id: string, text: string): StoredDocument => ({
+const doc = (id: string, text: string) => ({
   id,
   title: `Draft ${id}`,
   updatedAt: 1,
@@ -995,6 +1002,229 @@ test("failed repair save on malformed stored content stays incomplete and expose
     words: 2,
   });
 });
+
+for (const adapter of ["memory", "indexeddb"] as const) {
+  for (const overlap of [false, true]) {
+    for (const identity of ["main", "other", null]) {
+      test(`${adapter}: closing a saved writer note with ${overlap ? "an overlapping read" : "held validation"} never republishes it (${identity})`, async () => {
+        const base =
+          adapter === "memory"
+            ? createMemoryStorage()
+            : (
+                await openIndexedDbStorage({
+                  name: "writing-save-validation",
+                  factory: new IDBFactory(),
+                })
+              )._unsafeUnwrap();
+        cleanups.push(() => base.close());
+        await seed(base);
+        let delayRead = false,
+          holdVersion = false,
+          reads = 0;
+        let actualIdentity: string | null = "main";
+        const captured = deferred<void>();
+        const releaseRead = deferred<void>();
+        const checks: ReturnType<typeof deferred<string | null>>[] = [];
+        const storage: StorageAdapter = {
+          ...base,
+          readWriting: () => {
+            reads++;
+            const result = base.readWriting();
+            if (!delayRead) return result;
+            delayRead = false;
+            return result.andThen((value) => {
+              captured.resolve();
+              return ResultAsync.fromSafePromise(releaseRead.promise).map(
+                () => value,
+              );
+            });
+          },
+        };
+        const { workspace, writing } = await fixture(storage, {
+          currentVersion: () => {
+            if (!holdVersion) return Promise.resolve(actualIdentity);
+            const check = deferred<string | null>();
+            checks.push(check);
+            return check.promise;
+          },
+        });
+        const session = (
+          await workspace.commands.openDocument("doc")
+        )._unsafeUnwrap();
+        session.editor.tf.setValue(
+          doc("doc", "[[Original words.]] Safe").content,
+        );
+        await tick();
+        expect(text(writing)).toBe("Safe");
+        const before = reads;
+        delayRead = overlap;
+        const reading = overlap ? writing.refresh() : Promise.resolve();
+        if (overlap) await captured.promise;
+        actualIdentity = identity;
+        holdVersion = true;
+        const publications: string[] = [];
+        const stop = writing.state.subscribe(() => {
+          const next = writing.state.get();
+          if (next.kind === "ready")
+            publications.push(
+              next.pages.map((p) => p.projection?.plain.text ?? "").join("|"),
+            );
+        });
+        cleanups.push(stop);
+        (await workspace.commands.closeTab("doc"))._unsafeUnwrap();
+        expect(workspace.session("doc")).toBeUndefined();
+        if (overlap) expect(writing.state.get().kind).toBe("loading");
+        else {
+          expect(text(writing)).toBe("");
+          expect(ready(writing).manuscriptComplete).toBe(false);
+        }
+        releaseRead.resolve();
+        await tick();
+        expect(checks.length).toBeGreaterThan(0);
+        // Release the read's final validation, while any earlier save check
+        // stays held. Its captured pre-save body must still be rejected.
+        checks.at(-1)?.resolve(identity);
+        await tick();
+        expect(publications.join("|")).not.toContain("Original");
+        if (!overlap && identity === "main") expect(text(writing)).toBe("Safe");
+        holdVersion = false;
+        const settled = deferred<void>();
+        const complete = () => {
+          const next = writing.state.get();
+          return identity === "main"
+            ? next.kind === "ready" && next.manuscriptComplete
+            : next.kind === "error";
+        };
+        const stopSettled = writing.state.subscribe(() => {
+          if (complete()) settled.resolve();
+        });
+        for (const check of checks) check.resolve(identity);
+        if (!complete()) await settled.promise;
+        stopSettled();
+        await reading;
+        expect(publications.join("|")).not.toContain("Original");
+        if (identity === "main") {
+          expect(text(writing)).toBe("Safe");
+          expect(ready(writing)).toMatchObject({ words: 1, status: "saved" });
+        } else expect(writing.state.get().kind).toBe("error");
+        if (!overlap) expect(reads).toBe(before);
+      });
+    }
+  }
+}
+
+test("newest save wins without blocking live or delayed saves in other documents", async () => {
+  const base = createMemoryStorage();
+  await seed(base, [scene("one", "doc"), scene("two", "other")]);
+  (await base.documents.save(doc("other", "Other words")))._unsafeUnwrap();
+  let hold = false,
+    reads = 0;
+  const checks: ReturnType<typeof deferred<string | null>>[] = [];
+  const { workspace, writing } = await fixture(
+    {
+      ...base,
+      readWriting: () => {
+        reads++;
+        return base.readWriting();
+      },
+    },
+    {
+      currentVersion: () => {
+        if (!hold) return Promise.resolve("main");
+        const check = deferred<string | null>();
+        checks.push(check);
+        return check.promise;
+      },
+    },
+  );
+  const first = (await workspace.commands.openDocument("doc"))._unsafeUnwrap();
+  workspace.commands.splitRight();
+  const other = (
+    await workspace.commands.openDocument("other")
+  )._unsafeUnwrap();
+  const before = reads;
+  hold = true;
+  first.editor.tf.setValue(doc("doc", "[[Original words.]] Safe").content);
+  await tick();
+  await first.flush();
+  other.editor.tf.setValue(doc("other", "Other saved words").content);
+  await tick();
+  await other.flush();
+  first.editor.tf.setValue(
+    doc("doc", "[[Original words.]] Safe newest").content,
+  );
+  await tick();
+  await first.flush();
+  (await workspace.commands.closeTab("doc"))._unsafeUnwrap();
+  other.editor.tf.select({ path: [0, 0], offset: 17 });
+  other.editor.tf.insertText(" live");
+  await tick();
+  expect(checks).toHaveLength(3);
+  expect(text(writing)).toBe("|Other saved words live");
+  expect(ready(writing).manuscriptComplete).toBe(false);
+  checks[2]?.resolve("main");
+  await tick();
+  expect(text(writing)).toBe("Safe newest|Other saved words live");
+  const newest = ready(writing).scenes[0]?.projection;
+  checks[0]?.resolve("other"); // An obsolete failure cannot clear newer work.
+  checks[1]?.resolve("main");
+  await tick();
+  expect(ready(writing).scenes[0]?.projection).toBe(newest);
+  expect(text(writing)).toBe("Safe newest|Other saved words live");
+  expect(ready(writing)).toMatchObject({
+    manuscriptComplete: true,
+    status: "unsaved",
+  });
+  expect(reads).toBe(before);
+});
+
+for (const invalidate of ["refresh", "remove", "suspend"] as const) {
+  test(`${invalidate} invalidates a held save check before it can restore a body`, async () => {
+    const base = createMemoryStorage();
+    await seed(base);
+    let holdNext = false,
+      failRead = false;
+    const check = deferred<string | null>();
+    const { workspace, writing, bible } = await fixture(
+      {
+        ...base,
+        readWriting: () => (failRead ? errAsync(failure) : base.readWriting()),
+      },
+      {
+        currentVersion: () => {
+          if (!holdNext) return Promise.resolve("main");
+          holdNext = false;
+          return check.promise;
+        },
+      },
+    );
+    const session = (
+      await workspace.commands.openDocument("doc")
+    )._unsafeUnwrap();
+    session.editor.tf.setValue(doc("doc", "[[Original words.]] Safe").content);
+    holdNext = true;
+    (await workspace.commands.closeTab("doc"))._unsafeUnwrap();
+    expect(ready(writing).manuscriptComplete).toBe(false);
+    if (invalidate === "remove") {
+      failRead = true;
+      (await bible.execute({ type: "removeScene", id: "one" }))._unsafeUnwrap();
+      await writing.refresh();
+      expect(writing.state.get().kind).toBe("error");
+    } else if (invalidate === "refresh") {
+      await writing.refresh();
+      expect(text(writing)).toBe("Safe");
+    } else writing.suspend();
+    const invalidated = writing.state.get();
+    check.resolve("other");
+    await tick();
+    expect(writing.state.get()).toBe(invalidated);
+    if (invalidate === "suspend") {
+      writing.resume();
+      await writing.refresh();
+      expect(text(writing)).toBe("Safe");
+    }
+  });
+}
 
 test("ordinary saves reject a changed version without a full body read", async () => {
   const base = createMemoryStorage();

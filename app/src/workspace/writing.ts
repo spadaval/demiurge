@@ -63,6 +63,9 @@ export function createWriting({
   let queued = false;
   let pending: Promise<void> | null = null;
   let reread = false;
+  // A committed save supersedes the old body before its version check settles.
+  // Keep live editors usable, but never fall back to that old body on close.
+  const verifying = new Set<string>();
   const subscriptions = new Map<DocumentSession, () => void>();
   // Identity caches ensure a key in one editor never projects another body.
   let projections = new WeakMap<object, ManuscriptProjection | null>();
@@ -122,7 +125,8 @@ export function createWriting({
         stored?.incompleteSegmentIds.every((id) => knownSegments?.has(id)) ??
         false;
       const recovery = stored?.complete === false && !liveGeneration;
-      let projection = stored;
+      let projection =
+        body.kind === "ready" && verifying.has(body.documentId) ? null : stored;
       if (editor) {
         // Until a fresh read confirms recovery, the whole live tree is
         // untrusted: Accept can unwrap, merge or replace the original segment.
@@ -150,6 +154,9 @@ export function createWriting({
             : "saved",
         incomplete:
           (body.kind === "ready" && stored === null) ||
+          (body.kind === "ready" &&
+            verifying.has(body.documentId) &&
+            editor === undefined) ||
           (editor !== undefined && projection === null) ||
           recovery ||
           projection?.complete === false,
@@ -213,6 +220,7 @@ export function createWriting({
   const clear = () => {
     epoch++;
     saved = null;
+    verifying.clear();
     projections = new WeakMap();
     state.set({ kind: "loading" });
   };
@@ -264,24 +272,6 @@ export function createWriting({
   const savedTickets = new Map<string, number>();
   const documentSaved = async (document: StoredDocument) => {
     if (!active) return;
-    const ticket = (savedTickets.get(document.id) ?? 0) + 1;
-    savedTickets.set(document.id, ticket);
-    const lifetime = epoch;
-    const identity = currentVersion ? await currentVersion() : version;
-    if (
-      !active ||
-      lifetime !== epoch ||
-      savedTickets.get(document.id) !== ticket
-    )
-      return;
-    if (identity !== version) {
-      clear();
-      state.set({
-        kind: "error",
-        message: "The version changed. Reopen this world to read its writing.",
-      });
-      return;
-    }
     const page = saved?.pages.find(
       (page) =>
         "body" in page &&
@@ -289,7 +279,8 @@ export function createWriting({
         page.body.documentId === document.id,
     );
     // Ownership invalidation, unknown/new documents and recovery need a full
-    // coherent read. Never patch an absent or failed selection back to life.
+    // coherent read. Invalidate synchronously, before any version-check await:
+    // a captured read must not publish a body superseded by this commit.
     if (
       !saved ||
       pending ||
@@ -304,6 +295,26 @@ export function createWriting({
     const content = validateDocument(document.content);
     if (content.isErr()) {
       await refresh();
+      return;
+    }
+    const ticket = (savedTickets.get(document.id) ?? 0) + 1;
+    savedTickets.set(document.id, ticket);
+    const lifetime = epoch;
+    verifying.add(document.id);
+    changed();
+    const identity = currentVersion ? await currentVersion() : version;
+    if (
+      !active ||
+      lifetime !== epoch ||
+      savedTickets.get(document.id) !== ticket
+    )
+      return;
+    if (identity !== version) {
+      clear();
+      state.set({
+        kind: "error",
+        message: "The version changed. Reopen this world to read its writing.",
+      });
       return;
     }
     const next = {
@@ -324,6 +335,7 @@ export function createWriting({
       pages,
       scenes: pages.filter((p) => p.kind === "scene"),
     };
+    verifying.delete(document.id);
     changed();
   };
   const stops = [

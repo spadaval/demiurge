@@ -23,7 +23,10 @@ Article and loose-draft live bodies participate in the page view, never the
 manuscript total. Reading opens no sessions, recovers nothing and calls no
 model. Readers overlay no editors and Refresh performs only a coherent read.
 Retry saves is an explicit writer action that flushes workspace writing and
-reads again.
+reads again. It remains available after failure or an unconfirmed read, and
+disappears once a ready view has no failed saves or saves still in progress,
+including after automatic retry and saves from another pane. Unrelated unsaved
+writing does not keep the retry action around; a pending save does.
 
 A saved interrupted generation establishes a recovery barrier for its document.
 Until a fresh ready read confirms recovery, the service keeps that document's
@@ -41,8 +44,15 @@ when that refresh fails. Authoritative document-list reads, reconnects and
 explicit Refresh also reread. Ordinary successful local saves publish their
 committed record through `workspace.documentChanges`; they replace only an
 already selected, safely owned ready body and retain unchanged projection
-identities. Version checks guard this update. Unknown documents, unresolved
-recovery, failed selections and saves racing full reads require coherent reads.
+identities. A committed save immediately supersedes its previous projection
+while the version check is pending. Live editors remain usable; if an editor
+closes, that document has no projection and the affected view is incomplete
+until validation settles. Other documents remain live. Newer saves replace
+older validation tickets independently per document. Version failure withholds
+the view. Unknown documents, unresolved recovery, failed selections and saves
+racing full reads require coherent reads.
+These cases invalidate before awaiting version checks, so an overlapping read
+cannot publish the pre-save body, including newly closed private writer notes.
 Timestamps are never revision tokens. In-flight reads coalesce one subsequent
 read; an epoch rejects superseded completions. A read releases its pending slot
 before publishing, so a refresh requested by a ready subscriber starts new work.
@@ -66,8 +76,10 @@ reconnection and a million-word fixture. App tests cover the World home states,
 reader Refresh and writer retry. The million-word test drives six actual
 scheduled autosaves in single and split panes with equal timestamps, counts full
 reads and verifies every unchanged projection identity. Focus tests retain Refresh on failure and success,
-retain Retry saves on failure, and move to Refresh after success only while
-focus remains on Retry saves. Busy actions reject repeated dispatch without
+retain Retry saves through pending recovery and confirmation reads, and move
+to Refresh after success only while focus remains on Retry saves. The same
+rule applies when recovery succeeds outside the button's own operation.
+Busy actions reject repeated dispatch without
 removing the focused button. Incomplete rows explicitly label their position
 in reading order and distinguish unfinished generation from unreadable or
 unconfirmed ownership; only generation offers writer recovery advice.

@@ -7,7 +7,7 @@ import {
   MessagesSquare,
   SlidersHorizontal,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { wikiTree } from "~/story/wiki";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { homeRecents, type RecentWriting } from "./home-recents";
@@ -455,6 +455,25 @@ function ManuscriptTotal() {
   const running = useRef(false);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (state.kind === "ready" && state.status === "failed") {
+      setRetryOffered(true);
+    } else if (
+      busy === null &&
+      state.kind === "ready" &&
+      state.status !== "failed" &&
+      retryOffered &&
+      ![...workspace.loaded.get()].some(
+        (id) => workspace.session(id)?.status.get().kind === "saving",
+      )
+    ) {
+      // Recovery can come from autosave, another pane or a later refresh.
+      // Keep the button mounted until focus can be handed to its local action.
+      if (document.activeElement === retryButton.current)
+        refreshButton.current?.focus();
+      setRetryOffered(false);
+    }
+  }, [state, busy, retryOffered, workspace]);
   const run = async (action: "refresh" | "retry") => {
     if (running.current || state.kind === "loading") return;
     running.current = true;
@@ -466,18 +485,6 @@ function ManuscriptTotal() {
       }
       await writing.refresh();
     } finally {
-      // Retry disappears on success. Hand focus to its adjacent local action
-      // only if the writer has kept focus here throughout the operation.
-      const next = writing.state.get();
-      if (
-        action === "retry" &&
-        next.kind === "ready" &&
-        next.status !== "failed" &&
-        document.activeElement === retryButton.current
-      )
-        refreshButton.current?.focus();
-      if (next.kind === "ready" && next.status !== "failed")
-        setRetryOffered(false);
       running.current = false;
       setBusy(null);
     }

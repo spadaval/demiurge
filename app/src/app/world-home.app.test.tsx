@@ -11,6 +11,7 @@ import { openWorldRegistry } from "~/storage/world-registry";
 import { loadStory, saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
 import { createStorageConnection } from "~/workspace/connection";
+import type { Scheduler } from "~/workspace/document-session";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { preventSwitch } from "./history-control";
@@ -64,6 +65,7 @@ async function render({
   readOnly = false,
   demo = false,
   named = false,
+  schedule,
 }: {
   storage?: StorageAdapter;
   path?: string;
@@ -71,6 +73,7 @@ async function render({
   readOnly?: boolean;
   demo?: boolean;
   named?: boolean;
+  schedule?: Scheduler;
 } = {}) {
   act(() => root?.unmount());
   container?.remove();
@@ -91,6 +94,7 @@ async function render({
     tabStore: tabs,
     readOnly,
     saveDelayMs: 60000,
+    ...(schedule ? { schedule } : {}),
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
   const services = await createAppServices({
@@ -1135,6 +1139,158 @@ for (const moveFocus of [false, true]) {
     expect(writes).toBe(before + 1);
     expect(document.activeElement).toBe(moveFocus ? other : refresh);
   });
+}
+
+for (const recovery of ["automatic", "pane", "confirmation"] as const) {
+  for (const moveFocus of [false, true]) {
+    test(`${recovery} recovery retires a failed Retry saves attempt and ${moveFocus ? "respects focus elsewhere" : "hands focus to Refresh"}`, async () => {
+      const base = createMemoryStorage();
+      if (recovery === "pane")
+        (
+          await base.documents.save({
+            id: "other-draft",
+            title: "Other draft",
+            updatedAt: 1,
+            content: [
+              { type: "p", id: "other", children: [{ text: "Other words" }] },
+            ],
+          })
+        )._unsafeUnwrap();
+      let fail = false,
+        failRead = false,
+        holdSave = false,
+        holdRead = false;
+      const saved = deferred(),
+        read = deferred();
+      const timers = new Map<() => void, number>();
+      const storage: StorageAdapter = {
+        ...base,
+        close() {},
+        readWriting: () =>
+          holdRead
+            ? ResultAsync.fromSafePromise(read.promise).andThen(() =>
+                base.readWriting(),
+              )
+            : failRead
+              ? errAsync({
+                  kind: "failure",
+                  operation: "load",
+                  message: "Confirmation unavailable",
+                  cause: null,
+                })
+              : base.readWriting(),
+        documents: {
+          ...base.documents,
+          save: (record) =>
+            holdSave
+              ? ResultAsync.fromSafePromise(saved.promise).andThen(() =>
+                  base.documents.save(record),
+                )
+              : fail
+                ? errAsync({
+                    kind: "failure",
+                    operation: "save",
+                    message: "Disk full",
+                    cause: null,
+                  })
+                : base.documents.save(record),
+        },
+      };
+      const f = await render({
+        storage,
+        schedule: (callback, delay) => {
+          timers.set(callback, delay);
+          return () => void timers.delete(callback);
+        },
+      });
+      await act(async () => {
+        (await f.services.manuscript.createScene())._unsafeUnwrap();
+      });
+      const id = f.workspace.documents.get()[0]?.id;
+      const session = id ? f.workspace.session(id) : undefined;
+      if (!session) throw Error("No session");
+      await act(async () => {
+        session.editor.tf.select({ path: [0, 0], offset: 0 });
+        session.editor.tf.insertText("Recovered words");
+        fail = true;
+        await session.flush();
+      });
+      if (recovery === "pane")
+        await act(async () => {
+          f.workspace.commands.splitRight();
+          (
+            await f.workspace.commands.openDocument("other-draft")
+          )._unsafeUnwrap();
+          f.workspace.commands.keepTab("other-draft");
+        });
+      await act(() => f.router.navigate({ to: "/overview" }));
+      const total = f.view.querySelector('[aria-label="Current manuscript"]');
+      if (!total) throw Error("No total");
+      const retry = button(total, "Retry saves"),
+        refresh = button(total, "Refresh");
+      retry.focus();
+      await act(async () => {
+        if (recovery === "confirmation") {
+          fail = false;
+          failRead = true;
+        }
+        retry.click();
+      });
+      await until(() => retry.getAttribute("aria-disabled") === "false");
+      expect(button(total, "Retry saves")).toBe(retry);
+      expect(document.activeElement).toBe(retry);
+      if (recovery === "confirmation")
+        expect(total.textContent).toContain("could not be read");
+      else expect(session.status.get().kind).toBe("failed");
+      if (recovery === "pane")
+        await act(async () => {
+          const other = f.workspace.session("other-draft");
+          if (!other) throw Error("No other draft session");
+          other.editor.tf.select({ path: [0, 0], offset: 11 });
+          other.editor.tf.insertText(" still typing");
+        });
+      const other = document.createElement("button");
+      f.view.append(other);
+      let pending: Promise<unknown> | undefined;
+      await act(async () => {
+        fail = false;
+        failRead = false;
+        if (recovery === "confirmation") {
+          holdRead = true;
+          pending = f.services.writing.refresh();
+        } else {
+          holdSave = true;
+          if (recovery === "automatic") {
+            const timer = [...timers].find(([, delay]) => delay === 3000);
+            if (!timer) throw Error("No automatic save retry scheduled");
+            timer[0]();
+          } else pending = session.flush();
+        }
+      });
+      expect(button(total, "Retry saves")).toBe(retry);
+      expect(document.activeElement).toBe(retry);
+      if (moveFocus) other.focus();
+      await act(async () => {
+        holdSave = false;
+        holdRead = false;
+        saved.resolve();
+        read.resolve();
+        await pending;
+      });
+      await until(() => !total.textContent?.includes("Retry saves"));
+      expect(total.textContent).toContain("2 words");
+      expect(session.status.get().kind).toBe("saved");
+      expect(document.activeElement).toBe(moveFocus ? other : refresh);
+      expect(f.services.writing.state.get()).toMatchObject({
+        kind: "ready",
+        status: recovery === "pane" ? "unsaved" : "saved",
+      });
+      if (recovery === "pane")
+        expect(f.workspace.session("other-draft")?.hasUnsavedChanges()).toBe(
+          true,
+        );
+    });
+  }
 }
 
 for (const readOnly of [false, true]) {
