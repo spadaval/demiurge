@@ -11,6 +11,7 @@ blocked_by:
 - worldcrafter-rub3
 implementers:
 - thread:delegated-task:command%3Amcp%3A73632dff-ca4f-4bff-af72-4c9328165b84%3Adelegate-task%3A1e1e92d3-d1b8-4454-849b-394712a30000
+- thread:delegated-task:command%3Amcp%3A73632dff-ca4f-4bff-af72-4c9328165b84%3Adelegate-task%3A7d874c29-54c2-4047-8ba9-757735869d22
 ready: null
 trivial: null
 caused_by: null
