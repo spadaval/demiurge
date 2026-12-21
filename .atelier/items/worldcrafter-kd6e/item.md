@@ -130,3 +130,7 @@ newer-writing/receipt guarantees hold, and Process/tool lists/automatic bounds
 remain compatible. The lead should rerun its 54 Chromium trials and the unrelated
 Trash, final-response and page-restoration controls at 320/860/1400px against the
 submitted head before the independent verdict.
+
+### Responses
+
+- 1-t75n.1: fixed in d07ac426bdef09960d8e9a8776c7941615a0638b
