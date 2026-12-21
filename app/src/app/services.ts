@@ -1,15 +1,8 @@
-import { err, errAsync, ok, ResultAsync } from "neverthrow";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
 import type { Fetch } from "~/llm/types";
-import {
-  loadStory,
-  type PreparedRemoval,
-  registerTrashGuard,
-  type StoryStoreError,
-} from "~/story/store";
-import { trashedDocuments } from "~/story/trash";
+import { registerTrashGuard } from "~/story/store";
 import { prepareWiki } from "~/story/wiki";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -18,7 +11,7 @@ import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
 import { createBible } from "./bible";
-import { describeCommandError, type Environment } from "./environment";
+import type { Environment } from "./environment";
 import { createFolders } from "./folders";
 import { createGeneration } from "./generation";
 import type { HistorySession } from "./history-session";
@@ -32,6 +25,7 @@ import { createScratchpad } from "./scratchpad";
 import { createSidebarStore } from "./sidebar";
 import { createAppTalk, nextEdited } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
+import { createTrash } from "./trash";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
 import { createWorldHome } from "./world-home";
@@ -119,70 +113,17 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
-  registerTrashGuard(bible.storage, (command) => {
-    if (generation.isBusy())
-      return errAsync({
-        kind: "invalid_command",
-        command: command.type,
-        message: "Finish generation before moving writing to Trash.",
-      });
-    return ResultAsync.fromSafePromise(workspace.flushAll()).andThen(() => {
-      if (workspace.hasUnsavedChanges())
-        return errAsync<PreparedRemoval, StoryStoreError>({
-          kind: "invalid_command",
-          command: command.type,
-          message:
-            "Writing could not be saved. The editor and original record were kept.",
-        });
-      return loadStory(bible.storage).andThen((story) => {
-        const kind = command.type.slice(6).toLowerCase() as
-          | "scene"
-          | "actor"
-          | "object"
-          | "entity"
-          | "document";
-        const ids =
-          "id" in command
-            ? trashedDocuments({ ...story, trash: [{ kind, id: command.id }] })
-            : new Set<string>();
-        const tabs = workspace.tabs.get();
-        const rollback = async () => {
-          for (const pane of tabs.panes)
-            for (const [index, id] of pane.open.entries())
-              if (ids.has(id)) {
-                await workspace.commands.openDocument(id, {
-                  paneId: pane.id,
-                  background: true,
-                });
-                if (pane.preview !== id)
-                  workspace.commands.keepTab(id, pane.id);
-                workspace.commands.moveTab(pane.id, id, index);
-              }
-        };
-        return new ResultAsync(
-          (async () => {
-            for (const id of ids) {
-              const closed = await workspace.commands.closeTab(id);
-              if (closed.isErr()) {
-                await rollback();
-                return err<PreparedRemoval, StoryStoreError>({
-                  kind: "invalid_command",
-                  command: command.type,
-                  message: `The document could not close. ${describeCommandError(closed.error)}`,
-                });
-              }
-            }
-            return ok<PreparedRemoval, StoryStoreError>({
-              rollback,
-              afterCommit: async () => {
-                await workspace.refreshDocuments();
-              },
-            });
-          })(),
-        );
-      });
-    });
+  const trash = createTrash({
+    bible,
+    workspace,
+    articles,
+    articleDrafts,
+    titleDrafts,
+    generation,
+    talk,
+    sidebar,
   });
+  registerTrashGuard(bible.storage, trash.prepare);
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({
@@ -265,6 +206,7 @@ export async function createAppServices(
     }),
     articleDrafts,
     scratchpad,
+    trash,
     appUpdate,
   };
 }

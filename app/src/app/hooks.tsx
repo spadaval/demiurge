@@ -27,6 +27,7 @@ import type { createScratchpad } from "./scratchpad";
 import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
+import type { Trash } from "./trash";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
 import type { WorldHome } from "./world-home";
@@ -72,6 +73,8 @@ export interface AppServices {
   /** The prose of articles not written yet, per article, across panes. */
   readonly articleDrafts: ArticleDrafts;
   readonly scratchpad: ReturnType<typeof createScratchpad>;
+  /** Moving writing to Trash and restoring it, one identity at a time. */
+  readonly trash: Trash;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

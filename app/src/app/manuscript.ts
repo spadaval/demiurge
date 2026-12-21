@@ -87,6 +87,8 @@ export interface Manuscript extends ReturnType<typeof createSceneCreation> {
   readonly state: Store<ManuscriptState>;
   /** A first link can commit before the bible refresh, even without a timeline. */
   storedProseId(sceneId: string): string | undefined;
+  /** The scene owning committed prose before the bible reads its link. */
+  pendingSceneId(documentId: string): string | undefined;
   /** Reloads the story bible and the timeline. */
   refresh(): Promise<void>;
   /** Opens the scene's one document, creating its link atomically if needed. */
@@ -288,6 +290,11 @@ export function createAppManuscript(
     );
   };
 
+  const pendingSceneId = (documentId: string) =>
+    [...prose].find(
+      ([, value]) => value.stored && value.id === documentId,
+    )?.[0];
+
   const rename = (
     documentId: string,
     title: string,
@@ -295,10 +302,7 @@ export function createAppManuscript(
     const story = bible.state.get();
     const ready = story.kind === "ready" ? story.story : undefined;
     const scene = ready && sceneOfDocument(ready, documentId);
-    const pendingScene = [...prose].find(
-      ([, value]) => value.stored && value.id === documentId,
-    )?.[0];
-    const sceneId = scene?.id ?? pendingScene;
+    const sceneId = scene?.id ?? pendingSceneId(documentId);
     if (sceneId) {
       return renameRecord({
         type: "updateScene",
@@ -342,6 +346,7 @@ export function createAppManuscript(
     ...sceneCreation,
     startProse,
     storedProseId,
+    pendingSceneId,
     rename,
     renameArticle,
     segmentModels,

@@ -685,6 +685,17 @@ function applyCanonicalCommand(
     case "restoreEntity":
     case "restoreDocument": {
       const kind = command.type.slice(7).toLowerCase() as TrashTarget["kind"];
+      // Sync can deliver the marker before its owner. Recheck inside the
+      // serialized command even if the row was available when listed.
+      if (
+        kind !== "document" &&
+        inTrash(story, { kind, id: command.id }) &&
+        !refExists(story, { kind, id: command.id })
+      )
+        return refuse(
+          "unknown_id",
+          "This record has not arrived on this device yet.",
+        );
       const trash = (story.trash ?? []).filter(
         (t) => t.kind !== kind || t.id !== command.id,
       );

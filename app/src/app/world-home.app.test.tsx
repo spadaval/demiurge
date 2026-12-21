@@ -290,6 +290,8 @@ async function checkFirstLink(timelineFails: boolean) {
         .documentId;
       (await f.workspace.refreshDocuments())._unsafeUnwrap();
     });
+    await until(() => !!f.view.querySelector(".document-head"));
+    expect(f.view.querySelector(".document-removal")).toBeNull();
     await act(() => f.router.navigate({ to: "/overview" }));
     await until(() => !!f.view.querySelector(".home"));
     const stale = f.services.bible.state.get();

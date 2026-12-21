@@ -125,6 +125,7 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   createRoute({ getParentRoute: () => rootRoute, path: "/overview" }),
   createRoute({ getParentRoute: () => rootRoute, path: "/scratchpad" }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/trash" }),
   documentRoute,
   topicRoute,
   inboxRoute,

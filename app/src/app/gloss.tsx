@@ -83,9 +83,12 @@ const sameKeys = (
 export function Sheet({
   session,
   head,
+  readOnly = session.readOnly,
 }: {
   session: DocumentSession;
   head: ReactNode;
+  /** Read-only for longer than the session: held by a removal to Trash. */
+  readOnly?: boolean;
 }) {
   const {
     layers,
@@ -230,12 +233,9 @@ export function Sheet({
       <SegmentActionsContext value={segmentActions}>
         <div className="sheet" ref={sheetRef} {...layerAttributes}>
           <div className="sheet-head">{head}</div>
-          <Prose readOnly={session.readOnly} />
-          <InlineGenerate documentId={documentId} readOnly={session.readOnly} />
-          <TalkAboutSelection
-            documentId={documentId}
-            readOnly={session.readOnly}
-          />
+          <Prose readOnly={readOnly} />
+          <InlineGenerate documentId={documentId} readOnly={readOnly} />
+          <TalkAboutSelection documentId={documentId} readOnly={readOnly} />
           <Gloss
             sheetRef={sheetRef}
             editor={session.editor}

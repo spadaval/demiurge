@@ -8,6 +8,7 @@ import {
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   SETTINGS_TAB,
+  TRASH_TAB,
   tabOfPath,
   tabRoute,
   talkSubjectOfTab,
@@ -30,6 +31,7 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabRoute(INBOX_TAB)).toEqual({ to: "/inbox" });
   expect(tabRoute(CLOSED_TOPICS_TAB)).toEqual({ to: "/topics/closed" });
   expect(tabRoute(SETTINGS_TAB)).toEqual({ to: "/settings" });
+  expect(tabRoute(TRASH_TAB)).toEqual({ to: "/trash" });
   expect(tabRoute(worldTab("drive:keep-light"))).toEqual({
     to: "/world",
     search: { at: "drive:keep-light" },
@@ -43,6 +45,9 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabOfPath("/")).toBeNull();
   expect(tabOfPath("/settings")).toBe(SETTINGS_TAB);
   expect(tabOfPath("/model")).toBe(SETTINGS_TAB);
+  expect(tabOfPath("/trash")).toBe(TRASH_TAB);
+  // Nothing below Trash is a tab of its own.
+  expect(tabOfPath("/trash/scene")).toBeNull();
   expect(tabOfPath("/world", { at: "event:wreck" })).toBe(
     worldTab("event:wreck"),
   );

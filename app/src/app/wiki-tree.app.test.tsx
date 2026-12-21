@@ -292,7 +292,7 @@ test("deleting a folder says where what it holds goes, and moves it up a level",
   expect(story.folders.find((f) => f.name === "Coast")?.parentId).toBeNull();
 });
 
-test("deleting an article moves it to Trash with its prose and references", async () => {
+test("Move to Trash from the tree keeps an article's prose and references", async () => {
   const storage = createMemoryStorage();
   const { view, services } = await renderWorld(storage);
   // Made outside the tree, as the agent would: the bible reads it again.
@@ -326,12 +326,12 @@ test("deleting an article moves it to Trash with its prose and references", asyn
   await openWorldTab(view);
   await until(() => treeLines(view).includes("  Mara"));
 
-  await action(view, "Mara", "Delete");
-  expect(view.querySelector(".wiki-confirm")?.textContent).toContain(
-    "Its prose and references are kept",
+  await action(view, "Mara", "Move to Trash");
+  expect(view.querySelector(".trash-confirm")?.textContent).toContain(
+    "Its prose, links and place are kept",
   );
   await act(async () =>
-    labelled<HTMLButtonElement>(view, "Yes, delete Mara").click(),
+    labelled<HTMLButtonElement>(view, "Move Mara to Trash").click(),
   );
   await until(() => !treeLines(view).includes("  Mara"));
   expect(document.activeElement).toBe(controlByText(view, "People"));

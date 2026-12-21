@@ -262,12 +262,12 @@ test("each section folds from its heading and keeps its fold for the world", asy
   ).toEqual({ folded: ["story", "world"], tree: [], collapsed: false });
 });
 
-test("the foot: Settings, World Talk and Open topics, with no count at zero", async () => {
+test("the foot: World Talk, Open topics, Trash and Settings, with no count at zero", async () => {
   const { view, router } = await renderWorld();
   const foot = view.querySelector(".rail-foot") as HTMLElement;
   expect(
     [...foot.querySelectorAll(".foot-row")].map((row) => row.textContent),
-  ).toEqual(["World Talk", "Open topics", "Settings"]);
+  ).toEqual(["World Talk", "Open topics", "Trash", "Settings"]);
   expect(foot.querySelector(".foot-count")).toBeNull();
   expect(foot.textContent).not.toContain("Nothing");
   expect(foot.textContent).not.toContain("Model");
@@ -1197,7 +1197,8 @@ for (const width of [320, 860, 1180, 1400])
       [...view.querySelectorAll(".rail h2")].map((h) => h.textContent),
     ).toEqual(["Manuscript", "World"]);
     expect(heading(view, "world").closest("h2")).toBeNull();
-    expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(1);
+    // Settings and Trash; Versions joins them with a history session.
+    expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(2);
     expect(
       view.querySelector(
         "#sidebar-story .sidebar-actions + .sidebar-section #sidebar-plan",
@@ -1225,6 +1226,19 @@ for (const width of [320, 860, 1180, 1400])
       expect(document.activeElement).toBe(
         view.querySelector('.pane[data-focused="true"]'),
       );
+      // Trash, empty, is in the drawer too, and following it closes the drawer.
+      await click(findElement(view, ".rail-toggle"));
+      const trash = findElement(view, '.workspace-controls a[href="/trash"]');
+      trash.focus();
+      await click(trash);
+      expect(router.state.location.pathname).toBe("/trash");
+      expect(
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
+      ).toBe(false);
+      expect(view.querySelector(".trash-sheet")?.textContent).toContain(
+        "Trash",
+      );
+      await act(async () => router.navigate({ to: "/overview" }));
     }
     await click(heading(view, "world"));
     expect(sectionOpen(view, "world")).toBe(false);
