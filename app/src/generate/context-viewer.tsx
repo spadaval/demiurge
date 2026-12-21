@@ -107,14 +107,17 @@ function RequestViewer({
   assembling = false,
   holdEdits,
 }: RequestViewerProps) {
-  const [draft, setDraft] = useState<RequestDraft>(() =>
-    draftOf(record.request),
-  );
-  useLayoutEffect(() => setDraft(draftOf(record.request)), [record]);
-
   const { request } = record;
-  const original = JSON.stringify(draftOf(request));
-  const edited = JSON.stringify(draft) !== original;
+  const original = draftOf(request);
+  const [source, setSource] = useState(record);
+  const [draft, setDraft] = useState<RequestDraft>(original);
+  // Reset before committing the new request. A layout effect would briefly
+  // treat the previous text as an edit and disable the focused section.
+  if (source !== record) {
+    setSource(record);
+    setDraft(original);
+  }
+  const edited = JSON.stringify(draft) !== JSON.stringify(original);
   useLayoutEffect(() => {
     if (edited && !readOnly) return holdEdits?.();
   }, [edited, readOnly, holdEdits]);
@@ -236,7 +239,7 @@ function RequestViewer({
               label="Parameters (JSON)"
               kind="parameters"
               value={draft.parameters}
-              original={draftOf(request).parameters}
+              original={original.parameters}
               onChange={(parameters) => setDraft({ ...draft, parameters })}
               code
             />
@@ -251,7 +254,7 @@ function RequestViewer({
               type="button"
               className="context-viewer-discard"
               disabled={!edited || sending}
-              onClick={() => setDraft(draftOf(request))}
+              onClick={() => setDraft(original)}
             >
               Discard edits
             </button>

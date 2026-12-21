@@ -168,6 +168,42 @@ describe("context viewer", () => {
     ]);
   });
 
+  test("a rebuilt request never acquires an edit guard for the old text", () => {
+    const events: string[] = [];
+    const viewer = (record: AssembledRecord) => (
+      <ContextViewer
+        record={record}
+        onSend={() => {}}
+        holdEdits={() => {
+          events.push("hold");
+          return () => events.push("release");
+        }}
+      />
+    );
+    const view = render(viewer(assembled));
+    const rebuilt: AssembledRecord = {
+      ...assembled,
+      id: "r2",
+      request: {
+        ...chat,
+        body: {
+          ...chat.body,
+          messages: [{ role: "user", content: "A shorter request." }],
+        },
+      },
+    };
+    act(() => root?.render(viewer(rebuilt)));
+    const field = view.querySelector("textarea");
+    if (!field) throw Error("Missing message field");
+    expect(field.value).toBe("A shorter request.");
+    expect(events).toEqual([]);
+    type(field, "An actual edit.");
+    expect(events).toEqual(["hold"]);
+    click(view.querySelector(".context-viewer-discard"));
+    expect(field.value).toBe("A shorter request.");
+    expect(events).toEqual(["hold", "release"]);
+  });
+
   test("Send without edits sends the request as shown", () => {
     const sent: (LlmRequest | null)[] = [];
     const view = render(
