@@ -8,7 +8,8 @@ mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by:
-- worldcrafter-gs2x
+- worldcrafter-kd6e
+- worldcrafter-6i2j
 implementers: []
 ready: null
 trivial: null
