@@ -158,3 +158,4 @@ Leave integration, deferred/backlog settlement and merge to the lead.
 ### Responses
 
 - 1-mbhd.1: fixed in c18031757740eb650af003562e1aeea87739e54e
+- 1-mbhd.2: fixed in c18031757740eb650af003562e1aeea87739e54e
