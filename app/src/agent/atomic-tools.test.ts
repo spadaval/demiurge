@@ -247,6 +247,7 @@ test("a v1 approval without atomic provenance is readable and can be declined, n
 test("an unrelated execution ID, step, session or call cannot authorize a mutation", async () => {
   const storage = createMemoryStorage();
   const { session, steps } = await paused(storage, rename);
+  const before = await value(storage.agentRecords.list());
   const step = steps[0];
   if (!step?.response.ok) throw new Error("expected model calls");
   const record = (await value(storage.agentRecords.list())).find(
@@ -275,7 +276,9 @@ test("an unrelated execution ID, step, session or call cannot authorize a mutati
     if (changed.session !== session.id || changed.index !== step.index) {
       const refused = await runner(storage).resume("s", { decline: "Stop" });
       expect(refused._unsafeUnwrapErr().kind).toBe("invalid_agent_record");
-      expect(await value(storage.agentRecords.list())).toHaveLength(2);
+      expect(await value(storage.agentRecords.list())).toHaveLength(
+        before.length,
+      );
     }
     expect(await name(storage)).toBe("Ivo");
   }

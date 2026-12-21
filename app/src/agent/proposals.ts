@@ -21,13 +21,14 @@ import { failure } from "../storage/internal";
 import { createMemoryStorage } from "../storage/memory";
 import type {
   StorageAdapter,
+  StorageError,
   StoredAgentRecord,
   StoredDocument,
-  StoredStoryRecord,
 } from "../storage/types";
-import { checkStoredRecord } from "../storage/world-file";
 import { applyStoryCommands } from "../story/commands";
+import { isScratchpadId } from "../story/scratchpad-id";
 import {
+  loadStoryIdentities,
   type StoryRecordChange,
   type StoryStoreError,
   saveStory,
@@ -49,7 +50,8 @@ import {
   storyTool,
   storyToolDefinitions,
 } from "../story/tools";
-import { activeStory, ownedDocuments } from "../story/trash";
+import { activeStory, trashedDocuments } from "../story/trash";
+import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
 import { type ModelBinding, toolAccess } from "./profiles";
 import {
   checkGuards,
@@ -187,8 +189,6 @@ const recordSchema = shape({
   createdAt: integer(),
   updatedAt: integer(),
 });
-const generationsOf = (records: readonly StoredStoryRecord[]) =>
-  Object.fromEntries(records.map((r) => [r.id, r.generation ?? null]));
 export const proposalRecord = (p: Proposal): StoredAgentRecord => ({
   id: proposalRecordId(p.id),
   sessionId: p.id,
@@ -196,6 +196,55 @@ export const proposalRecord = (p: Proposal): StoredAgentRecord => ({
   data: json(p),
   updatedAt: p.updatedAt,
 });
+
+// Leave room for a terminal reason even when collection fills the record.
+const durableLimit = MAX_RECORD_BYTES - 1024;
+const recordBytes = (p: Proposal) =>
+  new TextEncoder().encode(JSON.stringify(proposalRecord(p))).byteLength;
+const sizeProblem = () =>
+  problem(
+    "This proposal is too large to save and sync. Use a smaller source or fewer changes.",
+  );
+function fits(p: Proposal): boolean {
+  if (recordBytes(p) > durableLimit) return false;
+  if (p.state !== "pending" || !p.review) return true;
+  // Acceptance duplicates canonical before/after values in its atomic outcome.
+  return (
+    recordBytes({
+      ...p,
+      state: "applied",
+      updatedAt: Number.MAX_SAFE_INTEGER,
+      outcome: {
+        at: Number.MAX_SAFE_INTEGER,
+        changes: p.review.effects.map(({ id, kind, before, after }) => ({
+          id,
+          kind,
+          before,
+          after,
+        })),
+      },
+    }) <= durableLimit
+  );
+}
+const initialMessages = (
+  p: Pick<Proposal, "systemPrompt" | "source">,
+): ChatMessage[] => [
+  {
+    role: "system",
+    content: `${p.systemPrompt}\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot.`,
+  },
+  {
+    role: "user",
+    content: `${p.source.text}${p.source.context === undefined ? "" : `\n\n${p.source.context}`}`,
+  },
+];
+const queuedAnswer = (call: ToolCall) =>
+  JSON.stringify({
+    ok: true,
+    kind: "queued",
+    tool: call.function.name,
+    applied: false,
+  });
 
 /** Validate on every load, including records received from import or sync.
  * A stored review must equal a fresh simulation of its recorded commands. */
@@ -211,6 +260,7 @@ export function readProposal(
     d.id !== record.sessionId ||
     record.id !== proposalRecordId(d.id) ||
     !d.id.trim() ||
+    record.id.length > MAX_KEY_LENGTH ||
     d.updatedAt !== record.updatedAt
   )
     return err(problem("Wrong proposal version or identity."));
@@ -232,46 +282,92 @@ export function readProposal(
     )
   )
     return err(problem("Invalid identity generations."));
-  for (const document of d.documents) {
-    const valid = checkStoredRecord("documents", document, "documents");
-    if (
-      valid.isErr() ||
-      valid.value.purpose !== undefined ||
-      !ownedDocuments(activeStory(snapshot.value)).has(valid.value.id)
-    )
-      return err(problem("Invalid proposal snapshot document."));
-  }
+  if (d.documents.length)
+    return err(
+      problem("Proposal documents must remain in memory, not durable records."),
+    );
+  const complete = d.state === "pending" || d.state === "applied";
   const ids = new Set<string>();
   const recorded: ToolCall[] = [];
-  for (const step of d.steps) {
+  const messages = initialMessages(d);
+  let requestConfig: JsonValue | undefined;
+  for (const [index, step] of d.steps.entries()) {
     if (!object(step.request.body))
       return err(problem("Invalid staged request."));
+    if (!complete) continue;
+    const { messages: sent, ...config } = step.request.body;
+    if (
+      !same(sent ?? null, messages) ||
+      !same(config.tools ?? [], storyToolDefinitions(d.offered)) ||
+      (requestConfig !== undefined &&
+        !same(requestConfig, { ...step.request, body: config }))
+    )
+      return err(
+        problem(
+          "Staged request differs from the recorded conversation or offered tools.",
+        ),
+      );
+    requestConfig = json({ ...step.request, body: config });
     const response = completionSchema.parse(step.response, "");
-    if (response.isErr()) {
-      if (["pending", "applied"].includes(d.state))
-        return err(problem("Invalid staged response."));
-      continue;
-    }
-    for (const call of response.value.toolCalls) {
-      if (
-        ["pending", "applied"].includes(d.state) &&
-        (!call.id || ids.has(call.id))
-      )
-        return err(problem("Duplicate tool call identity."));
+    if (response.isErr()) return err(problem("Invalid staged response."));
+    const { toolCalls, text, finishReason } = response.value;
+    const final = index === d.steps.length - 1;
+    if (
+      final
+        ? toolCalls.length !== 0 || finishReason !== "stop"
+        : toolCalls.length === 0 ||
+          !["tool_calls", "stop"].includes(finishReason ?? "")
+    )
+      return err(
+        problem("The staged run is incomplete or has an early final response."),
+      );
+    if (step.answers.length !== toolCalls.length)
+      return err(problem("Missing or extra staged tool answers."));
+    if (toolCalls.length)
+      messages.push({
+        role: "assistant",
+        content: text || null,
+        tool_calls: toolCalls,
+      });
+    for (const [i, call] of toolCalls.entries()) {
+      if (!call.id || ids.has(call.id) || ids.size >= 256)
+        return err(problem("Duplicate or excessive tool call identity."));
       ids.add(call.id);
-      if (["pending", "applied"].includes(d.state)) {
-        const tool = storyTool(call.function.name);
-        const args = parseToolArguments(call);
-        if (
-          !d.offered.includes(call.function.name) ||
-          !tool ||
-          args.isErr() ||
-          tool.parameters.parse(args.value, "").isErr()
-        )
-          return err(problem("Invalid or unoffered staged call."));
-      }
-      if (storyTool(call.function.name)?.kind === "mutation")
+      const tool = storyTool(call.function.name);
+      const args = parseToolArguments(call);
+      if (
+        !d.offered.includes(call.function.name) ||
+        !tool ||
+        args.isErr() ||
+        tool.parameters.parse(args.value, "").isErr()
+      )
+        return err(problem("Invalid or unoffered staged call."));
+      const answer = step.answers[i];
+      if (!answer || answer.tool_call_id !== call.id)
+        return err(problem("Staged tool answer identity differs."));
+      if (tool.kind === "mutation") {
         recorded.push(call);
+        if (answer.content !== queuedAnswer(call))
+          return err(problem("Invalid queued mutation answer."));
+      } else {
+        let content: unknown;
+        try {
+          content = JSON.parse(answer.content);
+        } catch {
+          return err(problem("Invalid recorded query answer."));
+        }
+        if (
+          !object(content) ||
+          content.ok !== true ||
+          content.kind !== "query" ||
+          content.tool !== call.function.name ||
+          !Array.isArray(content.lines) ||
+          content.lines.some((line) => typeof line !== "string") ||
+          !Object.hasOwn(content, "data")
+        )
+          return err(problem("Invalid recorded query answer."));
+      }
+      messages.push(answer);
     }
   }
   // An attempt may fail part way through validating a turn. Only completed
@@ -314,7 +410,9 @@ export function readProposal(
     return err(problem("Only an applied proposal can hold an outcome."));
   // Strict outer shape, commands, snapshot, identity and derived review were
   // checked above. Requests/responses remain JSON inspection data, never tools.
-  return ok({ ...d, snapshot: snapshot.value } as unknown as Proposal);
+  const proposal = { ...d, snapshot: snapshot.value } as unknown as Proposal;
+  if (recordBytes(proposal) > MAX_RECORD_BYTES) return err(sizeProblem());
+  return ok(proposal);
 }
 
 export function loadProposal(
@@ -351,12 +449,13 @@ export type ProposalServiceOptions = {
   complete?: Complete;
   now?: () => number;
 };
-export function createProposalService({
-  storage,
-  binding,
-  complete = send,
-  now = Date.now,
-}: ProposalServiceOptions) {
+export function createProposalService(options: ProposalServiceOptions) {
+  return proposalService(options);
+}
+function proposalService(
+  { storage, binding, complete = send, now = Date.now }: ProposalServiceOptions,
+  recordedAnswers?: ReadonlyMap<string, ToolResultMessage>,
+) {
   // Transitions share the story queue, including decline during collection.
   const persist = (p: Proposal, run: RunOptions = {}) =>
     transactStory(
@@ -372,6 +471,21 @@ export function createProposalService({
             p.state = run.signal?.aborted ? "cancelled" : "failed";
             p.reason = run.signal?.aborted ? "Stopped" : "Paused";
             p.review = null;
+          }
+          if (!fits(p)) {
+            const failed: Proposal = {
+              ...old,
+              state: "failed",
+              reason: sizeProblem().message,
+              review: null,
+              outcome: null,
+              updatedAt: now(),
+            };
+            return storage
+              .batch([
+                { kind: "saveAgentRecord", record: proposalRecord(failed) },
+              ])
+              .andThen(() => err(sizeProblem()));
           }
           return ok({
             story,
@@ -398,64 +512,67 @@ export function createProposalService({
             (access === "queries" && storyTool(n)?.kind === "query"),
         )),
     ];
+    let snapshotDocuments: StoredDocument[] = [];
     const started = await transactStory(
       storage,
       (story) =>
         storage.agentRecords.listForSession(id).andThen((existing) =>
-          storage.storyRecords.list().andThen((records) =>
-            storage.documents.list().andThen((documents) => {
-              if (existing.length)
-                return err(
-                  problem(
-                    "This run ID is already in use. Retry with a fresh run.",
-                  ),
-                );
-              if (
-                offered.some(
-                  (n) =>
-                    access === "none" ||
-                    (access === "queries" && storyTool(n)?.kind !== "query"),
+          loadStoryIdentities(storage).andThen((generations) =>
+            loadSnapshotDocuments(storage, story, offered).andThen(
+              (documents) => {
+                if (existing.length)
+                  return err(
+                    problem(
+                      "This run ID is already in use. Retry with a fresh run.",
+                    ),
+                  );
+                if (
+                  offered.some(
+                    (n) =>
+                      access === "none" ||
+                      (access === "queries" && storyTool(n)?.kind !== "query"),
+                  )
                 )
-              )
-                return err(problem("The binding does not allow these tools."));
-              const p: Proposal = {
-                version: 1,
-                mode: "stage",
-                id,
-                source: structuredClone(spec.source),
-                systemPrompt:
-                  spec.systemPrompt ??
-                  "Propose connected story changes for the writer to review.",
-                documents: documents.filter(
-                  (d) =>
-                    d.purpose === undefined &&
-                    ownedDocuments(activeStory(story)).has(d.id),
-                ),
-                state: "collecting",
-                reason: null,
-                snapshot: story,
-                generations: generationsOf(records),
-                offered,
-                maxSteps: spec.maxSteps ?? 12,
-                calls: [],
-                steps: [],
-                review: null,
-                outcome: null,
-                createdAt: now(),
-                updatedAt: now(),
-              };
-              const valid = readProposal(proposalRecord(p));
-              return valid.map(() => ({
-                story,
-                alongside: [
-                  {
-                    kind: "saveAgentRecord" as const,
-                    record: proposalRecord(p),
-                  },
-                ],
-                value: p,
-              }));
-            }),
+                  return err(
+                    problem("The binding does not allow these tools."),
+                  );
+                snapshotDocuments = documents;
+                const p: Proposal = {
+                  version: 1,
+                  mode: "stage",
+                  id,
+                  source: structuredClone(spec.source),
+                  systemPrompt:
+                    spec.systemPrompt ??
+                    "Propose connected story changes for the writer to review.",
+                  documents: [],
+                  state: "collecting",
+                  reason: null,
+                  snapshot: story,
+                  generations,
+                  offered,
+                  maxSteps: spec.maxSteps ?? 12,
+                  calls: [],
+                  steps: [],
+                  review: null,
+                  outcome: null,
+                  createdAt: now(),
+                  updatedAt: now(),
+                };
+                if (!fits(p)) return err(sizeProblem());
+                const valid = readProposal(proposalRecord(p));
+                return valid.map(() => ({
+                  story,
+                  alongside: [
+                    {
+                      kind: "saveAgentRecord" as const,
+                      record: proposalRecord(p),
+                    },
+                  ],
+                  value: p,
+                }));
+              },
+            ),
           ),
         ),
       now(),
@@ -475,18 +592,13 @@ export function createProposalService({
     // staging started. No provider wait holds the canonical writer queue.
     const isolated = createMemoryStorage();
     try {
-      const records = await importSnapshot(isolated, p.snapshot, p.documents);
+      const records = await importSnapshot(
+        isolated,
+        p.snapshot,
+        snapshotDocuments,
+      );
       if (records.isErr()) return err(records.error);
-      const messages: ChatMessage[] = [
-        {
-          role: "system",
-          content: `${p.systemPrompt}\nStage mode: mutations are queued, never applied. Supply canonical string IDs; forward references may name later creates. Finish with a tool-free response. Queries read the original active snapshot.`,
-        },
-        {
-          role: "user",
-          content: `${p.source.text}${p.source.context === undefined ? "" : `\n\n${p.source.context}`}`,
-        },
-      ];
+      const messages = initialMessages(p);
       const seen = new Set<string>();
       for (let index = 0; index < p.maxSteps; index++) {
         const halt = interrupted();
@@ -588,19 +700,18 @@ export function createProposalService({
             const command = proposalCommand(call, offered);
             if (command.isErr()) return stop("failed", command.error.message);
             p.calls.push(call);
-            content = JSON.stringify({
-              ok: true,
-              kind: "queued",
-              tool: call.function.name,
-              applied: false,
-            });
+            content = queuedAnswer(call);
           } else {
-            const queried = await executeStoryToolCall(isolated, call);
-            if (queried.isErr())
-              return stop("failed", JSON.stringify(queried.error));
-            if (!queried.value.result.ok)
-              return stop("failed", queried.value.result.error.message);
-            content = queried.value.message.content;
+            const recorded = recordedAnswers?.get(call.id);
+            if (recorded) content = recorded.content;
+            else {
+              const queried = await executeStoryToolCall(isolated, call);
+              if (queried.isErr())
+                return stop("failed", JSON.stringify(queried.error));
+              if (!queried.value.result.ok)
+                return stop("failed", queried.value.result.error.message);
+              content = queried.value.message.content;
+            }
           }
           const message: ToolResultMessage = {
             role: "tool",
@@ -640,8 +751,7 @@ export function createProposalService({
             return errAsync(
               problem("Only a complete pending proposal can be accepted."),
             );
-          return storage.storyRecords.list().andThen((records) => {
-            const generations = generationsOf(records);
+          return loadStoryIdentities(storage).andThen((generations) => {
             const checked = checkGuards(
               story,
               generations,
@@ -672,7 +782,7 @@ export function createProposalService({
             const at = now();
             const applied = applyStoryCommands(story, commands, at);
             if (applied.isErr()) return err(applied.error);
-            return effects(story, applied.value.story).map((changes) => {
+            return effects(story, applied.value.story).andThen((changes) => {
               p.state = "applied";
               p.updatedAt = at;
               p.outcome = {
@@ -684,7 +794,8 @@ export function createProposalService({
                   after,
                 })),
               };
-              return {
+              if (!fits(p)) return err(sizeProblem());
+              return ok({
                 story: applied.value.story,
                 alongside: [
                   {
@@ -693,7 +804,7 @@ export function createProposalService({
                   },
                 ],
                 value: p,
-              };
+              });
             });
           });
         }),
@@ -724,6 +835,49 @@ export function createProposalService({
     );
   }
   return { stage, accept, decline };
+}
+
+/** Load only active owned prose, without opening Scratchpad or loose documents. */
+function loadSnapshotDocuments(
+  storage: StorageAdapter,
+  story: Story,
+  offered: readonly string[],
+) {
+  if (
+    !offered.some(
+      (name) =>
+        storyTool(name)?.kind === "query" && storyTool(name)?.readsProse,
+    )
+  )
+    return okAsync<StoredDocument[], StorageError>([]);
+  const active = activeStory(story);
+  const hidden = trashedDocuments(story);
+  const ids = new Set(
+    [
+      ...active.scenes,
+      ...active.actors,
+      ...active.objects,
+      ...active.entities,
+    ].flatMap((r) =>
+      r.documentId === undefined ||
+      isScratchpadId(r.documentId) ||
+      hidden.has(r.documentId)
+        ? []
+        : [r.documentId],
+    ),
+  );
+  return ResultAsync.combine(
+    [...ids].map((id) =>
+      storage.documents
+        .load(id)
+        .map((doc): StoredDocument | null =>
+          doc.purpose === undefined ? doc : null,
+        )
+        .orElse((error) =>
+          error.kind === "not_found" ? okAsync(null) : errAsync(error),
+        ),
+    ),
+  ).map((docs) => docs.filter((d): d is StoredDocument => d !== null));
 }
 
 async function importSnapshot(
@@ -762,27 +916,34 @@ export async function replayProposal(
     );
     if (saved.isErr()) return err(saved.error);
     let next = 0;
-    return await createProposalService({
-      storage,
-      binding,
-      complete: (_profile, request) => {
-        const step = proposal.steps[next++];
-        if (!step || !same(step.request, request))
-          return errAsync({
-            kind: "malformed",
-            url: request.url,
-            message: "Replay request differs.",
-          });
-        const response = completionSchema.parse(step.response, "");
-        return response.isErr()
-          ? errAsync({
+    return await proposalService(
+      {
+        storage,
+        binding,
+        complete: (_profile, request) => {
+          const step = proposal.steps[next++];
+          if (!step || !same(step.request, request))
+            return errAsync({
               kind: "malformed",
               url: request.url,
-              message: "Recorded provider error.",
-            })
-          : okAsync({ ...response.value, logprobs: null });
+              message: "Replay request differs.",
+            });
+          const response = completionSchema.parse(step.response, "");
+          return response.isErr()
+            ? errAsync({
+                kind: "malformed",
+                url: request.url,
+                message: "Recorded provider error.",
+              })
+            : okAsync({ ...response.value, logprobs: null });
+        },
       },
-    }).stage({
+      new Map(
+        proposal.steps
+          .flatMap((s) => s.answers)
+          .map((a) => [a.tool_call_id, a]),
+      ),
+    ).stage({
       systemPrompt: proposal.systemPrompt,
       source: proposal.source,
       offered: proposal.offered,

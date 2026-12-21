@@ -78,6 +78,7 @@ import {
   type StoryError,
   storyFromJson,
 } from "./story";
+import { holdsOnlyStarterRecords } from "./wiki";
 
 export type StoryStoreError = StorageError | StoryError;
 
@@ -472,23 +473,64 @@ export function storyWrites(
     ) {
       continue;
     }
+    // Identity markers use the existing inert agent envelope. Starter records
+    // need none until deletion; legacy records retain absence across edits.
+    if (old === undefined && !holdsOnlyStarterRecords([record]))
+      writes.push(identityWrite(record.id, now));
     writes.push({
       kind: "saveStoryRecord",
       record: {
         ...record,
-        ...(old === undefined
-          ? { generation: crypto.randomUUID() }
-          : old.generation === undefined
-            ? {}
-            : { generation: old.generation }),
         updatedAt: now,
       },
     });
   }
   for (const id of before.keys()) {
-    writes.push({ kind: "deleteStoryRecord", id });
+    writes.push(identityWrite(id, now), { kind: "deleteStoryRecord", id });
   }
   return writes;
+}
+
+const identitySession = "story-identities";
+export const storyIdentityId = (recordId: string) =>
+  `${identitySession}/${encodeURIComponent(recordId)}`;
+function identityWrite(recordId: string, now: number): BatchWrite {
+  return {
+    kind: "saveAgentRecord",
+    record: {
+      id: storyIdentityId(recordId),
+      sessionId: identitySession,
+      kind: "story-identity",
+      data: { recordId, token: crypto.randomUUID() },
+      updatedAt: now,
+    },
+  };
+}
+
+/** Absent markers are legacy identities, never authoring timestamps. */
+export function loadStoryIdentities(storage: StorageAdapter) {
+  return storage.agentRecords
+    .listForSession(identitySession)
+    .andThen((records) => {
+      const identities: Record<string, string | null> = {};
+      for (const r of records) {
+        // Session IDs are caller supplied; another inert kind is not a marker.
+        if (r.kind !== "story-identity") continue;
+        if (
+          !isRecord(r.data) ||
+          typeof r.data.recordId !== "string" ||
+          typeof r.data.token !== "string" ||
+          !r.data.token ||
+          r.id !== storyIdentityId(r.data.recordId)
+        )
+          return err({
+            kind: "invalid_story" as const,
+            message: "Invalid story identity marker.",
+          });
+        identities[r.data.recordId] = r.data.token;
+      }
+      return ok(identities);
+    });
 }
 
 const serialised = createCommandQueue();

@@ -11,10 +11,15 @@ import {
 import { failure } from "../storage/internal";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
-import { exportWorld, importWorld } from "../storage/world-file";
+import {
+  checkStoredRecord,
+  exportWorld,
+  importWorld,
+} from "../storage/world-file";
 import { applyStoryCommands } from "../story/commands";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "../story/scratchpad-id";
 import { executeStoryCommand, loadStory, updateStory } from "../story/store";
+import { MAX_RECORD_BYTES } from "../sync/protocol";
 import {
   createProposalService,
   loadProposal,
@@ -41,6 +46,10 @@ const spec: StageSpec = {
     text: "Connect Ivo and the Guild with his drive and a fact.",
   },
 };
+function required<T>(v: T | undefined): T {
+  if (v === undefined) throw new Error("Missing test fixture value");
+  return v;
+}
 const call = (id: string, name: string, args: object): ToolCall => ({
   id,
   type: "function",
@@ -186,7 +195,7 @@ for (const adapter of ["memory", "indexeddb"]) {
     expect(batches.filter((b) => b.includes("saveStoryRecord"))).toHaveLength(
       1,
     );
-    expect(batches[0]?.filter((b) => b === "saveAgentRecord")).toHaveLength(1);
+    expect(batches[0]?.filter((b) => b === "saveAgentRecord")).toHaveLength(6);
     const story = await value(loadStory(f.storage));
     expect(story.actors.map((a) => a.id)).toEqual(["guild", "ivo"]);
     expect(story.facts[0]?.about).toHaveLength(3);
@@ -674,7 +683,8 @@ for (const adapter of ["memory", "indexeddb"]) {
     let next = 0;
     const p = await value(
       service(f.storage, (_profile, request) => {
-        if (next++ === 0)
+        const turn = next++;
+        if (turn === 0)
           return okAsync(
             answer(call("read", "show", { ref: "scene:scene" }), person),
           );
@@ -682,6 +692,7 @@ for (const adapter of ["memory", "indexeddb"]) {
         expect(JSON.stringify(request)).not.toContain(
           "PRIVATE OUTSIDE SELECTION",
         );
+        if (turn > 1) return okAsync(answer());
         return f.storage.documents
           .save({ ...doc, content: [], updatedAt: 2 })
           .mapErr((cause) => ({
@@ -690,7 +701,9 @@ for (const adapter of ["memory", "indexeddb"]) {
             message: "Simulated document update failed",
             cause,
           }))
-          .map(() => answer());
+          .map(() =>
+            answer(call("read-again", "show", { ref: "scene:scene" })),
+          );
       }).stage({
         ...spec,
         source: { kind: "selection", text: "SELECTED ONLY" },
@@ -698,12 +711,527 @@ for (const adapter of ["memory", "indexeddb"]) {
       }),
     );
     expect(JSON.stringify(p)).not.toContain("PRIVATE OUTSIDE SELECTION");
-    expect(p.documents.map((d) => d.id)).toEqual(["prose"]);
-    expect(JSON.stringify(p.documents)).toContain("Original active prose");
+    expect(p.documents).toEqual([]);
+    expect(JSON.stringify(p)).not.toContain("Original active prose");
     expect((await replayProposal(p, binding))._unsafeUnwrap().state).toBe(
       "pending",
     );
     expect((await value(loadStory(f.storage))).actors).toHaveLength(0);
+    f.storage.close();
+  });
+
+  test(`${adapter}: manuscripts, Trash, loose documents and unmarked Scratchpad collisions are never copied`, async () => {
+    const f = await fixture();
+    for (const [id, hidden] of [
+      ["scene-prose", false],
+      ["article-prose", true],
+      ["loose", false],
+      [SCRATCHPAD_ID, false],
+    ] as const) {
+      await value(
+        f.storage.documents.save({
+          id,
+          title: id,
+          content: [
+            {
+              type: "p",
+              children: [{ text: `SECRET-${id} ${"x".repeat(500_000)}` }],
+            },
+          ],
+          updatedAt: 1,
+        }),
+      );
+      if (id === "loose") continue;
+      await edit(f.storage, { type: "addScene", id, title: id, summary: "" });
+      // A historical collision can bypass current authoring command checks.
+      const r = await value(
+        f.storage.storyRecords.load(`scene/${encodeURIComponent(id)}`),
+      );
+      await value(
+        f.storage.storyRecords.save({
+          ...r,
+          data: { ...(r.data as object), documentId: id },
+        }),
+      );
+      if (hidden) await edit(f.storage, { type: "removeScene", id });
+    }
+    await seed(f.storage);
+    await edit(f.storage, {
+      type: "setArticleDocument",
+      ref: { kind: "actor", id: "ivo" },
+      documentId: "trashed-article",
+    });
+    await value(
+      f.storage.documents.save({
+        id: "trashed-article",
+        title: "Hidden",
+        content: [{ type: "p", children: [{ text: "HIDDEN ARTICLE" }] }],
+        updatedAt: 1,
+      }),
+    );
+    await edit(f.storage, { type: "removeActor", id: "ivo" });
+    const reads: string[] = [];
+    const load = f.storage.documents.load;
+    f.storage.documents.load = (id) => {
+      reads.push(id);
+      return load(id);
+    };
+    const p = await value(
+      service(f.storage, sequence(answer(group), answer())).stage(spec),
+    );
+    expect(reads).toEqual(["scene-prose"]);
+    expect(p.state).toBe("pending");
+    const serialized = JSON.stringify(proposalRecord(p));
+    expect(serialized).not.toContain("SECRET-");
+    expect(serialized).not.toContain("HIDDEN ARTICLE");
+    expect(p.documents).toEqual([]);
+    expect(new TextEncoder().encode(serialized).length).toBeLessThan(
+      MAX_RECORD_BYTES,
+    );
+    expect((await replayProposal(p, binding))._unsafeUnwrap().state).toBe(
+      "pending",
+    );
+    await value(service(f.storage).decline(p.id));
+    f.storage.close();
+  });
+
+  for (const legacy of [false, true])
+    test(`${adapter}: ${legacy ? "legacy absent" : "new"} identities keep strict old envelopes and refuse fixed-clock recreation`, async () => {
+      const f = await fixture();
+      await seed(f.storage);
+      if (legacy)
+        for (const r of await value(f.storage.agentRecords.list()))
+          await value(f.storage.agentRecords.delete(r.id));
+      const identities = await value(f.storage.agentRecords.list());
+      const p = await value(
+        service(
+          f.storage,
+          sequence(
+            answer(
+              call("rename", "updateActor", { id: "ivo", name: "Proposed" }),
+            ),
+            answer(),
+          ),
+        ).stage(spec),
+      );
+      await edit(
+        f.storage,
+        { type: "updateActor", id: "ivo", notes: "unrelated" },
+        1,
+      );
+      expect(
+        (await value(f.storage.agentRecords.list())).filter(
+          (r) => r.kind === "story-identity",
+        ),
+      ).toEqual(identities);
+      for (const r of await value(f.storage.storyRecords.list())) {
+        expect(Object.keys(r).sort()).toEqual([
+          "data",
+          "id",
+          "kind",
+          "updatedAt",
+        ]);
+        expect(
+          checkStoredRecord("storyRecords", {
+            ...r,
+            generation: "unexpected",
+          }).isErr(),
+        ).toBe(true);
+      }
+      await edit(
+        f.storage,
+        { type: "updateActor", id: "ivo", notes: "original" },
+        1,
+      );
+      await value(f.storage.storyRecords.delete("actor/ivo"));
+      await seed(f.storage);
+      expect((await service(f.storage).accept(p.id)).isErr()).toBe(true);
+      await value(service(f.storage).decline(p.id));
+      f.storage.close();
+    });
+
+  for (const change of [
+    "scene title",
+    "knowledge how",
+    "knowledge actor",
+    "nested fact",
+    "version event",
+    "version author",
+    "explicit filing",
+    "implicit filing",
+    "unrelated folder",
+    "unrelated notes",
+    "dangling folder",
+    "dangling parent",
+  ])
+    test(`${adapter}: semantic guards handle ${change}`, async () => {
+      const f = await fixture();
+      await edit(f.storage, {
+        type: "addFolder",
+        id: "starter-people",
+        name: "People",
+        parentId: null,
+      });
+      await seed(f.storage);
+      await edit(f.storage, {
+        type: "addActor",
+        id: "other",
+        name: "Other",
+        kind: "person",
+        notes: "",
+      });
+      await edit(f.storage, {
+        type: "addFact",
+        id: "known",
+        text: "Original fact",
+        about: [],
+      });
+      await edit(f.storage, {
+        type: "addKnowledge",
+        id: "k",
+        actor: "ivo",
+        how: "believes",
+        what: { kind: "fact", id: "known" },
+      });
+      await edit(f.storage, {
+        type: "addScene",
+        id: "s",
+        title: "Original",
+        summary: "",
+      });
+      await edit(f.storage, {
+        type: "addEvent",
+        id: "e",
+        label: "Event",
+        summary: "",
+      });
+      await edit(f.storage, {
+        type: "addVersion",
+        id: "v",
+        event: "e",
+        by: ["ivo"],
+        text: "Version",
+      });
+      if (change.startsWith("dangling")) {
+        if (change === "dangling parent")
+          await edit(f.storage, {
+            type: "addFolder",
+            id: "child",
+            name: "Child",
+            parentId: "starter-people",
+          });
+        await value(f.storage.storyRecords.delete("folder/starter-people"));
+      }
+      const ref = change.startsWith("scene")
+        ? "scene:s"
+        : change.startsWith("knowledge") || change === "nested fact"
+          ? "knowledge:k"
+          : change.startsWith("version")
+            ? "version:v"
+            : "actor:ivo";
+      const calls = change.endsWith("filing")
+        ? [
+            call("create", "addActor", {
+              id: "new",
+              name: "New",
+              kind: "person",
+              notes: "",
+              ...(change.startsWith("explicit")
+                ? { folderId: "starter-people" }
+                : {}),
+            }),
+          ]
+        : change.startsWith("dangling")
+          ? [
+              call("repair", "addFolder", {
+                id: "starter-people",
+                name: "Restored",
+                parentId: null,
+              }),
+              call(
+                "update",
+                change === "dangling parent" ? "renameFolder" : "updateActor",
+                change === "dangling parent"
+                  ? { id: "child", name: "Renamed" }
+                  : { id: "ivo", notes: "updated" },
+              ),
+            ]
+          : [
+              call("fact", "addFact", {
+                id: "proposed",
+                text: "New fact",
+                about: [ref],
+              }),
+            ];
+      const p = await value(
+        service(f.storage, sequence(answer(...calls), answer())).stage(spec),
+      );
+      expect(p.state).toBe("pending");
+      if (change === "scene title")
+        await edit(f.storage, {
+          type: "updateScene",
+          id: "s",
+          title: "Changed",
+        });
+      if (change === "knowledge how")
+        await edit(f.storage, {
+          type: "updateKnowledge",
+          id: "k",
+          how: "knows",
+        });
+      if (change === "knowledge actor") {
+        const r = await value(f.storage.storyRecords.load("knowledge/k"));
+        await value(
+          f.storage.storyRecords.save({
+            ...r,
+            data: { ...(r.data as object), actor: "other" },
+          }),
+        );
+      }
+      if (change === "nested fact")
+        await edit(f.storage, {
+          type: "updateFact",
+          id: "known",
+          text: "Changed",
+        });
+      if (change === "version event")
+        await edit(f.storage, {
+          type: "describeEvent",
+          id: "e",
+          label: "Changed",
+        });
+      if (change === "version author")
+        await edit(f.storage, {
+          type: "updateActor",
+          id: "ivo",
+          name: "Changed",
+        });
+      if (change.endsWith("filing") || change === "unrelated folder")
+        await edit(f.storage, {
+          type: "renameFolder",
+          id: "starter-people",
+          name: "Changed",
+        });
+      if (change === "unrelated notes")
+        await edit(f.storage, {
+          type: "updateActor",
+          id: "ivo",
+          notes: "Changed",
+        });
+      const accepted = await service(f.storage).accept(p.id);
+      expect(accepted.isOk()).toBe(
+        change.startsWith("unrelated") || change.startsWith("dangling"),
+      );
+      f.storage.close();
+    });
+
+  for (const tamper of [
+    "truncated",
+    "missing answers",
+    "wrong answer",
+    "early final",
+    "missing tools",
+    "changed schema",
+    "changed messages",
+    "query answer",
+    "final",
+    "partial",
+    "total calls",
+    "documents",
+  ])
+    test(`${adapter}: reject saved transcript with ${tamper} before acceptance`, async () => {
+      const f = await fixture();
+      const p = await value(service(f.storage).stage(spec));
+      const first = required(p.steps[0]);
+      if (tamper === "truncated")
+        (first.response as Record<string, unknown>).finishReason = "length";
+      if (tamper === "missing answers") first.answers = [];
+      if (tamper === "wrong answer") required(first.answers[1]).content = "{}";
+      if (tamper === "early final")
+        p.steps.unshift(structuredClone(required(p.steps.at(-1))));
+      if (tamper === "missing tools") first.request.body.tools = [];
+      if (tamper === "changed schema")
+        required(
+          (
+            first.request.body.tools as { function: { parameters: object } }[]
+          )[0],
+        ).function.parameters = {};
+      if (tamper === "changed messages") first.request.body.messages = [];
+      if (tamper === "query answer")
+        required(first.answers[0]).content = JSON.stringify({
+          ok: true,
+          kind: "query",
+          tool: "wrong",
+          lines: [],
+          data: null,
+        });
+      if (tamper === "final")
+        (
+          required(p.steps.at(-1)).response as Record<string, unknown>
+        ).finishReason = "length";
+      if (tamper === "partial") p.steps.pop();
+      if (tamper === "total calls") {
+        const calls = Array.from({ length: 257 }, (_, i) =>
+          call(`q${i}`, "list", {}),
+        );
+        first.response = answer(...calls) as unknown as typeof first.response;
+        first.answers = calls.map((c) => ({
+          ...required(first.answers[0]),
+          tool_call_id: c.id,
+        }));
+      }
+      if (tamper === "documents")
+        p.documents = [
+          { id: "duplicate", title: "Wrong", content: [], updatedAt: 1 },
+        ];
+      expect(readProposal(proposalRecord(p)).isErr()).toBe(true);
+      await value(f.storage.agentRecords.save(proposalRecord(p)));
+      expect((await service(f.storage).accept(p.id)).isErr()).toBe(true);
+      expect((await value(loadStory(f.storage))).actors).toEqual([]);
+      expect((await replayProposal(p, binding)).isErr()).toBe(true);
+      f.storage.close();
+    });
+
+  for (const size of ["source", "repeated", "multibyte", "outcome", "fits"])
+    test(`${adapter}: ${size} stays within the sync record byte limit`, async () => {
+      const f = await fixture();
+      const sizes: number[] = [];
+      const batch = f.storage.batch;
+      f.storage.batch = (writes) => {
+        for (const w of writes)
+          if (w.kind === "saveAgentRecord" && w.record.kind === "proposal")
+            sizes.push(
+              new TextEncoder().encode(JSON.stringify(w.record)).length,
+            );
+        return batch(writes);
+      };
+      const responses =
+        size === "repeated"
+          ? Array.from({ length: 8 }, (_, i) =>
+              answer(call(`q${i}`, "list", {})),
+            )
+          : [];
+      responses.push(
+        answer(
+          call("add", "addActor", {
+            id: "new",
+            name: "New",
+            kind: "person",
+            notes: "n".repeat(
+              size === "outcome" ? 340_000 : size === "fits" ? 290_000 : 0,
+            ),
+          }),
+        ),
+        answer(),
+      );
+      const result = await service(f.storage, sequence(...responses)).stage({
+        ...spec,
+        offered: ["list", "addActor"],
+        source: {
+          kind: "test",
+          text:
+            size === "multibyte"
+              ? "海".repeat(700_000)
+              : "x".repeat(
+                  size === "source"
+                    ? 700_000
+                    : size === "repeated"
+                      ? 215_000
+                      : 0,
+                ),
+        },
+      });
+      if (size === "fits") {
+        const p = result._unsafeUnwrap();
+        expect(p.state).toBe("pending");
+        expect((await value(service(f.storage).accept(p.id))).state).toBe(
+          "applied",
+        );
+      } else {
+        expect(result._unsafeUnwrapErr()).toMatchObject({
+          message: expect.stringContaining("too large"),
+        });
+        const saved = await loadProposal(f.storage, required(spec.id));
+        if (saved.isOk()) expect(saved.value.state).toBe("failed");
+        expect((await value(loadStory(f.storage))).actors).toHaveLength(0);
+      }
+      expect(sizes.every((n) => n <= MAX_RECORD_BYTES)).toBe(true);
+      f.storage.close();
+    });
+
+  test(`${adapter}: an identity-marker session name cannot strand a fresh review`, async () => {
+    const f = await fixture();
+    const p = await value(
+      service(f.storage, sequence(answer(person), answer())).stage({
+        ...spec,
+        id: "story-identities",
+      }),
+    );
+    expect(p.state).toBe("pending");
+    expect((await value(service(f.storage).accept(p.id))).state).toBe(
+      "applied",
+    );
+    expect(await value(listSessions(f.storage))).toEqual([]);
+    f.storage.close();
+  });
+
+  test(`${adapter}: oversized durable keys are refused before publication`, async () => {
+    const f = await fixture();
+    expect(
+      (
+        await service(f.storage).stage({ ...spec, id: "r".repeat(1024) })
+      ).isErr(),
+    ).toBe(true);
+    expect(await value(f.storage.agentRecords.list())).toEqual([]);
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(
+            call("long", "addActor", {
+              id: "人".repeat(200),
+              name: "Name",
+              kind: "person",
+              notes: "",
+            }),
+          ),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    expect(p.state).toBe("failed");
+    expect(p.reason).toContain("too long");
+    expect((await value(loadStory(f.storage))).actors).toHaveLength(0);
+    f.storage.close();
+  });
+
+  test(`${adapter}: acceptance size recheck keeps a pending review declinable`, async () => {
+    const f = await fixture();
+    await seed(f.storage);
+    const p = await value(
+      service(
+        f.storage,
+        sequence(
+          answer(
+            call("rename", "updateActor", { id: "ivo", name: "Proposed" }),
+          ),
+          answer(),
+        ),
+      ).stage(spec),
+    );
+    await edit(f.storage, {
+      type: "updateActor",
+      id: "ivo",
+      notes: "n".repeat(1_000_000),
+    });
+    expect(
+      (await service(f.storage).accept(p.id))._unsafeUnwrapErr(),
+    ).toMatchObject({ message: expect.stringContaining("too large") });
+    expect((await value(loadProposal(f.storage, p.id))).state).toBe("pending");
+    expect((await value(service(f.storage).decline(p.id))).state).toBe(
+      "declined",
+    );
+    expect((await value(loadStory(f.storage))).actors[0]?.name).toBe("Ivo");
     f.storage.close();
   });
 

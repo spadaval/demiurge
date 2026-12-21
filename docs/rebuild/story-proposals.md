@@ -32,10 +32,24 @@ version. A durable proposal alone does not hold the writer in that world.
 
 ## What staging does
 
-The canonical story and active scene/article documents are captured before
-the first model request. Each request is saved before it is sent. Scratchpad prose and loose or trashed documents are
-excluded from the document snapshot. The caller constructs the selected source
-text; this service never assembles or reads the rest of a Scratchpad.
+The canonical story is captured before the first model request. When an offered
+query reads prose, active owned scene/article documents are captured only in
+memory for that collection. Trash, loose documents and the reserved Scratchpad
+ID are excluded, even if a historical collision has no purpose marker. Other
+documents are never opened. The durable `documents` array must be empty. The
+caller supplies the explicitly selected source text; this service never
+assembles or reads the rest of a Scratchpad. Recorded query answers support
+isolated replay without saving copies of the manuscript.
+
+Each request is saved before sending. Every proposal write fits the sync
+protocol's 1,900,000-byte UTF-8 JSON limit, with 1,024 bytes reserved for a
+terminal reason. Repeated requests count toward this budget. Collection also
+reserves the applied outcome before offering a pending review. An oversized
+initial attempt writes nothing; later overflow marks the last bounded recording
+failed and returns a clear size error without persisting the oversized packet.
+Acceptance checks the actual outcome size again under the writer queue. If
+unrelated writing has made it too large, it leaves the review pending and
+available to decline. Proposed record keys must also fit sync's key limit.
 
 All supported queries answer from that original active snapshot. They do not
 see proposed creates. Mixed responses receive query answers and mutation
@@ -70,17 +84,24 @@ no partial selection API. Keep the original writing intact on both decisions.
 transactions. Acceptance reloads and validates the proposal inside that queue,
 compares target fields (including absent fields and no-op edit intentions),
 relationship endpoints (including their identifying names or text), ownership
-and Trash, then simulates the set again.
+and Trash, then simulates the set again. Semantic endpoints include scene
+titles, knowledge actors and belief state, nested knowledge subjects, and
+version events and authors. Existing article filing and folder ancestry do not
+become semantic dependencies. Explicit filing destinations and defaults that
+actually file new articles are guarded. Unrelated notes and folder renames
+survive; repairing a dangling folder does not invent a command dependency.
 The resulting field effects must match the review. Unrelated edits survive.
 Authoring timestamps are not field-conflict checks. Commands never remint IDs.
 
-Stored story records now have an optional `generation` string. A new record
-gets a random generation; ordinary edits retain it. A deletion followed by
-recreation gets another generation, even with identical data and a fixed
-clock. Legacy records keep their absent generation during edits, avoiding a
-false conflict on unrelated legacy edits. A recreated legacy identity gets a
-generation and fails the old review. The marker lives on the storage envelope,
-not in the canonical story or model-visible queries. JSON and Git retain it.
+Stored story envelopes keep their original strict shape: `id`, `kind`, `data`
+and `updatedAt`. Identity tokens live in separate inert `agentRecords` of kind
+`story-identity`, at `story-identities/<URI-encoded-story-record-id>`. Their
+payload is `{ recordId, token }`. The story store writes them in the same batch
+as creation or deletion. Ordinary edits leave tokens unchanged. Recreation
+gets a new token even with identical data and a fixed clock. Legacy records
+retain marker absence across edits; recreation introduces a token. Unchanged
+starter records need no marker, and staging itself creates no markers. JSON,
+Git and sync retain these records using the existing generic agent envelope.
 
 The applied story records and the proposal's applied outcome are companion
 writes in one adapter batch. An aborted batch leaves both pending; an
@@ -103,19 +124,26 @@ derived plan and applied outcome. Requests exclude profile credentials.
 
 Every proposal load validates kind, version, mode, shape, identity, bounds,
 offered tools, commands and snapshot. A completed review must equal a fresh
-simulation of its recorded mutation calls and have a final complete response.
-Unknown versions or extra payload fields fail closed. Failed responses remain
-inspection data and confer no execution authority.
+simulation of its recorded mutation calls. Every intermediate response must
+contain valid offered calls with a complete finish reason and exactly one
+matching answer per call. Total query and mutation calls cannot exceed 256.
+Requests must offer the actual supported schemas and contain the exact source,
+prompt, previous responses and answers. A single final tool-free `stop`
+response completes the recording; early final responses and partial runs are
+refused. Replay consumes recorded query answers, rebuilds requests against the
+chosen binding, and cannot reach the live adapter. Unknown versions or extra
+payload fields fail closed. Failed responses remain inspection data and confer
+no execution authority.
 
-Live session and step records stay at v1. Their readers skip `proposal` kinds,
-and ordinary resume of a proposal run ID returns `no_session` without calling
+Live session and step records stay at v1. Their readers skip `proposal` and
+`story-identity` kinds. Ordinary resume of a proposal run ID returns `no_session`
+without calling
 a provider. Staged requests and unanswered calls never become live records.
 World JSON and Git keep their existing outer formats: ordinary worlds write
 v3, Scratchpad ownership requires v4 and Trash requires v5. No database upgrade
-is needed. The story envelope reader accepts absent or string generations;
-pinned older files and histories remain readable. An older strict reader may
-refuse new story envelopes with generations; it cannot silently execute the
-proposal. This change does not add the later discussion scopes or require v6.
+is needed. Strict previous JSON, Git and sync readers accept the unchanged
+story envelopes and generic inert records. Pinned older files and histories
+remain readable. This change does not add discussion scopes or require v6.
 
 The focused tests cover both adapters, JSON import into an empty new world,
 Git tree/commit round trips, actual IndexedDB Git checkout and reopen, failure

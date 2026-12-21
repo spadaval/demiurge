@@ -6,11 +6,13 @@ import { applyStoryCommands, type StoryCommand } from "../story/commands";
 import {
   canonical,
   type StoryRecordKind,
+  storyIdentityId,
   storyRecordId,
   storyToRecords,
 } from "../story/store";
 import type { Story, StoryError } from "../story/story";
 import { storyTool } from "../story/tools";
+import { MAX_KEY_LENGTH } from "../sync/protocol";
 
 /** Deliberately bounded: prose, removal, restoration and bookkeeping need
  * their own review effects before they can join this contract. */
@@ -250,13 +252,13 @@ export function planProposal(
   const guardFields = new Map<string, Set<string>>();
   const requireRecord = (
     r: Identity,
-    at: number,
+    at: number | null,
     endpoint = false,
   ): Result<void, ProposalProblem> => {
     const id = key(r);
     const creator = creates.get(id);
     if (creator !== undefined) {
-      dependencies[at]?.add(creator);
+      if (at !== null) dependencies[at]?.add(creator);
       return ok(undefined);
     }
     const record = stored.get(id);
@@ -267,10 +269,14 @@ export function planProposal(
       "id",
       "kind",
       "createdAt",
+      "documentId",
+      "since",
+      "until",
+      "actor",
+      "how",
       "actorId",
       "member",
       "group",
-      "parentId",
       "event",
       "what",
       "by",
@@ -280,7 +286,7 @@ export function planProposal(
     // A link reviewed as pointing at Ivo must not quietly point at a renamed
     // subject. Notes and authoring timestamps remain unrelated to the link.
     if (endpoint)
-      for (const f of ["name", "label", "want", "text", "question"])
+      for (const f of ["name", "title", "label", "want", "text", "question"])
         fields.add(f);
     guardFields.set(id, fields);
     return ok(undefined);
@@ -289,7 +295,11 @@ export function planProposal(
   for (const [i, p] of parsed.entries()) {
     const id = key(p.target);
     if (!p.create) {
-      const found = requireRecord(p.target, i);
+      const found = requireRecord(
+        p.target,
+        i,
+        p.command.type === "fileArticle",
+      );
       if (found.isErr()) return err(found.error);
       const previous = last.get(id);
       if (previous !== undefined) dependencies[i]?.add(previous);
@@ -323,9 +333,15 @@ export function planProposal(
       add("event", data.since);
       add("event", data.until);
     }
-    if (record.kind === "folder") add("folder", data.parentId);
-    if (["actor", "object", "entity"].includes(record.kind))
-      add("folder", data.folderId);
+    if (record.kind === "knowledge") {
+      add("actor", data.actor);
+      if (object(data.what)) endpoints.push(data.what as Identity);
+    }
+    if (record.kind === "version") {
+      add("event", data.event);
+      if (Array.isArray(data.by))
+        for (const actor of data.by) add("actor", actor);
+    }
     if (record.kind === "fact" && Array.isArray(data.about))
       for (const ref of data.about) {
         if (
@@ -337,7 +353,7 @@ export function planProposal(
           endpoints.push(ref as Identity);
       }
     for (const endpoint of endpoints) {
-      const found = requireRecord(endpoint, 0, true);
+      const found = requireRecord(endpoint, null, true);
       if (found.isErr()) return err(found.error);
     }
   }
@@ -358,6 +374,31 @@ export function planProposal(
   // Defaults such as implicit filing can affect fields not named by the call.
   const changed = effects(story, simulated.value.story);
   if (changed.isErr()) return err(changed.error);
+  if (
+    changed.value.some(
+      (effect) =>
+        effect.id.length > MAX_KEY_LENGTH ||
+        storyIdentityId(effect.id).length > MAX_KEY_LENGTH,
+    )
+  )
+    return err(problem("A proposed identity is too long to save and sync."));
+  // A command that actually files an article also reviews its destination.
+  // Derive defaults from canonical effects, without guarding an article's
+  // unrelated existing filing or inventing dependencies for old references.
+  for (const effect of changed.value) {
+    if (
+      object(effect.after) &&
+      typeof effect.after.folderId === "string" &&
+      (effect.before === null || Object.hasOwn(effect.fields ?? {}, "folderId"))
+    ) {
+      const found = requireRecord(
+        { kind: "folder", id: effect.after.folderId },
+        null,
+        true,
+      );
+      if (found.isErr()) return err(found.error);
+    }
+  }
   for (const effect of changed.value)
     if (effect.before !== null) {
       const fields = guardFields.get(effect.id) ?? new Set<string>();

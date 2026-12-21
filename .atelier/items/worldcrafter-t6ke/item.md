@@ -33,77 +33,104 @@ Stage one connected set of typed story commands. Let the writer accept all or de
 
 ## Scope
 
-Shared proposal validation, persistence, agent integration and story transaction. Keep the review UI, new sources and bookkeeping separate.
+Shared proposal validation, persistence, agent integration and story transaction,
+including sync record bounds and backward-compatible identity markers. Tests
+cover unchanged session readers and ordinary backups. Keep the review UI, new
+sources and bookkeeping separate.
 
 ## Report
 
-Story edits can now be collected across a bounded run and accepted as one
-connected set. The live runner and ordinary session policy are unchanged.
+A staged set remains inert until one complete, consistent recording passes
+validation and the writer accepts it. Round 2 fixes all three round 1 blockers,
+both deferred findings, and the lead's compatibility, size and transcript probes.
 
-- Added the separate `proposal` agent-record kind, v1 payload and stage mode.
-  Requests are durable before sending. Calls never enter live session or step
-  records. Every load validates identity, mode, schema, offered commands and
-  completed review effects. Incomplete attempts cannot be accepted or replayed
-  into a review; retries need a fresh run ID.
-- Added strict command parsing, forward dependency resolution, same-target
-  edit ordering and complete simulation through the canonical command path.
-  The supported mutation vocabulary is explicit in `PROPOSAL_MUTATIONS`.
-  Missing references, collisions, cycles and invalid or unoffered calls
-  leave no acceptable subset.
-- Acceptance and decline use the existing story writer queue through
-  `transactStory`. Field baselines include absence and no-op edit intentions,
-  endpoint identity and identifying text, ownership and Trash. Unrelated
-  edits survive. Applied story records and the outcome commit in one batch.
-  Competing accepts are idempotent; decline and Stop cannot be overwritten
-  by a late staging answer.
-- Added an optional generation to stored story envelopes. Edits retain it;
-  recreation replaces it even at the same timestamp with identical values.
-  Legacy records keep their absent marker on edits. JSON and Git preserve
-  generations. The canonical story, v1 live logs and current outer world
-  formats remain in place.
-- Documented the API, command limits, snapshots, review effects, compatibility
-  and caller responsibilities in `docs/rebuild/story-proposals.md`, linked
-  from the story-agent documentation.
+- Snapshot prose stays only in memory during collection. The service opens
+  only active owned scene/article documents when offered queries need prose.
+  Trash, loose documents and the reserved Scratchpad ID are excluded, including
+  an unmarked historical collision. Durable `documents` must be empty. Queries
+  retain their original snapshot semantics; isolated replay uses saved answers.
+- Every collection write fits the sync record byte budget. Initial oversize
+  attempts write nothing; subsequent overflow saves a bounded failed recording
+  with a clear error. Pending publication reserves the applied outcome.
+  Acceptance checks its actual size again before any story write and leaves an
+  oversized review pending and declinable. Repeated requests, multibyte text
+  and long durable keys are covered.
+- Removed `StoredStoryRecord.generation` and restored the original strict world
+  schema. Creation/deletion identity tokens use separate generic inert agent
+  records, atomically alongside story changes. Edits retain tokens, legacy
+  records retain absence across edits, and fixed-clock recreation changes
+  identity. Pristine starter records get no marker. No outer format, database,
+  live session schema, live tool policy or UI change is needed.
+- Semantic guards now include scene titles, knowledge actor/how and nested
+  subjects, and version events/authors. Filing guards cover explicit and
+  implicit destinations when commands actually file articles. Unrelated
+  existing filing, notes and folder renames survive. Walking existing links
+  adds no fake command dependencies, so dangling-folder repairs remain possible.
+- Completed saved recordings require valid intermediate finish reasons, one
+  answer per call, correct queued acknowledgements/query answer identities,
+  the actual offered tool schemas, consistent request history, at most 256
+  total calls and exactly one final tool-free stop. Partial or tampered records
+  cannot be accepted or replayed into a live run. Existing v1 session and step
+  readers continue to skip inert kinds.
+- Updated `docs/rebuild/story-proposals.md`. Existing no-write assertions for
+  invalid live sessions/topics now compare against their original agent-record
+  baseline, which can include inert identity markers.
 
 ### Checks
 
-`NODE_OPTIONS=--max-old-space-size=4096 bun run check` passed on the final code:
-typechecking, Biome (384 files), and 2,643 tests across 134 files, with zero
-failures. The proposal suite contributes 68 tests. `atelier check`,
-`atelier check --staged` and `git diff --check` passed. All providers are simulated.
-The focused suite covers both memory and IndexedDB: five linked creates with
-fact and membership references first across mixed steps; stale names and
-fields; unrelated target and endpoint notes; ownership, Trash and fixed-clock
-identity reuse; before/after-commit interruption and clone abort; competing
-accepts and declines; durable in-flight and interrupted staging; Stop while
-publication waits; provider failure, pause, truncation and step limit; private
-snapshot queries and isolated replay; JSON import, Git tree/commit round trips,
-actual IndexedDB Git checkout and reopen; and v1 session/step coexistence.
+`NODE_OPTIONS=--max-old-space-size=4096 bun run check` passed on the final
+code: TypeScript, Biome (384 files), and 2,713 tests across 134 files with zero
+failures. The proposal suite now contains 138 tests.
+
+Disposable integration probes passed 120 dependency permutations per adapter,
+all endpoint/privacy/tamper probes, and seven size cases. No observed proposal
+write exceeded 1,900,000 bytes. The 340,000-character notes boundary is refused
+before pending publication; the 290,000-character case applies within the limit.
+A near-limit multibyte case applied at 1,895,872 bytes. Staging an actor against
+four 500 KB documents saved a 5,841-byte pending proposal and zero copied
+documents. Previous strict JSON, Git and sync readers accepted ordinary,
+pending and applied worlds with zero or four large documents. In-process
+Worker sync rejected no records, and the receiving adapter loaded the matching
+proposal state. All models and services in these probes are simulated.
+
+`atelier check`, `atelier check --staged` and `git diff --check` passed.
+Components are disabled in the base policy; `atelier affected` selects the
+app check. Only the intended proposal/store code, compatibility corrections,
+regressions, contract documentation and item Report are staged. No probe code
+or machine-local paths are part of the change.
 
 ### Remaining limits
 
-This item exposes the shared service, without review controls or Scratchpad
-Process UI. The callers must bind review controls to the active world/version,
-enforce one outstanding Process attempt per world and use the departure guard.
-The command vocabulary excludes prose, removal, restore, candidates and
-bookkeeping. These guarantees serialize one shared adapter; separate adapters
-and sync still reconcile independently. Older strict clients or Workers may
-refuse the new optional generation envelope field. Live models, live sync,
-deployment, browser integration and physical devices were not exercised.
-The parent lead owns independent review, integration trials and merge.
+This is the shared service, without review controls or Scratchpad Process UI.
+Callers must bind controls to the active world/version, enforce one outstanding
+Process attempt per world and use the departure guard. The command vocabulary
+excludes prose, removal, restore, candidates and bookkeeping. Atomicity covers
+one shared adapter; sync reconciles independent records. Identity protection
+assumes current story-store writes and cannot make an older writer rotate an
+inert marker it does not understand. Saved source text and actual query answers
+still travel with world exports; the full manuscript snapshot does not.
+A failed overflow record retains the last bounded request/response history,
+not the oversized packet. Live providers, live sync, browser integration,
+deployment and physical devices were not exercised. The lead owns independent
+review and landing.
 
 ### Exact reviewer task
 
-In `/home/supadava/projects/demiurge`, read `AGENTS.md`, run `atelier status`
+In the Demiurge checkout, read `AGENTS.md`, run `atelier status`
 and `atelier review worldcrafter-t6ke`, and switch to `worldcrafter-t6ke`.
-Read the full `worldcrafter-ygt7` mission and `decisions.md`, especially section
-2, and `docs/rebuild/story-proposals.md`. Independently review the changes
-against the item's Done when. Check dependency ordering across model steps,
-strict persisted-record validation, generation lifecycle and legacy envelope
-compatibility, field and endpoint baselines under the existing writer queue,
-atomic outcome/story persistence, late Stop/decline races and isolation from
-ordinary resume/replay. Use simulated providers only. Run
+Read the item, review `1-w332`, the `worldcrafter-ygt7` mission and
+`decisions.md` section 2, and `docs/rebuild/story-proposals.md`. Independently
+review the full change and round 2 corrections against every Done when.
+Check in-memory prose isolation, exclusion of Trash/loose/reserved Scratchpad
+documents, snapshot query semantics and recorded-answer replay; UTF-8 record
+and key bounds during collection, projected outcome and acceptance, and safe
+decline after size refusal; unchanged strict old envelopes, legacy marker
+absence, fixed-clock recreation, pristine starters and old JSON/Git/sync
+readers; semantic knowledge/version/scene endpoints, explicit and implicit
+filing, unrelated edits and dangling-folder repairs; and full saved transcript
+validation, interruption, atomic outcomes, double acceptance and live-runner
+isolation. Use simulated providers only. Run
 `NODE_OPTIONS=--max-old-space-size=4096 bun run check` in `app`. Record findings
-and the verdict through Atelier, and return the review commit and blockers.
+and the verdict through Atelier and return the review commit and blockers.
 Do not implement, delegate, start servers or watches, build, contact live
-services, merge or push. The lead handles integration trials and merge.
+services, merge or push. The lead handles integration trials and landing.
