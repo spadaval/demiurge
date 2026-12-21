@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6i2j
 title: Return to a writing direction and its previews after leaving the tab
-status: changes_requested
+status: in_review
 mission: worldcrafter-b62u
 labels: []
 priority: medium
