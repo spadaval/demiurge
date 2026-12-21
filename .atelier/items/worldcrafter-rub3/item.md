@@ -57,3 +57,7 @@ Validation:
 The [workspace contract](../../../docs/rebuild/workspace-writing.md), PRODUCT.md and DESIGN.md describe the final behavior. The mission lead owns real Chromium integration and width reruns. No external probes or private trial paths are included.
 
 Limits: until interrupted recovery is confirmed, other live edits in that same recovering document are also withheld from projections; other documents remain live. Full authoritative reads still validate/project the library. This item supplies no local count UI, Find interaction or download. Physical phone, Safari, live sync, deployed workers and browser dictionary equivalence remain untested. Existing model/query counts, editor recovery behavior and backup formats are unchanged.
+
+### Responses
+
+- 1-y2cr.1: fixed in e67b400f060ed8b91d3fb41bb37b8adaa8c35fd7
