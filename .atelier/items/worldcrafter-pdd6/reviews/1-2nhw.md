@@ -39,6 +39,7 @@ The value clearly outweighs the cost and the scope matches the goal and `worldcr
 ## Finding 1: Useful: Consumed link whitespace remnants retain code marks as inline code spans
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in 8cc9ffaf and verified in 2-t00s. All 228 whitespace and mark cases passed in Chromium on merged master.
 
 In `app/src/manuscript/projection.ts:110-115`, when a writer note consumes all non-whitespace text of a link label, the surviving whitespace leaves are copied into `out` with their original marks intact:
 
