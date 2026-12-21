@@ -32,6 +32,7 @@ export function createArticles(bible: Bible, workspace: Workspace) {
     string,
     { subject: ArticleSubject; draft: ReturnType<typeof createPageField> }
   >();
+  const changed = createStore(0);
   const pendingNames = createStore<ReadonlyMap<string, string>>(new Map());
   const creation = createStore({
     pending: false,
@@ -66,6 +67,7 @@ export function createArticles(bible: Bible, workspace: Workspace) {
       entry = { subject, draft };
       drafts.set(key, entry);
       draft.state.subscribe(() => {
+        changed.set(changed.get() + 1);
         const state = draft.state.get();
         const next = new Map(pendingNames.get());
         if (state.dirty || state.saving) {
@@ -154,6 +156,9 @@ export function createArticles(bible: Bible, workspace: Workspace) {
     await refreshSaved(saved, watchOrigin(), retry);
   };
   return {
+    changed,
+    peekSummary: (subject: ArticleSubject) =>
+      drafts.get(articleDraftKey(subject))?.draft,
     summary,
     pendingNames,
     creation,

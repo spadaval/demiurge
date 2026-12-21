@@ -45,14 +45,18 @@ function createPlanDraft() {
 
 export function createPlanDrafts() {
   const drafts = new Map<string, ReturnType<typeof createPlanDraft>>();
+  const changed = createStore(0);
   const key = ({ kind, id }: PlanTarget) => JSON.stringify([kind, id ?? null]);
   return {
+    changed,
+    peek: (target: PlanTarget) => drafts.get(key(target)),
     of(target: PlanTarget) {
       const id = key(target);
       let draft = drafts.get(id);
       if (!draft) {
         draft = createPlanDraft();
         drafts.set(id, draft);
+        draft.state.subscribe(() => changed.set(changed.get() + 1));
       }
       return draft;
     },

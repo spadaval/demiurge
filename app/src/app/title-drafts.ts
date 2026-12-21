@@ -55,6 +55,8 @@ export interface Renamed {
 }
 
 export interface TitleDrafts {
+  readonly changed: Store<number>;
+  peek(key: string): TitleDraft | undefined;
   hasPending(): boolean;
   /** Captures edits without creating drafts. Checks include drafts begun later. */
   checkpoint(): (key: string) => boolean;
@@ -69,7 +71,10 @@ export interface TitleDrafts {
  */
 export function createTitleDrafts(): TitleDrafts {
   const drafts = new Map<string, TitleDraft>();
+  const changed = createStore(0);
   return {
+    changed,
+    peek: (key) => drafts.get(key),
     hasPending: () => [...drafts.values()].some((d) => d.hasPending()),
     checkpoint() {
       const revisions = new Map(
@@ -88,6 +93,7 @@ export function createTitleDrafts(): TitleDrafts {
       if (draft === undefined) {
         draft = createTitleDraft();
         drafts.set(key, draft);
+        draft.state.subscribe(() => changed.set(changed.get() + 1));
       }
       return draft;
     },
