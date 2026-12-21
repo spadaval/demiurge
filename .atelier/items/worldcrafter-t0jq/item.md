@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-t0jq
 title: Review a set of story changes and return to it after interruption
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
 blocked_by:
 - worldcrafter-t6ke
 - worldcrafter-70wn
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Adb11e3b9-bd83-4f03-bf8e-062cea705b56%3Adelegate-task%3A7555cc5b-4cf7-4ef2-9722-f9da8ad8d19a
 ready: null
 trivial: null
 caused_by: null
