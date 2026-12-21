@@ -28,7 +28,7 @@ Download a readable .md manuscript from World home while offline. Distinguish it
 - [x] Offer Download manuscript on World home for writers and readers without a model or network. Say what the Markdown file includes and what only a JSON backup preserves. Use the current world name for a safe .md filename. Check keyboard access, narrow layouts, repeated activation, preparation and error feedback, fresh attempts and download cleanup.
 - [x] Compare the entire file with an independently written expected manuscript. Check telling order, repeated book and chapter names, direct book scenes after a chapter, independent chapters, unassigned writing, split groups, special characters and missing or conflicting parents. Each written scene appears once. Explain unresolved placement. Preserve active rich text, links, quotes, rules and heading levels as specified in decisions.md.
 - [x] Use the shared selection and projection. Verify closed notes crossing marks and links stay private, unmatched brackets survive and no inactive, removed, disputed, Scratchpad, Wiki, draft or discussion text reaches the file. Skip plans and empty sections, report omissions outside the file and explain when nothing is written.
-- [ ] Refuse a writer download when an included scene, book or chapter title has a pending or failed save or an unfinished edit. Check again at handoff, including a title edited in another pane during the final read. Keep the draft available. Explain how to resolve it, then verify the entire file on a fresh attempt after save or discard. Ignore unrelated fields and preserve saved-only reader access.
+- [x] Refuse a writer download when an included scene, book or chapter title has a pending or failed save or an unfinished edit. Check again at handoff, including a title edited in another pane during the final read. Keep the draft available. Explain how to resolve it, then verify the entire file on a fresh attempt after save or discard. Ignore unrelated fields and preserve saved-only reader access.
 - [x] Settle writer manuscript saves, reread and check version, membership, order, labels and active content before handing off the file. Change prose, switch an alternative, move or remove a scene, change version or leave during preparation. A stale attempt cannot deliver a file, replace newer writing or start a download later. Show how to try again. A reader downloads one coherent saved view without writes.
 - [x] Exercise memory and IndexedDB, missing and disputed scene bodies, interrupted generation, failed read and save, unconfirmed recovery, ordinary writer reopen and successful save, and reader refresh. Never export an apparently complete partial manuscript or open editors to repair it. A missing unrelated article must leave a complete manuscript usable. Check JSON and Git round trips, update PRODUCT.md and DESIGN.md and run bun run check in app.
 
@@ -152,3 +152,80 @@ now falls back to the corresponding untitled label while preserving all
 nonblank titles. The new whole-file test failed before the fix and passed
 afterward. It also compares exact backups before and after the download.
 All 24 focused tests across the formatter, projection and download UI passed.
+
+### Title handoff fix for round 2
+
+The split-pane blocker is fixed in the draft ownership path. App services now
+capture scene title and book/chapter title edit revisions before the first
+await. The formatter supplies the exact owners whose headings enter the file.
+Download checks those drafts after selecting saved writing and immediately
+before synchronous browser handoff. This catches drafts created in another
+pane during the final read or version check, along with dirty, saving and
+failed titles. A refusal keeps input and says how to reopen the page, finish
+or retry a scene title with Enter, or save/discard a container title, then
+explicitly try Download manuscript again. Download submits no title field and
+never schedules delivery when a rename settles.
+
+The checkpoint reads owner stores rather than mounted controls, so closed-tab
+and offscreen drafts remain guarded and available when reopened. Editing and
+then discarding during preparation invalidates that attempt. Discarding a
+scene draft cannot cancel a queued rename: its in-flight count remains
+pending until all submitted renames settle. This closes the sibling path
+where discard previously hid a write still able to change a heading. Queued
+successes retain the latest title; failures retain it for retry. No copied
+title or prose is written by export.
+
+Only contributing headings participate in the title checkpoint. Dirty Wiki
+and loose draft names, synopsis, notes, craft fields, an omitted note-only
+scene, a plan and unused containers neither block this check nor enter the
+file. Readers ignore local title drafts and download saved writing without
+writes. Existing story-commit, ownership, session, version and cancellation
+checks continue to invalidate stale preparation independently of this draft
+check. The whitespace fallback in 7c28a504 remains intact. The round 1 review
+and its deferred finding record are untouched for the lead to settle.
+
+Evidence for the new criterion:
+
+- 66 new mounted split-pane cases exercise real app services, title stores,
+  memory and fake IndexedDB. Each successful retry compares the entire file
+  against independently written Markdown. Cases cover dirty, failed and held
+  titles of all three kinds; failed scene blur; queued rename success and
+  failure/retry; failed titles after tab closure; dirty container titles after
+  tab closure; drafts first created during the final version check; edits
+  during the confirmation read; discard during preparation; discard with a
+  rename still in flight; unrelated owners/fields/omitted material; and
+  saved-only readers. Discarding unrelated fields during the final check also
+  leaves an untouched title alone. Refusals and save settlement create no object URL;
+  only a fresh activation hands off the complete current file.
+- Two new title-store tests check scoped revisions for drafts begun later and
+  preserve pending status after discard until an in-flight rename settles.
+  Empty title discards do not invent an edit. Existing title-store tests also pass. Fake IndexedDB fixture helpers wait
+  for transaction/event-loop completion rather than assuming microtasks have
+  completed a storage transaction.
+- The 11 targeted suites passed: 245 tests, 16,431 assertions, zero failures.
+  They include manuscript formatting/projection, title and download UI,
+  existing manuscript/container UI, writing orchestration, app/storage JSON
+  backup and Git repository restore. The pre-existing prose, privacy,
+  interrupted-recovery and round-trip cases remain covered.
+
+PRODUCT.md, DESIGN.md and both relevant writing/download contracts describe
+the title guard, explicit-save behavior and fresh retry. These local tests do
+not replace the lead's Chromium reruns of the nine reported failures, keyboard,
+touch or 320/860/1,400-pixel layouts. No browser trial scripts were edited or
+run. No review, merge, push, build, server, watch, live service, deployment,
+delegation, other item or bypass was used. Draft preservation is within this
+world session, including closed workspace tabs; it does not add persistence
+across browser reload. Physical phone, Safari, live sync, deployed workers
+and actual disk-save completion remain outside this evidence.
+
+Final validation for round 2: the requested full app check,
+`TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY NODE_OPTIONS=--max-old-space-size=4096 bun run check`,
+passed TypeScript, Biome and 4,157 tests across 165 files with 255,999 assertions
+and zero failures. Existing broader UI suites still emit React act warnings;
+the 66 new title/download UI cases emit none. The final targeted run passed
+245 tests across 11 suites with 16,431 assertions. The staged scope is the item
+record, seven production modules, two test files and four relevant docs.
+`git diff --check`, `git diff --cached --check`, staged diff/scope inspection,
+`atelier check` and `atelier check --staged` passed. No review record or other
+item is staged. This is submitted for a fresh independent round 2 review;
+Chromium integration reruns remain the mission lead's work.

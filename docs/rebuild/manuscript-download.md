@@ -20,6 +20,26 @@ saved body. This also requires normalized interrupted generation to have
 actually saved as ready. Failed confirmation is a refusal, even after the
 save succeeded. A fresh explicit attempt can confirm it later.
 
+Title drafts need a separate check because they live outside prose sessions.
+App services capture per-document scene-title revisions and per-record
+book/chapter title revisions before the first await. The formatter supplies
+the exact contributing heading owners alongside the file. Preparation checks
+those drafts after selection and again immediately before handoff, including
+fields first created during the final read or version check. An unfinished,
+pending or failed title save refuses the whole file with instructions to
+reopen its page if closed, finish or retry saving, or discard the edit, and
+make a fresh explicit attempt. Download never commits a title field.
+
+Drafts survive pane changes and tab closure in their existing owner stores.
+Revision checks also invalidate an edit discarded during preparation. A
+scene rename already in flight remains pending even if its draft is discarded;
+discard cannot cancel a queued storage write. Once it settles, a new attempt
+uses its saved result. Queued renames keep the latest input and can retry a
+failure. Empty or note-only scenes, plans, unused containers and flattened
+parents contribute no heading owners. Wiki and loose-draft names, synopsis,
+notes and other non-title fields do not enter the title guard. Readers ignore
+local drafts and keep their saved-only, zero-write path.
+
 Session replacement, opening or closing a relevant editor, changed editor
 content, a story commit, version mismatch, workspace suspension/disposal or
 page cancellation invalidates the attempt. The final check and synchronous
@@ -56,7 +76,12 @@ quotes, marks, links, private note cuts and unmatched brackets. They exercise
 failed reads/saves, interrupted recovery and failed confirmation, reader
 refresh, split sessions, alternative switches, owner/order/label/version
 changes, edits during an in-flight save and the final version check, cancellation,
-retry and browser resource cleanup. JSON restore and Git bundle restore retain
+retry and browser resource cleanup. Mounted split-pane tests use real app
+services, title stores and memory/fake-IndexedDB adapters to exercise dirty,
+failed, held, queued and closed-tab titles, failed scene blur saves, drafts
+begun during the last version check, discard during preparation, fresh whole-file
+retry and saved-only readers. Their fault gates await real transaction completion;
+no browser trial scripts are involved. JSON restore and Git bundle restore retain
 the exact private source and reproduce the complete readable manuscript.
 
 DOM tests check the native focusable button, preparation and error feedback,

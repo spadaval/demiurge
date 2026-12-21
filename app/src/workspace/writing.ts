@@ -6,7 +6,7 @@ import type { Bible } from "~/app/bible";
 import { canonicalize } from "~/content/canonicalize";
 import { validateDocument } from "~/content/schema";
 import { subscribeDocumentEditor } from "~/editor/document-editor";
-import type { ManuscriptFile } from "~/manuscript/download";
+import type { ManuscriptFile, ManuscriptTitle } from "~/manuscript/download";
 import {
   type ManuscriptProjection,
   projectManuscript,
@@ -53,6 +53,7 @@ export function createWriting({
   articleDrafts,
   version = "main",
   currentVersion,
+  titleCheckpoint,
 }: {
   workspace: Workspace;
   bible: Bible;
@@ -60,6 +61,7 @@ export function createWriting({
   version?: string;
   /** A checkout reloads the app; also reject a checkout racing a saved read. */
   currentVersion?: () => Promise<string | null>;
+  titleCheckpoint?: () => (titles: readonly ManuscriptTitle[]) => boolean;
 }) {
   const state = createStore<WritingState>({ kind: "loading" });
   const scope = `${workspace.worldId}:${version}`;
@@ -395,6 +397,7 @@ export function createWriting({
             !currentVersion || (await currentVersion()) === version,
           valid: () => active && lifetime === ticket && !signal.aborted,
           deliver,
+          ...(titleCheckpoint ? { titlesUnchanged: titleCheckpoint() } : {}),
         });
       } finally {
         downloading = false;

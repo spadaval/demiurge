@@ -16,6 +16,8 @@ export interface TitleDraftState {
 
 /** One name being edited: a scene's, a loose document's, an article's. */
 export interface TitleDraft {
+  /** Changes on typing and discard, including drafts begun during preparation. */
+  readonly revision: number;
   hasPending(): boolean;
   readonly state: Store<TitleDraftState>;
   /** The writer typed `text`. */
@@ -54,6 +56,8 @@ export interface Renamed {
 
 export interface TitleDrafts {
   hasPending(): boolean;
+  /** Captures edits without creating drafts. Checks include drafts begun later. */
+  checkpoint(): (key: string) => boolean;
   /** The draft for `key` (a document ID), the same one each time. */
   of(key: string): TitleDraft;
 }
@@ -67,6 +71,18 @@ export function createTitleDrafts(): TitleDrafts {
   const drafts = new Map<string, TitleDraft>();
   return {
     hasPending: () => [...drafts.values()].some((d) => d.hasPending()),
+    checkpoint() {
+      const revisions = new Map(
+        [...drafts].map(([key, d]) => [key, d.revision]),
+      );
+      return (key) => {
+        const draft = drafts.get(key);
+        return (
+          !draft?.hasPending() &&
+          (draft?.revision ?? 0) === (revisions.get(key) ?? 0)
+        );
+      };
+    },
     of(key) {
       let draft = drafts.get(key);
       if (draft === undefined) {
@@ -84,6 +100,8 @@ function createTitleDraft(): TitleDraft {
   // refused), and which commit is the latest.
   let edited = false;
   let latest = 0;
+  let revision = 0;
+  let inFlight = 0;
   // A saved draft the views had not read back: the reading they showed
   // then, which the draft outlasts. Its name may be stale (a failed read
   // keeps the last story), so only a new reading tells.
@@ -94,9 +112,14 @@ function createTitleDraft(): TitleDraft {
   };
   return {
     state,
+    get revision() {
+      return revision;
+    },
     // An unmounted field may still show a saved title until its next reading.
-    hasPending: () => state.get().text !== null && unseen === null,
+    hasPending: () =>
+      inFlight > 0 || (state.get().text !== null && unseen === null),
     type(text) {
+      revision++;
       edited = true;
       unseen = null;
       state.set({ ...state.get(), text });
@@ -106,7 +129,9 @@ function createTitleDraft(): TitleDraft {
       if (!edited || text === null) return;
       edited = false;
       const attempt = ++latest;
+      inFlight++;
       void rename(text).then((renamed) => {
+        inFlight--;
         // Only the latest commit speaks for the draft.
         if (attempt !== latest) return;
         if (renamed.isErr()) {
@@ -130,6 +155,8 @@ function createTitleDraft(): TitleDraft {
       if (unseen !== null && !Object.is(reading, unseen.reading)) giveWay();
     },
     discard() {
+      if (state.get().text === null && state.get().problem === null) return;
+      revision++;
       edited = false;
       latest++;
       giveWay();

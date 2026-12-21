@@ -4,7 +4,15 @@ import { exportReadableMarkdownHeading } from "~/content/markdown";
 import { projectManuscript } from "./projection";
 import type { SavedPage, SavedWriting } from "./saved-view";
 
-export type ManuscriptFile = { text: string; notices: readonly string[] };
+/** Exact owners whose headings contribute to the file, including flattened scenes. */
+export type ManuscriptTitle =
+  | { readonly kind: "scene"; readonly documentId: string }
+  | { readonly kind: "book" | "chapter"; readonly id: string };
+export type ManuscriptFile = {
+  text: string;
+  notices: readonly string[];
+  titles: readonly ManuscriptTitle[];
+};
 
 function titleOf(
   page: Extract<SavedPage, { kind: "book" | "chapter" | "scene" }>,
@@ -29,6 +37,7 @@ export function manuscriptMarkdown(writing: SavedWriting) {
   const used = new Set<string>();
   const includedBooks = new Set<string>();
   const includedChapters = new Set<string>();
+  const titles: ManuscriptTitle[] = [];
   let previousBook: string | undefined;
   let previousChapter: string | undefined;
   let omitted = 0;
@@ -82,6 +91,11 @@ export function manuscriptMarkdown(writing: SavedWriting) {
         `${label}: parent assignments are missing or conflict. Included at level 1 in its telling position.`,
       );
     if (book && book.id !== previousBook) parts.push(heading(book, 1));
+    titles.push({ kind: "scene", documentId: scene.body.documentId });
+    if (book && !includedBooks.has(book.id))
+      titles.push({ kind: "book", id: book.id });
+    if (chapter && !includedChapters.has(chapter.id))
+      titles.push({ kind: "chapter", id: chapter.id });
     if (book) includedBooks.add(book.id);
     if (chapter) includedChapters.add(chapter.id);
     if (
@@ -119,6 +133,7 @@ export function manuscriptMarkdown(writing: SavedWriting) {
   return ok<ManuscriptFile>({
     text: `${parts.join("\n\n").trimEnd()}\n`,
     notices,
+    titles,
   });
 }
 

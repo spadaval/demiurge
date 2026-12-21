@@ -1,6 +1,10 @@
 import { err, ok } from "neverthrow";
 import { canonicalize } from "~/content/canonicalize";
-import { type ManuscriptFile, manuscriptMarkdown } from "~/manuscript/download";
+import {
+  type ManuscriptFile,
+  type ManuscriptTitle,
+  manuscriptMarkdown,
+} from "~/manuscript/download";
 import { readSavedWriting, type SavedWriting } from "~/manuscript/saved-view";
 import type { StorageAdapter } from "~/storage/types";
 import type { Workspace } from "./workspace";
@@ -8,6 +12,10 @@ import type { Workspace } from "./workspace";
 const changed = () =>
   err([
     "Writing, placement or version changed while preparing the manuscript. Download manuscript again for a fresh attempt.",
+  ]);
+const unsettledTitle = () =>
+  err([
+    "An included manuscript title is unfinished, saving, failed, or changed during preparation. Reopen its page if closed. Finish or retry the scene title with Enter, or save or discard the book/chapter title. Then download manuscript again.",
   ]);
 // Only metadata that determines this manuscript belongs in the comparison.
 const placement = (view: SavedWriting) =>
@@ -32,6 +40,7 @@ export async function deliverManuscript({
   currentVersion,
   valid,
   deliver,
+  titlesUnchanged = () => true,
 }: {
   workspace: Workspace;
   storage: StorageAdapter;
@@ -39,6 +48,8 @@ export async function deliverManuscript({
   valid: () => boolean;
   /** Synchronous browser handoff, after the last check and with no intervening await. */
   deliver: (file: ManuscriptFile) => void;
+  /** Captured before the first await, scoped by the formatter's contributing owners. */
+  titlesUnchanged?: (titles: readonly ManuscriptTitle[]) => boolean;
 }) {
   const sessions = new Map(
     [...workspace.loaded.get()].flatMap((id) => {
@@ -63,6 +74,13 @@ export async function deliverManuscript({
     return err([
       "The manuscript could not be read. Refresh, then download again.",
     ]);
+  const headings = manuscriptMarkdown(initial.value);
+  const titleChanged = () =>
+    !workspace.readOnly &&
+    headings.isOk() &&
+    !titlesUnchanged(headings.value.titles);
+  const stale = () => (titleChanged() ? unsettledTitle() : changed());
+  if (titleChanged()) return unsettledTitle();
   const ids = initial.value.scenes.flatMap((s) =>
     s.body.kind === "ready" ? [s.body.documentId] : [],
   );
@@ -77,18 +95,17 @@ export async function deliverManuscript({
               current.editor.children === captured.tree
           : current === undefined;
       }));
-  if (!unchanged() || !(await currentVersion()) || !unchanged())
-    return changed();
+  if (!unchanged() || !(await currentVersion()) || !unchanged()) return stale();
   if (!workspace.readOnly) {
     // A missing/disputed owner cannot authorize a save from this path.
     if (!initial.value.manuscriptComplete)
       return manuscriptMarkdown(initial.value);
     for (const id of ids) {
-      if (!unchanged()) return changed();
+      if (!unchanged()) return stale();
       const captured = sessions.get(id);
       if (!captured) continue;
       const status = await captured.session.flush();
-      if (!unchanged()) return changed();
+      if (!unchanged()) return stale();
       if (
         captured.session.hasUnsavedChanges() ||
         (status.kind !== "saved" && !captured.session.readOnly)
@@ -102,13 +119,12 @@ export async function deliverManuscript({
   const confirmed = workspace.readOnly
     ? initial
     : await readSavedWriting(storage);
-  if (!unchanged() || !(await currentVersion()) || !unchanged())
-    return changed();
+  if (!unchanged() || !(await currentVersion()) || !unchanged()) return stale();
   if (confirmed.isErr())
     return err([
       "The saved manuscript could not be confirmed. Refresh, then download again.",
     ]);
-  if (placement(initial.value) !== placement(confirmed.value)) return changed();
+  if (placement(initial.value) !== placement(confirmed.value)) return stale();
   const originalScenes = new Map(
     initial.value.scenes.map((scene) => [scene.id, scene]),
   );
@@ -126,11 +142,13 @@ export async function deliverManuscript({
       JSON.stringify(scene.body.content) !== expected ||
       captured?.session.hasUnsavedChanges()
     )
-      return changed();
+      return stale();
   }
   const file = manuscriptMarkdown(confirmed.value);
   if (file.isErr()) return file;
-  if (!unchanged()) return changed();
+  if (!unchanged()) return stale();
+  if (!workspace.readOnly && !titlesUnchanged(file.value.titles))
+    return unsettledTitle();
   deliver(file.value);
   return ok(file.value);
 }
