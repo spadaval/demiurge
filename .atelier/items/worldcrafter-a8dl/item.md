@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-a8dl
 title: 'Save each agent edit and its result together across interruption'
-status: building
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
