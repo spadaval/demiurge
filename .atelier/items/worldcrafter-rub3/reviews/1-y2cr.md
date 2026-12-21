@@ -50,6 +50,7 @@ A `bun -e` reproduction confirmed `manuscript.startProse` with held `storyRecord
 ## Finding 3: Useful: Failed repair save on an `invalid_content` page reports status `saved`
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in e67b400f and verified in 2-vw03. A failed repair now offers Retry saves while withholding the malformed body.
 
 In `app/src/workspace/writing.ts` (lines 90–92), any `body.kind === "problem"` returns early with `status: "saved"`. If a page's stored document has `reason: "invalid_content"` and the writer opens it to repair it in memory, a failed save on that open session will not surface `status: "failed"` or `Retry saves` on World home (though the page remains `incomplete: true` with `projection: null`, and the document tab itself still reports the save error). Checking `workspace.session(body.problem.documentId)` status for `invalid_content` while keeping `projection: null` and `incomplete: true` would keep World home's retry surface consistent.
 
