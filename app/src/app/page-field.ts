@@ -23,12 +23,16 @@ export function createPageField(storedText = (text: string) => text) {
   let awaitingRead: number | null = null;
   return {
     state,
+    get revision() {
+      return revision;
+    },
     type(text: string) {
       revision++;
       state.set({ ...state.get(), text, dirty: true });
     },
     discard() {
-      if (state.get().saving) return;
+      const { saving, text, dirty, problem } = state.get();
+      if (saving || (text === null && !dirty && problem === null)) return;
       revision++;
       state.set({ text: null, dirty: false, saving: false, problem: null });
     },

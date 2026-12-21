@@ -1,6 +1,7 @@
 import { createStore, type Store } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { PlanTarget } from "./manuscript-plan";
+import { createPlanDrafts } from "./manuscript-plan-drafts";
 import { containerTab } from "./tab-routes";
 
 /**
@@ -25,6 +26,7 @@ export interface SidebarState {
 }
 
 export interface SidebarStore extends Store<SidebarState> {
+  readonly planDrafts: ReturnType<typeof createPlanDrafts>;
   requestPlan(target: PlanTarget | null): void;
   toggleSection(section: SidebarSectionId): void;
   /** Folds or unfolds a book or chapter of the manuscript. */
@@ -82,6 +84,7 @@ export function createSidebarStore(
   worldId: string,
 ): SidebarStore {
   const store = createStore(loadSidebarState(keyValue, worldId));
+  const planDrafts = createPlanDrafts();
   let planOpener: HTMLElement | null = null;
   let planOrigin: string | null = null;
   const set = (next: SidebarState) => {
@@ -110,9 +113,11 @@ export function createSidebarStore(
   };
   return {
     ...store,
+    planDrafts,
     requestPlan(target) {
       // Reopen the same keyed form when the writer hid it mid-edit.
       const existing = store.get().planTarget;
+      if (!target && existing) planDrafts.of(existing).discard();
       if (target && existing) {
         set({
           ...withFold("story", false),

@@ -1,9 +1,12 @@
 /** One ephemeral, ownership-checked view for counts, Find and manuscript delivery. */
+
+import { err } from "neverthrow";
 import type { ArticleDrafts } from "~/app/article-drafts";
 import type { Bible } from "~/app/bible";
 import { canonicalize } from "~/content/canonicalize";
 import { validateDocument } from "~/content/schema";
 import { subscribeDocumentEditor } from "~/editor/document-editor";
+import type { ManuscriptFile, ManuscriptTitle } from "~/manuscript/download";
 import {
   type ManuscriptProjection,
   projectManuscript,
@@ -15,6 +18,7 @@ import {
 } from "~/manuscript/saved-view";
 import type { StoredDocument } from "~/storage/types";
 import type { DocumentSession } from "./document-session";
+import { deliverManuscript } from "./manuscript-download";
 import { createStore } from "./store";
 import type { Workspace } from "./workspace";
 
@@ -49,6 +53,7 @@ export function createWriting({
   articleDrafts,
   version = "main",
   currentVersion,
+  titleCheckpoint,
 }: {
   workspace: Workspace;
   bible: Bible;
@@ -56,12 +61,15 @@ export function createWriting({
   version?: string;
   /** A checkout reloads the app; also reject a checkout racing a saved read. */
   currentVersion?: () => Promise<string | null>;
+  titleCheckpoint?: () => (titles: readonly ManuscriptTitle[]) => boolean;
 }) {
   const state = createStore<WritingState>({ kind: "loading" });
   const scope = `${workspace.worldId}:${version}`;
   let saved: SavedWriting | null = null;
   let epoch = 0;
   let active = true;
+  let lifetime = 0;
+  let downloading = false;
   let queued = false;
   let pending: Promise<void> | null = null;
   let reread = false;
@@ -352,7 +360,10 @@ export function createWriting({
     changed();
   };
   const stops = [
-    bible.committed.subscribe(() => void refresh()),
+    bible.committed.subscribe(() => {
+      lifetime++;
+      void refresh();
+    }),
     workspace.documentChanges.subscribe(() => {
       const change = workspace.documentChanges.get();
       if (change?.kind === "saved") void documentSaved(change.document);
@@ -370,8 +381,31 @@ export function createWriting({
   return {
     state,
     refresh,
+    async download(
+      deliver: (file: ManuscriptFile) => void,
+      signal: AbortSignal,
+    ) {
+      if (downloading)
+        return err(["A manuscript download is already being prepared."]);
+      downloading = true;
+      const ticket = lifetime;
+      try {
+        return await deliverManuscript({
+          workspace,
+          storage: bible.storage,
+          currentVersion: async () =>
+            !currentVersion || (await currentVersion()) === version,
+          valid: () => active && lifetime === ticket && !signal.aborted,
+          deliver,
+          ...(titleCheckpoint ? { titlesUnchanged: titleCheckpoint() } : {}),
+        });
+      } finally {
+        downloading = false;
+      }
+    },
     suspend() {
       active = false;
+      lifetime++;
       clear();
     },
     resume() {
@@ -381,6 +415,7 @@ export function createWriting({
     },
     dispose() {
       active = false;
+      lifetime++;
       clear();
       for (const stop of stops) stop();
       for (const stop of subscriptions.values()) stop();

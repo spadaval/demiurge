@@ -81,3 +81,40 @@ test("a save the views did not read back keeps the draft until a new reading, wh
   draft.observe("new");
   expect(draft.state.get()).toEqual({ text: null, problem: null });
 });
+
+test("a checkpoint scopes edits by key and catches a draft begun and discarded later", () => {
+  const drafts = createTitleDrafts();
+  const unchanged = drafts.checkpoint();
+  drafts.of("scene").discard();
+  expect(unchanged("scene")).toBe(true);
+  drafts.of("unrelated").type("Other name");
+  expect(unchanged("scene")).toBe(true);
+  drafts.of("scene").type("New name");
+  expect(unchanged("scene")).toBe(false);
+  drafts.of("scene").discard();
+  expect(drafts.of("scene").hasPending()).toBe(false);
+  expect(unchanged("scene")).toBe(false);
+  expect(drafts.checkpoint()("scene")).toBe(true);
+});
+
+test("discard cannot make a rename still on its way count as settled", async () => {
+  const drafts = createTitleDrafts();
+  const draft = drafts.of("scene");
+  let finish = () => {};
+  draft.type("On its way");
+  draft.commit(() =>
+    ResultAsync.fromSafePromise(
+      new Promise<Renamed>((resolve) => {
+        finish = () => resolve(seen);
+      }),
+    ),
+  );
+  draft.discard();
+  expect(draft.state.get().text).toBeNull();
+  expect(drafts.hasPending()).toBe(true);
+  expect(drafts.checkpoint()("scene")).toBe(false);
+  finish();
+  await flush();
+  expect(drafts.hasPending()).toBe(false);
+  expect(drafts.checkpoint()("scene")).toBe(true);
+});

@@ -122,10 +122,25 @@ export async function createAppServices(
   });
   const titleDrafts = createTitleDrafts();
   const articleDrafts = createArticleDrafts(bible, workspace);
+  const manuscriptPages = createManuscriptPages(bible, workspace);
+  const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const writing = createWriting({
     workspace,
     bible,
     articleDrafts,
+    titleCheckpoint() {
+      const scene = titleDrafts.checkpoint();
+      const container = manuscriptPages.titleCheckpoint();
+      const plan = sidebar.planDrafts.checkpoint();
+      return (titles) =>
+        titles.every(
+          (title) =>
+            plan(title) &&
+            (title.kind === "scene"
+              ? scene(title.documentId)
+              : container(title.kind, title.id)),
+        );
+    },
     version: input.history?.active ?? "main",
     ...(input.history?.store
       ? {
@@ -145,8 +160,6 @@ export async function createAppServices(
     bible,
     ...(input.worlds ? { worlds: input.worlds } : {}),
   });
-  const manuscriptPages = createManuscriptPages(bible, workspace);
-  const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
   const documentWork = createDocumentWork(

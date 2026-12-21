@@ -89,6 +89,26 @@ export function createManuscriptPages(bible: Bible, workspace: Workspace) {
   };
   return {
     field,
+    /** Only headings, without creating fields or submitting explicit saves. */
+    titleCheckpoint() {
+      const revisions = new Map(
+        [...drafts].map(([tab, fields]) => [
+          tab,
+          fields.get("title")?.revision ?? 0,
+        ]),
+      );
+      return (kind: ContainerKind, id: string) => {
+        const tab = containerTab(kind, id);
+        const draft = drafts.get(tab)?.get("title");
+        const state = draft?.state.get();
+        return (
+          !state?.dirty &&
+          !state?.saving &&
+          !state?.problem &&
+          (draft?.revision ?? 0) === (revisions.get(tab) ?? 0)
+        );
+      };
+    },
     pendingNames,
     hasPending: () => pendingNames.get().size > 0,
     discard(kind: ContainerKind, id: string) {

@@ -11,6 +11,7 @@ import { wikiTree } from "~/story/wiki";
 import { ArticleCreateActions, ArticleCreationProblem } from "./article-create";
 import { homeRecents, type RecentWriting } from "./home-recents";
 import { useServices, useStore } from "./hooks";
+import { ManuscriptDownload } from "./manuscript-download";
 import { PageFieldEditor } from "./page-field-editor";
 import { SavedStoryReviews } from "./story-review";
 import { tabRoute } from "./tab-routes";
@@ -136,6 +137,7 @@ export function HomePage() {
         )}
       </header>
       <ManuscriptTotal />
+      <ManuscriptDownload />
       <PendingDocumentWork writing={recent?.writing ?? []} />
       <SavedStoryReviews />
       {readProblem && (
