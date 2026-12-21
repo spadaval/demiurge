@@ -24,10 +24,10 @@ From a scene, open At this point to see what happened, what the viewpoint charac
 
 ## Ready for review
 
-The lead took over for round 3 after browser trials exposed a Back regression.
-Review the history and event-end changes in 716e2c69, including unmodified
-mirror activation, the distinction between an unknown end and a known overlap,
-and the tests for each. Recheck the earlier timing and editor protections.
+Review the three-pane navigation fix in 77e6ed9a. Try the middle
+mirror’s link with World home or the same scene record focused in the
+third pane. Check Back and Forward in the middle pane and verify that
+Ctrl/Meta-click still follows the usual open-beside behavior.
 
 - [x] Open the check from the scene record in the inspector, including a planned scene with no DocumentSession. Verify it creates no document and remains reachable from a written scene and in a read-only workspace.
 
@@ -41,6 +41,31 @@ and the tests for each. Recheck the earlier timing and editor protections.
 A compact on-demand scene check using active records and existing beat notes. Keep beat notes separate from typed disclosures. No prose inference, automatic tellings, second timeline or changes to existing knowledge semantics.
 
 ## Report
+
+### Round 4. Returning to the right pane
+
+Finding 3-9gdk.1 reproduced in all six Chromium trials at 1,920 pixels.
+With World home in focus in a third pane, Back opened World home in the
+middle pane. With the same scene record in focus, activating the middle
+mirror’s link left it showing prose. Mouse, Enter and touch all failed.
+
+The mirror waits until activation to focus its pane so the link survives
+pointerdown. If another page owns the URL, the click now finishes that
+focus change and flushes the router’s history replacement before the link
+pushes the scene. The ordinary two-pane path and modified clicks are
+unchanged. Both new mounted tests failed on the prior code. The six
+Chromium cases now open the record, return to the prose and reopen the
+record in the middle pane, with the third pane intact. Stored records were
+unchanged and no model call was made.
+
+TypeScript, Biome and all 3,923 tests across 155 files passed. The suite
+still emits the React act warnings tracked by worldcrafter-d93c. The 42
+scene checks, seven earlier history cases, three event-end checks and
+three world-isolation checks passed again in local Chromium. The largest
+synthetic example showed 409 rows in 194 ms on this run. Timing varies
+with the machine. These checks use simulated touch and local data. They
+do not cover physical devices, Safari, live providers, deployed workers or
+cross-device sync.
 
 ### Round 3. Returning to prose and checking unfinished events
 
