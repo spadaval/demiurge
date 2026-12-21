@@ -41,3 +41,7 @@ Exclude cross-world search, remote indexing, new model calls, changes to backups
 The owner authorized the five missions in the authoring brief, reversible engineering decisions, local checks, independent reviews, Atelier merges and pushes to master. Ask the owner before changing product direction, using credentials, incurring spend or taking security, data loss or irreversible decisions. No live services, deployment, dev servers, watches or skipped checks.
 
 ## Result
+
+## Plan responses
+
+- 1-ajuz.1: fixed in 0b3d5d54d560125dcc7a2606c08a4a4039a70078
