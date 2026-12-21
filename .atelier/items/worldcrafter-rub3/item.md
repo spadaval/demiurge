@@ -61,3 +61,4 @@ Limits: until interrupted recovery is confirmed, other live edits in that same r
 ### Responses
 
 - 1-y2cr.1: fixed in e67b400f060ed8b91d3fb41bb37b8adaa8c35fd7
+- 1-y2cr.2: fixed in e67b400f060ed8b91d3fb41bb37b8adaa8c35fd7
