@@ -17,6 +17,7 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { ScratchpadProcess } from "./scratchpad-process-ui";
 import { SavedStoryReviews } from "./story-review";
 
 /** One editor per world, kept across mounts and first-write failures. */
@@ -179,6 +180,11 @@ export function ScratchpadPage({ live }: { live: boolean }) {
           </p>
         </header>
         <SavedStoryReviews />
+        {editor &&
+          live &&
+          !workspace.readOnly &&
+          !session?.readOnly &&
+          !problem && <ScratchpadProcess editor={editor} />}
       </div>
       <div className="article-prose">
         {session && !problem && (

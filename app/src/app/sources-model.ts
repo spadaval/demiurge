@@ -16,7 +16,10 @@ import { projectProse } from "~/content/projections";
 import { type ContentDocument, validateDocument } from "~/content/schema";
 import { type ContextEntry, findMentions } from "~/context/builder";
 import { extractAliases, mergeAliases } from "~/context/gather";
-import { ChangePlugin, type DocumentEditor } from "~/editor/document-editor";
+import {
+  type DocumentEditor,
+  subscribeDocumentEditor,
+} from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import type {
   AnnotationRecord,
@@ -646,32 +649,8 @@ export function detectProseSuggestions(
 
 // ── Editor subscription & passage navigation ─────────────────────────────────
 
-const editorListeners = new WeakMap<DocumentEditor, Set<() => void>>();
-
-/**
- * Subscribes to content and selection batches on `editor` without requiring a
- * `<Plate>` context and without displacing `DocumentSession`'s own listener.
- */
-export function subscribeEditor(
-  editor: DocumentEditor,
-  listener: () => void,
-): () => void {
-  let set = editorListeners.get(editor);
-  if (set === undefined) {
-    set = new Set();
-    editorListeners.set(editor, set);
-    const base = editor.getOption(ChangePlugin, "onChange");
-    const listeners = set;
-    editor.setOption(ChangePlugin, "onChange", () => {
-      base();
-      for (const fn of listeners) fn();
-    });
-  }
-  set.add(listener);
-  return () => {
-    set.delete(listener);
-  };
-}
+/** Subscribe without displacing persistence, including a first-save handoff. */
+export const subscribeEditor = subscribeDocumentEditor;
 
 /** Finds the Slate path of the element carrying `blockId`. */
 function findBlockPath(
