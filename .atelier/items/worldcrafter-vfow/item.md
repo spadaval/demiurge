@@ -166,3 +166,7 @@ exist. Use the lead's Chromium reruns at 320/860/1400 for first save, long
 titles, delayed ownership refresh, failure/retry, both pane orders, mirrors,
 readers and keyboard access before judging the mission's goals. Record the
 independent verdict through Atelier; no verdict is asserted here.
+
+### Responses
+
+- 1-re1v.1: fixed in 9986bf3a0e4654f642cabe368fce5cb4a2a39444
