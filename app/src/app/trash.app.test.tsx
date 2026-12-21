@@ -1522,3 +1522,42 @@ for (const looseId of [
     }
   });
 }
+
+test("a Trash hold blocks document tools only on its own prose until rollback", async () => {
+  const memory = createMemoryStorage();
+  await seed(memory);
+  // Imported document IDs can themselves look like keys in the hold set.
+  const lookalikes = [articleDraftKey(MARA), documentDraftKey("doc-mara")];
+  for (const id of lookalikes) {
+    (
+      await memory.documents.save({
+        id,
+        title: "Unrelated loose",
+        content: paragraph("Loose prose"),
+        updatedAt: 1,
+      })
+    )._unsafeUnwrap();
+  }
+  const { services } = await renderWorld(memory);
+  const allowed = (id: string) =>
+    services.documentWork
+      .slot(id, "probe", {
+        title: "Test operation",
+        initial: () => null,
+        pending: () => false,
+      })
+      .operate(async (session) => session.documentId);
+  await act(async () => {
+    expect(await allowed("doc-mara")).toBe("doc-mara");
+    const hold = (
+      await services.trash.prepare({ type: "removeActor", id: MARA.id })
+    )._unsafeUnwrap();
+    try {
+      expect(await allowed("doc-mara")).toBeUndefined();
+      for (const id of lookalikes) expect(await allowed(id)).toBe(id);
+    } finally {
+      await hold.rollback();
+    }
+    expect(await allowed("doc-mara")).toBe("doc-mara");
+  });
+});

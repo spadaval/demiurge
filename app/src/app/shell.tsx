@@ -61,6 +61,7 @@ import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { ContainerPage } from "./container-page";
+import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { FolderPage } from "./folder-page";
@@ -531,11 +532,14 @@ function tabEditorKey(
   story: Story | null,
   tab: string | null,
   links: ReadonlyMap<string, ArticleSubject>,
-): string | null {
+): DraftKey | typeof SCRATCHPAD_TAB | null {
   if (tab === null) return null;
   if (tab === SCRATCHPAD_TAB) return SCRATCHPAD_TAB;
   const at = worldTabAt(tab);
-  if (at === null) return isSheetTab(tab) ? null : tab;
+  if (at === null)
+    return isSheetTab(tab)
+      ? null
+      : editorKeyOf(story, { documentId: tab }, links);
   const ref = parseRef(at);
   if (ref.isErr()) return null;
   const record = story === null ? ref.value : resolveRef(story, ref.value);
@@ -549,7 +553,7 @@ function tabEditorKey(
 function livePane(
   state: PanesState,
   story: Story | null,
-  key: string,
+  key: DraftKey | typeof SCRATCHPAD_TAB,
   links: ReadonlyMap<string, ArticleSubject>,
 ): string | undefined {
   const showing = state.panes

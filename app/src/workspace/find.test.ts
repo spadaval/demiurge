@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
 import { err, errAsync, okAsync, ResultAsync } from "neverthrow";
@@ -1276,4 +1276,38 @@ test("a clean active writer stays authoritative after an unsupported direct stor
   expect(results(f.find, "Changed directly").total).toBe(0);
   expect(session.editor.api.string([])).toBe("Original visible words.");
   expect(session.hasUnsavedChanges()).toBe(false);
+});
+
+test("Find maps Unicode offsets only for the requested page of matches", async () => {
+  const base = createMemoryStorage();
+  const scenes = Array.from({ length: 5 }, (_, i) => scene(`s${i}`, `d${i}`));
+  (await saveStory(base, { ...newStory(""), scenes }))._unsafeUnwrap();
+  for (const { id, documentId } of scenes) {
+    assert(documentId);
+    const text = `${id} Cafe\u0301 ${"waves ".repeat(70)}blue cove`;
+    (await base.documents.save(doc(documentId, text)))._unsafeUnwrap();
+  }
+  const f = await fixture(base);
+  const segmented = spyOn(Intl.Segmenter.prototype, "segment");
+  try {
+    const page = results(f.find, "blue cove", { offset: 2, limit: 2 });
+    expect(page.total).toBe(5);
+    expect(page.next).toBe(4);
+    expect(page.hits.map((h) => h.target.id)).toEqual(["s2", "s3"]);
+    for (const hit of page.hits) {
+      const { text, matches } = hit.extract;
+      const mark = matches[0];
+      assert(mark);
+      expect(text.slice(mark.start, mark.end)).toBe("blue cove");
+    }
+    // Excerpts contain at most 240 units. Only the two visible full
+    // fields should need segmentation, regardless of the number of hits.
+    const mapped = segmented.mock.calls
+      .map(([text]) => text)
+      .filter((text) => text.length > 240)
+      .map((text) => text.slice(0, 2));
+    expect([...new Set(mapped)]).toEqual(["s2", "s3"]);
+  } finally {
+    segmented.mockRestore();
+  }
 });

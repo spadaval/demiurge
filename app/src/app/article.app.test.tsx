@@ -2292,6 +2292,13 @@ for (const looseId of [
       () => looseField()?.value === "Loose original",
       "the loose title beside the article",
     );
+    // An unlinked article and a loose document never share a prose editor.
+    const editors = () =>
+      view.querySelectorAll('.prose[contenteditable="true"]');
+    expect(editors()).toHaveLength(2);
+    await act(async () => titleField(view)?.focus());
+    expect(editors()).toHaveLength(2);
+    expect(view.querySelector(".mirror-prose")).toBeNull();
     await type(titleField(view), "Article unsaved");
     expect(looseField()?.value).toBe("Loose original");
     expect(services.find.search("Article unsaved")).toMatchObject({

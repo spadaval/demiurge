@@ -649,7 +649,7 @@ export function createTrash(input: TrashInput) {
     view,
     refresh,
     /** Editor and field keys held by a removal in progress or settling. */
-    suspended: suspended as Store<ReadonlySet<string>>,
+    suspended: suspended as Store<ReadonlySet<DraftKey>>,
     restoring: restoring as Store<ReadonlySet<string>>,
     removing: removing as Store<ReadonlySet<string>>,
     notice,

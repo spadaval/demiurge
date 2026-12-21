@@ -196,6 +196,44 @@ overwrite; Find does not replace/discard that editor and still checks ownership
 and version. No Find UI, live service/model, server, build, watcher, deployment,
 delegation, review, merge, push, other item or deferred record was touched.
 
+### Round 3 corrections
+
+I took over the two remaining draft identity checks after reproducing the
+Trash failure independently and confirming the split-pane case in Chromium.
+I also measured a delay when common phrases appeared near the end of many
+scenes with decomposed accents.
+
+- **2-wia3.2.** The public Trash store widened its keys to strings. Passing
+  a raw document ID let tools run on prose held for removal and blocked two
+  unrelated imported documents. The store now exposes `DraftKey` and the
+  tool guard checks `documentDraftKey(id)`. In the four-document trial
+  only the affected document refused work. Rollback released it.
+- **2-wia3.3.** The shell compared document IDs directly to article keys.
+  The same ID now goes through the document constructor for document tabs
+  and for pending and saved article links. An unlinked article still uses
+  its own key. In a 1,400-pixel Chromium split with an imported loose ID
+  equal to the article key, three focus checks each showed one editor
+  before the fix and two afterward. First save and reload preserved both
+  texts. Existing shared-editor and Scratchpad checks also passed.
+- **Paging.** Find ranks folded substrings before mapping offsets. In a
+  local Chromium trial, searching for “blue cove” near the end of 1,000
+  scenes with a decomposed accent took 185 and 179 ms on 09882107. A
+  trial of the new algorithm took 13 and 16 ms, processing offsets for
+  50 returned bodies. The 38-query fixture gave the same ordered results
+  on memory and IndexedDB. Timings vary by machine.
+
+All three regression checks failed on 09882107. The eight focused suites
+passed 414 tests after the changes. In `app`, `bun run check` passed
+TypeScript, Biome on 462 files and 4,370 tests across 167 files with
+257,801 assertions. The new regressions check behavior and the fields
+segmented, without timing thresholds. The full suite still emits React
+`act` warnings. The five changed cases passed separately without warnings.
+
+These checks cover local services and simulated browser input.
+The Find dialog belongs to worldcrafter-b8lv.
+Physical devices, Safari, live sync and deployed workers remain untested.
+The lead will settle the deferred findings after independent review.
+
 ### Responses
 
 - 1-lz4q.1: fixed in 6bffc5d676de8fda3c9aeb983260f21c3be06c57

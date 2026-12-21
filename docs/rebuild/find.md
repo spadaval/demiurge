@@ -67,8 +67,12 @@ old synthetic `article:kind:id` string directly. An imported document ID may
 itself look like either encoded key; it still denotes a separate document.
 These keys are memory-only and change no world-file or stored IDs. The article
 sheet and a raw view of its linked or pending document use the same article
-draft. Trash blockers, held field/editor views and manuscript title checkpoints
-use the same constructors. This preserves count/save and download safeguards.
+draft. For prose, the two panes share the document key once a link exists.
+Before then, an article without a document uses its article key. This keeps
+an unrelated loose document editable beside it. Document tools check the
+document key against Trash holds. A pending removal blocks work only on
+the affected prose. Title blockers and manuscript download checks also
+use the typed keys.
 
 Matching uses NFC normalization and locale-independent lowercase, with Greek
 final sigma treated as sigma. It searches literal substrings, including
@@ -134,11 +138,14 @@ The service deliberately does not own tabs, focus, keyboard or editor selection.
 
 Compiled text lives in memory. Unchanged body projections reuse a weak cache;
 metadata caches follow the current view. Each query scans selected in-memory
-fields, then builds excerpts only for the requested rows. It does not scan
-storage. Length-changing Unicode offsets use grapheme-aligned prefix checks,
-without allocating a character-sized index for a large manuscript. Local
-successful saves and typing retain the existing projection cache and storage
-read policy; activation and explicit Refresh perform a coherent read.
+fields for folded substrings. Ranking and pagination happen before mapping
+matches back to original graphemes and building excerpts. For example, a
+page of 50 hits needs offsets for 50 fields even if all 1,000 scenes match.
+Queries do not read storage. Length-changing Unicode offsets use prefix
+checks at grapheme boundaries, without allocating a character-sized index
+for a large manuscript. Successful local saves and typing retain the
+existing projection cache and storage read policy. Activation and explicit
+Refresh perform a coherent read.
 
 `src/find/text.test.ts` and `src/workspace/find.test.ts` cover literal matching,
 source offsets (including balanced case expansion/contraction and NFC

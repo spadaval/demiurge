@@ -204,7 +204,6 @@ export function createFind(writing: Writing) {
         const found: {
           page: WritingPage;
           field: Field;
-          match: TextMatch;
           rank: 0 | 1 | 2;
           order: number;
         }[] = [];
@@ -241,7 +240,6 @@ export function createFind(writing: Writing) {
           }
           let best: {
             field: (typeof fields)[number];
-            match: TextMatch;
             rank: 0 | 1 | 2;
           } | null = null;
           for (const field of fields) {
@@ -251,8 +249,9 @@ export function createFind(writing: Writing) {
                 : 1
               : 2;
             if (best && best.rank <= rank) continue;
-            const match = field.text.first(normalized);
-            if (match) best = { field, match, rank };
+            // Ranking needs only the folded substring. Mapping offsets back
+            // through Unicode normalization is for the visible page below.
+            if (field.text.folded.includes(normalized)) best = { field, rank };
           }
           if (!best) return;
           found.push({ page, ...best, order });
@@ -287,7 +286,9 @@ export function createFind(writing: Writing) {
             })),
           hits: found
             .slice(start, start + size)
-            .map(({ page, field, match, rank, order }) => {
+            .map(({ page, field, rank, order }) => {
+              const match = field.text.first(normalized);
+              if (!match) throw new Error("Ranked Find field lost its match");
               const title = page.metadata.names[0] || "Untitled";
               const where = locationOf(
                 page.page,

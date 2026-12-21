@@ -187,7 +187,9 @@ export async function createAppServices(
     talk,
     sidebar,
   });
-  documentWork.setBlocked((id) => trash.suspended.get().has(id));
+  documentWork.setBlocked((id) =>
+    trash.suspended.get().has(documentDraftKey(id)),
+  );
   registerTrashGuard(bible.storage, trash.prepare);
   const appUpdate =
     input.appUpdate ??
