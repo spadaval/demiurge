@@ -65,6 +65,7 @@ Move the follow-up `loadNext(id)` check inside `turn(...)` (matching `start()`) 
 ## Finding 3: Useful: Empty newly-created scene documents render a blank chapter prose section instead of "(not written yet)"
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in b0d1542 and verified by 2-wpv6. Chapter and scene context now share the unwritten label for empty and whitespace-only prose
 
 In `app/src/agent/context.ts` (lines 207–214), chapter prose falls back using nullish coalescing:
 
