@@ -425,6 +425,18 @@ export interface StorageAdapter {
     writes: readonly BatchWrite[],
   ): ResultAsync<SnapshotInfo[], StorageError>;
   /**
+   * Connected adapters retry the complete read/check/write operation once on
+   * storage failure, instead of replaying its prepared batch. `attempt` must
+   * use the supplied adapter for every storage operation, revalidate its
+   * authorization, and reconcile a possibly committed first attempt. It must
+   * not allocate new effect IDs on retry. This does not acquire a writer queue
+   * or provide a cross-tab transaction; the story store owns serialization.
+   * Refused before `attempt` runs in a read-only connection.
+   */
+  guardedWrite?<T, E extends { readonly kind: string }>(
+    attempt: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
+  ): ResultAsync<T, E | StorageError>;
+  /**
    * Every record in every collection, read as one consistent step: no write
    * lands part-way through. For the world file (`storage/world-file.ts`).
    */

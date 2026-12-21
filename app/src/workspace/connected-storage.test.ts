@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { errAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, type ResultAsync } from "neverthrow";
+import { failure } from "~/storage/internal";
 import { createMemoryStorage } from "~/storage/memory";
 import type {
   ReadOnlyError,
@@ -220,3 +221,59 @@ test("a read-only tab still lists tombstones", async () => {
     [{ key: "actor/mara", deletedAt: expect.any(Number) }],
   );
 });
+
+test("a reader refuses guarded writes before preparation and never reconnects", async () => {
+  const { backing, storage, reopened } = setup(true);
+  let prepared = false;
+  expect(
+    (
+      await storage.guardedWrite?.(() => {
+        prepared = true;
+        return okAsync(undefined);
+      })
+    )?._unsafeUnwrapErr(),
+  ).toEqual({
+    kind: "read_only",
+    operation: "save",
+    collection: "storyRecords",
+  });
+  expect(prepared).toBe(false);
+  expect(reopened()).toBe(0);
+  expect((await backing.storyRecords.list())._unsafeUnwrap()).toEqual([]);
+  backing.close();
+});
+
+for (const operation of ["save", "batch"] as const)
+  test(`an ordinary document ${operation} still retries once after reconnect`, async () => {
+    const backing = createMemoryStorage();
+    let failed = 0,
+      reopened = 0;
+    const fail = () => {
+      failed++;
+      return errAsync(failure({ operation: "save" }, new Error("closed")));
+    };
+    const connection = createStorageConnection(
+      {
+        ...backing,
+        close: () => {},
+        documents: { ...backing.documents, save: fail },
+        batch: fail,
+      },
+      () => {
+        reopened++;
+        return okAsync(backing);
+      },
+    );
+    const storage = createConnectedStorage(connection, false);
+    const result = await (operation === "save"
+      ? storage.documents.save(document)
+      : storage.batch([{ kind: "saveDocument", record: document }]));
+    expect(result.isOk()).toBe(true);
+    expect(failed).toBe(1);
+    expect(reopened).toBe(1);
+    expect((await storage.documents.load(document.id))._unsafeUnwrap()).toEqual(
+      document,
+    );
+    expect(connection.status.get()).toEqual({ kind: "open" });
+    connection.close();
+  });

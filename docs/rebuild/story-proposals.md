@@ -56,6 +56,28 @@ write preparation. Unrelated live edits retain the existing field guards.
 Headless ID-only decisions pin their current record before joining the queue;
 UI callers must supply the earlier displayed copy through the capability.
 
+Connected story transactions recover at the transaction boundary, rather than
+replaying a prepared batch. The original adapter's writer queue stays held
+while storage reopens. Preparation then reloads the canonical story, exact
+proposal and identities, and rechecks the active stored version and review
+lifetime. A closed or replaced review or changed scope/version refuses another
+write. Acceptance also rechecks target guards and effects. A still-valid
+pending decision can commit once.
+
+A storage failure is an uncertain outcome: the atomic batch may have committed
+before its acknowledgement was lost. Recovery reads the matching applied or
+declined proposal and returns that outcome without another batch. It preserves
+later story edits. If the review closed meanwhile, recovery can refuse the
+callback even though the first attempt committed; it never rolls that commit
+back. Reopening the review reads the saved outcome. A second storage failure
+stops automatic recovery and leaves a visible error; a deliberate retry starts
+with fresh checks. The saved inventory refresh remains inside the operation
+guard, and attempted story writes refresh the Bible after settlement, including
+uncertain failures. If that visible read also fails during the outage, a later
+settled guarded attempt retries it, even when reconciliation needs no new batch.
+A successful read clears the Bible error. No provider is needed for these
+decisions.
+
 Awaiting either decision includes refreshing the saved list and releasing
 the operation guard. An open pane showing the same proposal in the same
 version displays the outcome too. The initiating pane focuses the outcome
@@ -144,6 +166,46 @@ actually file new articles are guarded. Unrelated notes and folder renames
 survive; repairing a dangling folder does not invent a command dependency.
 The resulting field effects must match the review. Unrelated edits survive.
 Authoring timestamps are not field-conflict checks. Commands never remint IDs.
+
+`transactStory(storage, prepare, now, beforeCommit)` passes `prepare` a second
+argument: the adapter for that attempt. Use it for every collection read and
+any companion write; do not capture the outer connected adapter for those
+operations. The optional `StorageAdapter.guardedWrite` capability retries the
+whole callback once for storage failures. Adapters without it run once. A
+read-only connected adapter refuses before preparation. Unguarded collection
+writes, ordinary batches and document saves retain their existing single
+reopen/retry policy.
+
+Preparation can run again after either an aborted or committed attempt. It must
+revalidate the immutable reviewed change against the freshly loaded story and
+recognize its own durable outcome. Reserve effect IDs before joining the queue.
+Do not mint replacement IDs, infer authorship from matching field values, make
+provider calls or enqueue story work inside preparation. Without an unambiguous
+saved outcome, refuse an uncertain collision and let the writer inspect the
+saved record. A future Bookkeeping approval must supply that reconciliation;
+this hook alone does not make a producer idempotent.
+
+Staging reserves its run ID before joining the queue and pins its initial
+proposal, story identities and active prose when first prepared. Reopen retains
+that frozen snapshot even if the initial batch did not commit. An exact saved
+initial record reconciles a lost acknowledgement; exclusive runs still check
+for any other outstanding or unsupported review. Each later staging transition
+pins its last confirmed predecessor and intended successor. It writes only over
+that exact collecting predecessor, or returns the exact committed successor
+without another batch. A changed same-ID record is refused, including at an
+identical clock. This covers request saves, collected answers, pending, failed,
+cancelled and the size-limit fallback. Providers run outside preparation, so
+storage recovery never resends a request. Stop or Pause before publication ends
+collection; a signal arriving after pending was durably published leaves that
+review available and cannot rewrite the committed outcome.
+
+`beforeCommit` is a synchronous live-state check for unfinished editor fields,
+source content, active alternatives or departed controls. It runs after
+preparation and again after asynchronous story-write preparation, immediately
+before the batch, on both initial and reopened attempts. Returning an error
+prevents that attempt's batch. It cannot undo an earlier committed attempt.
+Use the app's watched Bible adapter to retain normal story notifications and
+the producer's operation guard through settlement and refresh.
 
 Stored story envelopes keep their original strict shape: `id`, `kind`, `data`
 and `updatedAt`. Identity tokens live in separate inert `agentRecords` of kind
