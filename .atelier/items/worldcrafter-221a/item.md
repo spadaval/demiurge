@@ -95,3 +95,7 @@ Isolated Chromium trials used simulated responses at 320, 860 and 1,400 pixels. 
 Across those widths, 18 imported subject and context cases and nine tool-history cases checked removed, restored and unrelated material. A removal followed by a list call in one response saved the removal, showed the skipped call before and after reload, and retained the refused follow-up in the composer. No physical phone, live provider, live sync or deployed service worker was tested.
 
 The final app check with NODE_OPTIONS=--max-old-space-size=4096 passed TypeScript, Biome on 400 files and all 3,025 tests across 140 files. The focused retry and topic suites passed 95 tests. React act warnings remain in other app fixtures.
+
+### Responses
+
+- 1-5j0l.1: fixed in e693ba8644a6b5d84bafcbc98176da5683273b5a
