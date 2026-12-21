@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-vfow
 title: Keep the first letter in place and track passage anchors without opening tools
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Afea14243-1bf8-4ff6-9b4f-7c2edb33c10f%3Adelegate-task%3A116ade2c-c884-4007-babd-fc10099bfb63
 ready: null
 trivial: null
 caused_by: null
