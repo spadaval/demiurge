@@ -1,7 +1,10 @@
 /** Payload version boundaries shared by JSON, Git and both sync peers. */
 
-import { agentScopeProblem } from "../agent/scope";
+import { agentScopeProblem, scratchpadScopeMismatch } from "../agent/scope";
 import { topicScopeShapeProblem } from "../talk/records";
+
+const newScope = (scope: Record<string, unknown>) =>
+  scope.kind === "chapter" || scope.kind === "scratchpad";
 
 const object = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
@@ -11,19 +14,19 @@ export function needsDiscussionV6(kind: string, data: unknown): boolean {
   if (!object(data)) return false;
   return (
     data.version === 2 ||
-    (object(data.scope) && data.scope.kind === "chapter") ||
+    (object(data.scope) && newScope(data.scope)) ||
     (object(data.pending) &&
       object(data.pending.context) &&
       object(data.pending.context.packet) &&
       object(data.pending.context.packet.scope) &&
-      data.pending.context.packet.scope.kind === "chapter") ||
+      newScope(data.pending.context.packet.scope)) ||
     (Array.isArray(data.runs) &&
       data.runs.some(
         (r) =>
           object(r) &&
           object(r.context) &&
           object(r.context.scope) &&
-          r.context.scope.kind === "chapter",
+          newScope(r.context.scope),
       ))
   );
 }
@@ -50,7 +53,8 @@ export function discussionVersionProblem(
     object(data.pending) &&
     object(data.pending.context) &&
     object(data.pending.context.packet) &&
-    agentScopeProblem(data.pending.context.packet.scope, version)
+    (agentScopeProblem(data.pending.context.packet.scope, version) ||
+      scratchpadScopeMismatch(data.scope, data.pending.context.packet.scope))
   )
     return "invalid pending context scope";
   if (
@@ -59,7 +63,8 @@ export function discussionVersionProblem(
       (r) =>
         object(r) &&
         object(r.context) &&
-        agentScopeProblem(r.context.scope, version),
+        (agentScopeProblem(r.context.scope, version) ||
+          scratchpadScopeMismatch(data.scope, r.context.scope)),
     )
   )
     return "invalid run context scope";

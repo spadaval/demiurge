@@ -24,12 +24,32 @@ Start an anchored discussion from the Scratchpad with a deliberate choice of a p
 
 ## Done when
 
-- [ ] Reuse the input preview and excerpt capture from worldcrafter-cpz8 with the scope handling from worldcrafter-6fs0. Keep replies tied to the original excerpt. Show the history they send. A different excerpt starts a separate thread.
-- [ ] Test a selection after a whole-page discussion, edits during a reply, lost focus, Stop, retry, reload and two panes. Inspect requests, logs and profile defaults for text outside the chosen excerpt. Do not expose Scratchpad prose to any other scope.
-- [ ] Check saved tabs, old sessions, scope validation, import, Versions, read-only access and keyboard and touch controls. Update PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md.
-- [ ] Extend the new scope readers and v6 format checks to Scratchpad topics and sessions. Verify old files, mixed histories and the explicit excerpt after reload.
-- [ ] Run `bun run check` in app.
+- [x] Reuse the input preview and excerpt capture from worldcrafter-cpz8 with the scope handling from worldcrafter-6fs0. Keep replies tied to the original excerpt. Show the history they send. A different excerpt starts a separate thread.
+- [x] Test a selection after a whole-page discussion, edits during a reply, lost focus, Stop, retry, reload and two panes. Inspect requests, logs and profile defaults for text outside the chosen excerpt. Do not expose Scratchpad prose to any other scope.
+- [x] Check saved tabs, old sessions, scope validation, import, Versions, read-only access and keyboard and touch controls. Update PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md.
+- [x] Extend the new scope readers and v6 format checks to Scratchpad topics and sessions. Verify old files, mixed histories and the explicit excerpt after reload.
+- [x] Run `bun run check` in app.
 
 ## Scope
 
 Scratchpad discussion launch, scope, excerpt and request history. Reuse the existing provider and proposal policy. No new authority to edit the story.
+
+## Report
+
+Scratchpad discussions now send only the writer's captured choice. Discuss selection and Discuss whole page reuse Process's exact range capture and shared full-text preview, then open a first-question composer beside the pad. Saved Scratchpad discussions lists existing topics without manufacturing a disclosure from a URL or document ID. A different excerpt starts a fresh session; unfinished questions and request edits keep their first choice across panes until sent or discarded.
+
+The v2 topic and live session store `{ kind: "scratchpad", choice, excerpt }`. Context assembly uses that saved text directly and never opens the pad. Replies, Stop, retry, reload, JSON import and Versions restoration retain the original excerpt after later writing. History accompanying sends shows the saved provider messages, including replies and tool results. The existing Context slip, inline rename after first send, ordinary mutation/approval policy, Process review contract and two-place workspace remain in use.
+
+Topic/session readers, pending/run packet readers and device/Worker sync validation reject implicit, empty, unsupported-version or mismatched excerpt scopes. Scratchpad scopes require v6 World files. Earlier JSON files and v1 scopes remain readable, and Git reads mixed v3–v6 histories, including v5 Trash, while rejecting downgraded manifests hiding the new records. PRODUCT.md, DESIGN.md and docs/rebuild/talk-pages.md describe the behavior and update requirement for syncing devices.
+
+Validation:
+
+- `NODE_OPTIONS=--max-old-space-size=4096 bun run check` in app passed: typecheck, Biome and 3,146 tests across 143 files, zero failures. The suite still prints React act warnings; none were suppressed. The focused tests below print no such warnings.
+- Final preview whitespace and grid-column styles passed Biome, then `bun test src/talk/scratchpad.test.ts src/storage/discussion-version.test.ts src/app/scratchpad.app.test.tsx` passed 75 tests, 1,002 assertions.
+- On memory and IndexedDB, injected failures before and after the question, run, response step and reply attachment commits, on first and later sends. Reopen never sends; retry leaves one question and answer per turn. Stop discards a late response and retries the original excerpt after continued typing.
+- Inspected simulated requests, saved session/step logs and profile prompt defaults. A selection after a whole-page discussion excludes the earlier page and answer; later pad edits never enter its requests or saved history. Ordinary tool results appear in the history preview and ordinary mutation policy still applies. World context excludes the pad.
+- App tests at 320, 860 and 1,600px cover toolbar blur, exact selection preview, configured model, shared draft protection, Ctrl+Enter, rename during a held response, saved topic tabs, reload, follow-up history and read-only capture controls. Native capture buttons and history disclosures keep 44px targets; no new pointer-only control was added. Versions and world departure continue guarding unsent questions and running replies.
+- JSON round trips preserve the explicit excerpt; sync validation rejects invalid scopes; mixed Git histories retain older formats and reject lower manifests hiding new records. An actual IndexedDB Versions checkout restores the earlier excerpt and conversation, and a follow-up still excludes unchosen and later pad text.
+- `git diff --check` and `atelier check` passed before staging. The staged scope is this item, its implementation/tests and the three required product documents.
+
+Limits: these are simulated-provider and happy-dom trials. Chromium layout/focus and physical touch trials, independent review and merge belong to the parent agent. No dev server, watch, build, live provider/service change, deployment, delegation, review, merge or push was performed. Local tests do not establish remote delivery, cross-device sync convergence or behavior of an older device receiving new scopes; every syncing device needs the updated app.

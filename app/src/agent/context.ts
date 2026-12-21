@@ -43,7 +43,7 @@ import {
 import { type StoredProse, storedProse } from "../story/stored-prose";
 import { type Ref, refExists, resolveRef, type Story } from "../story/story";
 
-import type { AgentScope } from "./scope";
+import { type AgentScope, agentScopeProblem } from "./scope";
 
 export type { AgentScope } from "./scope";
 
@@ -89,6 +89,19 @@ export function buildContextPacket(
   scope: AgentScope,
   options: PacketOptions = {},
 ): ResultAsync<ContextPacket, ContextError> {
+  // The stored excerpt is the entire source. Never open the pad, even on retry.
+  if (scope.kind === "scratchpad") {
+    const problem = agentScopeProblem(scope, 2);
+    return problem
+      ? errAsync({ kind: "invalid_scope", message: problem })
+      : okAsync({
+          scope: structuredClone(scope),
+          sources: [],
+          sections: [
+            { title: "Chosen Scratchpad text", lines: [scope.excerpt] },
+          ],
+        });
+  }
   return loadStory(storage)
     .map(activeStory)
     .mapErr((error): ContextError => error)
@@ -132,6 +145,10 @@ export function scopeProblem(
     kind: "invalid_scope",
     message,
   });
+  if (scope.kind === "scratchpad") {
+    const problem = agentScopeProblem(scope, 2);
+    return problem ? invalid(problem) : undefined;
+  }
   if (scope.kind === "chapter")
     return story.chapters.some((c) => c.id === scope.chapter)
       ? undefined
@@ -166,6 +183,8 @@ export function sectionText({ title, lines }: ContextSection): string {
 
 export function scopeName(scope: AgentScope): string {
   switch (scope.kind) {
+    case "scratchpad":
+      return "chosen Scratchpad excerpt";
     case "world":
       return "the whole story";
     case "chapter":
@@ -191,6 +210,8 @@ function sections(
   findings: readonly Contradiction[],
 ): ContextSection[] {
   switch (scope.kind) {
+    case "scratchpad":
+      return [{ title: "Chosen Scratchpad text", lines: [scope.excerpt] }];
     case "chapter": {
       const chapter = story.chapters.find((c) => c.id === scope.chapter);
       return [
@@ -324,6 +345,7 @@ function contextSources(
   scope: AgentScope,
   findings: readonly Contradiction[],
 ): string[] {
+  if (scope.kind === "scratchpad") return [];
   const refs = new Set<string>();
   const add = (ref: Ref) => refs.add(formatRef(ref));
   if (scope.kind === "record") {

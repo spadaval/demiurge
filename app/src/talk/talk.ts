@@ -1,3 +1,4 @@
+import { sameAgentScope } from "../agent/scope";
 /**
  * Talk pages as typed commands: start a topic, take a turn in it, resolve,
  * archive or reopen it, rename it, and raise one as a model. The model's
@@ -20,7 +21,6 @@ import {
 } from "neverthrow";
 import {
   type AgentScope,
-  scopeName as agentScopeName,
   buildContextPacket,
   type ContextPacket,
   packetText,
@@ -191,6 +191,7 @@ export type NextTurnRequest = {
   /** The profile's sampler with the talk binding's laid over it. */
   profileSampler: Sampler;
   packet: ContextPacket;
+  history: readonly ChatMessage[];
 };
 
 /** A topic not stored yet: its title and scope, as the writer has them. */
@@ -802,13 +803,23 @@ export function createTalk(options: TalkOptions): Talk {
     if (loaded.isErr()) return err(loaded.error);
     const story = activeStory(loaded.value);
     const problem = topicScopeProblem(story, topic.scope);
-    if (
-      packet &&
-      agentScopeName(agentScope(topic.scope)) !== agentScopeName(packet.scope)
-    )
+    if (packet && !sameAgentScope(agentScope(topic.scope), packet.scope))
       return err({
         kind: "invalid_scope",
         message: "The request context belongs to a different subject.",
+      });
+    if (
+      session &&
+      (!sameAgentScope(agentScope(topic.scope), session.scope) ||
+        (topic.scope.kind === "scratchpad" &&
+          session.runs.some(
+            (r) => !sameAgentScope(session.scope, r.context.scope),
+          )))
+    )
+      return err({
+        kind: "invalid_scope",
+        message:
+          "The saved conversation belongs to a different excerpt or subject. Start a separate discussion.",
       });
     if (problem)
       return err({
@@ -1202,6 +1213,15 @@ export function createTalk(options: TalkOptions): Talk {
             stored.value?.session ?? topicSessionId(id),
           );
           if (session.isErr()) return err(session.error);
+          if (
+            session.value &&
+            !sameAgentScope(agentScope(topic.scope), session.value.scope)
+          )
+            return err({
+              kind: "invalid_scope",
+              message:
+                "The saved conversation belongs to a different subject or excerpt. Start a separate discussion.",
+            });
           let start: {
             systemPrompt: string;
             model?: string;
@@ -1249,6 +1269,8 @@ export function createTalk(options: TalkOptions): Talk {
             sampler: start.sampler ?? {},
             profileSampler: mergeSampler(profile.sampler, bound ?? {}),
             packet: packet.value,
+            history:
+              session.value?.messages.filter((m) => m.role !== "system") ?? [],
           });
         })(),
       ),

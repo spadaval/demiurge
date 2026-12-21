@@ -1,5 +1,6 @@
 .scratchpad-process,
-.process-preview {
+.process-preview,
+.scratchpad-input-preview {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -10,7 +11,8 @@
   border-block: 1px solid var(--rule);
   padding-block: 1rem;
 }
-.process-preview blockquote {
+.process-preview blockquote,
+.scratchpad-input-preview blockquote {
   margin-inline: 0;
   padding-inline-start: 1rem;
   border-inline-start: 1px solid var(--rule-strong);
@@ -30,4 +32,8 @@
 .scratchpad-process :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+.composer-entry > .scratchpad-history {
+  grid-column: 1;
 }

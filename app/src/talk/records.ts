@@ -22,7 +22,12 @@ import {
   type ResultAsync,
 } from "neverthrow";
 import type { ContextPacket } from "../agent/context";
-import { agentScopeProblem } from "../agent/scope";
+import {
+  agentScopeProblem,
+  type ScratchpadScope,
+  scratchpadScopeMismatch,
+  scratchpadScopeProblem,
+} from "../agent/scope";
 import type { Sampler } from "../llm/types";
 import type {
   JsonValue,
@@ -33,10 +38,11 @@ import type {
 
 export const TALK_RECORD_VERSION = 1;
 export const topicVersion = (scope: TopicScope): 1 | 2 =>
-  scope.kind === "chapter" ? 2 : 1;
+  scope.kind === "chapter" || scope.kind === "scratchpad" ? 2 : 1;
 
 /** What a topic is about. Scenes and records are named as the bible names them. */
 export type TopicScope =
+  | ScratchpadScope
   | { kind: "chapter"; chapter: string }
   | { kind: "world" }
   | { kind: "scene"; scene: string }
@@ -224,6 +230,10 @@ export function topicScopeShapeProblem(
 ): string | undefined {
   if (!isObject(value)) return "no scope";
   switch (value.kind) {
+    case "scratchpad":
+      return version === 2
+        ? scratchpadScopeProblem(value)
+        : "invalid Scratchpad scope version";
     case "chapter":
       return version === 2 &&
         isString(value.chapter) &&
@@ -325,6 +335,7 @@ export function readTopic(
       !isObject(p.context.packet) ||
       !Array.isArray(p.context.packet.sections) ||
       agentScopeProblem(p.context.packet.scope, data.version) !== undefined ||
+      scratchpadScopeMismatch(data.scope, p.context.packet.scope) ||
       !p.context.packet.sections.every(
         (s) =>
           isObject(s) &&

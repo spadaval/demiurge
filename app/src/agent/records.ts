@@ -33,7 +33,7 @@ import type { StoryToolResult } from "../story/tools";
 import type { AgentScope, ContextPacket } from "./context";
 import { AGENT_ROLES, type AgentRole } from "./profiles";
 
-import { agentScopeProblem } from "./scope";
+import { agentScopeProblem, scratchpadScopeMismatch } from "./scope";
 
 export const AGENT_RECORD_VERSION = 1;
 
@@ -258,7 +258,8 @@ export function readSession(
       (run) =>
         !isObject(run) ||
         !isObject(run.context) ||
-        agentScopeProblem(run.context.scope, data.version) !== undefined,
+        agentScopeProblem(run.context.scope, data.version) !== undefined ||
+        scratchpadScopeMismatch(data.scope, run.context.scope),
     )
   )
     return invalid("invalid run context scope");
