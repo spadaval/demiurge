@@ -46,7 +46,7 @@ import {
  * Scratchpad prose as a draft when they cannot read its owner.
  * 8: Index story records by kind. Earlier builds cannot hide prose in Trash.
  */
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
 const REVISIONS = "revisions";
 const OBJECTS = "gitObjects";
 
@@ -175,6 +175,7 @@ export function upgrade(
     db.createObjectStore(REVISIONS);
     db.createObjectStore(OBJECTS);
   }
+  // v9 fences older writers from the new v2 discussion scopes. No stores change.
   if (step(8)) {
     if (!transaction)
       throw Error("The story index requires the upgrade transaction");

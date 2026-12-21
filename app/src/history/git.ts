@@ -19,7 +19,6 @@ import {
   checkStoredRecord,
   parseWorldFile,
   WORLD_FILE_FORMAT,
-  WORLD_FILE_VERSION,
   worldFileVersion,
 } from "~/storage/world-file";
 
@@ -202,9 +201,8 @@ export async function readWorld(
         !("format" in manifest) ||
         manifest.format !== WORLD_FILE_FORMAT ||
         !("version" in manifest) ||
-        (manifest.version !== 3 &&
-          manifest.version !== 4 &&
-          manifest.version !== WORLD_FILE_VERSION)
+        typeof manifest.version !== "number" ||
+        ![3, 4, 5, 6].includes(manifest.version)
       )
         throw new Error("Unsupported World manifest");
       version = manifest.version;

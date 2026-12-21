@@ -1,3 +1,4 @@
+import { err, ok } from "neverthrow";
 import { createAgentDefaultsStore } from "~/agent/defaults";
 import { createProviderStore } from "~/generate/providers";
 import { createLayerStore } from "~/layers/state";
@@ -82,6 +83,21 @@ export async function createAppServices(
   // the model changes shows in open scenes and the World inspector at once.
   const talk = createAppTalk({
     storage: bible.storage,
+    async beforeContext() {
+      await workspace.flushAll();
+      if (
+        articleDrafts.hasUnsavedChanges() ||
+        [...workspace.loaded.get()].some((id) =>
+          workspace.session(id)?.hasUnsavedChanges(),
+        )
+      )
+        return err({
+          kind: "invalid_scope",
+          message:
+            "Save the current writing before preparing this discussion. Your question is kept.",
+        });
+      return ok(undefined);
+    },
     profile: agent,
     defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
     readOnly: workspace.readOnly,

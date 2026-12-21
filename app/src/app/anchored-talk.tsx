@@ -33,7 +33,7 @@ import { isSheetTab } from "~/workspace/tabs";
 import { isArticleSubject } from "./article-drafts";
 import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
-import { talkTab, topicTab, worldTabAt } from "./tab-routes";
+import { containerOfTab, talkTab, topicTab, worldTabAt } from "./tab-routes";
 
 /** Shows a topic's sheet in its tab, opening the tab if it is closed. */
 export function useShowTopic() {
@@ -131,6 +131,11 @@ export function useTalkTarget(tab: string | null): TopicTarget | null {
   const state = useStore(bible.state);
   if (tab === null || state.kind !== "ready") return null;
   const { story } = state;
+  const container = containerOfTab(tab);
+  if (container?.kind === "chapter")
+    return story.chapters.some((c) => c.id === container.id)
+      ? { kind: "chapter", chapter: container.id }
+      : null;
   const at = worldTabAt(tab);
   if (at === null) {
     if (isSheetTab(tab)) return null;

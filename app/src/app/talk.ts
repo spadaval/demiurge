@@ -6,7 +6,7 @@ import { activeStory } from "~/story/trash";
  * are `talk/talk.ts`'s; this keeps what the views read in stores.
  */
 
-import { err, ok, type Result, ResultAsync } from "neverthrow";
+import { err, ok, type Result } from "neverthrow";
 import type { AgentDefaultsStore } from "~/agent/defaults";
 import { type AgentTurn, sessionTurns } from "~/agent/inspect";
 import type { NextTurnEdits } from "~/agent/next-turn";
@@ -44,6 +44,7 @@ import {
   describeTalkError,
   type Talk,
   type TalkError,
+  type TalkOptions,
   type TopicView,
   type TurnOptions,
   type TurnOutcome,
@@ -96,6 +97,7 @@ export type NextTurn =
   | { kind: "problem"; message: string };
 
 export interface AppTalkOptions {
+  readonly beforeContext?: TalkOptions["beforeContext"];
   /** The workspace's connected storage. */
   readonly storage: StorageAdapter;
   readonly profile: ProfileStore;
@@ -236,6 +238,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const newId = options.newId ?? (() => crypto.randomUUID());
   const talk: Talk = createTalk({
     storage,
+    ...(options.beforeContext ? { beforeContext: options.beforeContext } : {}),
     defaults: options.defaults,
     model: () => {
       const current = profile.get();
@@ -364,6 +367,25 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     return edits.isErr()
       ? err(`The next turn's request can't be sent: ${edits.error}`)
       : ok(edits.value);
+  }
+
+  // Run inside turn's lock. Take only the question that was sent before
+  // refreshing a preview so typing during that read belongs to the next turn.
+  async function prepareMessage(id: string, title?: string) {
+    setUnsent(id, { text: "" });
+    if (nextTurns.get().has(id) && !(await loadNext(id, title)))
+      return err({
+        kind: "invalid_scope" as const,
+        message:
+          "The discussion request could not be refreshed. Your message and request edits are kept. Try again when its context can be read.",
+      });
+    const edits = editsFor(id);
+    if (edits.isErr())
+      return err({ kind: "invalid_scope" as const, message: edits.error });
+    return ok({
+      submitted: nextTurns.get().get(id),
+      options: edits.value ? { edits: edits.value } : {},
+    });
   }
 
   // The composer stays editable during a send. A refusal returns both
@@ -496,7 +518,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   /** Runs a turn command, showing its progress, and records what it came to. */
   async function turn(
     id: string,
-    command: (run: TurnOptions) => ResultAsync<TurnOutcome, TalkError>,
+    command: (run: TurnOptions) => PromiseLike<Result<TurnOutcome, TalkError>>,
     message: string | null = null,
   ): Promise<boolean> {
     if (running.get().has(id)) return false;
@@ -638,7 +660,6 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       const scope = drafts.get().get(id);
       if (scope === undefined) return false;
       let submitted = nextTurns.get().get(id);
-      let consumed = false;
       let announced = false;
       const announce = () => {
         if (announced) return;
@@ -650,48 +671,33 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       // Lock before asynchronous request preparation, including rapid Send.
       const done = await turn(
         id,
-        (run) =>
-          new ResultAsync(
-            (async () => {
-              setUnsent(id, { text: "" });
-              consumed = true;
-              if (nextTurns.get().has(id) && !(await loadNext(id, title)))
-                return err({
-                  kind: "invalid_scope" as const,
-                  message:
-                    "The discussion request could not be refreshed. Your message and request edits are kept. Try again when its context can be read.",
+        async (run) => {
+          const prepared = await prepareMessage(id, title);
+          if (prepared.isErr()) return err(prepared.error);
+          submitted = prepared.value.submitted;
+          return talk.start(
+            { id, title, scope, message },
+            {
+              ...run,
+              ...prepared.value.options,
+              onStored(topic, question) {
+                setIn(views, id, {
+                  topic,
+                  messages: [question],
+                  stop: null,
                 });
-              submitted = nextTurns.get().get(id);
-              const edits = editsFor(id);
-              if (edits.isErr())
-                return err({
-                  kind: "invalid_scope" as const,
-                  message: edits.error,
-                });
-              return talk.start(
-                { id, title, scope, message },
-                {
-                  ...run,
-                  ...(edits.value ? { edits: edits.value } : {}),
-                  onStored(topic, question) {
-                    setIn(views, id, {
-                      topic,
-                      messages: [question],
-                      stop: null,
-                    });
-                    topics.set([
-                      topic,
-                      ...topics.get().filter((other) => other.id !== id),
-                    ]);
-                    setIn(drafts, id, undefined);
-                    setUnsent(id, { title: "" });
-                    nextAfter(id, submitted);
-                    announce();
-                  },
-                },
-              );
-            })(),
-          ),
+                topics.set([
+                  topic,
+                  ...topics.get().filter((other) => other.id !== id),
+                ]);
+                setIn(drafts, id, undefined);
+                setUnsent(id, { title: "" });
+                nextAfter(id, submitted);
+                announce();
+              },
+            },
+          );
+        },
         message,
       );
       if (
@@ -705,7 +711,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         // Newer message text, request edits and rename drafts stay theirs.
       } else {
         // Nothing was stored: the writer's text stays theirs to send.
-        if (consumed) restoreQuestion(id, message);
+        restoreQuestion(id, message);
       }
       return done;
     },
@@ -713,20 +719,15 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       if (running.get().has(id)) return false;
       const sent = () => views.get().get(id)?.topic.messages ?? 0;
       const before = sent();
-      const submitted = nextTurns.get().get(id);
-      const edits = editsFor(id);
-      if (edits.isErr()) {
-        setIn(errors, id, edits.error);
-        return false;
-      }
-      setUnsent(id, { text: "" });
+      let submitted: NextTurn | undefined;
       const done = await turn(
         id,
-        (run) =>
-          talk.send(id, message, {
-            ...run,
-            ...(edits.value ? { edits: edits.value } : {}),
-          }),
+        async (run) => {
+          const prepared = await prepareMessage(id);
+          if (prepared.isErr()) return err(prepared.error);
+          submitted = prepared.value.submitted;
+          return talk.send(id, message, { ...run, ...prepared.value.options });
+        },
         message,
       );
       // Not stored: the writer's text and edits stay theirs to send.
