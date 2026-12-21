@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-pdd6
 title: Count written words without counting Markdown syntax
-status: open
+status: building
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A20bc2067-062f-41d5-b5e3-b387e27358dd%3Adelegate-task%3A1ce9bb23-ba62-430e-b4ea-9cccf29dd2d2
 ready: null
 trivial: null
 caused_by: null
