@@ -43,6 +43,19 @@ The owner delegated implementation of the [authoring brief](../../../docs/shapin
 
 ## Result
 
+A writer can turn a Scratchpad excerpt into linked story changes, review them offline and accept or decline the set. Discussions open on the writing itself. All ten items reached master. An independent checkpoint verified all six criteria at 8c324a9 and repeated the full app check.
+
+- **Interrupted edits.** In memory and simulated IndexedDB, a failed commit left the story unchanged and recorded no answer. A retry applied the edit once. Losing the acknowledgement after commit left one answer, and resuming preserved a writer's later rename. Four older logs with uncertain completion refused automatic execution. The suite also checked simultaneous runners, recorded replay and conflicting execution IDs.
+- **Review.** Out-of-order calls produced a linked person, group, membership, fact and drive. Accept saved the five changes together. Decline saved none. The suite covered cycles, missing references, stale fields, unrelated changes, Trash and repeated acceptance. JSON and Git round trips preserved pending and applied reviews. The live runner could not resume a proposal as a session. All nine keyboard trials reopened a decided review without another decision button.
+- **Process.** After declining a whole page and forcing collection to fail, the writer chose text across two blocks. The new request included the selection and excluded the surrounding text. Acceptance left the original pad unchanged. A discussion of the excerpt and one of the new article kept separate histories. Tests also covered Stop, retry, a lost selection, typing through completion and reload.
+- **Conversations.** The first question supplied the title. Renaming during a held reply kept the same link, and resolving or archiving during a title save preserved both changes through reload. Across 24 interruptions on the two adapters, recovery left one saved question and reply per turn. Four cases needed a second provider call when the first answer failed to commit. Local recovery cannot guarantee single delivery to a model. The suite also exercised deliberate repetition, edited requests and earlier prompts.
+- **Context and navigation.** Inspected simulated requests for articles and a chapter with a slash and Unicode in its ID. Its scenes followed telling order, including the unwritten scene. A failed article save kept the question and sent nothing. Seven old links survived the upgrade. Resolving one raised discussion cleared its badge and left the retained contradiction accessible in Continuity. Back opened the topic in the focused pane and kept the other pane's Scratchpad text.
+- **Checks.** Each merge passed its check. On master, TypeScript, Biome and all 3,163 tests across 143 files passed. The suite exercised Versions, departure and automatic checkpoints during pending work. Chromium at 320, 860 and 1,400 pixels covered keyboard use, recovery, read-only tabs, separate worlds and split panes where available. PRODUCT.md and DESIGN.md describe the shipped interactions.
+
+The ten items took 23 review rounds. The median time from starting a review to its verdict was 6 minutes 9 seconds. Four new findings appeared after the first rounds. All were resolved. The existing React test warnings remain tracked in worldcrafter-d93c.
+
+The owner can judge whether the review shows enough detail before expanding a change, how easy it is to discover the two Scratchpad actions and whether the lists below the Discussions composer are easy to find on a phone. Ordinary discussion tools retain their existing permissions pending the owner's decision. These checks used local data and simulated models. They do not verify physical phones, Safari, deployed service workers, live models or cross-device sync.
+
 ## Plan responses
 
 - 1-ttkm.1: fixed in 413ae963abc312ba894f2e297d1bdf1471d4ebcc
