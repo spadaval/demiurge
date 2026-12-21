@@ -6,7 +6,7 @@ import { activeStory } from "~/story/trash";
  * are `talk/talk.ts`'s; this keeps what the views read in stores.
  */
 
-import { err, ok, type Result, type ResultAsync } from "neverthrow";
+import { err, ok, type Result, ResultAsync } from "neverthrow";
 import type { AgentDefaultsStore } from "~/agent/defaults";
 import { type AgentTurn, sessionTurns } from "~/agent/inspect";
 import type { NextTurnEdits } from "~/agent/next-turn";
@@ -32,7 +32,13 @@ import type {
   TopicStatus,
   TurnCall,
 } from "~/talk/records";
-import { passageStale, sameScope } from "~/talk/scope";
+import {
+  discussionSubject,
+  findTopicPrompt,
+  firstMessageTitle,
+  passageStale,
+  sameScope,
+} from "~/talk/scope";
 import {
   createTalk,
   describeTalkError,
@@ -65,6 +71,7 @@ export interface RunningTurn {
 /** A topic's unsent writing. */
 export interface Unsent {
   readonly title: string;
+  readonly renaming?: boolean;
   readonly text: string;
 }
 
@@ -115,10 +122,15 @@ export interface AppTalk {
   readonly story: Store<Story | null>;
   /** Topics opened with "New topic" and not sent yet, by ID: their scope. */
   readonly drafts: Store<ReadonlyMap<string, TopicScope>>;
+  /** One in-memory composer per durable subject route. */
+  readonly composers: Store<ReadonlyMap<string, string>>;
+  /** Missing topic IDs are distinguished from failed reads. */
+  readonly missing: Store<ReadonlySet<string>>;
+  readonly readErrors: Store<ReadonlyMap<string, string>>;
   /**
-   * What the writer has typed and not sent, by topic: a new topic's title
-   * and the composer's text. Kept while the topic's tab is open, so moving
-   * to another tab and back loses nothing; never stored.
+   * Unsent messages and inline renames, kept for this world session across
+   * tabs and panes. Closing a subject tab preserves its draft; explicit
+   * discard clears it. Never stored.
    */
   readonly unsent: Store<ReadonlyMap<string, Unsent>>;
   setUnsent(id: string, change: Partial<Unsent>): void;
@@ -147,7 +159,12 @@ export interface AppTalk {
    */
   discardDraft(id: string): void;
   /** Stores a drafted topic with its first message and runs the model's turn. */
-  start(id: string, title: string, message: string): Promise<boolean>;
+  start(
+    id: string,
+    title: string,
+    message: string,
+    onStored?: () => void,
+  ): Promise<boolean>;
   send(id: string, message: string): Promise<boolean>;
   /** Tries a stopped turn again. */
   resume(id: string): Promise<void>;
@@ -238,6 +255,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const topics = createStore<readonly Topic[]>([]);
   const story = createStore<Story | null>(null);
   const drafts = createStore<ReadonlyMap<string, TopicScope>>(new Map());
+  const composers = createStore<ReadonlyMap<string, string>>(new Map());
+  const missing = createStore<ReadonlySet<string>>(new Set());
+  const readErrors = createStore<ReadonlyMap<string, string>>(new Map());
   const views = createStore<ReadonlyMap<string, TopicView>>(new Map());
   const running = createStore<ReadonlyMap<string, RunningTurn>>(new Map());
   const errors = createStore<ReadonlyMap<string, string>>(new Map());
@@ -245,11 +265,11 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   const setUnsent = (id: string, change: Partial<Unsent>) => {
     const before = unsent.get().get(id) ?? NOTHING_UNSENT;
     setIn(unsent, id, { ...before, ...change });
-    // A new topic's prompt names its title.
+    // A new topic's prompt follows its first question.
     if (
-      change.title !== undefined &&
-      change.title !== before.title &&
+      (change.text !== undefined || change.title !== undefined) &&
       drafts.get().has(id) &&
+      !running.get().has(id) &&
       nextTurns.get().has(id)
     ) {
       void loadNext(id);
@@ -266,7 +286,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
    * Reads topic `id`'s next turn again, keeping the writer's edits. A new
    * topic is read with its scope and the title typed so far.
    */
-  async function loadNext(id: string) {
+  async function loadNext(id: string, title?: string): Promise<boolean> {
     const read = (nextReads.get(id) ?? 0) + 1;
     nextReads.set(id, read);
     const scope = drafts.get().get(id);
@@ -274,18 +294,22 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       id,
       scope === undefined
         ? undefined
-        : { title: unsent.get().get(id)?.title ?? "", scope },
+        : {
+            title: title ?? firstMessageTitle(unsent.get().get(id)?.text ?? ""),
+            scope,
+          },
     );
     const current = profile.get();
-    if (nextReads.get(id) !== read) return;
+    if (nextReads.get(id) !== read) return false;
     if (request.isErr() || current === null) {
-      setIn(nextTurns, id, {
-        kind: "problem",
-        message: request.isErr()
-          ? describeTalkError(request.error)
-          : describeTalkError({ kind: "no_model" }),
-      });
-      return;
+      const message = request.isErr()
+        ? describeTalkError(request.error)
+        : describeTalkError({ kind: "no_model" });
+      // A failed refresh cannot erase authored request edits and then send
+      // the unedited defaults in their place.
+      if (nextTurns.get().get(id)?.kind === "ready") setIn(errors, id, message);
+      else setIn(nextTurns, id, { kind: "problem", message });
+      return false;
     }
     const sent = buildRequest(
       current,
@@ -299,13 +323,37 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     };
     const before = nextTurns.get().get(id);
     const fresh = request.value;
+    let rebased =
+      before?.kind === "ready"
+        ? rebase(before.base, fresh, before.draft)
+        : null;
+    if (rebased && before?.kind === "ready" && scope) {
+      const generated = findTopicPrompt(before.base.systemPrompt, scope);
+      const updated = findTopicPrompt(fresh.systemPrompt, scope);
+      if (
+        generated !== null &&
+        updated !== null &&
+        rebased.draft.systemPrompt.includes(generated)
+      )
+        rebased = {
+          ...rebased,
+          draft: {
+            ...rebased.draft,
+            systemPrompt: rebased.draft.systemPrompt.replace(
+              generated,
+              () => updated,
+            ),
+          },
+        };
+    }
     setIn(
       nextTurns,
       id,
-      before?.kind === "ready"
-        ? { kind: "ready", target, ...rebase(before.base, fresh, before.draft) }
+      rebased
+        ? { kind: "ready", target, ...rebased }
         : { kind: "ready", target, base: fresh, draft: nextTurnDraft(fresh) },
     );
+    return true;
   }
 
   /** The next turn's edits to send, or why they can't be sent. */
@@ -329,7 +377,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
    * if the runner never started. A retry consumes no new draft. */
   function nextAfter(id: string, submitted: NextTurn | undefined) {
     if (nextTurns.get().get(id) !== submitted) return;
-    nextReads.delete(id);
+    nextReads.set(id, (nextReads.get(id) ?? 0) + 1);
     setIn(nextTurns, id, undefined);
     if (slips.get().get(id)?.kind === "next") void loadNext(id);
   }
@@ -348,6 +396,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
   function draft(scope: TopicScope): string {
     const id = newId();
     setIn(drafts, id, scope);
+    setIn(composers, discussionSubject(scope), id);
     return id;
   }
 
@@ -371,8 +420,19 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
 
   async function open(id: string) {
     const loaded = await talk.load(id);
-    if (loaded.isOk()) setIn(views, id, loaded.value);
-    else fail(id, loaded.error);
+    const absent = new Set(missing.get());
+    if (loaded.isOk()) {
+      absent.delete(id);
+      setIn(views, id, loaded.value);
+      setIn(readErrors, id, undefined);
+    } else if (loaded.error.kind === "no_topic") {
+      absent.add(id);
+      setIn(readErrors, id, undefined);
+    } else {
+      absent.delete(id);
+      setIn(readErrors, id, describeTalkError(loaded.error));
+    }
+    missing.set(absent);
   }
 
   /** Runs a turn command, showing its progress, and records what it came to. */
@@ -446,8 +506,19 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       const loaded = await talk.load(id);
       if (loaded.isOk()) view = loaded.value;
     }
+    // A rename can commit while the provider is answering. Read the latest
+    // topic instead of publishing the turn's older snapshot over that edit.
+    if (view) {
+      const latest = await talk.load(id);
+      setIn(
+        views,
+        id,
+        latest.isOk()
+          ? latest.value
+          : { ...view, topic: views.get().get(id)?.topic ?? view.topic },
+      );
+    }
     await refresh();
-    if (view) setIn(views, id, view);
     setIn(running, id, undefined);
     return outcome.isOk();
   }
@@ -459,6 +530,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     topics,
     story,
     drafts,
+    composers,
+    missing,
+    readErrors,
     views,
     running,
     errors,
@@ -467,37 +541,100 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     open,
     draft,
     anchor(scope) {
-      for (const [id, drafted] of drafts.get()) {
-        if (sameScope(drafted, scope)) return id;
+      const subject = discussionSubject(scope);
+      const id = composers.get().get(subject);
+      const existing = id === undefined ? undefined : drafts.get().get(id);
+      if (id && existing) {
+        if (sameScope(existing, scope)) return id;
+        const typed = unsent.get().get(id);
+        if (
+          typed?.text ||
+          typed?.title ||
+          running.get().has(id) ||
+          nextEdited(nextTurns.get().get(id))
+        ) {
+          setIn(
+            errors,
+            id,
+            "Your unfinished discussion still uses the first selection. Send it or choose Discard discussion draft, then select the other passage again.",
+          );
+          return id;
+        }
+        this.discardDraft(id);
       }
       return draft(scope);
     },
     discardDraft(id) {
+      if (running.get().has(id)) return;
+      for (const [subject, composer] of composers.get())
+        if (composer === id) setIn(composers, subject, undefined);
+      setIn(errors, id, undefined);
       setIn(drafts, id, undefined);
       setIn(unsent, id, undefined);
       setIn(slips, id, undefined);
-      nextReads.delete(id);
+      nextReads.set(id, (nextReads.get(id) ?? 0) + 1);
       setIn(nextTurns, id, undefined);
     },
     unsent,
     setUnsent,
-    async start(id, title, message) {
+    async start(id, title, message, onStored) {
       if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
       if (scope === undefined) return false;
-      const submitted = nextTurns.get().get(id);
-      const edits = editsFor(id);
-      if (edits.isErr()) {
-        setIn(errors, id, edits.error);
-        return false;
-      }
-      setUnsent(id, { text: "" });
+      let submitted = nextTurns.get().get(id);
+      let consumed = false;
+      let announced = false;
+      const announce = () => {
+        if (announced) return;
+        announced = true;
+        for (const [subject, composer] of composers.get())
+          if (composer === id) setIn(composers, subject, undefined);
+        onStored?.();
+      };
+      // Lock before asynchronous request preparation, including rapid Send.
       const done = await turn(
         id,
         (run) =>
-          talk.start(
-            { id, title, scope, message },
-            { ...run, ...(edits.value ? { edits: edits.value } : {}) },
+          new ResultAsync(
+            (async () => {
+              setUnsent(id, { text: "" });
+              consumed = true;
+              if (nextTurns.get().has(id) && !(await loadNext(id, title)))
+                return err({
+                  kind: "invalid_scope" as const,
+                  message:
+                    "The discussion request could not be refreshed. Your message and request edits are kept. Try again when its context can be read.",
+                });
+              submitted = nextTurns.get().get(id);
+              const edits = editsFor(id);
+              if (edits.isErr())
+                return err({
+                  kind: "invalid_scope" as const,
+                  message: edits.error,
+                });
+              return talk.start(
+                { id, title, scope, message },
+                {
+                  ...run,
+                  ...(edits.value ? { edits: edits.value } : {}),
+                  onStored(topic, question) {
+                    setIn(views, id, {
+                      topic,
+                      messages: [question],
+                      stop: null,
+                    });
+                    topics.set([
+                      topic,
+                      ...topics.get().filter((other) => other.id !== id),
+                    ]);
+                    setIn(drafts, id, undefined);
+                    setUnsent(id, { title: "" });
+                    nextAfter(id, submitted);
+                    announce();
+                  },
+                },
+              );
+            })(),
           ),
         message,
       );
@@ -508,12 +645,11 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         // Stored once it got that far, whatever the turn came to.
         setIn(drafts, id, undefined);
         nextAfter(id, submitted);
-        // The title is the topic's now; text typed during the turn is the
-        // writer's next message, so it stays.
-        setUnsent(id, { title: "" });
+        announce();
+        // Newer message text, request edits and rename drafts stay theirs.
       } else {
         // Nothing was stored: the writer's text stays theirs to send.
-        restoreQuestion(id, message);
+        if (consumed) restoreQuestion(id, message);
       }
       return done;
     },
@@ -556,6 +692,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     async rename(id, title) {
       const renamed = await topicEdits.track(talk.rename(id, title));
       if (renamed.isErr()) fail(id, renamed.error);
+      else if (unsent.get().get(id)?.title === title)
+        setUnsent(id, { title: "", renaming: false });
       await Promise.all([open(id), refresh()]);
     },
     async setStatus(id, status) {

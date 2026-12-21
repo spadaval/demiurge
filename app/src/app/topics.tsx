@@ -8,6 +8,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
+  use,
   useEffect,
   useId,
   useMemo,
@@ -32,20 +33,24 @@ import type {
 } from "~/talk/records";
 import {
   currentRef,
+  discussionSubject,
+  firstMessageTitle,
   parseTarget,
   SCOPE_GROUPS,
   scopeLine,
   scopeName,
   targetScope,
+  topicScopeProblem,
   topicsOn,
 } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
-import { useReloadGuard } from "~/workspace/reload-guard";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
+import { PaneIdContext, useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
 import { contradictionKind } from "./inspector-model";
+import { talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
 
 // ------------------------------------------------------------------ shared
@@ -92,7 +97,7 @@ const aboutLine = (story: Story | null, scope: TopicScope) =>
 export function useNewTopic() {
   const { talk } = useServices();
   const show = useShowTopic();
-  return () => show(talk.draft({ kind: "world" }));
+  return () => show(talk.anchor({ kind: "world" }));
 }
 
 // ----------------------------------------------------------------- ledgers
@@ -274,7 +279,25 @@ export function talkPageTitle(story: Story | null, subject: string): string {
 export function TalkPage({ subject }: { subject: string }) {
   const { talk, topics, story } = useTalk();
   const show = useShowTopic();
+  const composer = useStore(talk.composers).get(subject);
+  const problem = useStore(talk.problem);
   const target = parseTarget(subject);
+  const scope = target === null ? null : targetScope(target);
+  const invalid = story && scope ? topicScopeProblem(story, scope) : undefined;
+  const on =
+    target === null ? [] : topicsOn(topics, target, story ?? undefined);
+  useEffect(() => {
+    if (
+      !composer &&
+      on.length === 0 &&
+      scope &&
+      story &&
+      !invalid &&
+      !problem &&
+      !talk.readOnly
+    )
+      talk.anchor(scope);
+  }, [composer, on.length, scope, story, invalid, problem, talk]);
   if (target === null) {
     return (
       <div className="page-empty" role="alert">
@@ -282,8 +305,7 @@ export function TalkPage({ subject }: { subject: string }) {
       </div>
     );
   }
-  const scope = targetScope(target);
-  const on = topicsOn(topics, target, story ?? undefined);
+  if (scope === null) return null;
   const open = on.filter((topic) => topic.status === "open");
   const closed = on.filter((topic) => topic.status !== "open");
   const world = target.kind === "world";
@@ -314,15 +336,33 @@ export function TalkPage({ subject }: { subject: string }) {
             : `${plural(open.length, "open topic")}, ${closed.length} resolved or archived.`}
         </p>
       </header>
+      {problem ? (
+        <p className="notice notice-error" role="alert">
+          {problem}{" "}
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => void talk.refresh()}
+          >
+            Try again
+          </button>
+        </p>
+      ) : invalid ? (
+        <p className="notice" role="alert">
+          {invalid}
+        </p>
+      ) : composer && !talk.readOnly ? (
+        <SubjectComposer subject={subject} id={composer} />
+      ) : null}
       <div className="ledger">
         <ActionGroup
           label="Open"
           action={
-            talk.readOnly ? null : (
+            talk.readOnly || problem || invalid || !story ? null : (
               <button
                 type="button"
                 className="text-action ledger-action"
-                onClick={() => void show(talk.draft(scope))}
+                onClick={() => void show(talk.anchor(scope))}
               >
                 New topic
               </button>
@@ -360,6 +400,13 @@ export function TalkPage({ subject }: { subject: string }) {
       </div>
     </article>
   );
+}
+
+/** Draft IDs and quotes stay in memory; only a durable topic gets a link. */
+function SubjectComposer({ id }: { subject: string; id: string }) {
+  const { talk } = useServices();
+  const draft = useStore(talk.drafts).get(id);
+  return draft ? <DraftSheet key={id} id={id} scope={draft} /> : null;
 }
 
 /** The groups of the open-topics index, in order (DESIGN.md, Talk pages). */
@@ -447,17 +494,11 @@ export function TopicPage({ topicId }: { topicId: string }) {
   const drafts = useStore(talk.drafts);
   const draft = drafts.get(topicId);
   const view = views.get(topicId);
-  const [missing, setMissing] = useState(false);
+  const missing = useStore(talk.missing).has(topicId);
+  const error = useStore(talk.readErrors).get(topicId);
   useEffect(() => {
     if (draft !== undefined) return;
-    let current = true;
-    setMissing(false);
-    void talk.open(topicId).then(() => {
-      if (current && !talk.views.get().has(topicId)) setMissing(true);
-    });
-    return () => {
-      current = false;
-    };
+    void talk.open(topicId);
   }, [talk, topicId, draft]);
 
   if (draft !== undefined && view === undefined) {
@@ -466,7 +507,24 @@ export function TopicPage({ topicId }: { topicId: string }) {
   if (view === undefined) {
     return missing ? (
       <div className="page-empty" role="alert">
-        <p>This topic doesn't exist (any more).</p>
+        <p>
+          This discussion was not saved or is no longer available. Unsent drafts
+          from an earlier session are not restored.
+        </p>
+        <Link to="/talk" className="ref">
+          Start a discussion on World Talk
+        </Link>
+      </div>
+    ) : error ? (
+      <div className="page-empty" role="alert">
+        <p>{error}</p>
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => void talk.open(topicId)}
+        >
+          Try again
+        </button>
       </div>
     ) : null;
   }
@@ -597,8 +655,7 @@ function TopicTitleField({
       placeholder="Name this topic"
       value={value}
       readOnly={readOnly}
-      // The writer names a new topic first (DESIGN.md, Topics).
-      // biome-ignore lint/a11y/noAutofocus: focus starts in a new topic's title
+      // biome-ignore lint/a11y/noAutofocus: optional explicit title focus
       autoFocus={autoFocus}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onCommit}
@@ -609,10 +666,28 @@ function TopicTitleField({
   );
 }
 
-/** A topic named but not stored: nothing is kept until its first Send. */
+/** A first question, held only in memory on its subject's discussion sheet. */
 function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
-  const { talk } = useServices();
-  const title = useStore(talk.unsent).get(id)?.title ?? "";
+  const { talk, workspace } = useServices();
+  const paneId = use(PaneIdContext);
+  const openBeside = useOpenBeside();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const stored = () => {
+    if (
+      !mounted.current ||
+      (paneId !== undefined && workspace.tabs.get().activePaneId !== paneId)
+    )
+      return;
+    workspace.commands.keepTab(talkTab(discussionSubject(scope)), paneId);
+    openBeside(topicTab(id), true);
+    workspace.commands.keepTab(topicTab(id), paneId);
+  };
   const running = useStore(talk.running).get(id);
   const label = useModelLabel();
   return (
@@ -621,12 +696,7 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
         <ScopeLine scope={scope} />
         <PassageQuote scope={scope} />
         <div className="topic-title-row">
-          <TopicTitleField
-            value={title}
-            onChange={(value) => talk.setUnsent(id, { title: value })}
-            readOnly={talk.readOnly}
-            autoFocus
-          />
+          <h2 className="sheet-title">New discussion</h2>
           <span className="topic-status">Open</span>
         </div>
       </header>
@@ -643,9 +713,18 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
       <Composer
         id={id}
         scope={scope}
-        titled={title.trim() !== ""}
-        send={(text) => talk.start(id, title, text)}
+        autoFocus
+        send={(text) => talk.start(id, firstMessageTitle(text), text, stored)}
       />
+      {!running && (
+        <button
+          type="button"
+          className="text-action discussion-discard"
+          onClick={() => talk.discardDraft(id)}
+        >
+          Discard discussion draft
+        </button>
+      )}
     </div>
   );
 }
@@ -662,16 +741,15 @@ function TopicSheet({ view }: { view: TopicView }) {
   const { topic, messages, stop } = view;
   const label = useModelLabel();
   const running = useStore(talk.running).get(topic.id);
-  const [title, setTitle] = useState(topic.title);
-  useReloadGuard(
-    title.trim() !== topic.title
-      ? "Finish editing the Talk title before reloading."
-      : null,
-  );
-  useEffect(() => setTitle(topic.title), [topic.title]);
+  const unsent = useStore(talk.unsent).get(topic.id);
+  const title = unsent?.renaming ? unsent.title : topic.title;
+  const setTitle = (value: string) =>
+    talk.setUnsent(topic.id, { title: value, renaming: true });
   const open = topic.status === "open";
   const commit = () => {
     if (title.trim() !== topic.title) void talk.rename(topic.id, title);
+    else if (unsent?.renaming)
+      talk.setUnsent(topic.id, { title: "", renaming: false });
   };
   return (
     <div className="topic-sheet">
@@ -724,7 +802,6 @@ function TopicSheet({ view }: { view: TopicView }) {
         <Composer
           id={topic.id}
           scope={topic.scope}
-          titled={topic.title.trim() !== ""}
           send={(text) => talk.send(topic.id, text)}
         />
       ) : (
@@ -1204,22 +1281,28 @@ function TopicError({ id }: { id: string }) {
 function Composer({
   id,
   scope,
-  titled,
+  autoFocus = false,
   send,
 }: {
   id: string;
   scope: TopicScope;
-  titled: boolean;
+  autoFocus?: boolean;
   send: (text: string) => Promise<boolean>;
 }) {
-  const { talk, models } = useServices();
+  const { talk, models, workspace } = useServices();
+  const paneId = use(PaneIdContext);
   const needsModel = useStore(models.agent) === null;
   const running = useStore(talk.running).has(id);
   const text = useStore(talk.unsent).get(id)?.text ?? "";
   const next = useStore(talk.nextTurns).get(id);
   const slipShown = useStore(talk.slips).get(id)?.kind === "next";
   const pending = useStore(talk.views).get(id)?.topic.pending;
-  const setText = (value: string) => talk.setUnsent(id, { text: value });
+  const setText = (value: string) => {
+    talk.setUnsent(id, { text: value });
+    const draft = talk.drafts.get().get(id);
+    if (draft)
+      workspace.commands.keepTab(talkTab(discussionSubject(draft)), paneId);
+  };
   const field = useId();
   const edits =
     next?.kind === "ready" ? nextTurnEdits(next.base, next.draft) : null;
@@ -1229,13 +1312,11 @@ function Composer({
       ? "A turn is running."
       : pending
         ? "Try the saved turn again before sending a new message."
-        : !titled
-          ? "Name this topic first."
-          : text.trim() === ""
-            ? "Write something to send."
-            : edits?.isErr()
-              ? "Fix the next turn's request first."
-              : null;
+        : text.trim() === ""
+          ? "Write something to send."
+          : edits?.isErr()
+            ? "Fix the next turn's request first."
+            : null;
   // The talk service clears what is sent, and keeps what wasn't taken.
   const submit = async () => {
     if (!blocked) await send(text);
@@ -1270,6 +1351,8 @@ function Composer({
         <textarea
           id={field}
           value={text}
+          // biome-ignore lint/a11y/noAutofocus: first-message action focuses its composer
+          autoFocus={autoFocus}
           readOnly={talk.readOnly}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {

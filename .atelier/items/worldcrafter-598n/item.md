@@ -28,12 +28,73 @@ Open a focused composer on the subject. Derive a short title from the first nonb
 
 ## Done when
 
-- [ ] Test first input, first send, whitespace and Unicode, rename while waiting and after a reply, save failures and reload. Preserve the topic ID, previous links, edited session prompts and historical requests.
-- [ ] Keep unsent typing across tab switches. Guard reload and departure while dirty. Keep the composer on a valid subject until the first durable message. Exercise older restored missing drafts without confusing them with stored topics or failed reads.
-- [ ] Check split panes, reader mode, keyboard and phone widths. Update PRODUCT.md and DESIGN.md.
-- [ ] Host a passage draft in memory on its scene discussion sheet. Test a second selection while typing, stale anchors, open beside and reload. Reuse the worldcrafter-70wn guard. Never put an unsent passage ID or text into a saved link.
-- [ ] Run `bun run check` in app.
+- [x] Test first input, first send, whitespace and Unicode, rename while waiting and after a reply, save failures and reload. Preserve the topic ID, previous links, edited session prompts and historical requests.
+- [x] Keep unsent typing across tab switches. Guard reload and departure while dirty. Keep the composer on a valid subject until the first durable message. Exercise older restored missing drafts without confusing them with stored topics or failed reads.
+- [x] Check split panes, reader mode, keyboard and phone widths. Update PRODUCT.md and DESIGN.md.
+- [x] Host a passage draft in memory on its scene discussion sheet. Test a second selection while typing, stale anchors, open beside and reload. Reuse the worldcrafter-70wn guard. Never put an unsent passage ID or text into a saved link.
+- [x] Run `bun run check` in app.
 
 ## Scope
 
 App Talk, topic sheets, composer, tabs and first-turn title handling. No persistence of unsent text by default.
+
+
+## Report
+
+A new question now lives on its subject's saved Talk route until the first
+message commits. The composer starts focused, typing keeps the subject tab,
+and changing or closing tabs retains the input for the current world session.
+No unsent topic ID, passage anchor, quote or message enters saved tab state.
+Reload returns to that subject with empty input. Browser close and reload use
+the shared world/version departure guard, including unsent messages, edited
+requests, generation and unfinished inline renames.
+
+The first durable question supplies a normalized title of at most 72 Unicode
+grapheme clusters. Its topic can be renamed inline while the first response is
+held, and after an answer. The sender opens a kept topic tab while keeping the
+subject tab. Leaving the sheet or focusing another pane during a held first
+save does not pull the writer back. Renames share their draft across panes and
+cannot be overwritten by the running turn's older view. IDs, saved links,
+historical requests, and ordinary discussion tool policy stay intact.
+
+A passage composer stays on its scene's Talk sheet. Choosing another passage
+while text or request edits are unfinished keeps the first anchor and input
+and explains Send or Discard discussion draft before selecting again. An
+untouched composer can adopt a different selection. Stored-topic reads,
+missing earlier draft links and failed reads have separate states and recovery
+controls. Read-only subject pages never create composers.
+
+A failed first message save can leave an empty session. Its unused generated
+topic section is refreshed for the new question while authored instructions,
+model and sampler overrides stay intact. An entirely authored prompt remains
+authored. Existing sessions with runs and their recorded requests are not
+rewritten. Generated topic context remains excluded from profile defaults.
+A failed request refresh now retains authored request edits and refuses the
+send, instead of replacing those edits with defaults. Consumed request edits
+and next-turn edits remain separate, and a refused question is restored above
+text typed while its failed save is checked.
+
+Tests cover first input and send, whitespace, Unicode grapheme boundaries,
+Ctrl+Enter, first-response and later renames, retained IDs and historical
+requests, safe subject tabs through reload, browser unload and departure,
+missing links and failed reads, passage replacement and explicit discard,
+reader mode, open beside and a held first save across panes. Memory and
+reopened IndexedDB test failed first-save context refresh with authored
+instructions and session overrides. The existing 221a interruption, recovery,
+context-removal and next-turn-edit tests remain in use. CSS checks cover the
+shared sheet measure, visible title focus and 44px actions through 860px and
+on coarse pointers. PRODUCT.md and DESIGN.md describe the resulting behavior.
+
+Validation: `NODE_OPTIONS=--max-old-space-size=4096 bun run check` passed
+TypeScript, Biome on 400 files and all 3,052 tests across 140 files, with
+232,960 assertions. TypeScript and Biome passed again on the final files.
+The focused final UI/style/Home run passed 79 tests; the anchored and retry
+suites also pass in the full check. Existing React act warnings remain in
+other app fixtures, tracked separately by worldcrafter-d93c. No warning was
+suppressed. `git diff --check` and `atelier check` passed.
+
+Limits: happy-dom and stylesheet assertions do not establish rendered layout
+at 320, 860 or 1400 pixels or native browser warning behavior. The parent lead
+owns isolated Chromium trials and independent review. No live provider,
+physical phone, sync, build, deployment, dev server, watch, delegation, review,
+merge or push was run. Unsent text is intentionally held only in memory.

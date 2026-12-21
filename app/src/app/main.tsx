@@ -21,10 +21,10 @@ import { draftTabs, type HistorySession, openHistory } from "./history-session";
 import { AppProviders } from "./hooks";
 import { importUrl, startImport } from "./import-mode";
 import { createLayerSource, type LayerSource } from "./layers";
-import { pendingPageFields } from "./page-field";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { INBOX_TAB } from "./tab-routes";
+import { protectBrowserUnload } from "./work-guards";
 import { WorldRecovery } from "./world-chooser";
 import {
   createWorldManagement,
@@ -258,13 +258,7 @@ async function start(root: HTMLElement) {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void workspace.flushAll();
   });
-  window.addEventListener("beforeunload", (event) => {
-    // Explicit Save fields can outlive their sheet, including after a
-    // failed write. Closing the browser tab would discard those drafts.
-    if (!workspace.hasUnsavedChanges() && !pendingPageFields(services)) return;
-    void workspace.flushAll();
-    event.preventDefault();
-  });
+  protectBrowserUnload(services);
 
   const router = createAppRouter(workspace);
   createRoot(root).render(

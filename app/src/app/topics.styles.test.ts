@@ -59,7 +59,10 @@ function mediaRule(
       continue;
     }
     for (const inner of [...r.cssRules]) {
-      if (inner instanceof CSSStyleRule && inner.selectorText === selector) {
+      if (
+        inner instanceof CSSStyleRule &&
+        inner.selectorText.replace(/\s+/g, " ") === selector
+      ) {
         return inner.style;
       }
     }
@@ -135,7 +138,10 @@ function containerRule(
       continue;
     }
     for (const inner of [...r.cssRules]) {
-      if (inner instanceof CSSStyleRule && inner.selectorText === selector) {
+      if (
+        inner instanceof CSSStyleRule &&
+        inner.selectorText.replace(/\s+/g, " ") === selector
+      ) {
         return inner.style;
       }
     }
@@ -205,4 +211,20 @@ test("in a pane below 960px a document mirror shares the sheet's one column", ()
     );
   expect(narrow?.style.getPropertyValue("grid-column")).toBe("1");
   expect(narrow?.selectorText).toContain(".prose");
+});
+
+test("subject composers use the sheet's full grid and retain phone targets", () => {
+  expect(
+    rule(".talk-page > .topic-sheet")?.getPropertyValue("grid-column"),
+  ).toBe("1 / -1");
+  expect(rule(".talk-page > .topic-sheet")?.padding).toBe("0px 0px 32px");
+  expect(rule(".topic-title-field:focus-visible")?.outlineOffset).toBe("3px");
+  const controls =
+    ".topic-title-field, .discussion-discard, .topic-actions .text-action, .composer-actions .button";
+  expect(
+    containerRule("max-width: 860px", controls)?.getPropertyValue("min-height"),
+  ).toBe("44px");
+  expect(
+    mediaRule("any-pointer: coarse", controls)?.getPropertyValue("min-height"),
+  ).toBe("44px");
 });
