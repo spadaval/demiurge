@@ -11,6 +11,7 @@ blocked_by:
 - worldcrafter-598n
 implementers:
 - thread:delegated-task:command%3Amcp%3Aa66da4ac-5efc-41f2-8965-615d9a24907b%3Adelegate-task%3A6348fbf5-c09e-4afb-abc5-039e7fdf56db
+- mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891
 ready: null
 trivial: null
 caused_by: null
