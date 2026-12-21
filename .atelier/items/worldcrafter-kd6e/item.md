@@ -7,7 +7,8 @@ status: open
 mission: worldcrafter-b62u
 labels: []
 priority: medium
-blocked_by: []
+blocked_by:
+- worldcrafter-g7yj
 implementers: []
 ready: null
 trivial: null
