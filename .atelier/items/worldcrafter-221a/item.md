@@ -7,8 +7,7 @@ status: open
 mission: worldcrafter-ygt7
 labels: [ bug, talk ]
 priority: medium
-blocked_by:
-- worldcrafter-a8dl
+blocked_by: []
 implementers: []
 ready: null
 trivial: null
