@@ -138,3 +138,4 @@ navigation, failed refresh, and blocked close with unfinished edits.
 ### Responses
 
 - 1-tgzd.1: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
+- 1-tgzd.2: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
