@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-uiqt
 title: Explain which writing and world details reached the model
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa0608bed-e308-4bfc-9cef-9014d6774b97%3Adelegate-task%3A28ac2c29-2691-4ad8-bb7e-f4b2be6a57d7
 ready: null
 trivial: null
 caused_by: null
