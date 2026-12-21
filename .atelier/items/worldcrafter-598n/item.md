@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-598n
 title: 'Start a discussion with the first message and rename it after sending'
-status: open
+status: building
 mission: worldcrafter-ygt7
 labels:
 - talk
@@ -12,7 +12,8 @@ priority: medium
 blocked_by:
 - worldcrafter-221a
 - worldcrafter-70wn
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8067ad24-24d6-46c2-859b-e8045ad0d0a8%3Adelegate-task%3Ad8471a35-485d-4508-b6a0-0cebb1ddbd47
 ready: null
 trivial: null
 caused_by: worldcrafter-rmce
