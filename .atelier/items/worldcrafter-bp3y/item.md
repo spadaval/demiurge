@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-bp3y
 title: Check what the viewpoint character and the reader know at a scene
-status: open
+status: building
 mission: worldcrafter-b62u
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aae95b015-c348-4d08-90ef-bad3f3303457%3Adelegate-task%3A715a0494-b183-40c4-8f4b-0826b6a47406
 ready: null
 trivial: null
 caused_by: null
