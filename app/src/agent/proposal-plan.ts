@@ -47,7 +47,7 @@ export const same = (a: unknown, b: unknown) =>
 export const object = (v: unknown): v is Record<string, JsonValue> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
-type Identity = {
+export type Identity = {
   kind: StoryRecordKind;
   id: string;
 };
@@ -56,7 +56,7 @@ type Parsed = {
   command: StoryCommand;
   target: Identity;
   create: boolean;
-  refs: Identity[];
+  refs: (Identity | Ref)[];
   fields: string[];
 };
 
@@ -82,7 +82,15 @@ export function proposalCommand(
       ),
     );
   const command = tool.command(parsed.value);
-  const refs: Identity[] = [];
+  return describeCommand(command);
+}
+
+/** Typed producers join below tool policy and argument parsing. */
+function describeCommand(
+  command: StoryCommand,
+  typed = false,
+): Result<Parsed, ProposalProblem> {
+  const refs: (Identity | Ref)[] = [];
   const add = (kind: Identity["kind"], id: string | null | undefined) => {
     if (id !== null && id !== undefined) refs.push({ kind, id });
   };
@@ -107,11 +115,29 @@ export function proposalCommand(
       target = { kind: "drive", id: command.id };
       add("actor", command.actorId);
       break;
+    case "addOpenQuestion":
+      target = { kind: "openQuestion", id: command.id };
+      for (const ref of command.about) {
+        if (ref.kind === "candidate" && !typed)
+          return err(
+            problem("Candidate references are not supported in proposals."),
+          );
+        refs.push(ref);
+      }
+      break;
+    case "updateScene":
+      target = { kind: "scene", id: command.id };
+      break;
+    case "setArticleMetadata":
+      if (!["actor", "object", "entity"].includes(command.ref.kind))
+        return err(problem("Only article metadata can be reviewed."));
+      target = command.ref as Identity;
+      break;
     case "addFact":
     case "updateFact":
       target = { kind: "fact", id: command.id };
       for (const ref of command.about ?? []) {
-        if (ref.kind === "candidate")
+        if (ref.kind === "candidate" && !typed)
           return err(
             problem("Candidate references are not supported in proposals."),
           );
@@ -144,7 +170,7 @@ export function proposalCommand(
       add("folder", command.folderId);
       break;
     default:
-      return err(problem(`Unsupported proposal command ${name}.`));
+      return err(problem(`Unsupported proposal command ${command.type}.`));
   }
   if ("folderId" in command) add("folder", command.folderId);
   if (!target.id.trim())
@@ -152,8 +178,16 @@ export function proposalCommand(
   const fields =
     command.type === "fileArticle"
       ? ["folderId"]
-      : Object.keys(command).filter((k) => k !== "type" && k !== "id");
-  return ok({ command, target, create: name.startsWith("add"), refs, fields });
+      : command.type === "setArticleMetadata"
+        ? Object.keys(command).filter((k) => k !== "type" && k !== "ref")
+        : Object.keys(command).filter((k) => k !== "type" && k !== "id");
+  return ok({
+    command,
+    target,
+    create: command.type.startsWith("add"),
+    refs,
+    fields,
+  });
 }
 
 export type FieldValue = { present: boolean; value: JsonValue };
@@ -258,6 +292,41 @@ export function planProposal(
     if (result.isErr()) return err(result.error);
     parsed.push(result.value);
   }
+  return planCommands(story, parsed, generations);
+}
+
+/** Immutable typed commands use the same field, identity and effect planner. */
+export function planStoryCommands(
+  story: Story,
+  commands: readonly StoryCommand[],
+  generations: Record<string, string | null>,
+  references: readonly Identity[] = [],
+  sourceDocument?: string,
+): Result<ProposalPlan, ProposalProblem | StoryError> {
+  const parsed: Parsed[] = [];
+  for (const command of commands) {
+    const result = describeCommand(command, true);
+    if (result.isErr()) return err(result.error);
+    parsed.push(result.value);
+  }
+  return planCommands(
+    story,
+    parsed,
+    generations,
+    references,
+    sourceDocument,
+    true,
+  );
+}
+
+function planCommands(
+  story: Story,
+  parsed: readonly Parsed[],
+  generations: Record<string, string | null>,
+  references: readonly Identity[] = [],
+  sourceDocument?: string,
+  trashGenerations = false,
+): Result<ProposalPlan, ProposalProblem | StoryError> {
   const records = storyToRecords(story);
   if (records.isErr()) return err(records.error);
   const stored = new Map(records.value.map((r) => [r.id, r]));
@@ -309,9 +378,26 @@ export function planProposal(
     if (endpoint)
       for (const f of ["name", "title", "label", "want", "text", "question"])
         fields.add(f);
+    if (trashGenerations && r.kind === "scene")
+      for (const f of [
+        "viewpoint",
+        "actors",
+        "depicts",
+        "pressures",
+        "reveals",
+        "implies",
+        "withholds",
+        "plants",
+        "paysOff",
+      ])
+        fields.add(f);
     guardFields.set(id, fields);
     return ok(undefined);
   };
+  for (const ref of references) {
+    const found = requireRecord(ref, null, true);
+    if (found.isErr()) return err(found.error);
+  }
   const last = new Map<string, number>();
   for (const [i, p] of parsed.entries()) {
     const id = key(p.target);
@@ -329,8 +415,14 @@ export function planProposal(
         for (const f of p.fields) guardFields.get(id)?.add(f);
     }
     for (const ref of p.refs) {
-      const found = requireRecord(ref, i, true);
+      const parent: Identity =
+        ref.kind === "candidate"
+          ? { kind: "openQuestion", id: ref.questionId }
+          : ref;
+      const found = requireRecord(parent, i, true);
       if (found.isErr()) return err(found.error);
+      if (ref.kind === "candidate")
+        guardFields.get(key(parent))?.add(candidatePrefix + ref.id);
     }
   }
   // A target's pre-existing relationship endpoints are part of the review,
@@ -365,7 +457,30 @@ export function planProposal(
       if (Array.isArray(data.by))
         for (const actor of data.by) add("actor", actor);
     }
-    if (record.kind === "fact" && Array.isArray(data.about))
+    if (trashGenerations && record.kind === "scene") {
+      add("actor", data.viewpoint);
+      for (const [kind, values] of [
+        ["actor", data.actors],
+        ["event", data.depicts],
+        ["drive", data.pressures],
+      ] as const)
+        if (Array.isArray(values)) for (const value of values) add(kind, value);
+      for (const name of [
+        "reveals",
+        "implies",
+        "withholds",
+        "plants",
+        "paysOff",
+      ])
+        if (Array.isArray(data[name]))
+          for (const ref of data[name])
+            if (object(ref)) endpoints.push(ref as Ref);
+    }
+    if (
+      (record.kind === "fact" ||
+        (trashGenerations && record.kind === "openQuestion")) &&
+      Array.isArray(data.about)
+    )
       for (const ref of data.about) {
         if (object(ref)) endpoints.push(ref as Ref);
       }
@@ -424,7 +539,7 @@ export function planProposal(
     }
   const guards: ProposalGuard[] = [...creates.keys()].map((id) => ({
     id,
-    generation: null,
+    generation: trashGenerations ? (generations[id] ?? null) : null,
     fields: null,
   }));
   for (const [id, fields] of guardFields) {
@@ -439,6 +554,17 @@ export function planProposal(
     }
     guards.push({ id, generation: generations[id] ?? null, fields: baseline });
   }
+  if (trashGenerations) {
+    const targets = [...guards.map((g) => g.id)];
+    if (sourceDocument)
+      targets.push(`document/${encodeURIComponent(sourceDocument)}`);
+    for (const target of targets) {
+      const id = `trash/${target}`;
+      if (stored.has(id))
+        return err(problem(`Reference ${target} is in Trash.`));
+      guards.push({ id, generation: generations[id] ?? null, fields: null });
+    }
+  }
   return ok({
     order,
     dependencies: dependencies.map((d) => [...d]),
@@ -451,6 +577,7 @@ export function checkGuards(
   story: Story,
   generations: Record<string, string | null>,
   guards: readonly ProposalGuard[],
+  checkAbsentGenerations = false,
 ): Result<void, ProposalProblem | StoryError> {
   const records = storyToRecords(story);
   if (records.isErr()) return err(records.error);
@@ -458,7 +585,14 @@ export function checkGuards(
   for (const guard of guards) {
     const record = byId.get(guard.id);
     if (guard.fields === null) {
-      if (record) return err(problem(`Identity ${guard.id} is now occupied.`));
+      if (
+        record ||
+        (checkAbsentGenerations &&
+          (generations[guard.id] ?? null) !== guard.generation)
+      )
+        return err(
+          problem(`Identity ${guard.id} is occupied or changed since review.`),
+        );
       continue;
     }
     if (

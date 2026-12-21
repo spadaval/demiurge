@@ -29,21 +29,35 @@ import { canonicalize } from "../content/canonicalize";
 import { projectProse } from "../content/projections";
 import { isRecord } from "../llm/parse";
 import type { BackendProfile, Fetch, JsonValue } from "../llm/types";
+import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import type { ArticleRef, StoryCommand } from "../story/commands";
 import { describe, formatRef, parseRef } from "../story/refs";
 import { wordCount } from "../story/render";
 import { isScratchpadId } from "../story/scratchpad-id";
-import { articleOfDocument, loadStory } from "../story/store";
+import {
+  articleOfDocument,
+  loadStory,
+  loadStoryIdentities,
+  saveStory,
+  storyToRecords,
+  transactStory,
+} from "../story/store";
 import { type Ref, refExists, type Story } from "../story/story";
 import { executeStoryTool, storyTool } from "../story/tools";
 import { refLabel } from "../story/touches";
 import type { DocumentSession } from "../workspace/document-session";
 import {
+  type BookkeepingApproval,
+  planBookkeepingApproval,
+} from "./bookkeeping-approval";
+import {
   createLlmStreamFn,
   modelForProfile,
   type PiAiTransportHelpers,
 } from "./bookkeeping-transport";
+import { checkGuards, planStoryCommands } from "./proposal-plan";
+import { loadSnapshotDocuments } from "./proposals";
 
 /** Story query tools the bounded bookkeeping agent may call. Read-only only. */
 export const BOOKKEEPING_QUERY_TOOL_NAMES = [
@@ -132,6 +146,7 @@ export interface BookkeepingSuggestion {
   readonly evidence?: string;
   /** Exact existing bible command to execute only if the writer approves. */
   readonly command: StoryCommand;
+  readonly approval?: BookkeepingApproval;
 }
 
 export interface BookkeepingToolTrace {
@@ -417,71 +432,6 @@ function summaryCommandForSubject(
     return { type: "setArticleMetadata", ref: subject.ref, summary };
   }
   return null;
-}
-
-/**
- * Re-validates a staged suggestion against the latest `story` right before
- * applying via `bible.edit(...)`. If a new fact or conflict with the same ID
- * was added since the review ran, a fresh non-colliding ID is minted.
- */
-export function prepareSuggestionCommand(
-  suggestion: BookkeepingSuggestion,
-  story: Story,
-): Result<StoryCommand, string> {
-  story = activeStory(story);
-  const { command } = suggestion;
-  switch (command.type) {
-    case "updateScene":
-      return story.scenes.some((s) => s.id === command.id)
-        ? ok(command)
-        : err(`Scene "${command.id}" is no longer in the story bible.`);
-    case "setArticleMetadata":
-      return refExists(story, command.ref)
-        ? ok(command)
-        : err(
-            `Article ${formatRef(command.ref)} is no longer in the story bible.`,
-          );
-    case "updateActor":
-      return story.actors.some((a) => a.id === command.id)
-        ? ok(command)
-        : err(`Actor "${command.id}" is no longer in the story bible.`);
-    case "updateObject":
-      return story.objects.some((o) => o.id === command.id)
-        ? ok(command)
-        : err(`Object "${command.id}" is no longer in the story bible.`);
-    case "updateEntity":
-      return story.entities.some((e) => e.id === command.id)
-        ? ok(command)
-        : err(`Entity "${command.id}" is no longer in the story bible.`);
-    case "addFact": {
-      const missing = command.about.find((r) => !refExists(story, r));
-      if (missing) {
-        return err(
-          `Subject ${formatRef(missing)} is no longer in the story bible.`,
-        );
-      }
-      const existing = new Set(story.facts.map((f) => f.id));
-      const id = existing.has(command.id)
-        ? mintFreshId(command.id, command.text, "fact", existing)
-        : command.id;
-      return ok({ ...command, id });
-    }
-    case "addOpenQuestion": {
-      const missing = command.about.find((r) => !refExists(story, r));
-      if (missing) {
-        return err(
-          `Subject ${formatRef(missing)} is no longer in the story bible.`,
-        );
-      }
-      const existing = new Set(story.openQuestions.map((q) => q.id));
-      const id = existing.has(command.id)
-        ? mintFreshId(command.id, command.question, "conflict", existing)
-        : command.id;
-      return ok({ ...command, id });
-    }
-    default:
-      return ok(command);
-  }
 }
 
 function buildSystemPrompt(subject: BookkeepingSubject): string {
@@ -1055,8 +1005,8 @@ function lastAssistantText(messages: readonly { role: string }[]): string {
 export async function runBookkeeping(
   options: RunBookkeepingOptions,
 ): Promise<Result<BookkeepingResult, BookkeepingError>> {
-  const { storage, profile, snapshot, fallbackTitle, signal, onProgress } =
-    options;
+  const { storage, profile, fallbackTitle, signal, onProgress } = options;
+  const snapshot = structuredClone(options.snapshot);
 
   if (signal?.aborted) {
     return err({
@@ -1077,7 +1027,17 @@ export async function runBookkeeping(
   }
 
   onProgress?.({ phase: "loading", detail: "Loading story bible…" });
-  const loaded = await loadStory(storage);
+  const loaded = await transactStory(storage, (story, attempt) =>
+    loadStoryIdentities(attempt).andThen((generations) =>
+      loadSnapshotDocuments(attempt, story, BOOKKEEPING_QUERY_TOOL_NAMES).map(
+        (documents) => ({
+          story,
+          alongside: [],
+          value: { story, generations, documents },
+        }),
+      ),
+    ),
+  );
   if (loaded.isErr()) {
     return err({
       kind: "storage",
@@ -1091,18 +1051,82 @@ export async function runBookkeeping(
     });
   }
 
-  if (trashedDocuments(loaded.value).has(snapshot.documentId))
+  if (trashedDocuments(loaded.value.story).has(snapshot.documentId))
     return err({
       kind: "storage",
       message: "This document is in Trash. Restore it before bookkeeping.",
     });
-  const story = loaded.value;
+  const { story, generations, documents } = loaded.value;
   const subject = resolveBookkeepingSubject(
     story,
     snapshot.documentId,
     fallbackTitle,
   );
 
+  const owner = subject.kind === "document" ? undefined : subject.ref;
+  const sourcePlan = planStoryCommands(
+    story,
+    [],
+    generations,
+    owner ? [owner] : [],
+    snapshot.documentId,
+  );
+  if (sourcePlan.isErr())
+    return err({ kind: "storage", message: sourcePlan.error.message });
+  const frozen = createMemoryStorage();
+  const imported = await saveStory(frozen, activeStory(story));
+  if (imported.isErr())
+    return err({
+      kind: "storage",
+      message: "Could not capture the story snapshot.",
+    });
+  const copied = await frozen.batch(
+    documents.map((record) => ({
+      kind: "saveDocument" as const,
+      record:
+        record.id === snapshot.documentId
+          ? {
+              ...record,
+              content: [{ type: "p", children: [{ text: snapshot.prose }] }],
+            }
+          : record,
+    })),
+  );
+  if (copied.isErr())
+    return err({ kind: "storage", message: "Could not capture active prose." });
+  // Queries and proposals share one active snapshot. Before each further send,
+  // refuse removed/recreated material even if no view observed its removal.
+  const snapshotRecords = storyToRecords(activeStory(story))._unsafeUnwrap();
+  let unavailable = false;
+  const canSend = async () => {
+    const current = await loadStory(storage);
+    const identities = await loadStoryIdentities(storage);
+    if (current.isErr() || identities.isErr()) return false;
+    if (trashedDocuments(current.value).has(snapshot.documentId)) return false;
+    const source = await storage.documents.load(snapshot.documentId);
+    if (source.isErr() || source.value.purpose !== undefined) return false;
+    if (
+      checkGuards(
+        current.value,
+        identities.value,
+        sourcePlan.value.guards,
+        true,
+      ).isErr()
+    )
+      return false;
+    const live = new Set(
+      storyToRecords(activeStory(current.value))
+        ._unsafeUnwrap()
+        .map((r) => r.id),
+    );
+    return snapshotRecords.every(
+      (r) =>
+        live.has(r.id) &&
+        (identities.value[r.id] ?? null) === (generations[r.id] ?? null) &&
+        (identities.value[`trash/${r.id}`] ?? null) ===
+          (generations[`trash/${r.id}`] ?? null),
+    );
+  };
   onProgress?.({ phase: "loading", detail: "Loading Pi agent…" });
   const runtime = await loadPiBookkeepingRuntime();
   if (signal?.aborted) {
@@ -1128,7 +1152,7 @@ export async function runBookkeeping(
   let toolCalls = 0;
   let reachedLimit = false;
 
-  const queryTools = createQueryTools(storage, maxToolResultChars, (entry) => {
+  const queryTools = createQueryTools(frozen, maxToolResultChars, (entry) => {
     toolTrace.push(entry);
   });
   const proposalTools = createProposalTools(
@@ -1141,7 +1165,7 @@ export async function runBookkeeping(
     },
   );
 
-  const streamFn: StreamFn =
+  const transport: StreamFn =
     options.streamFn ??
     createLlmStreamFn(profile, runtime.ai, {
       ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -1156,7 +1180,15 @@ export async function runBookkeeping(
       thinkingLevel: "off",
       tools: [...queryTools, ...proposalTools],
     },
-    streamFn,
+    streamFn: async (...args) => {
+      if (signal?.aborted || !(await canSend())) {
+        unavailable = true;
+        throw new Error(
+          "The review source or snapshot was removed or replaced. Restore it and re-review.",
+        );
+      }
+      return transport(...args);
+    },
     toolExecution: "sequential",
     identity: { attribution: null },
     beforeToolCall: async ({ toolCall }) => {
@@ -1258,13 +1290,40 @@ export async function runBookkeeping(
     });
   }
 
+  if (unavailable || !(await canSend()))
+    return err({
+      kind: "storage",
+      message:
+        "The review source or snapshot was removed or replaced. Restore it and re-review.",
+    });
+  const reviewed: BookkeepingSuggestion[] = [];
+  for (const suggestion of suggestions) {
+    const planned = planBookkeepingApproval(
+      story,
+      generations,
+      suggestion.command,
+      snapshot.documentId,
+      owner,
+      snapshot.fingerprint,
+    );
+    if (planned.isErr())
+      return err({ kind: "storage", message: planned.error.message });
+    reviewed.push(
+      Object.freeze({
+        ...suggestion,
+        command: planned.value.command,
+        approval: planned.value,
+      }),
+    );
+  }
+  frozen.close();
   const note = lastAssistantText(agent.state.messages);
   onProgress?.({ phase: "done", detail: "Review ready." });
 
   return ok({
     snapshot,
     subject,
-    suggestions,
+    suggestions: reviewed,
     toolTrace,
     note,
     turns,

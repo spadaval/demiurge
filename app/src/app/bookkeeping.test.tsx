@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { okAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { BackendProfile, Fetch, JsonObject } from "~/llm/types";
+import { failure } from "~/storage/internal";
 import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
 import {
   addArticleDocument,
   addSceneWithDocument,
@@ -11,7 +13,10 @@ import {
 } from "~/story/store";
 import { newStory, type Story } from "~/story/story";
 import { runStoryCommand } from "~/story/tools";
-import { createStorageConnection } from "~/workspace/connection";
+import {
+  createStorageConnection,
+  type StorageConnection,
+} from "~/workspace/connection";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -136,7 +141,9 @@ afterEach(() => {
   container = undefined;
 });
 
-async function setupWorld(): Promise<{
+async function setupWorld(
+  connect?: (storage: StorageAdapter) => StorageConnection,
+): Promise<{
   services: AppServices;
   sceneSession: DocumentSession;
   articleSession: DocumentSession;
@@ -219,7 +226,9 @@ async function setupWorld(): Promise<{
   const keyValue = kvStore();
   const workspace = createWorkspace({
     worldId: "w1",
-    connection: createStorageConnection(storage, () => okAsync(storage)),
+    connection:
+      connect?.(storage) ??
+      createStorageConnection(storage, () => okAsync(storage)),
     tabStore: keyValue,
     readOnly: false,
   });
@@ -613,4 +622,459 @@ describe("<Bookkeeping />", () => {
     });
     expect(scripted.calls).toHaveLength(callsAfterFirstAuto);
   });
+});
+
+for (const change of [
+  "summary draft",
+  "prose edit",
+  "equal-text alternative",
+  "closed review",
+] as const) {
+  test(`Apply refuses a ${change} introduced while storage reopens`, async () => {
+    const entered = Promise.withResolvers<void>(),
+      resume = Promise.withResolvers<void>();
+    let injected = false;
+    const { services, articleSession } = await setupWorld((storage) =>
+      createStorageConnection(
+        {
+          ...storage,
+          close: () => {},
+          batch: (writes) => {
+            if (
+              !injected &&
+              writes.some(
+                (w) =>
+                  w.kind === "saveAgentRecord" &&
+                  w.record.kind === "bookkeeping-application",
+              )
+            ) {
+              injected = true;
+              return errAsync(
+                failure({ operation: "save" }, "disconnected before commit"),
+              );
+            }
+            return storage.batch(writes);
+          },
+        },
+        () => {
+          entered.resolve();
+          return ResultAsync.fromSafePromise(resume.promise).map(() => storage);
+        },
+      ),
+    );
+    const scripted = scriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "summary",
+            name: "propose_summary",
+            args: { summary: "Suggested", rationale: "From source" },
+          },
+        ],
+      },
+      { kind: "text", text: "Done" },
+    ]);
+    const props = {
+      session: articleSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+      activeKey: "a",
+    };
+    const { container: el, rerender } = await mount(services, props);
+    await act(async () => {
+      [...el.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Review")
+        ?.click();
+    });
+    await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+    await act(async () => {
+      [...el.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Apply")
+        ?.click();
+      await entered.promise;
+    });
+    expect(services.reviewWork.operations.pending()).toBe(true);
+    if (change === "summary draft")
+      await act(async () =>
+        services.articles
+          .summary({ kind: "actor", id: "mara" })
+          .type("Unfinished newer summary"),
+      );
+    if (change === "prose edit")
+      await act(async () => {
+        articleSession.editor.tf.insertText("New ", {
+          at: { path: [0, 0], offset: 0 },
+        });
+      });
+    if (change === "equal-text alternative")
+      await rerender({ ...props, activeKey: "b" });
+    if (change === "closed review")
+      await act(async () => {
+        root?.unmount();
+        root = undefined;
+      });
+    await act(async () => {
+      resume.resolve();
+    });
+    await waitFor(() => !services.reviewWork.operations.pending());
+    const current = services.bible.state.get();
+    if (current.kind !== "ready") throw new Error("Expected ready Bible");
+    expect(current.story.actors[0]?.summary).not.toBe("Suggested");
+    expect(current.story.actors[0]?.notes).toBe("Keeps the beacon lit.");
+    if (change === "summary draft") {
+      expect(el.textContent).toContain("unfinished article summary");
+      expect(
+        services.articles.summary({ kind: "actor", id: "mara" }).state.get()
+          .text,
+      ).toBe("Unfinished newer summary");
+    }
+    if (change === "prose edit")
+      expect(el.textContent).toContain("Prose changed");
+    expect(scripted.calls).toHaveLength(2);
+  });
+}
+
+test("A newer saved article summary refuses only its suggestion; another fact still applies", async () => {
+  const { services, articleSession } = await setupWorld();
+  const scripted = scriptedFetch([
+    {
+      kind: "tool_calls",
+      calls: [
+        {
+          id: "summary",
+          name: "propose_summary",
+          args: { summary: "Suggested", rationale: "From prose" },
+        },
+        {
+          id: "fact",
+          name: "propose_fact",
+          args: {
+            id: "rain",
+            text: "Rain falls",
+            subjects: ["actor:mara"],
+            rationale: "From prose",
+          },
+        },
+      ],
+    },
+    { kind: "text", text: "Done" },
+  ]);
+  const { container: el } = await mount(services, {
+    session: articleSession,
+    profile: AGENT_PROFILE,
+    fetch: scripted.fetch,
+  });
+  await act(async () => {
+    [...el.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === "Review")
+      ?.click();
+  });
+  await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 2);
+  await act(async () => {
+    await services.bible.edit({
+      type: "setArticleMetadata",
+      ref: { kind: "actor", id: "mara" },
+      summary: "Writer's newer summary",
+    });
+  });
+  const rows = [...el.querySelectorAll(".bookkeeping-row")];
+  const apply = (index: number) =>
+    [...(rows[index]?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent?.trim() === "Apply",
+    );
+  await act(async () => {
+    apply(0)?.click();
+  });
+  await waitFor(() => !!rows[0]?.textContent?.includes("changed since review"));
+  await act(async () => {
+    apply(1)?.click();
+    apply(1)?.click();
+  });
+  await waitFor(() => !!rows[1]?.textContent?.includes("Applied"));
+  const state = services.bible.state.get();
+  if (state.kind !== "ready") throw new Error("Expected ready Bible");
+  expect(state.story.actors[0]?.summary).toBe("Writer's newer summary");
+  expect(state.story.facts.filter((f) => f.id.startsWith("rain"))).toHaveLength(
+    1,
+  );
+});
+
+for (const change of ["summary draft", "prose edit"] as const)
+  test(`Apply checks a ${change} again after asynchronous write preparation`, async () => {
+    const entered = Promise.withResolvers<void>(),
+      resume = Promise.withResolvers<void>();
+    let armed = false,
+      reads = 0;
+    const { services, articleSession } = await setupWorld((storage) =>
+      createStorageConnection(
+        {
+          ...storage,
+          storyRecords: {
+            ...storage.storyRecords,
+            list: () => {
+              if (armed && ++reads === 2) {
+                entered.resolve();
+                return ResultAsync.fromSafePromise(resume.promise).andThen(() =>
+                  storage.storyRecords.list(),
+                );
+              }
+              return storage.storyRecords.list();
+            },
+          },
+        },
+        () => okAsync(storage),
+      ),
+    );
+    const scripted = scriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [
+          {
+            id: "s",
+            name: "propose_summary",
+            args: { summary: "Suggestion", rationale: "Source" },
+          },
+        ],
+      },
+      { kind: "text", text: "Done" },
+    ]);
+    const { container: el } = await mount(services, {
+      session: articleSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    });
+    await act(async () => {
+      [...el.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Review")
+        ?.click();
+    });
+    await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+    armed = true;
+    await act(async () => {
+      [...el.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === "Apply")
+        ?.click();
+      await entered.promise;
+    });
+    await act(async () => {
+      if (change === "summary draft")
+        services.articles
+          .summary({ kind: "actor", id: "mara" })
+          .type("Still typing");
+      else
+        articleSession.editor.tf.insertText("New ", {
+          at: { path: [0, 0], offset: 0 },
+        });
+      resume.resolve();
+    });
+    await waitFor(() => !!el.querySelector('[data-state="error"]'));
+    const story = services.bible.state.get();
+    if (story.kind !== "ready") throw new Error("Expected ready Bible");
+    expect(story.story.actors[0]?.summary).not.toBe("Suggestion");
+    expect(el.textContent).toContain(
+      change === "summary draft"
+        ? "unfinished article summary"
+        : "Prose changed",
+    );
+  });
+
+for (const kind of ["summary", "fact", "discrepancy"] as const)
+  test(`${kind}: visible retry after two failures reconciles its own commit and preserves later writing`, async () => {
+    let failRecovery = true,
+      interrupted = false,
+      effects = 0;
+    const { services, articleSession } = await setupWorld((storage) => {
+      const reopened: StorageAdapter = {
+        ...storage,
+        close: () => {},
+        agentRecords: {
+          ...storage.agentRecords,
+          load: (id) =>
+            failRecovery && id.endsWith("/applied")
+              ? errAsync(failure({ operation: "load" }, "second failure"))
+              : storage.agentRecords.load(id),
+        },
+      };
+      return createStorageConnection(
+        {
+          ...storage,
+          close: () => {},
+          batch: (writes) => {
+            if (
+              !interrupted &&
+              writes.some(
+                (w) =>
+                  w.kind === "saveAgentRecord" &&
+                  w.record.kind === "bookkeeping-application",
+              )
+            ) {
+              interrupted = true;
+              effects++;
+              return storage
+                .batch(writes)
+                .andThen(() =>
+                  errAsync(
+                    failure({ operation: "save" }, "lost acknowledgement"),
+                  ),
+                );
+            }
+            return storage.batch(writes);
+          },
+        },
+        () => okAsync(reopened),
+      );
+    });
+    const call =
+      kind === "summary"
+        ? {
+            id: "p",
+            name: "propose_summary",
+            args: { summary: "Suggested", rationale: "Evidence" },
+          }
+        : kind === "fact"
+          ? {
+              id: "p",
+              name: "propose_fact",
+              args: {
+                id: "rain",
+                text: "Rain falls",
+                subjects: ["actor:mara"],
+                rationale: "Evidence",
+              },
+            }
+          : {
+              id: "p",
+              name: "propose_discrepancy",
+              args: {
+                id: "rain",
+                description: "Rain?",
+                subjects: ["actor:mara"],
+                rationale: "Evidence",
+              },
+            };
+    const scripted = scriptedFetch([
+      { kind: "tool_calls", calls: [call] },
+      { kind: "text", text: "Done" },
+    ]);
+    const { container: el } = await mount(services, {
+      session: articleSession,
+      profile: AGENT_PROFILE,
+      fetch: scripted.fetch,
+    });
+    const button = (label: string) =>
+      [...el.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim() === label,
+      );
+    await act(async () => {
+      button("Review")?.click();
+    });
+    await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+    await act(async () => {
+      button("Apply")?.click();
+    });
+    await waitFor(() => !!el.querySelector('[data-state="error"]'));
+    expect(el.textContent).toContain("Check the saved story, then retry");
+    expect(services.reviewWork.operations.pending()).toBe(false);
+    failRecovery = false;
+    await act(async () => {
+      await services.bible.edit({
+        type: "setArticleMetadata",
+        ref: { kind: "actor", id: "mara" },
+        summary: "Later human summary",
+      });
+    });
+    await act(async () => {
+      button("Apply")?.click();
+    });
+    await waitFor(() => !!el.querySelector('[data-state="applied"]'));
+    const state = services.bible.state.get();
+    if (state.kind !== "ready") throw new Error("Expected ready Bible");
+    expect(state.story.actors[0]?.summary).toBe("Later human summary");
+    if (kind !== "summary")
+      expect(
+        (kind === "fact" ? state.story.facts : state.story.openQuestions).map(
+          (r) => r.id,
+        ),
+      ).toEqual(["rain"]);
+    expect(services.bible.error.get()).toBeNull();
+    expect(effects).toBe(1);
+    expect(scripted.calls).toHaveLength(2);
+  });
+
+test("A saved suggestion offers visible refresh recovery without another effect", async () => {
+  let failRead = false,
+    effects = 0;
+  const { services, articleSession } = await setupWorld((storage) => {
+    const connected: StorageAdapter = {
+      ...storage,
+      close: () => {},
+      storyRecords: {
+        ...storage.storyRecords,
+        list: () =>
+          failRead
+            ? errAsync(failure({ operation: "list" }, "view unavailable"))
+            : storage.storyRecords.list(),
+      },
+      batch: (writes) =>
+        storage.batch(writes).map((saved) => {
+          if (
+            writes.some(
+              (w) =>
+                w.kind === "saveAgentRecord" &&
+                w.record.kind === "bookkeeping-application",
+            )
+          ) {
+            effects++;
+            failRead = true;
+          }
+          return saved;
+        }),
+    };
+    return createStorageConnection(connected, () => okAsync(connected));
+  });
+  const scripted = scriptedFetch([
+    {
+      kind: "tool_calls",
+      calls: [
+        {
+          id: "s",
+          name: "propose_summary",
+          args: { summary: "Saved suggestion", rationale: "Source" },
+        },
+      ],
+    },
+    { kind: "text", text: "Done" },
+  ]);
+  const { container: el } = await mount(services, {
+    session: articleSession,
+    profile: AGENT_PROFILE,
+    fetch: scripted.fetch,
+  });
+  const button = (label: string) =>
+    [...el.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  await act(async () => {
+    button("Review")?.click();
+  });
+  await waitFor(() => el.querySelectorAll(".bookkeeping-row").length === 1);
+  await act(async () => {
+    button("Apply")?.click();
+  });
+  await waitFor(() => !!el.querySelector('[data-state="error"]'));
+  expect(el.textContent).toContain(
+    "The change was saved, but the story view could not be refreshed",
+  );
+  expect(services.bible.error.get()).not.toBeNull();
+  failRead = false;
+  await act(async () => {
+    button("Apply")?.click();
+  });
+  await waitFor(() => !!el.querySelector('[data-state="applied"]'));
+  expect(services.bible.error.get()).toBeNull();
+  const state = services.bible.state.get();
+  if (state.kind !== "ready") throw new Error("Expected ready Bible");
+  expect(state.story.actors[0]?.summary).toBe("Saved suggestion");
+  expect(effects).toBe(1);
 });

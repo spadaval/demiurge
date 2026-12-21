@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { ok, okAsync } from "neverthrow";
 import { createDocumentEditor } from "../editor/document-editor";
 import { UPSTREAM_HEADER } from "../llm/proxy";
 import type { BackendProfile, Fetch, JsonObject } from "../llm/types";
@@ -7,17 +8,21 @@ import type { StorageAdapter } from "../storage/types";
 import {
   addArticleDocument,
   addSceneWithDocument,
+  executeStoryCommand,
   loadStory,
   saveStory,
+  updateStory,
 } from "../story/store";
 import { newStory, type Story } from "../story/story";
 import { runStoryCommand } from "../story/tools";
 import {
   captureProseSnapshot,
   isSnapshotStale,
-  prepareSuggestionCommand,
   runBookkeeping,
 } from "./bookkeeping";
+
+import { applyBookkeepingApproval } from "./bookkeeping-approval";
+import { planStoryCommands } from "./proposal-plan";
 
 const encoder = new TextEncoder();
 
@@ -455,12 +460,19 @@ describe("Pi agent bookkeeping", () => {
     const stillUnchanged = (await loadStory(storage))._unsafeUnwrap();
     expect(stillUnchanged).toEqual(beforeStory);
 
-    // Applying approved suggestions via existing bible commands updates the story.
+    // Apply the reviewed immutable plans through the serialized writer.
     for (const suggestion of review.suggestions) {
-      const current = (await loadStory(storage))._unsafeUnwrap();
-      const cmd = prepareSuggestionCommand(suggestion, current)._unsafeUnwrap();
-      const ran = (await runStoryCommand(storage, cmd, 2000))._unsafeUnwrap();
-      expect(ran.result.ok).toBe(true);
+      if (!suggestion.approval) throw new Error("Expected reviewed approval");
+      expect(
+        (
+          await applyBookkeepingApproval(
+            storage,
+            suggestion.approval,
+            () => ok(undefined),
+            2000,
+          )
+        ).isOk(),
+      ).toBe(true);
     }
     const updated = (await loadStory(storage))._unsafeUnwrap();
     expect(updated.scenes.find((s) => s.id === "arrival")?.summary).toContain(
@@ -573,14 +585,16 @@ describe("Pi agent bookkeeping", () => {
         ref,
         summary: "New concise summary",
       });
-      const current = (await loadStory(storage))._unsafeUnwrap();
-      const command = prepareSuggestionCommand(
-        suggestion,
-        current,
-      )._unsafeUnwrap();
+      if (!suggestion.approval) throw new Error("Expected reviewed approval");
       expect(
-        (await runStoryCommand(storage, command, 200))._unsafeUnwrap().result
-          .ok,
+        (
+          await applyBookkeepingApproval(
+            storage,
+            suggestion.approval,
+            () => ok(undefined),
+            200,
+          )
+        ).isOk(),
       ).toBe(true);
       const changed = (await loadStory(storage))._unsafeUnwrap();
       const records =
@@ -599,7 +613,9 @@ describe("Pi agent bookkeeping", () => {
         objects: changed.objects.filter((r) => r.id !== id),
         entities: changed.entities.filter((r) => r.id !== id),
       };
-      expect(prepareSuggestionCommand(suggestion, removed).isErr()).toBe(true);
+      expect(planStoryCommands(removed, [suggestion.command], {}).isErr()).toBe(
+        true,
+      );
     });
   }
 
@@ -730,3 +746,113 @@ describe("Pi agent bookkeeping", () => {
     ).toBe(true);
   });
 });
+
+test("Bookkeeping queries and typed plans keep the initial active snapshot during inference", async () => {
+  const { storage, sceneDocId } = await seedWorld();
+  const initial = (await loadStory(storage))._unsafeUnwrap().scenes[0]?.summary;
+  const snapshot = captureProseSnapshot({
+    documentId: sceneDocId,
+    editor: createDocumentEditor([
+      { type: "p", children: [{ text: "Unsaved active prose about Mara." }] },
+    ]),
+  });
+  const scripted = createScriptedFetch([
+    {
+      kind: "tool_calls",
+      calls: [{ id: "q", name: "show", args: { ref: "scene:arrival" } }],
+    },
+    {
+      kind: "tool_calls",
+      calls: [
+        {
+          id: "s",
+          name: "propose_summary",
+          args: { summary: "Suggested", rationale: "Evidence" },
+        },
+      ],
+    },
+    { kind: "text", text: "Done" },
+  ]);
+  let calls = 0;
+  const result = await runBookkeeping({
+    storage,
+    snapshot,
+    profile: proxiedProfile,
+    fallbackTitle: "Scene",
+    fetch: async (...args) => {
+      const response = await scripted.fetch(...args);
+      if (++calls === 1)
+        (
+          await executeStoryCommand(storage, {
+            type: "updateScene",
+            id: "arrival",
+            summary: "Saved during inference",
+          })
+        )._unsafeUnwrap();
+      return response;
+    },
+  });
+  const review = result._unsafeUnwrap();
+  expect(review.subject).toMatchObject({ currentSummary: initial });
+  expect(review.suggestions[0]?.previousText).toBe(initial);
+  expect(JSON.stringify(scripted.requests[1]?.body)).not.toContain(
+    "Saved during inference",
+  );
+  expect(JSON.stringify(scripted.requests[1]?.body)).toContain(
+    "Unsaved active prose about Mara.",
+  );
+  const approval = review.suggestions[0]?.approval;
+  if (!approval) throw new Error("Missing typed plan");
+  expect(Object.isFrozen(approval.command)).toBe(true);
+  expect(
+    (
+      await applyBookkeepingApproval(storage, approval, () => ok(undefined))
+    ).isErr(),
+  ).toBe(true);
+});
+
+for (const restore of [false, true])
+  test(`Bookkeeping withholds further sends after source removal${restore ? " and restoration" : ""}`, async () => {
+    const { storage, sceneDocId } = await seedWorld();
+    const snapshot = captureProseSnapshot({
+      documentId: sceneDocId,
+      editor: createDocumentEditor([
+        { type: "p", children: [{ text: "Private source prose" }] },
+      ]),
+    });
+    const scripted = createScriptedFetch([
+      {
+        kind: "tool_calls",
+        calls: [{ id: "q", name: "show", args: { ref: "scene:arrival" } }],
+      },
+      { kind: "text", text: "Must not send" },
+    ]);
+    const result = await runBookkeeping({
+      storage,
+      snapshot,
+      profile: proxiedProfile,
+      fallbackTitle: "Scene",
+      fetch: async (...args) => {
+        const response = await scripted.fetch(...args);
+        (
+          await updateStory(
+            storage,
+            (story) =>
+              okAsync({ ...story, trash: [{ kind: "scene", id: "arrival" }] }),
+            2,
+          )
+        )._unsafeUnwrap();
+        if (restore)
+          (
+            await updateStory(
+              storage,
+              (story) => okAsync({ ...story, trash: [] }),
+              2,
+            )
+          )._unsafeUnwrap();
+        return response;
+      },
+    });
+    expect(result.isErr()).toBe(true);
+    expect(scripted.requests).toHaveLength(1);
+  });

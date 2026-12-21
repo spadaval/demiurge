@@ -231,6 +231,74 @@ These are local guarantees for one adapter. Separate tabs using different
 adapters and sync still reconcile independent records. This contract does not
 claim cross-device transactions or authorize live services.
 
+## Individual Bookkeeping approvals
+
+Bookkeeping keeps one Apply and Dismiss decision per suggestion. Its typed
+`updateScene`, `setArticleMetadata`, `addFact` and `addOpenQuestion` commands
+join `planStoryCommands` below tool parsing, through
+`app/src/agent/bookkeeping-approval.ts`. They do not expand
+`PROPOSAL_MUTATIONS`, `PROPOSAL_TOOLS` or Scratchpad's `PROCESS_TOOLS`.
+Saved Process sets retain their existing validation and indivisible decision.
+
+Collection captures the canonical story, identity generations and active owned
+prose under the story queue. Subject resolution, references, queries and each
+suggestion's plan use that snapshot. Queries run on a private memory adapter;
+the selected document's query prose comes from the captured live editor.
+Scratchpad, loose unrelated documents and Trash never enter the query copy.
+A check before every model turn refuses further sends if snapshot material was
+removed or recreated, including a remove/restore with unchanged fields. It
+also checks the source's current ownership and availability. An edit during
+inference does not move the query baseline forward. Its old summary suggestion
+is checked against the original field values when applied.
+
+Each suggestion holds a frozen command and plan, source fingerprint, original
+owner and a separately reserved application ID. The shared planner captures
+exact field presence, semantic labels, related endpoints and record identity.
+Typed plans also guard the generation of each affected record's separate Trash
+record, and the source document's Trash record. A restored owner or referenced
+record therefore cannot revive the old review. An unrelated Trash change does
+not invalidate the approval. Existing candidate references pin the referenced
+answer, selection and rejection status; generic staged tools still cannot
+introduce candidate links.
+
+`applyBookkeepingApproval` uses the watched Bible adapter and `transactStory`.
+Every initial or reopened preparation reads the canonical story, owner and
+identities, checks the frozen guards, and simulates the same command again.
+Only the reviewed field effects may be written; unrelated notes and metadata
+survive. The final synchronous callback checks the mounted review, world/version,
+active alternative, live prose and any unfinished article summary draft after
+asynchronous preparation. A version read inside the queued attempt checks the
+stored catalog too. Requests and decisions hold the application's operation
+guard through settlement, and decisions await Bible refresh even after failure.
+
+The command effect and an inert `agentRecords` receipt, kind
+`bookkeeping-application` at `<application-id>/applied`, commit in one batch.
+Its version-1 payload holds the exact immutable approval and the result note;
+it contains a source fingerprint rather than another copy of the manuscript.
+A lost acknowledgement is reconciled only by that attributable receipt. An
+explicit retry after two storage failures reads it before checking pending
+field effects, so later writing is preserved. Matching story text cannot
+establish authorship. A collision without that receipt is refused for inspection.
+Neither recovery nor a deliberate retry remints the fact/question ID. Oversized
+receipts refuse before writing instead of exceeding the sync record limit.
+The existing strict story envelopes and local storage formats are unchanged.
+
+A refusal leaves the suggestion and its explanation visible. Save or discard
+unfinished summary typing and re-review to authorize a changed field or source.
+An uncertain save can be checked in the active Bible and retried from the same
+review. Dismiss writes nothing, and another independent suggestion remains
+separately actionable. Automatic review stays off by default with its existing
+turn, tool, idle and usage limits. Pending suggestions remain in memory; keeping
+them across navigation is a separate producer-lifetime item.
+
+The regression tests cover memory and fake-indexeddb, actual IndexedDB reopen,
+simulated model turns, queue waits, field absence and no-op intentions, notes,
+source/subject recreation at a fixed clock, Trash generations, frozen queries,
+removal during inference, final live editor checks, double Apply, failed writes,
+lost acknowledgements and two-failure explicit retry. They establish local
+adapter behavior. Browser trials, live providers and cross-tab/device behavior
+need their own evidence.
+
 ## Records and compatibility
 
 The only staged agent record is `agentRecords`, kind `proposal`, at
