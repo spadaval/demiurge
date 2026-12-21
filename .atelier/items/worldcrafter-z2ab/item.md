@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-z2ab
 title: Compare changed words before accepting text or keeping a rewrite
-status: approved
+status: in_review
 mission: worldcrafter-b62u
 labels: []
 priority: medium
