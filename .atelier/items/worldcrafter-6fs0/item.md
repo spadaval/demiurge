@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6fs0
 title: Discuss an article or chapter using the active writing
-status: changes_requested
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
