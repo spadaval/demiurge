@@ -242,6 +242,14 @@ export function createMemoryStorage(): StorageAdapter {
     },
     agentRecords,
     talkRecords,
+    readWriting: () =>
+      run({ operation: "list" }, () =>
+        structuredClone({
+          documents: sorted(documentRecords),
+          storyRecords: sorted(storyRecords),
+          worldEntries: sorted(worldEntryRecords),
+        }),
+      ),
     batch: (writes) =>
       run(batchContext(writes), () => {
         // Copy every value before changing anything, so a value that can't

@@ -31,6 +31,7 @@ import {
   type TalkRecordCollection,
   type Tombstone,
   type WorldRecords,
+  type WritingRecords,
 } from "./types";
 
 /**
@@ -609,6 +610,22 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
     },
     agentRecords,
     talkRecords,
+    readWriting: () =>
+      runIn(
+        { operation: "list" },
+        ["documents", "storyRecords", "worldEntries"],
+        "readonly",
+        (tx) => {
+          const documents = tx.objectStore("documents").getAll();
+          const storyRecords = tx.objectStore("storyRecords").getAll();
+          const worldEntries = tx.objectStore("worldEntries").getAll();
+          return (): WritingRecords => ({
+            documents: documents.result,
+            storyRecords: storyRecords.result,
+            worldEntries: worldEntries.result,
+          });
+        },
+      ),
     batch: (writes) => {
       const stores = new Set<StoreName>();
       for (const write of writes) {
