@@ -1,5 +1,5 @@
 import type { ResultAsync } from "neverthrow";
-import type { BatchWrite, StorageAdapter } from "~/storage/types";
+import type { BatchWrite, StorageAdapter, StorageError } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import {
   executeStoryCommand,
@@ -133,6 +133,7 @@ export function watchStoryWrites(
     return written;
   };
   const records = storage.storyRecords;
+  const guardedWrite = storage.guardedWrite?.bind(storage);
   return {
     documents: storage.documents,
     worldEntries: storage.worldEntries,
@@ -151,6 +152,41 @@ export function watchStoryWrites(
     },
     agentRecords: storage.agentRecords,
     talkRecords: storage.talkRecords,
+    ...(guardedWrite
+      ? {
+          guardedWrite: <T, E extends { readonly kind: string }>(
+            attempt: (
+              storage: StorageAdapter,
+            ) => ResultAsync<T, E | StorageError>,
+          ) => {
+            let touched = false;
+            const settled = () => {
+              if (touched) onWrite();
+            };
+            return guardedWrite<T, E>((current) =>
+              attempt({
+                ...watchStoryWrites(current, () => {
+                  touched = true;
+                }),
+                batch: (writes) => {
+                  // A failure can be a lost acknowledgement of a real commit.
+                  // Refresh after settlement even when recovery refuses a retry.
+                  touched ||= writes.some(writesStory);
+                  return current.batch(writes);
+                },
+              }),
+            )
+              .map((value) => {
+                settled();
+                return value;
+              })
+              .mapErr((error) => {
+                settled();
+                return error;
+              });
+          },
+        }
+      : {}),
     batch: (writes) =>
       writes.some(writesStory)
         ? storage.batch(writes).map(after)

@@ -25,6 +25,9 @@ export interface StorageConnection {
    * Retries `operation` after a reopen only when it fails with a `failure`.
    * An operation may fail with errors of its own besides `StorageError`, such
    * as `restore`'s `store_not_empty`; they pass through untouched.
+   * The callback defines the retry boundary: guarded story writes supply their
+   * full read/check/write attempt, not only the batch it prepared. A failure
+   * does not prove that a write failed to commit.
    */
   run<T, E extends { readonly kind: string } = StorageError>(
     operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,

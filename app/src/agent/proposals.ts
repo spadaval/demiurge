@@ -478,7 +478,7 @@ function proposalService(
   const persist = (p: Proposal, run: RunOptions = {}) =>
     transactStory(
       storage,
-      (story) =>
+      (story, storage) =>
         loadProposal(storage, p.id).andThen((old) => {
           if (old.state !== "collecting")
             return err(problem("This staging attempt has ended."));
@@ -541,7 +541,7 @@ function proposalService(
     let snapshotDocuments: StoredDocument[] = [];
     const started = await transactStory(
       storage,
-      (story) =>
+      (story, storage) =>
         (spec.exclusive
           ? proposalInventory(storage)
           : okAsync({ proposals: [], invalid: [] })
@@ -857,7 +857,7 @@ export function createProposalDecisions(
       );
     return transactStory(
       storage,
-      (story) =>
+      (story, storage) =>
         loadProposal(storage, id).andThen((p) =>
           (decision?.current?.() ?? okAsync(true)).andThen((current) => {
             if (!current)
@@ -955,7 +955,7 @@ export function createProposalDecisions(
       );
     return transactStory(
       storage,
-      (story) =>
+      (story, storage) =>
         loadProposal(storage, id).andThen((p) =>
           (decision?.current?.() ?? okAsync(true)).andThen((current) => {
             if (!current)

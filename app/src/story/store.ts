@@ -686,11 +686,19 @@ export function updateStory<E>(
 }
 
 /** Prepare companion records and a canonical story under the existing writer
- * queue. The callback may read collections, but must not queue story work.
- * Both the story and companions commit or abort together. */
-export function transactStory<T, E>(
+ * queue. Use the callback's adapter for reads; never queue story work there.
+ * A connected adapter repeats preparation after one storage failure, with the
+ * same queue held. Revalidate reviewed content and reconcile any saved outcome:
+ * failure can mean the commit succeeded but its acknowledgement was lost.
+ * Reserve effect identities before entering, never during preparation.
+ * `beforeCommit` checks live editor/lifetime state after asynchronous write
+ * preparation on every attempt. Both story and companions commit together. */
+export function transactStory<T, E extends { readonly kind: string }>(
   storage: StorageAdapter,
-  prepare: (story: Story) => ResultAsync<
+  prepare: (
+    story: Story,
+    storage: StorageAdapter,
+  ) => ResultAsync<
     {
       story: Story;
       alongside: readonly BatchWrite[];
@@ -701,23 +709,25 @@ export function transactStory<T, E>(
   now: number = Date.now(),
   beforeCommit?: () => Result<void, StoryStoreError>,
 ) {
+  const attempt = (current: StorageAdapter) =>
+    loadNow(current).andThen((before) => {
+      const baseline = canonical(json(before));
+      return prepare(before, current).andThen(({ story, alongside, value }) => {
+        const permitted = beforeCommit?.();
+        if (permitted?.isErr()) return errAsync(permitted.error);
+        return (
+          canonical(json(story)) === baseline
+            ? alongside.length
+              ? current.batch(alongside)
+              : okAsync([])
+            : saveNow(current, story, now, alongside, undefined, beforeCommit)
+        ).map(() => value);
+      });
+    });
   return serialised(
     storage,
     () =>
-      loadNow(storage).andThen((before) => {
-        const baseline = canonical(json(before));
-        return prepare(before).andThen(({ story, alongside, value }) => {
-          const permitted = beforeCommit?.();
-          if (permitted?.isErr()) return errAsync(permitted.error);
-          return (
-            canonical(json(story)) === baseline
-              ? alongside.length
-                ? storage.batch(alongside)
-                : okAsync([])
-              : saveNow(storage, story, now, alongside, undefined, beforeCommit)
-          ).map(() => value);
-        });
-      }),
+      storage.guardedWrite ? storage.guardedWrite(attempt) : attempt(storage),
     onThrow,
   );
 }

@@ -23,6 +23,8 @@ import type { StorageConnection } from "./connection";
  *   sessions do.
  * - In a read-only tab every write is refused with a `ReadOnlyError` before
  *   it reaches storage; reads still work.
+ * - `guardedWrite` retries its whole callback against the reopened adapter;
+ *   reads, authorization and outcome checks run again before another batch.
  *
  * It stays the same object across reconnects, so per-adapter command queues
  * (`storage/queue.ts`) keep one queue. `close` closes the connection.
@@ -145,6 +147,11 @@ export function createConnectedStorage(
     },
     agentRecords,
     talkRecords,
+    guardedWrite: (attempt) =>
+      write(
+        { kind: "read_only", operation: "save", collection: "storyRecords" },
+        attempt,
+      ),
     batch: (writes) => {
       const { collection = "documents", id, operation } = batchContext(writes);
       return write(
