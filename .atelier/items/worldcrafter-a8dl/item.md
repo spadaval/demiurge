@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-a8dl
-title: 'Agent runner: an edit and its log step are two writes, and the busy lock is per runner'
+title: 'Save each agent edit and its result together across interruption'
 status: open
 mission: worldcrafter-ygt7
 labels: []
