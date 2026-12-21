@@ -23,6 +23,7 @@ import {
 } from "./bookkeeping-work";
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
+import { TextComparison } from "./text-comparison";
 import "./bookkeeping.css";
 export interface BookkeepingProps {
   readonly session: DocumentSession;
@@ -399,12 +400,20 @@ export function Bookkeeping(props: BookkeepingProps) {
                   )}
                 </div>
 
-                <p className="bookkeeping-row-text">{suggestion.text}</p>
-
-                {suggestion.previousText !== undefined && (
-                  <p className="bookkeeping-row-prev">
-                    Current: {suggestion.previousText}
-                  </p>
+                {suggestion.kind === "summary" ? (
+                  <TextComparison
+                    before={
+                      review.subject.kind === "document"
+                        ? null
+                        : review.subject.currentSummary
+                    }
+                    after={suggestion.text}
+                    beforeLabel="Current at review"
+                    afterLabel="Suggested summary"
+                    stale={isStale}
+                  />
+                ) : (
+                  <p className="bookkeeping-row-text">{suggestion.text}</p>
                 )}
 
                 <p className="bookkeeping-row-rationale">

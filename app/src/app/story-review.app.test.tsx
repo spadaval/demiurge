@@ -147,9 +147,37 @@ test("saved review opens offline, focuses the heading, shows exact relationships
   expect(effects?.textContent).toContain(
     "Keeps  the ledger.\nReturns tomorrow.",
   );
+  const compared = [
+    ...f.view.querySelectorAll('.comparison-text[aria-label="After"]'),
+  ];
+  const ledger = compared.find(
+    (side) => side.textContent === "Keeps  the ledger.\nReturns tomorrow.",
+  );
+  expect(ledger?.querySelector("ins")).not.toBeNull();
+  expect(f.view.querySelector(".review-effects del")).not.toBeNull();
+  expect(
+    f.view.querySelector(
+      '.review-text-field .comparison-text[aria-label="Before"]',
+    )?.textContent,
+  ).toBe("Keeps the light.");
   const updates = [...f.view.querySelectorAll(".review-effects > li")].filter(
     (row) => row.querySelector("h4")?.textContent?.startsWith("Update"),
   );
+  const created = [...f.view.querySelectorAll(".review-effects > li")].find(
+    (row) => row.querySelector("h4")?.textContent === "Create actor: Guild",
+  );
+  expect(created).toBeDefined();
+  expect(created?.textContent).toContain("Empty text");
+  expect(created?.textContent).not.toContain("(cleared)");
+  const notes = [...(created?.querySelectorAll(".review-field") ?? [])].find(
+    (row) => row.querySelector("dt")?.textContent === "Notes",
+  );
+  expect(notes?.textContent).not.toContain("No text changes.");
+  expect(
+    [...(notes?.querySelectorAll(".review-value") ?? [])].map(
+      (v) => v.textContent,
+    ),
+  ).toEqual(["Not set", "Empty text"]);
   expect(updates).toHaveLength(2);
   for (const row of updates)
     expect(
@@ -266,6 +294,8 @@ test("text-only fact changes retain named subjects, including the exact answer w
     row.querySelector("h4")?.textContent?.startsWith("Update fact"),
   );
   const related = fact?.querySelector(".review-related")?.textContent;
+  expect(fact?.querySelector("del")?.textContent).toBe("light");
+  expect(fact?.querySelector("ins")?.textContent).toBe("beacon");
   for (const text of [
     "Who lit the beacon?",
     "The night watch",

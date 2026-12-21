@@ -7,6 +7,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
 import { cloneBlocksWithFreshIds, topBlockText } from "./passages-model";
+import { WritingComparison } from "./writing-comparison";
 import {
   applyWriting,
   assignments,
@@ -313,7 +314,10 @@ export function WritingTools({
           <small>
             {draft.job} · {draft.model ?? "AI draft"}
           </small>
-          <p className="writing-output">{draft.text}</p>
+          <WritingComparison
+            draft={draft}
+            stale={!writingDraftCurrent(slot, session, draft)}
+          />
           <div className="writing-actions">
             {draft.target && (
               <button

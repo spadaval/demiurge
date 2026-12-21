@@ -5,6 +5,7 @@ import type { JsonValue } from "~/storage/types";
 import { storyToRecords } from "~/story/store";
 import { useServices, useStore } from "./hooks";
 import type { StoryReview } from "./story-reviews";
+import { TextComparison } from "./text-comparison";
 import "./story-review.css";
 
 const fieldLabels: Record<string, string> = {
@@ -208,40 +209,79 @@ export function StoryReviewContents({ proposal: p }: { proposal: Proposal }) {
                     </dl>
                   )}
                   <dl className="review-fields">
-                    {fields.map(([key, next]) => (
-                      <div key={key} className="review-field">
-                        <dt>{label(key)}</dt>
-                        <dd>
-                          <span className="review-value-label">Before</span>
-                          <div className="review-value">
-                            {Object.hasOwn(before, key) ? (
-                              <Value
-                                value={before[key] ?? null}
-                                field={key}
-                                records={beforeRecords}
-                              />
-                            ) : (
-                              <em>Not set</em>
-                            )}
-                          </div>
-                        </dd>
-                        <dd>
-                          <span className="review-value-label">After</span>
-                          <div className="review-value">
-                            {next.present ? (
-                              <Value
-                                value={next.value}
-                                field={key}
-                                records={records}
-                                cleared={Object.hasOwn(before, key)}
-                              />
-                            ) : (
-                              <em>Not set (removed)</em>
-                            )}
-                          </div>
-                        </dd>
-                      </div>
-                    ))}
+                    {fields.map(([key, next]) =>
+                      !referenceKinds[key] &&
+                      (typeof before[key] === "string" ||
+                        !Object.hasOwn(before, key)) &&
+                      (!next.present || typeof next.value === "string") &&
+                      // Presence alone changed? Show “Not set” and “Empty text”
+                      // with the other scalar values, without a word comparison.
+                      (before[key] || (next.present && next.value)) ? (
+                        <div key={key} className="review-field">
+                          <dt>{label(key)}</dt>
+                          <dd className="review-text-field">
+                            <TextComparison
+                              before={
+                                typeof before[key] === "string"
+                                  ? before[key]
+                                  : ""
+                              }
+                              after={
+                                next.present && typeof next.value === "string"
+                                  ? next.value
+                                  : ""
+                              }
+                              beforeLabel={
+                                Object.hasOwn(before, key)
+                                  ? "Before"
+                                  : "Before · Not set"
+                              }
+                              afterLabel={
+                                !next.present
+                                  ? "After · Not set (removed)"
+                                  : next.value === "" &&
+                                      Object.hasOwn(before, key)
+                                    ? "After · Empty text (cleared)"
+                                    : "After"
+                              }
+                            />
+                          </dd>
+                        </div>
+                      ) : (
+                        <div key={key} className="review-field">
+                          <dt>{label(key)}</dt>
+                          <dd>
+                            <span className="review-value-label">Before</span>
+                            <div className="review-value">
+                              {Object.hasOwn(before, key) ? (
+                                <Value
+                                  value={before[key] ?? null}
+                                  field={key}
+                                  records={beforeRecords}
+                                />
+                              ) : (
+                                <em>Not set</em>
+                              )}
+                            </div>
+                          </dd>
+                          <dd>
+                            <span className="review-value-label">After</span>
+                            <div className="review-value">
+                              {next.present ? (
+                                <Value
+                                  value={next.value}
+                                  field={key}
+                                  records={records}
+                                  cleared={Object.hasOwn(before, key)}
+                                />
+                              ) : (
+                                <em>Not set (removed)</em>
+                              )}
+                            </div>
+                          </dd>
+                        </div>
+                      ),
+                    )}
                   </dl>
                 </li>
               );
