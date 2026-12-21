@@ -2225,9 +2225,9 @@ a {
 
 .context-viewer-section-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-left: auto;
-  white-space: nowrap;
 }
 
 .context-viewer-section-actions button {
@@ -2239,7 +2239,12 @@ a {
   cursor: pointer;
 }
 
-.context-viewer-section-actions button:hover:not(:disabled),
+.context-viewer-section-actions button:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  color: var(--ink-3);
+}
+.context-viewer-section-actions
+  button:hover:not(:disabled, [aria-disabled="true"]),
 .context-viewer-section-actions button[aria-pressed="true"] {
   color: var(--ink);
   text-decoration: underline;
@@ -6032,15 +6037,23 @@ output.trash-moved {
 .context-viewer-part summary {
   flex-wrap: wrap;
 }
-@media (max-width: 900px), (pointer: coarse) {
+@container pane (max-width: 900px) {
   .request-slip button,
   .context-viewer button,
   .context-viewer summary,
+  .writing-body > article > button,
   .writing-body > article > details > summary {
     min-height: 44px;
+    min-width: 44px;
   }
+}
+@media (max-width: 900px), (any-pointer: coarse) {
   .request-slip button,
-  .context-viewer button {
+  .context-viewer button,
+  .context-viewer summary,
+  .writing-body > article > button,
+  .writing-body > article > details > summary {
+    min-height: 44px;
     min-width: 44px;
   }
   .context-viewer summary {
@@ -6049,9 +6062,5 @@ output.trash-moved {
   }
   .context-viewer-part summary {
     align-items: center;
-  }
-  .context-viewer-section-actions {
-    flex-wrap: wrap;
-    white-space: normal;
   }
 }

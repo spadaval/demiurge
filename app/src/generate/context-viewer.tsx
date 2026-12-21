@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type {
   BibleBreakdown,
   CardChoice,
@@ -84,6 +84,8 @@ interface RequestViewerCommon {
    * and the section actions wait for the new `record`.
    */
   readonly assembling?: boolean;
+  /** Prevent a second request replacing unsent edits in this viewer. */
+  readonly holdEdits?: () => () => void;
 }
 
 /**
@@ -103,15 +105,19 @@ function RequestViewer({
   profileLabel,
   onSelectSections,
   assembling = false,
+  holdEdits,
 }: RequestViewerProps) {
   const [draft, setDraft] = useState<RequestDraft>(() =>
     draftOf(record.request),
   );
-  useEffect(() => setDraft(draftOf(record.request)), [record]);
+  useLayoutEffect(() => setDraft(draftOf(record.request)), [record]);
 
   const { request } = record;
   const original = JSON.stringify(draftOf(request));
   const edited = JSON.stringify(draft) !== original;
+  useLayoutEffect(() => {
+    if (edited && !readOnly) return holdEdits?.();
+  }, [edited, readOnly, holdEdits]);
   useReloadGuard(
     edited && !readOnly
       ? "Send or discard the edited model request before reloading."
@@ -176,6 +182,7 @@ function RequestViewer({
             ? { onSelect: onSelectSections }
             : {})}
           assembling={assembling}
+          edited={edited}
         />
       ) : null}
 
@@ -186,11 +193,14 @@ function RequestViewer({
           className="context-viewer-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (disabled || sending || built.isErr()) return;
+            if (disabled || assembling || sending || built.isErr()) return;
             onSend?.(edited ? built.value : null);
           }}
         >
-          <fieldset className="context-viewer-fields" disabled={sending}>
+          <fieldset
+            className="context-viewer-fields"
+            disabled={sending || assembling}
+          >
             {draft.input?.kind === "chat"
               ? draft.input.messages.map((message, index) => (
                   <Part
@@ -387,11 +397,13 @@ function BibleSections({
   unit,
   onSelect,
   assembling,
+  edited,
 }: {
   bible: BibleBreakdown;
   unit: string;
   onSelect?: (selection: SectionSelection) => void;
   assembling: boolean;
+  edited: boolean;
 }) {
   const selection: SectionSelection = {
     pinned: bible.sections.filter((s) => s.pinned).map((s) => s.title),
@@ -419,6 +431,12 @@ function BibleSections({
       <p className="context-viewer-bible-head">
         Story bible for <code>scene:{bible.scene}</code>
       </p>
+      {edited && onSelect && (
+        <p className="context-viewer-note">
+          Changing sections rebuilds the request. Send your edit or choose
+          Discard edits first.
+        </p>
+      )}
       {assembling ? (
         <output className="context-viewer-note">
           Putting the request together again…
@@ -448,19 +466,25 @@ function BibleSections({
               <span className="context-viewer-section-actions">
                 <button
                   type="button"
-                  disabled={assembling}
+                  disabled={edited}
+                  aria-disabled={assembling || undefined}
                   aria-pressed={section.pinned}
                   aria-label={`${section.pinned ? "Unpin" : "Pin"} ${section.title}`}
-                  onClick={() => pin(section.title, !section.pinned)}
+                  onClick={() =>
+                    !assembling && pin(section.title, !section.pinned)
+                  }
                 >
                   {section.pinned ? "Unpin" : "Pin"}
                 </button>
                 <button
                   type="button"
-                  disabled={assembling}
+                  disabled={edited}
+                  aria-disabled={assembling || undefined}
                   aria-pressed={section.excluded}
                   aria-label={`${section.excluded ? "Include" : "Leave out"} ${section.title}`}
-                  onClick={() => exclude(section.title, !section.excluded)}
+                  onClick={() =>
+                    !assembling && exclude(section.title, !section.excluded)
+                  }
                 >
                   {section.excluded ? "Include" : "Leave out"}
                 </button>

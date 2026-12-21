@@ -245,6 +245,9 @@ describe("context viewer", () => {
       />,
     );
     expect(view.textContent).toContain("Edited from request r1");
+    expect(view.textContent).toContain(
+      "Original assembly breakdown, before edits",
+    );
     expect(view.querySelectorAll(".context-viewer-cards li")).toHaveLength(2);
   });
 });
@@ -397,7 +400,7 @@ test("read-only inspection keeps reasons, matched aliases, exclusions and exact 
   expect(view.querySelectorAll("button, textarea, input")).toHaveLength(0);
 });
 
-test("editing labels the original assembly before Send and stored revisions keep that label", () => {
+test("editing labels the original assembly before Send", () => {
   const view = render(<ContextViewer record={assembled} onSend={() => {}} />);
   const user = view.querySelectorAll("textarea")[1];
   if (!user) throw Error("Missing user message");

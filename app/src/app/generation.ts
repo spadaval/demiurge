@@ -33,6 +33,7 @@ import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Manuscript } from "./manuscript";
+import { createPendingEdits } from "./pending-edits";
 
 /** A sentence about generation for the notice row. */
 export interface GenerationNotice {
@@ -108,6 +109,8 @@ export interface Generation {
    */
   testConnection(profile: BackendProfile): Promise<ConnectionResult>;
   readonly slip: Store<Slip | null>;
+  /** Protect mounted Prompt edits from replacement until discarded or sent. */
+  holdPromptEdits(): () => void;
   readonly notice: Store<GenerationNotice | null>;
   dismissNotice(): void;
   /** The generation running in a document, if it is open. */
@@ -135,8 +138,7 @@ export interface Generation {
   /**
    * Pins or excludes bible sections for the slip's document and puts the
    * slip's request together again with them. Only for a slip showing a new
-   * request (not a segment's past one) that isn't sending; edits in the
-   * slip are discarded, as with any newly assembled request.
+   * request with no pending edits or send.
    */
   selectSections(selection: SectionSelection): Promise<void>;
   /** Shows the request that made a segment; sending it regenerates the segment. */
@@ -237,6 +239,15 @@ export function createGeneration(options: GenerationOptions): Generation {
   const requests: RequestStore = createRequestStore(storage);
   const generators = new WeakMap<DocumentSession, Generator>();
   const slip = createStore<Slip | null>(null);
+  const promptEdits = createPendingEdits();
+  const canReplacePrompt = () => {
+    if (!promptEdits.pending()) return true;
+    notice.set({
+      kind: "info",
+      text: "Send or discard your Prompt edits before opening another request.",
+    });
+    return false;
+  };
   const notice = createStore<GenerationNotice | null>(null);
   /** Each document's bible section pins and exclusions. */
   const selections = new Map<string, SectionSelection>();
@@ -437,6 +448,7 @@ export function createGeneration(options: GenerationOptions): Generation {
   };
 
   const openRequest = async (documentId: string, after?: string | null) => {
+    if (!canReplacePrompt()) return;
     const ticket = ++latestPreview;
     const startedOver = slip.get();
     const session = workspace.session(documentId);
@@ -449,7 +461,12 @@ export function createGeneration(options: GenerationOptions): Generation {
       const assembledOver = session.editor.children;
       const selection = sectionsOf(documentId);
       const prepared = await assemble(session, generator, current, after);
-      if (ticket !== latestPreview || slip.get() !== startedOver) return;
+      if (
+        ticket !== latestPreview ||
+        slip.get() !== startedOver ||
+        !canReplacePrompt()
+      )
+        return;
       if (prepared.isErr()) {
         if (startedOver?.assembling) {
           slip.set({ ...startedOver, assembling: false });
@@ -563,6 +580,7 @@ export function createGeneration(options: GenerationOptions): Generation {
         ...(options.fetch ? { fetch: options.fetch } : {}),
       }),
     slip,
+    holdPromptEdits: promptEdits.hold,
     notice,
     dismissNotice: () => notice.set(null),
     active: (documentId) => generatorOf(documentId)?.active ?? IDLE,
@@ -625,7 +643,8 @@ export function createGeneration(options: GenerationOptions): Generation {
         !shown ||
         shown.sending ||
         shown.assembling ||
-        shown.replaces !== null
+        shown.replaces !== null ||
+        !canReplacePrompt()
       ) {
         return;
       }
@@ -642,15 +661,18 @@ export function createGeneration(options: GenerationOptions): Generation {
     },
 
     async showSegmentRequest(documentId, segmentId) {
+      if (!canReplacePrompt()) return;
       const generator = generatorOf(documentId);
       if (!generator) return;
       const found = await generator.segmentRequest(segmentId);
       if (found.isErr()) return fail(found.error);
       const { record, retargeted } = found.value;
+      const breakdown = await breakdownOf(record);
+      if (!canReplacePrompt()) return;
       slip.set({
         documentId,
         record,
-        breakdown: await breakdownOf(record),
+        breakdown,
         replaces: segmentId,
         sending: false,
         assembledOver: null,

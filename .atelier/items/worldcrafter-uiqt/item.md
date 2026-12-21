@@ -50,3 +50,16 @@ Validation:
 Limits and handoff: Per the delegating lead's instructions, I ran no browser integration, server, build, independent review, deployment, external service, merge or push. The lead owns the Chromium rerun at 320/860/1400px, keyboard interaction and 44px target measurements against its baseline, plus independent review and integration. Attempt access follows the existing in-memory workspace lifetime and ends at discard/reload; stored request records are not deleted. Live providers, physical touch devices and other browsers were not exercised.
 
 Next reviewer task: Run `atelier review worldcrafter-uiqt` in a fresh thread, read mission `worldcrafter-b62u` decisions §3, reproduce the saved-request and failure claims, compare the captured request/budget invariants, and check the lead's browser results for both surfaces before recording the verdict. The implementer has not reviewed or approved its own change.
+
+### Round 2
+
+Changing a bible section could lose a writer's edits or cause Enter to send a request. In Chromium on the first submission, rebuilding after Pin moved focus away from Leave out in six of six trials. In the three taller windows, Enter sent the request. Both chat and completion edits disappeared when made before a section change or while a write was held.
+
+Prompt now focuses on opening only. The section control stays focused during a rebuild and refuses duplicate activations. After editing, the writer can send or discard the edit before changing sections. While the request rebuilds, the fields pause. A mounted edit also guards replacement requests before and after asynchronous reads. Check the focus and edited-request tests in `generate.app.test.tsx`, including invalid parameter JSON, direct calls, discard and the held write.
+
+Both round 1 observations led to changes. Discard attempt measured 38px high. Narrow desktop panes also missed the larger controls. The sizing rules now include narrow panes and any coarse pointer. A stored revision already had a separate test with a breakdown. It now asserts the original-assembly label explicitly, and the pre-Send test names what it actually checks.
+
+- TypeScript, Biome and 3,883 tests across 153 files passed. Existing React act warnings remain tracked by worldcrafter-d93c.
+- Chromium at 320, 860 and 1,400px kept Leave out focused and activated the intended section with Enter at both tested heights. All six edits before Pin survived. All six held rebuilds prevented editing. No request was sent in those trials. Six deliberate sends each saved a revision whose original breakdown remained readable after reload.
+- Across all ten presets in both formats, 78 success, failure, empty or interrupted requests allowed keyboard inspection without another send or stored request. The 72 comparable outbound bodies matched the baseline. Another 64 assembly fixtures checked saved reasons, aliases, old-reader wording and unchanged input and budget decisions.
+- Discard attempt measured 44px high in all three coarse-pointer widths and in a 560px fine-pointer split pane. Prompt buttons and disclosure rows met the same minimum with no horizontal overflow. These were local checks with intercepted responses. Physical devices, other browsers, assistive technology and live providers remain unverified.
