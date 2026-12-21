@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-221a
-title: 'Talk: a message stored before a failed send is duplicated on resend'
+title: 'Retry an unanswered discussion turn without duplicating the message'
 status: open
 mission: worldcrafter-ygt7
 labels: [ bug, talk ]
