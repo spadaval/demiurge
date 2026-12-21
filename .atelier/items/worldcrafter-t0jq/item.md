@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-t0jq
 title: Review a set of story changes and return to it after interruption
-status: changes_requested
+status: in_review
 mission: worldcrafter-ygt7
 labels: []
 priority: medium
