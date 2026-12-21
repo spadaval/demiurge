@@ -8,7 +8,7 @@
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { errAsync } from "neverthrow";
+import { errAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createAgentDefaultsStore } from "~/agent/defaults";
@@ -1603,9 +1603,11 @@ test("a failed rename remains editable when closing the topic", async () => {
     title?.blur();
   });
   await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
+  expect(query(".topic-error")).toBeNull();
   await click(control("Archive", ".topic-head"));
   await until(() => text(".topic-status") === "Archived");
   expect(text(".topic-title-row")).toContain("New name");
+  expect(query(".topic-error")).toBeNull();
   expect(preventDeparture(services, "leaving this world")).toBeNull();
 });
 
@@ -1656,4 +1658,108 @@ test("a delayed topic or ledger read cannot replace a committed rename under the
   expect((await loadTopic(storage, topic.id))._unsafeUnwrap().topic.title).toBe(
     "Night crossing II",
   );
+});
+
+for (const action of ["Resolve", "Archive"]) {
+  test(`${action} waits for the title save started by blur and closes on the first click`, async () => {
+    const { topic } = await raise("Old name");
+    await render(`/topic/${topic.id}`);
+    await until(() => query(".topic-title-field") !== null);
+    const title = query<HTMLInputElement>(".topic-title-field");
+    const batch = storage.batch;
+    let release = () => {};
+    let entered = false;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    storage.batch = (writes) => {
+      if (!entered && writes.some((w) => w.kind === "saveTalkRecord")) {
+        entered = true;
+        return ResultAsync.fromSafePromise(held).andThen(() => batch(writes));
+      }
+      return batch(writes);
+    };
+    try {
+      await type(title, "Night crossing");
+      await act(() => {
+        title?.focus();
+        title?.blur();
+        control(action, ".topic-head")?.click();
+      });
+      await until(() => entered);
+      expect(text(".topic-status")).toBe("Open");
+      expect(query(".topic-error")).toBeNull();
+      expect(services.talk.hasPendingEdits()).toBe(true);
+      release();
+      await until(() => !services.talk.hasPendingEdits());
+      const status = action === "Resolve" ? "Resolved" : "Archived";
+      expect(text(".topic-status")).toBe(status);
+      expect(query(".topic-error")).toBeNull();
+      expect(
+        (await loadTopic(storage, topic.id))._unsafeUnwrap().topic,
+      ).toMatchObject({
+        title: "Night crossing",
+        status: status.toLowerCase(),
+      });
+    } finally {
+      release();
+      storage.batch = batch;
+    }
+  });
+}
+
+test("a queued close keeps a failed rename and newer writing available", async () => {
+  const { topic } = await raise("Saved name");
+  const app = createAppTalk({
+    storage,
+    profile: createStore(PROFILE),
+    defaults: createAgentDefaultsStore(keyValueStore(), "test"),
+    readOnly: false,
+  });
+  const id = topic.id;
+  await app.open(id);
+  app.setUnsent(id, { title: "", renaming: true });
+  await Promise.all([app.rename(id, ""), app.setStatus(id, "resolved")]);
+  expect(app.errors.get().get(id)).toContain("Name this topic");
+  expect(app.views.get().get(id)?.topic.status).toBe("open");
+  const batch = storage.batch;
+  storage.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "Title write refused",
+      cause: null,
+    });
+  app.setUnsent(id, { title: "First edit", renaming: true });
+  await Promise.all([
+    app.rename(id, "First edit"),
+    app.setStatus(id, "archived"),
+  ]);
+  expect(app.errors.get().get(id)).toContain("Title write refused");
+  expect(app.unsent.get().get(id)?.title).toBe("First edit");
+  expect((await loadTopic(storage, id))._unsafeUnwrap().topic).toMatchObject({
+    title: "Saved name",
+    status: "open",
+  });
+  storage.batch = batch;
+  app.setUnsent(id, { title: "Second name", renaming: true });
+  const saving = app.rename(id, "Second name");
+  const closing = app.setStatus(id, "archived");
+  app.setUnsent(id, { title: "Third name", renaming: true });
+  await Promise.all([saving, closing]);
+  expect(app.views.get().get(id)?.topic).toMatchObject({
+    title: "Second name",
+    status: "open",
+  });
+  expect(app.unsent.get().get(id)?.title).toBe("Third name");
+  expect(app.errors.get().get(id)).toContain("Finish the title");
+  await app.rename(id, "Third name");
+  expect(app.errors.get().has(id)).toBe(false);
+  app.setUnsent(id, { text: "One more question" });
+  await app.setStatus(id, "archived");
+  expect(app.errors.get().has(id)).toBe(true);
+  app.setUnsent(id, { text: "" });
+  await app.setStatus(id, "archived");
+  expect(app.views.get().get(id)?.topic.status).toBe("archived");
+  expect(app.errors.get().has(id)).toBe(false);
 });

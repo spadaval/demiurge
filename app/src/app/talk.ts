@@ -420,6 +420,42 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     };
   }
 
+  // A successful title or status change can clear its own warning, but
+  // must not dismiss a turn or request error that arrived meanwhile.
+  const editProblems = new Map<string, string>();
+  function editProblem(id: string, message?: string) {
+    if (message !== undefined) {
+      editProblems.set(id, message);
+      setIn(errors, id, message);
+    } else if (editProblems.has(id)) {
+      if (errors.get().get(id) === editProblems.get(id))
+        setIn(errors, id, undefined);
+      editProblems.delete(id);
+    }
+  }
+
+  const savingTitles = new Map<string, Promise<boolean>>();
+  async function saveTitle(id: string, title: string) {
+    const renamed = await topicEdits.track(talk.rename(id, title));
+    if (renamed.isErr()) {
+      editProblem(id, describeTalkError(renamed.error));
+      return false;
+    }
+    editProblem(id);
+    // Publish the committed title before releasing the input. Waiting on
+    // another read here lets a second edit start from the previous title.
+    const { title: saved, updatedAt } = renamed.value;
+    const since = revision;
+    renames.set(id, { revision: ++revision, title: saved, updatedAt });
+    const view = views.get().get(id);
+    if (view)
+      setIn(views, id, { ...view, topic: withRename(view.topic, since) });
+    topics.set(topics.get().map((topic) => withRename(topic, since)));
+    if (unsent.get().get(id)?.title === title)
+      setUnsent(id, { title: "", renaming: false });
+    return true;
+  }
+
   async function refresh() {
     const since = revision;
     const [listed, read] = await Promise.all([
@@ -710,36 +746,42 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       controllers.get(id)?.abort();
     },
     async rename(id, title) {
-      const renamed = await topicEdits.track(talk.rename(id, title));
-      if (renamed.isErr()) return fail(id, renamed.error);
-      // Publish the committed title before releasing the input. Waiting on
-      // another read here lets a second edit start from the previous title.
-      const { title: saved, updatedAt } = renamed.value;
-      const since = revision;
-      renames.set(id, { revision: ++revision, title: saved, updatedAt });
-      const view = views.get().get(id);
-      if (view)
-        setIn(views, id, { ...view, topic: withRename(view.topic, since) });
-      topics.set(topics.get().map((topic) => withRename(topic, since)));
-      if (unsent.get().get(id)?.title === title)
-        setUnsent(id, { title: "", renaming: false });
+      const saving = saveTitle(id, title);
+      savingTitles.set(id, saving);
+      try {
+        await saving;
+      } finally {
+        if (savingTitles.get(id) === saving) savingTitles.delete(id);
+      }
     },
     async setStatus(id, status) {
-      const draft = unsent.get().get(id);
-      if (
-        status !== "open" &&
-        (draft?.renaming || draft?.text || nextEdited(nextTurns.get().get(id)))
-      ) {
-        setIn(
-          errors,
-          id,
-          "Finish the title and send or clear unfinished discussion edits before closing this topic.",
-        );
-        return;
+      const release = topicEdits.hold();
+      try {
+        if (status !== "open") {
+          // Clicking Resolve or Archive blurs the title before the click.
+          // Wait for its save, then check what the writer has edited since.
+          const saving = savingTitles.get(id);
+          if (saving && !(await saving)) return;
+          const draft = unsent.get().get(id);
+          if (
+            savingTitles.has(id) ||
+            draft?.renaming ||
+            draft?.text ||
+            nextEdited(nextTurns.get().get(id))
+          ) {
+            editProblem(
+              id,
+              "Finish the title and send or clear unfinished discussion edits before closing this topic.",
+            );
+            return;
+          }
+        }
+        const set = await talk.setStatus(id, status);
+        editProblem(id, set.isErr() ? describeTalkError(set.error) : undefined);
+        await Promise.all([open(id), refresh()]);
+      } finally {
+        release();
       }
-      const set = await topicEdits.track(talk.setStatus(id, status));
-      if (set.isErr()) fail(id, set.error);
-      await Promise.all([open(id), refresh()]);
     },
     dismissError: (id) => setIn(errors, id, undefined),
     slips,

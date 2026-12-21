@@ -139,3 +139,29 @@ navigation, failed refresh, and blocked close with unfinished edits.
 
 - 1-tgzd.1: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
 - 1-tgzd.2: fixed in 9eb8d39148cf0e79ff40fc40adb9fa9cdb8e00be
+
+### Second review follow-up
+
+A click on Resolve or Archive blurs the title field first. Chromium at
+320px reproduced the race when the title write committed but its completion
+was held. The topic stayed open and a warning still asked the writer to
+finish the saved title.
+
+Closing now waits for the title save on that topic. A failed save keeps
+its specific error. After success, the app checks again for newer title,
+message or request edits before closing. The departure guard covers the
+wait, status change and refresh. A successful edit clears its warning
+without dismissing a different request error.
+
+Tests hold the write across blur and click for both actions, reject a blank
+title and a storage write, and edit the title again during the wait. In
+12 isolated Chromium cases at 320, 860 and 1,400px, the first click closed
+the topic with the new title, including after a refused blank title. No
+warning remained. Reload kept the title, status and topic URL with one
+simulated provider call in total.
+
+The final app check passed TypeScript, Biome and 3,063 tests across 140
+files with 233,042 assertions. The 24 other Chromium checks, 18 interruption
+cases and 12 rapid retries also passed on this revision. The same local
+testing limits apply. Review the save and close ordering, retained edits
+and stale warning recovery.
