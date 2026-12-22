@@ -41,3 +41,7 @@ Sumeet asked on 2026-12-22 for this to be kept as an idea. Traditional linear st
 - What "before this scene" means for the timeline, viewpoint knowledge, reader disclosures, counts and download when a scene has several routes to it.
 - Whether to export to Twine or a similar format instead of building a player.
 - How it compares with StorySplice and articy:draft X. A quick search on 2026-12-22 found AI-assisted branching editors, but none that described carrying a change through a rejoin. That search was not thorough.
+
+## Scope
+
+In: planning a branching manuscript as its own mission, once worldcrafter-9vtb has shown that changes can be traced along one route. Out: any change to story trees or linear manuscripts to prepare for it.
