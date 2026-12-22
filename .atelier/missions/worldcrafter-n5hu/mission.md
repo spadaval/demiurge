@@ -59,3 +59,7 @@ The choices behind this are in [decisions.md](decisions.md).
 Sumeet set the direction on 2026-12-22: a separate place in the world with optional world access, writer-led, with suggestions as an extra. The lead makes reversible engineering and layout decisions within `DESIGN.md`, and may change the order after the trial.
 
 The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet settles. Ask Sumeet before changing what is in a story tree's scope, before using credentials or spending on models, and before anything that could lose data. Tests use simulated providers. No dev servers, watches or skipped checks.
+
+## Plan responses
+
+- 1-900r.1: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
