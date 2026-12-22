@@ -64,6 +64,7 @@ import { ContainerPage } from "./container-page";
 import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
+import { FindButton, FindControl } from "./find-dialog";
 import { FolderPage } from "./folder-page";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
@@ -203,6 +204,7 @@ export function Shell() {
             followSettingsLink={followSettingsLink}
             message={message}
             setMessage={setMessage}
+            closeDrawer={() => setRailOpen(false)}
             railToggle={
               <button
                 type="button"
@@ -373,7 +375,9 @@ function Panes({
   message,
   setMessage,
   railToggle,
+  closeDrawer,
 }: {
+  closeDrawer: () => void;
   followSettingsLink: (target: SettingsSection) => void;
   message: Message | null;
   setMessage: SetMessage;
@@ -445,53 +449,55 @@ function Panes({
   return (
     <TabDrags value={tabDrags}>
       <BesideContext value={beside}>
-        <div
-          className="panes"
-          ref={main}
-          data-panes={shown.length}
-          data-merged={merged ? "" : undefined}
-          onClickCapture={onClickCapture}
-        >
-          {shown.map(({ pane, group }, index) => (
-            <PaneFrame
-              key={pane.id}
-              pane={pane}
-              group={group}
-              state={state}
-              index={index}
-              single={shown.length === 1}
-              merged={merged}
-              canSplit={canSplit}
-              message={message}
-              setMessage={setMessage}
-              railToggle={index === 0 ? railToggle : null}
-              width={width}
-              widths={widths}
-              onSplit={split}
-              edge={
-                moving &&
-                canSplit &&
-                !merged &&
-                (moving.from !== pane.id || group.open.length > 1) ? (
-                  <div
-                    className="tab-split-drop"
-                    {...tabDrags.drop("inside", (item) => {
-                      workspace.commands.transferTab({
-                        ...item,
-                        to: pane.id,
-                        slot: "split",
-                      });
-                      fit();
-                    })}
-                  >
-                    <Columns2 size={19} />
-                    Split right
-                  </div>
-                ) : null
-              }
-            />
-          ))}
-        </div>
+        <FindControl key={workspace.worldId} closeDrawer={closeDrawer}>
+          <div
+            className="panes"
+            ref={main}
+            data-panes={shown.length}
+            data-merged={merged ? "" : undefined}
+            onClickCapture={onClickCapture}
+          >
+            {shown.map(({ pane, group }, index) => (
+              <PaneFrame
+                key={pane.id}
+                pane={pane}
+                group={group}
+                state={state}
+                index={index}
+                single={shown.length === 1}
+                merged={merged}
+                canSplit={canSplit}
+                message={message}
+                setMessage={setMessage}
+                railToggle={index === 0 ? railToggle : null}
+                width={width}
+                widths={widths}
+                onSplit={split}
+                edge={
+                  moving &&
+                  canSplit &&
+                  !merged &&
+                  (moving.from !== pane.id || group.open.length > 1) ? (
+                    <div
+                      className="tab-split-drop"
+                      {...tabDrags.drop("inside", (item) => {
+                        workspace.commands.transferTab({
+                          ...item,
+                          to: pane.id,
+                          slot: "split",
+                        });
+                        fit();
+                      })}
+                    >
+                      <Columns2 size={19} />
+                      Split right
+                    </div>
+                  ) : null
+                }
+              />
+            ))}
+          </div>
+        </FindControl>
       </BesideContext>
     </TabDrags>
   );
@@ -764,6 +770,7 @@ function Pane({
             focused={focused}
             onMessage={setMessage}
           />
+          <FindButton />
           {documentId && <StoryTimeStamp active={documentId} />}
           <div className="masthead-controls" onClickCapture={keep}>
             {topic && <NextTurnAction id={topic} className="button" />}

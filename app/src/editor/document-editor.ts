@@ -227,6 +227,8 @@ export const documentPlugins = [
     // What paste and typing turn into a link by themselves: external URLs
     // the schema accepts. Internal links are made explicitly.
     options: {
+      // The workspace owns Command/Control+K. Explicit links still work.
+      triggerFloatingLinkHotkeys: "",
       isUrl: (url) => isLinkTarget(url) && !isInternalLinkTarget(url),
     },
     node: {
