@@ -71,3 +71,7 @@ The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet 
 - 1-zvme.4: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
 - 1-zvme.5: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
 - 1-zvme.6: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
+
+## Authorization
+
+- Go-ahead from owner for the plan at cd9c1aef00cd68b5ada4696312643d98ca0aa747, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-22T21:01:57.397Z: When you're done, launch a new Fable thread to implement it.
