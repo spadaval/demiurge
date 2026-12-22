@@ -57,5 +57,6 @@ In `app/src/app/find-focus.ts:57-70`, `release(true)` calls `editor.tf.select(cu
 ## Finding 3: Useful: Clicking an unfocused pane's `.find-trigger` without prior pointerdown/focus targets the previously focused pane
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in c19c8e04 and 4f06bf54. Reviews 2-1ljx and 3-4jy1 and Chromium verified virtual clicks open in their own pane. Back and Forward also worked when the result matched the other pane’s URL.
 
 `FindButton` (`app/src/app/find-dialog.tsx:24-37`) is rendered inside `PaneIdContext` (`app/src/app/shell.tsx:753,773`) but does not pass its pane ID to `OpenFind`; `FindDialog` (`app/src/app/find-dialog.tsx:142`) reads `workspace.tabs.get().activePaneId` instead. Pointer clicks and keyboard focus update `activePaneId` via the pane's capture handlers first, so normal mouse/keyboard use works, but a synthetic or assistive-technology virtual click on pane 1's Find button while pane 2 is focused opens results in pane 2 (reproduced in Happy DOM). Passing `useContext(PaneIdContext)` from `FindButton` to `OpenFind` binds each button directly to its own pane.
