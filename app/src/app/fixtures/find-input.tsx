@@ -19,6 +19,7 @@ const { createMemoryHistory, RouterProvider } = await import(
 );
 const { okAsync } = await import("neverthrow");
 const { NodeApi } = await import("platejs");
+const { IS_NODE_MAP_DIRTY } = await import("slate-dom");
 const { createMemoryStorage } = await import("../../storage/memory");
 const { createStorageConnection } = await import("../../workspace/connection");
 const { createWorkspace } = await import("../../workspace/workspace");
@@ -82,6 +83,10 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 const editor = required(workspace.session("doc")).editor;
+// Plate enhances the same editor object used as slate-dom's map key.
+const slateKey = editor as unknown as Parameters<
+  typeof IS_NODE_MAP_DIRTY.get
+>[0];
 const field = required(
   view.querySelector<HTMLElement>('[data-slate-editor="true"]'),
 );
@@ -132,54 +137,63 @@ for (const width of [320, 860, 1400]) {
       }
     ).happyDOM.setViewport({ width, height: 900 });
   });
-  for (const established of [false, true])
-    for (const [anchor, focus] of [
-      [0, 6],
-      [6, 0],
-      [4, 4],
-    ] as const) {
-      await act(async () => {
-        editor.tf.withoutSaving(() => editor.tf.setValue(content()));
-        editor.tf.select(point(12));
-        field.blur();
-      });
-      if (established) await act(async () => field.focus());
-      await act(async () => {
-        if (!established) field.focus();
-        domSelect(anchor, focus);
-        key(field, "k", true);
-      });
-      const query = required(
-        view.querySelector<HTMLInputElement>(".find-query input"),
-      );
-      assert.equal(document.activeElement, query);
-      await act(async () => {
-        key(query, "Escape");
-        assert.equal(document.activeElement, field);
-        assert.equal(
-          selection.anchorOffset,
-          anchor,
-          `${width} ${established}: anchor`,
-        );
-        assert.equal(
-          selection.focusOffset,
-          focus,
-          `${width} ${established}: focus`,
-        );
-        assert.deepEqual(editor.selection, {
-          anchor: point(anchor),
-          focus: point(focus),
+  for (const changed of ["unchanged", "moved", "cleared"])
+    for (const established of [false, true])
+      for (const [anchor, focus] of [
+        [0, 6],
+        [6, 0],
+        [4, 4],
+      ] as const) {
+        await act(async () => {
+          editor.tf.withoutSaving(() => editor.tf.setValue(content()));
+          editor.tf.select(point(12));
+          field.blur();
         });
-        assert.equal(NodeApi.string(editor), original);
-        type("X");
-      });
-      const start = Math.min(anchor, focus),
-        end = Math.max(anchor, focus);
-      assert.equal(
-        NodeApi.string(editor),
-        `${original.slice(0, start)}X${original.slice(end)}`,
-      );
-    }
+        if (established) await act(async () => field.focus());
+        await act(async () => {
+          if (!established) field.focus();
+          domSelect(anchor, focus);
+          key(field, "k", true);
+        });
+        const query = required(
+          view.querySelector<HTMLInputElement>(".find-query input"),
+        );
+        assert.equal(document.activeElement, query);
+        if (changed !== "unchanged") {
+          await act(async () => {
+            if (changed === "cleared") editor.tf.deselect();
+            else editor.tf.select(point(12));
+            selection.removeAllRanges();
+          });
+          assert(!IS_NODE_MAP_DIRTY.get(slateKey));
+        }
+        await act(async () => {
+          key(query, "Escape");
+          assert.equal(document.activeElement, field);
+          assert.equal(
+            selection.anchorOffset,
+            anchor,
+            `${width} ${established}: anchor`,
+          );
+          assert.equal(
+            selection.focusOffset,
+            focus,
+            `${width} ${established}: focus`,
+          );
+          assert.deepEqual(editor.selection, {
+            anchor: point(anchor),
+            focus: point(focus),
+          });
+          assert.equal(NodeApi.string(editor), original);
+          type("X");
+        });
+        const start = Math.min(anchor, focus),
+          end = Math.max(anchor, focus);
+        assert.equal(
+          NodeApi.string(editor),
+          `${original.slice(0, start)}X${original.slice(end)}`,
+        );
+      }
 }
 // The DOM map still reflects the prior text during a native edit's render.
 // Find must keep Slate's newer range and text rather than import stale DOM.
@@ -200,6 +214,43 @@ await act(async () => {
   type("Z");
 });
 assert.equal(NodeApi.string(editor), "Copper YZbells rang.");
+
+// A text edit while Find is open leaves the DOM stale. Even if selection was
+// moved or cleared too, restoration must not convert the new range against
+// that stale DOM. The range reference still follows the text operation.
+for (const cleared of [false, true]) {
+  await act(async () => {
+    editor.tf.withoutSaving(() => editor.tf.setValue(content()));
+    field.focus();
+    editor.tf.select(point(7));
+  });
+  await act(async () => {
+    domSelect(7, 7);
+    key(field, "k", true);
+  });
+  const query = required(
+    view.querySelector<HTMLInputElement>(".find-query input"),
+  );
+  await act(async () => {
+    editor.tf.select(point(0));
+    editor.tf.insertText("Y");
+    if (cleared) editor.tf.deselect();
+    assert(IS_NODE_MAP_DIRTY.get(slateKey));
+    const toDOMPoint = editor.api.toDOMPoint;
+    editor.api.toDOMPoint = () => {
+      throw Error("Find converted a range against unrendered text");
+    };
+    try {
+      key(query, "Escape");
+      assert.deepEqual(editor.selection, { anchor: point(8), focus: point(8) });
+      assert.equal(NodeApi.string(editor), "YCopper bells rang.");
+    } finally {
+      editor.api.toDOMPoint = toDOMPoint;
+    }
+  });
+  await act(async () => type("Z"));
+  assert.equal(NodeApi.string(editor), "YCopper Zbells rang.");
+}
 await act(async () => root.unmount());
 services.writing.dispose();
 view.remove();

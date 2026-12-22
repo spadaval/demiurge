@@ -25,9 +25,9 @@ Open Find from prose or elsewhere by keyboard and from a narrow phone without a 
 ## Ready for review
 
 - [x] Give writers and readers one workspace Find dialog. Command+K, Control+K and a labelled control visible with the drawer closed open it. Preserve explicit links, other shortcuts, existing dialogs, composition and preview tabs. Test with the drawer open too.
-- [x] Support keyboard selection, activation, touch, pagination and Escape. Keep the active result visible. On cancel restore the invoking control or the original editor range, including its direction, without changing the text. Test established selections and rapid focus followed by selection and shortcut separately. Check the next keystroke. Keep controls reachable at 320, 860 and 1,400 pixels with 44px touch targets on narrow screens and coarse pointers.
+- [x] Support keyboard selection, activation, touch, pagination and Escape. Command/Control+Enter works from the query or a focused result; plain Enter/Space keeps native button activation without composition or duplicate opens. Keep the active result visible. On cancel restore the invoking control or the original editor range, including its direction, without changing the text. Test established selections and rapid focus followed by selection and shortcut separately. Check the next keystroke. Keep controls reachable at 320, 860 and 1,400 pixels with 44px touch targets on narrow screens and coarse pointers.
 - [x] Use the [Find service](../../../docs/rebuild/find.md) for ranked results, locations and highlights. Cover every target kind, plans, repeated names, legacy aliases and escaped IDs. Distinguish blank input, no matches, incomplete results, pending checks, failed saves and failed reads. Offer Refresh and distinguish the saved reader view. Never render hidden text, raw source ranges or snippets as HTML. Keep searches out of URLs, storage and external calls.
-- [x] Follow workspace navigation for preview, pinned tabs, Back, Forward and opening beside when space permits. Recheck the result before opening. Handle edits, moves, Trash, closed or replaced dialogs, changed queries, failed or delayed reads and repeated activation during that check without opening a stale page or stealing focus. Exercise split panes, a merged layout, readers and switching worlds.
+- [x] Follow workspace navigation for preview, pinned tabs, Back, Forward and opening beside when space permits. Recheck the result before opening. Handle edits, moves, Trash, closed or replaced dialogs, changed queries, failed or delayed reads and repeated activation during that check without opening a stale page or stealing focus. Assert both panes' active tabs, preview and pin state and visible content immediately after opening beside, including just-edited prose, readers, existing splits and three panes. Exercise same-tab opens, Back/Forward without duplicate history, delayed checks across pane/layout changes, virtual Find clicks into unfocused panes, a merged layout and switching worlds.
 - [x] Update PRODUCT.md and DESIGN.md with the entry points, result coverage, privacy limits, keyboard and focus behavior. Add mounted regression tests and run `bun run check` in `app`. Record test evidence, integration checks still needed and owner judgments about relevance and density.
 
 ## Scope
@@ -47,49 +47,80 @@ have distinct feedback.
 Activation uses the service's fresh ownership check and a cancellable attempt
 identity. Query changes, Refresh, Escape, disposal and a replaced workspace make
 late callbacks inert; a repeated activation does not start another read. It uses
-the invoking pane and latest Beside layout, including a merged strip. Navigation
-starts before tab commands so Back retains the previous destination. Opening
+the invoking pane and latest Beside layout, including a merged strip. The modal
+closes before navigation is published. Navigation and the pane handoff share
+one synchronous React flush, with navigation started first to retain the
+previous history entry. URL synchronization sees the intended
+destination pane rather than replacing the source preview first. Opening
 focuses the destination pane. No raw editor range is rendered or navigated to.
 
 Cancellation captures the browser Selection at opening, preserves direction,
-and retains Slate's newer selection when an edit still awaits render. A
-transforming range reference follows intervening operations. Direct focus and
+and retains Slate's newer selection when an edit still awaits render. Restoration
+reads the dirty DOM flag before selecting, so changed or cleared selections
+regain synchronous DOM endpoints without mapping unrendered text. A transforming
+range reference follows intervening operations. Direct focus and
 explicit DOM endpoints avoid deferred focus retries. The next native input
 replaces exactly the original selected text. A hidden drawer control returns
 to the visible sidebar opener. The unused floating-link chord is unbound;
 explicit link actions, other shortcuts and composition retain their behavior.
 The independent pre-existing arrow-key item worldcrafter-plnj is unchanged.
 
-Evidence:
+Takeover after review 1-ooem:
 
-- Seven focused suites passed: 159 tests and 931 assertions in 6.90 seconds.
-  They cover the dialog, navigation routes, panes, native editor input, document
-  links, Find service and Unicode matching. The final expanded dialog suite
-  passed 35 tests and 260 assertions in 3.73 seconds.
-- The permanent native-input fixture exercises 18 combinations of established
-  versus rapid focus, forward/backward selection and caret, at 320, 860 and
-  1,400 pixels, plus an unrendered edit. It cancels and types immediately. No
-  sleep is used to establish the selection.
-- Mounted tests cover every target route, plans without prose creation, repeated
-  locations, authored/legacy aliases, escaped IDs and the string true, escaped
-  markup, excluded private sentinels, bounded pagination, pending/failed reads,
-  failed-save live text, reader recovery without writes, delayed/repeated checks,
-  query/Refresh/close/unmount cancellation, edits/moves/Trash, split and merged
-  layouts, world replacement and Back/Forward. Query-only work adds no reads or
-  writes; injected fetch refuses external calls.
+The lead requested a fresh implementer after the review and independent
+Chromium trials reproduced source-pane corruption at submitted 40b5893345d4,
+on World home and just-edited prose. I read the lead's blocker record at
+`/tmp/authoring-basics-trials/dialog1-blocker.txt` without running or editing
+any integration scripts. The review's three findings hold: the intermediate
+URL publication replaced the source pane; selecting before reading the dirty
+flag suppressed synchronous range restoration; and virtual Find clicks used
+the previously focused pane. All three are addressed in this revision, along
+with modified Enter on a focused result. Each button records its own pane and
+return control; keyboard invocation records the focused pane. Composition is
+guarded before native row activation, and pending checks accept one activation.
+
+Evidence for this revision:
+
+- The five targeted suites passed: 148 tests in 9.38 seconds. They cover Unicode matching, the Find service, mounted dialog and
+  pane navigation, and native editor input. The dialog suite has 55 tests.
+- Source and destination tabs are asserted independently for writers and
+  readers, home/preview/pinned pages, existing splits and three panes. Checks
+  include actual rendered source prose, just-edited text, unchanged session and
+  saved content, target preview replacement versus pinned retention, Back and
+  Forward, same-tab history deduplication, delayed reads with a changed source
+  page or focus, and a resize while activation is held. A merged strip keeps
+  its saved panes and widens back after Back/Forward. The test supplies the
+  media-query change event happy-dom omits after resubscription; it does not
+  alter production media handling.
+- Modified Enter is tested with both modifiers on a focused non-first result,
+  with a held ownership read, repeated keys and clicks, IME flags, key code 229
+  and composition lifecycle. Plain Enter/Space keeps native default handling;
+  the DOM shim supplies the browser's resulting native click.
+- The isolated native-input fixture now covers 54 combinations of established
+  versus rapid focus, directional ranges and carets, unchanged/moved/cleared
+  Slate selections, and 320/860/1,400px widths. Each cancels and types
+  immediately. Separate changed/cleared cases make stale DOM conversion throw
+  during an unrendered text edit, then verify immediate input after render.
+- Temporarily restoring the pre-fix production files made all five selected
+  regressions fail: writer and reader source preservation, virtual Find click,
+  focused-row key handling and moved/cleared native selection. The fixed files
+  were restored before targeted and full verification.
+
 - Full check passed with the requested command in app:
   `TMPDIR=$HOME/.cache/demiurge-ncx2.Nc6vGpIY NODE_OPTIONS=--max-old-space-size=4096 bun run check`.
-  TypeScript and Biome passed (467 files); all 4,405 tests across 168 files passed
-  with 258,061 assertions in 136.29 seconds. No tests were skipped.
-- The staged scope contains only the item record, Find implementation and tests,
-  shell wiring, the link chord option and the three product/contract documents.
-  `git diff --cached --check`, `atelier check --staged` and `atelier check` passed.
-  There are no component descriptors to update.
+  TypeScript and Biome passed (467 files). All 4,425 tests across 168 files
+  passed with 258,341 assertions in 139.91 seconds; none were skipped.
+- The staged revision contains only the item record, Find dialog/focus code,
+  its mounted/native-input tests, PRODUCT.md, DESIGN.md and the Find contract.
+  `git diff --cached --check`, `atelier check --staged` and `atelier check`
+  passed. There are no component descriptors to update.
 
 Integration and judgment limits:
 
 The mission lead owns independent Chromium trials; none were run or edited by
-this implementer. DOM-shim viewport tests do not establish actual 44px geometry,
+this implementer. The native-input fixture uses its existing Bun-test child
+entry point. Direct standalone Bun without NODE_ENV=test selected TanStack
+Router's server export and failed at router._rendered before mounting. DOM-shim viewport tests do not establish actual 44px geometry,
 320px overflow, native modal focus trapping, assistive-technology announcements
 or browser selection scheduling. Physical phones, Safari, live sync and deployed
 workers remain untested. Relevance and density need owner judgment. No live

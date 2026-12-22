@@ -11,7 +11,7 @@ import type { StorageAdapter } from "~/storage/types";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { saveStory } from "~/story/store";
 import { createStorageConnection } from "~/workspace/connection";
-import { mergePanes } from "~/workspace/tabs";
+import { mergePanes, type PaneGroup } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -331,6 +331,291 @@ async function choose(text: string) {
   await until(() => !document.querySelector(".find-dialog"));
 }
 
+function paneTabs({ open, active, preview }: PaneGroup) {
+  return { open, active, preview };
+}
+
+function pane(view: ParentNode, id: string) {
+  return required(
+    view.querySelector<HTMLElement>(`.pane[data-pane-id="${id}"]`),
+  );
+}
+
+async function beside(method: "control" | "command" | "click" | "button") {
+  await act(async () => {
+    if (method === "button") button(dialog(), "Open beside").click();
+    else if (method === "click")
+      rows()[0]?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, ctrlKey: true }),
+      );
+    else
+      key(field(), {
+        key: "Enter",
+        ctrlKey: method === "control",
+        metaKey: method === "command",
+      });
+  });
+  await until(() => !document.querySelector(".find-dialog"));
+}
+
+for (const reader of [false, true])
+  for (const source of ["home", "preview", "pinned", "split", "three"] as const)
+    test(`${reader ? "reader" : "writer"}: beside preserves ${source} tabs and visible content`, async () => {
+      const f = await fixture({
+        reader,
+        width: source === "three" ? 1800 : 1400,
+        path:
+          source === "home" || source === "split" || source === "three"
+            ? "/overview"
+            : "/doc/ten",
+      });
+      if (source === "split" || source === "three") {
+        await act(async () =>
+          button(pane(f.view, "p1"), "Split right").click(),
+        );
+        if (source === "three")
+          await act(async () =>
+            button(pane(f.view, "p2"), "Split right").click(),
+          );
+        await choose("Storm season");
+      }
+      if (source === "pinned")
+        await act(async () => f.workspace.commands.keepTab("ten"));
+      const before = f.workspace.tabs.get();
+      const sourceId = before.activePaneId;
+      const sourceTabs = paneTabs(
+        required(before.panes.find((p) => p.id === sourceId)),
+      );
+      const sourceText =
+        source === "home" ? "World home" : "Storm season Hold fast";
+      expect(pane(f.view, sourceId).textContent).toContain(sourceText);
+      const length = f.history.length;
+      const previous = f.history.location.href;
+      await open();
+      await query("Fiore");
+      const methods = {
+        home: "control",
+        preview: "command",
+        pinned: "button",
+        split: "click",
+        three: "control",
+      } as const;
+      await beside(methods[source]);
+      const after = f.workspace.tabs.get();
+      const targetId =
+        source === "three" ? "p2" : source === "split" ? "p1" : "p2";
+      expect(after.activePaneId).toBe(targetId);
+      expect(after.panes).toHaveLength(source === "three" ? 3 : 2);
+      expect(
+        paneTabs(required(after.panes.find((p) => p.id === sourceId))),
+      ).toEqual(sourceTabs);
+      expect(
+        paneTabs(required(after.panes.find((p) => p.id === targetId))),
+      ).toEqual({
+        open:
+          source === "split" || source === "three"
+            ? ["sheet:overview", "sheet:world/entity:wiki"]
+            : ["sheet:world/entity:wiki"],
+        active: "sheet:world/entity:wiki",
+        preview: "sheet:world/entity:wiki",
+      });
+      expect(pane(f.view, sourceId).textContent).toContain(sourceText);
+      expect(pane(f.view, targetId).textContent).toContain(
+        "PRIVATE ARTICLE BODY",
+      );
+      expect(f.history.length).toBe(length + 1);
+      expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
+      if (source === "three")
+        expect(paneTabs(required(after.panes[0]))).toEqual(
+          paneTabs(required(before.panes[0])),
+        );
+      await act(async () => f.history.back());
+      expect(f.history.location.href).toBe(previous);
+      expect(f.workspace.tabs.get().activePaneId).toBe(targetId);
+      expect(
+        paneTabs(
+          required(f.workspace.tabs.get().panes.find((p) => p.id === sourceId)),
+        ),
+      ).toEqual(sourceTabs);
+      await act(async () => f.history.forward());
+      expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
+      expect(f.history.length).toBe(length + 1);
+      expect(
+        paneTabs(
+          required(f.workspace.tabs.get().panes.find((p) => p.id === sourceId)),
+        ),
+      ).toEqual(sourceTabs);
+    });
+
+test("beside preserves just-edited prose and the original session", async () => {
+  const f = await fixture({ path: "/doc/ten" });
+  await until(() => !!f.workspace.session("ten"));
+  const session = required(f.workspace.session("ten"));
+  await act(async () => {
+    session.editor.tf.select({ path: [0, 0], offset: 0 });
+    session.editor.tf.insertText("The gleaming crown. ");
+    await session.flush();
+  });
+  const before = paneTabs(required(f.workspace.tabs.get().panes[0]));
+  const content = NodeApi.string(session.editor);
+  await open();
+  await query("Fiore");
+  await beside("button");
+  expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(before);
+  expect(f.workspace.session("ten")).toBe(session);
+  expect(NodeApi.string(session.editor)).toBe(content);
+  expect(pane(f.view, "p1").textContent).toContain(content);
+  assert.deepEqual(
+    (await f.base.documents.load("ten"))._unsafeUnwrap()?.content,
+    session.editor.children,
+  );
+});
+
+test("virtual Find clicks bind navigation and cancel focus to the button's pane", async () => {
+  const f = await fixture();
+  await act(async () => button(f.view, "Split right").click());
+  await choose("Fiore");
+  const target = button(pane(f.view, "p1"), "Find");
+  expect(f.workspace.tabs.get().activePaneId).toBe("p2");
+  await act(async () => target.click());
+  await close();
+  expect(document.activeElement).toBe(target);
+  await act(async () => f.workspace.commands.focusPane("p2"));
+  const right = paneTabs(required(f.workspace.tabs.get().panes[1]));
+  await act(async () => target.click());
+  await query("Loose needle");
+  await act(async () => rows()[0]?.click());
+  expect(f.workspace.tabs.get().activePaneId).toBe("p1");
+  expect(f.workspace.tabs.get().panes[0]?.active).toBe("draft");
+  expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual(right);
+  expect(pane(f.view, "p1").textContent).toContain("Loose needle");
+  expect(pane(f.view, "p2").textContent).toContain("PRIVATE ARTICLE BODY");
+});
+
+for (const modifier of ["ctrlKey", "metaKey"] as const)
+  test(`focused result ${modifier}+Enter opens once beside and guards composition`, async () => {
+    const f = await fixture();
+    await open();
+    await query("Lamp");
+    const row = required(rows()[1]);
+    await act(async () => row.focus());
+    for (const extra of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(async () => {
+        const event = key(row, { key: "Enter", [modifier]: true, ...extra });
+        expect(event.defaultPrevented).toBe(true);
+      });
+      expect(dialog().open).toBe(true);
+    }
+    await act(async () => {
+      row.dispatchEvent(
+        new CompositionEvent("compositionstart", { bubbles: true }),
+      );
+      row.click();
+      key(row, { key: "Enter", [modifier]: true });
+    });
+    expect(dialog().open).toBe(true);
+    await act(async () =>
+      row.dispatchEvent(
+        new CompositionEvent("compositionend", { bubbles: true }),
+      ),
+    );
+    const hold = f.hold();
+    const length = f.history.length;
+    await act(async () => {
+      const event = key(row, { key: "Enter", [modifier]: true });
+      expect(event.defaultPrevented).toBe(true);
+      await hold.started;
+    });
+    const reads = f.reads;
+    await act(async () => {
+      key(row, { key: "Enter", [modifier]: true, repeat: true });
+      row.click();
+      key(field(), { key: "Enter", [modifier]: true });
+    });
+    expect(f.reads).toBe(reads);
+    await act(async () => hold.release());
+    expect(document.querySelector(".find-dialog")).toBeNull();
+    expect(f.workspace.tabs.get().panes[0]?.active).toBe("sheet:overview");
+    expect(f.workspace.tabs.get().panes[1]?.active).toBe(
+      "sheet:chapter/independent",
+    );
+    expect(f.history.length).toBe(length + 1);
+  });
+
+for (const value of ["Enter", " "])
+  test(`focused result keeps native ${JSON.stringify(value)} activation`, async () => {
+    const f = await fixture();
+    await open();
+    await query("Fiore");
+    const row = required(rows()[0]);
+    await act(async () => {
+      row.focus();
+      expect(key(row, { key: value }).defaultPrevented).toBe(false);
+      // happy-dom does not synthesize the browser's native keyboard click.
+      row.click();
+    });
+    expect(document.querySelector(".find-dialog")).toBeNull();
+    expect(f.workspace.tabs.get().panes).toHaveLength(1);
+    expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
+  });
+
+for (const pinned of [false, true])
+  test(`beside respects an existing destination ${pinned ? "pinned tab" : "preview"}`, async () => {
+    const f = await fixture({ path: "/doc/ten" });
+    await act(async () => button(f.view, "Split right").click());
+    await choose("Loose needle");
+    await act(async () => {
+      if (pinned) f.workspace.commands.keepTab("draft");
+      f.workspace.commands.focusPane("p1");
+    });
+    const source = paneTabs(required(f.workspace.tabs.get().panes[0]));
+    await open();
+    await query("Fiore");
+    await beside("button");
+    expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(source);
+    expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual({
+      open: pinned
+        ? ["ten", "draft", "sheet:world/entity:wiki"]
+        : ["ten", "sheet:world/entity:wiki"],
+      active: "sheet:world/entity:wiki",
+      preview: "sheet:world/entity:wiki",
+    });
+  });
+
+test("a delayed side-open preserves the source's current page and other pane focus changes", async () => {
+  const f = await fixture();
+  await act(async () => button(f.view, "Split right").click());
+  await act(async () => f.workspace.commands.focusPane("p1"));
+  await open();
+  await query("Fiore");
+  const hold = f.hold();
+  await act(async () => {
+    button(dialog(), "Open beside").click();
+    await hold.started;
+  });
+  await act(async () => {
+    f.workspace.commands.showTab("ten");
+    f.workspace.commands.focusPane("p2");
+  });
+  const source = paneTabs(required(f.workspace.tabs.get().panes[0]));
+  await act(async () => hold.release());
+  expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(source);
+  expect(pane(f.view, "p1").textContent).toContain("Storm season Hold fast");
+  expect(f.workspace.tabs.get().panes[1]?.active).toBe(
+    "sheet:world/entity:wiki",
+  );
+  expect(f.workspace.tabs.get().activePaneId).toBe("p2");
+});
+
+test("opening the same result in its pane adds no duplicate tab or history entry", async () => {
+  const f = await fixture({ path: "/doc/ten" });
+  const before = f.workspace.tabs.get();
+  const length = f.history.length;
+  await choose("Storm season");
+  expect(f.workspace.tabs.get()).toEqual(before);
+  expect(f.history.length).toBe(length);
+});
+
 for (const width of [320, 860, 1400])
   test(`${width}px: labelled touch entry, drawer, keyboard traversal and cancel focus`, async () => {
     const f = await fixture({ width });
@@ -622,6 +907,26 @@ for (const width of [320, 860, 1400])
     });
     await until(() => !document.querySelector(".find-dialog"));
     expect(f.workspace.tabs.get().panes.length).toBe(width > 860 ? 2 : 1);
+    expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(
+      width > 860
+        ? {
+            open: ["sheet:overview"],
+            active: "sheet:overview",
+            preview: "sheet:overview",
+          }
+        : {
+            open: ["sheet:chapter/true"],
+            active: "sheet:chapter/true",
+            preview: "sheet:chapter/true",
+          },
+    );
+    if (width > 860)
+      expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual({
+        open: ["sheet:chapter/true"],
+        active: "sheet:chapter/true",
+        preview: "sheet:chapter/true",
+      });
+    expect(f.history.length).toBe(2);
     await choose("Fiore");
     expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
     const state = f.workspace.tabs.get();
@@ -675,7 +980,17 @@ test("a search invoked from a drawer control returns to its visible opener", asy
   expect(document.activeElement).toBe(toggle);
 });
 
-test("second pane invocation and a later merged layout use the same pane rules", async () => {
+test("a held side-open uses the later merged layout and retains Back and Forward", async () => {
+  const matchMedia = window.matchMedia;
+  const media: MediaQueryList[] = [];
+  window.matchMedia = (query) => {
+    const list = matchMedia.call(window, query);
+    media.push(list);
+    return list;
+  };
+  cleanups.push(() => {
+    window.matchMedia = matchMedia;
+  });
   const f = await fixture();
   await act(async () => button(f.view, "Split right").click());
   expect(f.workspace.tabs.get().panes).toHaveLength(2);
@@ -687,12 +1002,47 @@ test("second pane invocation and a later merged layout use the same pane rules",
   ).toContain("chapter/true");
   await open();
   await query("Fiore");
+  const hold = f.hold();
+  const before = f.workspace.tabs.get();
+  const length = f.history.length;
+  await act(async () => {
+    button(dialog(), "Open beside").click();
+    await hold.started;
+  });
   await act(async () => viewport(320));
   expect(f.view.querySelector(".panes[data-merged]")).not.toBeNull();
-  await act(async () => button(dialog(), "Open beside").click());
+  await act(async () => hold.release());
   await until(() => !document.querySelector(".find-dialog"));
   expect(f.workspace.tabs.get().panes).toHaveLength(2);
+  expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(
+    paneTabs(required(before.panes[0])),
+  );
+  expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual({
+    open: ["sheet:overview", "sheet:world/entity:wiki"],
+    active: "sheet:world/entity:wiki",
+    preview: "sheet:world/entity:wiki",
+  });
   expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
+  expect(f.history.length).toBe(length + 1);
+  await act(async () => f.history.back());
+  expect(f.router.state.location.search).toEqual({ id: "true" });
+  expect(f.workspace.tabs.get().panes[1]?.active).toBe("sheet:chapter/true");
+  await act(async () => f.history.forward());
+  expect(f.router.state.location.search).toEqual({ at: "entity:wiki" });
+  await act(async () => {
+    viewport(1400);
+    // happy-dom resets a resubscribed change listener's cached value to false,
+    // so it omits the true-to-false notification. Deliver that browser event.
+    for (const list of media) list.dispatchEvent(new Event("change"));
+  });
+  expect(f.view.querySelector(".panes[data-merged]")).toBeNull();
+  expect(paneTabs(required(f.workspace.tabs.get().panes[0]))).toEqual(
+    paneTabs(required(before.panes[0])),
+  );
+  expect(f.workspace.tabs.get().panes[1]?.active).toBe(
+    "sheet:world/entity:wiki",
+  );
+  expect(f.history.length).toBe(length + 1);
 });
 
 test("switching workspaces makes the old pending callback inert without moving new focus", async () => {

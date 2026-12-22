@@ -2,8 +2,9 @@ import { RangeApi, type SlateEditor } from "platejs";
 import { ELEMENT_TO_NODE, IS_NODE_MAP_DIRTY } from "slate-dom";
 
 /** Capture before modal focus or a pending Slate render can reorder the range. */
-export function findReturnFocus() {
-  const control = document.activeElement;
+export function findReturnFocus(
+  control: Element | null = document.activeElement,
+) {
   const root =
     control instanceof HTMLElement
       ? control.closest<HTMLElement>('[data-slate-editor="true"]')
@@ -55,14 +56,17 @@ export function findReturnFocus() {
         }
       }
       if (editor && root && current) {
+        const key = editor as unknown as Parameters<
+          typeof IS_NODE_MAP_DIRTY.get
+        >[0];
+        // A selection operation dirties the map too. Only a map already dirty
+        // before selection can indicate unrendered text or node changes.
+        const dirty = IS_NODE_MAP_DIRTY.get(key);
         editor.tf.select(current);
         // DOMEditor.focus retries pending operations with timers and orders a
         // backwards DOM Range. Focus directly, then restore both endpoints.
         root.focus({ preventScroll: true });
-        const key = editor as unknown as Parameters<
-          typeof IS_NODE_MAP_DIRTY.get
-        >[0];
-        if (!IS_NODE_MAP_DIRTY.get(key)) {
+        if (!dirty) {
           const anchor = editor.api.toDOMPoint(current.anchor);
           const focus = editor.api.toDOMPoint(current.focus);
           if (anchor && focus)

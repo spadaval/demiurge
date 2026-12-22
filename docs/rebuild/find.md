@@ -180,20 +180,31 @@ follows a page key rather than a row number. Queries and the bounded displayed
 results stay in memory. Refresh, query changes, cancellation and unmount
 invalidate activation tokens synchronously. Repeated activation during a read
 starts no second attempt. A callback checks that no other modal has taken over.
-Navigation starts synchronously inside the service callback before tab commands
-so URL synchronization preserves Back. Beside uses the invoking pane and latest
-layout; narrow or merged panes open in their single strip. Opening focuses the
+The callback closes the modal before publishing navigation. It then starts
+navigation and hands off the pane together in one synchronous React flush.
+URL synchronization sees the destination in its intended pane; it cannot first
+replace the source preview. Starting navigation before the tab command retains
+the outgoing history entry for Back. Beside uses the invoking pane and latest
+layout; narrow or merged panes open in their single strip. With room beside,
+the source keeps its current active tab, preview, pinned tabs and content.
+Destination previews and pinned tabs follow the existing workspace rules.
+Buttons name their own pane even for virtual clicks without pointer or focus
+events; the keyboard chord captures the focused pane. Opening focuses the
 destination pane without exposing a raw source range.
 
 `find-focus.ts` uses Slate's DOM-to-node map, converts the browser Selection
 rather than its ordered Range, and holds a transforming Slate range reference.
-The dirty DOM map guard preserves newer unrendered edits. Opening synchronizes
-the range before releasing focus. Cancellation selects that range, focuses
+The dirty DOM map guard preserves newer unrendered edits. Restoration reads it
+before selecting, since a selection-only operation also dirties the map.
+Opening synchronizes the range before releasing focus. Cancellation selects
+that range, focuses
 directly without DOMEditor's deferred focus retries and restores directional
 DOM endpoints. It changes no text. The isolated native-input fixture tests
 established and rapid focus separately, forward/backward selections, collapsed
-carets, immediate typing and an unrendered edit at 320, 860 and 1,400 viewport
-widths. Its DOM shim establishes neither Chromium timing nor physical layout.
+carets and immediate typing at 320, 860 and 1,400 viewport widths, including
+selections moved or cleared while the modal is open. Separate cases keep
+unrendered text edits safe when restoring a changed or cleared selection.
+Its DOM shim establishes neither Chromium timing nor physical layout.
 
 For the mission lead's independent Chromium trials:
 
@@ -206,8 +217,9 @@ For the mission lead's independent Chromium trials:
   and marks, never HTML from writing.
 - Up/down in the field or rows selects and scrolls. Enter in the field opens.
   Focused result buttons use native Enter/Space. Tab reaches every result and
-  action. Command/Control+Enter in the field or a modified row click opens
-  beside; Open beside provides a touch action.
+  action. Command/Control+Enter in the field or a focused result, or a modified
+  row click, opens beside; Open beside provides a touch action. Modified Enter
+  suppresses a second native click; composition cannot activate a row.
 - Previous/Next in `nav[aria-label="Result pages"]` reaches later pages and
   returns focus to the query. Query or shared-state changes reset pagination.
 - `.find-status` is a polite output for results, availability, save and checking

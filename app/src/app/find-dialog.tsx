@@ -13,23 +13,26 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { FindHit, FindTarget } from "~/workspace/find";
-import { BesideContext } from "./beside";
+import { BesideContext, PaneIdContext } from "./beside";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { containerTab, folderTab, tabRoute, worldTab } from "./tab-routes";
 import "./find.css";
 
-const OpenFind = createContext<() => void>(() => {});
+const OpenFind = createContext<
+  (paneId?: string, control?: HTMLElement) => void
+>(() => {});
 
 export function FindButton() {
   const open = useContext(OpenFind);
+  const paneId = useContext(PaneIdContext);
   return (
     <button
       type="button"
       className="find-trigger"
       aria-haspopup="dialog"
       aria-keyshortcuts="Meta+K Control+K"
-      onClick={open}
+      onClick={(event) => open(paneId, event.currentTarget)}
     >
       <Search size={16} aria-hidden="true" /> Find
     </button>
@@ -44,20 +47,24 @@ export function FindControl({
   children: ReactNode;
   closeDrawer: () => void;
 }) {
-  const { appUpdate } = useServices();
+  const { appUpdate, workspace } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const [invocation, setInvocation] = useState<ReturnType<
-    typeof findReturnFocus
-  > | null>(null);
+  const [invocation, setInvocation] = useState<{
+    focus: ReturnType<typeof findReturnFocus>;
+    paneId: string;
+  } | null>(null);
   const current = useRef(invocation);
   current.current = invocation;
-  const open = () => {
+  const open = (paneId?: string, control?: HTMLElement) => {
     if (current.current || departing || document.querySelector("dialog[open]"))
       return;
-    const returnFocus = findReturnFocus();
-    current.current = returnFocus;
+    const next = {
+      focus: findReturnFocus(control),
+      paneId: paneId ?? workspace.tabs.get().activePaneId,
+    };
+    current.current = next;
     closeDrawer();
-    setInvocation(returnFocus);
+    setInvocation(next);
   };
   const composing = useRef(false);
   const latest = useRef(open);
@@ -97,7 +104,7 @@ export function FindControl({
   }, []);
   useEffect(
     () => () => {
-      current.current?.release(false);
+      current.current?.focus.release(false);
       current.current = null;
     },
     [],
@@ -106,12 +113,14 @@ export function FindControl({
     const previous = current.current;
     current.current = null;
     flushSync(() => setInvocation(null));
-    previous?.release(restore);
+    previous?.focus.release(restore);
   };
   return (
     <OpenFind value={open}>
       {children}
-      {invocation && !departing && <FindDialog close={close} />}
+      {invocation && !departing && (
+        <FindDialog close={close} paneId={invocation.paneId} />
+      )}
     </OpenFind>
   );
 }
@@ -132,14 +141,19 @@ export function findTab(target: FindTarget) {
   }
 }
 
-function FindDialog({ close }: { close: (restore: boolean) => void }) {
+function FindDialog({
+  close,
+  paneId,
+}: {
+  close: (restore: boolean) => void;
+  paneId: string;
+}) {
   const { find, workspace } = useServices();
   const source = useStore(find.state);
   const beside = useContext(BesideContext);
   const latestBeside = useRef(beside);
   latestBeside.current = beside;
   const navigate = useNavigate();
-  const paneId = useRef(workspace.tabs.get().activePaneId).current;
   const modal = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -205,10 +219,16 @@ function FindDialog({ close }: { close: (restore: boolean) => void }) {
       if (!valid()) return;
       const tab = findTab(target);
       // The pane may be merged now. The existing Beside command decides fit.
-      workspace.commands.focusPane(paneId);
-      void navigate(tabRoute(tab));
       close(false);
-      flushSync(() => latestBeside.current?.open(tab, { paneId, same: !side }));
+      // Close before publishing either destination. URL synchronization must
+      // see navigation and the pane handoff together, or it opens the result
+      // in the source pane first. Starting navigation before the tab command
+      // also keeps the outgoing URL as the previous history entry.
+      flushSync(() => {
+        workspace.commands.focusPane(paneId);
+        void navigate(tabRoute(tab));
+        latestBeside.current?.open(tab, { paneId, same: !side });
+      });
       document
         .querySelector<HTMLElement>('.pane[data-focused="true"]')
         ?.focus();
@@ -246,12 +266,20 @@ function FindDialog({ close }: { close: (restore: boolean) => void }) {
         if (alive.current) dismiss();
       }}
       onKeyDown={(event) => {
+        const row =
+          event.target instanceof Element
+            ? event.target.closest<HTMLButtonElement>(".find-result")
+            : null;
         if (
           composing.current ||
           event.nativeEvent.isComposing ||
           event.keyCode === 229
-        )
+        ) {
+          // Native button activation must not turn an IME commit into a click.
+          if (row && (event.key === "Enter" || event.key === " "))
+            event.preventDefault();
           return;
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -285,9 +313,14 @@ function FindDialog({ close }: { close: (restore: boolean) => void }) {
                   ?.focus();
             }
           }
-        } else if (event.key === "Enter" && event.target === input.current) {
+        } else if (
+          event.key === "Enter" &&
+          (event.target === input.current ||
+            (row && (event.metaKey || event.ctrlKey)))
+        ) {
           event.preventDefault();
-          if (active) void activate(active, event.metaKey || event.ctrlKey);
+          const hit = row ? hits[Number(row.dataset.findIndex)] : active;
+          if (hit) void activate(hit, event.metaKey || event.ctrlKey);
         }
       }}
     >
@@ -397,9 +430,10 @@ function FindDialog({ close }: { close: (restore: boolean) => void }) {
               aria-label={hit.label}
               aria-current={active?.key === hit.key ? "true" : undefined}
               onFocus={() => setSelected(hit.key)}
-              onClick={(event) =>
-                void activate(hit, event.metaKey || event.ctrlKey)
-              }
+              onClick={(event) => {
+                if (!composing.current)
+                  void activate(hit, event.metaKey || event.ctrlKey);
+              }}
             >
               <strong>{hit.title}</strong>
               <small>{hit.location}</small>
