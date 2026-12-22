@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zni2
 title: Store story trees with the world, in backups, history and sync
-status: in_review
+status: approved
 mission: worldcrafter-n5hu
 labels: []
 priority: high
