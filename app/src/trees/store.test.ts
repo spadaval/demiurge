@@ -4,13 +4,18 @@ import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import { openIndexedDbStorage } from "../storage/indexeddb";
 import { failure } from "../storage/internal";
 import { createMemoryStorage } from "../storage/memory";
-import type { StorageAdapter, StoredTreeRecord } from "../storage/types";
+import type {
+  JsonValue,
+  StorageAdapter,
+  StoredTreeRecord,
+} from "../storage/types";
 import { createConnectedStorage } from "../workspace/connected-storage";
 import { createStorageConnection } from "../workspace/connection";
 import { nodeRecordId, readTrees, treeRecordId } from "./records";
 import {
   loadTree,
   loadTrees,
+  type RecordWriting,
   runTreeCommand,
   type TreeCommand,
   type TreeStoreError,
@@ -331,6 +336,122 @@ describe.each(ADAPTERS)("story tree commands over %s", (_, open) => {
     expect(tree.nodes.find((n) => n.id === "y")).toMatchObject({
       parent: "x",
       recovered: false,
+    });
+    storage.close();
+  });
+
+  /** Stores an edit another device made to `of`, as sync keeps the loser. */
+  async function lostEdit(
+    storage: StorageAdapter,
+    of: string,
+    change: { [key: string]: JsonValue },
+  ) {
+    const record = await value(storage.treeRecords.load(of));
+    const copy = {
+      id: "t/copy/1",
+      treeId: "t",
+      kind: "copy",
+      data: {
+        version: 1,
+        of,
+        kind: record.kind,
+        data: { ...(record.data as object), ...change },
+      },
+      updatedAt: 5,
+    };
+    await value(storage.treeRecords.save(copy));
+    return copy.id;
+  }
+  const B = { direction: "Ask b", text: "Text b" };
+  const THEIRS = { direction: "Ask b", text: "From the phone" };
+  const settle = (
+    copy: string,
+    wanted: RecordWriting,
+    expected: RecordWriting | null = B,
+  ): TreeCommand => ({ type: "settleCopy", tree: "t", copy, expected, wanted });
+
+  test("dismisses another device's text when this one is kept", async () => {
+    const storage = await open();
+    await grown(storage);
+    const before = await value(storage.treeRecords.list());
+    const copy = await lostEdit(storage, nodeRecordId("t", "b"), {
+      text: THEIRS.text,
+    });
+    expect((await value(loadTree(storage, "t"))).problems).toHaveLength(1);
+    const tree = await value(runTreeCommand(storage, settle(copy, B), 9));
+    expect(tree.problems).toEqual([]);
+    // Only the copy went: the node's own record wasn't written.
+    expect(await value(storage.treeRecords.list())).toEqual(before);
+    // The same command again, as after a lost answer.
+    await value(runTreeCommand(storage, settle(copy, B), 10));
+    expect(await value(storage.treeRecords.list())).toEqual(before);
+    storage.close();
+  });
+
+  test("takes another device's text, with fields a later build added", async () => {
+    const storage = await open();
+    await grown(storage);
+    const id = nodeRecordId("t", "b");
+    const copy = await lostEdit(storage, id, { text: THEIRS.text, label: "x" });
+    const tree = await value(runTreeCommand(storage, settle(copy, THEIRS), 9));
+    expect(tree.problems).toEqual([]);
+    expect(tree.nodes.find((n) => n.id === "b")).toMatchObject(THEIRS);
+    expect(await value(storage.treeRecords.load(id))).toMatchObject({
+      data: { parent: "a", text: THEIRS.text, label: "x" },
+      updatedAt: 9,
+    });
+    await value(runTreeCommand(storage, settle(copy, THEIRS), 10));
+    storage.close();
+  });
+
+  test("takes another device's title, and puts back a node deleted here", async () => {
+    const storage = await open();
+    await grown(storage);
+    const title = await lostEdit(storage, treeRecordId("t"), {
+      title: "Bells",
+    });
+    const renamed = await value(
+      runTreeCommand(
+        storage,
+        settle(title, { title: "Bells" }, { title: "Drowned city" }),
+      ),
+    );
+    expect(renamed).toMatchObject({ title: "Bells", problems: [] });
+
+    const id = nodeRecordId("t", "b");
+    const copy = await lostEdit(storage, id, { text: THEIRS.text });
+    await value(storage.treeRecords.delete(id));
+    const tree = await value(
+      runTreeCommand(storage, settle(copy, THEIRS, null)),
+    );
+    expect(tree.problems).toEqual([]);
+    expect(tree.nodes.map((n) => [n.id, n.parent])).toContainEqual(["b", "a"]);
+    storage.close();
+  });
+
+  test("refuses a choice made on texts that have changed since", async () => {
+    const storage = await open();
+    await grown(storage);
+    const copy = await lostEdit(storage, nodeRecordId("t", "b"), {
+      text: THEIRS.text,
+    });
+    const older = { direction: "Ask b", text: "Older text" };
+    expect(await refused(storage, settle(copy, THEIRS, older))).toEqual({
+      kind: "stale_edit",
+      current: B,
+    });
+    const neither = { direction: "", text: "Neither of them" };
+    expect(await refused(storage, settle(copy, neither))).toEqual({
+      kind: "copy_not_found",
+      copy,
+    });
+    expect(await refused(storage, settle("t/copy/2", THEIRS))).toEqual({
+      kind: "copy_not_found",
+      copy: "t/copy/2",
+    });
+    expect(await refused(storage, settle(nodeRecordId("t", "b"), B))).toEqual({
+      kind: "unsupported_record",
+      id: "t/node/b",
     });
     storage.close();
   });

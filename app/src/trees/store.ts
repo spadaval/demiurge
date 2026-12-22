@@ -37,6 +37,9 @@ export type NodeWriting = {
   readonly text: string;
 };
 
+/** What a writer writes in a node, or in a tree's own record. */
+export type RecordWriting = NodeWriting | { readonly title: string };
+
 /**
  * The caller mints `tree` and `node` IDs (`newTreeId`), so a command retried
  * after a lost answer finds its own write instead of making a second one.
@@ -92,6 +95,20 @@ export type TreeCommand =
       readonly type: "restoreBranch";
       readonly tree: string;
       readonly node: string;
+    }
+  /**
+   * Settles a record edited on two devices (`edited_twice`): the record is
+   * left holding `wanted`, and the copy that kept the losing edit is deleted
+   * in the same write. The delete syncs, so the choice is made once.
+   */
+  | {
+      readonly type: "settleCopy";
+      readonly tree: string;
+      /** The copy's record ID. */
+      readonly copy: string;
+      /** What the record holds now; null when another device deleted it. */
+      readonly expected: RecordWriting | null;
+      readonly wanted: RecordWriting;
     };
 
 export type TreeCommandError =
@@ -100,6 +117,8 @@ export type TreeCommandError =
   | { readonly kind: "tree_not_found"; readonly tree: string }
   | { readonly kind: "node_not_found"; readonly node: string }
   | { readonly kind: "already_exists"; readonly id: string }
+  /** Already settled some other way, here or on another device. */
+  | { readonly kind: "copy_not_found"; readonly copy: string }
   | { readonly kind: "missing_parent"; readonly parent: string }
   | { readonly kind: "cycle"; readonly node: string; readonly parent: string }
   /** It changed since the caller read it. */
@@ -148,10 +167,10 @@ export function runTreeCommand(
     current: StorageAdapter,
   ): ResultAsync<StoryTree, TreeStoreError> =>
     current.treeRecords.listForTree(command.tree).andThen((records) =>
-      plan(records, command, now).asyncAndThen((write) => {
+      plan(records, command, now).asyncAndThen((writes) => {
         const done: ResultAsync<unknown, StorageError> =
-          write === null ? okAsync(null) : current.batch([write]);
-        const after = write === null ? records : applied(records, write);
+          writes.length === 0 ? okAsync(null) : current.batch(writes);
+        const after = writes.reduce(applied, records);
         return done.andThen(() => only(after, command.tree));
       }),
     );
@@ -181,16 +200,89 @@ function only(
 function applied(
   records: readonly StoredTreeRecord[],
   write: TreeWrite,
-): StoredTreeRecord[] {
+): readonly StoredTreeRecord[] {
   const id = write.kind === "saveTreeRecord" ? write.record.id : write.id;
   const rest = records.filter((record) => record.id !== id);
   return write.kind === "saveTreeRecord" ? [...rest, write.record] : rest;
 }
 
-/** The write that carries out `command`, or null when it is already done. */
+/** The writes that carry out `command`; none when it is already done. */
 function plan(
   records: readonly StoredTreeRecord[],
   command: TreeCommand,
+  now: number,
+): Result<TreeWrite[], TreeCommandError> {
+  return command.type === "settleCopy"
+    ? planSettle(records, command, now)
+    : planOne(records, command, now).map((write) =>
+        write === null ? [] : [write],
+      );
+}
+
+const sameWriting = (a: RecordWriting | null, b: RecordWriting | null) =>
+  canonicalJson(a) === canonicalJson(b);
+
+/** The writing in a node's or a tree's record; null for any other record. */
+function writingIn(record: StoredTreeRecord | undefined): RecordWriting | null {
+  const parsed = record && parseTreeRecord(record);
+  if (parsed?.kind === "node") {
+    const { direction, text } = parsed.data;
+    return { direction, text };
+  }
+  return parsed?.kind === "tree" ? { title: parsed.data.title } : null;
+}
+
+function planSettle(
+  records: readonly StoredTreeRecord[],
+  command: Extract<TreeCommand, { readonly type: "settleCopy" }>,
+  now: number,
+): Result<TreeWrite[], TreeCommandError> {
+  const { tree: treeId, copy: id, expected } = command;
+  const { wanted } = command;
+  if (records.length === 0) {
+    return err({ kind: "tree_not_found", tree: treeId });
+  }
+  const stored = records.find((record) => record.id === id);
+  if (stored === undefined) {
+    // This command's own delete, retried after a lost answer, or a choice
+    // made elsewhere. Only the first can be told from what is stored.
+    const settled = records.some((r) => sameWriting(writingIn(r), wanted));
+    return settled ? ok([]) : err({ kind: "copy_not_found", copy: id });
+  }
+  const parsed = parseTreeRecord(stored);
+  if (parsed?.kind !== "copy") return err({ kind: "unsupported_record", id });
+  const { of, kind, data } = parsed.data;
+  const lost: StoredTreeRecord = {
+    id: of,
+    treeId,
+    kind,
+    data,
+    updatedAt: now,
+  };
+  const lostWriting = writingIn(lost);
+  const old = records.find((record) => record.id === of);
+  const current = writingIn(old);
+  if (lostWriting === null || (old !== undefined && current === null)) {
+    return err({ kind: "unsupported_record", id: of });
+  }
+  const dismiss: TreeWrite = { kind: "deleteTreeRecord", id };
+  if (sameWriting(current, wanted)) return ok([dismiss]);
+  if (!sameWriting(current, expected)) {
+    return err({
+      kind: "stale_edit",
+      current: current ?? { title: null },
+    });
+  }
+  // Take the losing record whole, with any fields this build doesn't know.
+  return sameWriting(lostWriting, wanted)
+    ? ok([{ kind: "saveTreeRecord", record: lost }, dismiss])
+    : err({ kind: "copy_not_found", copy: id });
+}
+
+/** The one write of any other command, or null when it is already done. */
+function planOne(
+  records: readonly StoredTreeRecord[],
+  command: Exclude<TreeCommand, { readonly type: "settleCopy" }>,
   now: number,
 ): Result<TreeWrite | null, TreeCommandError> {
   const treeId = command.tree;

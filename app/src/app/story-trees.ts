@@ -1,0 +1,835 @@
+/**
+ * Story trees as the app uses them (docs/rebuild/story-trees.md): the trees
+ * of this world, where the writer is in each, what they are typing, and the
+ * nodes being written. Nothing here knows how the page is arranged.
+ *
+ * Asking for a node saves the direction first, as a node with no text, and
+ * then sends. So a failure, a Stop or a reload can lose what the model was
+ * saying but never what the writer asked. Text is saved while it arrives.
+ */
+
+import { err, ok, type Result } from "neverthrow";
+import { llmReason } from "~/generate/describe";
+import { labelOf, type ProfileStore } from "~/generate/profile";
+import { send } from "~/llm/client";
+import type { BackendProfile, Fetch } from "~/llm/types";
+import type { StorageAdapter } from "~/storage/types";
+import { newestNode, nodeName, pathTo, snippet, treeName } from "~/trees/path";
+import type { StoryTree, StoryTrees } from "~/trees/records";
+import {
+  buildTreeRequest,
+  DEFAULT_TREE_PROMPT,
+  readTreeRequest,
+  type StoredTreeRequest,
+  storeTreeRequest,
+  type TreeRequest,
+  treeRequestId,
+} from "~/trees/request";
+import {
+  loadTrees,
+  type NodeWriting,
+  newTreeId,
+  type RecordWriting,
+  runTreeCommand,
+  type TreeCommand,
+  type TreeStoreError,
+} from "~/trees/store";
+import { createStore, type Store, type WritableStore } from "~/workspace/store";
+import type { KeyValueStore } from "~/workspace/tabs";
+import { describeStorageError } from "./environment";
+import { createPendingEdits } from "./pending-edits";
+
+export type TreesState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly trees: StoryTrees }
+  | { readonly kind: "error"; readonly message: string };
+
+/** What the writer is typing at the end of a tree's path. */
+export interface TreeDraft {
+  readonly direction: string;
+  /** Their own text for the node; null while the model is to write it. */
+  readonly text: string | null;
+}
+
+/** A node the model is writing, or was. A finished one has none. */
+export interface NodeRun {
+  readonly tree: string;
+  readonly state:
+    | "writing"
+    /** It ended badly; what arrived is saved. */
+    | "failed"
+    /** `text` arrived and couldn't be saved: only this tab has it. */
+    | "unsaved";
+  readonly text: string;
+  readonly problem: string | null;
+}
+
+/** A node being edited by hand. */
+export interface NodeEdit extends NodeWriting {
+  readonly tree: string;
+  /** The writing it started from. */
+  readonly from: NodeWriting;
+  readonly saving: boolean;
+  readonly problem: string | null;
+}
+
+export interface TreeNotice {
+  readonly kind: "error" | "info";
+  readonly text: string;
+  /** The writer needs to choose a model first. */
+  readonly settings?: boolean;
+}
+
+export const EMPTY_DRAFT: TreeDraft = { direction: "", text: null };
+
+export interface AppTrees {
+  readonly readOnly: boolean;
+  readonly state: Store<TreesState>;
+  refresh(): Promise<void>;
+
+  /** Where the writer chose to be in each tree; null is before any node. */
+  readonly places: Store<ReadonlyMap<string, string | null>>;
+  /** The node the writer is at: the one they chose, or else the newest. */
+  placeIn(tree: StoryTree): string | null;
+  go(tree: string, node: string | null): void;
+
+  /** Makes an empty tree and answers its ID, or null when it can't be saved. */
+  create(): Promise<string | null>;
+  /** These answer null once done, or why not. */
+  rename(tree: string, title: string): Promise<string | null>;
+  remove(tree: string): Promise<string | null>;
+  restore(tree: string): Promise<string | null>;
+  /** Keeps `wanted` of the two texts and dismisses the copy. */
+  settle(
+    tree: string,
+    copy: string,
+    expected: RecordWriting | null,
+    wanted: RecordWriting,
+  ): Promise<string | null>;
+
+  readonly drafts: Store<ReadonlyMap<string, TreeDraft>>;
+  setDraft(tree: string, draft: TreeDraft): void;
+  /** Asks the model for the draft's direction, after the current node. */
+  send(tree: string): Promise<void>;
+  /** Adds the draft's own text as a node, without a model. */
+  addOwn(tree: string): Promise<void>;
+
+  readonly runs: Store<ReadonlyMap<string, NodeRun>>;
+  /**
+   * Asks again for a node that failed. One with no text is written in
+   * place; one with some keeps it, and the new text is a branch beside it.
+   */
+  retry(tree: string, node: string): Promise<void>;
+  /** Stops a node being written, keeping what arrived. */
+  stop(node: string): Promise<void>;
+  /** Saves text that arrived but couldn't be saved. */
+  saveRun(node: string): Promise<void>;
+  /** Forgets how a node's writing ended, and any text not saved. */
+  dismissRun(node: string): void;
+
+  readonly edits: Store<ReadonlyMap<string, NodeEdit>>;
+  edit(tree: string, node: string): void;
+  changeEdit(node: string, change: Partial<NodeWriting>): void;
+  saveEdit(node: string): Promise<void>;
+  discardEdit(node: string): void;
+
+  /** What to say on each tree's page. */
+  readonly notices: Store<ReadonlyMap<string, TreeNotice>>;
+  dismissNotice(tree: string): void;
+
+  /** The instructions sent with every request, for this world and browser. */
+  readonly prompt: Store<string>;
+  setPrompt(prompt: string): void;
+  /** What sending `direction` after the current node would send. */
+  preview(tree: StoryTree, direction: string): Result<TreeRequest, string>;
+  /** The request that wrote a node; null when none was sent. */
+  requestOf(
+    tree: string,
+    node: string,
+  ): Promise<Result<StoredTreeRequest | null, string>>;
+
+  /** A node is being asked for or written. */
+  isBusy(): boolean;
+  /** A change is being saved. */
+  isSaving(): boolean;
+  /** Typed or arrived writing that leaving would lose, as an instruction. */
+  unfinished(): string | null;
+}
+
+export interface AppTreesOptions {
+  /** The bible's storage, which follows the workspace's connection. */
+  readonly storage: StorageAdapter;
+  /** The Writing model. */
+  readonly profile: ProfileStore;
+  readonly keyValue: KeyValueStore;
+  readonly worldId: string;
+  readonly readOnly: boolean;
+  readonly fetch?: Fetch;
+  /** How often arriving text is saved. */
+  readonly saveEveryMs?: number;
+}
+
+// These keep the old product name, as every other key does.
+const placesKey = (worldId: string) => `worldcrafter:${worldId}:tree-places`;
+const promptKey = (worldId: string) => `worldcrafter:${worldId}:tree-prompt`;
+
+const NO_MODEL: TreeNotice = {
+  kind: "info",
+  text: "Choose a Writing model first. Your direction is kept here.",
+  settings: true,
+};
+
+export function createAppTrees(options: AppTreesOptions): AppTrees {
+  const { storage, profile, keyValue, worldId, readOnly } = options;
+  const saveEveryMs = options.saveEveryMs ?? 1500;
+  const state = createStore<TreesState>({ kind: "loading" });
+  const places = createStore(loadPlaces(keyValue, worldId));
+  const drafts = createStore<ReadonlyMap<string, TreeDraft>>(new Map());
+  const runs = createStore<ReadonlyMap<string, NodeRun>>(new Map());
+  const edits = createStore<ReadonlyMap<string, NodeEdit>>(new Map());
+  const notices = createStore<ReadonlyMap<string, TreeNotice>>(new Map());
+  const prompt = createStore(
+    keyValue.getItem(promptKey(worldId)) ?? DEFAULT_TREE_PROMPT,
+  );
+  const saves = createPendingEdits();
+  /** Nodes being written, and how to stop each. */
+  const writing = new Map<
+    string,
+    { readonly abort: AbortController; readonly ended: Promise<void> }
+  >();
+  /** Trees with a direction on its way to becoming a node. */
+  const asking = new Set<string>();
+
+  // ------------------------------------------------------------- the trees
+
+  /** Counts commands, so a read that started before one is read again. */
+  let commands = 0;
+  let reading: Promise<void> | null = null;
+
+  const read = async () => {
+    for (;;) {
+      const started = commands;
+      const loaded = await loadTrees(storage);
+      if (loaded.isErr()) {
+        if (state.get().kind !== "ready") {
+          state.set({
+            kind: "error",
+            message: `Story trees could not be read. ${describeStorageError(loaded.error)}`,
+          });
+        }
+        return;
+      }
+      if (started !== commands) continue;
+      state.set({ kind: "ready", trees: loaded.value });
+      return;
+    }
+  };
+
+  const treeOf = (id: string): StoryTree | undefined => {
+    const current = state.get();
+    return current.kind === "ready"
+      ? current.trees.trees.find((tree) => tree.id === id)
+      : undefined;
+  };
+
+  /** Runs one command and shows the tree as it is after it. */
+  const run = async (
+    command: TreeCommand,
+  ): Promise<Result<StoryTree, TreeStoreError>> => {
+    const result = await saves.track(runTreeCommand(storage, command));
+    commands++;
+    const current = state.get();
+    if (result.isErr()) {
+      // It may have been refused because what is shown is out of date.
+      if (result.error.kind === "stale_edit") await refresh();
+      return result;
+    }
+    if (current.kind === "ready") {
+      const after = result.value;
+      const { trees } = current.trees;
+      state.set({
+        kind: "ready",
+        trees: {
+          ...current.trees,
+          trees: trees.some((tree) => tree.id === after.id)
+            ? trees.map((tree) => (tree.id === after.id ? after : tree))
+            : [...trees, after],
+        },
+      });
+    }
+    return result;
+  };
+
+  function refresh(): Promise<void> {
+    reading ??= read().finally(() => {
+      reading = null;
+    });
+    return reading;
+  }
+
+  const outcome = async (command: TreeCommand): Promise<string | null> =>
+    (await run(command)).match(() => null, describeTreeError);
+
+  const tell = (tree: string, notice: TreeNotice | null) =>
+    put(notices, tree, notice);
+
+  // --------------------------------------------------------------- places
+
+  const placeIn = (tree: StoryTree): string | null => {
+    const chosen = places.get().get(tree.id);
+    return chosen === null ||
+      (chosen !== undefined && pathTo(tree, chosen).length > 0)
+      ? chosen
+      : newestNode(tree);
+  };
+
+  const go = (tree: string, node: string | null) => {
+    put(places, tree, node, true);
+    try {
+      keyValue.setItem(placesKey(worldId), JSON.stringify([...places.get()]));
+    } catch (cause) {
+      // Losing the place loses no writing.
+      console.warn(`Could not save the place in story tree ${tree}`, cause);
+    }
+  };
+
+  // -------------------------------------------------------------- writing
+
+  const build = (
+    tree: StoryTree,
+    parent: string | null,
+    direction: string,
+    target: BackendProfile,
+  ): Result<TreeRequest, string> =>
+    buildTreeRequest({
+      profile: target,
+      prompt: prompt.get(),
+      path: pathTo(tree, parent),
+      direction,
+    }).mapErr(
+      ({ needed, limit, unit }) =>
+        `This is too long for the Writing model: it needs about ${needed.toLocaleString("en")} ${unit} and has room for ${limit.toLocaleString("en")}. Shorten the direction or the prompt, or set a larger context size in Settings.`,
+    );
+
+  /** Why the path to `parent` can't be sent as it is now, if it can't. */
+  const unsettledPath = (tree: StoryTree, parent: string | null) => {
+    const path = pathTo(tree, parent);
+    if (path.some(({ id }) => runs.get().get(id)?.state === "writing"))
+      return "Part of this path is still being written. Wait for it, or stop it.";
+    if (path.some(({ id }) => runs.get().get(id)?.state === "unsaved"))
+      return "Part of this path isn't saved yet. Save it again first.";
+    if (path.some(({ id }) => isEdited(edits.get().get(id))))
+      return "Save or discard your edit above first.";
+    return null;
+  };
+
+  /** Asks for the text of `node`, which is stored with none yet. */
+  const write = (
+    tree: string,
+    node: string,
+    direction: string,
+    asked: TreeRequest,
+    target: BackendProfile,
+  ): Promise<void> => {
+    const abort = new AbortController();
+    const show = (change: Partial<NodeRun>) =>
+      put(runs, node, {
+        tree,
+        state: "writing",
+        text: "",
+        problem: null,
+        ...runs.get().get(node),
+        ...change,
+      });
+    put(runs, node, null);
+    show({});
+    const ended = (async () => {
+      const kept = await storage.requests.save({
+        id: treeRequestId(tree, node),
+        documentId: null,
+        createdAt: Date.now(),
+        request: storeTreeRequest({ ...asked, model: modelName(target) }),
+      });
+      if (kept.isErr()) {
+        return show({
+          state: "failed",
+          problem: `Nothing was sent, because the request couldn't be saved. ${describeStorageError(kept.error)}`,
+        });
+      }
+      if (abort.signal.aborted) return put(runs, node, null);
+
+      let text = "";
+      let saved = "";
+      let lastSave = Date.now();
+      let saving: Promise<unknown> | null = null;
+      const save = async (next: string) => {
+        const result = await run({
+          type: "editNode",
+          tree,
+          node,
+          expected: { direction, text: saved },
+          text: next,
+        });
+        if (result.isOk()) saved = next;
+        return result;
+      };
+      const reply = await send(target, asked.request, {
+        signal: abort.signal,
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        onDelta: (delta) => {
+          text += delta.text;
+          show({ text });
+          if (saving !== null || Date.now() - lastSave < saveEveryMs) return;
+          // A failure here is tried again by the next save, and told by the
+          // last one.
+          saving = save(text.trim()).finally(() => {
+            saving = null;
+            lastSave = Date.now();
+          });
+        },
+      });
+      await saving;
+      const final = text.trim();
+      if (final !== saved) {
+        const last = await save(final);
+        if (last.isErr()) {
+          const beside =
+            last.error.kind === "stale_edit" &&
+            (await addBeside(tree, node, direction, final));
+          if (beside) {
+            tell(tree, {
+              kind: "info",
+              text: "The node changed while it was being written, so the new text is in a branch beside it.",
+            });
+            return put(runs, node, null);
+          }
+          return show({
+            state: "unsaved",
+            text: final,
+            problem: `This text isn't saved. ${describeTreeError(last.error)}`,
+          });
+        }
+      }
+      if (reply.isErr() && reply.error.kind !== "aborted") {
+        return show({
+          state: "failed",
+          text: final,
+          problem: final
+            ? `It stopped part-way: ${llmReason(reply.error)}`
+            : `Nothing was written: ${llmReason(reply.error)}`,
+        });
+      }
+      if (reply.isOk() && final === "") {
+        return show({
+          state: "failed",
+          problem: "The model returned no text.",
+        });
+      }
+      put(runs, node, null);
+      if (reply.isOk() && reply.value.finishReason === "length") {
+        tell(tree, {
+          kind: "info",
+          text: "The model reached its output limit, so this may end mid-thought. Ask it to go on, or raise the limit in Settings.",
+          settings: true,
+        });
+      }
+    })().finally(() => {
+      writing.delete(node);
+    });
+    writing.set(node, { abort, ended });
+    return ended;
+  };
+
+  /** Saves `text` as another answer to the same direction. */
+  const addBeside = async (
+    tree: string,
+    node: string,
+    direction: string,
+    text: string,
+  ): Promise<string | null> => {
+    const old = treeOf(tree)?.nodes.find(({ id }) => id === node);
+    if (!old) return null;
+    const beside = newTreeId();
+    const added = await run({
+      type: "addNode",
+      tree,
+      node: beside,
+      parent: old.parent,
+      direction,
+      text,
+    });
+    return added.isOk() ? beside : null;
+  };
+
+  /**
+   * Checks that `direction` can be asked for after `parent`, prepares its
+   * node with `node`, and starts writing. Holds the tree while it does, so a
+   * second press sends nothing.
+   */
+  const ask = async (
+    id: string,
+    parent: string | null,
+    direction: string,
+    node: () => Promise<Result<string, string>>,
+  ) => {
+    const tree = treeOf(id);
+    if (readOnly || !tree || asking.has(id)) return;
+    tell(id, null);
+    const target = profile.get();
+    if (!target) return tell(id, NO_MODEL);
+    const unsettled = unsettledPath(tree, parent);
+    if (unsettled) return tell(id, { kind: "info", text: unsettled });
+    const asked = build(tree, parent, direction, target);
+    if (asked.isErr())
+      return tell(id, { kind: "error", text: asked.error, settings: true });
+    asking.add(id);
+    let ready: Result<string, string>;
+    try {
+      ready = await node();
+      if (ready.isOk())
+        void write(id, ready.value, direction, asked.value, target);
+    } finally {
+      asking.delete(id);
+    }
+    if (ready.isErr()) tell(id, { kind: "error", text: ready.error });
+  };
+
+  /** Adds a node after `parent` and goes to it, if the writer is still there. */
+  const add = async (
+    tree: StoryTree,
+    parent: string | null,
+    writing: NodeWriting,
+  ): Promise<Result<string, string>> => {
+    const node = newTreeId();
+    const added = await run({
+      type: "addNode",
+      tree: tree.id,
+      node,
+      parent,
+      ...writing,
+    });
+    if (added.isErr()) return err(describeTreeError(added.error));
+    if (placeIn(tree) === parent) go(tree.id, node);
+    return ok(node);
+  };
+
+  /** Empties the box, unless the writer has typed something else since. */
+  const clearDraft = (tree: string, sent: TreeDraft) => {
+    if (drafts.get().get(tree) === sent) put(drafts, tree, null);
+  };
+
+  return {
+    readOnly,
+    state,
+    refresh,
+    places,
+    placeIn,
+    go,
+
+    async create() {
+      const tree = newTreeId();
+      const made = await run({ type: "createTree", tree, title: "" });
+      return made.isOk() ? tree : null;
+    },
+    async rename(id, title) {
+      const tree = treeOf(id);
+      if (!tree) return "That story tree is no longer here.";
+      return outcome({
+        type: "renameTree",
+        tree: id,
+        title: title.trim(),
+        expected: tree.title,
+      });
+    },
+    async remove(id) {
+      if (unfinishedIn(id) !== null)
+        return "Save or clear what you're writing in this tree first.";
+      await Promise.all(
+        [...runs.get()].map(([node, { tree }]) =>
+          tree === id ? stop(node) : undefined,
+        ),
+      );
+      // Stopping saves what arrived, which can fail.
+      if (unfinishedIn(id) !== null)
+        return "The text that arrived isn't saved yet. Save it again first.";
+      return outcome({ type: "removeTree", tree: id });
+    },
+    restore: (tree) => outcome({ type: "restoreTree", tree }),
+    settle: (tree, copy, expected, wanted) =>
+      outcome({ type: "settleCopy", tree, copy, expected, wanted }),
+
+    drafts,
+    setDraft(tree, draft) {
+      const empty = draft.direction === "" && draft.text === null;
+      put(drafts, tree, empty ? null : draft);
+    },
+    async send(id) {
+      const tree = treeOf(id);
+      const draft = drafts.get().get(id);
+      const direction = draft?.direction.trim();
+      if (!tree || !draft || !direction) return;
+      const parent = placeIn(tree);
+      await ask(id, parent, direction, async () => {
+        const added = await add(tree, parent, { direction, text: "" });
+        if (added.isOk()) clearDraft(id, draft);
+        return added;
+      });
+    },
+    async addOwn(id) {
+      const tree = treeOf(id);
+      const draft = drafts.get().get(id);
+      const text = draft?.text?.trim();
+      if (readOnly || !tree || !draft || !text || asking.has(id)) return;
+      tell(id, null);
+      asking.add(id);
+      const added = await add(tree, placeIn(tree), {
+        direction: draft.direction.trim(),
+        text,
+      });
+      asking.delete(id);
+      if (added.isErr()) return tell(id, { kind: "error", text: added.error });
+      clearDraft(id, draft);
+    },
+
+    runs,
+    async retry(id, node) {
+      const tree = treeOf(id);
+      const old = tree?.nodes.find((each) => each.id === node);
+      if (!tree || !old || writing.has(node)) return;
+      await ask(id, old.parent, old.direction, async () => {
+        if (old.text === "") return ok(node);
+        const beside = await addBeside(id, node, old.direction, "");
+        if (beside === null) return err("The new branch couldn't be saved.");
+        put(runs, node, null);
+        go(id, beside);
+        return ok(beside);
+      });
+    },
+    stop,
+    async saveRun(node) {
+      const current = runs.get().get(node);
+      const stored = treeOf(current?.tree ?? "")?.nodes.find(
+        ({ id }) => id === node,
+      );
+      if (current?.state !== "unsaved" || !stored) return;
+      const { direction, text } = stored;
+      const problem = await outcome({
+        type: "editNode",
+        tree: current.tree,
+        node,
+        expected: { direction, text },
+        text: current.text,
+      });
+      put(
+        runs,
+        node,
+        problem === null
+          ? null
+          : { ...current, problem: `This text isn't saved. ${problem}` },
+      );
+    },
+    dismissRun(node) {
+      if (!writing.has(node)) put(runs, node, null);
+    },
+
+    edits,
+    edit(tree, node) {
+      const old = treeOf(tree)?.nodes.find(({ id }) => id === node);
+      if (readOnly || !old || writing.has(node) || edits.get().has(node))
+        return;
+      const from = { direction: old.direction, text: old.text };
+      put(edits, node, { tree, from, ...from, saving: false, problem: null });
+    },
+    changeEdit(node, change) {
+      const edit = edits.get().get(node);
+      if (edit) put(edits, node, { ...edit, ...change });
+    },
+    async saveEdit(node) {
+      const edit = edits.get().get(node);
+      if (!edit || edit.saving) return;
+      const { tree, direction, text, from } = edit;
+      put(edits, node, { ...edit, saving: true, problem: null });
+      const result = await run({
+        type: "editNode",
+        tree,
+        node,
+        expected: from,
+        direction,
+        text,
+      });
+      const now = edits.get().get(node);
+      if (!now) return;
+      if (result.isErr()) {
+        const { error } = result;
+        const moved =
+          error.kind === "stale_edit" && "text" in error.current
+            ? error.current
+            : null;
+        return put(edits, node, {
+          ...now,
+          // Saving again replaces what is there now, having said so.
+          ...(moved ? { from: moved } : {}),
+          saving: false,
+          problem: moved
+            ? "This node changed while you were editing it. Copy anything you need from here, or save again to replace what is there now."
+            : `Not saved. ${describeTreeError(error)}`,
+        });
+      }
+      // How it was written no longer describes what it says.
+      put(runs, node, null);
+      const typedSince = now.direction !== direction || now.text !== text;
+      put(
+        edits,
+        node,
+        typedSince
+          ? { ...now, from: { direction, text }, saving: false }
+          : null,
+      );
+    },
+    discardEdit: (node) => put(edits, node, null),
+
+    notices,
+    dismissNotice: (tree) => tell(tree, null),
+
+    prompt,
+    setPrompt(next) {
+      prompt.set(next);
+      try {
+        keyValue.setItem(promptKey(worldId), next);
+      } catch (cause) {
+        console.warn("Could not save the story tree prompt", cause);
+      }
+    },
+    preview(tree, direction) {
+      const target = profile.get();
+      return target
+        ? build(tree, placeIn(tree), direction.trim(), target)
+        : err("Choose a Writing model to see its request.");
+    },
+    async requestOf(tree, node) {
+      const loaded = await storage.requests.load(treeRequestId(tree, node));
+      if (loaded.isErr()) {
+        return loaded.error.kind === "not_found"
+          ? ok(null)
+          : err(describeStorageError(loaded.error));
+      }
+      const sent = readTreeRequest(loaded.value.request);
+      return sent ? ok(sent) : err("This version can't read that request.");
+    },
+
+    isBusy: () => asking.size > 0 || writing.size > 0,
+    isSaving: () => saves.pending(),
+    unfinished() {
+      const ids = new Set([
+        ...drafts.get().keys(),
+        ...[...edits.get().values(), ...runs.get().values()].map(
+          ({ tree }) => tree,
+        ),
+      ]);
+      for (const id of ids) {
+        const what = unfinishedIn(id);
+        const tree = treeOf(id);
+        if (what) return `${what} in “${tree ? treeName(tree) : id}”`;
+      }
+      return null;
+    },
+  };
+
+  async function stop(node: string): Promise<void> {
+    const current = writing.get(node);
+    current?.abort.abort();
+    await current?.ended;
+  }
+
+  function unfinishedIn(tree: string): string | null {
+    const draft = drafts.get().get(tree);
+    if (draft?.direction.trim() || draft?.text?.trim())
+      return "Send or clear what you typed";
+    for (const edit of edits.get().values())
+      if (edit.tree === tree && isEdited(edit))
+        return "Save or discard the edited node";
+    for (const each of runs.get().values())
+      if (each.tree === tree && each.state === "unsaved")
+        return "Save the text that arrived";
+    return null;
+  }
+}
+
+const isEdited = (edit: NodeEdit | undefined): boolean =>
+  edit !== undefined &&
+  (edit.direction !== edit.from.direction || edit.text !== edit.from.text);
+
+const modelName = (profile: BackendProfile) =>
+  profile.model ? `${profile.model} · ${labelOf(profile)}` : labelOf(profile);
+
+/** Sets or, with null, forgets one entry. `keepNull` stores null itself. */
+function put<V>(
+  store: WritableStore<ReadonlyMap<string, V>>,
+  key: string,
+  value: V | null,
+  keepNull = false,
+) {
+  if (value === null && !keepNull && !store.get().has(key)) return;
+  const next = new Map(store.get());
+  if (value === null && !keepNull) next.delete(key);
+  else next.set(key, value as V);
+  store.set(next);
+}
+
+function loadPlaces(
+  keyValue: KeyValueStore,
+  worldId: string,
+): ReadonlyMap<string, string | null> {
+  try {
+    const stored: unknown = JSON.parse(
+      keyValue.getItem(placesKey(worldId)) ?? "[]",
+    );
+    if (!Array.isArray(stored)) return new Map();
+    return new Map(
+      stored.flatMap((entry: unknown): [string, string | null][] =>
+        Array.isArray(entry) &&
+        typeof entry[0] === "string" &&
+        (entry[1] === null || typeof entry[1] === "string")
+          ? [[entry[0], entry[1]]]
+          : [],
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+export function describeTreeError(error: TreeStoreError): string {
+  switch (error.kind) {
+    case "tree_not_found":
+      return "That story tree is no longer here.";
+    case "node_not_found":
+    case "missing_parent":
+      return "That part of the tree is no longer here.";
+    case "tree_removed":
+      return "This story tree was removed. Restore it to go on.";
+    case "branch_pruned":
+      return "This branch was pruned. Restore it to go on.";
+    case "stale_edit":
+      return "It changed since you read it. Look at it again, then decide.";
+    case "copy_not_found":
+      return "This was already settled somewhere else.";
+    case "unsupported_record":
+      return "A newer version of Demiurge wrote this, so this version can't change it.";
+    case "invalid_id":
+    case "already_exists":
+    case "cycle":
+      return `The change was refused (${error.kind}).`;
+    default:
+      return describeStorageError(error);
+  }
+}
+
+/** The start of what `node` was asked, for a list of nodes left out. */
+export function nodeNames(tree: StoryTree, ids: readonly string[]): string[] {
+  const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
+  return ids.map((id) => {
+    const node = nodes.get(id);
+    return node ? snippet(nodeName(node), 40) : "a node no longer here";
+  });
+}

@@ -38,6 +38,7 @@ import { ManuscriptPlan, type PlanTarget } from "./manuscript-plan";
 import { useMediaQuery } from "./media";
 import { useDocumentName } from "./names";
 import type { SidebarSectionId } from "./sidebar";
+import { StoryTreeList } from "./story-tree-sidebar";
 import {
   containerTab,
   isDiscussionsTab,
@@ -50,8 +51,8 @@ import { WorldSwitcher } from "./world-chooser";
 
 /**
  * The sidebar (DESIGN.md, Sidebar): an IDE's file tree for the book, with
- * the Story and the World stacked, both visible at once, each folding from
- * its heading, and a quiet foot. `onCollapse` hides it: collapsed on a wide
+ * the Story, the story trees and the World stacked, all visible at once, each
+ * folding from its heading, and a quiet foot. `onCollapse` hides it: collapsed on a wide
  * screen, the drawer closed on a narrow one.
  */
 export function Rail({
@@ -103,6 +104,9 @@ export function Rail({
       </div>
       <div className="sidebar-sections">
         <StorySection active={active} onNavigate={onNavigate} />
+        <SidebarSection id="trees" title="Story trees">
+          <StoryTreeList />
+        </SidebarSection>
         <WorldSection active={active} activeHome={activeHome} />
       </div>
       <SidebarFoot />

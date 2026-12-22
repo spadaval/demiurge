@@ -5,6 +5,7 @@ import {
   Folder,
   House,
   ListOrdered,
+  ListTree,
   MessagesSquare,
   Settings2,
   Split,
@@ -20,6 +21,7 @@ import {
   OVERVIEW_TAB,
   SETTINGS_TAB,
   TRASH_TAB,
+  treeOfTab,
   worldTabAt,
 } from "./tab-routes";
 export const viewIcons = {
@@ -32,6 +34,7 @@ export const viewIcons = {
 
 export function TabIcon({ tab }: { tab: string }) {
   if (folderOfTab(tab) !== null) return <Folder size={16} aria-hidden="true" />;
+  if (treeOfTab(tab) !== null) return <ListTree size={16} aria-hidden="true" />;
   const container = containerOfTab(tab);
   if (container) {
     const Icon = container.kind === "book" ? BookOpen : ListOrdered;

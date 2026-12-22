@@ -57,7 +57,8 @@ function OpenRestored({
 
 /** The Trash sheet: what was removed, and Restore for each. */
 export function TrashPage() {
-  const { trash, bible, workspace } = useServices();
+  const { trash, bible, workspace, trees } = useServices();
+  const storyTrees = useStore(trees.state);
   const titleId = useId();
   const view = useStore(trash.view);
   const reading = useStore(bible.state);
@@ -110,6 +111,12 @@ export function TrashPage() {
           Removed scenes, articles and drafts keep their prose, links and place
           here. Restore puts one back where it was.
         </p>
+        {storyTrees.kind === "ready" &&
+          storyTrees.trees.trees.some((tree) => tree.removed) && (
+            <p className="trash-note">
+              Removed story trees are in the sidebar, under Story trees.
+            </p>
+          )}
       </header>
       {outcome && (
         <div

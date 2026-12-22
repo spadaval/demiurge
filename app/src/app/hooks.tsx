@@ -31,6 +31,7 @@ import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
 import type { StoryReviews } from "./story-reviews";
+import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
@@ -77,6 +78,8 @@ export interface AppServices {
    * stamp read it, and every writer of the bible goes through its storage.
    */
   readonly bible: Bible;
+  /** Story trees: ideas that aren't canon, and the nodes being written. */
+  readonly trees: AppTrees;
   /** Talk pages: topics, the World inbox, and their turns. */
   readonly talk: AppTalk;
   /** What each title field has typed, per document, across panes. */

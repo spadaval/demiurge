@@ -30,6 +30,7 @@ import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
 import { createStoryReviews } from "./story-reviews";
+import { createAppTrees } from "./story-trees";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
@@ -109,7 +110,16 @@ export async function createAppServices(
     readOnly: workspace.readOnly,
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
+  const trees = createAppTrees({
+    storage: bible.storage,
+    profile,
+    keyValue,
+    worldId: workspace.worldId,
+    readOnly: workspace.readOnly,
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+  });
   await Promise.all([
+    trees.refresh(),
     // Reads the bible too.
     manuscript.refresh(),
     talk.refresh(),
@@ -263,6 +273,7 @@ export async function createAppServices(
       ...(input.fetch ? { fetch: input.fetch } : {}),
     },
     generation,
+    trees,
     talk,
     titleDrafts,
     worldFile: createWorldFile({

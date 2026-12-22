@@ -90,7 +90,7 @@ function describeOutcome(result: GenerationResult): string | null {
 }
 
 /** Why an LLM request failed, with what to check when it never got an answer. */
-function llmReason(error: LlmError): string {
+export function llmReason(error: LlmError): string {
   return error.kind === "network"
     ? `${error.message}. Is the server running, and does it accept requests from this page (CORS)?`
     : error.message;

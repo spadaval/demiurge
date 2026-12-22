@@ -292,7 +292,7 @@ export function readTrees(records: readonly StoredTreeRecord[]): StoryTrees {
         group.nodes.push({ ...parsed.data, updatedAt: stored.updatedAt });
         break;
       case "removed":
-        group.removed = parsed.data;
+        group.removed = new Set(parsed.data.nodes);
         break;
       case "pruned":
         group.pruned.push([parsed.node, new Set(parsed.data.nodes)]);
@@ -315,7 +315,8 @@ type StoredNode = NodeData & { readonly updatedAt: number };
 
 interface Group {
   tree: TreeData | null;
-  removed: MarkerData | null;
+  /** The nodes the tree's removal lists; null while it isn't removed. */
+  removed: ReadonlySet<string> | null;
   readonly nodes: StoredNode[];
   /** Pruned nodes, each with the nodes its marker lists. */
   readonly pruned: [string, ReadonlySet<string>][];
@@ -369,7 +370,7 @@ function readTree(id: string, group: Group): StoryTree {
       recovered: recovered.has(node.id),
       prunedBy,
     });
-    if (group.removed && !group.removed.nodes.includes(node.id)) {
+    if (group.removed && !group.removed.has(node.id)) {
       problems.push({ kind: "added_to_removed_tree", node: node.id });
     }
     if (

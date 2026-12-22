@@ -11,7 +11,7 @@ import { containerTab } from "./tab-routes";
  * workspace UI state, like the open tabs and the layers: kept in a
  * key-value store, never in the world.
  */
-export type SidebarSectionId = "story" | "world" | "plan" | "check";
+export type SidebarSectionId = "story" | "trees" | "world" | "plan" | "check";
 
 export interface SidebarState {
   readonly folded: ReadonlySet<SidebarSectionId>;
@@ -40,6 +40,7 @@ const keyFor = (worldId: string) => `worldcrafter:${worldId}:sidebar`;
 
 const isSection = (value: unknown): value is SidebarSectionId =>
   value === "story" ||
+  value === "trees" ||
   value === "world" ||
   value === "plan" ||
   value === "check";
