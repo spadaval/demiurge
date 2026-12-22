@@ -4,11 +4,11 @@
   "type": "module",
   "scripts": {
     "subscriptions": "bun scripts/subscriptions.ts",
-    "check": "tsc --noEmit && biome check && bun test",
+    "check": "NODE_OPTIONS=--max-old-space-size=3072 tsc --noEmit && biome check && bun test",
     "lint": "biome check",
     "format": "biome format --write",
     "test": "bun test",
-    "build": "tsc --noEmit && vite build && bun scripts/offline.ts",
+    "build": "NODE_OPTIONS=--max-old-space-size=3072 tsc --noEmit && vite build && bun scripts/offline.ts",
     "bench:block-ids": "bun scripts/bench-block-ids.ts",
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts"
