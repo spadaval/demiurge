@@ -78,6 +78,13 @@ async function grow(storage: StorageAdapter) {
     node("b", "a"),
     node("c", "b"),
     node("d", null),
+    {
+      type: "labelNode",
+      tree: "drowned-city",
+      node: "c",
+      label: "The bells ✦",
+      expected: "",
+    },
     { type: "pruneBranch", tree: "drowned-city", node: "b" },
     { type: "createTree", tree: "empty", title: "Nothing yet" },
     { type: "createTree", tree: "gone", title: "Removed" },
@@ -207,4 +214,5 @@ test("comparing versions names a tree by its title and a node by its direction",
   );
   expect(titles).toContain("Drowned city");
   expect(titles).toContain("Direction a — “bells” ✦");
+  expect(titles).toContain("The bells ✦");
 });

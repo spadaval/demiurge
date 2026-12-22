@@ -18,6 +18,8 @@ import type {
 import { canonicalJson } from "../sync/state";
 import {
   branchOf,
+  type LabelData,
+  labelRecordId,
   type MarkerData,
   type NodeData,
   nodeRecordId,
@@ -37,8 +39,11 @@ export type NodeWriting = {
   readonly text: string;
 };
 
-/** What a writer writes in a node, or in a tree's own record. */
-export type RecordWriting = NodeWriting | { readonly title: string };
+/** What a writer writes in a node, a tree's own record or a node's label. */
+export type RecordWriting =
+  | NodeWriting
+  | { readonly title: string }
+  | { readonly label: string };
 
 /**
  * The caller mints `tree` and `node` IDs (`newTreeId`), so a command retried
@@ -80,6 +85,15 @@ export type TreeCommand =
       readonly expected: NodeWriting;
       readonly direction?: string;
       readonly text?: string;
+    }
+  /** Names a node. An empty label goes back to the name it has by itself. */
+  | {
+      readonly type: "labelNode";
+      readonly tree: string;
+      readonly node: string;
+      readonly label: string;
+      /** The label it replaces; empty for none. */
+      readonly expected: string;
     }
   | {
       readonly type: "pruneBranch";
@@ -124,7 +138,10 @@ export type TreeCommandError =
   /** It changed since the caller read it. */
   | {
       readonly kind: "stale_edit";
-      readonly current: NodeWriting | { readonly title: string | null };
+      readonly current:
+        | NodeWriting
+        | { readonly title: string | null }
+        | { readonly label: string };
     }
   | { readonly kind: "tree_removed"; readonly tree: string }
   | { readonly kind: "branch_pruned"; readonly prunedBy: string }
@@ -222,13 +239,14 @@ function plan(
 const sameWriting = (a: RecordWriting | null, b: RecordWriting | null) =>
   canonicalJson(a) === canonicalJson(b);
 
-/** The writing in a node's or a tree's record; null for any other record. */
+/** The writing in a node, tree or label record; null for any other record. */
 function writingIn(record: StoredTreeRecord | undefined): RecordWriting | null {
   const parsed = record && parseTreeRecord(record);
   if (parsed?.kind === "node") {
     const { direction, text } = parsed.data;
     return { direction, text };
   }
+  if (parsed?.kind === "label") return { label: parsed.data.label };
   return parsed?.kind === "tree" ? { title: parsed.data.title } : null;
 }
 
@@ -423,6 +441,21 @@ function planOne(
       if (!same(current, expected)) return err({ kind: "stale_edit", current });
       const id = nodeRecordId(treeId, node);
       return save(id, "node", { ...fieldsOf(id), ...next });
+    }
+    case "labelNode": {
+      const { node, label, expected } = command;
+      const old = nodes.get(node);
+      if (old === undefined) return err({ kind: "node_not_found", node });
+      if (old.label === label) return ok(null);
+      if (old.label !== expected) {
+        return err({ kind: "stale_edit", current: { label: old.label } });
+      }
+      const id = labelRecordId(treeId, node);
+      return save(id, "label", {
+        ...fieldsOf(id),
+        version: 1,
+        label,
+      } satisfies LabelData);
     }
     case "pruneBranch": {
       const { node } = command;

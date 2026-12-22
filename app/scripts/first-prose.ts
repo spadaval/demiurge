@@ -13,13 +13,7 @@
  * then `bun run check:first-prose`. Each window size runs in its own Chrome
  * with a fresh profile, so each starts from an empty world.
  */
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
 
 const FIRST =
   "Saltcombe sits where the river meets the sea, a grey town of slate roofs and narrow stairs. Gulls work the harbour from the water at dawn, and the boats come in heavy with herring and gossip.";
@@ -28,98 +22,7 @@ const SECOND =
 
 const WINDOWS = ["1280,900", "1440,900"];
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Serves `dist/` on a free port; the app routes by hash, so paths are files. */
-function serve() {
-  return Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    async fetch(request) {
-      const path = new URL(request.url).pathname;
-      const file = Bun.file(join(dist, path === "/" ? "index.html" : path));
-      return (await file.exists())
-        ? new Response(file)
-        : new Response("Not found", { status: 404 });
-    },
-  });
-}
-
-function debuggingPort(profile: string): number | null {
-  try {
-    const [line] = readFileSync(join(profile, "DevToolsActivePort"), "utf8")
-      .split("\n")
-      .filter(Boolean);
-    const port = Number(line);
-    return Number.isInteger(port) && port > 0 ? port : null;
-  } catch {
-    return null;
-  }
-}
-
-async function pageSocket(profile: string): Promise<WebSocket> {
-  for (let i = 0; i < 100; i++) {
-    const port = debuggingPort(profile);
-    if (port !== null) {
-      try {
-        const targets = (await (
-          await fetch(`http://127.0.0.1:${port}/json`)
-        ).json()) as { type: string; webSocketDebuggerUrl: string }[];
-        const found = targets.find((t) => t.type === "page");
-        if (found) {
-          const socket = new WebSocket(found.webSocketDebuggerUrl);
-          await new Promise((resolve) =>
-            socket.addEventListener("open", resolve),
-          );
-          return socket;
-        }
-      } catch {
-        // Chrome is still starting.
-      }
-    }
-    await sleep(100);
-  }
-  throw new Error("Chrome did not open the page");
-}
-
-/** A DevTools connection: commands, and evaluating in the page. */
-function devtools(socket: WebSocket) {
-  let next = 1;
-  const waiting = new Map<number, (message: unknown) => void>();
-  socket.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { id?: number };
-    if (message.id !== undefined) waiting.get(message.id)?.(message);
-  });
-  const send = (method: string, params: object): Promise<unknown> => {
-    const id = next++;
-    const reply = new Promise<unknown>((resolve) => waiting.set(id, resolve));
-    socket.send(JSON.stringify({ id, method, params }));
-    return reply;
-  };
-  const evaluate = async (expression: string): Promise<unknown> => {
-    const message = (await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    })) as {
-      result?: { result?: { value?: unknown }; exceptionDetails?: unknown };
-    };
-    if (message.result?.exceptionDetails) {
-      throw new Error(JSON.stringify(message.result.exceptionDetails));
-    }
-    return message.result?.result?.value;
-  };
-  const until = async (expression: string, what: string) => {
-    for (let i = 0; i < 100; i++) {
-      if ((await evaluate(expression)) === true) return;
-      await sleep(100);
-    }
-    throw new Error(`timed out waiting for ${what}`);
-  };
-  return { send, evaluate, until };
-}
-
-type Devtools = ReturnType<typeof devtools>;
+type Devtools = Chrome["page"];
 
 /** The key events for one character, as a keyboard sends them. */
 function keyEvents(char: string): object[] {
@@ -211,34 +114,10 @@ const same = (a: unknown, b: readonly string[]) =>
 
 /** Runs one window size in its own Chrome; true if every character is kept. */
 async function check(origin: string, window: string): Promise<boolean> {
-  const profile = mkdtempSync(join(tmpdir(), "demiurge-first-prose-"));
-  const chrome = spawn(
-    "google-chrome",
-    [
-      "--headless=new",
-      "--disable-gpu",
-      `--window-size=${window}`,
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      `${origin}/#/`,
-    ],
-    { stdio: "ignore" },
-  );
+  const chrome = await openChrome(`${origin}/#/`, window);
+  const { page } = chrome;
   try {
-    const socket = await pageSocket(profile);
-    const page = devtools(socket);
     await page.until(clickButton("New article"), "Home's New article");
-    await page.until(
-      `!!document.querySelector('input[aria-label="Article name"]')`,
-      "the new article form",
-    );
-    await page.evaluate(`(() => {
-      const input = document.querySelector('input[aria-label="Article name"]');
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-      set.call(input, "Saltcombe");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    await page.until(clickButton("Add article"), "Add article");
     await page.until(
       `!!document.querySelector(".article-prose .prose")`,
       "the new article's empty prose",
@@ -255,7 +134,6 @@ async function check(origin: string, window: string): Promise<boolean> {
     const expected = [FIRST, SECOND];
     const shown = await page.evaluate(EDITOR_TEXT);
     const stored = (await page.evaluate(STORED_TEXT)) as unknown[];
-    socket.close();
     const kept = (blocks: unknown) =>
       Array.isArray(blocks) ? blocks.join("\n").length : 0;
     const storedBlocks = stored.find((doc) => kept(doc) > 0) ?? [];
@@ -273,16 +151,11 @@ async function check(origin: string, window: string): Promise<boolean> {
     for (const problem of problems) console.log(`  FAIL: ${problem}`);
     return problems.length === 0;
   } finally {
-    if (chrome.exitCode === null && chrome.signalCode === null) {
-      const exited = new Promise((resolve) => chrome.once("exit", resolve));
-      chrome.kill();
-      await exited;
-    }
-    rmSync(profile, { recursive: true, force: true });
+    await chrome.close();
   }
 }
 
-const server = serve();
+const server = serveApp();
 let passed = true;
 try {
   for (const window of WINDOWS) {

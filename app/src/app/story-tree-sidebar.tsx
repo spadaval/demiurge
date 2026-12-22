@@ -23,6 +23,8 @@ export function StoryTreeList() {
   const [creating, setCreating] = useState(false);
   /** The tree just removed, whose Restore takes the focus. */
   const [removed, setRemoved] = useState<string | null>(null);
+  // Opens for a tree removed now; the writer folds it as they like.
+  const [showGone, setShowGone] = useState(false);
   const all = state.kind === "ready" ? state.trees.trees : [];
   const gone = all.filter((tree) => tree.removed);
 
@@ -92,6 +94,7 @@ export function StoryTreeList() {
                   onRemoved={() => {
                     setEditing(null);
                     setRemoved(tree.id);
+                    setShowGone(true);
                   }}
                 />
               )}
@@ -115,8 +118,8 @@ export function StoryTreeList() {
       {gone.length > 0 && (
         <details
           className="tree-removed"
-          // Opens for a tree removed now; the writer closes it as they like.
-          open={removed !== null || undefined}
+          open={showGone}
+          onToggle={(event) => setShowGone(event.currentTarget.open)}
         >
           <summary>Removed story trees</summary>
           <ul>

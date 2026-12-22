@@ -11,7 +11,12 @@ import type {
 } from "../storage/types";
 import { createConnectedStorage } from "../workspace/connected-storage";
 import { createStorageConnection } from "../workspace/connection";
-import { nodeRecordId, readTrees, treeRecordId } from "./records";
+import {
+  nodeRecordId,
+  readTrees,
+  type TreeNode,
+  treeRecordId,
+} from "./records";
 import {
   loadTree,
   loadTrees,
@@ -145,6 +150,7 @@ describe.each(ADAPTERS)("story tree commands over %s", (_, open) => {
       recovered: false,
       direction: "Ask b",
       text: "Text b",
+      label: "",
       createdAt: 3,
       updatedAt: 3,
       prunedBy: null,
@@ -203,6 +209,39 @@ describe.each(ADAPTERS)("story tree commands over %s", (_, open) => {
       },
       updatedAt: 10,
     });
+    storage.close();
+  });
+
+  test("a label is a record of its own: naming a node leaves the node byte for byte", async () => {
+    const storage = await open();
+    await grown(storage);
+    const stored = await value(
+      storage.treeRecords.load(nodeRecordId("t", "b")),
+    );
+    const label = (label: string, expected: string) =>
+      ({ type: "labelNode", tree: "t", node: "b", label, expected }) as const;
+    const labelIn = (tree: { nodes: readonly TreeNode[] }) =>
+      tree.nodes.find((n) => n.id === "b")?.label;
+    const named = await value(
+      runTreeCommand(storage, label("The bells", ""), 20),
+    );
+    expect(labelIn(named)).toBe("The bells");
+    // Asked for again after a lost answer, it is already done.
+    await value(runTreeCommand(storage, label("The bells", ""), 21));
+    expect(await refused(storage, label("Else", "Not that"))).toEqual({
+      kind: "stale_edit",
+      current: { label: "The bells" },
+    });
+    expect(
+      await refused(storage, { ...label("X", ""), node: "nowhere" }),
+    ).toEqual({ kind: "node_not_found", node: "nowhere" });
+    expect(
+      await value(storage.treeRecords.load(nodeRecordId("t", "b"))),
+    ).toEqual(stored);
+    const plain = await value(
+      runTreeCommand(storage, label("", "The bells"), 22),
+    );
+    expect(labelIn(plain)).toBe("");
     storage.close();
   });
 

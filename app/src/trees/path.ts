@@ -4,7 +4,12 @@
  * request sends.
  */
 
-import { nodeRecordId, type StoryTree, type TreeNode } from "./records";
+import {
+  branchOf,
+  nodeRecordId,
+  type StoryTree,
+  type TreeNode,
+} from "./records";
 
 /** The nodes the writer can see: everything but pruned branches. */
 export const shownNodes = (tree: StoryTree): readonly TreeNode[] =>
@@ -69,11 +74,96 @@ export function snippet(text: string, length = NAME_LENGTH): string {
   return `${cut.slice(0, cut.lastIndexOf(" ") + 1).trimEnd() || cut}…`;
 }
 
-/** What to call a node: its direction, or its text when it has none. */
+/**
+ * What to call a node: the label the writer gave it, or else its direction,
+ * or its text when it has none.
+ */
 export const nodeName = (node: {
+  readonly label?: string;
   readonly direction: string;
   readonly text: string;
-}): string => snippet(node.direction) || snippet(node.text) || "Empty node";
+}): string =>
+  snippet(node.label ?? "") ||
+  snippet(node.direction) ||
+  snippet(node.text) ||
+  "Empty node";
+
+/**
+ * Names for nodes listed together. Results of one direction share a name, so
+ * those also say how their text begins.
+ */
+export function namesApart(nodes: readonly TreeNode[]): string[] {
+  const names = nodes.map(nodeName);
+  return nodes.map((node, index) => {
+    const name = names[index] as string;
+    const text = snippet(node.text, 40);
+    return text &&
+      text !== name &&
+      names.indexOf(name) !== names.lastIndexOf(name)
+      ? `${name} (${text})`
+      : name;
+  });
+}
+
+/** `count` nodes, in words. */
+export const nodeCount = (count: number): string =>
+  count === 1 ? "1 node" : `${count.toLocaleString("en")} nodes`;
+
+/** How many nodes the writer sees in each branch, its first node included. */
+export function branchSizes(tree: StoryTree): ReadonlyMap<string, number> {
+  const sizes = new Map<string, number>();
+  // Every node comes after its parent, so backwards each is complete.
+  for (const { id, parent } of [...shownNodes(tree)].reverse()) {
+    const size = (sizes.get(id) ?? 0) + 1;
+    sizes.set(id, size);
+    if (parent !== null) sizes.set(parent, (sizes.get(parent) ?? 0) + size);
+  }
+  return sizes;
+}
+
+/** A pruned branch, as the writer may bring it back. */
+export interface PrunedBranch {
+  readonly node: TreeNode;
+  /** How many nodes restoring it shows again. */
+  readonly count: number;
+  /** Branches inside it that were pruned on their own, and stay pruned. */
+  readonly inside: number;
+  /** Nodes in it with a second device's text waiting for a choice. */
+  readonly editedTwice: number;
+  /** Nodes another device added to it after it was pruned. */
+  readonly added: number;
+}
+
+/**
+ * The pruned branches that restoring would show. One inside another waits
+ * until the outer one is back.
+ */
+export function prunedBranches(tree: StoryTree): PrunedBranch[] {
+  const byId = new Map(tree.nodes.map((node) => [node.id, node]));
+  return tree.nodes.flatMap((node) => {
+    const above = node.parent === null ? undefined : byId.get(node.parent);
+    if (node.prunedBy !== node.id || (above && above.prunedBy !== null))
+      return [];
+    const branch = branchOf(tree, node.id).map((id) => byId.get(id));
+    return [
+      {
+        node,
+        count: branch.filter((each) => each?.prunedBy === node.id).length,
+        inside: branch.filter(
+          (each) => each?.prunedBy === each?.id && each?.id !== node.id,
+        ).length,
+        editedTwice: branch.filter(
+          (each) => each && keptCopiesOf(tree, each.id).length > 0,
+        ).length,
+        added: tree.problems.filter(
+          (problem) =>
+            problem.kind === "added_to_pruned_branch" &&
+            problem.prunedBy === node.id,
+        ).length,
+      },
+    ];
+  });
+}
 
 /**
  * What to call a tree: the title the writer gave it, or else what it was
@@ -83,7 +173,9 @@ export function treeName(tree: StoryTree): string {
   const title = tree.title?.trim();
   if (title) return title;
   const [first] = tree.nodes;
-  return first ? nodeName(first) : "New story tree";
+  return first
+    ? nodeName({ direction: first.direction, text: first.text })
+    : "New story tree";
 }
 
 /** The edits another device made to the same record as `node`. */

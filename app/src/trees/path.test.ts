@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import {
   branchesFrom,
+  branchSizes,
   keptCopiesOf,
+  namesApart,
   newestIn,
   newestNode,
   nodeName,
   pathTo,
+  prunedBranches,
   snippet,
   treeName,
 } from "./path";
@@ -22,6 +25,7 @@ const node = (
   recovered: false,
   direction: `Ask ${id}`,
   text: `Text ${id}`,
+  label: "",
   createdAt,
   updatedAt: createdAt,
   prunedBy: null,
@@ -69,8 +73,63 @@ test("trees and nodes without a name of their own are called by their words", ()
   expect(treeName({ ...TREE, title: null, nodes: [] })).toBe("New story tree");
   expect(nodeName({ direction: "  ", text: "By\nhand" })).toBe("By hand");
   expect(nodeName({ direction: "", text: "" })).toBe("Empty node");
+  expect(nodeName(node("a", null, 1, { label: " Bells " }))).toBe("Bells");
+  // Naming its first node doesn't rename the tree.
+  const [first, ...rest] = TREE.nodes;
+  const named = { ...(first as TreeNode), label: "Bells" };
+  expect(treeName({ ...TREE, nodes: [named, ...rest] })).toBe("Ask a");
   expect(snippet("one two three", 9)).toBe("one two…");
   expect(snippet("🌊".repeat(5), 3)).toBe("🌊🌊🌊…");
+});
+
+test("results of one direction are told apart by how their text begins", () => {
+  expect(
+    namesApart([
+      node("a", null, 1),
+      node("b", null, 2, { direction: "Ask a" }),
+      node("c", null, 3),
+      node("d", null, 4, { direction: "Ask a", text: "" }),
+    ]),
+  ).toEqual(["Ask a (Text a)", "Ask a (Text b)", "Ask c", "Ask a"]);
+});
+
+test("a branch's size counts what the writer sees in it", () => {
+  expect(Object.fromEntries(branchSizes(TREE))).toEqual({
+    a: 4,
+    b: 2,
+    c: 1,
+    d: 1,
+    f: 1,
+  });
+});
+
+test("pruned branches say what restoring brings back and what waits inside", () => {
+  const tree: StoryTree = {
+    ...TREE,
+    nodes: [
+      node("a", null, 1),
+      node("b", "a", 2, { prunedBy: "b" }),
+      node("c", "b", 3, { prunedBy: "b" }),
+      node("d", "b", 4, { prunedBy: "d" }),
+      node("e", "d", 5, { prunedBy: "d" }),
+      node("f", null, 6, { prunedBy: "f" }),
+    ],
+    problems: [
+      {
+        kind: "edited_twice",
+        record: "t/node/c",
+        copy: "t/copy/1",
+        kept: { kind: "node", node: "c", direction: "", text: "Else" },
+      },
+      { kind: "added_to_pruned_branch", node: "c", prunedBy: "b" },
+    ],
+  };
+  expect(
+    prunedBranches(tree).map(({ node: { id }, ...rest }) => [id, rest]),
+  ).toEqual([
+    ["b", { count: 2, inside: 1, editedTwice: 1, added: 1 }],
+    ["f", { count: 1, inside: 0, editedTwice: 0, added: 0 }],
+  ]);
 });
 
 test("a node's kept copies are its own", () => {

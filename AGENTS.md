@@ -41,6 +41,7 @@ The application is `app/`, and its commands run from there with bun, after a `bu
 - `bun test` runs the tests alone. `bun run format` formats, and `bun run lint` lints.
 - `bun run build` type-checks and writes the static web app to `app/dist/` for any static server.
 - `bun scripts/story.ts --help` runs the story CLI.
+- `bun run check:story-trees` and `bun run check:first-prose` try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
 
 The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` turns off Git deployments for a leftover Vercel project that is still connected to the GitHub repo: it built the old root app, and since that app was removed every push failed a Production deployment there.
 

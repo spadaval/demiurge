@@ -13,3 +13,47 @@
 - **A real model was called without asking.** The implementer tried the default prompt five times through the `claude` CLI with `claude-haiku-4-5`, once per kind of piece. Authority says to ask Sumeet before spending on models. All five answers were the piece itself with no chat around it. worldcrafter-l8bu's Scope now forbids real model calls outright, and Sumeet has been told.
 - **Edited instructions stay in the browser.** They apply to every tree of a world and don't travel with backups or sync. The reviewer accepted it. It is a question for the trial.
 - **Review findings.** Findings 1 to 3 of `1-j8ao` go into worldcrafter-l8bu as small fixes. Finding 4, a copy of a node deleted on another device that can only be restored, stays deferred: no command deletes a node.
+
+## Trying story trees (for Sumeet)
+
+This is the trial that worldcrafter-9tuz waits for. The question is whether this beats Vibe Tavern and LM Studio for starting an idea. Use ideas you actually have, and a model you would actually use.
+
+**Open the app.** On the machine you write on, from `app/`:
+
+```sh
+bun install --frozen-lockfile
+bun run build
+python3 -m http.server 4173 --directory dist
+```
+
+Open `http://localhost:4173`. Your worlds belong to that exact address, so keep using it. Stop the server with Control+C when you're done.
+
+**Set up a model.**
+
+1. Open Settings, then Models, and add a provider. For LM Studio, start its server with CORS turned on, choose the Local preset, and change the Base URL to `http://localhost:1234/v1`. For a hosted model, choose its preset and paste a key.
+2. Under Model roles, give Writing that provider and model. Set its context window if the model's is small.
+3. To use a ChatGPT or Grok subscription instead, run `bun run subscriptions openai` (or `xai`) in place of the `python3` line and open the address it prints. README.md has the details.
+
+**Try this.**
+
+1. Press New story tree in the sidebar and ask for something: a scene, a place, ten premises.
+2. Go on from the answer a few times. Then go back to an earlier part and take it another way.
+3. In the tree, press nodes to move between branches. Zoom out to see all of it. On a phone or in a narrow pane, use the Writing and Tree switch.
+4. Regenerate something, once as it is and once with the direction changed.
+5. Prune a branch you don't want, press Undo, prune it again, reload, and restore it from the pruned branches under the tree.
+6. Rename a node whose name doesn't help.
+
+**Compare with Vibe Tavern and LM Studio.**
+
+- Does it write the thing you asked for, or talk about it?
+- After ten minutes, can you find an earlier idea faster than in their branch lists?
+- Is going back and trying another way easy enough that you do it more often?
+- Do you ever want to go back to one of them, and for what?
+
+**Decide.**
+
+- **The arrangement.** The text and the tree sit side by side, half each, and the tree grows downward. Is that the canvas you had in mind? The arrangement, the drawing and the placing of nodes are separate, so any one can change cheaply.
+- **Edited instructions.** They stay in this browser, apply to every tree of the world, and don't travel with backups or sync. Should they?
+- **What the tree is missing.** World access, suggested directions, starting without naming a world, and bringing ideas into the world are all still to come, and wait for your answer.
+
+Nothing you do in a tree touches the manuscript or the World.

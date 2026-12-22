@@ -1,0 +1,245 @@
+/*
+ * A drawn tree: its tools, its boxes and the lines between them
+ * (DESIGN.md, Story trees). Where it sits on a page is the page's.
+ */
+
+.tree-map {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.tree-map-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tree-map-tools .text-action {
+  margin-left: auto;
+}
+
+.tree-map-tool,
+.tree-map-scale {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-map-scale {
+  min-width: 46px;
+}
+
+:is(.tree-map-tool, .tree-map-scale):hover {
+  color: var(--ink);
+}
+
+.tree-map-view {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--rail);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tree-map-view:active {
+  cursor: grabbing;
+}
+
+.tree-map-room {
+  position: relative;
+  margin: 0 auto;
+}
+
+.tree-map-canvas {
+  position: absolute;
+  transform-origin: 0 0;
+}
+
+.tree-map-canvas svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.tree-map-canvas path {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.tree-map-canvas path[data-trail] {
+  stroke: var(--accent);
+  stroke-width: 2px;
+}
+
+/* ── Boxes ────────────────────────────────────────────────────────────── */
+
+.tree-map-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--ground);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-map-box:hover {
+  border-color: var(--rule-strong);
+}
+
+.tree-map-box[data-path] {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.tree-map-box[data-current] {
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tree-map-box:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.tree-map-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tree-map-hint {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+.tree-map-hint[data-notable] {
+  color: #f4d9b2;
+}
+
+/* On the line down to what it folds. */
+.tree-map-fold {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--ground);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  transform: translate(-50%, -4px);
+}
+
+.tree-map-fold::after {
+  content: "";
+  position: absolute;
+  inset: -4px -12px -12px;
+}
+
+.tree-map-fold[data-folded] {
+  color: var(--ink);
+}
+
+.tree-map-fold:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+/* Further out there is room for the name alone, and then for neither. */
+.tree-map-canvas:is([data-zoom="far"], [data-zoom="shape"])
+:is(.tree-map-hint, .tree-map-fold:not([data-folded])) {
+  display: none;
+}
+
+.tree-map-canvas[data-zoom="far"] .tree-map-name {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.tree-map-canvas[data-zoom="shape"] :is(.tree-map-name, .tree-map-fold) {
+  display: none;
+}
+
+.tree-map-canvas[data-zoom="shape"] .tree-map-box {
+  border-color: var(--ink-3);
+  background: var(--ink-3);
+}
+
+.tree-map-canvas[data-zoom="shape"] .tree-map-box[data-path] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.tree-map-canvas[data-zoom="shape"] path:not([data-trail]) {
+  stroke: var(--ink-3);
+}
+
+/* Bone among the green, and larger than its place. */
+.tree-map-canvas[data-zoom="shape"] .tree-map-box[data-current] {
+  background: var(--ink);
+  box-shadow: 0 0 0 24px var(--ink);
+}
+
+@container pane (max-width: 860px) {
+  .tree-map-tool,
+  .tree-map-scale {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .tree-map-tool,
+  .tree-map-scale {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .tree-map-tools .text-action {
+    min-height: 44px;
+  }
+
+  .tree-map-fold::after {
+    inset: -8px -14px -18px;
+  }
+}
