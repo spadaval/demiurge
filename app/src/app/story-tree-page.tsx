@@ -12,10 +12,12 @@ import {
   useDeferredValue,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { parseGeneratedText } from "~/content/generated-text";
 import { draftOf } from "~/generate/draft";
 import { labelOf } from "~/generate/profile";
@@ -23,7 +25,9 @@ import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
 import { SentPart } from "~/generate/slip-parts";
 import {
   branchesFrom,
+  branchSizes,
   keptCopiesOf,
+  namesApart,
   newestIn,
   nodeName,
   pathTo,
@@ -39,7 +43,8 @@ import {
 import type { NodeWriting, RecordWriting } from "~/trees/store";
 import { useServices, useStore } from "./hooks";
 import { FormattedInlines } from "./passages";
-import { StoryTreeLayout } from "./story-tree-layout";
+import { StoryTreeLayout, type StoryTreeView } from "./story-tree-layout";
+import { pruneLabel, StoryTreeMap } from "./story-tree-map";
 import { EMPTY_DRAFT, type NodeRun, nodeNames } from "./story-trees";
 
 export function StoryTreePage({ id }: { id: string }) {
@@ -71,6 +76,17 @@ export function StoryTreePage({ id }: { id: string }) {
   return <TreeSheet tree={tree} />;
 }
 
+/** Brings the start of a node's writing to the top of the text. */
+function bring(sheet: HTMLElement | null, id: string) {
+  const node = sheet?.querySelector(`[data-node="${CSS.escape(id)}"]`);
+  const page = node?.closest("[data-scroller]");
+  // Only the text's own scroller: `scrollIntoView` would also scroll the
+  // workspace around it, which hides its overflow and can't scroll back.
+  if (node && page)
+    page.scrollTop +=
+      node.getBoundingClientRect().top - page.getBoundingClientRect().top;
+}
+
 function TreeSheet({ tree }: { tree: StoryTree }) {
   const { trees } = useServices();
   // Where the writer is follows the places they choose.
@@ -80,25 +96,57 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
   const path = useMemo(() => pathTo(tree, place), [tree, place]);
   const composerId = useId();
   const sheet = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<StoryTreeView>("text");
   const writable = !trees.readOnly && !tree.removed;
+  const sizes = useMemo(() => branchSizes(tree), [tree]);
 
-  const last = path.at(-1);
+  // The lowest one: a node above can be tried again while others follow it.
   const writing =
-    last !== undefined && runs.get(last.id)?.state === "writing"
-      ? last.id
-      : null;
+    path.filter(({ id }) => runs.get(id)?.state === "writing").at(-1)?.id ??
+    null;
   // Bring the start of new writing into view, once: the text then grows
   // below it and the page stays where the writer is reading.
   useEffect(() => {
-    if (writing === null) return;
-    const node = sheet.current?.querySelector(`[data-node="${writing}"]`);
-    const page = sheet.current?.closest(".page");
-    // Only the pane's own page: `scrollIntoView` would also scroll the
-    // workspace around it, which hides its overflow and can't scroll back.
-    if (node && page)
-      page.scrollTop +=
-        node.getBoundingClientRect().top - page.getBoundingClientRect().top;
+    if (writing !== null) bring(sheet.current, writing);
   }, [writing]);
+  /** The node chosen in the map, which the text beside it then shows. */
+  const chosen = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (place !== null && chosen.current === place) bring(sheet.current, place);
+    chosen.current = null;
+  }, [place]);
+
+  /**
+   * Where the focus goes once what held it is gone: the current box when the
+   * writer is in the map, or else the end of the text.
+   */
+  const [landing, setLanding] = useState<"map" | "text" | null>(null);
+  useEffect(() => {
+    if (landing === null) return;
+    setLanding(null);
+    const find = (selector: string) =>
+      sheet.current?.querySelector<HTMLElement>(selector);
+    const land =
+      (landing === "map" && find('[role="treeitem"][tabindex="0"]')) ||
+      find(".tree-node[data-last]") ||
+      find("[data-undo]");
+    land?.focus({ preventScroll: true });
+  }, [landing]);
+  const prune = async (node: string, from: "map" | "text") => {
+    if (await trees.prune(tree.id, node)) setLanding(from);
+  };
+  const regenerate = (node: string) => {
+    // The form is in the text, which has to show before it can be focused.
+    flushSync(() => {
+      setView("text");
+      trees.startAgain(tree.id, node);
+    });
+    const field = sheet.current?.querySelector<HTMLTextAreaElement>(
+      `[data-again="${CSS.escape(node)}"]`,
+    );
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+  };
 
   const branchFrom = (node: string | null) => {
     trees.go(tree.id, node);
@@ -110,6 +158,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape stops the writing from any control on the page, as it does in a document
     <div
       ref={sheet}
+      className="story-tree-sheet"
       onKeyDown={(event) => {
         if (
           event.key !== "Escape" ||
@@ -124,6 +173,8 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     >
       <StoryTreeLayout
         label={treeName(tree)}
+        view={view}
+        onView={setView}
         head={<TreeHead tree={tree} path={path} />}
         path={
           <>
@@ -136,8 +187,12 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
                 tree={tree}
                 node={node}
                 last={depth === path.length - 1}
+                size={sizes.get(node.id) ?? 1}
                 writable={writable}
                 onBranch={branchFrom}
+                onRegenerate={regenerate}
+                onRegenerated={() => setLanding("text")}
+                onPrune={(id) => void prune(id, "text")}
               />
             ))}
             <WritingStatus writing={writing} />
@@ -161,6 +216,39 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
               fieldId={composerId}
             />
           ) : null
+        }
+        map={
+          tree.nodes.length > 0 ? (
+            <StoryTreeMap
+              tree={tree}
+              place={place}
+              path={path}
+              writable={writable}
+              onGo={(node) => {
+                if (node === place) return;
+                chosen.current = node;
+                trees.go(tree.id, node);
+              }}
+              onOpen={() => {
+                flushSync(() => setView("text"));
+                const last = sheet.current?.querySelector<HTMLElement>(
+                  ".tree-node[data-last]",
+                );
+                last?.focus({ preventScroll: true });
+                if (last?.dataset.node) bring(sheet.current, last.dataset.node);
+              }}
+              onRegenerate={regenerate}
+              onPrune={(node) => void prune(node, "map")}
+              onSettled={() => setLanding("map")}
+            />
+          ) : null
+        }
+        notice={
+          <TreeNoticeBar
+            tree={tree}
+            writable={writable}
+            onUndone={() => setLanding(view)}
+          />
         }
       />
     </div>
@@ -288,7 +376,30 @@ function TreeCopy({
       </Choice>
     );
   }
-  if (tree.nodes.some(({ id }) => id === kept.node)) return null;
+  const node = tree.nodes.find(({ id }) => id === kept.node);
+  if (kept.kind === "label") {
+    const mine = node?.label || "no name";
+    const theirs = kept.label || "no name";
+    return (
+      <Choice
+        tree={tree}
+        copy={copy}
+        current={{ label: node?.label ?? "" }}
+        other={{ label: kept.label }}
+        keepLabel={`Keep “${mine}”`}
+        otherLabel={`Use “${theirs}”`}
+      >
+        <p>
+          Two devices named “
+          {node
+            ? nodeName({ direction: node.direction, text: node.text })
+            : "a node no longer here"}
+          ” at the same time: here “{mine}”, there “{theirs}”.
+        </p>
+      </Choice>
+    );
+  }
+  if (node) return null;
   const { direction, text } = kept;
   return (
     <Choice
@@ -420,18 +531,29 @@ function PathNode({
   tree,
   node,
   last,
+  size,
   writable,
   onBranch,
+  onRegenerate,
+  onRegenerated,
+  onPrune,
 }: {
   tree: StoryTree;
   node: TreeNode;
   last: boolean;
+  /** How many nodes pruning it hides. */
+  size: number;
   writable: boolean;
   onBranch: (node: string | null) => void;
+  onRegenerate: (node: string) => void;
+  /** The new branch is under way and the form is gone. */
+  onRegenerated: () => void;
+  onPrune: (node: string) => void;
 }) {
   const { trees } = useServices();
   const run = useStore(trees.runs).get(node.id);
   const edit = useStore(trees.edits).get(node.id);
+  const asking = useStore(trees.again).has(node.id);
   // Named by node: the same component shows another one after a switch.
   const [requestOf, setRequestOf] = useState<string | null>(null);
   const showRequest = requestOf === node.id;
@@ -444,6 +566,8 @@ function PathNode({
       data-node={node.id}
       data-last={last ? "" : undefined}
       aria-busy={writing || undefined}
+      // Takes the focus when the writer opens it from the map.
+      tabIndex={-1}
     >
       <BranchSwitch tree={tree} node={node} />
       {node.recovered && (
@@ -495,6 +619,26 @@ function PathNode({
               Edit
             </button>
           )}
+          {writable && node.text !== "" && (
+            <button
+              type="button"
+              className="text-action tree-quiet"
+              aria-label={`Regenerate ${name}`}
+              onClick={() => onRegenerate(node.id)}
+            >
+              Regenerate
+            </button>
+          )}
+          {writable && (
+            <button
+              type="button"
+              className="text-action tree-quiet"
+              aria-label={`${pruneLabel(size)}: ${name}`}
+              onClick={() => onPrune(node.id)}
+            >
+              {pruneLabel(size)}
+            </button>
+          )}
           <button
             type="button"
             className="text-action tree-quiet"
@@ -515,10 +659,77 @@ function PathNode({
           )}
         </div>
       )}
+      {asking && writable && (
+        <AgainForm node={node.id} onDone={onRegenerated} />
+      )}
       {showRequest && (
         <SentRequest key={node.id} tree={tree} node={node} run={run} />
       )}
     </section>
+  );
+}
+
+/** Regenerates a node, with its direction ready to be changed first. */
+function AgainForm({ node, onDone }: { node: string; onDone: () => void }) {
+  const { trees } = useServices();
+  const asked = useStore(trees.again).get(node);
+  const id = useId();
+  if (!asked) return null;
+  const ready = asked.direction.trim() !== "";
+  const send = async () => {
+    if (!ready) return;
+    await trees.sendAgain(node);
+    if (!trees.again.get().has(node)) onDone();
+  };
+  const cancel = () => {
+    trees.cancelAgain(node);
+    onDone();
+  };
+  return (
+    <form
+      className="tree-again"
+      aria-label="Regenerate"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          void send();
+        }
+      }}
+    >
+      <label className="tree-label" htmlFor={id}>
+        Ask again for
+      </label>
+      <textarea
+        id={id}
+        className="tree-field"
+        data-again={node}
+        value={asked.direction}
+        onChange={(event) => trees.changeAgain(node, event.target.value)}
+      />
+      <div className="tree-buttons">
+        <button
+          type="submit"
+          className="button"
+          disabled={!ready}
+          aria-keyshortcuts={ARIA_SHORTCUTS.generate}
+          title={shortcutLabel("generate")}
+        >
+          Write another
+        </button>
+        <button type="button" className="text-action" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+      <p className="tree-hint">
+        The new text is a branch beside this one. This one, and everything below
+        it, stays.
+      </p>
+    </form>
   );
 }
 
@@ -731,19 +942,20 @@ function Onward({
 }) {
   const { trees } = useServices();
   const id = useId();
+  const names = namesApart(nodes);
   return (
     <>
       <p className="tree-label" id={id}>
         {label}
       </p>
       <ul className="tree-onward-list" aria-labelledby={id}>
-        {nodes.map((node) => (
+        {nodes.map((node, index) => (
           <li key={node.id}>
             <button
               type="button"
               onClick={() => trees.go(tree.id, newestIn(tree, node.id))}
             >
-              {nodeName(node)}
+              {names[index]}
             </button>
           </li>
         ))}
@@ -848,7 +1060,9 @@ function SentRequest({
     | { readonly kind: "problem"; readonly text: string }
     | { readonly kind: "sent"; readonly sent: StoredTreeRequest }
   >({ kind: "loading" });
-  // A node asked for again has a new request once that run is under way.
+  // A node asked for again has a new request as soon as that is stored, and
+  // not another with each word that arrives.
+  const requested = run?.requested ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
     let current = true;
@@ -864,7 +1078,7 @@ function SentRequest({
     return () => {
       current = false;
     };
-  }, [trees, tree.id, node.id, run]);
+  }, [trees, tree.id, node.id, requested]);
   switch (found.kind) {
     case "loading":
       return null;
@@ -892,6 +1106,66 @@ function SentRequest({
   }
 }
 
+// ------------------------------------------------------------------ notice
+
+/** What just happened in a tree, and what the writer can do about it. */
+function TreeNoticeBar({
+  tree,
+  writable,
+  onUndone,
+}: {
+  tree: StoryTree;
+  writable: boolean;
+  onUndone: () => void;
+}) {
+  const { trees } = useServices();
+  const notice = useStore(trees.notices).get(tree.id);
+  if (!notice) return null;
+  return (
+    <div
+      className={
+        notice.kind === "error"
+          ? "tree-notice story-tree-problem"
+          : "tree-notice"
+      }
+      role={notice.kind === "error" ? "alert" : "status"}
+    >
+      <p>{notice.text}</p>
+      <div className="tree-buttons">
+        {notice.undo && writable && (
+          <button
+            type="button"
+            className="button"
+            data-undo=""
+            onClick={async () => {
+              await trees.undoPrune(tree.id);
+              if (!trees.notices.get().has(tree.id)) onUndone();
+            }}
+          >
+            Undo
+          </button>
+        )}
+        {notice.settings && (
+          <Link
+            to="/settings"
+            search={{ section: "writing" }}
+            className="text-action"
+          >
+            Open Settings
+          </Link>
+        )}
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => trees.dismissNotice(tree.id)}
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- composer
 
 function Composer({
@@ -908,7 +1182,6 @@ function Composer({
   const { trees, generation } = useServices();
   const profile = useStore(generation.profile);
   const draft = useStore(trees.drafts).get(tree.id) ?? EMPTY_DRAFT;
-  const notice = useStore(trees.notices).get(tree.id);
   const prompt = useStore(trees.prompt);
   const [panel, setPanel] = useState<"prompt" | "request" | null>(null);
   const textId = useId();
@@ -948,36 +1221,6 @@ function Composer({
         }
       }}
     >
-      {notice && (
-        <div
-          className={
-            notice.kind === "error"
-              ? "story-tree-note story-tree-problem"
-              : "story-tree-note"
-          }
-          role={notice.kind === "error" ? "alert" : "status"}
-        >
-          <p>{notice.text}</p>
-          <div className="tree-buttons">
-            {notice.settings && (
-              <Link
-                to="/settings"
-                search={{ section: "writing" }}
-                className="text-action"
-              >
-                Open Settings
-              </Link>
-            )}
-            <button
-              type="button"
-              className="text-action"
-              onClick={() => trees.dismissNotice(tree.id)}
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
       <label className="tree-label" htmlFor={fieldId}>
         {own
           ? "What is this? (optional)"

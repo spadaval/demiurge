@@ -14,8 +14,16 @@ import { labelOf, type ProfileStore } from "~/generate/profile";
 import { send } from "~/llm/client";
 import type { BackendProfile, Fetch } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
-import { newestNode, nodeName, pathTo, snippet, treeName } from "~/trees/path";
-import type { StoryTree, StoryTrees } from "~/trees/records";
+import {
+  branchSizes,
+  newestNode,
+  nodeCount,
+  nodeName,
+  pathTo,
+  snippet,
+  treeName,
+} from "~/trees/path";
+import { branchOf, type StoryTree, type StoryTrees } from "~/trees/records";
 import {
   buildTreeRequest,
   DEFAULT_TREE_PROMPT,
@@ -62,6 +70,8 @@ export interface NodeRun {
     | "unsaved";
   readonly text: string;
   readonly problem: string | null;
+  /** Its request is stored, so it can be read. */
+  readonly requested: boolean;
 }
 
 /** A node being edited by hand. */
@@ -73,11 +83,21 @@ export interface NodeEdit extends NodeWriting {
   readonly problem: string | null;
 }
 
+/** A direction about to be asked for again, beside the node it wrote. */
+export interface AskAgain {
+  readonly tree: string;
+  /** The node's own direction, which it starts as. */
+  readonly from: string;
+  readonly direction: string;
+}
+
 export interface TreeNotice {
   readonly kind: "error" | "info";
   readonly text: string;
   /** The writer needs to choose a model first. */
   readonly settings?: boolean;
+  /** The branch just pruned, and where the writer was before. */
+  readonly undo?: { readonly node: string; readonly place: string | null };
 }
 
 export const EMPTY_DRAFT: TreeDraft = { direction: "", text: null };
@@ -91,7 +111,11 @@ export interface AppTrees {
   readonly places: Store<ReadonlyMap<string, string | null>>;
   /** The node the writer is at: the one they chose, or else the newest. */
   placeIn(tree: StoryTree): string | null;
+  /** Goes to a node, opening any fold above it. */
   go(tree: string, node: string | null): void;
+  /** The nodes in each tree whose branches are folded away in its map. */
+  readonly folds: Store<ReadonlyMap<string, readonly string[]>>;
+  fold(tree: string, node: string, folded: boolean): void;
 
   /** Makes an empty tree and answers its ID, or null when it can't be saved. */
   create(): Promise<string | null>;
@@ -99,6 +123,18 @@ export interface AppTrees {
   rename(tree: string, title: string): Promise<string | null>;
   remove(tree: string): Promise<string | null>;
   restore(tree: string): Promise<string | null>;
+  /** Names a node; empty goes back to the name it has by itself. */
+  label(tree: string, node: string, label: string): Promise<string | null>;
+  /**
+   * Hides a node and everything below it, and offers to undo it. The writer
+   * goes to the node above when they were inside. Answers whether it did; the
+   * tree's notice says why not.
+   */
+  prune(tree: string, node: string): Promise<boolean>;
+  /** Undoes the prune the tree's notice offers to. */
+  undoPrune(tree: string): Promise<void>;
+  /** Brings a pruned branch back and goes to it. */
+  restoreBranch(tree: string, node: string): Promise<string | null>;
   /** Keeps `wanted` of the two texts and dismisses the copy. */
   settle(
     tree: string,
@@ -120,6 +156,16 @@ export interface AppTrees {
    * place; one with some keeps it, and the new text is a branch beside it.
    */
   retry(tree: string, node: string): Promise<void>;
+  /** Nodes whose direction the writer is about to ask for again. */
+  readonly again: Store<ReadonlyMap<string, AskAgain>>;
+  startAgain(tree: string, node: string): void;
+  changeAgain(node: string, direction: string): void;
+  cancelAgain(node: string): void;
+  /**
+   * Regenerates a node: asks for its direction, as changed, in a new branch
+   * beside it. The node and everything below it stay as they are.
+   */
+  sendAgain(node: string): Promise<void>;
   /** Stops a node being written, keeping what arrived. */
   stop(node: string): Promise<void>;
   /** Saves text that arrived but couldn't be saved. */
@@ -171,6 +217,7 @@ export interface AppTreesOptions {
 
 // These keep the old product name, as every other key does.
 const placesKey = (worldId: string) => `worldcrafter:${worldId}:tree-places`;
+const foldsKey = (worldId: string) => `worldcrafter:${worldId}:tree-folds`;
 const promptKey = (worldId: string) => `worldcrafter:${worldId}:tree-prompt`;
 
 const NO_MODEL: TreeNotice = {
@@ -183,7 +230,19 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   const { storage, profile, keyValue, worldId, readOnly } = options;
   const saveEveryMs = options.saveEveryMs ?? 1500;
   const state = createStore<TreesState>({ kind: "loading" });
-  const places = createStore(loadPlaces(keyValue, worldId));
+  const places = createStore(
+    loadMap(keyValue, placesKey(worldId), (value) =>
+      value === null || typeof value === "string" ? { value } : null,
+    ),
+  );
+  const folds = createStore(
+    loadMap(keyValue, foldsKey(worldId), (value) =>
+      Array.isArray(value) && value.every((id) => typeof id === "string")
+        ? { value: value as readonly string[] }
+        : null,
+    ),
+  );
+  const again = createStore<ReadonlyMap<string, AskAgain>>(new Map());
   const drafts = createStore<ReadonlyMap<string, TreeDraft>>(new Map());
   const runs = createStore<ReadonlyMap<string, NodeRun>>(new Map());
   const edits = createStore<ReadonlyMap<string, NodeEdit>>(new Map());
@@ -283,14 +342,33 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       : newestNode(tree);
   };
 
-  const go = (tree: string, node: string | null) => {
-    put(places, tree, node, true);
+  /** Losing where the writer was, or a fold, loses no writing. */
+  const remember = (key: string, entries: ReadonlyMap<string, unknown>) => {
     try {
-      keyValue.setItem(placesKey(worldId), JSON.stringify([...places.get()]));
+      keyValue.setItem(key, JSON.stringify([...entries]));
     } catch (cause) {
-      // Losing the place loses no writing.
-      console.warn(`Could not save the place in story tree ${tree}`, cause);
+      console.warn(`Could not save ${key}`, cause);
     }
+  };
+
+  const setFolds = (tree: string, folded: readonly string[]) => {
+    put(folds, tree, folded.length > 0 ? folded : null);
+    remember(foldsKey(worldId), folds.get());
+  };
+
+  const go = (id: string, node: string | null) => {
+    put(places, id, node, true);
+    remember(placesKey(worldId), places.get());
+    const folded = folds.get().get(id);
+    const tree = treeOf(id);
+    if (!folded || !tree) return;
+    const above = new Set(pathTo(tree, node).map((each) => each.id));
+    if (node !== null) above.delete(node);
+    if (folded.some((each) => above.has(each)))
+      setFolds(
+        id,
+        folded.filter((each) => !above.has(each)),
+      );
   };
 
   // -------------------------------------------------------------- writing
@@ -338,6 +416,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         state: "writing",
         text: "",
         problem: null,
+        requested: false,
         ...runs.get().get(node),
         ...change,
       });
@@ -357,6 +436,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         });
       }
       if (abort.signal.aborted) return put(runs, node, null);
+      show({ requested: true });
 
       let text = "";
       let saved = "";
@@ -525,6 +605,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     places,
     placeIn,
     go,
+    folds,
+    fold(tree, node, folded) {
+      const others = (folds.get().get(tree) ?? []).filter((id) => id !== node);
+      setFolds(tree, folded ? [...others, node] : others);
+    },
 
     async create() {
       const tree = newTreeId();
@@ -555,6 +640,78 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       return outcome({ type: "removeTree", tree: id });
     },
     restore: (tree) => outcome({ type: "restoreTree", tree }),
+    label: (tree, node, label) =>
+      outcome({
+        type: "labelNode",
+        tree,
+        node,
+        label: label.trim(),
+        expected:
+          treeOf(tree)?.nodes.find(({ id }) => id === node)?.label ?? "",
+      }),
+    async prune(id, node) {
+      const tree = treeOf(id);
+      const old = tree?.nodes.find((each) => each.id === node);
+      if (readOnly || !tree || !old) return false;
+      const refuse = (text: string) => {
+        tell(id, { kind: "info", text });
+        return false;
+      };
+      if (asking.has(id))
+        return refuse(
+          "A direction is just being sent. Prune again in a moment.",
+        );
+      const inBranch = () => {
+        const branch = new Set(branchOf(treeOf(id) ?? tree, node));
+        return (each: string) => branch.has(each);
+      };
+      const waiting = unfinishedNode(id, inBranch());
+      if (waiting)
+        return refuse(`${waiting} in this branch before pruning it.`);
+      await Promise.all(
+        [...runs.get().keys()].filter(inBranch()).map((each) => stop(each)),
+      );
+      // Stopping saves what arrived, which can fail.
+      const left = unfinishedNode(id, inBranch());
+      if (left) return refuse(`${left} in this branch before pruning it.`);
+      const now = treeOf(id) ?? tree;
+      const count = branchSizes(now).get(node) ?? 1;
+      const place = placeIn(now);
+      const result = await run({ type: "pruneBranch", tree: id, node });
+      if (result.isErr()) {
+        tell(id, { kind: "error", text: describeTreeError(result.error) });
+        return false;
+      }
+      // Read again: the writer may have moved while it was being saved.
+      if (pathTo(now, places.get().get(id) ?? place).some((e) => e.id === node))
+        go(id, old.parent);
+      tell(id, {
+        kind: "info",
+        text: `Pruned ${nodeCount(count)}: “${nodeName(old)}”${count > 1 ? " and everything below it" : ""}.`,
+        undo: { node, place },
+      });
+      return true;
+    },
+    async undoPrune(id) {
+      const undo = notices.get().get(id)?.undo;
+      if (!undo) return;
+      const problem = await outcome({
+        type: "restoreBranch",
+        tree: id,
+        node: undo.node,
+      });
+      if (problem !== null)
+        return tell(id, { kind: "error", text: problem, undo });
+      tell(id, null);
+      go(id, undo.place);
+    },
+    async restoreBranch(id, node) {
+      const problem = await outcome({ type: "restoreBranch", tree: id, node });
+      if (problem !== null) return problem;
+      if (notices.get().get(id)?.undo?.node === node) tell(id, null);
+      go(id, node);
+      return null;
+    },
     settle: (tree, copy, expected, wanted) =>
       outcome({ type: "settleCopy", tree, copy, expected, wanted }),
 
@@ -596,12 +753,44 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       const tree = treeOf(id);
       const old = tree?.nodes.find((each) => each.id === node);
       if (!tree || !old || writing.has(node)) return;
+      // Text written in place would arrive behind the open editor.
+      if (old.text === "" && edits.get().has(node))
+        return tell(id, {
+          kind: "info",
+          text: "Save or discard your edit to this node first.",
+        });
       await ask(id, old.parent, old.direction, async () => {
         if (old.text === "") return ok(node);
         const beside = await addBeside(id, node, old.direction, "");
         if (beside === null) return err("The new branch couldn't be saved.");
         put(runs, node, null);
         go(id, beside);
+        return ok(beside);
+      });
+    },
+    again,
+    startAgain(tree, node) {
+      const old = treeOf(tree)?.nodes.find(({ id }) => id === node);
+      if (readOnly || !old || again.get().has(node)) return;
+      put(again, node, { tree, from: old.direction, direction: old.direction });
+    },
+    changeAgain(node, direction) {
+      const asked = again.get().get(node);
+      if (asked) put(again, node, { ...asked, direction });
+    },
+    cancelAgain: (node) => put(again, node, null),
+    async sendAgain(node) {
+      const asked = again.get().get(node);
+      const direction = asked?.direction.trim();
+      const old = treeOf(asked?.tree ?? "")?.nodes.find(
+        ({ id }) => id === node,
+      );
+      if (!asked || !direction || !old) return;
+      await ask(asked.tree, old.parent, direction, async () => {
+        const beside = await addBeside(asked.tree, node, direction, "");
+        if (beside === null) return err("The new branch couldn't be saved.");
+        if (again.get().get(node) === asked) put(again, node, null);
+        go(asked.tree, beside);
         return ok(beside);
       });
     },
@@ -722,9 +911,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     unfinished() {
       const ids = new Set([
         ...drafts.get().keys(),
-        ...[...edits.get().values(), ...runs.get().values()].map(
-          ({ tree }) => tree,
-        ),
+        ...[
+          ...edits.get().values(),
+          ...again.get().values(),
+          ...runs.get().values(),
+        ].map(({ tree }) => tree),
       ]);
       for (const id of ids) {
         const what = unfinishedIn(id);
@@ -745,11 +936,22 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     const draft = drafts.get().get(tree);
     if (draft?.direction.trim() || draft?.text?.trim())
       return "Send or clear what you typed";
-    for (const edit of edits.get().values())
-      if (edit.tree === tree && isEdited(edit))
+    return unfinishedNode(tree, () => true);
+  }
+
+  /** What is unfinished in the nodes of `tree` that `among` picks. */
+  function unfinishedNode(
+    tree: string,
+    among: (node: string) => boolean,
+  ): string | null {
+    for (const [node, edit] of edits.get())
+      if (edit.tree === tree && among(node) && isEdited(edit))
         return "Save or discard the edited node";
-    for (const each of runs.get().values())
-      if (each.tree === tree && each.state === "unsaved")
+    for (const [node, each] of again.get())
+      if (each.tree === tree && among(node) && each.direction !== each.from)
+        return "Send or cancel the direction you changed";
+    for (const [node, each] of runs.get())
+      if (each.tree === tree && among(node) && each.state === "unsaved")
         return "Save the text that arrived";
     return null;
   }
@@ -776,23 +978,21 @@ function put<V>(
   store.set(next);
 }
 
-function loadPlaces(
+/** A map saved as its entries; `read` answers null for one it can't use. */
+function loadMap<V>(
   keyValue: KeyValueStore,
-  worldId: string,
-): ReadonlyMap<string, string | null> {
+  key: string,
+  read: (value: unknown) => { readonly value: V } | null,
+): ReadonlyMap<string, V> {
   try {
-    const stored: unknown = JSON.parse(
-      keyValue.getItem(placesKey(worldId)) ?? "[]",
-    );
+    const stored: unknown = JSON.parse(keyValue.getItem(key) ?? "[]");
     if (!Array.isArray(stored)) return new Map();
     return new Map(
-      stored.flatMap((entry: unknown): [string, string | null][] =>
-        Array.isArray(entry) &&
-        typeof entry[0] === "string" &&
-        (entry[1] === null || typeof entry[1] === "string")
-          ? [[entry[0], entry[1]]]
-          : [],
-      ),
+      stored.flatMap((entry: unknown): [string, V][] => {
+        if (!Array.isArray(entry) || typeof entry[0] !== "string") return [];
+        const found = read(entry[1]);
+        return found ? [[entry[0], found.value]] : [];
+      }),
     );
   } catch {
     return new Map();

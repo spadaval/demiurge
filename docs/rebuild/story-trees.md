@@ -1,8 +1,8 @@
 # Story trees
 
-A story tree is a place to try ideas before any of them is canon. The writer says what they want, gets text back, and can go on from any earlier point. This page describes how trees are kept (`worldcrafter-zni2`) and how a request is made from one (`worldcrafter-6ntl`). DESIGN.md, Story trees, describes the page.
+A story tree is a place to try ideas before any of them is canon. The writer says what they want, gets text back, and can go on from any earlier point. This page describes how trees are kept (`worldcrafter-zni2`) and how a request is made from one (`worldcrafter-6ntl`), and how the whole of it is drawn (`worldcrafter-l8bu`). DESIGN.md, Story trees, describes the page.
 
-The code is in `app/src/trees/`. `records.ts` owns the shape of the records and reads them. `store.ts` owns the commands that change them. `path.ts` finds the way around a tree, and `request.ts` turns a path into a request. In `app/src/app/`, `story-trees.ts` holds the state behind the page and runs the model, `story-tree-page.tsx` draws the parts, and `story-tree-layout.tsx` places them. Everything else in the app treats the records as opaque.
+The code is in `app/src/trees/`. `records.ts` owns the shape of the records and reads them. `store.ts` owns the commands that change them. `path.ts` finds the way around a tree, and `request.ts` turns a path into a request. In `app/src/app/`, `story-trees.ts` holds the state behind the page and runs the model, `story-tree-page.tsx` draws the parts, `story-tree-map.tsx` says what the whole tree shows, and `story-tree-layout.tsx` places them all. `trees/layout.ts` decides where each node is drawn, and `tree-map.tsx` draws any tree of boxes it is given. Everything else in the app treats the records as opaque.
 
 ## Nothing in a tree is canon
 
@@ -14,20 +14,22 @@ Trees have their own collection, `treeRecords`, and never touch `storyRecords`. 
 |---|---|---|
 | `<tree>/tree` | `tree` | `id`, `title`, `createdAt` |
 | `<tree>/node/<node>` | `node` | `id`, `parent`, `direction`, `text`, `createdAt` |
+| `<tree>/label/<node>` | `label` | `label`: the name the writer gave the node; empty once they go back to its own |
 | `<tree>/removed` | `removed` | `nodes`: the nodes the tree had when it was removed |
 | `<tree>/pruned/<node>` | `pruned` | `nodes`: the node and everything below it when it was pruned |
 | `<tree>/copy/<hash>` | `copy` | `of`, `kind`, `data`: an edit that lost to another device's |
 
 Every record also has `treeId`, `updatedAt` and, in its data, `version: 1`. A node with `parent: null` is a first node, and a tree may have several or none. IDs are permanent and minted by the caller (`newTreeId`).
 
-Two choices keep devices out of each other's way:
+Three choices keep devices out of each other's way:
 
 - **One record per node.** Sync replaces whole records, so two devices adding to one tree never write the same one.
 - **Removing and pruning are separate markers.** Pruning a branch on one device doesn't compete with an edit to it on another. Undoing either deletes only the marker, so the nodes keep every byte.
+- **A label is its own record.** Naming a node on one device doesn't compete with an edit to its text on another. A build from before labels keeps the record and shows the node by its direction.
 
 ## Commands
 
-`runTreeCommand` creates, renames, removes and restores a tree, adds or edits a node, prunes or restores a branch, and settles an edit made on two devices. A refused command writes nothing.
+`runTreeCommand` creates, renames, removes and restores a tree, adds, edits or names a node, prunes or restores a branch, and settles an edit made on two devices. A refused command writes nothing.
 
 - Edits and renames name the writing they replace (`expected`). If it has changed since, the command answers `stale_edit` with what is there now.
 - Adding a node refuses a missing parent, a cycle, a removed tree and a pruned branch.
@@ -51,7 +53,7 @@ Restoring a branch undoes only that prune. The branch stays hidden if a node abo
 | `edited_twice` | The first device to sync wins. The other device's writing is kept in a `copy` record that syncs too, so both devices show both. |
 | `tree_record_missing` | Nodes arrived before the tree's own record. The title is null, and renaming the tree makes a record. |
 
-The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned.
+The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned; the list of pruned branches says that one is waiting there.
 
 ## Requests
 
@@ -63,7 +65,26 @@ The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses
 
 The direction is saved as a node with no text before anything is sent, and text is saved every 1.5 seconds while it arrives. So a node with a direction and no text is one whose writing failed or was cut off, and the page offers to try it again.
 
-Each node's request is kept in the `requests` collection as `tree/<tree>/<node>`, with no document. It holds no key. The prompt (`worldcrafter:<world>:tree-prompt`) and the writer's place in each tree (`worldcrafter:<world>:tree-places`) are in the browser's localStorage and don't travel with the world.
+Each node's request is kept in the `requests` collection as `tree/<tree>/<node>`, with no document. It holds no key. The prompt (`worldcrafter:<world>:tree-prompt`), the writer's place in each tree (`worldcrafter:<world>:tree-places`) and what is folded in each (`worldcrafter:<world>:tree-folds`) are in the browser's localStorage and don't travel with the world.
+
+Regenerating builds the request for the same place in the tree, so it holds the ancestors and the direction, and nothing of the result it stands beside.
+
+## Drawing the whole tree
+
+`layoutTree` puts first nodes in a row and everything else below its parent, and packs branches as close as their outlines allow. Its work grows with the number of nodes, however deep the tree is. It runs again only when the shape of what shows changes, not as text arrives.
+
+happy-dom has no layout, so `bun run check:story-trees`, after a build, tries the page in headless Chrome at 320, 860 and 1,400px with a mouse, simulated touch and the keyboard, against a stub model. It also times a tree of 300 nodes, 39 deep. On 2026-12-22, on the machine Demiurge is developed on, at 1,400px, in ms from the action to the drawn frame:
+
+| Step | Median | Worst |
+|---|---|---|
+| Open the page from the sidebar | 94 | 107 |
+| Pan, per frame, at 100% and zoomed out | 17 | 17 |
+| Zoom | 16 | 41 |
+| Fold | 7 | 17 |
+| Unfold all 299 | 42 | 43 |
+| Go to the node above | 17 | 18 |
+
+A frame at 60Hz is 17 ms. The script fails when opening takes over a second or anything else over 100 ms.
 
 ## Unknown records
 

@@ -375,6 +375,43 @@ describe.each(ADAPTERS)("syncing story trees over %s", (_, open) => {
     ]);
   });
 
+  test("a node named on one device and edited on the other keeps both; named on both, it offers either name", async () => {
+    const { laptop, phone, converge } = await startedTogether(open);
+    const label = (label: string, expected = ""): TreeCommand => ({
+      type: "labelNode",
+      tree: "t",
+      node: "b",
+      label,
+      expected,
+    });
+    await laptop.run(label("Harbour"));
+    await phone.run(edit("b", "b", "The phone's harbour"));
+    expect(await converge()).toEqual([]);
+    expect(await phone.tree()).toMatchObject({
+      nodes: [{}, { label: "Harbour", text: "The phone's harbour" }],
+      problems: [],
+    });
+
+    await laptop.run(label("Quay", "Harbour"));
+    await phone.run(label("Docks", "Harbour"));
+    await converge();
+    const [problem] = (await phone.tree()).problems;
+    if (problem?.kind !== "edited_twice") throw new Error("not a copy");
+    expect(problem.kept).toEqual({ kind: "label", node: "b", label: "Docks" });
+    await phone.run({
+      type: "settleCopy",
+      tree: "t",
+      copy: problem.copy,
+      expected: { label: "Quay" },
+      wanted: { label: "Docks" },
+    });
+    await converge();
+    expect(await laptop.tree()).toMatchObject({
+      nodes: [{}, { label: "Docks" }],
+      problems: [],
+    });
+  });
+
   test("a node edited here and deleted there keeps the edit", async () => {
     const { laptop, phone, converge } = await startedTogether(open);
     await ok(laptop.storage.treeRecords.delete(nodeRecordId("t", "b")));
@@ -389,9 +426,9 @@ describe.each(ADAPTERS)("syncing story trees over %s", (_, open) => {
     const { laptop, phone, converge } = await startedTogether(open);
     const later = (words: string): StoredTreeRecord[] => [
       {
-        id: "t/label/b",
+        id: "t/later/b",
         treeId: "t",
-        kind: "label",
+        kind: "later",
         data: { version: 1, words },
         updatedAt: 1,
       },

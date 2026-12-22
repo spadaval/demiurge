@@ -4,29 +4,99 @@
 
 /* ── Arrangement ──────────────────────────────────────────────────────── */
 /* Where the parts sit. `story-tree-layout.tsx` is the markup for this block
-   and nothing below it depends on it. */
+   and nothing below it depends on it. The text and the tree fill the pane
+   and scroll on their own, so neither moves the other. */
+
+.page:has(> .story-tree-sheet) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.story-tree-sheet {
+  height: 100%;
+}
 
 .story-tree {
   display: grid;
-  grid-template-columns: var(--margin-width) minmax(0, var(--prose-width));
-  align-content: start;
-  padding: 52px 24px 160px 0;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "text map" "notice notice";
+  height: 100%;
 }
 
-.story-tree > * {
-  grid-column: 2;
+/* On a very wide pane the text keeps its measure and the tree has the rest. */
+@container pane (min-width: 1400px) {
+  .story-tree {
+    grid-template-columns: 700px minmax(0, 1fr);
+  }
+}
+
+.story-tree-views {
+  display: none;
+}
+
+.story-tree-text {
+  grid-area: text;
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 44px 32px 160px;
+}
+
+.story-tree-text > * {
+  max-width: var(--prose-width);
+  margin-inline: auto;
+}
+
+.story-tree-map {
+  grid-area: map;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--rule);
+}
+
+.story-tree-notice {
+  grid-area: notice;
   min-width: 0;
 }
 
+/* No room for both: one at a time, and a switch between them. */
 @container pane (max-width: 959px) {
   .story-tree {
-    grid-template-columns: minmax(0, var(--prose-width));
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    grid-template-areas: "views" "shown" "notice";
+  }
+
+  .story-tree-views {
+    grid-area: views;
+    display: flex;
     justify-content: center;
+    padding: 6px 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .story-tree-text,
+  .story-tree-map {
+    grid-area: shown;
+  }
+
+  .story-tree-text {
     padding: 28px 20px 96px;
   }
 
-  .story-tree > * {
-    grid-column: 1;
+  .story-tree-map {
+    border-left: 0;
+  }
+
+  .story-tree[data-view="text"] .story-tree-map,
+  .story-tree[data-view="map"] .story-tree-text {
+    display: none;
+  }
+}
+
+/* The text is already beside the tree, so there is nothing to open. */
+@container pane (min-width: 960px) {
+  .tree-overview-open {
+    display: none;
   }
 }
 
@@ -58,6 +128,57 @@
 
 .story-tree-note.story-tree-problem {
   border-left-color: #ffce88;
+  color: #f4d9b2;
+}
+
+/* The two views, as a segmented switch. */
+.story-tree-views button {
+  min-width: 96px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.story-tree-views button:first-child {
+  border-right: 0;
+  border-radius: 5px 0 0 5px;
+}
+
+.story-tree-views button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.story-tree-views button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.tree-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 20px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.tree-notice > p {
+  margin: 0;
+}
+
+.tree-notice.story-tree-problem {
+  border-top-color: #5b4732;
+  background: #33291f;
   color: #f4d9b2;
 }
 
@@ -262,6 +383,93 @@
   color: var(--ink-2);
 }
 
+.tree-again {
+  margin: 0 0 20px;
+}
+
+.tree-again .tree-hint {
+  margin-top: 10px;
+}
+
+/* ── The whole tree ───────────────────────────────────────────────────── */
+
+.tree-overview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
+}
+
+.tree-overview-empty {
+  margin: 0;
+  padding: 44px 20px;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+.tree-overview-foot {
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.tree-overview-node,
+.tree-pruned {
+  padding: 10px 20px;
+  border-top: 1px solid var(--rule);
+}
+
+.tree-overview-node > p {
+  margin: 0 0 4px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tree-overview-node .tree-buttons {
+  min-height: 32px;
+}
+
+.tree-overview-node input.tree-field {
+  min-height: 0;
+}
+
+.tree-pruned summary {
+  padding: 4px 0;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.tree-pruned ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree-pruned li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+
+.tree-pruned li > div > span {
+  min-width: 0;
+}
+
+.tree-pruned li .text-action {
+  flex: none;
+}
+
+.tree-pruned p {
+  margin: 0 0 6px;
+  color: var(--ink-3);
+}
+
 /* ── Sidebar ──────────────────────────────────────────────────────────── */
 
 .tree-rows .manuscript-item a[aria-current="page"] {
@@ -328,6 +536,15 @@
   .story-tree :is(.button, .text-action, .tree-onward-list button),
   .tree-removed :is(summary, .text-action) {
     min-height: 44px;
+  }
+
+  .story-tree-views button,
+  .tree-overview-node input.tree-field {
+    height: 44px;
+  }
+
+  .tree-pruned summary {
+    padding: 13px 0;
   }
 
   .tree-switch button {
