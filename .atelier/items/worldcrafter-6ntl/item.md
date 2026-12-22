@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6ntl
 title: "Write a story tree: say what you want, get it back, branch from anywhere"
-status: open
+status: building
 mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-zni2
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aecdcced7-617f-4dad-a466-18802f49c34a%3Adelegate-task%3A672510ba-96ee-4511-bf2b-9835bc30b637
 ready: null
 trivial: null
 caused_by: null
