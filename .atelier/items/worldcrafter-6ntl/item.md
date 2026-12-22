@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-6ntl
 title: "Write a story tree: say what you want, get it back, branch from anywhere"
-status: building
+status: in_review
 mission: worldcrafter-n5hu
 labels: []
 priority: high
