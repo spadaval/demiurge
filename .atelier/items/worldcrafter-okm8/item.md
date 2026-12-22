@@ -5,7 +5,9 @@ id: worldcrafter-okm8
 title: "Branching manuscripts: every route is canon, and routes can rejoin"
 status: open
 mission: null
-labels: []
+labels:
+- needs-human
+- feature
 priority: low
 blocked_by:
 - worldcrafter-9vtb
