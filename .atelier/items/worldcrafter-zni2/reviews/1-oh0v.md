@@ -31,5 +31,6 @@ The scope is well-sized for the outcome (and cleanly closes the `COLLECTION_NAME
 ## Finding 1: Useful: `readTree` checks removed-tree membership linearly per node
 
 Recommendation: defer
+Dropped by mcp:launch:fdf08aafb67e482a528cd54a239e6a7ad281e93f61bdf973ea1d06af6478bc2e: Taken into worldcrafter-6ntl's Scope as a small fix
 
 In `app/src/trees/records.ts` (line 331), `readTree` checks `group.removed && !group.removed.nodes.includes(node.id)` inside the per-node traversal loop, whereas `group.pruned` already converts `parsed.data.nodes` into a `Set` once in `readTrees` (line 264). At normal tree sizes (hundreds of nodes) this is negligible, but for a very large removed tree (e.g. the 20,000-node stress case in `store.test.ts`), scanning the array on every node is `O(n²)`. Storing `group.removed` as `ReadonlySet<string> | null` makes removed-tree reads linear, matching `pruned`.
