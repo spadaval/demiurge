@@ -70,3 +70,4 @@ The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet 
 - 1-zvme.3: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
 - 1-zvme.4: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
 - 1-zvme.5: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
+- 1-zvme.6: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
