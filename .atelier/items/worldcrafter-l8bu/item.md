@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-l8bu
 title: See the whole story tree, and prune or regenerate a branch from it
-status: open
+status: building
 mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-6ntl
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab20f664c-3162-4ad8-ac2b-48522146e78a%3Adelegate-task%3A47460c69-7646-4c80-88e7-dc7e3bf135b2
 ready: null
 trivial: null
 caused_by: null
