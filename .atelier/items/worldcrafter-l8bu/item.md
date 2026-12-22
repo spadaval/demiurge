@@ -37,3 +37,8 @@ After this item, Sumeet tries the page on real ideas before anything else is bui
 ## Scope
 
 In: the tree view, prune, restore and regenerate. Out: dragging nodes to new positions or parents, and rejoining branches.
+
+Added by the lead on 2026-12-22:
+
+- **The tree is a main view, not a sidebar list.** Sumeet described it as a canvas or whiteboard. On a wide pane it takes real room beside the path, and on a narrow pane it is a full view of its own (decision 4).
+- **Keep the layout easy to change.** Sumeet hasn't seen this arrangement yet. Keep the layout algorithm, the view and the page's arrangement separate, so the trial can change one without the others.
