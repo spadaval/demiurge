@@ -302,6 +302,10 @@
   overflow-wrap: anywhere;
 }
 
+.tree-removed li .text-action {
+  flex: none;
+}
+
 /* ── Touch and narrow panes ───────────────────────────────────────────── */
 
 @container pane (max-width: 860px) {
