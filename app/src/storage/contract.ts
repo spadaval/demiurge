@@ -113,6 +113,7 @@ export const emptyWorld: WorldRecords = {
   storyRecords: [],
   agentRecords: [],
   talkRecords: [],
+  treeRecords: [],
 };
 
 async function value<T>(
@@ -405,6 +406,36 @@ export function describeStorageContract(
         updatedAt: version,
       }),
     );
+
+    describeCollection(
+      "treeRecords",
+      () => storage.treeRecords,
+      (id, version) => ({
+        id,
+        treeId: "tree1",
+        kind: "node",
+        data: { direction: "A city under the sea", version },
+        updatedAt: version,
+      }),
+    );
+
+    test("tree records can be listed for one tree", async () => {
+      const record = (id: string, treeId: string) => ({
+        id: `${treeId}/${id}`,
+        treeId,
+        kind: "node",
+        data: { id },
+        updatedAt: 1,
+      });
+      await value(storage.treeRecords.save(record("tree", "a")));
+      await value(storage.treeRecords.save(record("node/1", "b")));
+      await value(storage.treeRecords.save(record("node/1", "a")));
+      expect(await value(storage.treeRecords.listForTree("a"))).toEqual([
+        record("node/1", "a"),
+        record("tree", "a"),
+      ]);
+      expect(await value(storage.treeRecords.listForTree("none"))).toEqual([]);
+    });
 
     test("talk records can be listed for one topic and by kind", async () => {
       const record = (id: string, topicId: string, kind: string) => ({
@@ -760,6 +791,44 @@ export function describeStorageContract(
         ]);
       });
 
+      test("saves and deletes tree records together, or none of them", async () => {
+        const record = (id: string, data: JsonValue = { id }) => ({
+          id,
+          treeId: "a",
+          kind: "node",
+          data,
+          updatedAt: 1,
+        });
+        await value(storage.treeRecords.save(record("a/node/1")));
+        const unstorable = (() => undefined) as unknown as JsonValue;
+        expect(
+          await error(
+            storage.batch([
+              { kind: "deleteTreeRecord", id: "a/node/1" },
+              {
+                kind: "saveTreeRecord",
+                record: record("a/node/2", unstorable),
+              },
+            ]),
+          ),
+        ).toMatchObject({ kind: "failure", collection: "treeRecords" });
+        expect(await value(storage.treeRecords.list())).toEqual([
+          record("a/node/1"),
+        ]);
+        await value(
+          storage.batch([
+            { kind: "deleteTreeRecord", id: "a/node/1" },
+            { kind: "saveTreeRecord", record: record("a/node/2") },
+          ]),
+        );
+        expect(await value(storage.treeRecords.list())).toEqual([
+          record("a/node/2"),
+        ]);
+        expect(
+          (await value(storage.treeRecords.listTombstones())).map((t) => t.key),
+        ).toEqual(["a/node/1"]);
+      });
+
       test("saving a document and annotation after their delete brings them back", async () => {
         await value(storage.documents.save(document("Before")));
         await value(storage.annotations.save(annotation));
@@ -892,6 +961,15 @@ export function describeStorageContract(
             kind: "topic",
             data: { title: "Ferry" },
             updatedAt: 11,
+          },
+        ],
+        treeRecords: [
+          {
+            id: "tree1/node/n1",
+            treeId: "tree1",
+            kind: "node",
+            data: { text: "A drowned city." },
+            updatedAt: 12,
           },
         ],
       };

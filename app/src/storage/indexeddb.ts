@@ -5,6 +5,7 @@ import {
   failure,
   notFound,
   restoreContext,
+  syncedKey,
 } from "./internal";
 import {
   RevisionConflict,
@@ -27,9 +28,11 @@ import {
   type StoredAgentRecord,
   type StoredStoryRecord,
   type StoredTalkRecord,
+  type StoredTreeRecord,
   type SyncedCollectionName,
   type TalkRecordCollection,
   type Tombstone,
+  type TreeRecordCollection,
   type WorldRecords,
   type WritingRecords,
 } from "./types";
@@ -46,8 +49,10 @@ import {
  * 7: Same stores. Older tabs must fail to open instead of treating private
  * Scratchpad prose as a draft when they cannot read its owner.
  * 8: Index story records by kind. Earlier builds cannot hide prose in Trash.
+ * 9: Same stores. Fences older writers from v2 discussion scopes.
+ * 10: story trees (`treeRecords`).
  */
-export const DB_VERSION = 9;
+export const DB_VERSION = 10;
 const REVISIONS = "revisions";
 const OBJECTS = "gitObjects";
 
@@ -56,6 +61,7 @@ const SESSION_INDEX = "bySession";
 const COLLECTION_INDEX = "byCollection";
 const TOPIC_INDEX = "byTopic";
 const KIND_INDEX = "byKind";
+const TREE_INDEX = "byTree";
 
 /**
  * Snapshot content lives apart from snapshot metadata so listing history
@@ -181,6 +187,12 @@ export function upgrade(
     if (!transaction)
       throw Error("The story index requires the upgrade transaction");
     transaction.objectStore("storyRecords").createIndex(KIND_INDEX, "kind");
+  }
+  if (step(10)) {
+    db.createObjectStore("treeRecords", { keyPath: "id" }).createIndex(
+      TREE_INDEX,
+      "treeId",
+    );
   }
 }
 
@@ -518,6 +530,17 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       ),
   };
 
+  const treeRecords: TreeRecordCollection = {
+    ...keyed<StoredTreeRecord>("treeRecords", (record) => record.id),
+    // The index orders equal tree IDs by primary key, so this is by ID.
+    listForTree: (treeId) =>
+      run<StoredTreeRecord[]>(
+        { operation: "list", collection: "treeRecords", id: treeId },
+        "readonly",
+        (store) => store.index(TREE_INDEX).getAll(treeId),
+      ),
+  };
+
   const snapshots: SnapshotCollection = {
     save: (input) => {
       const info: Omit<SnapshotInfo, "id"> = {
@@ -610,6 +633,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
     },
     agentRecords,
     talkRecords,
+    treeRecords,
     readWriting: () =>
       runIn(
         { operation: "list" },
@@ -644,6 +668,12 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         }
         if (write.kind === "saveAgentRecord") stores.add("agentRecords");
         if (write.kind === "saveTalkRecord") stores.add("talkRecords");
+        if (
+          write.kind === "saveTreeRecord" ||
+          write.kind === "deleteTreeRecord"
+        ) {
+          stores.add("treeRecords");
+        }
       }
       // A transaction needs at least one store.
       if (stores.size === 0) return okAsync([]);
@@ -692,6 +722,12 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
               case "saveTalkRecord":
                 putLive(tx, "talkRecords", write.record.id, write.record);
                 break;
+              case "saveTreeRecord":
+                putLive(tx, "treeRecords", write.record.id, write.record);
+                break;
+              case "deleteTreeRecord":
+                putTombstone(tx, "treeRecords", write.id, now);
+                break;
             }
           }
           return () =>
@@ -718,21 +754,26 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
             storyRecords: all("storyRecords"),
             agentRecords: all("agentRecords"),
             talkRecords: all("talkRecords"),
+            treeRecords: all("treeRecords"),
           };
           return () => {
             const read = <T>(request: IDBRequest) => request.result as T[];
+            // Annotated, not asserted, so a collection left out fails the
+            // type check. The order is the order of keys in the world file.
+            const records: Omit<WorldRecords, "snapshots"> = {
+              documents: read(requests.documents),
+              worldEntries: read(requests.worldEntries),
+              annotations: read(requests.annotations),
+              requests: read(requests.requests),
+              outlines: read(requests.outlines),
+              timelines: read(requests.timelines),
+              storyRecords: read(requests.storyRecords),
+              agentRecords: read(requests.agentRecords),
+              talkRecords: read(requests.talkRecords),
+              treeRecords: read(requests.treeRecords),
+            };
             return {
-              records: {
-                documents: read(requests.documents),
-                worldEntries: read(requests.worldEntries),
-                annotations: read(requests.annotations),
-                requests: read(requests.requests),
-                outlines: read(requests.outlines),
-                timelines: read(requests.timelines),
-                storyRecords: read(requests.storyRecords),
-                agentRecords: read(requests.agentRecords),
-                talkRecords: read(requests.talkRecords),
-              } as Omit<WorldRecords, "snapshots">,
+              records,
               infos: read<SnapshotInfo>(requests.snapshots),
               contents: read<SnapshotContentRecord>(requests.snapshotContent),
             };
@@ -817,24 +858,14 @@ function writeAll(
   for (const { id } of existing) {
     if (!kept.has(id)) putTombstone(tx, "storyRecords", id, now);
   }
-  const putAll = <T>(
-    collection: SyncedCollectionName,
-    list: readonly T[],
-    keyOf: (record: T) => string,
-  ) => {
-    for (const record of list) {
-      putLive(tx, collection, keyOf(record), record);
+  const putAll = <Name extends SyncedCollectionName>(name: Name) => {
+    for (const record of records[name]) {
+      putLive(tx, name, syncedKey(name, record), record);
     }
   };
-  putAll("documents", records.documents, (r) => r.id);
-  putAll("worldEntries", records.worldEntries, (r) => r.documentId);
-  putAll("annotations", records.annotations, (r) => r.id);
-  putAll("requests", records.requests, (r) => r.id);
-  putAll("outlines", records.outlines, (r) => r.id);
-  putAll("timelines", records.timelines, (r) => r.id);
-  putAll("storyRecords", records.storyRecords, (r) => r.id);
-  putAll("agentRecords", records.agentRecords, (r) => r.id);
-  putAll("talkRecords", records.talkRecords, (r) => r.id);
+  for (const name of COLLECTION_NAMES) {
+    if (name !== "snapshots") putAll(name);
+  }
   // An explicit key above the key generator's moves it past that
   // key, so later snapshot saves get higher IDs.
   for (const { content, ...info } of records.snapshots) {

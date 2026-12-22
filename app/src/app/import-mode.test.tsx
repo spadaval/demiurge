@@ -233,12 +233,13 @@ test("validated inventory and editable name precede allocation; cancellation cha
     "Story records",
     "Agent records",
     "Discussion records",
+    "Story tree records",
   ]);
   expect(
     [...(container?.querySelectorAll("dd") ?? [])].map((e) =>
       Number(e.textContent),
     ),
-  ).toEqual([3, 0, 0, 0, 0, 1, 1, 50, 0, 0]);
+  ).toEqual([3, 0, 0, 0, 0, 1, 1, 50, 0, 0, 0]);
   const field =
     container?.querySelector<HTMLInputElement>("#import-world-name");
   expect(field?.value).toBe("Harbor");
@@ -287,7 +288,10 @@ test("form submission imports the exact preview with a trimmed name and refuses 
       create: false,
     })
   )._unsafeUnwrap();
-  expect((await copy.dump())._unsafeUnwrap()).toEqual(lighthouse.records);
+  expect((await copy.dump())._unsafeUnwrap()).toEqual({
+    ...lighthouse.records,
+    treeRecords: [],
+  });
   copy.close();
   f.registry.close();
 });

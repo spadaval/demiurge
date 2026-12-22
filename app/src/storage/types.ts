@@ -29,6 +29,7 @@ export const COLLECTION_NAMES = [
   "storyRecords",
   "agentRecords",
   "talkRecords",
+  "treeRecords",
 ] as const;
 
 /** Names a collection, for errors and for the world dump. */
@@ -56,6 +57,7 @@ export const SYNC_FIELDS = {
   storyRecords: { key: "id", changedAt: "updatedAt" },
   agentRecords: { key: "id", changedAt: "updatedAt" },
   talkRecords: { key: "id", changedAt: "updatedAt" },
+  treeRecords: { key: "id", changedAt: "updatedAt" },
 } as const satisfies {
   readonly [Name in SyncedCollectionName]: {
     readonly key: string;
@@ -226,6 +228,22 @@ export interface StoredTalkRecord {
   readonly updatedAt: number;
 }
 
+/**
+ * One record of a story tree: the tree itself, one node of it, or a marker.
+ * The trees module (`src/trees/records.ts`) owns the kinds, how `id` is built,
+ * and the shape of `data`; storage keeps `data` as JSON, and keeps records of
+ * a kind or version this build doesn't know as they are.
+ */
+export interface StoredTreeRecord {
+  /** `<treeId>/<part>/...`; see `src/trees/records.ts`. */
+  readonly id: string;
+  readonly treeId: string;
+  readonly kind: string;
+  readonly data: JsonValue;
+  /** Epoch milliseconds, set by the caller when the record last changed. */
+  readonly updatedAt: number;
+}
+
 /** An assembled LLM request, kept so it can be viewed and debugged. */
 export interface StoredRequest {
   readonly id: string;
@@ -314,6 +332,11 @@ export interface TalkRecordCollection extends Collection<StoredTalkRecord> {
   listOfKind(kind: string): ResultAsync<StoredTalkRecord[], StorageError>;
 }
 
+export interface TreeRecordCollection extends Collection<StoredTreeRecord> {
+  /** The records of one story tree, ascending by ID. */
+  listForTree(treeId: string): ResultAsync<StoredTreeRecord[], StorageError>;
+}
+
 /**
  * Revision history of documents. Snapshots are append-only and kept on
  * purpose, including after their document is deleted, so it can be recovered.
@@ -329,9 +352,10 @@ export interface SnapshotCollection {
  * One write in a `StorageAdapter.batch`. The kinds are the ones accepting an
  * AI segment needs together (the document, its provenance record, and the
  * revision snapshot), the story-bible record writes that saving a story
- * makes together, the agent records a session step updates together, and
- * the talk records a turn updates together (its message and its topic); add
- * a kind when another flow needs one.
+ * makes together, the agent records a session step updates together,
+ * the talk records a turn updates together (its message and its topic), and
+ * the story-tree records a change writes together; add a kind when another
+ * flow needs one.
  */
 export type BatchWrite =
   | { readonly kind: "saveDocument"; readonly record: StoredDocument }
@@ -340,7 +364,9 @@ export type BatchWrite =
   | { readonly kind: "saveStoryRecord"; readonly record: StoredStoryRecord }
   | { readonly kind: "deleteStoryRecord"; readonly id: string }
   | { readonly kind: "saveAgentRecord"; readonly record: StoredAgentRecord }
-  | { readonly kind: "saveTalkRecord"; readonly record: StoredTalkRecord };
+  | { readonly kind: "saveTalkRecord"; readonly record: StoredTalkRecord }
+  | { readonly kind: "saveTreeRecord"; readonly record: StoredTreeRecord }
+  | { readonly kind: "deleteTreeRecord"; readonly id: string };
 
 export interface RestoreOptions {
   /**
@@ -373,6 +399,7 @@ export interface CollectionRecords {
   readonly storyRecords: StoredStoryRecord;
   readonly agentRecords: StoredAgentRecord;
   readonly talkRecords: StoredTalkRecord;
+  readonly treeRecords: StoredTreeRecord;
 }
 
 /**
@@ -423,6 +450,12 @@ export interface StorageAdapter {
    */
   readonly talkRecords: TalkRecordCollection;
   /**
+   * Keyed by `id`. Story trees, one record per tree and per node, written
+   * through `src/trees/store.ts`. Nothing in a tree is canon, so nothing that
+   * reads the bible or the manuscript reads these.
+   */
+  readonly treeRecords: TreeRecordCollection;
+  /**
    * Applies `writes` in order as one atomic step: either all take effect or
    * none does. Resolves with the info of each snapshot saved, in order. A
    * failure names the first write's collection.
@@ -437,10 +470,12 @@ export interface StorageAdapter {
    * authorization, and reconcile a possibly committed first attempt. It must
    * not allocate new effect IDs on retry. This does not acquire a writer queue
    * or provide a cross-tab transaction; the story store owns serialization.
-   * Refused before `attempt` runs in a read-only connection.
+   * Refused before `attempt` runs in a read-only connection; the refusal
+   * names `collection`, the story bible's unless given.
    */
   guardedWrite?<T, E extends { readonly kind: string }>(
     attempt: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
+    collection?: CollectionName,
   ): ResultAsync<T, E | StorageError>;
   /**
    * Every record in every collection, read as one consistent step: no write

@@ -38,6 +38,16 @@ export function compare(left: WorldRecords, right: WorldRecords) {
     if ("documentId" in data && typeof data.documentId === "string")
       labels.set(`documents/${data.documentId}`, title);
   }
+  // A story tree goes by its title, and a node by what the writer asked for.
+  for (const { id, data } of [...left.treeRecords, ...right.treeRecords]) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    const { title, direction, text } = data;
+    const label = [title, direction, text].find(
+      (value) => typeof value === "string" && value.trim() !== "",
+    );
+    if (typeof label === "string")
+      labels.set(`treeRecords/${id}`, label.trim().slice(0, 80));
+  }
   for (const collection of COLLECTION_NAMES) {
     const index = (side: WorldRecords) =>
       new Map<string, RecordValue>(

@@ -84,6 +84,9 @@ has its push refused) and it had also changed the record:
 - **Documents**: its content is saved as a `sync_conflict` snapshot, then the
   server's revision (or delete) replaces it. Retention never thins
   `sync_conflict` snapshots (`storage/retention.ts`).
+- **Story-tree records**: the server's revision replaces it, and in the same
+  write the local edit is kept as a copy record, which the next push sends to
+  the other devices ([story trees](story-trees.md)).
 - **Everything else**: the server's revision replaces it and the local edit
   is dropped, reported in `SyncReport.conflicts`.
 

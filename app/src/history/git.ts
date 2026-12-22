@@ -19,6 +19,7 @@ import {
   checkStoredRecord,
   parseWorldFile,
   WORLD_FILE_FORMAT,
+  worldFileCollections,
   worldFileVersion,
 } from "~/storage/world-file";
 
@@ -185,9 +186,7 @@ export async function readWorld(
 ): Promise<WorldRecords> {
   const { commit } = await readCommit({ ...git, oid });
   const root = (await readTree({ ...git, oid: commit.tree })).tree;
-  const records: Record<string, RecordValue[]> = Object.fromEntries(
-    COLLECTION_NAMES.map((name) => [name, []]),
-  );
+  const records: Partial<Record<CollectionName, RecordValue[]>> = {};
   const names = new Set<string>();
   let version: number | undefined;
   for (const dir of root) {
@@ -202,7 +201,7 @@ export async function readWorld(
         manifest.format !== WORLD_FILE_FORMAT ||
         !("version" in manifest) ||
         typeof manifest.version !== "number" ||
-        ![3, 4, 5, 6].includes(manifest.version)
+        ![3, 4, 5, 6, 7].includes(manifest.version)
       )
         throw new Error("Unsupported World manifest");
       version = manifest.version;
@@ -229,6 +228,9 @@ export async function readWorld(
     );
   }
   if (!names.has("world.json")) throw new Error("Missing world.json");
+  // An empty collection has no directory. Fill in only those this version
+  // holds, so one it doesn't hold is refused like an unknown key in a file.
+  for (const name of worldFileCollections(version) ?? []) records[name] ??= [];
   const result = parseWorldFile(
     JSON.stringify({
       format: WORLD_FILE_FORMAT,

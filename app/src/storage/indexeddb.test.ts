@@ -426,7 +426,7 @@ describe("IndexedDB persistence", () => {
     const upgraded = await open(factory);
     const dumped = (await upgraded.dump())._unsafeUnwrap();
     const { snapshots, ...keyed } = dumped;
-    expect(keyed).toEqual({ ...records, talkRecords: [] });
+    expect(keyed).toEqual({ ...records, talkRecords: [], treeRecords: [] });
     expect(snapshots).toEqual([
       { ...snapshot, id: expect.any(Number), content: contentFixture },
     ]);
@@ -500,6 +500,111 @@ describe("IndexedDB persistence", () => {
       (await reopened.talkRecords.listForTopic("t1"))._unsafeUnwrap(),
     ).toEqual([topic]);
     reopened.close();
+  });
+
+  test("upgrading from version 9 keeps every record, deletion and version, and adds story trees", async () => {
+    const factory = new IDBFactory();
+    // The database as a version 9 release left it, written without the
+    // adapter: a record in every store it had.
+    const row = (id: string, more: Record<string, unknown> = {}) => ({
+      id,
+      data: { id, words: ["—", null, 1.5] },
+      updatedAt: 1,
+      ...more,
+    });
+    const stores: Record<string, Record<string, unknown>[]> = {
+      documents: [row("d1", { title: "One", content: contentFixture })],
+      worldEntries: [{ documentId: "d1", facts: { size: 3 }, updatedAt: 1 }],
+      annotations: [row("a1", { documentId: "d1", kind: "ai_provenance" })],
+      requests: [row("r1", { documentId: null, request: {}, createdAt: 1 })],
+      snapshots: [
+        { id: 4, documentId: "d1", reason: "periodic", createdAt: 1 },
+      ],
+      snapshotContent: [{ id: 4, content: contentFixture }],
+      outlines: [row("outline", { books: [] })],
+      timelines: [row("timeline", { timeline: {} })],
+      storyRecords: [row("actor/mara", { kind: "actor" })],
+      agentRecords: [row("s/session", { sessionId: "s", kind: "session" })],
+      talkRecords: [row("t/topic", { topicId: "t", kind: "topic" })],
+      tombstones: [{ collection: "documents", key: "gone", deletedAt: 7 }],
+    };
+    const keyed: Record<string, [string, unknown][]> = {
+      revisions: [["working", "token"]],
+      gitObjects: [["/repo/objects/ab/cd", new Uint8Array([1, 2, 3])]],
+    };
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open("worldcrafter", 9);
+      request.onupgradeneeded = (event) =>
+        upgrade(
+          request.result,
+          event.oldVersion,
+          9,
+          request.transaction ?? undefined,
+        );
+      request.onsuccess = () => {
+        const db = request.result;
+        // Every store of version 9 is filled, and there are no trees yet.
+        expect([...db.objectStoreNames].sort()).toEqual(
+          [...Object.keys(stores), ...Object.keys(keyed)].sort(),
+        );
+        const tx = db.transaction([...db.objectStoreNames], "readwrite");
+        for (const [name, records] of Object.entries(stores))
+          for (const record of records) tx.objectStore(name).put(record);
+        for (const [name, entries] of Object.entries(keyed))
+          for (const [key, value] of entries)
+            tx.objectStore(name).put(value, key);
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onabort = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+
+    (await open(factory)).close();
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open("worldcrafter", DB_VERSION);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction([...db.objectStoreNames], "readonly");
+        const read = [...Object.keys(stores), "treeRecords"].map(
+          (name) => [name, tx.objectStore(name).getAll()] as const,
+        );
+        const values = Object.entries(keyed).flatMap(([name, entries]) =>
+          entries.map(
+            ([key, value]) => [value, tx.objectStore(name).get(key)] as const,
+          ),
+        );
+        tx.oncomplete = () => {
+          db.close();
+          try {
+            for (const [name, request] of read)
+              expect<unknown>(request.result).toEqual(stores[name] ?? []);
+            for (const [value, request] of values)
+              expect(request.result).toEqual(value);
+            resolve();
+          } catch (cause) {
+            reject(cause);
+          }
+        };
+      };
+    });
+
+    const upgraded = await open(factory);
+    const record = {
+      id: "t/tree",
+      treeId: "t",
+      kind: "tree",
+      data: {},
+      updatedAt: 2,
+    };
+    (await upgraded.treeRecords.save(record))._unsafeUnwrap();
+    expect(
+      (await upgraded.treeRecords.listForTree("t"))._unsafeUnwrap(),
+    ).toEqual([record]);
+    upgraded.close();
   });
 
   test("opening a database from a newer schema fails as a Result", async () => {

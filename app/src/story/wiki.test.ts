@@ -819,8 +819,13 @@ describe("legacy world entries", () => {
     await legacyEntry(source, "doc-ivo", "Ivo", "person");
     await legacyEntry(source, "doc-flats", "Ashen Flats", "place");
     const dumped = await value(source.dump());
-    // A version 1 file: no agent or talk records, and no bible yet.
-    const { agentRecords: _a, talkRecords: _t, ...v1 } = dumped;
+    // A version 1 file: no agent, talk or tree records, and no bible yet.
+    const {
+      agentRecords: _a,
+      talkRecords: _t,
+      treeRecords: _s,
+      ...v1
+    } = dumped;
     const file = JSON.stringify({
       format: WORLD_FILE_FORMAT,
       version: 1,
