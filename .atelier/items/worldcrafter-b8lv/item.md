@@ -136,3 +136,7 @@ The final selectors and key behavior for the lead are in
 Use arrows in the query/results, Enter to open, Escape to cancel, Tab for native
 controls, Command/Control+Enter or modified row click for beside, and Open beside
 for touch. Refresh, Previous and Next have their visible accessible names.
+
+### Responses
+
+- 1-ooem.1: fixed in c19c8e04c113c8215ce93b46bd15a91dbe295c43
