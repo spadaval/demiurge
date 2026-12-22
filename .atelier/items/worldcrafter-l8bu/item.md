@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-l8bu
 title: See the whole story tree, and prune or regenerate a branch from it
-status: building
+status: in_review
 mission: worldcrafter-n5hu
 labels: []
 priority: high
