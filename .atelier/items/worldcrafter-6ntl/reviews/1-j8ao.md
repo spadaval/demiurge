@@ -45,6 +45,7 @@ In `app/src/app/story-tree-page.tsx` (`SentRequest`), the `useEffect` that loads
 ## Finding 3: Useful: Retrying an empty ancestor node in place doesn't wire Escape or live status, and can race an open manual edit
 
 Recommendation: defer
+Dropped by mcp:launch:fdf08aafb67e482a528cd54a239e6a7ad281e93f61bdf973ea1d06af6478bc2e: Taken into worldcrafter-l8bu's Scope as a small fix
 
 In `app/src/app/story-tree-page.tsx` (`TreeSheet`), `writing` only checks `path.at(-1)`. If a failed empty node already has a descendant and the writer clicks `Try again` on that ancestor, the node's own `Stop` button still works, but `Escape`, `WritingStatus`, and scroll-into-view treat `writing` as `null` (`path.findLast(...)` would cover any node on the path). Separately, in `app/src/app/story-trees.ts` (`retry`), `unsettledPath` checks `old.parent`'s ancestors rather than `edits.get().has(node)`, so pressing `Try again` on an empty node while its `NodeEditor` is open streams behind the open editor.
 
