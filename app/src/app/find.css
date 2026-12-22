@@ -1,0 +1,160 @@
+/* Workspace modal: bounded results keep long manuscripts off the page. */
+.find-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  color: var(--ink-2);
+  background: transparent;
+  cursor: pointer;
+}
+.find-dialog {
+  box-sizing: border-box;
+  width: min(660px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--ground);
+  color: var(--ink);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.find-dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.find-dialog header,
+.find-dialog footer,
+.find-dialog footer nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.find-dialog header {
+  justify-content: space-between;
+}
+.find-dialog h1 {
+  font-size: 20px;
+  margin: 0;
+}
+.find-dialog button {
+  cursor: pointer;
+  color: var(--ink);
+}
+.find-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.find-dialog footer button,
+.find-close {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 7px 10px;
+  background: transparent;
+}
+.find-close {
+  display: grid;
+  place-items: center;
+}
+.find-query {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.find-query input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--rail);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.find-status {
+  display: block;
+}
+.find-status,
+.find-dialog details {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.find-status > span {
+  display: block;
+  margin: 10px 0;
+}
+.find-results {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  max-height: 42dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.find-result {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  min-height: 64px;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-bottom-color: var(--rule);
+  background: transparent;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.find-result[aria-current="true"] {
+  border-color: var(--ink-2);
+  background: var(--rail);
+}
+.find-result small {
+  color: var(--ink-2);
+}
+.find-extract {
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.find-field {
+  color: var(--ink-2);
+}
+.find-result mark {
+  color: inherit;
+  background: rgb(210 170 100 / 0.25);
+}
+.find-dialog summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.find-dialog :is(button, input, summary):focus-visible,
+.find-trigger:focus-visible {
+  outline: 2px solid var(--ink-2);
+  outline-offset: 2px;
+}
+.find-help {
+  margin-top: 10px;
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .find-trigger,
+  .find-dialog :is(button, input, summary) {
+    min-height: 44px;
+  }
+  .find-trigger,
+  .find-dialog button {
+    min-width: 44px;
+  }
+  .find-dialog {
+    padding: 14px;
+  }
+}

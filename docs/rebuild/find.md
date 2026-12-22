@@ -2,8 +2,9 @@
 
 `services.find` (`app/src/workspace/find.ts`) searches the same
 `services.writing` view as counts and manuscript download. It opens no editor,
-repairs no record, writes no index and calls no network or model. The dialog,
-shortcuts and navigation belong to `worldcrafter-b8lv`.
+repairs no record, writes no index and calls no network or model. The workspace
+dialog, shortcuts and navigation live in
+`app/src/app/find-dialog.tsx` (`worldcrafter-b8lv`).
 
 Subscribe to `find.state` with the ordinary store hook. On each change, rerun
 the query and reset pagination. Discard rows when the state becomes loading
@@ -163,3 +164,80 @@ The existing writing/count/download tests remain the guards for their shared
 invariants. The mission lead owns separate browser integration probes. These
 service tests establish neither dialog behavior, physical-phone performance,
 Safari behavior, live sync nor deployed-worker behavior.
+
+## Dialog and keyboard
+
+`FindControl` mounts once inside the shell's Beside provider, keyed by world ID.
+Each pane header has a labelled `.find-trigger` button, outside preview keep
+controls. Readers and closed drawers keep that entry point. Opening closes the
+narrow drawer. Document capture owns Command+K and Control+K without Alt/Shift,
+unless composition or a prior modal owns the key. Plate's unused floating-link
+chord is unbound; explicit links and URL detection keep their existing commands.
+
+The dialog retains the original immutable service hits. It reruns queries on
+shared-state changes, discards unavailable rows and resets pagination. Selection
+follows a page key rather than a row number. Queries and the bounded displayed
+results stay in memory. Refresh, query changes, cancellation and unmount
+invalidate activation tokens synchronously. Repeated activation during a read
+starts no second attempt. A callback checks that no other modal has taken over.
+The callback closes the modal before publishing navigation. It then starts
+navigation and hands off the pane together in one synchronous React flush.
+URL synchronization sees the destination in its intended pane; it cannot first
+replace the source preview. Starting navigation before the tab command retains
+the outgoing history entry for Back. Beside uses the invoking pane and latest
+layout; narrow or merged panes open in their single strip. With room beside,
+the source keeps its current active tab, preview, pinned tabs and content.
+Destination previews and pinned tabs follow the existing workspace rules.
+Each Find button focuses its pane when the dialog opens. This gives Back the
+correct starting page even when a virtual click skips pointer and focus events
+and the chosen result already has the other pane’s URL. The keyboard shortcut
+uses the focused pane. Opening a result focuses the destination pane without
+exposing a raw source range.
+
+`find-focus.ts` uses Slate's DOM-to-node map, converts the browser Selection
+rather than its ordered Range, and holds a transforming Slate range reference.
+The dirty DOM map guard preserves newer unrendered edits. Restoration reads it
+before selecting, since a selection-only operation also dirties the map.
+Opening synchronizes the range before releasing focus. Cancellation selects
+that range, focuses
+directly without DOMEditor's deferred focus retries and restores directional
+DOM endpoints. It changes no text. The isolated native-input fixture tests
+established and rapid focus separately, forward/backward selections, collapsed
+carets and immediate typing at 320, 860 and 1,400 viewport widths, including
+selections moved or cleared while the modal is open. Separate cases keep
+unrendered text edits safe when restoring a changed or cleared selection.
+Its DOM shim establishes neither Chromium timing nor physical layout.
+
+For the mission lead's independent Chromium trials:
+
+- Open: `.find-trigger` (accessible name Find), or Command/Control+K.
+- Dialog: `dialog.find-dialog[open]`, named Find in this world.
+- Query: `.find-query input[type=search]`, labelled Words or a page name.
+- Results: `.find-results .find-result`. Each button's accessible name contains
+  its complete title and location. The selected button has `aria-current=true`.
+  `.find-result mark` contains safe highlights. `.find-extract` contains text
+  and marks, never HTML from writing.
+- Up/down in the field or rows selects and scrolls. Enter in the field opens.
+  Focused result buttons use native Enter/Space. Tab reaches every result and
+  action. Command/Control+Enter in the field or a focused result, or a modified
+  row click, opens beside; Open beside provides a touch action. Modified Enter
+  suppresses a second native click; composition cannot activate a row.
+- Previous/Next in `nav[aria-label="Result pages"]` reaches later pages and
+  returns focus to the query. Query or shared-state changes reset pagination.
+- `.find-status` is a polite output for results, availability, save and checking
+  feedback. `.find-problems summary` discloses affected writing;
+  `.find-help summary` discloses scope and keys. Refresh remains available.
+- Escape or `[aria-label="Close Find"]` cancels during a held read. Type
+  immediately afterward and compare both DOM endpoints with shortcut keydown.
+  Hidden drawer controls return to `.rail-toggle`.
+
+The mounted suite covers all target routes, plans, repeated names, valid legacy
+aliases, escaped and JSON-like IDs, private sentinel exclusion, literal markup,
+pagination, readers, saved/incomplete states, failed saves/reads, delayed and
+repeated activation, edits/moves/Trash, drawer focus, split and merged panes,
+world replacement and Back/Forward. Existing service suites cover version and
+ownership on both adapters. Query tests verify no extra storage reads or writes.
+Local tests do not establish touch geometry, focus trapping, assistive technology
+announcements, Chromium integration, Safari, live sync or deployed workers.
+The mission lead owns Chromium trials; relevance and density need owner judgment.
+The pre-existing Home/End then arrow issue `worldcrafter-plnj` is unchanged.
