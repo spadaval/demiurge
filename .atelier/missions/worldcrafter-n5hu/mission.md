@@ -5,7 +5,7 @@ id: worldcrafter-n5hu
 title: Brainstorm freely in story trees before any canon exists
 status: open
 labels: []
-lead: null
+lead: mcp:launch:fdf08aafb67e482a528cd54a239e6a7ad281e93f61bdf973ea1d06af6478bc2e
 planners:
 - dfb4ff46-665c-48b4-90b6-a58dcbe4805c
 ready: null
