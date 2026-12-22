@@ -11,12 +11,13 @@ import type {
   StorageError,
   StoredStoryRecord,
   TalkRecordCollection,
+  TreeRecordCollection,
 } from "~/storage/types";
 import type { StorageConnection } from "./connection";
 
 /**
  * A `StorageAdapter` for stores that take an adapter (world facts, outline,
- * timeline, story bible, talk pages), so they follow the workspace's connection without depending on
+ * timeline, story bible, talk pages, story trees), so they follow the workspace's connection without depending on
  * the workspace:
  * - Every operation runs through `connection`, so it uses the live adapter,
  *   and a failure it sees reopens the store and retries once, as document
@@ -98,6 +99,16 @@ export function createConnectedStorage(
       run((storage) => storage.talkRecords.listOfKind(kind)),
   };
 
+  const treeRecords: TreeRecordCollection = {
+    ...keyed(
+      "treeRecords",
+      (storage) => storage.treeRecords,
+      (r) => r.id,
+    ),
+    listForTree: (treeId) =>
+      run((storage) => storage.treeRecords.listForTree(treeId)),
+  };
+
   const snapshots: SnapshotCollection = {
     save: (snapshot) =>
       write(
@@ -147,11 +158,9 @@ export function createConnectedStorage(
     },
     agentRecords,
     talkRecords,
-    guardedWrite: (attempt) =>
-      write(
-        { kind: "read_only", operation: "save", collection: "storyRecords" },
-        attempt,
-      ),
+    treeRecords,
+    guardedWrite: (attempt, collection = "storyRecords") =>
+      write({ kind: "read_only", operation: "save", collection }, attempt),
     batch: (writes) => {
       const { collection = "documents", id, operation } = batchContext(writes);
       return write(

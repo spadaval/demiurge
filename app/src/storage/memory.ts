@@ -6,6 +6,7 @@ import {
   notFound,
   restoreContext,
   snapshotInfo,
+  syncedKey,
 } from "./internal";
 import type {
   AgentRecordCollection,
@@ -25,15 +26,18 @@ import type {
   StoredStoryRecord,
   StoredTalkRecord,
   StoredTimeline,
+  StoredTreeRecord,
   SyncedCollectionName,
   TalkRecordCollection,
   Tombstone,
+  TreeRecordCollection,
   WorldEntry,
   WorldRecords,
 } from "./types";
 import {
   COLLECTION_NAMES,
   type CollectionName,
+  type CollectionRecords,
   type RestoreError,
 } from "./types";
 
@@ -167,6 +171,19 @@ export function createMemoryStorage(): StorageAdapter {
         .list()
         .map((all) => all.filter((record) => record.kind === kind)),
   };
+  const treeRecordMap = new Map<string, StoredTreeRecord>();
+  const treeStore = keyed<StoredTreeRecord>(
+    "treeRecords",
+    (record) => record.id,
+    treeRecordMap,
+  );
+  const treeRecords: TreeRecordCollection = {
+    ...treeStore,
+    listForTree: (treeId) =>
+      treeStore
+        .list()
+        .map((all) => all.filter((record) => record.treeId === treeId)),
+  };
   const annotationRecords = new Map<string, AnnotationRecord>();
   const annotationStore = keyed<AnnotationRecord>(
     "annotations",
@@ -179,6 +196,25 @@ export function createMemoryStorage(): StorageAdapter {
       annotationStore
         .list()
         .map((all) => all.filter((record) => record.documentId === documentId)),
+  };
+
+  /** Every keyed collection's records, so a restore can't leave one out. */
+  const maps: {
+    readonly [Name in SyncedCollectionName]: Map<
+      string,
+      CollectionRecords[Name]
+    >;
+  } = {
+    documents: documentRecords,
+    worldEntries: worldEntryRecords,
+    annotations: annotationRecords,
+    requests: requestRecords,
+    outlines: outlineRecords,
+    timelines: timelineRecords,
+    storyRecords,
+    agentRecords: agentRecordMap,
+    talkRecords: talkRecordMap,
+    treeRecords: treeRecordMap,
   };
 
   const snapshotRecords = new Map<number, Snapshot>();
@@ -242,6 +278,7 @@ export function createMemoryStorage(): StorageAdapter {
     },
     agentRecords,
     talkRecords,
+    treeRecords,
     readWriting: () =>
       run({ operation: "list" }, () =>
         structuredClone({
@@ -290,6 +327,12 @@ export function createMemoryStorage(): StorageAdapter {
             case "saveTalkRecord":
               put("talkRecords", talkRecordMap, write.record.id, write.record);
               break;
+            case "saveTreeRecord":
+              put("treeRecords", treeRecordMap, write.record.id, write.record);
+              break;
+            case "deleteTreeRecord":
+              remove("treeRecords", treeRecordMap, write.id, now);
+              break;
           }
         }
         return saved;
@@ -307,26 +350,17 @@ export function createMemoryStorage(): StorageAdapter {
           storyRecords: sorted(storyRecords),
           agentRecords: sorted(agentRecordMap),
           talkRecords: sorted(talkRecordMap),
+          treeRecords: sorted(treeRecordMap),
         } satisfies WorldRecords),
       ),
     restore: (records, options = {}) => {
       const holding = (): CollectionName | undefined => {
-        const sizes: Record<CollectionName, number> = {
-          documents: documentRecords.size,
-          worldEntries: worldEntryRecords.size,
-          annotations: annotationRecords.size,
-          requests: requestRecords.size,
-          snapshots: snapshotRecords.size,
-          outlines: outlineRecords.size,
-          timelines: timelineRecords.size,
-          storyRecords: storyRecords.size,
-          agentRecords: agentRecordMap.size,
-          talkRecords: talkRecordMap.size,
-        };
+        const size = (name: CollectionName) =>
+          name === "snapshots" ? snapshotRecords.size : maps[name].size;
         const replaceable = options.replaceableStory ?? (() => false);
         return COLLECTION_NAMES.find(
           (name) =>
-            sizes[name] > 0 &&
+            size(name) > 0 &&
             !(name === "storyRecords" && replaceable(sorted(storyRecords))),
         );
       };
@@ -347,30 +381,15 @@ export function createMemoryStorage(): StorageAdapter {
         for (const id of [...storyRecords.keys()]) {
           if (!kept.has(id)) remove("storyRecords", storyRecords, id, now);
         }
-        const putAll = <T>(
-          collection: SyncedCollectionName,
-          target: Map<string, T>,
-          list: readonly T[],
-          keyOf: (record: T) => string,
-        ) => {
-          for (const record of list) {
-            put(collection, target, keyOf(record), record);
+        const putAll = <Name extends SyncedCollectionName>(name: Name) => {
+          const target: Map<string, CollectionRecords[Name]> = maps[name];
+          for (const record of copy[name]) {
+            put(name, target, syncedKey(name, record), record);
           }
         };
-        putAll("documents", documentRecords, copy.documents, (r) => r.id);
-        putAll(
-          "worldEntries",
-          worldEntryRecords,
-          copy.worldEntries,
-          (r) => r.documentId,
-        );
-        putAll("annotations", annotationRecords, copy.annotations, (r) => r.id);
-        putAll("requests", requestRecords, copy.requests, (r) => r.id);
-        putAll("outlines", outlineRecords, copy.outlines, (r) => r.id);
-        putAll("timelines", timelineRecords, copy.timelines, (r) => r.id);
-        putAll("storyRecords", storyRecords, copy.storyRecords, (r) => r.id);
-        putAll("agentRecords", agentRecordMap, copy.agentRecords, (r) => r.id);
-        putAll("talkRecords", talkRecordMap, copy.talkRecords, (r) => r.id);
+        for (const name of COLLECTION_NAMES) {
+          if (name !== "snapshots") putAll(name);
+        }
         for (const snapshot of copy.snapshots) {
           snapshotRecords.set(snapshot.id, snapshot);
           nextSnapshotId = Math.max(nextSnapshotId, snapshot.id + 1);

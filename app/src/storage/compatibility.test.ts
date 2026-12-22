@@ -17,8 +17,12 @@ import {
   upgrade,
 } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
-import { COLLECTION_NAMES } from "./types";
-import { exportWorld, importWorld, parseWorldFile } from "./world-file";
+import {
+  exportWorld,
+  importWorld,
+  parseWorldFile,
+  worldFileCollections,
+} from "./world-file";
 import { openWorldRegistry } from "./world-registry";
 
 const file = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
@@ -91,8 +95,9 @@ test("the original v5 database is registered in place with all baseline data", a
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const db = request.result;
-      const tx = db.transaction([...COLLECTION_NAMES], "readwrite");
-      for (const name of COLLECTION_NAMES)
+      const names = worldFileCollections(3) ?? [];
+      const tx = db.transaction([...names], "readwrite");
+      for (const name of names)
         for (const record of expected[name]) tx.objectStore(name).put(record);
       tx.oncomplete = () => {
         db.close();

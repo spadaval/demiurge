@@ -272,4 +272,5 @@ const INVENTORY_LABELS: Record<CollectionName, string> = {
   storyRecords: "Story records",
   agentRecords: "Agent records",
   talkRecords: "Discussion records",
+  treeRecords: "Story tree records",
 };

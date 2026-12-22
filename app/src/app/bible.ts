@@ -1,5 +1,10 @@
 import type { ResultAsync } from "neverthrow";
-import type { BatchWrite, StorageAdapter, StorageError } from "~/storage/types";
+import type {
+  BatchWrite,
+  CollectionName,
+  StorageAdapter,
+  StorageError,
+} from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import {
   executeStoryCommand,
@@ -165,6 +170,7 @@ export function watchStoryWrites(
     },
     agentRecords: storage.agentRecords,
     talkRecords: storage.talkRecords,
+    treeRecords: storage.treeRecords,
     readWriting: () => storage.readWriting(),
     ...(guardedWrite
       ? {
@@ -172,23 +178,26 @@ export function watchStoryWrites(
             attempt: (
               storage: StorageAdapter,
             ) => ResultAsync<T, E | StorageError>,
+            collection?: CollectionName,
           ) => {
             let touched = false;
             const settled = () => {
               if (touched || refreshNeeded()) onWrite();
             };
-            return guardedWrite<T, E>((current) =>
-              attempt({
-                ...watchStoryWrites(current, () => {
-                  touched = true;
+            return guardedWrite<T, E>(
+              (current) =>
+                attempt({
+                  ...watchStoryWrites(current, () => {
+                    touched = true;
+                  }),
+                  batch: (writes) => {
+                    // A failure can be a lost acknowledgement of a real commit.
+                    // Refresh after settlement even when recovery refuses a retry.
+                    touched ||= writes.some(writesStory);
+                    return current.batch(writes);
+                  },
                 }),
-                batch: (writes) => {
-                  // A failure can be a lost acknowledgement of a real commit.
-                  // Refresh after settlement even when recovery refuses a retry.
-                  touched ||= writes.some(writesStory);
-                  return current.batch(writes);
-                },
-              }),
+              collection,
             )
               .map((value) => {
                 settled();

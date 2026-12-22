@@ -43,6 +43,7 @@ async function contents(storage: StorageAdapter) {
     storyRecords: (await storage.storyRecords.list())._unsafeUnwrap(),
     agentRecords: (await storage.agentRecords.list())._unsafeUnwrap(),
     talkRecords: (await storage.talkRecords.list())._unsafeUnwrap(),
+    treeRecords: (await storage.treeRecords.list())._unsafeUnwrap(),
   };
 }
 
@@ -173,6 +174,20 @@ test("a read-only tab's writes are refused before they reach storage; reads work
         },
       ]),
       { operation: "save", collection: "talkRecords", id: "t1/topic" },
+    ],
+    [
+      storage.treeRecords.save({
+        id: "a/tree",
+        treeId: "a",
+        kind: "tree",
+        data: {},
+        updatedAt: 1,
+      }),
+      { operation: "save", collection: "treeRecords", id: "a/tree" },
+    ],
+    [
+      storage.batch([{ kind: "deleteTreeRecord", id: "a/removed" }]),
+      { operation: "delete", collection: "treeRecords", id: "a/removed" },
     ],
     [
       storage.batch([{ kind: "deleteStoryRecord", id: "actor/mara" }]),

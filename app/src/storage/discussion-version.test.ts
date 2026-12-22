@@ -9,12 +9,18 @@ import {
 } from "../history/git";
 import { checkRecordKey } from "../sync/protocol";
 import { createMemoryStorage } from "./memory";
-import type { JsonValue } from "./types";
+import type { JsonValue, WorldRecords } from "./types";
 import {
   checkStoredRecord,
   parseWorldFile,
   serializeWorldFile,
 } from "./world-file";
+
+/** What a file of version 3 to 6 holds: every collection but story trees. */
+function inOlderFile(records: WorldRecords) {
+  const { treeRecords: _, ...older } = records;
+  return older;
+}
 
 async function emptyRecords() {
   const records = (await createMemoryStorage().dump())._unsafeUnwrap();
@@ -71,7 +77,7 @@ for (const scope of [chapterScope, excerptScope])
         const file = {
           format: "demiurge-world",
           version: 3,
-          records: { ...records, [collection]: [row] },
+          records: { ...inOlderFile(records), [collection]: [row] },
         };
         expect(parseWorldFile(JSON.stringify(file)).isOk()).toBe(valid);
       };
@@ -97,7 +103,11 @@ for (const scope of [chapterScope, excerptScope])
       expect(JSON.parse(serializeWorldFile(records)).version).toBe(6);
       for (const version of [3, 4, 5]) {
         const result = parseWorldFile(
-          JSON.stringify({ format: "demiurge-world", version, records }),
+          JSON.stringify({
+            format: "demiurge-world",
+            version,
+            records: inOlderFile(records),
+          }),
         );
         expect(result.isErr()).toBe(true);
         expect(result._unsafeUnwrapErr()).toMatchObject({

@@ -8,6 +8,9 @@
  * - a record not edited here takes the server's revision;
  * - a document edited here also takes it, after its local content is saved
  *   as a `sync_conflict` snapshot, so neither device's prose is lost;
+ * - a story-tree record edited here also takes it, and its local writing is
+ *   kept beside it as a copy record, which syncs like any other
+ *   (`src/trees/records.ts`);
  * - any other record edited here takes the server's revision, and the local
  *   edit is dropped (reported in `SyncReport.conflicts`).
  * A server delete is a revision like any other: a record edited here does
@@ -33,6 +36,7 @@ import {
   isScratchpadId,
   SCRATCHPAD_ID,
 } from "../story/scratchpad-id";
+import { keptEdit } from "../trees/records";
 import {
   MAX_PUSH_CHANGES,
   type ProtocolError,
@@ -85,6 +89,8 @@ export interface SyncConflict {
   readonly deleted: boolean;
   /** The ID of the snapshot keeping the local prose, for documents. */
   readonly snapshotId: number | null;
+  /** The key of the record keeping the local edit, for story trees. */
+  readonly copyKey: string | null;
 }
 
 export interface SyncReport {
@@ -184,6 +190,10 @@ function saveChecked(
     case "talkRecords":
       return checkStoredRecord(collection, value, path).map((record) =>
         storage.talkRecords.save(record),
+      );
+    case "treeRecords":
+      return checkStoredRecord(collection, value, path).map((record) =>
+        storage.treeRecords.save(record),
       );
   }
 }
@@ -310,10 +320,19 @@ async function runSync({
           known.hash !== DELETED_HASH;
 
     let snapshotId: number | null = null;
+    let copyKey: string | null = null;
     if (edited && collection === "documents" && local.kind === "record") {
       const kept = await keepLocalProse(storage, local.record, change);
       if (kept.isErr()) return err(kept.error);
       snapshotId = kept.value;
+    } else if (
+      edited &&
+      collection === "treeRecords" &&
+      local.kind === "record"
+    ) {
+      const kept = await keepLocalTreeEdit(storage, local.record, change);
+      if (kept.isErr()) return err(kept.error);
+      copyKey = kept.value;
     } else if (change.record === null) {
       if (local.kind === "record") {
         const deleted = await collectionOf(storage, collection).delete(key);
@@ -334,6 +353,7 @@ async function runSync({
         serverRev: change.serverRev,
         deleted: change.record === null,
         snapshotId,
+        copyKey,
       });
     }
     return ok(true);
@@ -438,6 +458,34 @@ async function keepLocalProse(
   ]);
   if (saved.isErr()) return err(storageError(saved.error));
   return ok(saved.value[0]?.id ?? 0);
+}
+
+/**
+ * Writes the server's revision of a story-tree record (or deletes it), and in
+ * the same write a copy of the local edit it replaces. Resolves with the
+ * copy's key, or null when the edit held no writing to keep.
+ */
+async function keepLocalTreeEdit(
+  storage: StorageAdapter,
+  value: SyncedRecord,
+  change: ServerChange,
+): Promise<Result<string | null, SyncError>> {
+  const local = checkStoredRecord("treeRecords", value);
+  if (local.isErr()) return err({ kind: "invalid_record", error: local.error });
+  const server =
+    change.record === null
+      ? ok(null)
+      : checkStoredRecord("treeRecords", change.record);
+  if (server.isErr())
+    return err({ kind: "invalid_record", error: server.error });
+  const copy = await keptEdit(local.value, server.value);
+  const saved = await storage.batch([
+    ...(copy ? [{ kind: "saveTreeRecord" as const, record: copy }] : []),
+    server.value === null
+      ? { kind: "deleteTreeRecord", id: change.key }
+      : { kind: "saveTreeRecord", record: server.value },
+  ]);
+  return saved.isErr() ? err(storageError(saved.error)) : ok(copy?.id ?? null);
 }
 
 interface Outgoing {

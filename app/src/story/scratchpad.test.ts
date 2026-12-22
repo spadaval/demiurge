@@ -673,10 +673,11 @@ test("a Scratchpad purpose on an ordinary ID cannot enter a backup, sync record 
   const storage = createMemoryStorage();
   const document = { ...prose("Private writing"), id: "doc-arrival" };
   const before = (await storage.dump())._unsafeUnwrap();
+  const { treeRecords: _, ...older } = before;
   const file = {
     format: "demiurge-world",
     version: 4,
-    records: { ...before, documents: [document] },
+    records: { ...older, documents: [document] },
   };
   expect(
     (await importWorld(storage, JSON.stringify(file)))._unsafeUnwrapErr(),

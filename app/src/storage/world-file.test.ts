@@ -35,7 +35,7 @@ const documents: StoredDocument[] = documentsFile;
  * A world with records in every collection, written the ways the app writes
  * them: the lighthouse story's documents and bible, world entries, AI
  * provenance, a stored request, an outline, a timeline, an agent session, a
- * talk topic, and snapshots saved on their own and in a batch, one of them
+ * talk topic, a story tree, and snapshots saved on their own and in a batch, one of them
  * of a deleted document.
  */
 async function fillWorld(storage: StorageAdapter): Promise<void> {
@@ -130,6 +130,15 @@ async function fillWorld(storage: StorageAdapter): Promise<void> {
     }),
   );
   await value(
+    storage.treeRecords.save({
+      id: "tree1/node/n1",
+      treeId: "tree1",
+      kind: "node",
+      data: { direction: "A drowned city", text: "Bells under water." },
+      updatedAt: 19,
+    }),
+  );
+  await value(
     storage.snapshots.save({
       documentId: "doc-deleted",
       reason: "repaired_on_load",
@@ -143,6 +152,12 @@ async function fillWorld(storage: StorageAdapter): Promise<void> {
       content: [],
     }),
   );
+}
+
+/** `world` with the collections a version 3 to 6 file holds. */
+function withoutTrees(world: WorldRecords) {
+  const { treeRecords: _, ...rest } = world;
+  return rest;
 }
 
 const stores: [string, () => Promise<StorageAdapter>][] = [
@@ -216,7 +231,7 @@ describe.each(stores)("the world file over %s storage", (_, open) => {
     expect(JSON.parse(file)).toEqual({
       format: "demiurge-world",
       version: 3,
-      records: emptyWorld,
+      records: withoutTrees(emptyWorld),
     });
     const target = await open();
     expect(await value(importWorld(target, file))).toEqual(emptyWorld);
@@ -274,7 +289,11 @@ describe("reading a world file", () => {
   });
 
   test("reads a version 1 file, which has no agent or talk records", () => {
-    const { agentRecords: _, talkRecords: __, ...version1 } = world;
+    const {
+      agentRecords: _,
+      talkRecords: __,
+      ...version1
+    } = withoutTrees(world);
     expect(
       parseWorldFile(file(version1, { version: 1 }))._unsafeUnwrap(),
     ).toEqual(world);
@@ -288,7 +307,7 @@ describe("reading a world file", () => {
   });
 
   test("reads a version 2 file, which has no talk records", () => {
-    const { talkRecords: _, ...version2 } = world;
+    const { talkRecords: _, ...version2 } = withoutTrees(world);
     expect(
       parseWorldFile(file(version2, { version: 2 }))._unsafeUnwrap(),
     ).toEqual(world);
@@ -299,6 +318,74 @@ describe("reading a world file", () => {
       path: "records.talkRecords",
       reason: "not a field of this record",
     });
+  });
+
+  const tree = {
+    id: "a/tree",
+    treeId: "a",
+    kind: "tree",
+    data: { anything: [1, null] },
+    updatedAt: 1,
+  };
+
+  test("a world without story trees is written as before there were any", () => {
+    const trash = {
+      id: "trash/scene/s",
+      kind: "trash",
+      data: { kind: "scene", id: "s" },
+      updatedAt: 1,
+    };
+    const pad = {
+      id: "scratchpad",
+      kind: "scratchpad",
+      data: {},
+      updatedAt: 1,
+    };
+    const topic = {
+      id: "t/topic",
+      topicId: "t",
+      kind: "topic",
+      data: { version: 2, scope: { kind: "chapter", chapter: "c" } },
+      updatedAt: 1,
+    };
+    const cases: [number, Partial<WorldRecords>][] = [
+      [3, {}],
+      [4, { storyRecords: [pad] }],
+      [5, { storyRecords: [trash] }],
+      [6, { talkRecords: [topic] }],
+    ];
+    for (const [version, records] of cases) {
+      const source = { ...world, ...records };
+      const text = serializeWorldFile(source);
+      // The serializer of versions 3 to 6, given what a dump held then.
+      expect(text).toBe(
+        JSON.stringify({
+          format: "demiurge-world",
+          version,
+          records: withoutTrees(source),
+        }),
+      );
+      expect(text).not.toContain("treeRecords");
+      expect(parseWorldFile(text)._unsafeUnwrap()).toEqual(source);
+      // Builds that read up to version 6 refuse a key they don't know, even
+      // an empty one, and so does this one.
+      expect(
+        parseWorldFile(
+          file({ ...source, treeRecords: [] }, { version }),
+        )._unsafeUnwrapErr(),
+      ).toEqual({
+        kind: "invalid_world_file",
+        path: "records.treeRecords",
+        reason: "not a field of this record",
+      });
+    }
+  });
+
+  test("a world with story trees is version 7, whatever else it holds", () => {
+    const source = { ...world, treeRecords: [tree] };
+    const text = serializeWorldFile(source);
+    expect(JSON.parse(text).version).toBe(7);
+    expect(parseWorldFile(text)._unsafeUnwrap()).toEqual(source);
   });
 
   test("refuses a version it does not read", () => {

@@ -2,11 +2,14 @@ import {
   type BatchWrite,
   COLLECTION_NAMES,
   type CollectionName,
+  type CollectionRecords,
   type NotFoundError,
   type Snapshot,
   type SnapshotInfo,
   type StorageFailure,
   type StorageOperation,
+  SYNC_FIELDS,
+  type SyncedCollectionName,
   type WorldRecords,
 } from "./types";
 
@@ -42,6 +45,17 @@ export function failure(
     message: `Storage ${context.operation}${where} failed: ${reason}`,
     cause,
   };
+}
+
+/** The key of a synced collection's record, from the field `SYNC_FIELDS` names. */
+export function syncedKey<Name extends SyncedCollectionName>(
+  name: Name,
+  record: CollectionRecords[Name],
+): string {
+  // `SyncedCollectionsAreSyncReady` (types.ts) holds every synced record type
+  // to a string key field; TypeScript can't follow that through `Name`.
+  const fields = record as unknown as Record<string, unknown>;
+  return String(fields[SYNC_FIELDS[name].key]);
 }
 
 export function snapshotInfo(snapshot: Snapshot): SnapshotInfo {
@@ -100,6 +114,14 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
         collection: "talkRecords",
         id: first.record.id,
       };
+    case "saveTreeRecord":
+      return {
+        operation: "save",
+        collection: "treeRecords",
+        id: first.record.id,
+      };
+    case "deleteTreeRecord":
+      return { operation: "delete", collection: "treeRecords", id: first.id };
   }
 }
 

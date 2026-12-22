@@ -16,8 +16,8 @@ import {
  *       "records": { "documents": [...], ..., "talkRecords": [...] }
  *     }
  *
- * `records` has one array per collection (`COLLECTION_NAMES`), in the shape
- * of `WorldRecords`. `version` is the version of this file format, not of the
+ * `records` has one array per collection its version holds
+ * (`worldFileCollections`), in the shape of `WorldRecords`. `version` is the version of this file format, not of the
  * database (`DB_VERSION`): bump it when the shape of a record changes, and
  * teach `parseWorldFile` to read the older version.
  *
@@ -58,6 +58,7 @@ import {
   type StoredStoryRecord,
   type StoredTalkRecord,
   type StoredTimeline,
+  type StoredTreeRecord,
   type WorldEntry,
   type WorldRecords,
 } from "./types";
@@ -69,10 +70,13 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
  * having none. 4: Scratchpad ownership changes the document shape. Write
  * v3 for ordinary worlds. 5: Trash markers hide documents which earlier
  * readers would expose at ordinary document links. 6: v2 discussion scopes.
- * Write the lowest version these records require.
+ * 7: adds `treeRecords`, only in a world that has some. Older readers refuse
+ * a collection they don't know even when it is empty, so a file of version 3
+ * to 6 leaves the key out. Write the lowest version these records require.
  */
-export const WORLD_FILE_VERSION = 6;
+export const WORLD_FILE_VERSION = 7;
 export function worldFileVersion(records: WorldRecords) {
+  if (records.treeRecords.length > 0) return 7;
   if (
     [...records.agentRecords, ...records.talkRecords].some((r) =>
       needsDiscussionV6(r.kind, r.data),
@@ -87,16 +91,24 @@ export function worldFileVersion(records: WorldRecords) {
 }
 
 /** The collections a file of each version holds. */
+const VERSION_3 = COLLECTION_NAMES.filter((name) => name !== "treeRecords");
 const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
-  1: COLLECTION_NAMES.filter(
+  1: VERSION_3.filter(
     (name) => name !== "agentRecords" && name !== "talkRecords",
   ),
-  2: COLLECTION_NAMES.filter((name) => name !== "talkRecords"),
-  3: COLLECTION_NAMES,
-  4: COLLECTION_NAMES,
-  5: COLLECTION_NAMES,
-  6: COLLECTION_NAMES,
+  2: VERSION_3.filter((name) => name !== "talkRecords"),
+  3: VERSION_3,
+  4: VERSION_3,
+  5: VERSION_3,
+  6: VERSION_3,
+  7: COLLECTION_NAMES,
 };
+
+/** The collections a file of `version` holds; undefined if this build can't read it. */
+export const worldFileCollections = (
+  version: unknown,
+): readonly CollectionName[] | undefined =>
+  typeof version === "number" ? VERSION_COLLECTIONS[version] : undefined;
 
 /** A world file that can't be read: `path` locates the problem, e.g. `records.documents[2].title`. */
 export type WorldFileError =
@@ -121,10 +133,13 @@ export function exportWorld(
 
 /** `records` as world-file JSON. */
 export function serializeWorldFile(records: WorldRecords): string {
+  const { treeRecords, ...rest } = records;
   return JSON.stringify({
     format: WORLD_FILE_FORMAT,
     version: worldFileVersion(records),
-    records,
+    // `rest` keeps the order `records` lists its collections in, so a world
+    // without trees gives the bytes it gave before there were any.
+    records: treeRecords.length > 0 ? { ...rest, treeRecords } : rest,
   });
 }
 
@@ -181,10 +196,7 @@ export function parseWorldFile(
   if (!isRecord(value) || value.format !== WORLD_FILE_FORMAT) {
     return invalid("format", `expected "${WORLD_FILE_FORMAT}"`);
   }
-  const names =
-    typeof value.version === "number"
-      ? VERSION_COLLECTIONS[value.version]
-      : undefined;
+  const names = worldFileCollections(value.version);
   if (names === undefined) {
     return err({ kind: "unsupported_world_version", version: value.version });
   }
@@ -441,6 +453,17 @@ const COLLECTIONS: {
         updatedAt: time,
       }),
     ),
+    key: (record) => record.id,
+  },
+  treeRecords: {
+    // Only the envelope: a kind or version this build doesn't know is kept.
+    check: shape<StoredTreeRecord>({
+      id: string,
+      treeId: string,
+      kind: string,
+      data: json,
+      updatedAt: time,
+    }),
     key: (record) => record.id,
   },
 };
