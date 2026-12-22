@@ -5,7 +5,9 @@ id: worldcrafter-9vtb
 title: Change one thing in the story and review what has to follow from it
 status: open
 mission: null
-labels: []
+labels:
+- needs-human
+- feature
 priority: medium
 blocked_by: []
 implementers: []
