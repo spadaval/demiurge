@@ -24,7 +24,7 @@ A new idea doesn't have a world yet, and asking for its name is one more blank p
 
 - [ ] **New story tree** on World home, in the world switcher and in the world chooser opens a focused text box with no form first. World home is what a normal launch shows.
 - [ ] The new world gets a plain placeholder name that can be told apart from others like it and renamed as usual.
-- [ ] The first node generates without visiting Settings if the world last open in this browser had a model. Settings says where the copy came from, and changing it affects only this world.
+- [ ] The first node generates without visiting Settings if any world in this browser has a model, using the most recently opened one that does. Settings says where the copy came from, and changing it affects only this world.
 - [ ] With no model anywhere, the writer can still write by hand, and a direction typed before setting one up is kept.
 - [ ] API keys never appear in the new world's records, backup or Git bundle.
 - [ ] Opening it several times without typing leaves at most one untouched world, which the next one reuses.

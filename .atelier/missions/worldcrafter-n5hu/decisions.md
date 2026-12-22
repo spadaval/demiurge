@@ -68,5 +68,5 @@ Any record the proposal creates or updates gets a link, and updating a record ag
 
 **Planner's decision, easy to reverse:**
 
-- **Model settings** are saved per world in this browser. A world made by New story tree starts with a copy of the settings from the world last open in the same browser, and says so in Settings. Keys never enter the world's records or backups.
+- **Model settings** are saved per world in this browser. A world made by New story tree starts with a copy of the settings from the most recently opened world in the same browser that has a model, and says so in Settings. Keys never enter the world's records or backups.
 - **Empty worlds:** the registry never deletes a world. So an untouched world made this way is reused by the next New story tree, and there is never more than one.
