@@ -63,3 +63,4 @@ The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet 
 ## Plan responses
 
 - 1-900r.1: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
+- 1-900r.2: fixed in 3057dff5bd22303b82350cdc5721eacc5ba2fce2
