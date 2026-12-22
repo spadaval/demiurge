@@ -138,6 +138,42 @@ Use arrows in the query/results, Enter to open, Escape to cancel, Tab for native
 controls, Command/Control+Enter or modified row click for beside, and Open beside
 for touch. Refresh, Previous and Next have their visible accessible names.
 
+### Back after a virtual click
+
+I took over after the second approval because Chromium exposed a further
+history problem at ca89241987c7. A virtual click on the first pane’s Find
+button opened the result in that pane, but Back showed the second pane’s
+scene. Choosing that scene itself added no history entry. The router still
+had the second pane’s URL when the result opened.
+
+In 4f06bf54 the button focuses its pane as Find opens. The router can now
+record the starting page before the writer chooses a result. Keyboard
+invocation still uses the focused pane. Both new mounted tests failed on
+the prior code and passed with the fix. They check Back, Forward, history
+length and the other pane’s tabs.
+
+- All 150 focused tests passed. The full app check passed TypeScript, Biome
+  and 4,427 tests across 168 files. React act warnings remain in unrelated
+  suites. The focused run emitted none.
+- In local Chromium, both virtual click history cases passed. All five
+  ways of opening beside kept the edited source scene visible. Three-pane
+  writer and reader trials kept both unaffected panes intact.
+- At 320, 860 and 1,400 pixels, the trials checked 46 queries and 26
+  destinations per width. All 24 cancellation cases restored the original
+  range or caret and the next two characters landed as expected. Separate
+  checks verified immediate backward selections when Slate’s selection had
+  changed or cleared. The trials also covered keyboard and simulated touch,
+  interrupted reads, stale hits, failed saves, alternatives, two worlds,
+  five incomplete data cases and 1,000 hits across 20 pages.
+- In newly created worlds, Find followed article removal and restoration.
+  It excluded Scratchpad text and pending changes, then found the character
+  and place after approval. The scene, chapter, book and world each showed
+  four words, matching the downloaded scene prose.
+
+These trials used local data and a simulated provider. Physical phones,
+assistive technology, Safari, live sync and deployed workers remain untested.
+Result relevance and density remain for the owner to judge.
+
 ### Responses
 
 - 1-ooem.1: fixed in c19c8e04c113c8215ce93b46bd15a91dbe295c43
