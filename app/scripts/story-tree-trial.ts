@@ -554,17 +554,17 @@ const server = serveApp(stub);
 const origin = `http://127.0.0.1:${server.port}`;
 let problems: string[];
 try {
-  // One Chrome at a time while timing, so the figures are the page's own.
+  // One Chrome at a time. Alongside others, the timing would not be the page's
+  // own, and on a busy machine Chrome's storage can fail as they start.
   problems = await time(origin);
-  // Settled, not raced: each trial closes its own Chrome, even when another
-  // one broke.
-  const tried = await Promise.allSettled(
-    [320, 860, 1400].map((width) => tryAt(origin, width)),
-  );
-  for (const each of tried)
-    problems.push(
-      ...(each.status === "fulfilled" ? each.value : [String(each.reason)]),
-    );
+  for (const width of [320, 860, 1400]) {
+    try {
+      problems.push(...(await tryAt(origin, width)));
+    } catch (cause) {
+      // The other widths still report.
+      problems.push(`${width}px: ${String(cause)}`);
+    }
+  }
 } finally {
   server.stop(true);
 }
