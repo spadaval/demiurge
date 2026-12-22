@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-a8v5
 title: Storage dump and restore can miss a new collection without a type error
-status: open
+status: done
 mission: null
 labels: []
 priority: low
@@ -32,3 +32,7 @@ Taken from deferred finding worldcrafter-qizl/1-upsb.1, in .atelier/items/worldc
 
 In: `app/src/storage/`.
 Out: making `importWorld`'s empty-store check atomic.
+
+## Report
+
+Done by worldcrafter-zni2, which drove dump and restore from COLLECTION_NAMES on the memory and IndexedDB adapters and the world file.
