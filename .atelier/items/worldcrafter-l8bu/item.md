@@ -91,3 +91,4 @@ Found and not fixed: `find-dialog.app.test.tsx` fails three tests when it runs s
 ### Responses
 
 - 1-vy7i.1: fixed in 95bd5dd28cdebd5b300e7980550af651744ae3a7
+- 1-vy7i.2: fixed in 7d7883e5d6b58d0c26f599e2a129e82c20693d06
