@@ -188,9 +188,11 @@ the outgoing history entry for Back. Beside uses the invoking pane and latest
 layout; narrow or merged panes open in their single strip. With room beside,
 the source keeps its current active tab, preview, pinned tabs and content.
 Destination previews and pinned tabs follow the existing workspace rules.
-Buttons name their own pane even for virtual clicks without pointer or focus
-events; the keyboard chord captures the focused pane. Opening focuses the
-destination pane without exposing a raw source range.
+Each Find button focuses its pane when the dialog opens. This gives Back the
+correct starting page even when a virtual click skips pointer and focus events
+and the chosen result already has the other pane’s URL. The keyboard shortcut
+uses the focused pane. Opening a result focuses the destination pane without
+exposing a raw source range.
 
 `find-focus.ts` uses Slate's DOM-to-node map, converts the browser Selection
 rather than its ordered Range, and holds a transforming Slate range reference.

@@ -58,6 +58,9 @@ export function FindControl({
   const open = (paneId?: string, control?: HTMLElement) => {
     if (current.current || departing || document.querySelector("dialog[open]"))
       return;
+    // Virtual clicks can skip the pane's pointer and focus handlers. Give
+    // the router the invoking page now so Back can return to it.
+    if (paneId !== undefined) workspace.commands.focusPane(paneId);
     const next = {
       focus: findReturnFocus(control),
       paneId: paneId ?? workspace.tabs.get().activePaneId,

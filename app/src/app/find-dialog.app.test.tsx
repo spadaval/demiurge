@@ -492,6 +492,34 @@ test("virtual Find clicks bind navigation and cancel focus to the button's pane"
   expect(pane(f.view, "p2").textContent).toContain("PRIVATE ARTICLE BODY");
 });
 
+for (const hit of ["Loose needle", "Fiore"])
+  test(`Back after a virtual Find click for ${hit} returns to the invoking pane's page`, async () => {
+    const f = await fixture();
+    await act(async () => button(f.view, "Split right").click());
+    await choose("Fiore");
+    const right = paneTabs(required(f.workspace.tabs.get().panes[1]));
+    const length = f.history.length;
+    expect(f.workspace.tabs.get().activePaneId).toBe("p2");
+
+    // Simulate a click without a preceding pointerdown or focus event.
+    await act(async () => button(pane(f.view, "p1"), "Find").click());
+    await query(hit);
+    await act(async () => rows()[0]?.click());
+    await until(() => !document.querySelector(".find-dialog"));
+    expect(f.workspace.tabs.get().activePaneId).toBe("p1");
+    const destination = hit === "Fiore" ? right.active : "draft";
+    expect(f.workspace.tabs.get().panes[0]?.active).toBe(destination);
+    expect(f.history.length).toBe(length + 1);
+
+    await act(async () => f.history.back());
+    expect(f.router.state.location.pathname).toBe("/overview");
+    expect(f.workspace.tabs.get().panes[0]?.active).toBe("sheet:overview");
+    expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual(right);
+    await act(async () => f.history.forward());
+    expect(f.workspace.tabs.get().panes[0]?.active).toBe(destination);
+    expect(paneTabs(required(f.workspace.tabs.get().panes[1]))).toEqual(right);
+  });
+
 for (const modifier of ["ctrlKey", "metaKey"] as const)
   test(`focused result ${modifier}+Enter opens once beside and guards composition`, async () => {
     const f = await fixture();
