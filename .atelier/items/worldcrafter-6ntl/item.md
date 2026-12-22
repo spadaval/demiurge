@@ -32,9 +32,16 @@ A writer opens a story tree, types what they want and gets it written. They can 
 - [ ] A Writing model set to raw completion gets a readable layout of the same path, tested beside the chat layout.
 - [ ] The writer can edit a node's text by hand or write a node without a model. Later requests use the edited text.
 - [ ] Stop keeps what arrived. A failure keeps the direction and offers a retry. Reload loses nothing already saved.
+- [ ] When two devices edited one node, the node shows both texts. The writer can keep either, and the other copy is then dismissed by a new tree command that syncs. A recovered branch (decision 8) opens like any other first node and says why it was recovered.
 - [ ] Read-only tabs can read a tree but not change it. Leaving during generation follows the existing departure guards.
 - [ ] PRODUCT.md and DESIGN.md cover the new place, and `cd app && bun run check` passes.
 
 ## Scope
 
 In: the page, its route and tab, and generation with the Writing model. Out: the zoomed-out tree, world access and suggestions, which are later items.
+
+Added by the lead on 2026-12-22, after worldcrafter-zni2 landed:
+
+- **Kept copies.** worldcrafter-zni2 keeps the losing text of a two-device edit as a `copy` record but has no command to dismiss one (`docs/rebuild/story-trees.md`). This item adds the command and the place the writer sees the copy.
+- **Keep the layout easy to change.** Sumeet asked for a canvas or whiteboard and has been told the plan is a tree that arranges itself with the current path as readable text beside it, but hasn't seen it. Keep the page's arrangement in its own component and CSS block, apart from tree state, navigation and generation, so worldcrafter-l8bu and the trial can rearrange it without touching the rest.
+- **Small fix to take along.** `readTree` in `app/src/trees/records.ts` checks `group.removed.nodes.includes(node.id)` for every node. Make it a `Set`, as `pruned` already is (deferred finding worldcrafter-zni2/1-oh0v.1).
