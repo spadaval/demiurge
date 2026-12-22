@@ -1179,6 +1179,33 @@ test("a node is renamed in the map and goes back to its own name when emptied", 
   await until(() => name() === "Ask b", "its own name");
 });
 
+test("leaving a node with Rename open closes it, so coming back keeps the focus in the tree", async () => {
+  await given(...FORKED);
+  const app = await open("/tree/t");
+  const field = () => page(app).querySelector(".tree-overview-node input");
+  const reopen = async () => {
+    await click(boxOf(app, "b"));
+    await key("F2");
+    expect(document.activeElement).toBe(field());
+  };
+  // Away by pointer, and back by keyboard.
+  await reopen();
+  await click(boxOf(app, "a"));
+  await key("ArrowDown");
+  expect(mapped(app).current).toBe("b");
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(boxOf(app, "b"));
+
+  // Away and back through the path.
+  await reopen();
+  await press(page(app), "Next branch");
+  expect(mapped(app).current).toBe("c");
+  await press(page(app), "Previous branch");
+  await click(boxOf(app, "b"));
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(boxOf(app, "b"));
+});
+
 test("a node named on two devices offers either name", async () => {
   await given(...FORKED, {
     type: "labelNode",

@@ -45,6 +45,9 @@ export function StoryTreeMap(props: StoryTreeMapProps) {
   const runs = useStore(trees.runs);
   const folds = useStore(trees.folds).get(tree.id) ?? NO_FOLDS;
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Leaving the node ends its renaming, however the writer left. Otherwise the
+  // form would open again, and take the focus, whenever they came past it.
+  if (renaming !== null && renaming !== place) setRenaming(null);
   const sizes = useMemo(() => branchSizes(tree), [tree]);
   const words = useMemo(() => wordsOf(tree), [tree]);
   const total = sizes.size;
