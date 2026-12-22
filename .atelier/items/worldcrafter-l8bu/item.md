@@ -87,3 +87,7 @@ Also changed:
 - Comparing Versions names a label by what it says.
 
 Found and not fixed: `find-dialog.app.test.tsx` fails three tests when it runs straight after `anchored-talk.app.test.tsx` alone. The base does the same, and the standard run passes. Filed as worldcrafter-y9tn.
+
+### Responses
+
+- 1-vy7i.1: fixed in 95bd5dd28cdebd5b300e7980550af651744ae3a7
