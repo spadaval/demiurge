@@ -50,6 +50,7 @@ Fix the activation sequence so opening beside leaves the invoking pane's active,
 ## Finding 2: Useful: `findReturnFocus().release(true)` dirties `IS_NODE_MAP_DIRTY` before checking it
 
 Recommendation: defer
+Dropped by mcp:8a68f758-f2c4-4115-a4b8-de1ef162f891: Fixed in c19c8e04 and verified independently in 2-1ljx and Chromium. Escape restored both endpoints of the backward selection immediately at all three widths even after the editor selection changed or cleared.
 
 In `app/src/app/find-focus.ts:57-70`, `release(true)` calls `editor.tf.select(current)` before checking `IS_NODE_MAP_DIRTY.get(key)`. In `slate-dom`, `set_selection` marks `IS_NODE_MAP_DIRTY` dirty whenever `editor.selection` actually changes. If an intervening operation changed or cleared `editor.selection` while Find was open (the case `held = editor.api.rangeRef(range)` is meant to handle), line 58 sets `IS_NODE_MAP_DIRTY` to `true`, causing line 65 to skip synchronous `document.getSelection()?.setBaseAndExtent(...anchor, ...focus)` (reproduced by deselecting `editor` while Find was open: `selection.rangeCount` was `0` immediately after Escape until React's subsequent render restored it). Reading `IS_NODE_MAP_DIRTY.get(key)` before `editor.tf.select(current)` preserves the dirty-DOM guard for unrendered node edits without letting a selection-only update suppress synchronous endpoint restoration.
 
