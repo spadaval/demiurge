@@ -38,6 +38,7 @@ In `app/src/app/story-tree-sidebar.tsx` (`StoryTreeList`), `<details className="
 ## Finding 2: Useful: SentRequest reloads from storage on every streamed token if open during Try again
 
 Recommendation: defer
+Dropped by mcp:launch:fdf08aafb67e482a528cd54a239e6a7ad281e93f61bdf973ea1d06af6478bc2e: Taken into worldcrafter-l8bu's Scope as a small fix
 
 In `app/src/app/story-tree-page.tsx` (`SentRequest`), the `useEffect` that loads the stored request depends on the entire `run` object (`[trees, tree.id, node.id, run]`). When the Request panel is left open on an empty/failed node and the writer clicks `Try again`, `run` changes on every streamed delta (`show({ text })`), issuing a `storage.requests.load()` call per chunk. Depending on `run?.state` (or a saved-request signal) avoids repeated storage reads during streaming.
 
