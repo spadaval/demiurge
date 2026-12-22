@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-b8lv
 title: Open Find from the keyboard or phone and return to the right pane
-status: in_review
+status: approved
 mission: worldcrafter-ey1n
 labels: []
 priority: medium
