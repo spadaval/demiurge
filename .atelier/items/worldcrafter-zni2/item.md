@@ -23,16 +23,18 @@ This comes first because a new kind of record touches backups, Git history, sync
 
 ## Done when
 
-- [ ] Commands create, rename and remove a tree; add a node; edit its direction or text; prune a branch and restore it. Each refuses a missing parent, a cycle or a stale edit without writing anything.
+- [ ] Commands create, rename, remove and restore a tree, including one with no nodes; add a node, including several first nodes; edit its direction or text; prune a branch and restore it. Each refuses a missing parent, a cycle or a stale edit without writing anything.
 - [ ] Nodes are stored so that two devices adding to different branches of one tree both keep their work after a simulated sync.
+- [ ] Simulated sync that adds a node to a removed tree, delivers a node without its parent, forms a cycle or edits one node on two devices loses no text. Each case loads and is reported, as decision 8 says.
 - [ ] On memory and IndexedDB, trees round-trip through a JSON backup, a version switch and a Git bundle, including pruned nodes.
-- [ ] A world with trees exports under a new world file version that older builds refuse. A world without trees exports exactly as before.
+- [ ] A world with trees exports as version 7, which older builds refuse. A world without trees exports the same bytes as before under versions 3 to 6, without the new collection's key. Existing version 1 to 6 files still import. Git checkpoints follow the same rule.
+- [ ] Records of an unknown kind or version in the collection survive load, save, export and sync unchanged.
 - [ ] An existing database upgrades with every record intact.
-- [ ] Trees never appear in the story bible, Drafts, manuscript, counts or any existing model request.
+- [ ] Two copies of one world, one with trees added, give byte-for-byte the same manuscript order, word counts, download, Drafts, continuity findings and assembled writing and Talk requests.
 - [ ] `docs/rebuild/` describes the record, and `cd app && bun run check` passes.
 
 ## Scope
 
 In: storage, sync protocol, world file, history and a typed module that owns the record's shape. Out: any interface or model call.
 
-Start from `COLLECTION_NAMES` in `app/src/storage/types.ts`. Adding a collection makes the type checker list most places that need it, but not all: see worldcrafter-a8v5.
+Start from `COLLECTION_NAMES` in `app/src/storage/types.ts`. Adding a collection makes the type checker list some places that need it, but not all: see worldcrafter-a8v5. Fix that one first if it is the simpler route. Follow decision 8 of the mission.

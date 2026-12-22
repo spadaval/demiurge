@@ -22,17 +22,18 @@ Demiurge's own tools don't fill the gap. Versions forks the whole world, passage
 
 World, Manuscript and **Story trees** are the three kinds of thing in Demiurge. In a story tree the writer types what they want, a scene, a place, a magic system or a spread of premises, and the model writes it. They can go back to any point and take it another way, see the whole tree at once, and prune or regenerate any branch. Branches may contradict each other and the world. Nothing in a tree is canon.
 
-A tree can read the world, so its ideas fit. When the writer likes something, they tell the agent which parts to bring into the world and review the result before it is applied.
+When the writer is stuck they can ask for directions, which never get in the way otherwise. A tree can read the world, so its ideas fit. When the writer likes something, they tell the agent which parts to bring into the world and review the result before it is applied.
 
 ## Success criteria
 
 1. **Branching keeps context clean.** Captured requests show that a new node sends its ancestors and nothing from a sibling branch. A question asked on a side branch never appears in a later request on another branch.
-2. **Nothing is lost.** Trees survive reload, a JSON backup restored into a fresh world, switching Versions, a Git bundle round trip and simulated two-device sync. Regenerating keeps the earlier result, pruning can be undone, and a stopped or failed generation keeps the writer's direction. Older builds refuse a file that holds trees.
+2. **Nothing is lost.** Trees survive reload, a JSON backup restored into a fresh world, switching Versions, a Git bundle round trip and simulated two-device sync. Regenerating keeps the earlier result, pruning a branch and removing a tree can be undone, and a stopped or failed generation keeps the writer's direction. Older builds refuse a file that holds trees and still open one that doesn't.
 3. **Trees stay out of canon.** With trees present, manuscript order, word counts, download, Drafts, continuity checks and the context of ordinary writing and Talk requests are byte-for-byte what they are without them.
-4. **World and Story access are separate.** With Use the World on and Use the Story off, captured requests hold relevant articles and no scene, event or scene prose record. The writer can see exactly what will be sent and exclude any of it.
-5. **Ideas reach the world.** From a fixture tree, the agent proposes connected articles from two nodes on different branches, and planned scenes from one path. Nothing changes before acceptance, the tree is unchanged after it, and each created record links back to its nodes.
-6. **It works from nothing.** From the start screen, a writer reaches a text box in a new tree without naming a world or filling in a form.
-7. `bun run check` passes on each item and on assembled master. Local Chromium trials cover 320, 860 and 1,400 pixels with keyboard and simulated touch, including a 300-node tree. PRODUCT.md and DESIGN.md describe the result.
+4. **World and Story access are separate.** With Use the World on and Use the Story off, captured requests hold relevant articles and no scene, event, drive or scene prose record. The writer can see exactly what will be sent and exclude any of it.
+5. **Ideas reach the world.** From a fixture tree, the agent proposes connected articles from two nodes on different branches, and planned scenes from one path. Nothing changes before acceptance. The tree's nodes are byte-for-byte unchanged after it, and each record created or updated links back to its nodes.
+6. **It works from nothing.** In a browser where a model has been set up in any world, a writer goes from World home or the world chooser to a new tree and generates its first node without naming a world or filling in a form. With no model set up anywhere, they can still write, and nothing typed is lost while they add one.
+7. **Suggestions stay optional.** A writer can ask for directions, choose, reject and ask again. Unchosen suggestions never appear in a captured writing request.
+8. `bun run check` passes on each item and on assembled master. Local Chromium trials cover 320, 860 and 1,400 pixels with keyboard and simulated touch, including a 300-node tree. PRODUCT.md and DESIGN.md describe the result.
 
 **For Sumeet to judge:** whether it beats Vibe Tavern and LM Studio for starting an idea, tried on real ideas with a real model. The first trial comes after worldcrafter-l8bu, before the rest is built.
 
@@ -41,7 +42,7 @@ A tree can read the world, so its ideas fit. When the writer likes something, th
 ## Scope
 
 - **Enabler.** worldcrafter-zni2 stores trees safely.
-- **First usable version.** worldcrafter-6ntl writes and branches. worldcrafter-l8bu shows the whole tree, prunes and regenerates. **Stop here for Sumeet's trial.**
+- **First usable version.** worldcrafter-6ntl writes and branches. worldcrafter-l8bu shows the whole tree, prunes and regenerates. **worldcrafter-9tuz holds everything after this for Sumeet's trial.**
 - **Delivery after the trial.** worldcrafter-34g9 adds World and Story access. worldcrafter-qy5b offers next directions. worldcrafter-04yg starts a tree from the start screen. worldcrafter-gkw1 brings chosen parts into the World. worldcrafter-acfb turns a path into planned scenes.
 
 Out of scope:
@@ -57,4 +58,4 @@ The choices behind this are in [decisions.md](decisions.md).
 
 Sumeet set the direction on 2026-12-22: a separate place in the world with optional world access, writer-led, with suggestions as an extra. The lead makes reversible engineering and layout decisions within `DESIGN.md`, and may change the order after the trial.
 
-Ask Sumeet before starting any item after worldcrafter-l8bu, before changing what is in a story tree's scope, before using credentials or spending on models, and before anything that could lose data. Tests use simulated providers. No dev servers, watches or skipped checks.
+The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet settles. Ask Sumeet before changing what is in a story tree's scope, before using credentials or spending on models, and before anything that could lose data. Tests use simulated providers. No dev servers, watches or skipped checks.

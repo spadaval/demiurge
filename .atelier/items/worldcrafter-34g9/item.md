@@ -8,7 +8,7 @@ mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-l8bu
+- worldcrafter-9tuz
 implementers: []
 ready: null
 trivial: null
@@ -22,12 +22,14 @@ A tree can produce ideas that fit the world without having to match the story. E
 
 ## Done when
 
-- [ ] With only the World on, a captured request holds articles named in the path or direction, matched by name or alias, and no scene, event or other Story record.
+- [ ] With only the World on, a captured request holds articles named in the path or direction, matched by name or alias, and no scene, event, drive or other Story record. People's memberships are included.
 - [ ] If the budget allows, the request also lists other articles by name and summary, so the model knows what exists. The list is the first thing dropped when space runs out.
-- [ ] Turning the Story on adds the Story records in decision 6. Turning both off sends no world data at all.
+- [ ] Turning the Story on adds the Story records in decision 6, with scene prose only for scenes the writer picks. Turning both off sends no world data at all.
 - [ ] Before sending, the writer can see every article and section with its size and the reason it was included, and can pin or exclude any of them. Exclusions last for that tree.
+- [ ] When space runs out, material is dropped in the order in decision 6, tested on a world larger than the budget.
 - [ ] Trash and the Scratchpad are never sent.
 - [ ] An empty world sends no empty headings and shows no warnings.
+- [ ] Local Chromium trials of the switches and the context breakdown pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe it.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope

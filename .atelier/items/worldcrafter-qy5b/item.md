@@ -8,7 +8,7 @@ mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-l8bu
+- worldcrafter-9tuz
 implementers: []
 ready: null
 trivial: null
@@ -27,7 +27,9 @@ When the writer is stuck, the tree offers several ways to go next. The text box 
 - [ ] The writer can ask for more like one of them, or reject them all and say why. The next set takes that into account.
 - [ ] Unused suggestions stay with their node after reload and never enter a later writing request.
 - [ ] Suggesting automatically after each node is a setting, off by default.
+- [ ] If no Brainstorm model is set or it is switched off, the page says so and links to Settings. It doesn't quietly use another model.
 - [ ] A response that isn't a clean list still shows as usable text or a clear error, tested with malformed output.
+- [ ] Local Chromium trials of asking, choosing and rejecting pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe it.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope

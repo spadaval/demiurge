@@ -23,12 +23,15 @@ The writer says "I like this, this and this, add them to the world" and the agen
 ## Done when
 
 - [ ] The writer can select nodes anywhere in a tree, including on different branches, and tell the agent what to take from them.
-- [ ] The agent can read the tree: the selected nodes in full with their paths, and any other node on request.
-- [ ] The result is a saved proposal. Nothing changes until the writer accepts it, and declining leaves the world and tree as they were.
+- [ ] The agent can read the tree: the selected nodes in full with their paths, and any other node on request. A saved proposal keeps what the agent read, so it can still be checked after the tree changes.
+- [ ] The result is a saved proposal. Nothing changes until the writer accepts it, and declining leaves the world and tree as they were. After accepting, the tree's nodes are byte-for-byte what they were.
 - [ ] The agent checks for existing articles by name and alias and proposes updates to them instead of duplicates.
-- [ ] Where selected nodes contradict each other or the world, the agent says so in the proposal instead of choosing silently.
-- [ ] Each accepted record links back to the nodes it came from. The link survives reload and backup, and says so plainly if the node was later pruned or removed.
+- [ ] Where selected nodes contradict each other or the world, the agent says so in a note the writer sees in the review, before the changes.
+- [ ] Each record created or updated links back to the nodes it came from, as decision 9 says, in the same write as the acceptance. The link survives reload and backup, and says so plainly if the node was later pruned or removed.
+- [ ] Proposals can set an article's summary and aliases, which they can't today.
+- [ ] Existing saved proposals still open and can be decided. Builds that don't know the new form show it as unsupported and leave it alone.
 - [ ] A fixture test covers two nodes on different branches producing connected articles.
+- [ ] Local Chromium trials of selecting nodes and reviewing the result pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe it.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
