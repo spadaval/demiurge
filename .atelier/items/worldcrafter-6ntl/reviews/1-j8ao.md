@@ -31,6 +31,7 @@ Value justifies the scope; no shrink or blocking issues found.
 ## Finding 1: Useful: Removing a second tree after folding "Removed story trees" leaves the fold closed
 
 Recommendation: defer
+Dropped by mcp:launch:fdf08aafb67e482a528cd54a239e6a7ad281e93f61bdf973ea1d06af6478bc2e: Taken into worldcrafter-l8bu's Scope as a small fix
 
 In `app/src/app/story-tree-sidebar.tsx` (`StoryTreeList`), `<details className="tree-removed" open={removed !== null || undefined}>` has no `onToggle` handler. Removing a first tree sets `removed` to its ID (`open` becomes `true`), opening the fold and focusing its Restore button. If the writer then closes the fold via `<summary>`, React still holds `open={true}`; removing a second tree updates `removed` to the second tree's ID while `removed !== null || undefined` stays `true`, so React leaves `<details>` closed and `RemovedRow` calls `focus()` on a hidden button.
 
