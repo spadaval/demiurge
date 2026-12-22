@@ -42,3 +42,14 @@ Added by the lead on 2026-12-22:
 
 - **The tree is a main view, not a sidebar list.** Sumeet described it as a canvas or whiteboard. On a wide pane it takes real room beside the path, and on a narrow pane it is a full view of its own (decision 4).
 - **Keep the layout easy to change.** Sumeet hasn't seen this arrangement yet. Keep the layout algorithm, the view and the page's arrangement separate, so the trial can change one without the others.
+
+Added by the lead on 2026-12-22, after worldcrafter-6ntl landed:
+
+- **No real model calls.** Tests and trials use simulated providers. Do not call a hosted or local model, through the app, a CLI or a script: the mission's Authority leaves that spending to Sumeet.
+- **Pruned nodes with a kept copy.** If a node was edited on two devices and its branch is then pruned, the second text is hidden until the branch is restored. Say so where the pruned branch is listed, so the writer knows there is a choice waiting inside it.
+- **Empty nodes.** A direction resent after a dropped connection can leave an empty node beside the new one. Prune must work on it like any other node.
+- **Small fixes to take along,** from worldcrafter-6ntl's review (`.atelier/items/worldcrafter-6ntl/reviews/1-j8ao.md`, findings 1 to 3):
+  - Removing a second tree after the writer folded "Removed story trees" leaves the fold closed and focuses a hidden button (`story-tree-sidebar.tsx`).
+  - `SentRequest` reloads the stored request on every streamed token when its panel is open during Try again (`story-tree-page.tsx`).
+  - Try again on an empty ancestor node doesn't get Escape, the live status or scroll-into-view, and can stream behind an open manual edit of the same node (`story-tree-page.tsx`, `story-trees.ts`).
+- **Trial notes.** Add the instructions for Sumeet to the mission's existing `notes.md` under a heading of their own. Include how to build and open the app, how to set up a model, and that edited instructions stay in the browser and don't travel with backups or sync, so Sumeet can say whether they should.
