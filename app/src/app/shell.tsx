@@ -42,6 +42,7 @@ import {
 import { parseRef } from "~/story/refs";
 import { articleOfDocument } from "~/story/store";
 import { resolveRef, type Story } from "~/story/story";
+import { treeName } from "~/trees/path";
 import {
   activeTab,
   dragDivider,
@@ -80,6 +81,7 @@ import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
 import { SettingsPage } from "./settings";
 import { isSettingsSection, type SettingsSection } from "./settings-sections";
+import { StoryTreePage } from "./story-tree-page";
 import {
   CLOSED_TOPICS_TAB,
   containerOfTab,
@@ -93,6 +95,7 @@ import {
   tabRoute,
   talkSubjectOfTab,
   topicOfTab,
+  treeOfTab,
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
@@ -869,6 +872,8 @@ function SheetView({
   const folderId = folderOfTab(tab);
   if (folderId !== null)
     return <FolderPage key={folderId} id={folderId} paneId={paneId} />;
+  const tree = treeOfTab(tab);
+  if (tree !== null) return <StoryTreePage key={tree} id={tree} />;
   const topic = topicOfTab(tab);
   if (topic !== null) return <TopicPage key={topic} topicId={topic} />;
   const at = worldTabAt(tab);
@@ -911,8 +916,9 @@ function TabStrip({
   focused: boolean;
   onMessage: SetMessage;
 }) {
-  const { workspace, manuscript, generation, talk, bible, home } =
+  const { workspace, manuscript, generation, talk, bible, home, trees } =
     useServices();
+  const storyTrees = useStore(trees.state);
   const worldName = useStore(home.name) ?? "World home";
   const topics = useStore(talk.topics);
   const panes = useStore(workspace.tabs).panes;
@@ -933,6 +939,14 @@ function TabStrip({
     }
     if (id === SETTINGS_TAB) return "Settings";
     if (id === TRASH_TAB) return "Trash";
+    const treeId = treeOfTab(id);
+    if (treeId !== null) {
+      const tree =
+        storyTrees.kind === "ready"
+          ? storyTrees.trees.trees.find((each) => each.id === treeId)
+          : undefined;
+      return tree ? treeName(tree) : "Story tree";
+    }
     const topic = topicOfTab(id);
     if (topic !== null) {
       return topics.find((t) => t.id === topic)?.title ?? "New topic";
@@ -1073,20 +1087,22 @@ function TabStrip({
             : undefined;
         const crumb = containerOfTab(id)
           ? "Manuscript"
-          : worldTabAt(id) !== null || folderOfTab(id) !== null
-            ? "World"
-            : id === SETTINGS_TAB ||
-                id === TRASH_TAB ||
-                id === OVERVIEW_TAB ||
-                talkSubjectOfTab(id) !== null
-              ? ""
-              : isSheetTab(id)
-                ? "Talk"
-                : scene
-                  ? scene.chapterTitle
-                  : article && story.kind === "ready"
-                    ? `World › ${articleKindLabel(story.story, article.ref)}`
-                    : "";
+          : treeOfTab(id) !== null
+            ? "Story trees"
+            : worldTabAt(id) !== null || folderOfTab(id) !== null
+              ? "World"
+              : id === SETTINGS_TAB ||
+                  id === TRASH_TAB ||
+                  id === OVERVIEW_TAB ||
+                  talkSubjectOfTab(id) !== null
+                ? ""
+                : isSheetTab(id)
+                  ? "Talk"
+                  : scene
+                    ? scene.chapterTitle
+                    : article && story.kind === "ready"
+                      ? `World › ${articleKindLabel(story.story, article.ref)}`
+                      : "";
         const current = isActive && focused;
         const preview = panes.some(
           (p) => p.preview === id && (paneId === undefined || p.id === paneId),

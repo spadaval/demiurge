@@ -54,6 +54,12 @@ const topicRoute = createRoute({
   path: "/topic/$topicId",
 });
 
+/** A story tree. */
+const treeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tree/$treeId",
+});
+
 /** The World inbox. */
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -128,6 +134,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: "/trash" }),
   documentRoute,
   topicRoute,
+  treeRoute,
   inboxRoute,
   closedTopicsRoute,
   settingsRoute,

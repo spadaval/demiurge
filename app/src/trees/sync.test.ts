@@ -273,6 +273,73 @@ describe.each(ADAPTERS)("syncing story trees over %s", (_, open) => {
     }
   });
 
+  for (const keep of ["laptop", "phone"] as const) {
+    test(`choosing the ${keep}'s text and title on one device settles them on both`, async () => {
+      const { laptop, phone, converge } = await startedTogether(open);
+      const rename = (title: string): TreeCommand => ({
+        type: "renameTree",
+        tree: "t",
+        title,
+        expected: "Drowned city",
+      });
+      await laptop.run(edit("b", "b", "The laptop's harbour"));
+      await laptop.run(rename("The laptop's title"));
+      await phone.run(edit("b", "b", "The phone's harbour"));
+      await phone.run(rename("The phone's title"));
+      await converge();
+      const { problems } = await phone.tree();
+      expect(problems).toHaveLength(2);
+      for (const problem of problems) {
+        if (problem.kind !== "edited_twice") throw new Error("not a copy");
+        const isNode = problem.kept.kind === "node";
+        const written = (device: string) =>
+          isNode
+            ? { direction: "Ask b", text: `The ${device}'s harbour` }
+            : { title: `The ${device}'s title` };
+        await phone.run({
+          type: "settleCopy",
+          tree: "t",
+          copy: problem.copy,
+          expected: written("laptop"),
+          wanted: written(keep),
+        });
+      }
+      expect(await converge()).toEqual([]);
+      for (const device of [laptop, phone]) {
+        const tree = await device.tree();
+        expect(tree.problems).toEqual([]);
+        expect(tree.title).toBe(`The ${keep}'s title`);
+        expect(tree.nodes.find((n) => n.id === "b")?.text).toBe(
+          `The ${keep}'s harbour`,
+        );
+      }
+    });
+  }
+
+  test("devices that choose different texts end with the one that had lost", async () => {
+    const { laptop, phone, converge } = await startedTogether(open);
+    await laptop.run(edit("b", "b", "The laptop's harbour"));
+    await phone.run(edit("b", "b", "The phone's harbour"));
+    await converge();
+    const [problem] = (await phone.tree()).problems;
+    if (problem?.kind !== "edited_twice") throw new Error("not a copy");
+    const choose = (device: string): TreeCommand => ({
+      type: "settleCopy",
+      tree: "t",
+      copy: problem.copy,
+      expected: { direction: "Ask b", text: "The laptop's harbour" },
+      wanted: { direction: "Ask b", text: `The ${device}'s harbour` },
+    });
+    await laptop.run(choose("laptop"));
+    await phone.run(choose("phone"));
+    expect(await converge()).toEqual([]);
+    const tree = await laptop.tree();
+    expect(tree.problems).toEqual([]);
+    expect(tree.nodes.find((n) => n.id === "b")?.text).toBe(
+      "The phone's harbour",
+    );
+  });
+
   test("the same edit made on two devices is not a second text", async () => {
     const { laptop, phone, converge } = await startedTogether(open);
     await laptop.run(edit("b", "b", "The same words"), 20);

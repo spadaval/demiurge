@@ -169,7 +169,7 @@ const heading = (view: HTMLElement, section: "story" | "world") => {
 const sectionOpen = (view: HTMLElement, section: "story" | "world") =>
   view.querySelector(`#sidebar-${section}`) !== null;
 
-test("a fresh world shows Story and World together, with no view switch", async () => {
+test("a fresh world shows Manuscript, Story trees and World together, with no view switch", async () => {
   const { view } = await renderWorld();
   await until(() => view.querySelector(".wiki-tree") !== null, "the tree");
   expect(view.querySelector(".rail-views")).toBeNull();
@@ -181,7 +181,7 @@ test("a fresh world shows Story and World together, with no view switch", async 
   expect(sectionOpen(view, "story")).toBe(true);
   expect(sectionOpen(view, "world")).toBe(true);
 
-  expect(view.querySelectorAll(".rail h2").length).toBe(2);
+  expect(view.querySelectorAll(".rail h2").length).toBe(3);
   const tools = (section: string) =>
     [...view.querySelectorAll(`#sidebar-${section} .inspect-row`)].map(
       (row) => row.textContent,
@@ -1208,12 +1208,12 @@ async function openVersions(view: HTMLElement) {
 }
 
 for (const width of [320, 860, 1180, 1400])
-  test(`two primary places and current-page navigation at ${width}px`, async () => {
+  test(`three primary places and current-page navigation at ${width}px`, async () => {
     viewport(width);
     const { view, router, services } = await renderWorld();
     expect(
       [...view.querySelectorAll(".rail h2")].map((h) => h.textContent),
-    ).toEqual(["Manuscript", "World"]);
+    ).toEqual(["Manuscript", "Story trees", "World"]);
     expect(heading(view, "world").closest("h2")).toBeNull();
     // Settings and Trash; Versions joins them with a history session.
     expect(view.querySelectorAll(".workspace-controls li")).toHaveLength(2);

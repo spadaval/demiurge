@@ -8,6 +8,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { streamed } from "~/agent/stub-llm";
 import { AppProviders } from "~/app/hooks";
 import { createLayerSource } from "~/app/layers";
 import { createAppRouter } from "~/app/router";
@@ -22,6 +23,7 @@ import { sceneCheck } from "~/story/scene-check";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { writingCount } from "~/workspace/writing-count";
+import { treeRequestId } from "./request";
 import { loadTrees, runTreeCommand, type TreeCommand } from "./store";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,8 +46,11 @@ async function until(condition: () => boolean, what: string) {
   if (!condition()) throw new Error(`timed out waiting for ${what}`);
 }
 
-/** Everything the app derives from the world in `storage`. */
-async function derived(storage: StorageAdapter) {
+/**
+ * Everything the app derives from the world in `storage`. With `write`, a
+ * node is first added to that tree by the Writing model, in the same app.
+ */
+async function derived(storage: StorageAdapter, write?: string) {
   const settings = new Map([
     ["worldcrafter:w:backend-profile", JSON.stringify(PROFILE)],
   ]);
@@ -69,6 +74,7 @@ async function derived(storage: StorageAdapter) {
   });
   (await workspace.refreshDocuments())._unsafeUnwrap();
   const requests: string[] = [];
+  const treeRequests: string[] = [];
   const services = await createAppServices({
     workspace,
     keyValue,
@@ -80,10 +86,21 @@ async function derived(storage: StorageAdapter) {
       worldName: null,
     },
     fetch: async (_url, init) => {
-      requests.push(String(init?.body));
+      const body = String(init?.body);
+      if (body.includes(MARK)) {
+        treeRequests.push(body);
+        return streamed([`${MARK}: the lamp`, " was never lit."])({});
+      }
+      requests.push(body);
       return new Response("captured", { status: 400 });
     },
   });
+  if (write !== undefined) {
+    services.trees.setDraft(write, { direction: `${MARK}: go on`, text: null });
+    await services.trees.send(write);
+    await until(() => !services.trees.isBusy(), "the node");
+    services.trees.setDraft(write, { direction: `${MARK} typed`, text: null });
+  }
   const view = document.createElement("div");
   document.body.append(view);
   const root = createRoot(view);
@@ -159,7 +176,7 @@ async function derived(storage: StorageAdapter) {
   services.writing.dispose();
   for (const id of workspace.loaded.get()) workspace.session(id)?.dispose();
   view.remove();
-  return { result, words: writing.words };
+  return { result, words: writing.words, treeRequests };
 }
 
 async function copyOf(records: WorldRecords) {
@@ -207,7 +224,7 @@ test("a world with story trees gives the same manuscript, checks and requests as
     (await runTreeCommand(withTrees, command, 5))._unsafeUnwrap();
 
   const plain = await derived(without);
-  const treed = await derived(withTrees);
+  const treed = await derived(withTrees, SCENE);
   expect(treed.result).toEqual(plain.result);
   expect(JSON.stringify(treed.result)).not.toContain(MARK);
 
@@ -221,5 +238,13 @@ test("a world with story trees gives the same manuscript, checks and requests as
   expect(plain.result.writingRequests[0]).toContain("Mara");
   expect(plain.result.talkRequests).toHaveLength(2);
   expect(plain.result.talkRequests[0]).toContain("Does Mara know?");
-  expect((await loadTrees(withTrees))._unsafeUnwrap().trees).toHaveLength(1);
+  // The tree was written in, and what was sent for it is kept beside it.
+  expect(treed.treeRequests).toHaveLength(1);
+  const [tree] = (await loadTrees(withTrees))._unsafeUnwrap().trees;
+  const written = tree?.nodes.find(({ text }) => text.endsWith("never lit."));
+  expect(written).toBeDefined();
+  const sent = await withTrees.requests.load(
+    treeRequestId(SCENE, written?.id ?? ""),
+  );
+  expect(sent._unsafeUnwrap().documentId).toBeNull();
 });

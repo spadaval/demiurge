@@ -16,6 +16,7 @@ type Work = Pick<
   AppServices,
   | "generation"
   | "talk"
+  | "trees"
   | "bible"
   | "trash"
   | "manuscript"
@@ -27,8 +28,9 @@ type Work = Pick<
 export function generating({
   generation,
   talk,
-}: Pick<Work, "generation" | "talk">) {
-  return generation.isBusy() || talk.running.get().size > 0;
+  trees,
+}: Pick<Work, "generation" | "talk" | "trees">) {
+  return generation.isBusy() || talk.running.get().size > 0 || trees.isBusy();
 }
 
 /** Live checks are shared by checkout, departure and automatic checkpoints. */
@@ -40,7 +42,11 @@ export function inFlightWork(services: Work): string | null {
     return "Finish opening the scene";
   if (services.trash.removing.get().size || services.trash.restoring.get().size)
     return "A Trash operation is still saving. Try again once it finishes.";
-  if (services.bible.edits.pending() || services.talk.hasPendingEdits())
+  if (
+    services.bible.edits.pending() ||
+    services.talk.hasPendingEdits() ||
+    services.trees.isSaving()
+  )
     return "An edit is still saving. Try again once it finishes.";
   if (services.reviewWork.operations.pending())
     return "A story proposal is still running. Try again once it finishes.";
@@ -69,6 +75,8 @@ export function preventDeparture(
     return `Close the story review before ${destination}. Its saved proposal will remain available.`;
   if ([...services.talk.nextTurns.get().values()].some(nextEdited))
     return `Send or discard the edited Talk request before ${destination}.`;
+  const tree = services.trees.unfinished();
+  if (tree) return `${tree} before ${destination}.`;
   if (services.titleDrafts.hasPending())
     return `Save or finish the edited title before ${destination}.`;
   if (

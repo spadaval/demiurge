@@ -39,6 +39,12 @@ export function containerOfTab(
       return { kind, id: name.slice(kind.length + 1) };
   return null;
 }
+/** A story tree's page. */
+export const treeTab = (id: string) => sheetTab(`tree/${id}`);
+export function treeOfTab(tab: string): string | null {
+  const name = sheetName(tab);
+  return name?.startsWith("tree/") ? name.slice("tree/".length) : null;
+}
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
 /** The cross-story index of open topics (DESIGN.md, Talk pages). */
 export const OPEN_TOPICS_TAB = sheetTab("topics");
@@ -86,6 +92,9 @@ export function tabRoute(tab: string) {
   if (topicId !== null) {
     return { to: "/topic/$topicId", params: { topicId } } as const;
   }
+  const treeId = treeOfTab(tab);
+  if (treeId !== null)
+    return { to: "/tree/$treeId", params: { treeId } } as const;
   const at = worldTabAt(tab);
   if (at !== null) return { to: "/world", search: { at } } as const;
   const about = talkSubjectOfTab(tab);
@@ -130,6 +139,7 @@ export function tabOfPath(
   if (first === "overview") return OVERVIEW_TAB;
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
+  if (first === "tree" && second) return treeTab(second);
   if (first === "inbox") return INBOX_TAB;
   if (first === "topics" && second === "closed") return CLOSED_TOPICS_TAB;
   if (first === "topics" && !second) return OPEN_TOPICS_TAB;

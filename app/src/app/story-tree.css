@@ -1,0 +1,337 @@
+/*
+ * A story tree's page and its rows in the sidebar (DESIGN.md, Story trees).
+ */
+
+/* ── Arrangement ──────────────────────────────────────────────────────── */
+/* Where the parts sit. `story-tree-layout.tsx` is the markup for this block
+   and nothing below it depends on it. */
+
+.story-tree {
+  display: grid;
+  grid-template-columns: var(--margin-width) minmax(0, var(--prose-width));
+  align-content: start;
+  padding: 52px 24px 160px 0;
+}
+
+.story-tree > * {
+  grid-column: 2;
+  min-width: 0;
+}
+
+@container pane (max-width: 959px) {
+  .story-tree {
+    grid-template-columns: minmax(0, var(--prose-width));
+    justify-content: center;
+    padding: 28px 20px 96px;
+  }
+
+  .story-tree > * {
+    grid-column: 1;
+  }
+}
+
+/* ── Parts ────────────────────────────────────────────────────────────── */
+
+.story-tree-head > * {
+  margin: 0 0 14px;
+}
+
+.story-tree-title {
+  font: 500 21px / 1.25 var(--font-apparatus);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.story-tree-note {
+  margin: 0 0 14px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--rule-strong);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.story-tree-note > p {
+  margin: 0 0 6px;
+}
+
+.story-tree-note.story-tree-problem {
+  border-left-color: #ffce88;
+  color: #f4d9b2;
+}
+
+/* What was asked is apparatus; what was written is the page. */
+.tree-direction {
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 1px solid var(--rule);
+  font: 400 13.5px / 1.45 var(--font-apparatus);
+  color: var(--ink-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tree-text {
+  font: 400 19px / 1.62 var(--font-prose);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tree-text p {
+  margin: 0 0 20px;
+}
+
+.tree-text .tree-text-heading {
+  margin-top: 1.4em;
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+.tree-text .tree-text-item {
+  margin-bottom: 8px;
+  padding-left: 1.4em;
+  text-indent: -1.4em;
+}
+
+.tree-text .tree-text-item + :not(.tree-text-item) {
+  margin-top: 20px;
+}
+
+/* The row keeps its height, so showing the actions never moves the text. */
+.tree-node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 24px;
+  margin: -8px 0 16px;
+}
+
+.tree-node-actions > .tree-quiet {
+  opacity: 0;
+  transition: opacity var(--fade) var(--ease-out);
+}
+
+.tree-node:is(:hover, :focus-within) .tree-quiet,
+.tree-node[data-last] .tree-quiet {
+  opacity: 1;
+}
+
+@media (any-pointer: coarse) {
+  .tree-node-actions > .tree-quiet {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-node-actions > .tree-quiet {
+    transition: none;
+  }
+}
+
+.tree-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.tree-switch button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-switch button:hover:not([aria-disabled="true"]) {
+  color: var(--ink);
+}
+
+.tree-switch button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tree-kept .tree-text {
+  font-size: 17px;
+}
+
+.tree-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.tree-onward-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tree-onward-list button {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: none;
+  font-size: 14px;
+  text-align: left;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tree-onward-list button:hover {
+  border-top-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.tree-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.tree-field {
+  display: block;
+  width: 100%;
+  min-height: 3lh;
+  max-height: 60vh;
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--rail);
+  font: 400 15px / 1.55 var(--font-apparatus);
+  color: var(--ink);
+  caret-color: var(--ink);
+  field-sizing: content;
+  resize: vertical;
+}
+
+.tree-field-text {
+  min-height: 6lh;
+  font: 400 19px / 1.62 var(--font-prose);
+}
+
+.tree-field:is(:hover, :focus-visible) {
+  border-color: var(--rule-strong);
+}
+
+.tree-composer .button-primary:disabled,
+.tree-node .button-primary:disabled {
+  border-color: var(--rule-strong);
+  background: none;
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.tree-composer[data-open] {
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.tree-hint {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+
+.tree-panel {
+  margin: 14px 0 20px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+/* ── Sidebar ──────────────────────────────────────────────────────────── */
+
+.tree-rows .manuscript-item a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.tree-rows a > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-removed {
+  margin-top: 6px;
+  padding: 0 20px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.tree-removed summary {
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.tree-removed ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree-removed li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+
+/* ── Touch and narrow panes ───────────────────────────────────────────── */
+
+@container pane (max-width: 860px) {
+  .tree-text,
+  .tree-field-text {
+    font-size: 18px;
+  }
+
+  .story-tree :is(.button, .text-action, .tree-onward-list button) {
+    min-height: 44px;
+  }
+
+  .tree-switch button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .story-tree :is(.button, .text-action, .tree-onward-list button),
+  .tree-removed :is(summary, .text-action) {
+    min-height: 44px;
+  }
+
+  .tree-switch button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tree-removed summary {
+    padding: 13px 0;
+  }
+}
