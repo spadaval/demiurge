@@ -8,7 +8,7 @@ mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-6ntl
+- worldcrafter-l8bu
 implementers: []
 ready: null
 trivial: null
@@ -18,6 +18,18 @@ created_at: 2026-12-22T20:42:30.175Z
 
 ## Goal
 
-## Ready for review
+When the writer is stuck, the tree offers several ways to go next. The text box stays the main control, and suggestions never appear unless they are wanted (decision 3 of the mission).
+
+## Done when
+
+- [ ] The writer can ask for directions at any node, including an empty tree, where they are premises to react to.
+- [ ] Each is one line. Choosing one puts it in the text box to edit or send, and generates nothing by itself.
+- [ ] The writer can ask for more like one of them, or reject them all and say why. The next set takes that into account.
+- [ ] Unused suggestions stay with their node after reload and never enter a later writing request.
+- [ ] Suggesting automatically after each node is a setting, off by default.
+- [ ] A response that isn't a clean list still shows as usable text or a clear error, tested with malformed output.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: suggestions with the Brainstorm model. Out: judging or ranking suggestions.

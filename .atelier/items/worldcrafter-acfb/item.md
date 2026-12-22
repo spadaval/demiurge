@@ -18,6 +18,17 @@ created_at: 2026-12-22T20:42:31.865Z
 
 ## Goal
 
-## Ready for review
+When a path through a tree is already a story, the writer can turn it into planned scenes in the manuscript and start writing from there.
+
+## Done when
+
+- [ ] The writer selects a path, or part of one, and gets a saved proposal of planned scenes in order. The agent may merge or split nodes and leaves out nodes that aren't story.
+- [ ] The writer chooses which book or chapter they go in. Existing scenes keep their order.
+- [ ] Saved proposals support adding scenes, with the same stale-write, retry and atomic acceptance guarantees as other records.
+- [ ] Each scene has a title and synopsis, and links back to its nodes. Node text is not copied into the manuscript as prose.
+- [ ] If the manuscript changed after the proposal was made, a placement that no longer makes sense is refused with an explanation.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: planned scenes from one path. Out: several routes at once (backlog item worldcrafter-okm8), and drafting the scenes' prose.

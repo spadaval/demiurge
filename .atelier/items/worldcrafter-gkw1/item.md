@@ -8,7 +8,6 @@ mission: worldcrafter-n5hu
 labels: []
 priority: high
 blocked_by:
-- worldcrafter-l8bu
 - worldcrafter-34g9
 implementers: []
 ready: null
@@ -19,6 +18,21 @@ created_at: 2026-12-22T20:42:31.300Z
 
 ## Goal
 
-## Ready for review
+The writer says "I like this, this and this, add them to the world" and the agent does it. This is what makes a story tree better than keeping another app open.
+
+## Done when
+
+- [ ] The writer can select nodes anywhere in a tree, including on different branches, and tell the agent what to take from them.
+- [ ] The agent can read the tree: the selected nodes in full with their paths, and any other node on request.
+- [ ] The result is a saved proposal. Nothing changes until the writer accepts it, and declining leaves the world and tree as they were.
+- [ ] The agent checks for existing articles by name and alias and proposes updates to them instead of duplicates.
+- [ ] Where selected nodes contradict each other or the world, the agent says so in the proposal instead of choosing silently.
+- [ ] Each accepted record links back to the nodes it came from. The link survives reload and backup, and says so plainly if the node was later pruned or removed.
+- [ ] A fixture test covers two nodes on different branches producing connected articles.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: tree access for the agent and proposals for World records. Out: scenes, which are worldcrafter-acfb, and writing article prose, which is worldcrafter-h0zg. Until that lands, ideas arrive as article fields, summaries and notes.
+
+Reuse the staging and review in `docs/rebuild/story-proposals.md`.
