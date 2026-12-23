@@ -633,8 +633,8 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
             errors,
             id,
             existing.kind === "passage" && scope.kind === "passage"
-              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard discussion draft, then select the other passage again."
-              : "This page already has an unfinished discussion. Send it or choose Discard discussion draft before changing what it covers.",
+              ? "Your unfinished discussion still uses the first selection. Send it or choose Discard draft, then select the other passage again."
+              : "This page already has an unfinished discussion. Send it or choose Discard draft before changing what it covers.",
           );
           return id;
         }

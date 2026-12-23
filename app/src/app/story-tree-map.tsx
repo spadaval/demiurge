@@ -5,6 +5,7 @@
  * `trees/layout.ts` decides where the nodes go.
  */
 
+import { FoldVertical, Pencil, Scissors, UnfoldVertical } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { type LayoutNode, type LayoutSize, layoutTree } from "~/trees/layout";
 import {
@@ -19,6 +20,7 @@ import {
 } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import type { NodeRun } from "./story-trees";
 import { type MapItem, TreeMap } from "./tree-map";
 
@@ -100,6 +102,37 @@ export function StoryTreeMap(props: StoryTreeMapProps) {
   }, [shape]);
 
   const node = path.at(-1);
+  const rename = (id: string) => {
+    onGo(id);
+    setRenaming(id);
+  };
+  /** What can be done to a node, from its box or from the bar below. */
+  const menuFor = (id: string): MenuItem[] => {
+    const size = sizes.get(id) ?? 1;
+    const folded = folds.includes(id);
+    return menuItems(
+      writable && {
+        label: "Rename",
+        icon: Pencil,
+        shortcut: "F2",
+        run: () => rename(id),
+      },
+      size > 1 && {
+        label: folded ? `Unfold ${size - 1} below` : "Fold",
+        icon: folded ? UnfoldVertical : FoldVertical,
+        shortcut: "Space",
+        run: () => trees.fold(tree.id, id, !folded),
+      },
+      SEPARATOR,
+      writable && {
+        label: pruneLabel(size),
+        icon: Scissors,
+        shortcut: "Del",
+        danger: true,
+        run: () => onPrune(id),
+      },
+    );
+  };
   return (
     <div className="tree-overview">
       {total > 0 ? (
@@ -115,14 +148,8 @@ export function StoryTreeMap(props: StoryTreeMapProps) {
             onOpen();
           }}
           onFold={(id, folded) => trees.fold(tree.id, id, folded)}
-          onRename={
-            writable
-              ? (id) => {
-                  onGo(id);
-                  setRenaming(id);
-                }
-              : undefined
-          }
+          onRename={writable ? rename : undefined}
+          menuFor={menuFor}
           onRemove={writable ? onPrune : undefined}
         />
       ) : (
@@ -133,12 +160,11 @@ export function StoryTreeMap(props: StoryTreeMapProps) {
           <NodeBar
             {...props}
             node={node}
-            size={sizes.get(node.id) ?? 1}
-            folded={folds.includes(node.id)}
+            items={() => menuFor(node.id)}
             renaming={renaming === node.id}
-            onRename={(open) => {
-              setRenaming(open ? node.id : null);
-              if (!open) props.onSettled();
+            onRenamed={() => {
+              setRenaming(null);
+              props.onSettled();
             }}
           />
         )}
@@ -194,41 +220,24 @@ function runState(run: NodeRun | undefined): string | null {
 function NodeBar({
   tree,
   node,
-  size,
-  folded,
+  items,
   writable,
   renaming,
-  onRename,
+  onRenamed,
   onOpen,
   onRegenerate,
-  onPrune,
 }: StoryTreeMapProps & {
   node: TreeNode;
-  size: number;
-  folded: boolean;
+  items: () => readonly MenuItem[];
   renaming: boolean;
-  onRename: (open: boolean) => void;
+  onRenamed: () => void;
 }) {
   const { trees } = useServices();
   const writing = useStore(trees.runs).get(node.id)?.state === "writing";
   if (renaming && writable)
     return (
-      <RenameForm
-        key={node.id}
-        tree={tree}
-        node={node}
-        onClose={() => onRename(false)}
-      />
+      <RenameForm key={node.id} tree={tree} node={node} onClose={onRenamed} />
     );
-  const action = (name: string, onPress: () => void, className = "") => (
-    <button
-      type="button"
-      className={`text-action ${className}`}
-      onClick={onPress}
-    >
-      {name}
-    </button>
-  );
   return (
     // biome-ignore lint/a11y/useSemanticElements: actions on one node, not a form's fieldset
     <div
@@ -237,19 +246,25 @@ function NodeBar({
       aria-label={`Selected: ${nodeName(node)}`}
     >
       <p>{nodeName(node)}</p>
-      <div className="tree-buttons">
-        {action("Read and write", onOpen, "tree-overview-open")}
-        {writable &&
-          node.text !== "" &&
-          !writing &&
-          action("Regenerate", () => onRegenerate(node.id))}
-        {writable && action("Rename", () => onRename(true))}
-        {size > 1 &&
-          action(folded ? `Unfold ${size - 1} below` : "Fold", () =>
-            trees.fold(tree.id, node.id, !folded),
-          )}
-        {writable && action(pruneLabel(size), () => onPrune(node.id))}
-      </div>
+      <button
+        type="button"
+        className="button button-ghost button-small tree-overview-open"
+        onClick={onOpen}
+      >
+        Read and write
+      </button>
+      {writable && node.text !== "" && !writing && (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          onClick={() => onRegenerate(node.id)}
+        >
+          Regenerate
+        </button>
+      )}
+      {items().length > 0 && (
+        <MenuButton label="Actions for this node" items={items} />
+      )}
     </div>
   );
 }
@@ -272,7 +287,7 @@ function RenameForm({
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <form
-      className="tree-overview-node"
+      className="tree-overview-rename"
       aria-label={`Rename ${nodeName(node)}`}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -286,12 +301,11 @@ function RenameForm({
         onClose();
       }}
     >
-      <label className="tree-label" htmlFor={id}>
+      <label className="visually-hidden" htmlFor={id}>
         Name in the tree
       </label>
       <input
         id={id}
-        className="tree-field"
         value={label}
         placeholder={nodeName({ direction: node.direction, text: node.text })}
         // biome-ignore lint/a11y/noAutofocus: the writer opened this to type a name
@@ -299,15 +313,13 @@ function RenameForm({
         onFocus={(event) => event.target.select()}
         onChange={(event) => setLabel(event.target.value)}
       />
+      <button type="submit" className="button">
+        Save name
+      </button>
+      <button type="button" className="button button-ghost" onClick={onClose}>
+        Cancel
+      </button>
       {problem && <p role="alert">{problem}</p>}
-      <div className="tree-buttons">
-        <button type="submit" className="button">
-          Save name
-        </button>
-        <button type="button" className="text-action" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
     </form>
   );
 }
@@ -349,7 +361,7 @@ function PrunedList({ tree, writable, onSettled }: StoryTreeMapProps) {
                 {writable && (
                   <button
                     type="button"
-                    className="text-action"
+                    className="button button-ghost button-small"
                     aria-label={`Restore ${names[index]}, ${nodeCount(count)}`}
                     onClick={async () => {
                       const refused = await trees.restoreBranch(

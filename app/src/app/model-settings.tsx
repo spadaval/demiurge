@@ -1,10 +1,10 @@
 import {
   Cable,
   ChevronDown,
+  ChevronRight,
   Feather,
   Lightbulb,
   MessagesSquare,
-  Pencil,
   Plus,
   X,
 } from "lucide-react";
@@ -47,8 +47,8 @@ import {
 const labels = { prose: "Writing", agent: "Agent & Talk", ideas: "Brainstorm" };
 const descriptions = {
   prose: "Draft, continue and revise passages.",
-  agent: "Discuss the story and check the bible with a tool-capable model.",
-  ideas: "Suggest names, explore variations and develop your world.",
+  agent: "Discuss the story. Needs a model that can use tools.",
+  ideas: "Suggest names, variations and ideas for the world.",
 };
 
 type Feedback = { problem?: boolean; text: string };
@@ -78,36 +78,39 @@ function Actions({
   feedback,
   test,
   warning,
+  idle = false,
   extra,
 }: {
   feedback: ReturnType<typeof useFeedback>;
   test?: () => void;
   warning?: string;
+  /** Nothing has been changed, so there is nothing to save. */
+  idle?: boolean;
   extra?: React.ReactNode;
 }) {
   const { workspace } = useServices();
   const { message, testing } = feedback;
   return (
     <div className="settings-actions">
-      {warning && <p className="settings-hint">{warning}</p>}
+      {warning && <p className="field-hint">{warning}</p>}
       <button
         type="submit"
         className="button button-primary"
-        disabled={workspace.readOnly}
+        disabled={workspace.readOnly || idle}
       >
         Save
       </button>
+      {extra}
       {test && (
         <button
           type="button"
-          className="button"
+          className="button button-ghost settings-try"
           onClick={test}
           disabled={testing}
         >
           Test connection
         </button>
       )}
-      {extra}
       {workspace.readOnly && (
         <p className="settings-outcome">
           This tab is read-only because Demiurge is open in another tab.
@@ -148,11 +151,11 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
   };
   return (
     <>
-      <div className="settings-heading">
-        <h3>Providers</h3>
+      <div className="section-title">
+        <h2>Providers</h2>
         <button
           type="button"
-          className="button"
+          className="button button-small"
           disabled={workspace.readOnly}
           onClick={() => open("")}
         >
@@ -160,12 +163,9 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
           Add provider
         </button>
       </div>
-      <div className="provider-list">
+      <div className="settings-card provider-list">
         {catalog.providers.length === 0 && (
-          <p>
-            Add a provider to use it for all three roles. You can change each
-            role below.
-          </p>
+          <p>Add a provider to use it for all three roles.</p>
         )}
         {catalog.providers.map((p) => (
           <button
@@ -174,7 +174,7 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
             onClick={() => open(p.name)}
             aria-label={`Edit ${labelOf(p)}`}
           >
-            <Cable size={19} aria-hidden="true" />
+            <Cable size={16} aria-hidden="true" />
             <span>
               <strong>{labelOf(p)}</strong>
               <small>
@@ -184,10 +184,7 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
                 {p.model ?? "Server default"}
               </small>
             </span>
-            <span className="edit-connection">
-              <Pencil size={14} aria-hidden="true" />
-              Edit
-            </span>
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         ))}
       </div>
@@ -326,7 +323,7 @@ function ProviderEditor({
   }
   return (
     <dialog
-      className="provider-dialog"
+      className="dialog provider-dialog"
       ref={modal}
       aria-labelledby={id}
       onCancel={(e) => {
@@ -335,21 +332,23 @@ function ProviderEditor({
       }}
     >
       <form
-        className="settings"
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <header className="settings-heading">
-          <h2 id={id}>{provider ? "Edit provider" : "Add provider"}</h2>
+        <header className="dialog-head">
+          <h2 className="dialog-title" id={id}>
+            {provider ? "Edit provider" : "Add provider"}
+          </h2>
           <button
             type="button"
-            className="dialog-close"
+            className="icon-button"
             aria-label="Close"
+            title="Close"
             onClick={() => close()}
           >
-            <X size={19} />
+            <X size={16} aria-hidden="true" />
           </button>
         </header>
         <fieldset disabled={workspace.readOnly} className="settings-fields">
@@ -364,12 +363,8 @@ function ProviderEditor({
             }}
           />
         </fieldset>
-        <p className="settings-hint">
-          Direct API keys stay in this browser. Backups and saved requests
-          exclude them.
-        </p>
         {usedBy.length > 0 && (
-          <p className="settings-hint">
+          <p className="field-hint provider-used">
             To remove this provider, switch or turn off{" "}
             {usedBy.map((role) => labels[role]).join(", ")}.
           </p>
@@ -382,13 +377,17 @@ function ProviderEditor({
           }}
           extra={
             <>
-              <button type="button" className="button" onClick={() => close()}>
+              <button
+                type="button"
+                className="button button-ghost"
+                onClick={() => close()}
+              >
                 Cancel
               </button>
               {provider && !usedBy.length && (
                 <button
                   type="button"
-                  className="text-action"
+                  className="button button-danger"
                   disabled={workspace.readOnly}
                   onClick={remove}
                 >
@@ -557,7 +556,7 @@ export function RoleSettings({
   }
   return (
     <form
-      className="settings model-role"
+      className="model-role"
       data-section={section}
       aria-label={labels[role]}
       noValidate
@@ -570,19 +569,25 @@ export function RoleSettings({
         <button
           type="button"
           className="role-toggle"
-          onClick={() => expand(!expanded)}
+          onClick={() => {
+            // "Saved" and its like hold the row open; closing it reads them.
+            if (expanded && !hasUnsaved) feedback.report();
+            expand(!expanded);
+          }}
           aria-expanded={expanded}
           aria-controls={id}
+          aria-labelledby={`${id}-name`}
+          aria-describedby={`${id}-about`}
         >
-          <Icon size={19} aria-hidden="true" />
+          <Icon size={16} aria-hidden="true" />
           <span>
-            <strong>
-              {labels[role]}
-              {hasUnsaved && <small className="unsaved"> Unsaved</small>}
-            </strong>
-            <small>{descriptions[role]}</small>
+            <strong id={`${id}-name`}>{labels[role]}</strong>
+            <small id={`${id}-about`}>
+              {descriptions[role]}
+              {hasUnsaved && <span className="unsaved"> Not saved yet</span>}
+            </small>
           </span>
-          <ChevronDown size={17} aria-hidden="true" />
+          <ChevronDown size={16} aria-hidden="true" />
         </button>
         {catalog.providers.length > 0 && (
           <ModelPicker
@@ -603,133 +608,121 @@ export function RoleSettings({
           />
         )}
       </div>
-      <div className="role-details" hidden={!expanded && !hasUnsaved}>
+      <div
+        className="role-details"
+        hidden={!expanded && !hasUnsaved && !feedback.message}
+      >
         <fieldset
           id={id}
           hidden={!expanded}
-          className="settings-columns"
+          className="settings-fields"
           disabled={workspace.readOnly}
         >
           {provider && (
-            <div>
-              <div className="settings-fields">
-                <SamplerFields
-                  base={base.sampler}
-                  draft={draft}
-                  change={change}
-                />
-                <div className="settings-field">
-                  <label className="settings-label" htmlFor={`${id}-window`}>
-                    Context window
-                  </label>
-                  <input
-                    id={`${id}-window`}
-                    inputMode="numeric"
-                    value={form.contextTokens}
-                    onChange={(e) => change({ contextTokens: e.target.value })}
-                    placeholder="Standard budget"
-                  />
-                  <span className="settings-hint">
-                    Tokens, including the reply.
-                  </span>
-                </div>
-                {!agent && (
-                  <div className="settings-field">
-                    <label className="settings-label" htmlFor={`${id}-format`}>
-                      Prompt format
-                    </label>
-                    <select
-                      id={`${id}-format`}
-                      value={form.layout}
-                      onChange={(e) =>
-                        change({
-                          layout:
-                            e.target.value === "completion"
-                              ? "completion"
-                              : "chat",
-                        })
-                      }
-                    >
-                      <option value="chat">Chat</option>
-                      <option value="completion">Raw completion</option>
-                    </select>
-                  </div>
-                )}
+            <div className="settings-line">
+              <div>
+                <label htmlFor={`${id}-window`}>Context window</label>
+                <p className="field-hint">In tokens, with the reply</p>
               </div>
+              <input
+                id={`${id}-window`}
+                inputMode="numeric"
+                value={form.contextTokens}
+                onChange={(e) => change({ contextTokens: e.target.value })}
+                placeholder="Standard budget"
+              />
             </div>
           )}
-          <div className={provider ? undefined : "settings-wide"}>
-            <div className="settings-field">
-              <label className="settings-label" htmlFor={`${id}-prompt`}>
-                {agent ? "System prompt" : "Writing guidance"}
-              </label>
-              <textarea
-                id={`${id}-prompt`}
-                value={prompt}
-                rows={agent ? 8 : 6}
+          {provider && !agent && (
+            <div className="settings-line">
+              <label htmlFor={`${id}-format`}>Prompt format</label>
+              <select
+                id={`${id}-format`}
+                value={form.layout}
+                onChange={(e) =>
+                  change({
+                    layout:
+                      e.target.value === "completion" ? "completion" : "chat",
+                  })
+                }
+              >
+                <option value="chat">Chat</option>
+                <option value="completion">Raw completion</option>
+              </select>
+            </div>
+          )}
+          {agent && (
+            <div className="settings-line">
+              <div>
+                <label htmlFor={`${id}-steps`}>Step limit</label>
+                <p className="field-hint">Model calls in one turn, 1 to 100</p>
+              </div>
+              <input
+                id={`${id}-steps`}
+                type="number"
+                min="1"
+                max="100"
+                value={steps}
                 onChange={(e) => {
-                  setInstructions(e.target.value);
+                  setLimit(e.target.value);
                   feedback.report();
                 }}
-                placeholder={
-                  role === "ideas"
-                    ? "What kinds of ideas should the model suggest?"
-                    : "Style, point of view, tone…"
-                }
               />
-              <span className="settings-hint">
-                {agent
-                  ? "Talk adds the topic after this prompt. Existing sessions keep their instructions."
-                  : "Applies across providers for this role. You can still edit individual requests."}
-              </span>
             </div>
-            {agent && (
-              <div className="settings-field settings-limit">
-                <label className="settings-label" htmlFor={`${id}-steps`}>
-                  Step limit
-                </label>
-                <input
-                  id={`${id}-steps`}
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={steps}
-                  onChange={(e) => {
-                    setLimit(e.target.value);
+          )}
+          {provider && (
+            <SamplerFields base={base.sampler} draft={draft} change={change} />
+          )}
+          <div className="field settings-prompt">
+            <label htmlFor={`${id}-prompt`}>
+              {agent ? "System prompt" : "Writing guidance"}
+            </label>
+            <textarea
+              id={`${id}-prompt`}
+              value={prompt}
+              rows={agent ? 8 : 4}
+              onChange={(e) => {
+                setInstructions(e.target.value);
+                feedback.report();
+              }}
+              placeholder={
+                role === "ideas"
+                  ? "What kinds of ideas should the model suggest?"
+                  : "Style, point of view, tone…"
+              }
+            />
+            <span className="field-hint">
+              {agent
+                ? "For new discussions. Those already started keep theirs."
+                : "Sent with every request, whichever model is chosen."}
+            </span>
+          </div>
+          {defaults &&
+            (defaults.model ||
+              Object.keys(defaults.sampler ?? {}).length > 0) && (
+              <p className="field-hint">
+                The request editor saved its own defaults for discussions.{" "}
+                {defaults.model && `New ones use ${defaults.model}. `}
+                {Object.keys(defaults.sampler ?? {}).length > 0 &&
+                  "Saved sampling values take precedence."}{" "}
+                <button
+                  className="text-action"
+                  type="button"
+                  onClick={() => {
+                    setResetOverrides(!resetOverrides);
                     feedback.report();
                   }}
-                />
-                <span className="settings-hint">
-                  Maximum model calls per turn, from 1 to 100.
-                </span>
-              </div>
+                >
+                  {resetOverrides
+                    ? "Clear on save · Undo"
+                    : "Clear those defaults"}
+                </button>
+              </p>
             )}
-            {defaults &&
-              (defaults.model ||
-                Object.keys(defaults.sampler ?? {}).length > 0) && (
-                <p className="settings-hint">
-                  Talk has profile defaults from the request editor.{" "}
-                  {defaults.model && `New sessions use ${defaults.model}. `}
-                  {Object.keys(defaults.sampler ?? {}).length > 0 &&
-                    "Saved sampling values take precedence."}{" "}
-                  <button
-                    className="text-action"
-                    type="button"
-                    onClick={() => {
-                      setResetOverrides(!resetOverrides);
-                      feedback.report();
-                    }}
-                  >
-                    {resetOverrides
-                      ? "Clear on save · Undo"
-                      : "Clear Talk overrides"}
-                  </button>
-                </p>
-              )}
-          </div>
         </fieldset>
         <Actions
           feedback={feedback}
+          idle={!hasUnsaved}
           warning={
             changedModels.some(([name]) => name !== provider?.name)
               ? "Saving discards unsaved model edits for other providers in this role."
@@ -742,7 +735,7 @@ export function RoleSettings({
             hasUnsaved && (
               <button
                 type="button"
-                className="text-action"
+                className="button button-ghost"
                 onClick={() => {
                   setSelected(null);
                   setDrafts({});

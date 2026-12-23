@@ -1,7 +1,7 @@
 /** Role links open that row in Models, including links from the editor and Talk. */
 export const SETTINGS_SECTIONS = [
-  { id: "models", label: "Models" },
-  { id: "file", label: "World File" },
+  { id: "models", label: "Models", about: "Providers and what uses them" },
+  { id: "file", label: "World file", about: "Export, back up and import" },
 ] as const;
 
 export const ROLE_SECTIONS = {

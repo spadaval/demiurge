@@ -130,6 +130,22 @@ test("turns are a record: no numbers and no indent", () => {
   turns.remove();
 });
 
+/** What touch rules naming `selector`, alone or in a list, make `property`. */
+function coarse(selector: string, property: string): string | undefined {
+  for (const r of [...(style.sheet?.cssRules ?? [])]) {
+    if (!(r instanceof CSSMediaRule) || !/coarse/.test(r.conditionText))
+      continue;
+    for (const inner of [...r.cssRules])
+      if (
+        inner instanceof CSSStyleRule &&
+        inner.selectorText.split(",").some((s) => s.trim() === selector) &&
+        inner.style.getPropertyValue(property)
+      )
+        return inner.style.getPropertyValue(property);
+  }
+  return undefined;
+}
+
 /**
  * The declarations of `selector` inside the container rule whose condition
  * includes `condition`.
@@ -157,41 +173,18 @@ function containerRule(
   return undefined;
 }
 
-test("the agent slip sits in the topic sheet's gloss column, on a leader", () => {
-  const sheet = rule(".topic-sheet");
-  expect(sheet?.getPropertyValue("display")).toBe("grid");
-  expect(sheet?.getPropertyValue("grid-template-columns")).toContain(
-    "var(--gloss-width)",
-  );
-  // Beside its turn, out of the turns' flow: never a pane or an overlay.
-  const slip = rule(".topic-slip");
-  expect(slip?.getPropertyValue("position")).toBe("absolute");
-  expect(slip?.getPropertyValue("grid-column")).toBe("3");
-  expect(rule(".turn-entry")?.getPropertyValue("position")).toBe("relative");
-  expect(rule(".composer-entry")?.getPropertyValue("position")).toBe(
-    "relative",
-  );
-  const leader = rule(".topic-slip::before");
-  expect(leader?.getPropertyValue("width")).toBe("26px");
-  expect(leader?.getPropertyValue("border-top")).toContain(
-    "var(--rule-strong)",
-  );
+test("the agent slip stands beside its turn where there is room, and in the turns where there isn't", () => {
+  // Out of the turns' flow: never a pane or an overlay.
+  const beside = containerRule("min-width: 1100px", ".topic-slip");
+  expect(beside?.getPropertyValue("position")).toBe("absolute");
+  expect(beside?.getPropertyValue("left")).toContain("100%");
+  expect(css).toMatch(/\.turn-entry,[^{]*\{\s*position: relative/);
+  // Narrower, it takes its own place in the page.
+  expect(rule(".topic-slip")?.getPropertyValue("position")).toBe("");
 });
 
-test("in a pane below 960px the slip opens inline, after its turn, under a hairline", () => {
-  const slip = containerRule("max-width: 959px", ".topic-slip");
-  expect(slip?.getPropertyValue("position")).toBe("static");
-  expect(slip?.getPropertyValue("border-top")).toContain("var(--rule)");
-  expect(
-    containerRule("max-width: 959px", ".topic-slip::before")?.getPropertyValue(
-      "display",
-    ),
-  ).toBe("none");
-  expect(
-    containerRule("max-width: 959px", ".topic-sheet")?.getPropertyValue(
-      "display",
-    ),
-  ).toBe("block");
+test("the composer stays in sight at the bottom of a discussion", () => {
+  expect(rule(".composer-entry")?.getPropertyValue("position")).toBe("sticky");
 });
 
 test("nothing in a topic's slip is set in vermilion", () => {
@@ -221,44 +214,14 @@ test("in a pane below 960px a document mirror shares the sheet's one column", ()
   expect(narrow?.selectorText).toContain(".prose");
 });
 
-test("subject composers use the sheet's full grid and retain phone targets", () => {
-  expect(
-    rule(".talk-page > .topic-sheet")?.getPropertyValue("grid-column"),
-  ).toBe("1 / -1");
-  expect(rule(".talk-page > .topic-sheet")?.padding).toBe("0px 0px 32px");
-  expect(rule(".topic-title-field:focus-visible")?.outlineOffset).toBe("3px");
-  const controls =
-    ".topic-title-field, .discussion-discard, .talk-page .ledger-action, .composer-sees .text-action, .topic-actions .text-action, .composer-actions .button";
-  expect(
-    containerRule("max-width: 860px", controls)?.getPropertyValue("min-height"),
-  ).toBe("44px");
-  expect(
-    mediaRule("any-pointer: coarse", controls)?.getPropertyValue("min-height"),
-  ).toBe("44px");
-});
-
-test("Discussions keeps the composer before wrapping lists with phone targets", () => {
-  expect(rule(".talk-page > .ledger")?.getPropertyValue("grid-row")).toBe(
-    "auto",
-  );
-  expect(rule(".talk-page > .ledger")?.getPropertyValue("overflow-wrap")).toBe(
+test("discussions keep phone targets and wrap long names", () => {
+  for (const control of [".topic-filter", ".turn-request"])
+    expect(coarse(control, "min-height")).toBe("44px");
+  // The row's menu is always there without a pointer to bring it out.
+  expect(coarse(".topic-row-end > .icon-button", "opacity")).toBe("1");
+  expect(rule(".topic-row-body")?.getPropertyValue("overflow-wrap")).toBe(
     "anywhere",
   );
-  expect(
-    rule(".discussion-lists .ledger-meta")?.getPropertyValue("white-space"),
-  ).toBe("normal");
-  expect(
-    containerRule(
-      "max-width: 860px",
-      ".discussion-lists .ref",
-    )?.getPropertyValue("min-height"),
-  ).toBe("44px");
-  expect(
-    mediaRule(
-      "any-pointer: coarse",
-      ".discussion-lists .ref",
-    )?.getPropertyValue("min-height"),
-  ).toBe("44px");
 });
 
 test("page counts wrap within a narrow pane and reserve status space beside stable document tools", () => {

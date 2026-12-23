@@ -600,7 +600,9 @@ test("Home's text actions work in a fresh world", async () => {
   await click(control(view, "Discussions", ".home"));
   await until(() => view.querySelector(".topic-sheet") !== null, "the topic");
   expect(router.state.location.pathname).toBe("/talk");
-  expect(view.querySelector(".topic-scope")?.textContent).toBe("World");
+  expect(
+    view.querySelector<HTMLTextAreaElement>(".composer textarea")?.placeholder,
+  ).toBe("Start a discussion about the world");
   expect(openTabs(workspace.tabs.get())).toHaveLength(2);
 });
 

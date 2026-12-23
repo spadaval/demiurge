@@ -348,7 +348,6 @@ summary::-webkit-details-marker {
 .page-meta {
   flex-basis: 100%;
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 

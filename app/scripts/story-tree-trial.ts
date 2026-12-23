@@ -13,6 +13,7 @@
  */
 import { join } from "node:path";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
+import { type Seed, seedTree } from "./story-tree-seed";
 
 const shots = process.argv[2];
 type Page = Chrome["page"];
@@ -28,11 +29,6 @@ const stub = async (request: Request) => {
 };
 
 // ------------------------------------------------------------- the trees
-
-interface Seed {
-  readonly id: string;
-  readonly parent: string | null;
-}
 
 /** The same `count` nodes each run: long paths, with forks along them. */
 function grown(count: number): Seed[] {
@@ -50,31 +46,6 @@ function grown(count: number): Seed[] {
   }
   return made;
 }
-
-const TEXT =
-  "The bells ring under the water, and nobody living pulls the ropes. ".repeat(
-    18,
-  );
-
-/** Puts a tree in the world's own database, as sync would. */
-const seeding = (tree: string, nodes: readonly Seed[]) => `(async () => {
-  const world = new URLSearchParams(location.search).get("world");
-  const name = (await indexedDB.databases()).map((d) => d.name).find((n) => n === "worldcrafter-" + world);
-  const db = await new Promise((resolve, reject) => {
-    const open = indexedDB.open(name);
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
-  const tx = db.transaction("treeRecords", "readwrite");
-  const save = (id, kind, data) => tx.objectStore("treeRecords").put({ id: ${JSON.stringify(tree)} + "/" + id, treeId: ${JSON.stringify(tree)}, kind, data: { version: 1, ...data }, updatedAt: 1 });
-  save("tree", "tree", { id: ${JSON.stringify(tree)}, title: "Tree " + ${JSON.stringify(tree)}, createdAt: 1 });
-  ${JSON.stringify(nodes)}.forEach(({ id, parent }, i) =>
-    save("node/" + id, "node", { id, parent, direction: "What happens at bell " + i + ", and who hears it?", text: "Bell " + i + ". " + ${JSON.stringify(TEXT)}, createdAt: 2 + i }));
-  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
-  db.close();
-  localStorage.setItem("worldcrafter:" + world + ":backend-profile", JSON.stringify({ name: "Stub", kind: "generic", baseUrl: location.origin + "/v1", model: "stub", sampler: {} }));
-  return true;
-})()`;
 
 // ----------------------------------------------------------- the browser
 
@@ -131,7 +102,7 @@ async function start(
     `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`,
     "the app",
   );
-  await page.evaluate(seeding(tree, nodes));
+  await page.evaluate(seedTree(tree, nodes));
   await page.evaluate(`location.hash = "#/tree/${tree}"; location.reload()`);
   await page.until(
     `document.querySelectorAll(".tree-node").length > 0 && document.fonts.status === "loaded"`,
@@ -220,6 +191,9 @@ const SMALL: readonly Seed[] = [
   ["z", null],
 ].map(([id, parent]) => ({ id: id as string, parent: parent ?? null }));
 
+/** The ⋯ of the node selected in the map. */
+const NODE_MENU = `document.querySelector('.tree-overview-node [aria-haspopup="menu"]')`;
+
 /** What is wrong with the page as it is laid out now. */
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
@@ -261,6 +235,13 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       `${element}.scrollIntoView({ block: "nearest", inline: "nearest" })`,
     );
     await tap(element);
+  };
+  /** Takes `item` from the menu that `opener` opens. */
+  const fromMenu = async (opener: string, item: string) => {
+    await tap(opener);
+    await tap(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((i) => i.querySelector(".menu-label").textContent === ${quoted(item)})`,
+    );
   };
   const toMap = async () => {
     if (touch) await tap(button("Tree"));
@@ -360,7 +341,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       (await now()).boxes === 5,
       await now(),
     );
-    await tap(button("Unfold 3 below"));
+    await fromMenu(NODE_MENU, "Unfold 3 below");
     expect(
       "unfolding should show them",
       (await now()).boxes === 8,
@@ -387,7 +368,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await laidOut("pruned");
     await tap(button("Undo"));
     await agree("b", "undoing");
-    await tap(button("Prune 4 nodes"));
+    await fromMenu(NODE_MENU, "Prune 4 nodes");
     await sleep(100);
     await page.evaluate("location.reload()");
     await page.until(
@@ -401,13 +382,13 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await agree("b", "restoring after a reload");
 
     // Renaming, and writing another beside the old one.
-    await tap(button("Rename"));
+    await fromMenu(NODE_MENU, "Rename");
     await page.send("Input.insertText", { text: "Bells" });
     await laidOut("rename");
     await key(page, "Enter").catch(() => {});
     if (
       (await page.evaluate(
-        `!!document.querySelector(".tree-overview-node input")`,
+        `!!document.querySelector(".tree-overview-rename input")`,
       )) === true
     )
       await tap(button("Save name"));
@@ -416,7 +397,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       "the new name",
     );
     await tap(
-      `document.querySelector(".tree-overview-node .tree-buttons button:nth-child(2)")`,
+      `[...document.querySelectorAll(".tree-overview-node button")].find((b) => b.textContent === "Regenerate")`,
     );
     await page.until(
       `document.activeElement?.dataset.again === "b"`,

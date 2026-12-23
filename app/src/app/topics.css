@@ -1,327 +1,212 @@
-/* A ledger Label row's action ("New topic" on a Talk page): sentence
-   case beside the uppercase Label. */
-.ledger-label .ledger-action {
-  font-size: var(--text-xs);
+/*
+ * Discussions (topics.tsx): their list, and one of them as an exchange. Each
+ * page is a `.page-sheet`; its composer is `composer.css`.
+ */
+
+/* ── The list ─────────────────────────────────────────────────────────── */
+
+.topic-filters {
+  display: flex;
+  gap: 4px;
 }
 
-/* The last line of a ledger sheet ("Resolved and archived"). */
-.ledger-more {
-  margin: 24px 0 0;
+.topic-filter {
+  min-height: var(--control-sm);
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
   font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-3);
+  cursor: pointer;
 }
 
-/*
- * The topic sheet: head, turns and composer on the prose column, on the
- * sheet's four columns. The gloss column holds the agent slip and nothing
- * else.
- */
-.topic-sheet {
-  display: grid;
-  grid-template-columns:
-    var(--margin-width) minmax(0, var(--prose-width)) var(--gutter-width)
-    var(--gloss-width);
-  align-content: start;
-  padding: 48px 0 160px;
+.topic-filter:hover {
+  color: var(--ink);
 }
 
-.topic-sheet > * {
-  grid-column: 2;
+.topic-filter[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
 }
 
-/*
- * A turn, or the composer, with the slip that explains it: the prose,
- * gutter and gloss columns, so the slip can sit in the gloss column beside
- * it without taking room in the turns' flow.
- */
-.topic-sheet > .turns,
-.topic-sheet > .composer-entry,
-.turn-entry {
-  grid-column: 2 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
+.topic-group:first-child > .section-title {
+  margin-top: 0;
 }
 
-.turn-entry {
-  grid-column: 1 / -1;
+.topic-row {
   position: relative;
+  min-height: 56px;
 }
 
-.composer-entry {
-  position: relative;
-}
-
-/* The agent slip, level with its turn's head, on a leader like a note's. */
-.topic-slip {
+/* Raised by the model and waiting: it hangs in the margin, so every title
+   keeps the page's left edge. */
+.topic-dot {
   position: absolute;
-  grid-column: 3;
-  grid-row: 1;
-  top: 18px;
-  left: 0;
-  right: 0;
-  padding-bottom: 24px;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  color: var(--ink-2);
-  animation: turn-in var(--fade) var(--ease-out);
+  top: 16px;
+  left: -14px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
-.topic-slip::before {
+.topic-row-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.topic-row-title {
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+/* The whole row opens it. */
+.topic-row-title::after {
   content: "";
   position: absolute;
-  top: 9.5px;
-  left: calc(8px - var(--gutter-width));
-  width: 26px;
-  border-top: 1px solid var(--rule-strong);
+  inset: 0;
 }
 
-.topic-slip:focus {
+.topic-row:hover .topic-row-title {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.topic-row-title:focus-visible {
   outline: none;
 }
 
-.topic-head {
-  margin-bottom: 16px;
+.topic-row-title:focus-visible::after {
+  border-radius: var(--radius);
+  outline: 2px solid var(--accent);
 }
 
-.topic-scope {
-  margin: 0;
+.topic-row-about {
   font-size: var(--text-xs);
-  font-weight: 600;
+  color: var(--ink-3);
+}
+
+/* The time gives its place to the menu while the row is pointed at. */
+.topic-row-end {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
-.topic-stale {
-  margin: 8px 0 0;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
+.topic-row-end > * {
+  grid-area: 1 / 1;
+}
+
+.topic-row-end > .icon-button {
+  position: relative;
+  opacity: 0;
+}
+
+.topic-row:is(:hover, :focus-within) .topic-row-end > .icon-button,
+.topic-row-end > .icon-button[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.topic-row:is(:hover, :focus-within, :has([aria-expanded="true"]))
+  .topic-row-end
+  > time {
+  visibility: hidden;
+}
+
+/* ── A discussion ─────────────────────────────────────────────────────── */
+
+/* The sheet fills the page, so the composer stands at its bottom however
+   little has been said. */
+.topic-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.topic-page > .topic-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+:is(.topic-page, .talk-page) {
+  padding-bottom: 0;
+}
+
+.talk-page > .topic-sheet {
+  margin-top: 24px;
+}
+
+.talk-page > .topic-sheet:first-of-type:nth-child(2) {
+  margin-top: 0;
 }
 
 .topic-title-row {
   display: flex;
-  align-items: baseline;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.topic-title-row > :first-child {
-  flex: 1;
+  flex: 1 1 100%;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
 }
 
+.topic-title-row > :is(.button, .icon-button) {
+  margin-top: 4px;
+}
+
 .topic-title-field {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: 500 var(--text-lg) / 1.25 var(--font-apparatus);
-  color: var(--ink);
-  caret-color: var(--ink);
+  max-height: none;
+  /* It grows with its text, so a rounded-down height is all it could hide. */
+  overflow: hidden;
+  margin-right: 0;
+  padding-block: 0 4px;
 }
 
-.topic-title-field:focus-visible {
-  outline: 1px solid var(--ink-3);
-  outline-offset: 3px;
+.topic-head:empty {
+  display: none;
 }
 
-.topic-status {
-  flex: none;
+.topic-head > .excerpt {
+  margin: 0 0 24px;
+}
+
+.topic-stale {
+  margin: -16px 0 24px;
   font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.topic-actions {
-  display: flex;
-  flex: none;
-  gap: 12px;
-}
-
-.topic-started {
-  margin: 8px 0 0;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-
-.turns-empty {
-  margin: 0;
-  padding: 16px 0;
-  border-top: 1px solid var(--rule);
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-/* A model's turn is set off by a rule down its left edge: attribution in form. */
-.turn-model {
-  padding-left: 16px;
-  border-left: 1px solid var(--rule-strong);
-}
-
-.turn-head {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink-3);
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.turn-author {
-  color: var(--ink-2);
-}
-
-.turn-time {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-.turn-body {
-  font: 400 var(--text-base) / 1.55 var(--font-apparatus);
-  color: var(--ink);
-}
-
-.turn-body p {
-  margin: 0 0 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.turn-status {
-  display: block;
-  margin: 0 0 8px;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-
-.turn-calls {
-  margin: 0 0 12px;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-
-.turn-calls summary {
-  cursor: pointer;
-}
-
-.turn-calls ol {
-  margin: 8px 0 0;
-  padding-left: 16px;
-}
-
-.turn-calls li {
-  margin-bottom: 4px;
-}
-
-.turn-call-result {
-  color: var(--ink-2);
-}
-
-.turn-failure,
-.topic-error {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 0;
-}
-
-.topic-closed {
-  margin: 0;
-  padding: 16px 0 0;
-  border-top: 1px solid var(--rule);
-  font-size: var(--text-sm);
-  color: var(--ink-2);
-}
-
-.composer-sees {
-  margin: 0 0 8px;
-  font-size: var(--text-xs);
-  color: var(--ink-3);
-}
-
-.composer-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-
-@container pane (max-width: 959px) {
-  .topic-sheet {
-    display: block;
-    padding: 24px 20px 96px;
-  }
-
-  /* The slip follows its turn, or comes before the composer, in the flow. */
-  .topic-sheet > .turns,
-  .topic-sheet > .composer-entry,
-  .turn-entry {
-    display: block;
-  }
-
-  .topic-slip {
-    position: static;
-    margin-bottom: 12px;
-    padding: 16px 0 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  .topic-slip::before {
-    display: none;
-  }
-
-  .topic-title-row {
-    flex-wrap: wrap;
-  }
-
-  .topic-title-row > :first-child {
-    flex-basis: 100%;
-  }
-}
-
-/* First-message drafts share the topic's prose measure and pane breakpoints. */
-.discussion-discard {
-  grid-column: 2;
-  justify-self: start;
-  margin-top: 12px;
-}
-
-@container pane (max-width: 959px) {
-  .discussion-discard {
-    grid-column: 1;
-  }
-}
-
-.talk-page > .topic-sheet {
-  grid-column: 1 / -1;
-  padding: 0 0 32px;
-}
-
-.excerpt {
-  margin: 12px 0 0;
-  padding-left: 12px;
-  border-left: 1px solid var(--rule-strong);
-  font: italic 400 var(--text-base) / 1.5 var(--font-prose);
-  color: var(--ink-2);
-  /* A passage over several paragraphs keeps its breaks. */
-  white-space: pre-line;
-}
-
-.turn-entry > .turn,
-.composer-entry > .composer {
-  grid-column: 1;
+  color: var(--warn);
 }
 
 .turns {
-  list-style: none;
-  margin: 0;
+  display: grid;
+  gap: 24px;
+  margin: 0 0 32px;
   padding: 0;
+  list-style: none;
+}
+
+.turn-entry,
+.composer-entry {
+  position: relative;
+  min-width: 0;
 }
 
 .turn {
-  padding-top: 16px;
-  padding-bottom: 8px;
-  border-top: 1px solid var(--rule);
   animation: turn-in var(--fade) var(--ease-out);
+}
+
+/* The writer's words are set into the page; the model's are the page. */
+.turn:not(.turn-model) {
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--raised);
 }
 
 @keyframes turn-in {
@@ -330,94 +215,206 @@
   }
 }
 
-.composer {
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
-}
-
-.composer textarea {
-  display: block;
-  width: 100%;
-  min-height: 3lh;
-  max-height: 12lh;
-  field-sizing: content;
-  padding: 8px 8px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--rail);
-  font: 400 var(--text-base) / 1.55 var(--font-apparatus);
-  color: var(--ink);
-  caret-color: var(--ink);
-  resize: vertical;
-}
-
-.composer textarea:hover {
-  border-color: var(--rule-strong);
-}
-
-.composer textarea:focus-visible {
-  border-color: var(--rule-strong);
-  outline-offset: 1px;
-}
-
-.composer .button-primary:disabled {
-  border-color: var(--rule-strong);
-  background: none;
+.turn-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
-  cursor: default;
 }
 
-.composer-sees a.text-action {
-  display: inline-flex;
+.turn-author {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.turn-head > .button {
+  margin-left: auto;
+}
+
+.turn-request {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.turn:hover .turn-request,
+.turn-request:is(:focus-visible, [aria-expanded="true"]) {
+  opacity: 1;
+}
+
+.turn-body {
+  font: 400 var(--text-md) / 1.6 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.turn-body p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.turn-body p + p {
+  margin-top: 12px;
+}
+
+.turn-status {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.turn-status + .turn-body {
+  margin-top: 4px;
+}
+
+.turn-calls {
+  margin-top: 8px;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.turn-calls > summary {
+  margin-left: -2px;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.turn-calls > ol {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0 0 0 20px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.turn-calls code {
+  font: 400 var(--text-xs) / 1.5 var(--font-mono);
+  color: var(--ink-2);
+}
+
+:is(.turn, .composer-entry, .topic-closed, .talk-page) > .notice {
+  margin-block: 8px 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius);
+}
+
+/* ── The composer's place ─────────────────────────────────────────────── */
+
+.composer-entry {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding-bottom: 24px;
+  background: var(--ground);
+}
+
+/* What scrolls behind it fades out instead of being cut. */
+.composer-entry::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 24px;
+  background: linear-gradient(transparent, var(--ground));
+  pointer-events: none;
+}
+
+.composer-sees {
+  margin-right: 4px;
+}
+
+.composer-entry > .scratchpad-history {
+  margin-bottom: 12px;
+  padding: 0;
+  border: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.topic-closed {
+  margin-top: auto;
+  padding: 16px 0 32px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.topic-closed > p:last-child {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-@container pane (max-width: 860px) {
-  .topic-title-field,
-  .discussion-discard,
-  .talk-page .ledger-action,
-  .composer-sees .text-action,
-  .topic-actions .text-action,
-  .composer-actions .button {
-    min-height: 44px;
+/* ── What was sent, beside its turn ───────────────────────────────────── */
+
+.topic-slip {
+  margin-block: 16px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+  animation: turn-in var(--fade) var(--ease-out);
+}
+
+.topic-slip:focus {
+  outline: none;
+}
+
+/* Under a composer that stays in sight it would cover the page. */
+@container pane (max-width: 1099px) {
+  .composer-entry:has(> .topic-slip) {
+    position: relative;
   }
 }
+
+@container pane (min-width: 1100px) {
+  .topic-slip {
+    position: absolute;
+    top: 0;
+    left: calc(100% + var(--gutter-width));
+    width: min(340px, 100cqw - 800px);
+    margin: 0;
+  }
+
+  /* Beside the composer it grows up from the same bottom edge. */
+  .composer-entry > .topic-slip {
+    top: auto;
+    bottom: 24px;
+    max-height: calc(100dvh - 128px);
+    overflow-y: auto;
+  }
+}
+
+/* ── Touch ────────────────────────────────────────────────────────────── */
 
 @media (any-pointer: coarse) {
-  .topic-title-field,
-  .discussion-discard,
-  .talk-page .ledger-action,
-  .composer-sees .text-action,
-  .topic-actions .text-action,
-  .composer-actions .button {
-    min-height: 44px;
+  .topic-row-end {
+    grid-auto-flow: column;
   }
-}
 
-.talk-page > .notice {
-  grid-column: 2;
-}
-
-@container pane (max-width: 959px) {
-  .talk-page > .notice {
-    grid-column: 1;
+  .topic-row-end > * {
+    grid-area: auto;
   }
-}
 
-@container pane (max-width: 860px) {
-  .discussion-lists .ref {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    max-width: 100%;
+  .topic-row-end > .icon-button,
+  .turn-request {
+    opacity: 1;
   }
-}
 
-@media (any-pointer: coarse) {
-  .discussion-lists .ref {
-    display: inline-flex;
-    align-items: center;
+  .topic-row .topic-row-end > time {
+    visibility: visible;
+  }
+
+  .topic-filter,
+  .turn-request {
     min-height: 44px;
-    max-width: 100%;
   }
 }

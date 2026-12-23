@@ -1,7 +1,7 @@
 /**
  * The Settings sheet rendered (DESIGN.md, Settings): its head and sections,
  * the `/model` redirect, Test connection against a fake server, the agent
- * defaults, and World File import.
+ * defaults, and World file import.
  */
 import { afterAll, afterEach, expect, test } from "bun:test";
 import {
@@ -158,6 +158,17 @@ const button = (label: string, within: HTMLElement | null) =>
   [...(within?.querySelectorAll("button") ?? [])].find(
     (b) => b.textContent === label,
   ) ?? null;
+const indexLink = (label: string) =>
+  [
+    ...(container?.querySelectorAll<HTMLElement>(".settings-index-link") ?? []),
+  ].find((link) => link.querySelector("strong")?.textContent === label) ?? null;
+/** The control's accessible name, when other elements give it. */
+const nameOf = (control: HTMLElement | null) =>
+  control
+    ?.getAttribute("aria-labelledby")
+    ?.split(" ")
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
 const field = (label: string, within: HTMLElement | null) => {
   const labelled = [
     ...(within?.querySelectorAll<HTMLLabelElement>("label[for]") ?? []),
@@ -192,7 +203,7 @@ async function type(
 test("/settings opens one Settings sheet with its head and sections in order", async () => {
   await render("/settings");
   expect(query(".settings-title")?.textContent).toBe("Settings");
-  const sections = ["Models", "World File"];
+  const sections = ["Models", "World file"];
   expect(texts(".role-toggle strong")).toEqual([
     "Writing",
     "Agent & Talk",
@@ -201,21 +212,21 @@ test("/settings opens one Settings sheet with its head and sections in order", a
   expect(query("dialog")).toBeNull();
   expect(field("API key", section("models"))).toBeNull();
   expect(section("models")?.textContent).not.toContain("Available to");
-  expect(texts(".settings-index-link")).toEqual(sections);
+  expect(texts(".settings-index-link strong")).toEqual(sections);
 
-  expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
-    "Models",
-  );
+  expect(
+    query(".settings-index-link[aria-current=true] strong")?.textContent,
+  ).toBe("Models");
   expect(texts(".tab-strip [aria-current], .tab-strip .tab-title")).toContain(
     "Settings",
   );
   // The index moves to the section it names.
-  await click(button("World File", query(".settings-index")));
+  await click(indexLink("World file"));
   expect(section("file")?.hidden).toBe(false);
   expect(section("models")?.hidden).toBe(true);
-  expect(query(".settings-index-link[aria-current=true]")?.textContent).toBe(
-    "World File",
-  );
+  expect(
+    query(".settings-index-link[aria-current=true] strong")?.textContent,
+  ).toBe("World file");
 });
 
 test("/model redirects to Settings at Providers", async () => {
@@ -340,7 +351,9 @@ async function pick(
     [...role.querySelectorAll<HTMLButtonElement>(selector)].find(
       (b) => b.querySelector("span")?.textContent === value,
     ) ?? null;
-  await click(byLabel(".model-sources button", provider));
+  // One provider needs no filter.
+  if (role.querySelector(".model-sources"))
+    await click(byLabel(".model-sources button", provider));
   await click(byLabel(".model-results button", model ?? "Server default"));
 }
 
@@ -595,9 +608,13 @@ test("choose a second provider for one role and remember both models on reload",
   expect(restored.get().roles.agent.models).toHaveLength(2);
   expect(restored.profiles.agent.get()).toEqual(services.models.agent.get());
   await type(field("Temperature", agent), "0.9");
-  expect(agent?.querySelector("strong")?.textContent).toBe(
-    "Agent & Talk Unsaved",
-  );
+  // Said beside the name, not run into it.
+  const toggle = query('[data-section="defaults"] .role-toggle');
+  expect(nameOf(toggle)).toBe("Agent & Talk");
+  expect(
+    document.getElementById(toggle?.getAttribute("aria-describedby") ?? "")
+      ?.textContent,
+  ).toContain("Not saved yet");
   await pick(agent, "Fake", "fake-model");
   expect(agent?.querySelector(".settings-actions")?.textContent).toContain(
     "Saving discards",
@@ -711,6 +728,63 @@ test("invalid sampler edits stay visible across sections without changing the sa
   expect(services.generation.profile.get()?.sampler).toEqual(PROFILE.sampler);
 });
 
+test("a role has nothing to save until it changes, and says it saved while closed", async () => {
+  const { services } = await render("/settings", { settings: withProfile() });
+  const writing = section("writing");
+  const details = () => writing?.querySelector<HTMLElement>(".role-details");
+  expect(button("Save", writing)?.disabled).toBe(true);
+  expect(details()?.hidden).toBe(true);
+  // Choosing in the closed row brings its Save into view.
+  await pick(writing);
+  expect(details()?.hidden).toBe(false);
+  await click(button("Save", writing));
+  expect(services.generation.profile.get()).toBeNull();
+  expect(details()?.hidden).toBe(false);
+  expect(writing?.querySelector("output")?.textContent).toBe(
+    "Saved for this world.",
+  );
+  expect(button("Save", writing)?.disabled).toBe(true);
+});
+
+test("the temperature slider and its number are one value", async () => {
+  await render("/settings?section=writing", { settings: withProfile() });
+  const writing = section("writing");
+  const slider = writing?.querySelector<HTMLInputElement>("input[type=range]");
+  await type(slider ?? null, "1.4");
+  expect(field("Temperature", writing)?.value).toBe("1.4");
+  await type(field("Temperature", writing), "0.3");
+  expect(slider?.value).toBe("0.3");
+  // Emptied, the server decides, and the slider says it holds no value.
+  await type(field("Temperature", writing), "");
+  expect(slider?.hasAttribute("data-unset")).toBe(true);
+});
+
+test("the arrow keys walk the model list and come back to its search", async () => {
+  await render("/settings", { settings: withProfile() });
+  await click(query('[data-section="writing"] .model-picker'));
+  const key = (name: string) =>
+    act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: name,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  const search = query(".model-search input");
+  expect(document.activeElement).toBe(search);
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toContain("fake-model");
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Off");
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("Off");
+  await key("ArrowUp");
+  await key("ArrowUp");
+  expect(document.activeElement).toBe(search);
+});
+
 test("Import JSON… leaves the live app for the import page", async () => {
   const { imports } = await render("/settings");
   await click(button("Import JSON…", section("file")));
@@ -722,17 +796,17 @@ test("Import JSON… can create another world from a read-only source", async ()
   const file = section("file");
   expect(button("Import JSON…", file)?.disabled).toBe(false);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
-  expect(file?.textContent).toContain("creates a new world");
-  expect(file?.textContent).toContain("review the file and name a copy");
+  expect(file?.textContent).toContain("Opens as a new world");
   expect(file?.textContent).toContain(
-    "JSON does not include Git checkpoints or versions",
+    "Versions and provider keys are not in it.",
   );
-  expect(file?.textContent).toContain("starts its own Git history");
+  // The manuscript goes out from the same place.
+  expect(button("Download manuscript", file)).not.toBeNull();
 });
 
 test("Back restores the default Settings section", async () => {
   const { history } = await render("/settings");
-  await click(button("World File", query(".settings-index")));
+  await click(indexLink("World file"));
   expect(history.location.search).toContain("section=file");
   expect(section("file")?.hidden).toBe(false);
   await act(async () => history.back());

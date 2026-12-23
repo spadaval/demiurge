@@ -222,11 +222,12 @@ test("following Overview actions and in-page links reuses the preview", async ()
   await until(() => router.state.location.pathname === "/settings");
   expect(tabsOf(panes(view)[0])).toEqual(["Settings"]);
 
-  await act(() => router.navigate({ to: "/topics" }));
-  const link = view.querySelector<HTMLAnchorElement>(
-    '.page a[href="/world?at=contradictions"]',
+  await act(() =>
+    router.navigate({ to: "/topic/$topicId", params: { topicId: "gone" } }),
   );
-  if (!link) throw Error("Missing Continuity link");
+  await until(() => view.querySelector('.page a[href="/talk"]') !== null);
+  const link = view.querySelector<HTMLAnchorElement>('.page a[href="/talk"]');
+  if (!link) throw Error("Missing link to Discussions");
   await pointerDown(link);
   await act(async () => {
     link.dispatchEvent(
@@ -234,8 +235,8 @@ test("following Overview actions and in-page links reuses the preview", async ()
     );
     link.click();
   });
-  await until(() => router.state.location.pathname === "/world");
-  expect(tabsOf(panes(view)[0])).toEqual(["Contradictions"]);
+  await until(() => router.state.location.pathname === "/talk");
+  expect(tabsOf(panes(view)[0])).toEqual(["Discussions"]);
   expect(view.querySelector(".tab[data-preview]")).not.toBeNull();
 });
 
@@ -499,7 +500,7 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   );
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, services } = await render(workspace, "/model", settings);
-  await until(() => view.querySelector("form.settings") !== null, "settings");
+  await until(() => view.querySelector("form.model-role") !== null, "settings");
   await act(async () => splitButton(panes(view)[0])?.click());
   await until(
     () => view.querySelectorAll(".settings-sheet").length === 2,
@@ -517,7 +518,7 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   };
   const save = async (pane: HTMLElement | undefined) => {
     const submit = pane?.querySelector<HTMLButtonElement>(
-      "dialog form.settings button[type=submit]",
+      ".provider-dialog button[type=submit]",
     );
     await act(async () => submit?.click());
   };
@@ -548,7 +549,11 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   // An unsaved key belongs to the server the writer entered it for.
   // Changing the destination in the other pane must never carry it over.
   await act(async () =>
-    right?.querySelector<HTMLButtonElement>(".dialog-close")?.click(),
+    right
+      ?.querySelector<HTMLButtonElement>(
+        '.provider-dialog [aria-label="Close"]',
+      )
+      ?.click(),
   );
   await edit(left);
   await type(field(left, "API key"), "draft-for-first-server");
