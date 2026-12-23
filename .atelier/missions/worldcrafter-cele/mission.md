@@ -83,3 +83,4 @@ Removing Git is approved. Deleting a world's old data is allowed only as decisio
 - 1-bujg.2: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.3: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
 - 1-bujg.4: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.5: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
