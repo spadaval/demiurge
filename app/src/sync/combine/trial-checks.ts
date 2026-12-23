@@ -59,6 +59,8 @@ export const withoutConflicts = (world: World): World =>
 const written = (name: string, part: string, value: JsonValue | undefined) =>
   JSON.stringify([name, part, value === undefined ? null : meaning(value)]);
 
+const isUndo = (change: string) => change.startsWith("undo/");
+
 /** A text taken out of a device's world by something done there. */
 interface Replaced {
   readonly text: string;
@@ -82,6 +84,7 @@ interface Wrote {
   readonly entry: string;
   /** Every entry its device had before it. */
   readonly known: ReadonlySet<string>;
+  readonly undo: boolean;
   readonly before: Held | undefined;
   readonly after: Held | undefined;
 }
@@ -191,6 +194,7 @@ export class Witness {
       const [was, is] = [before.get(name), next.get(name)];
       const made = {
         entry: nameOfEntry(entry),
+        undo: isUndo(entry.change),
         known: earlier,
         before: was,
         after: is,
@@ -251,7 +255,7 @@ export class Witness {
         !isConflictKey(from.key) &&
         // Its number may be another message's by now.
         from.collection !== "talkRecords" &&
-        !entry.change.startsWith("undo/");
+        !isUndo(entry.change);
       this.replaced.push({
         went: went ? nameOf(from.collection, from.key) : null,
         after: this.replaced
@@ -346,15 +350,26 @@ function checkEnded(
         ({ entry, after }) => !known.has(entry) && after === undefined,
       );
       if (place && sameText(place, text) && (replaced || deleted)) continue;
-      const again = (wrote.get(name) ?? []).some(({ entry, before, after }) => {
-        const [was, is] = [says(before), says(after)];
-        return (
-          !known.has(entry) &&
-          is !== null &&
-          sameText(is, text) &&
-          !(was && sameText(was, text))
-        );
-      });
+      const writes = wrote.get(name) ?? [];
+      const again = writes.some(
+        ({ entry, known: had, undo, before, after }) => {
+          // An undo that takes the record away says again what was said last
+          // before the record was made.
+          const last = writes.filter(
+            (other) => other.after === undefined && had.has(other.entry),
+          );
+          const [was, is] = [
+            says(before),
+            says(undo ? (after ?? last.at(-1)?.before) : after),
+          ];
+          return (
+            !known.has(entry) &&
+            is !== null &&
+            sameText(is, text) &&
+            !(was && sameText(was, text))
+          );
+        },
+      );
       if (!again)
         fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
     }
@@ -728,6 +743,9 @@ function checkMeaning(
     }
   for (const change of old.records) {
     const { collection, key } = change;
+    // It took back what made the record. For another device's edit, what this
+    // one had said before that stands again (decision 14).
+    if (change.after === null && isUndo(old.change)) continue;
     if (key === "sceneOrder" || key.startsWith("sync-conflict:")) continue;
     if (collection === "talkRecords" && key.includes("/message/")) continue;
     const name = nameOf(collection, key);

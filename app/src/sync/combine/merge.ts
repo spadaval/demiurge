@@ -343,18 +343,19 @@ function mergeBranches(
       const kept = server.has(part);
       const left = branchParts(kept ? server : local, id);
       members.add(id);
+      const known = agreed.has(part) ? agreed : (last.outlived ?? new Map());
+      const was = branchParts(known, id);
       if (agreed.has(part)) {
-        const was = branchParts(agreed, id);
         if (sameParts(left, was)) {
           members.delete(id);
           continue;
         }
         clash(part);
-        const deleted = kept ? last.local : last.server;
-        if (deleted?.has(part)) {
-          mergeBranch(was, branchParts(deleted, id), left, id, into, clash);
-          continue;
-        }
+      }
+      const deleted = kept ? last.local : last.server;
+      if (deleted?.has(part)) {
+        mergeBranch(was, branchParts(deleted, id), left, id, into, clash);
+        continue;
       }
       for (const [name, value] of left) into.set(name, value);
       continue;
@@ -441,6 +442,7 @@ function mergeHeld(
     mergeBranches(old, theirs, ours, parts, report, {
       server: last.server?.parts,
       local: last.local?.parts,
+      outlived: last.outlived?.parts,
     });
   const done = new Set<string>();
   for (const part of [...theirs.keys(), ...ours.keys()]) {
@@ -471,10 +473,12 @@ function mergeHeld(
     : merged;
 }
 
-/** A record on each side as it last stood, when that side has deleted it. */
+/** A record on each side as it last stood there, when it is deleted. */
 interface Last {
   readonly server?: Held | undefined;
   readonly local?: Held | undefined;
+  /** What was agreed on before the record was deleted (`stillHeld`). */
+  readonly outlived?: Held | undefined;
 }
 
 const sameHeld = (a: Held | undefined, b: Held | undefined) =>
@@ -499,8 +503,6 @@ function mergeRecord(
   local: Held | undefined,
   clash: (unit: string | null) => void,
   last: Last = {},
-  /** What was agreed on before the record was deleted (`stillHeld`). */
-  outlived?: Held,
 ): Held | undefined {
   if (server && local) {
     if (sameHeld(server, agreed)) return local;
@@ -508,7 +510,7 @@ function mergeRecord(
     return mergeHeld(agreed, server, local, clash, last);
   }
   const left = server ?? local;
-  const was = agreed ?? outlived;
+  const was = agreed ?? last.outlived;
   const said = (deleted: Held | undefined): deleted is Held =>
     deleted !== undefined && !(was && sameParts(deleted.parts, was.parts));
   if (left === undefined) {
@@ -613,14 +615,47 @@ export function noteDeleted(
     last.set(name, before);
     return;
   }
-  const lost = lostParts(before, after);
-  if (lost.size === 0) return;
-  const parts = new Map(last.get(name)?.parts);
-  // A passage says all there was in it, without what it lost before.
-  for (const id of branchesIn(lost))
-    for (const part of branchParts(parts, id).keys()) parts.delete(part);
-  for (const [part, value] of lost) parts.set(part, value);
+  const gone = branchesIn(before.parts).filter(
+    (id) => !after.parts.has(`branch:${id}`),
+  );
+  if (gone.length === 0) return;
+  const parts = withBranches(last.get(name)?.parts, before.parts, gone);
   last.set(name, { ...before, parts });
+}
+
+/** `parts` with these passages as `from` has them, and nothing older of them. */
+function withBranches(
+  parts: Parts | undefined,
+  from: Parts,
+  ids: readonly string[],
+): Map<string, JsonValue> {
+  const next = new Map(parts);
+  for (const id of ids) {
+    for (const part of branchParts(next, id).keys()) next.delete(part);
+    for (const [part, value] of branchParts(from, id)) next.set(part, value);
+  }
+  return next;
+}
+
+/**
+ * What this device and the server have in common once they are combined. Of a
+ * record or passage the server deleted, that is what it said last: this device
+ * has all of it in view then, in place or listed. Not so for one alternative.
+ * Deleting that replaces its text, so a last text from another device is one
+ * this device never saw, and what was agreed on before still holds.
+ */
+export function inCommon(agreed: World, server: World, deleted: World): World {
+  const common = new Map(agreed);
+  for (const [name, last] of deleted) {
+    const was = agreed.get(name);
+    // The record is still there, and only passages of it went.
+    const parts =
+      was && server.has(name)
+        ? withBranches(was.parts, last.parts, branchesIn(last.parts))
+        : last.parts;
+    common.set(name, { ...last, parts });
+  }
+  return common;
 }
 
 const branchesIn = (parts: Parts): string[] =>
@@ -764,17 +799,11 @@ export function mergeCluster(
     const held = was ?? theirs ?? ours ?? memory.server.get(name);
     return held === undefined
       ? undefined
-      : mergeRecord(
-          was,
-          theirs,
-          ours,
-          clashOn(held.collection, held.key),
-          {
-            server: memory.server.get(name),
-            local: memory.local.get(name),
-          },
-          memory.outlived.get(name),
-        );
+      : mergeRecord(was, theirs, ours, clashOn(held.collection, held.key), {
+          server: memory.server.get(name),
+          local: memory.local.get(name),
+          outlived: memory.outlived.get(name),
+        });
   };
   if (isDiscussion(cluster, plain)) {
     const talk = mergeDiscussion(agreed, server, local, plain, merge);

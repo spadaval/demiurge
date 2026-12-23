@@ -785,6 +785,53 @@ describe.each([
       await agree(a, b, c);
       expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
     });
+    test("an alternative deleted and put back: a text this device never saw is listed", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await c.save(alternative("v2", "C"));
+      await c.sync();
+      await b.sync();
+      await b.save(versions((all) => all.filter(({ id }) => id !== "v2")));
+      await b.sync();
+      await a.save(alternative("v2", "A"));
+      await a.loses("before");
+      await c.sync();
+      await c.save(versions((all) => [...all, reading("v2", t("C"))]));
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      has(await a.says(), "A");
+      // The deletion is still listed: nobody has settled that.
+      expect(await a.listed()).toEqual([
+        ["annotations/passage-branches:d1 version:r1/v2", "C", "gone"],
+      ]);
+    });
+    test.each([
+      ["where this device typed too: that text is listed", "v2"],
+      ["where this device didn't: that text is in place", "v1"],
+    ])("a passage put back, typed in and deleted again, %s", async (_, typed) => {
+      const { a, b, agree } = await setUp(open);
+      const remove = passages("passage-branches:d1", (data) => {
+        data.branches = [];
+      });
+      const deletion = await b.save(remove);
+      await b.sync();
+      await a.save(alternative("v2", "A"));
+      await a.loses("before");
+      await b.undo(deletion);
+      await b.save(alternative(typed, "B"));
+      await b.save(remove);
+      await b.sync();
+      await a.sync();
+      await agree(a, b);
+      has(await a.says(), "A", ...(typed === "v1" ? ["B"] : []));
+      expect(await a.listed()).toEqual([
+        ["annotations/passage-branches:d1 branch:r1", "gone"],
+        ...(typed === "v2"
+          ? ([["annotations/passage-branches:d1 version:r1/v2", "B"]] as const)
+          : []),
+      ] as [string, ...string[]][]);
+    });
     test("a passage deleted with what was typed in one of its alternatives", async () => {
       const { a, b, agree } = await setUp(open);
       await a.save(alternative("v2", "typed"));

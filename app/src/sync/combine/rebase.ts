@@ -26,6 +26,7 @@ import {
 import {
   clusterOf,
   clustersChanged,
+  inCommon,
   mergeCluster,
   namesByCluster,
   noteDeleted,
@@ -163,9 +164,7 @@ export function rebase(
     outlived: stillHeld(
       server,
       world,
-      // What the server said last of a record is in common from now on: once
-      // combined, this device has all of it in view, in place or listed.
-      new Map([...agreed, ...deleted.server]),
+      inCommon(agreed, server, deleted.server),
       outlived,
     ),
   };

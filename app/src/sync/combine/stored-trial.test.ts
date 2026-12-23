@@ -24,8 +24,9 @@ describe.each([
 
   test("lose nothing when one deletes what another writes in", async () => {
     // At seed 8 a text typed before its document was deleted was lost once
-    // the deletion was undone.
-    for (const from of [8, NEEDS_OUTLIVED])
+    // the deletion was undone. At the last two, one that another device had
+    // only listed was: undoing a deletion took it for text both had.
+    for (const from of [8, NEEDS_OUTLIVED, 760151, 770593])
       await storedTrials({ on, from, count: 1, length: 80, only: DELETIONS });
   }, 60_000);
 
