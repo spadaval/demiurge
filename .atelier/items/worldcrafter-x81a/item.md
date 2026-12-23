@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-x81a
 title: Bring existing versions and document snapshots into the new history
-status: open
+status: dropped
 mission: worldcrafter-cele
 labels: []
 priority: high
@@ -35,3 +35,7 @@ Everything Git checkpoints and document snapshots hold today can be moved into t
 ## Scope
 
 In: reading the old stores and writing the new one, with tests. Out: running it for real, any screen, and deleting old data.
+
+## Report
+
+Dropped: Sumeet approved on 2026-12-23 deleting old Git history and snapshots without converting them (decision 7 of worldcrafter-cele), so there is nothing to convert
