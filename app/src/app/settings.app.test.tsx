@@ -718,6 +718,30 @@ test("role changes save as they are typed, and an invalid one waits and says why
   });
 });
 
+test("an unusable field holds up no other field, and stays said while another is typed in", async () => {
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(),
+  });
+  const writing = section("writing");
+  const saved = () => services.generation.profile.get();
+  const alert = () => writing?.querySelector("[role=alert]")?.textContent;
+  await type(field("Temperature", writing), "warm");
+  expect(alert()).toBeUndefined();
+  await leave(field("Temperature", writing));
+  expect(alert()).toContain("temperature");
+  await type(field("Context window", writing), "16384");
+  expect(saved()).toMatchObject({
+    contextTokens: 16384,
+    sampler: PROFILE.sampler,
+  });
+  expect(alert()).toContain("temperature");
+  await leave(field("Context window", writing));
+  expect(field("Temperature", writing)?.value).toBe("warm");
+  await type(field("Temperature", writing), "0.5");
+  expect(saved()?.sampler).toEqual({ temperature: 0.5 });
+  expect(saved()?.contextTokens).toBe(16384);
+});
+
 test("Import JSON… leaves the live app for the import page", async () => {
   const { imports } = await render("/settings");
   await click(button("Import JSON…", section("file")));
