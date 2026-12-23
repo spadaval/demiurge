@@ -781,6 +781,35 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
               case "deleteTreeRecord":
                 putTombstone(tx, "treeRecords", write.id, now);
                 break;
+              case "deleteDocument":
+                putTombstone(tx, "documents", write.id, now);
+                break;
+              case "deleteAnnotation":
+                putTombstone(tx, "annotations", write.id, now);
+                break;
+              case "saveWorldEntry":
+                putLive(
+                  tx,
+                  "worldEntries",
+                  write.record.documentId,
+                  write.record,
+                );
+                break;
+              case "deleteWorldEntry":
+                putTombstone(tx, "worldEntries", write.id, now);
+                break;
+              case "saveOutline":
+                putLive(tx, "outlines", write.record.id, write.record);
+                break;
+              case "deleteOutline":
+                putTombstone(tx, "outlines", write.id, now);
+                break;
+              case "saveTimeline":
+                putLive(tx, "timelines", write.record.id, write.record);
+                break;
+              case "deleteTimeline":
+                putTombstone(tx, "timelines", write.id, now);
+                break;
             }
           }
           return () =>

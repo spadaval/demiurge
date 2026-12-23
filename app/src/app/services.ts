@@ -62,10 +62,10 @@ export async function createAppServices(
   input: AppServicesInput,
 ): Promise<AppServices> {
   const { workspace, keyValue } = input;
-  const world = createAppWorldStore(workspace);
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  const world = createAppWorldStore(workspace, bible.storage);
   if (!workspace.readOnly) {
     // Starter folders and legacy world entries become bible records once,
     // before the first read. A failure leaves the bible as it was: a story

@@ -122,6 +122,34 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
       };
     case "deleteTreeRecord":
       return { operation: "delete", collection: "treeRecords", id: first.id };
+    case "deleteDocument":
+      return { operation: "delete", collection: "documents", id: first.id };
+    case "deleteAnnotation":
+      return { operation: "delete", collection: "annotations", id: first.id };
+    case "saveWorldEntry":
+      return {
+        operation: "save",
+        collection: "worldEntries",
+        id: first.record.documentId,
+      };
+    case "deleteWorldEntry":
+      return { operation: "delete", collection: "worldEntries", id: first.id };
+    case "saveOutline":
+      return {
+        operation: "save",
+        collection: "outlines",
+        id: first.record.id,
+      };
+    case "deleteOutline":
+      return { operation: "delete", collection: "outlines", id: first.id };
+    case "saveTimeline":
+      return {
+        operation: "save",
+        collection: "timelines",
+        id: first.record.id,
+      };
+    case "deleteTimeline":
+      return { operation: "delete", collection: "timelines", id: first.id };
   }
 }
 
