@@ -165,18 +165,13 @@ export function TalkAction({ tab }: { tab: string | null }) {
   return (
     <button
       type="button"
-      className="talk-action"
+      className="button button-ghost button-small talk-action"
       title="Open this page's Talk page beside it (⌘-click: in this pane)"
       onClick={(event) => show(event.metaKey || event.ctrlKey)}
     >
       <MessageSquare size={16} aria-hidden="true" />
       Talk
-      {open > 0 && (
-        <>
-          {" "}
-          <span className="num">({open})</span>
-        </>
-      )}
+      {open > 0 && <span className="count">{open}</span>}
     </button>
   );
 }

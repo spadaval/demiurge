@@ -1,0 +1,1185 @@
+/* The writing page: a scene's or an article's prose, and what surrounds it. */
+
+/* ── Page ─────────────────────────────────────────────────────────────── */
+.page {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the scrollbar always: otherwise notes or the request slip
+     that make the page overflow take a classic scrollbar's width from the
+     prose, and its lines rewrap. */
+  scrollbar-gutter: stable;
+}
+
+.page-empty {
+  max-width: calc(var(--margin-width) + var(--prose-width));
+  padding: 48px 0 0 var(--margin-width);
+  font: 400 var(--text-prose) / 1.62 var(--font-prose);
+  color: var(--ink-3);
+}
+
+.sheet {
+  display: grid;
+  grid-template-columns:
+    var(--margin-width) minmax(0, var(--prose-width)) var(--gutter-width)
+    var(--gloss-width);
+  grid-template-rows: auto auto;
+  padding: 48px 0 160px;
+}
+
+.sheet-head {
+  grid-column: 2;
+  grid-row: 1;
+  margin-bottom: 24px;
+}
+
+.save-problem {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  background: var(--raised);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+/* ── Prose ────────────────────────────────────────────────────────────── */
+.prose {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  font: 400 var(--text-prose) / 1.62 var(--font-prose);
+  color: var(--ink);
+  caret-color: var(--ink);
+  outline: none;
+  white-space: pre-wrap;
+}
+
+.prose p,
+.prose blockquote {
+  position: relative;
+  margin: 0 0 20px;
+}
+
+.prose h1,
+.prose h2,
+.prose h3 {
+  margin: 1.4em 0 0.5em;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+.prose h1 {
+  font-size: var(--text-title);
+}
+
+.prose h2 {
+  font-size: var(--text-title);
+}
+
+.prose h3 {
+  font-size: var(--text-lg);
+}
+
+.prose blockquote {
+  padding-left: 1em;
+  border-left: 1px solid var(--rule-strong);
+  color: var(--ink-2);
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 20px;
+}
+
+.prose code {
+  font-size: 0.85em;
+}
+
+.prose .placeholder {
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+@keyframes arriving {
+  to {
+    opacity: 0.55;
+  }
+}
+
+.request-slip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.request-slip-title {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.context-viewer textarea,
+.settings input:not([type="radio"], [type="checkbox"]),
+.settings textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--rail);
+  font: 400 var(--text-sm) / 1.5 var(--font-apparatus);
+  color: var(--ink);
+  caret-color: var(--ink);
+  scrollbar-width: thin;
+}
+
+.context-viewer textarea {
+  field-sizing: content;
+  min-height: 3lh;
+  max-height: 16lh;
+  resize: vertical;
+}
+
+.context-viewer textarea:hover,
+.settings input:not([type="radio"], [type="checkbox"]):hover,
+.settings textarea:hover {
+  border-color: var(--rule-strong);
+}
+
+.context-viewer textarea:focus-visible,
+.settings input:focus-visible,
+.settings textarea:focus-visible {
+  border-color: var(--rule-strong);
+  outline-offset: 1px;
+}
+
+.context-viewer textarea:disabled {
+  color: var(--ink-2);
+}
+
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+/* A second view of a document edited in another pane. */
+.mirror-prose {
+  grid-column: 2;
+  grid-row: 2;
+  font: 400 var(--text-prose) / 1.62 var(--font-prose);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+.mirror-prose p {
+  margin: 0 0 20px;
+}
+
+/* "Talk" or "Talk (N)" in a document sheet's head row (DESIGN.md, Talk
+   pages): an ink-2 text action, the count in tabular figures. */
+.talk-action {
+  flex: none;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.talk-action:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mirror-title {
+  margin: 0;
+}
+
+.mirror-note {
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.document-head {
+  position: relative;
+}
+
+/* The margin beside the title: the scene's number, then the save status. */
+.head-margin {
+  position: absolute;
+  top: 15px;
+  right: calc(100% + 22px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  /* Within the margin, clear of the prose. */
+  width: calc(var(--margin-width) - 22px);
+  text-align: right;
+}
+
+.scene-number {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.title-field {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 var(--text-title) / 1.25 var(--font-prose);
+  color: var(--ink);
+}
+
+.title-field:focus-visible {
+  outline: none;
+}
+
+.save-status {
+  display: block;
+  margin: 0;
+  font-size: var(--text-xs);
+  text-align: right;
+  color: var(--ink-3);
+}
+
+.save-status-problem {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Generate next and Prompt at the caret: a zero-height box in the prose's
+   cell, which the actions hang from in the paragraph gap below the active
+   block. Out of flow, so they never move a line. */
+.inline-generate-anchor {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  z-index: 2;
+  align-self: start;
+  height: 0;
+}
+
+.inline-generate {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 1px;
+  font: 400 var(--text-xs) / 18px var(--font-apparatus);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--fade) ease-out,
+    visibility 0s linear var(--fade);
+}
+
+.inline-generate[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--fade) ease-out;
+}
+
+.inline-generate button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.inline-generate button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inline-generate-next {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.inline-generate-key {
+  margin-left: 8px;
+  color: var(--ink-3);
+}
+
+.inline-generate-dot {
+  color: var(--ink-3);
+}
+
+.inline-generate-prompt {
+  color: var(--ink-2);
+}
+
+.inline-generate button[aria-disabled="true"] {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .inline-generate-key {
+    display: none;
+  }
+}
+
+.prose .inline-link {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.prose .inline-link[data-unsafe-link] {
+  text-decoration-style: dotted;
+}
+
+.prose .block-hr hr {
+  margin: 1.4em 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* Fountain-style cue: the speaker, in caps, in the left margin. */
+.cue {
+  position: absolute;
+  top: 7px;
+  right: calc(100% + 22px);
+  width: var(--margin-width);
+  font: 600 var(--text-xs) / 1.4 var(--font-apparatus);
+  text-align: right;
+  color: var(--say-4);
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--fade) var(--ease-out);
+}
+
+.cue[data-say="0"] {
+  color: var(--say-0);
+}
+
+.cue[data-say="1"] {
+  color: var(--say-1);
+}
+
+.cue[data-say="2"] {
+  color: var(--say-2);
+}
+
+.cue[data-say="3"] {
+  color: var(--say-3);
+}
+
+[data-layer-speakers] .cue {
+  opacity: 1;
+}
+
+/*
+ * Layer marks. Three background layers, each drawn left to right by its
+ * width: the time band, the subtext dots and the World hairline. They sit
+ * behind the text, so turning them on repaints and moves nothing.
+ */
+.lm {
+  --band: linear-gradient(transparent, transparent);
+  --dots: linear-gradient(transparent, transparent);
+  --line: linear-gradient(transparent, transparent);
+  --band-w: 0%;
+  --dots-w: 0%;
+  --line-w: 0%;
+  background-image: var(--dots), var(--line), var(--band);
+  background-position:
+    left bottom,
+    left bottom 1px,
+    left bottom;
+  background-size:
+    var(--dots-w) 2px,
+    var(--line-w) 1px,
+    var(--band-w) 100%;
+  background-repeat: no-repeat;
+  transition:
+    background-size var(--draw) var(--ease-out),
+    color var(--fade) var(--ease-out);
+}
+
+/* World entries are named in full weight whatever the layers: they are the
+   quiet metadata of the page, and weight can't change without reflow. */
+.lm-entity {
+  font-weight: 700;
+  --line: linear-gradient(var(--ink-3), var(--ink-3));
+}
+
+.lm-suggest {
+  --line: repeating-linear-gradient(
+    90deg,
+    var(--ink-2) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+/* Words naming a story-bible record a World note is about. */
+.lm-record {
+  --line: linear-gradient(var(--ink-3), var(--ink-3));
+}
+
+[data-layer-world] :is(.lm-entity, .lm-suggest, .lm-record) {
+  --line-w: 100%;
+}
+
+.lm-time {
+  --band: linear-gradient(transparent 58%, var(--time-band) 58%);
+}
+
+[data-layer-time] .lm-time {
+  --band-w: 100%;
+}
+
+.lm-sub {
+  --dots: repeating-linear-gradient(
+    90deg,
+    var(--subtext) 0 1.5px,
+    transparent 1.5px 4.5px
+  );
+}
+
+[data-layer-subtext] .lm-sub {
+  --dots-w: 100%;
+}
+
+/* The writer's own [[ notes ]]: always set as apparatus, lifted by Notes. */
+.lm-note {
+  font: italic 400 var(--text-base) var(--font-apparatus);
+  color: var(--ink-3);
+  --band: linear-gradient(rgb(230 223 207 / 0.08), rgb(230 223 207 / 0.08));
+}
+
+.lm-tie {
+  white-space: nowrap;
+}
+
+[data-layer-notes] .lm-note {
+  color: var(--ink-2);
+  --band-w: 100%;
+}
+
+/* A passage a talk topic is about: the Notes layer's hairline, in ink-3. */
+.lm-talk {
+  --line: linear-gradient(var(--ink-3), var(--ink-3));
+}
+
+[data-layer-notes] .lm-talk {
+  --line-w: 100%;
+}
+
+[data-layer-speakers] .lm-say[data-say="0"] {
+  color: var(--say-0);
+}
+
+[data-layer-speakers] .lm-say[data-say="1"] {
+  color: var(--say-1);
+}
+
+[data-layer-speakers] .lm-say[data-say="2"] {
+  color: var(--say-2);
+}
+
+[data-layer-speakers] .lm-say[data-say="3"] {
+  color: var(--say-3);
+}
+
+[data-layer-speakers] .lm-say[data-say="4"] {
+  color: var(--say-4);
+}
+
+/* A note's key: a lowered-case letter after its words, out of the flow. */
+.lm-key::after {
+  content: attr(data-key);
+  position: absolute;
+  margin: -4px 0 0 1px;
+  font: 600 var(--text-xs) / 1 var(--font-apparatus);
+  font-style: normal;
+  color: var(--ink-2);
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--fade) var(--ease-out);
+}
+
+.lm-key[data-key-layer="time"]::after {
+  color: var(--time);
+}
+
+.lm-key[data-key-layer="subtext"]::after {
+  color: var(--subtext);
+}
+
+.lm-key[data-key-layer="notes"]::after {
+  color: var(--ink-3);
+}
+
+[data-layer-time] .lm-key[data-key-layer="time"]::after,
+[data-layer-subtext] .lm-key[data-key-layer="subtext"]::after,
+[data-layer-world] .lm-key[data-key-layer="world"]::after,
+[data-layer-notes] .lm-key[data-key-layer="notes"]::after {
+  opacity: 1;
+}
+
+/* AI segment: the double-ruled plate. */
+.prose .ai-segment {
+  position: relative;
+  margin: 8px 0 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--ai);
+  outline: 1px solid var(--ai);
+  outline-offset: 3px;
+}
+
+.prose .ai-segment > p:last-child {
+  margin-bottom: 0;
+}
+
+.ai-segment-label {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 4px;
+  font: 600 var(--text-xs) / 1.5 var(--font-apparatus);
+  color: var(--ai);
+  user-select: none;
+}
+
+.ai-segment-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.ai-segment[data-status="generating"] .ai-segment-source {
+  animation: arriving 1.6s var(--ease-out) infinite alternate;
+}
+
+/* ── Gloss ────────────────────────────────────────────────────────────── */
+.gloss-column {
+  grid-column: 3 / span 2;
+  grid-row: 2;
+  position: relative;
+  /* Set from the notes' layout: absolutely placed notes don't size it. */
+  min-height: var(--gloss-height);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.leaders {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--gutter-width);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.leader {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset var(--draw) var(--ease-out);
+}
+
+.leader[data-visible="true"] {
+  stroke-dashoffset: 0;
+}
+
+.gloss-hint {
+  margin: 48px 0 0 var(--gutter-width);
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.gloss-hint b {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.gloss-note {
+  position: absolute;
+  left: var(--gutter-width);
+  right: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--fade) var(--ease-out),
+    visibility 0s linear var(--fade);
+}
+
+.gloss-note[data-visible="true"] {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity var(--fade) var(--ease-out);
+}
+
+.gloss-head {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 2px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: pre;
+}
+
+.gloss-note[data-layer="time"] .gloss-head {
+  color: var(--time);
+}
+
+.gloss-note[data-layer="subtext"] .gloss-head {
+  color: var(--subtext);
+}
+
+/* Talk notes: the Notes layer adds no hue. */
+.gloss-note[data-layer="notes"] .gloss-head {
+  color: var(--ink-3);
+}
+
+.gloss-authority {
+  margin-left: auto;
+  padding-left: 12px;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.gloss-body {
+  margin: 0;
+}
+
+.gloss-strong {
+  color: var(--ink);
+}
+
+.gloss-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.gloss-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.gloss-actions button::after {
+  content: " ›";
+  color: var(--ink-3);
+}
+
+.gloss-actions button:hover:not([aria-disabled]) {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+}
+
+.gloss-actions button[aria-disabled] {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.request-slip-where {
+  margin: 2px 0 12px;
+}
+
+.request-slip-stale {
+  margin: 0 0 12px;
+  padding: 8px 8px;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.request-slip-stale button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.context-viewer-send:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.context-viewer-send:disabled {
+  border-color: var(--rule);
+  background: none;
+  color: var(--ink-3);
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-segment[data-status="generating"] .ai-segment-source {
+    animation: none;
+  }
+}
+
+/* An `ink-3` phrase where the bible has nothing yet: not an error. */
+.gap {
+  color: var(--ink-3);
+}
+
+.record-group {
+  margin: 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--rule);
+}
+
+.record-group + .record-group {
+  margin-top: 16px;
+}
+
+.record-field {
+  margin-bottom: 12px;
+}
+
+.record-field dt {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.record-field dd {
+  max-width: 60ch;
+  margin: 4px 0 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.record-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.record-list li + li {
+  margin-top: 4px;
+}
+
+/* A record's open topics, then the action that talks about it. */
+.record-talk {
+  margin-top: 16px;
+}
+
+.record-talk .record-list {
+  margin-bottom: 8px;
+}
+
+.touch-how {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* A record named in a gloss note: it keeps the note's ink, or full ink when
+   strong, and opens the record. */
+.gloss-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+
+.gloss-ref:hover {
+  text-decoration-color: currentColor;
+}
+
+@container pane (max-width: 959px) {
+  .ai-segment-label {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .ai-segment-actions {
+    margin-left: 0;
+  }
+
+  .sheet-head,
+  .prose,
+  .inline-generate-anchor,
+  .mirror-prose,
+  .gloss-column {
+    grid-column: 1;
+  }
+
+  /* The header already names the scene; the save status follows the title. */
+  .document-head {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .head-margin {
+    position: static;
+    order: 2;
+    align-items: flex-start;
+    width: auto;
+    margin-top: 4px;
+  }
+
+  .scene-number {
+    display: none;
+  }
+
+  .title-field {
+    font-size: var(--text-title);
+  }
+
+  /* Cues sit in the gap above their paragraph instead of the margin. */
+  .cue {
+    top: -19px;
+    right: auto;
+    left: 0;
+    width: auto;
+    text-align: left;
+  }
+
+  /* Notes follow the prose as a list, keyed to the letters in the text. */
+  .gloss-column {
+    grid-row: 3;
+    min-height: 0;
+    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .leaders {
+    display: none;
+  }
+
+  .gloss-hint {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .gloss-note {
+    position: static;
+    margin-bottom: 16px;
+  }
+
+  .gloss-note[data-visible="false"] {
+    display: none;
+  }
+}
+
+.writing-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.document-tools {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font: var(--text-base) / 1.45 var(--font-apparatus);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.document-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.document-toolbar button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  padding: 8px 0;
+  font: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.document-toolbar button:disabled {
+  cursor: default;
+}
+
+.document-toolbar button:hover:not(:disabled),
+.document-toolbar button[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: currentColor;
+}
+
+.document-tools :is(.passages, .bookkeeping, .sources) {
+  border-top: none;
+  margin: 0 0 12px;
+}
+
+.writing-body summary {
+  cursor: pointer;
+}
+
+.writing-body {
+  padding: 8px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.writing-body small {
+  font: var(--text-sm) / 1.4 var(--font-apparatus);
+  color: var(--ink-3);
+}
+
+.writing-body label {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2);
+}
+
+.writing-body textarea,
+.writing-body select {
+  font: inherit;
+  color: var(--ink);
+  padding: 8px;
+  background: var(--rail);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  width: 100%;
+  resize: vertical;
+  min-width: 0;
+}
+
+.writing-body pre,
+.writing-output,
+.writing-quote {
+  white-space: pre-wrap;
+  max-height: 18rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.writing-output {
+  color: var(--ink);
+  border-left: 2px solid var(--ai);
+  padding-left: 12px;
+  font: var(--text-md) / 1.55 var(--font-prose);
+}
+
+.writing-body article {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+
+@container pane (max-width: 540px) {
+  .document-toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+  }
+}
+
+.trash-moved,
+.trash-held {
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.document-removal {
+  margin-top: 8px;
+}
+
+@container pane (max-width: 900px) {
+  .request-slip button,
+  .context-viewer button,
+  .context-viewer summary,
+  .writing-body > article > button,
+  .writing-body > article > details > summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 900px), (any-pointer: coarse) {
+  .request-slip button,
+  .context-viewer button,
+  .context-viewer summary,
+  .writing-body > article > button,
+  .writing-body > article > details > summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* An optional scene-record check, independent of the writing toolbar. */
+.scene-check-link {
+  display: inline-block;
+  min-height: 32px;
+  align-content: center;
+  font-family: var(--font-apparatus);
+}
+
+.scene-check {
+  margin-block: 16px;
+  border-block: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+
+.scene-check summary {
+  cursor: pointer;
+  min-height: 32px;
+  align-content: center;
+}
+
+.scene-check-body {
+  padding-block-end: 12px;
+}
+
+.scene-check output {
+  display: block;
+  margin-block: 8px;
+}
+
+.scene-check-body > details {
+  border-block-start: 1px solid var(--rule);
+  padding-block: 4px;
+}
+
+.scene-check-body ul {
+  padding-inline-start: 20px;
+}
+
+.scene-check-body li {
+  margin-block: 8px;
+}
+
+.scene-check-body small {
+  color: var(--ink-3);
+}
+
+.scene-check-beats dd {
+  margin-inline-start: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 860px), (pointer: coarse) {
+  .scene-check-link,
+  .scene-check summary,
+  .scene-check button {
+    min-height: 44px;
+  }
+}
+
+.home-manuscript {
+  border-block: 1px solid var(--rule);
+  padding-block: 1.25rem;
+  margin-block: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.home-manuscript h2 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.home-word-total {
+  font-size: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  margin-block: 0.5rem;
+}
+
+.home-manuscript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+.home-manuscript-actions [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.writing-count-details {
+  padding-block-end: 0.5rem;
+}
+
+@container pane (max-width: 1139px) {
+  .page {
+    --margin-width: 80px;
+    --gutter-width: 32px;
+    --gloss-width: minmax(220px, 300px);
+  }
+}
+
+@container pane (max-width: 959px) {
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 20px 96px;
+  }
+  .sheet-head {
+    padding-top: 16px;
+  }
+  .save-problem {
+    order: 3;
+  }
+  .prose p {
+    margin-bottom: 24px;
+  }
+  .prose {
+    font-size: var(--text-md);
+  }
+}
+
+.writing-count {
+  min-width: 0;
+  margin-block: 0.5rem;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.writing-count summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.writing-count .button {
+  min-height: 44px;
+}
+
+.writing-count summary small {
+  display: block;
+  min-height: 1.4em;
+  font-size: inherit;
+}

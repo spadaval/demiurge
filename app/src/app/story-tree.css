@@ -70,7 +70,7 @@
     grid-area: views;
     display: flex;
     justify-content: center;
-    padding: 6px 20px;
+    padding: 8px 20px;
     border-bottom: 1px solid var(--rule);
   }
 
@@ -80,7 +80,7 @@
   }
 
   .story-tree-text {
-    padding: 28px 20px 96px;
+    padding: 24px 20px 96px;
   }
 
   .story-tree-map {
@@ -103,42 +103,42 @@
 /* ── Parts ────────────────────────────────────────────────────────────── */
 
 .story-tree-head > * {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
 }
 
 .story-tree-title {
-  font: 500 21px / 1.25 var(--font-apparatus);
+  font: 500 var(--text-lg) / 1.25 var(--font-apparatus);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 
 .story-tree-note {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding: 0 0 0 12px;
   border-left: 1px solid var(--rule-strong);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 
 .story-tree-note > p {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
 }
 
 .story-tree-note.story-tree-problem {
-  border-left-color: #ffce88;
-  color: #f4d9b2;
+  border-left-color: var(--warn);
+  color: var(--warn);
 }
 
 /* The two views, as a segmented switch. */
 .story-tree-views button {
   min-width: 96px;
   height: 32px;
-  padding: 0 14px;
+  padding: 0 16px;
   border: 1px solid var(--rule);
   background: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink-2);
   cursor: pointer;
@@ -146,11 +146,11 @@
 
 .story-tree-views button:first-child {
   border-right: 0;
-  border-radius: 5px 0 0 5px;
+  border-radius: var(--radius) 0 0 var(--radius);
 }
 
 .story-tree-views button:last-child {
-  border-radius: 0 5px 5px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
 }
 
 .story-tree-views button[aria-pressed="true"] {
@@ -163,10 +163,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 20px;
+  gap: 8px 20px;
   padding: 8px 20px;
   border-top: 1px solid var(--rule);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.4;
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -177,24 +177,24 @@
 }
 
 .tree-notice.story-tree-problem {
-  border-top-color: #5b4732;
-  background: #33291f;
-  color: #f4d9b2;
+  border-top-color: var(--warn-rule);
+  background: var(--warn-fill);
+  color: var(--warn);
 }
 
 /* What was asked is apparatus; what was written is the page. */
 .tree-direction {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding-left: 12px;
   border-left: 1px solid var(--rule);
-  font: 400 13.5px / 1.45 var(--font-apparatus);
+  font: 400 var(--text-sm) / 1.45 var(--font-apparatus);
   color: var(--ink-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .tree-text {
-  font: 400 19px / 1.62 var(--font-prose);
+  font: 400 var(--text-prose) / 1.62 var(--font-prose);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -205,7 +205,7 @@
 
 .tree-text .tree-text-heading {
   margin-top: 1.4em;
-  font-size: 21px;
+  font-size: var(--text-lg);
   line-height: 1.25;
 }
 
@@ -256,7 +256,7 @@
   align-items: center;
   gap: 4px;
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
@@ -268,7 +268,7 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink-2);
   cursor: pointer;
@@ -284,7 +284,7 @@
 }
 
 .tree-kept .tree-text {
-  font-size: 17px;
+  font-size: var(--text-md);
 }
 
 .tree-buttons {
@@ -305,11 +305,11 @@
   display: block;
   width: 100%;
   min-height: 32px;
-  padding: 7px 0;
+  padding: 8px 0;
   border: 0;
   border-top: 1px solid var(--rule);
   background: none;
-  font-size: 14px;
+  font-size: var(--text-base);
   text-align: left;
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -323,8 +323,8 @@
 
 .tree-label {
   display: block;
-  margin: 0 0 6px;
-  font-size: 13px;
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink-2);
 }
@@ -335,11 +335,11 @@
   min-height: 3lh;
   max-height: 60vh;
   margin: 0 0 12px;
-  padding: 7px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--rail);
-  font: 400 15px / 1.55 var(--font-apparatus);
+  font: 400 var(--text-base) / 1.55 var(--font-apparatus);
   color: var(--ink);
   caret-color: var(--ink);
   field-sizing: content;
@@ -348,7 +348,7 @@
 
 .tree-field-text {
   min-height: 6lh;
-  font: 400 19px / 1.62 var(--font-prose);
+  font: 400 var(--text-prose) / 1.62 var(--font-prose);
 }
 
 .tree-field:is(:hover, :focus-visible) {
@@ -364,21 +364,21 @@
 }
 
 .tree-composer[data-open] {
-  padding-top: 18px;
+  padding-top: 16px;
   border-top: 1px solid var(--rule);
 }
 
 .tree-hint {
   margin: 0 0 12px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
 
 .tree-panel {
-  margin: 14px 0 20px;
-  font-size: 13.5px;
+  margin: 16px 0 20px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink-2);
 }
@@ -388,7 +388,7 @@
 }
 
 .tree-again .tree-hint {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 /* ── The whole tree ───────────────────────────────────────────────────── */
@@ -403,21 +403,21 @@
 .tree-overview-empty {
   margin: 0;
   padding: 44px 20px;
-  font-size: 14px;
+  font-size: var(--text-base);
   color: var(--ink-3);
 }
 
 .tree-overview-foot {
   max-height: 40vh;
   overflow-y: auto;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink-2);
 }
 
 .tree-overview-node,
 .tree-pruned {
-  padding: 10px 20px;
+  padding: 8px 20px;
   border-top: 1px solid var(--rule);
 }
 
@@ -466,7 +466,7 @@
 }
 
 .tree-pruned p {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: var(--ink-3);
 }
 
@@ -484,14 +484,14 @@
 }
 
 .tree-removed {
-  margin-top: 6px;
+  margin-top: 8px;
   padding: 0 20px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
 .tree-removed summary {
-  padding: 6px 0;
+  padding: 8px 0;
   cursor: pointer;
 }
 
@@ -519,7 +519,7 @@
 @container pane (max-width: 860px) {
   .tree-text,
   .tree-field-text {
-    font-size: 18px;
+    font-size: var(--text-md);
   }
 
   .story-tree :is(.button, .text-action, .tree-onward-list button) {
@@ -544,7 +544,7 @@
   }
 
   .tree-pruned summary {
-    padding: 13px 0;
+    padding: 12px 0;
   }
 
   .tree-switch button {
@@ -553,6 +553,6 @@
   }
 
   .tree-removed summary {
-    padding: 13px 0;
+    padding: 12px 0;
   }
 }

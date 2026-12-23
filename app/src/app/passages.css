@@ -14,7 +14,7 @@
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   font-family: var(--font-apparatus);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink-2);
 }
@@ -26,7 +26,7 @@
   justify-content: space-between;
   gap: 8px 16px;
   min-height: 36px;
-  padding: 6px 0;
+  padding: 8px 0;
 }
 
 .passages-toggles,
@@ -34,20 +34,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 8px 16px;
 }
 
 .passages-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 0;
+  gap: 8px;
+  padding: 4px 0;
   border: 0;
   background: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--ink-3);
   cursor: pointer;
 }
@@ -74,7 +72,7 @@
   padding: 2px 0;
   border: 0;
   background: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink-2);
   cursor: pointer;
@@ -101,7 +99,7 @@
 }
 
 .passages-section {
-  padding: 12px 0 14px;
+  padding: 12px 0 16px;
   border-top: 1px solid var(--rule);
 }
 
@@ -110,21 +108,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .passages-label {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .passages-empty {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
@@ -137,7 +133,7 @@
   margin: 8px 0;
   padding: 8px 12px;
   background: var(--raised);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink);
 }
 
@@ -147,11 +143,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  margin: 0 0 10px;
-  padding: 7px 0;
+  margin: 0 0 8px;
+  padding: 8px 0;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
@@ -164,7 +160,7 @@
   border-bottom: 1px solid var(--rule);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .passages-field {
@@ -174,22 +170,20 @@
 }
 
 .passages-field label {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .passages-input,
 .passages-textarea {
   width: 100%;
-  padding: 6px 9px;
+  padding: 8px 8px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--rail);
   font-family: var(--font-apparatus);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink);
 }
@@ -209,7 +203,7 @@
 .passages-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 @media (max-width: 640px) {
@@ -222,7 +216,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -256,9 +250,9 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
   min-height: 36px;
-  padding: 6px 0;
+  padding: 8px 0;
 }
 
 .passages-beat-trigger {
@@ -283,20 +277,20 @@
 
 .passages-beat-num {
   min-width: 16px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 
 .passages-beat-name {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--ink);
 }
 
 .passages-beat-meta {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
@@ -305,15 +299,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 8px;
 }
 
 .passages-reorder-btn {
-  padding: 1px 6px;
+  padding: 1px 8px;
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--ink-2);
   cursor: pointer;
@@ -330,11 +324,11 @@
 }
 
 .passages-beat-body {
-  padding: 6px 0 12px 24px;
+  padding: 8px 0 12px 24px;
 }
 
 .passages-beat-dl {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 16px;
@@ -355,16 +349,14 @@
 }
 
 .passages-beat-dl dt {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .passages-beat-dl dd {
   margin: 2px 0 0;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
@@ -372,7 +364,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .passages-beat-prose-list {
@@ -412,7 +404,7 @@
   padding-left: 12px;
   border-left: 1px solid var(--rule-strong);
   font-family: var(--font-prose);
-  font-size: 15px;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--ink-2);
   white-space: pre-wrap;
@@ -424,7 +416,7 @@
 .passages-excerpt h1,
 .passages-excerpt h2,
 .passages-excerpt h3 {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-family: var(--font-prose);
   font-weight: 400;
 }
@@ -438,26 +430,26 @@
 }
 
 .passages-excerpt h1 {
-  font-size: 20px;
+  font-size: var(--text-lg);
 }
 
 .passages-excerpt h2 {
-  font-size: 18px;
+  font-size: var(--text-md);
 }
 
 .passages-excerpt h3 {
-  font-size: 16.5px;
+  font-size: var(--text-md);
 }
 
 .passages-excerpt blockquote {
-  padding-left: 10px;
+  padding-left: 8px;
   border-left: 1px solid var(--rule);
   font-style: italic;
 }
 
 .passages-excerpt code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 
 .passages-excerpt-link {
@@ -477,11 +469,11 @@
 .passages-branch-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .passages-branch {
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--rule);
 }
 
@@ -495,7 +487,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
   margin-bottom: 8px;
 }
 
@@ -507,15 +499,13 @@
 }
 
 .passages-branch-scope {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .passages-branch-active-label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
@@ -526,7 +516,7 @@
 }
 
 .passages-version {
-  padding: 8px 0 10px;
+  padding: 8px 0 8px;
   border-top: 1px solid var(--rule);
 }
 
@@ -536,7 +526,7 @@
 
 .passages-version[data-active="true"] {
   border-left: 2px solid var(--ink);
-  padding-left: 10px;
+  padding-left: 8px;
 }
 
 .passages-version-head {
@@ -544,8 +534,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
-  margin-bottom: 6px;
+  gap: 8px 12px;
+  margin-bottom: 8px;
 }
 
 .passages-version-meta {
@@ -556,16 +546,14 @@
 }
 
 .passages-version-label {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
 }
 
 .passages-version-badge {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
@@ -574,7 +562,7 @@
 }
 
 .passages-version-source {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -582,14 +570,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: 8px 12px;
 }
 
 /* ── Independent Rich Alternative Editor ──────────────────────────────── */
 
 .passages-alt-editor {
   margin-top: 8px;
-  padding: 10px 0 4px;
+  padding: 8px 0 4px;
   border-top: 1px solid var(--rule);
   display: flex;
   flex-direction: column;
@@ -600,15 +588,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .passages-mark-btn {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--ink-2);
   cursor: pointer;
@@ -621,12 +609,12 @@
 
 .passages-alt-surface {
   min-height: 64px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--rail);
   font-family: var(--font-prose);
-  font-size: 16px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--ink);
   caret-color: var(--ink);
@@ -639,7 +627,7 @@
 }
 
 .passages-alt-surface p {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 
 .passages-alt-surface p:last-child {

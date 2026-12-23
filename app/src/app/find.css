@@ -3,12 +3,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   flex: none;
   min-height: 32px;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   color: var(--ink-2);
   background: transparent;
   cursor: pointer;
@@ -20,7 +20,7 @@
   margin: auto;
   padding: 20px;
   border: 1px solid var(--rule);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--ground);
   color: var(--ink);
   overflow: auto;
@@ -34,14 +34,14 @@
 .find-dialog footer nav {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .find-dialog header {
   justify-content: space-between;
 }
 .find-dialog h1 {
-  font-size: 20px;
+  font-size: var(--text-lg);
   margin: 0;
 }
 .find-dialog button {
@@ -55,8 +55,8 @@
 .find-dialog footer button,
 .find-close {
   border: 1px solid var(--rule);
-  border-radius: 5px;
-  padding: 7px 10px;
+  border-radius: var(--radius);
+  padding: 8px 8px;
   background: transparent;
 }
 .find-close {
@@ -67,19 +67,19 @@
   display: grid;
   gap: 8px;
   margin-top: 16px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .find-query input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 10px;
+  padding: 8px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: var(--rail);
   color: var(--ink);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .find-status {
   display: block;
@@ -87,11 +87,11 @@
 .find-status,
 .find-dialog details {
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .find-status > span {
   display: block;
-  margin: 10px 0;
+  margin: 8px 0;
 }
 .find-results {
   list-style: none;
@@ -103,7 +103,7 @@
 }
 .find-result {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   min-height: 64px;
   text-align: left;
@@ -122,7 +122,7 @@
   color: var(--ink-2);
 }
 .find-extract {
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -135,7 +135,7 @@
 }
 .find-dialog summary {
   cursor: pointer;
-  padding: 10px 0;
+  padding: 8px 0;
 }
 .find-dialog :is(button, input, summary):focus-visible,
 .find-trigger:focus-visible {
@@ -143,7 +143,7 @@
   outline-offset: 2px;
 }
 .find-help {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 @media (max-width: 860px), (pointer: coarse) {
   .find-trigger,
@@ -155,6 +155,6 @@
     min-width: 44px;
   }
   .find-dialog {
-    padding: 14px;
+    padding: 16px;
   }
 }

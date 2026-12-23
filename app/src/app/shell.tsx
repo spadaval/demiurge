@@ -7,11 +7,13 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import {
+  ArrowRightLeft,
   Columns2,
   Download,
   House,
   Layers,
   PanelLeftOpen,
+  Pin,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -60,7 +62,12 @@ import type { CommandError } from "~/workspace/workspace";
 import { TalkAction } from "./anchored-talk";
 import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
-import { type Beside, BesideContext, PaneIdContext } from "./beside";
+import {
+  type Beside,
+  BesideContext,
+  PaneIdContext,
+  useOpenBeside,
+} from "./beside";
 import { ContainerPage } from "./container-page";
 import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
@@ -74,6 +81,7 @@ import { articleKindLabel, WorldPage, worldTabTitle } from "./inspector";
 import { parseAt } from "./inspector-model";
 import { formatStoryTime } from "./manuscript";
 import { useMediaQuery } from "./media";
+import { menuItems, SEPARATOR, useMenu } from "./menu";
 import { useDocumentName } from "./names";
 import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
@@ -212,14 +220,14 @@ export function Shell() {
               <button
                 type="button"
                 ref={railToggle}
-                className="rail-toggle"
+                className="icon-button rail-toggle"
                 aria-expanded={shown}
                 aria-controls="sidebar"
                 aria-label="Story and world"
                 title="Show the sidebar (⌘B)"
                 onClick={toggleSidebar}
               >
-                <PanelLeftOpen size={18} aria-hidden="true" />
+                <PanelLeftOpen size={16} aria-hidden="true" />
               </button>
             }
           />
@@ -773,8 +781,6 @@ function Pane({
             focused={focused}
             onMessage={setMessage}
           />
-          <FindButton />
-          {documentId && <StoryTimeStamp active={documentId} />}
           <div className="masthead-controls" onClickCapture={keep}>
             {topic && <NextTurnAction id={topic} className="button" />}
             <TalkAction tab={tab} />
@@ -782,10 +788,11 @@ function Pane({
             {documentId && live && focused && (
               <GenerationShortcuts active={documentId} onInfo={info} />
             )}
+            <FindButton />
             {!merged && (
               <button
                 type="button"
-                className="split-right"
+                className="icon-button split-right"
                 aria-keyshortcuts="Meta+\ Control+\"
                 title={
                   tab === null
@@ -797,7 +804,7 @@ function Pane({
                 disabled={tab === null || !canSplit}
                 onClick={() => onSplit(pane.id)}
               >
-                <Columns2 size={17} aria-hidden="true" />
+                <Columns2 size={16} aria-hidden="true" />
                 <span className="visually-hidden">Split right</span>
               </button>
             )}
@@ -1030,6 +1037,57 @@ function TabStrip({
     onMessage((current) => (isFailedClose(current, id) ? null : current));
   };
 
+  /** Closes tabs one at a time, stopping at the first that can't be saved. */
+  const closeAll = async (ids: readonly string[]) => {
+    for (const id of ids) {
+      await close(id);
+      if (failedCloses.current.has(id)) return;
+    }
+  };
+  const menu = useMenu();
+  const openBeside = useOpenBeside();
+  /** What a tab's right-click offers; closing always goes through `close`. */
+  const tabMenu = (id: string, index: number, preview: boolean) => {
+    const other = panes.find((p) => p.id !== paneId);
+    return menuItems(
+      preview && {
+        label: "Keep open",
+        icon: Pin,
+        run: () => workspace.commands.keepTab(id, paneId),
+      },
+      paneId !== undefined &&
+        panes.length === 1 && {
+          label: "Open to the side",
+          icon: Columns2,
+          run: () => openBeside(id),
+        },
+      paneId !== undefined &&
+        other !== undefined && {
+          label: "Move to the other pane",
+          icon: ArrowRightLeft,
+          run: () =>
+            workspace.commands.transferTab({
+              from: paneId,
+              id,
+              to: other.id,
+              slot: other.open.length,
+            }),
+        },
+      SEPARATOR,
+      { label: "Close", icon: X, run: () => void close(id) },
+      {
+        label: "Close others",
+        disabled: group.open.length < 2,
+        run: () => void closeAll(group.open.filter((other) => other !== id)),
+      },
+      {
+        label: "Close to the right",
+        disabled: index === group.open.length - 1,
+        run: () => void closeAll(group.open.slice(index + 1)),
+      },
+    );
+  };
+
   const dnd = useContext(TabDrags);
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1115,6 +1173,12 @@ function TabStrip({
           <div
             key={id}
             className="tab"
+            {...menu.context(titleOf(id), () => tabMenu(id, index, preview))}
+            onAuxClick={(event) => {
+              if (event.button !== 1) return;
+              event.preventDefault();
+              void close(id);
+            }}
             {...(dnd && paneId
               ? dnd.drop("x", (item, after) =>
                   workspace.commands.transferTab({
@@ -1209,6 +1273,7 @@ function TabStrip({
           </div>
         );
       })}
+      {menu.node}
     </nav>
   );
 }
@@ -1217,7 +1282,7 @@ function TabStrip({
  * When the scene is: from the story bible when the document is a bible
  * scene's prose and the bible places it, else from the outline's timeline.
  */
-function StoryTimeStamp({ active }: { active: string | null }) {
+export function StoryTimeStamp({ active }: { active: string | null }) {
   const { manuscript, bible } = useServices();
   const state = useStore(manuscript.state);
   const bibleState = useStore(bible.state);
@@ -1359,7 +1424,7 @@ function LayersControl({ documentId }: { documentId: string }) {
       <button
         ref={buttonRef}
         type="button"
-        className="layers-button"
+        className="button button-ghost button-small layers-button"
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
@@ -1376,9 +1441,6 @@ function LayersControl({ documentId }: { documentId: string }) {
             aria-hidden="true"
           />
         ))}
-        <span className="layers-caret" aria-hidden="true">
-          ▾
-        </span>
       </button>
       {open && (
         <fieldset

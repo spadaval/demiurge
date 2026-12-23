@@ -1,0 +1,772 @@
+.ref-removed {
+  color: var(--ink-3);
+}
+
+.inspector-kind {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.inspector-authority {
+  font-weight: 400;
+}
+
+/* Ledger: rows between hairlines across the prose, gutter and gloss
+   columns; each row's number hangs in the left margin. */
+.ledger {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  max-width: 1000px;
+}
+
+.ledger-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  height: 18px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--ink-3);
+}
+
+.ledger-label h2 {
+  margin: 0;
+  font: inherit;
+}
+
+.ledger-group {
+  margin-top: 24px;
+}
+
+.ledger-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ledger-row {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.ledger-rows > .ledger-row:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.ledger-row[data-sub] {
+  padding-left: 20px;
+}
+
+.ledger-row:has(a):hover {
+  border-top-color: var(--rule-strong);
+}
+
+.ledger-body {
+  min-width: 0;
+}
+
+.ledger-lead,
+.ledger-kind {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.ledger-kind {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+/* Hangs right-aligned in the margin, 22px clear, as a scene number does. */
+.ledger-number {
+  position: absolute;
+  right: calc(100% + 22px);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.ledger-line {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.ledger-meta {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+.ledger-chosen {
+  margin-right: 8px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.ledger-row[data-candidate="rejected"] .ledger-lead .ref,
+.ledger-row[data-candidate="rejected"] .ledger-line {
+  color: var(--ink-3);
+}
+
+.count-value {
+  color: var(--ink);
+}
+
+/* The superseded answers fold under one line, like a slip part. */
+.ledger-fold {
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.ledger-fold summary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+
+.ledger-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.ledger-fold summary:hover {
+  color: var(--ink);
+}
+
+.ledger-fold ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.ledger-fold li + li {
+  margin-top: 4px;
+}
+
+.ledger-meta-inline {
+  color: var(--ink-3);
+}
+
+.reader-questions {
+  grid-column: 1 / -1;
+}
+
+.scene-ledger-row {
+  height: 32px;
+  min-height: 0;
+  padding-block: 0;
+  align-items: center;
+}
+
+.scene-ledger-row .ledger-lead {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-spark {
+  grid-column: 3;
+  grid-row: 1;
+  width: 100%;
+  overflow: visible;
+}
+
+/* Record detail: fields in the prose column, touches in the gloss column. */
+.record-fields {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.record-actions {
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-base);
+}
+
+/*
+ * Direct edits (DESIGN.md, World Inspector, Direct edits): text actions in
+ * `ink-2` that underline on hover, inline fields in the slip's setting, and
+ * the last edit's report under the sheet head.
+ */
+.edit-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.edit-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.edit-action:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.edit-action:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.edit-form input,
+.edit-select {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--rail);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  caret-color: var(--ink);
+}
+
+.edit-form input[type="text"] {
+  flex: 1 1 16ch;
+}
+
+.edit-number {
+  width: 9ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-form input:hover,
+.edit-form input:focus-visible,
+.edit-select:hover,
+.edit-select:focus-visible {
+  border-color: var(--rule-strong);
+}
+
+.edit-select {
+  margin-left: 8px;
+}
+
+.edit-label .edit-select {
+  margin-left: 4px;
+}
+
+.record-edit,
+.record-gaps {
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-base);
+}
+
+.record-gaps-label {
+  margin: 0 0 8px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.edit-report {
+  margin: 16px 0 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.edit-report[data-error] {
+  padding: 8px 12px;
+  border-color: transparent;
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.edit-report-head {
+  margin: 0;
+  color: var(--ink);
+}
+
+.edit-report-lines {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.edit-report-lines li + li {
+  margin-top: 2px;
+}
+
+.edit-report-suspects {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 20px;
+}
+
+.edit-report-suspects li + li {
+  margin-top: 4px;
+}
+
+.edit-report-quote {
+  color: var(--ink-2);
+}
+
+.edit-report-unread {
+  margin-top: 8px;
+}
+
+.edit-report-more {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-3);
+}
+
+.record-touches {
+  grid-column: 4;
+  grid-row: 2;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.touch-section + .touch-section {
+  margin-top: 24px;
+}
+
+.touch-title {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.touch-kind {
+  display: flex;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.touch-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.touch-group li + li {
+  margin-top: 8px;
+}
+
+/* Article sheet: the prose in the prose column, the Infobox in the gloss
+   column beside it, and the backlinks and record actions under the prose. */
+.article-body {
+  display: contents;
+}
+
+.article-title {
+  font: 400 var(--text-title) / 1.25 var(--font-prose);
+}
+
+.infobox {
+  grid-column: 4;
+  grid-row: 2 / span 3;
+  align-self: start;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.infobox-rows {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.infobox-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.infobox-row dt {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.infobox-row dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+}
+
+.infobox-row .edit-form {
+  margin-top: 4px;
+}
+
+.article-backlinks {
+  grid-column: 2;
+  grid-row: 3;
+  margin-top: 40px;
+  font-size: var(--text-base);
+  line-height: 1.5;
+}
+
+.article-scenes {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.article-scenes li + li {
+  margin-top: 8px;
+}
+
+.article-backlinks ~ .record-fields {
+  grid-row: 4;
+  margin-top: 24px;
+}
+
+.topic-scope .ref,
+.topic-scope .ref-plain,
+.topic-scope .ref-removed {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+@container pane (max-width: 959px) {
+  /* Inspector: one column. Margin numbers move inline before the lead,
+     metadata drops under the row, the spark hides, and a record's touches
+     follow its fields under a hairline. */
+  .ledger,
+  .record-fields,
+  .record-touches,
+  .article-prose,
+  .article-backlinks {
+    grid-column: 1;
+  }
+
+  /* An article reads down: prose, Infobox, backlinks, actions. */
+  .infobox {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 24px;
+  }
+
+  .article-backlinks {
+    grid-row: 4;
+  }
+
+  .article-backlinks ~ .record-fields {
+    grid-row: 5;
+  }
+
+  .sheet-spark {
+    display: none;
+  }
+
+  .ledger-row {
+    flex-wrap: wrap;
+    gap: 2px 16px;
+  }
+
+  .ledger-meta {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .scene-ledger-row {
+    flex-wrap: nowrap;
+  }
+
+  .record-touches {
+    grid-row: 3;
+    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+  }
+}
+
+.report-head {
+  position: relative;
+  margin: 0;
+  min-width: 0;
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.report-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+.report-summary {
+  margin: 16px 0 0;
+  color: var(--ink-3);
+  font-size: var(--text-base);
+}
+
+.report-head:has(.report-start) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.report-start {
+  margin-top: 24px;
+  padding-top: clamp(32px, 7vh, 92px);
+  border-top: 1px solid var(--rule);
+  text-align: center;
+}
+
+.report-start h2 {
+  margin: 16px 0 8px;
+  font: 400 var(--text-title) / 1.15 var(--font-prose);
+}
+
+.report-start p {
+  font-size: var(--text-md);
+  color: var(--ink-2);
+  max-width: 45ch;
+  line-height: 1.5;
+  margin: 0 auto 24px;
+}
+
+.report-add {
+  margin-top: 16px;
+}
+
+:is(.report-head, .motivation-row) form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  max-width: 580px;
+  text-align: left;
+}
+
+.report-start form {
+  margin-inline: auto;
+}
+
+:is(.report-head, .motivation-row) form label {
+  font-size: var(--text-base);
+  color: var(--ink-2);
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+:is(.report-head, .motivation-row) input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 8px;
+  background: var(--rail);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+  border-radius: var(--radius);
+  font: var(--text-md) var(--font-apparatus);
+}
+
+.report-head + .ledger {
+  font-size: var(--text-base);
+}
+
+.report-head + .ledger .ledger-label {
+  color: var(--ink);
+}
+
+@container pane (min-width: 960px) {
+  .report-head:has(.report-add > button) {
+    padding-right: 165px;
+  }
+
+  .report-add > button {
+    position: absolute;
+    top: 34px;
+    right: 0;
+  }
+}
+
+@container pane (max-width: 540px) {
+  .report-start {
+    padding-top: 32px;
+  }
+
+  .report-start h2 {
+    font-size: var(--text-title);
+  }
+}
+
+@media (max-height: 850px) {
+  .report-start {
+    padding-top: 24px;
+  }
+}
+
+.motivation-row {
+  list-style: none;
+  padding: 12px 0 20px;
+}
+
+[data-view="cast"] .ledger-meta .edit-action {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--ink);
+}
+
+.manuscript-plan [role="alert"],
+.scene-prose-action [role="alert"] {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.scene-prose-action {
+  margin-bottom: 16px;
+}
+
+.article-create button[aria-disabled="true"],
+:is(.report-add, .report-start) button[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.former-summary {
+  padding-bottom: 0;
+}
+
+.article-summary {
+  margin-top: 16px;
+  max-width: 60ch;
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .article-create select,
+  .article-summary textarea {
+    font-size: var(--text-md);
+  }
+}
+
+.record-actions > p {
+  margin: 0 0 8px;
+}
+
+/* Keep composer, notices and lists in reading order, including in split panes. */
+.talk-page > .ledger {
+  grid-row: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.discussion-lists .ledger-meta {
+  max-width: 45%;
+  white-space: normal;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+@container pane (max-width: 959px) {
+  .discussion-lists .ledger-meta {
+    max-width: 100%;
+  }
+}
+
+.report-head .sheet-title {
+  font: 400 var(--text-title) / 1.12 var(--font-prose);
+  margin: 0;
+}
+
+.inspector-head {
+  margin-bottom: 8px;
+}
+
+.sheet-title {
+  margin: 0;
+  font: 500 var(--text-lg) / 1.25 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.inspector-lede {
+  margin: 8px 0 0;
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.ledger-number.time {
+  color: var(--time);
+}
+
+.ledger-meta .ref {
+  color: var(--ink-3);
+}
+
+.ledger-meta .ref:hover {
+  color: var(--ink);
+}
+
+.ledger-row[data-candidate="live"] .ledger-lead .ref {
+  color: var(--ink-2);
+}
+
+@container pane (max-width: 959px) {
+  .ledger-number,
+  .ledger-number.time {
+    position: static;
+    margin-right: 8px;
+    color: var(--ink-3);
+  }
+}
+
+.report-head .inspector-lede {
+  margin: 8px 0 0;
+  font-size: var(--text-md);
+  color: var(--ink-2);
+}
+
+:is(.report-head, .motivation-row) form .button {
+  height: 40px;
+  font-size: var(--text-base);
+  padding: 8px 12px;
+}

@@ -580,7 +580,7 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
     scene: "storm-night",
   });
   const router = await openScene();
-  await until(() => text(".talk-action") === "Talk (1)", "the count");
+  await until(() => text(".talk-action") === "Talk1", "the count");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the Talk page");
   // Beside the scene: one pane split in two, the Talk page focused.
@@ -623,7 +623,7 @@ test("⌘-click on Talk opens the Talk page in the same pane", async () => {
     scene: "storm-night",
   });
   await openScene();
-  await until(() => text(".talk-action") === "Talk (1)", "the count");
+  await until(() => text(".talk-action") === "Talk1", "the count");
   const talk = query(".talk-action");
   await act(async () =>
     talk?.dispatchEvent(
@@ -681,7 +681,7 @@ test("an article's prose in a document tab has the article's Talk", async () => 
     })
   )._unsafeUnwrap();
   await render("/doc/doc-lamp");
-  await until(() => text(".talk-action") === "Talk (1)", "the article's Talk");
+  await until(() => text(".talk-action") === "Talk1", "the article's Talk");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the article's Talk page");
   expect(text(".talk-page .ledger-lead")).toBe("Whose lamp?");

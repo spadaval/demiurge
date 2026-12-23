@@ -16,6 +16,7 @@ import type { FindHit, FindTarget } from "~/workspace/find";
 import { BesideContext, PaneIdContext } from "./beside";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
+import { keys } from "./menu";
 import { containerTab, folderTab, tabRoute, worldTab } from "./tab-routes";
 import "./find.css";
 
@@ -29,12 +30,14 @@ export function FindButton() {
   return (
     <button
       type="button"
-      className="find-trigger"
+      className="icon-button"
+      aria-label="Find"
+      title={`Find in this world (${keys("⌘K", "Ctrl+K")})`}
       aria-haspopup="dialog"
       aria-keyshortcuts="Meta+K Control+K"
       onClick={(event) => open(paneId, event.currentTarget)}
     >
-      <Search size={16} aria-hidden="true" /> Find
+      <Search size={16} aria-hidden="true" />
     </button>
   );
 }

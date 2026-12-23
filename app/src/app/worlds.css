@@ -9,7 +9,7 @@
   border: 0;
   background: transparent;
   color: var(--ink-2);
-  font: 400 13px / 1.4 var(--font-apparatus);
+  font: 400 var(--text-sm) / 1.4 var(--font-apparatus);
   text-align: left;
   cursor: pointer;
 }
@@ -22,7 +22,7 @@
   flex-shrink: 0;
 }
 .world-switch:hover {
-  color: var(--accent);
+  color: var(--ink);
 }
 .world-dialog,
 .world-landing {
@@ -33,17 +33,17 @@
   max-width: none;
   max-height: calc(100dvh - 48px);
   margin: auto;
-  padding: 28px;
+  padding: 24px;
   overflow: auto;
   border: 1px solid var(--rule-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--ground);
   color: var(--ink);
   color-scheme: dark;
-  font: 400 15px / 1.5 var(--font-apparatus);
+  font: 400 var(--text-base) / 1.5 var(--font-apparatus);
 }
 .world-dialog::backdrop {
-  background: rgb(3 8 12 / 72%);
+  background: var(--scrim);
 }
 .world-dialog header {
   display: flex;
@@ -54,14 +54,12 @@
 .world-dialog h1,
 .world-landing h1 {
   margin: 0 0 16px;
-  font: 400 32px / 1.15 var(--font-prose);
+  font: 400 var(--text-title) / 1.15 var(--font-prose);
 }
 .world-eyebrow {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   color: var(--ink-3);
-  font-size: 12px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
 }
 .world-landing {
   min-height: 100dvh;
@@ -75,22 +73,22 @@
   margin: 0 auto;
 }
 .world-landing h1 {
-  font-size: clamp(30px, 6vw, 44px);
+  font-size: var(--text-title);
 }
 .world-lede {
-  font-size: 18px;
+  font-size: var(--text-md);
   line-height: 1.55;
   color: var(--ink-2);
 }
 .world-detail {
-  margin: 10px 0 18px;
+  margin: 8px 0 16px;
   color: var(--ink-3);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 .world-list {
   padding: 0;
-  margin: 18px 0;
+  margin: 16px 0;
   list-style: none;
 }
 .world-list > li {
@@ -122,12 +120,12 @@
   cursor: pointer;
 }
 .world-open[aria-current] {
-  color: var(--accent);
+  color: var(--ink);
   opacity: 1;
 }
 .world-open small,
 .world-recovery-name small {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 .world-row-actions {
@@ -142,7 +140,7 @@
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .world-chooser button:disabled {
@@ -154,13 +152,13 @@
   outline-offset: 3px;
 }
 .world-create {
-  margin: 24px 0 14px;
+  margin: 24px 0 16px;
 }
 .world-create label,
 .world-inline label {
   display: block;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .world-create-fields {
   display: flex;
@@ -171,9 +169,9 @@
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 8px 10px;
+  padding: 8px 8px;
   border: 1px solid var(--rule-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
   background: var(--rail);
   font: inherit;
@@ -186,11 +184,11 @@
   white-space: normal;
 }
 .world-inline {
-  padding: 8px 0 18px;
+  padding: 8px 0 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 10px;
+  gap: 8px;
 }
 .world-inline p {
   width: 100%;
@@ -202,14 +200,14 @@
   min-width: 160px;
 }
 .world-inline input {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .world-recovery {
   margin-top: 32px;
 }
 .world-recovery h2 {
   margin: 0;
-  font: 400 18px / 1.4 var(--font-apparatus);
+  font: 400 var(--text-md) / 1.4 var(--font-apparatus);
 }
 .world-recovery .world-row {
   flex-wrap: wrap;
@@ -226,33 +224,33 @@
   margin-top: 24px;
 }
 .world-import-preview {
-  margin-top: 28px;
+  margin-top: 24px;
   padding-top: 20px;
   border-top: 1px solid var(--rule);
 }
 .world-import-preview h2 {
   margin: 0;
-  font: 400 24px / 1.3 var(--font-prose);
+  font: 400 var(--text-title) / 1.3 var(--font-prose);
 }
 .world-import-preview label {
   display: block;
   margin: 24px 0 8px;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .world-import-inventory {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 24px;
   margin: 20px 0;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 .world-import-inventory > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--rule);
 }
 .world-import-inventory dt {

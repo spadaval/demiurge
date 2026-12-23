@@ -2,7 +2,7 @@
   min-width: 0;
   margin-block: 0.75rem;
   color: var(--ink);
-  font: 14px / 1.55 var(--font-apparatus);
+  font: var(--text-base) / 1.55 var(--font-apparatus);
 }
 .comparison-key,
 .comparison-notice,
@@ -72,14 +72,14 @@
 .writing-comparison .comparison-side:last-child .comparison-text,
 .writing-raw {
   border-inline-start: 2px solid var(--ai);
-  font: 18px / 1.55 var(--font-prose);
+  font: var(--text-md) / 1.55 var(--font-prose);
 }
 .writing-formatted {
   white-space: break-spaces;
   overflow-wrap: anywhere;
 }
 .writing-link-targets {
-  font: 14px / 1.55 var(--font-apparatus);
+  font: var(--text-base) / 1.55 var(--font-apparatus);
   color: var(--ink-2);
 }
 .writing-link-targets dd {

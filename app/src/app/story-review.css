@@ -3,7 +3,7 @@
   min-width: 0;
 }
 .saved-reviews h2 {
-  font-size: 1.2rem;
+  font-size: var(--text-prose);
 }
 .story-review {
   margin-block: 1rem;

@@ -183,7 +183,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
 test("a scene with no speakers starts with no layer on; the bible's apparatus is live", async () => {
   const { view, services, storage } = await renderWorld();
   await newScene(view);
-  expect(view.querySelector(".layers-button")?.textContent).toBe("Layers▾");
+  expect(view.querySelector(".layers-button")?.textContent).toBe("Layers");
   await act(async () =>
     view.querySelector<HTMLButtonElement>(".layers-button")?.click(),
   );

@@ -7,11 +7,11 @@
 
 .bookkeeping {
   grid-column: 2;
-  margin-top: 28px;
+  margin-top: 24px;
   padding-top: 12px;
   border-top: 1px solid var(--rule);
   font-family: var(--font-apparatus);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--ink-2);
 }
@@ -34,21 +34,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
+  gap: 8px 8px;
   min-width: 0;
 }
 
 .bookkeeping-label {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .bookkeeping-meta {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
@@ -61,14 +59,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 8px 16px;
 }
 
 .bookkeeping-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 8px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
   cursor: pointer;
@@ -94,11 +92,11 @@
 }
 
 .bookkeeping-btn {
-  padding: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--rule);
-  border-radius: 5px;
+  border-radius: var(--radius);
   background: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
@@ -117,7 +115,7 @@
   padding: 0;
   border: 0;
   background: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
@@ -145,7 +143,7 @@
 .bookkeeping-status {
   display: block;
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
@@ -154,12 +152,12 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px 12px;
-  margin: 10px 0 0;
-  padding: 7px 10px;
+  gap: 8px 12px;
+  margin: 8px 0 0;
+  padding: 8px 8px;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink);
 }
 
@@ -168,22 +166,22 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px 12px;
-  margin: 10px 0 0;
+  gap: 8px 12px;
+  margin: 8px 0 0;
   padding: 8px 12px;
   background: var(--raised);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink);
 }
 
 .bookkeeping-list {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   padding: 0;
 }
 
 .bookkeeping-row {
-  padding: 9px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--rule);
 }
 
@@ -204,41 +202,39 @@
 }
 
 .bookkeeping-row-kind {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 
 .bookkeeping-row-subjects {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
 .bookkeeping-row-text {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   color: var(--ink);
 }
 
 .bookkeeping-row-prev {
   margin: 4px 0 0;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
 .bookkeeping-row-rationale {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-2);
 }
 
 .bookkeeping-excerpt {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding-left: 12px;
   border-left: 1px solid var(--rule-strong);
-  font: italic 400 14.5px / 1.5 var(--font-prose);
+  font: italic 400 var(--text-sm) / 1.5 var(--font-prose);
   color: var(--ink-2);
 }
 
@@ -248,7 +244,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-top: 7px;
+  margin-top: 8px;
 }
 
 .bookkeeping-row-actions {
@@ -259,18 +255,18 @@
 
 .bookkeeping-row-cmd {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
 .bookkeeping-row-result {
-  margin: 6px 0 0;
-  font-size: 12.5px;
+  margin: 8px 0 0;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
 .bookkeeping-row-result[data-error="true"] {
-  padding: 5px 8px;
+  padding: 4px 8px;
   background: var(--raised);
   color: var(--ink);
 }
@@ -280,11 +276,11 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px 12px;
-  margin: 10px 0 0;
+  gap: 8px 12px;
+  margin: 8px 0 0;
   padding-top: 8px;
   border-top: 1px solid var(--rule);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--ink-3);
 }
 
@@ -293,12 +289,12 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
   margin-top: 8px;
 }
 
 .bookkeeping-trace {
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -317,15 +313,15 @@
 
 .bookkeeping-trace ul {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 0 0 0 12px;
   border-left: 1px solid var(--rule);
 }
 
 .bookkeeping-trace li {
-  margin-top: 3px;
+  margin-top: 4px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }

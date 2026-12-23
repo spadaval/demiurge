@@ -21,7 +21,7 @@
 .process-preview pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 .scratchpad-process button,
 .process-preview summary {

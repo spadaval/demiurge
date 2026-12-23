@@ -1,6 +1,6 @@
 /**
  * The Topics styles as the stylesheet sets them. Component tests render
- * without `styles.css`, so this loads it into happy-dom and checks the rules
+ * without stylesheets, so this loads it into happy-dom and checks the rules
  * the sidebar and topic surfaces depend on: sections that scroll on their
  * own, the collapsed sidebar, and turns set as a record rather than a
  * numbered list.
@@ -8,7 +8,15 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-const css = await Bun.file(new URL("./styles.css", import.meta.url)).text();
+// Every stylesheet `main.tsx` imports, in its order.
+const main = await Bun.file(new URL("./main.tsx", import.meta.url)).text();
+const css = (
+  await Promise.all(
+    [...main.matchAll(/^import "(\.\/[\w-]+\.css)";/gm)].map((found) =>
+      Bun.file(new URL(found[1] ?? "", import.meta.url)).text(),
+    ),
+  )
+).join("\n");
 let style: HTMLStyleElement;
 
 beforeAll(() => {
@@ -104,7 +112,7 @@ test("a collapsed sidebar gives the panes its width on a wide screen, and leaves
       wide,
       ".workspace[data-rail-collapsed] .rail-toggle",
     )?.getPropertyValue("display"),
-  ).toBe("grid");
+  ).toBe("inline-grid");
   // Outside the wide query, collapse hides nothing: the drawer still opens.
   expect(rule(".workspace[data-rail-collapsed] .rail")).toBeUndefined();
   expect(rule(".foot-count")?.getPropertyValue("font-variant-numeric")).toBe(

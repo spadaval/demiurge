@@ -38,6 +38,15 @@ import {
 } from "./world-startup";
 import "./fonts";
 import "./styles.css";
+import "./controls.css";
+import "./panes.css";
+import "./shell.css";
+import "./document.css";
+import "./slip.css";
+import "./collections.css";
+import "./inspector.css";
+import "./topics.css";
+import "./settings.css";
 
 interface Opened {
   readonly worldId: string;
