@@ -306,6 +306,7 @@ export function DocumentTools({
                       key={work}
                       session={session}
                       open={active === work}
+                      arrows={scene && !locked && view !== "text"}
                     >
                       {button}
                     </WhenVersions>
@@ -326,15 +327,18 @@ export function DocumentTools({
 function WhenVersions({
   session,
   open,
+  arrows,
   children,
 }: {
   session: DocumentSession;
   open: boolean;
+  /** The beats are on the page, with their arrows. */
+  arrows: boolean;
   children: ReactNode;
 }) {
   const state = useStore(getPassagesController(session).state);
   return open ||
-    hiddenVersions(state) ||
+    hiddenVersions(state, arrows) ||
     // What can be done about those is in there.
     state.unreadable?.branches !== undefined
     ? children

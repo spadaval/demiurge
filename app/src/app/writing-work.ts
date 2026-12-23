@@ -100,6 +100,8 @@ export interface WritingDraft extends Extract<WritingResult, { ok: true }> {
   /** Goes in as the document's first block, not after `after`. */
   first: boolean;
   applying: boolean;
+  /** Why a beat's draft isn't in the page, or isn't saved there. */
+  problem?: string;
 }
 export interface WritingAttempt {
   job: Job;
@@ -225,7 +227,7 @@ function fingerprint(
       })),
   });
 }
-const changedPassage =
+export const changedPassage =
   "The original passage or its ownership has changed. Copy or discard this draft, then select the passage and try again.";
 const changedSelection =
   "The selected passage has changed. Clear the excerpt and select the passage again. Your direction is kept.";
@@ -508,6 +510,23 @@ export function writingDraftCurrent(
     fingerprint(session, draft.target, draft.after, draft.beatId) ===
       draft.fingerprint
   );
+}
+/** Whether the beat a draft was written for still says the same. */
+export function sameBeat(session: DocumentSession, draft: WritingDraft) {
+  const asked = (JSON.parse(draft.fingerprint) as { beat: unknown }).beat;
+  const now = getPassagesController(session)
+    .state.get()
+    .beats.find((b) => b.id === draft.beatId);
+  return now !== undefined && JSON.stringify(now) === JSON.stringify(asked);
+}
+/** Takes the page as it is now for what a draft goes over or after. */
+export function retarget(
+  session: DocumentSession,
+  draft: WritingDraft,
+  to: Pick<WritingDraft, "target" | "after" | "first">,
+) {
+  const current = fingerprint(session, to.target, to.after, draft.beatId);
+  if (current) Object.assign(draft, to, { fingerprint: current });
 }
 async function validDraft(
   session: DocumentSession,

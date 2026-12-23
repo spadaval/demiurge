@@ -272,6 +272,54 @@ for (const article of [false, true])
     expect(p.versions()).toHaveLength(2);
   });
 
+for (const where of [
+  "an article",
+  "a tab that can only read",
+  "the text alone",
+])
+  test(`a beat's versions are listed in ${where}, which has no arrows for them`, async () => {
+    const storage = createMemoryStorage();
+    const writer = await openWritingPage({ content: TEXT, storage });
+    await act(async () => {
+      (
+        await writer.controller.createBeat({ name: "It ends" }, ["p2"])
+      )._unsafeUnwrap();
+      (
+        await writer.controller.offerRewrite({
+          target: { kind: "blocks", blockIds: ["p2"] },
+          text: "The dark came down.",
+        })
+      )._unsafeUnwrap();
+    });
+    await writer.close();
+    if (where === "an article")
+      for (const command of [
+        {
+          type: "addActor",
+          id: "mara",
+          name: "Mara",
+          kind: "person",
+          notes: "",
+        },
+        {
+          type: "setArticleDocument",
+          ref: { kind: "actor", id: "mara" },
+          documentId: DOC,
+        },
+      ] as const)
+        (await executeStoryCommand(storage, command))._unsafeUnwrap();
+    const p = await open({
+      storage,
+      ...(where === "an article" ? { path: "/world?at=actor:mara" } : {}),
+      readOnly: where === "a tab that can only read",
+    });
+    if (where === "the text alone")
+      await act(async () => p.services.pageView.show("text"));
+    await p.until(() => p.listed(), "the way to them");
+    await p.show();
+    expect(p.versions()).toEqual(["Night fell.", "The dark came down."]);
+  });
+
 test("a tab that can only read shows the versions, with nothing to change them by", async () => {
   const storage = createMemoryStorage();
   const writer = await openWritingPage({ content: TEXT, storage });

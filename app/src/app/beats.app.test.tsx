@@ -355,6 +355,104 @@ test("drafting every unwritten beat goes in order, and stops at the first that f
   ]);
 });
 
+test("a beat written by hand while an earlier one is drafted is left alone", async () => {
+  const p = await open({}, [
+    ["She crosses", ["p1"]],
+    ["She waits"],
+    ["It ends"],
+  ]);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await p.click("Draft 2 unwritten beats");
+  await p.until(() => p.sent.length === 1, "the request");
+  const { id } = p.beat("It ends");
+  await act(async () => {
+    const { editor } = p.session();
+    editor.tf.insertNodes(
+      { type: "p", id: "mine", children: [{ text: "My own words." }] },
+      { at: [editor.children.length] },
+    );
+    (await p.controller.anchorBlocks(["mine"], id))._unsafeUnwrap();
+  });
+  await slow.send("The reeds were still.");
+  await slow.end();
+  await p.until(() => p.text().includes("The reeds were still."), "the draft");
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+  expect(p.text().at(-1)).toBe("My own words.");
+});
+
+test("writing on in the paragraph before a beat doesn't keep its draft out", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.sent.length === 1, "the request");
+  await act(async () =>
+    p.session().editor.tf.insertText("Then ", {
+      at: { path: [0, 0], offset: 0 },
+    }),
+  );
+  await slow.send("The reeds were still.");
+  await slow.end();
+  await p.until(() => p.text().includes("The reeds were still."), "the draft");
+  await p.idle();
+  expect(p.owners()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.text()[0]).toStartWith("Then ");
+  expect(p.query(".beat-problem")).toBeNull();
+});
+
+test("a draft kept aside stays on its beat while others are drafted, and can still be used", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply, answer("The reeds were still."));
+  await p.click("Redraft", p.card("It ends"));
+  await p.until(() => p.sent.length === 1, "the request");
+  await act(async () =>
+    p.session().editor.tf.insertText("Then ", {
+      at: { path: [1, 0], offset: 0 },
+    }),
+  );
+  await slow.send("The dark came down.");
+  await slow.end();
+  await p.until(() => p.query(".beat-kept") !== null, "the draft kept aside");
+  await p.idle();
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.text().includes("The reeds were still."), "the other");
+  await p.idle();
+  expect(p.query(".beat-kept", p.card("It ends"))?.textContent).toBe(
+    "The dark came down.",
+  );
+  // Asked for all the same, it goes in and the writer's text is a step away.
+  await p.click("Use it", p.card("It ends"));
+  await p.until(() => p.text().at(-1) === "The dark came down.", "it to go in");
+  await p.idle();
+  expect(p.sent).toHaveLength(2);
+  expect(p.query(".beat-kept")).toBeNull();
+  await p.click("Previous draft", p.card("It ends"));
+  await p.until(
+    () => p.text().at(-1) === "Then Night fell.",
+    "the writer's text",
+  );
+  expect(p.services.documentWork.pending()).toBe(false);
+});
+
+test("clearing a beat's sentence puts it back, and saves what else was changed", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("It ends")?.focus());
+  const field = p
+    .card("It ends")
+    .querySelector<HTMLTextAreaElement>(".beat-field textarea");
+  await p.type(field, "the letter is forged");
+  await p.type(p.name("It ends"), "");
+  await act(async () => (document.activeElement as HTMLElement).blur());
+  await p.until(
+    () => p.beat("It ends").holdsBack === "the letter is forged",
+    "the change",
+  );
+  expect(p.names()).toContain("It ends");
+});
+
 // ------------------------------------------------------- Plan and text apart
 
 const stale = (p: { card: (name: string) => HTMLElement }, name: string) =>

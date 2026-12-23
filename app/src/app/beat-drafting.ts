@@ -21,9 +21,13 @@ import {
 import {
   applyWriting,
   beatBrief,
+  changedPassage,
   hasText,
+  retarget,
   runWriting,
+  sameBeat,
   updateWriting,
+  type WritingDraft,
   type WritingSlot,
   writingSlot,
 } from "./writing-work";
@@ -110,6 +114,8 @@ export async function draftBeat(
   session: DocumentSession,
   beatId: string,
   note = "",
+  /** Leave the beat alone if it has text by now. */
+  onlyUnwritten = false,
 ): Promise<boolean> {
   if (slot.busy() || session.readOnly) return false;
   const controller = getPassagesController(session);
@@ -117,6 +123,7 @@ export async function draftBeat(
   const state = controller.state.get();
   const beat = state.beats.find((b) => b.id === beatId);
   if (!beat) return false;
+  if (onlyUnwritten && hasText(beatAnchoredBlocks(state, beatId))) return true;
   if (generation.active(session.documentId).get() !== null) {
     updateWriting(slot, {
       beatId,
@@ -124,6 +131,11 @@ export async function draftBeat(
     });
     return false;
   }
+  // One already in the page needs no more than saving. One kept out of it is
+  // the only copy, and stays on its beat until it is used or dismissed.
+  const kept = slot.state
+    .get()
+    .drafts.filter((d) => d.beatId !== beatId || !(d.inserted || d.replaced));
   updateWriting(slot, {
     job: "Draft beat",
     beatId,
@@ -131,28 +143,56 @@ export async function draftBeat(
     excerpt: "",
     selection: null,
     selectionStamp: null,
-    // A new try answers what became of the last one.
-    drafts: slot.state.get().drafts.filter((d) => d.beatId !== beatId),
+    drafts: kept,
     attempts: [],
   });
   await runWriting(slot, generation, {
     brief: draftBrief(state, beat, note),
     after: placeOfBeat(state, beatId),
   });
-  return placeDraft(slot, session, beatId);
+  const draft = slot.state.get().drafts.find((d) => !kept.includes(d));
+  return draft !== undefined && placeDraft(slot, session, draft);
 }
 
-/** Puts a beat's finished draft in the page, or saves the one that is in. */
+/**
+ * Puts a beat's finished draft in the page, or saves the one that is in. If
+ * the beat was changed or written meanwhile the draft is kept out, unless the
+ * writer asks for it `anyway`: text it replaces becomes an earlier draft.
+ */
 export async function placeDraft(
   slot: WritingSlot,
   session: DocumentSession,
-  beatId: string,
+  draft: WritingDraft,
+  anyway = false,
 ): Promise<boolean> {
-  const draft = slot.state.get().drafts.find((d) => d.beatId === beatId);
-  if (!draft) return false;
+  const { beatId } = draft;
+  if (beatId === null) return false;
+  if (!(draft.inserted || draft.replaced)) {
+    await getPassagesController(session).ready();
+    const state = getPassagesController(session).state.get();
+    const own = beatAnchoredBlocks(state, beatId);
+    const written = hasText(own);
+    // The text around an unwritten beat is the writer's to go on with.
+    if (anyway || (!written && !draft.target && sameBeat(session, draft))) {
+      const place = placeOfBeat(state, beatId);
+      retarget(session, draft, {
+        target: written ? { kind: "beat", beatId } : null,
+        after: place ?? state.liveBlocks.at(-1)?.id ?? null,
+        first: place === null,
+      });
+    }
+  }
   await applyWriting(slot, draft, draft.target ? "replace" : "insert");
   const { problem, drafts } = slot.state.get();
-  if (!(draft.inserted || draft.replaced) || problem) return false;
+  const placed = draft.inserted || draft.replaced;
+  if (!placed || problem) {
+    draft.problem =
+      problem === changedPassage
+        ? "The beat or its text changed while this was being written, so it is not in the page."
+        : problem || "It could not be put in the page.";
+    updateWriting(slot, { problem: "", beatId: "", direction: "" });
+    return false;
+  }
   updateWriting(slot, {
     drafts: drafts.filter((d) => d !== draft),
     attempts: [],
@@ -175,14 +215,17 @@ export async function draftUnwritten(
   const controller = getPassagesController(session);
   await controller.ready();
   for (const { id } of unwrittenBeats(controller.state.get()))
-    if (!(await draftBeat(slot, generation, session, id))) return;
+    if (!(await draftBeat(slot, generation, session, id, "", true))) return;
 }
 
-/** Lets go of what became of a beat's last draft. */
-export const forgetDraft = (slot: WritingSlot, beatId: string) => {
+/** Lets go of a draft kept out of the page, or of why there is none. */
+export const forgetDraft = (slot: WritingSlot, draft?: WritingDraft) => {
   const { drafts } = slot.state.get();
   updateWriting(slot, {
-    drafts: drafts.filter((d) => d.beatId !== beatId),
+    drafts: drafts.filter((d) => d !== draft),
+  });
+  if (draft || slot.busy()) return;
+  updateWriting(slot, {
     attempts: [],
     beatId: "",
     direction: "",

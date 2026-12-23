@@ -323,11 +323,15 @@ export function Beats({
     const now = slot.state.get().editing;
     if (!now) return true;
     const beat = controller.state.get().beats.find((b) => b.id === now.id);
-    if (!beat || !beatChanged(now) || now.draft.name.trim() === "") {
+    const draft =
+      beat && now.draft.name.trim() === ""
+        ? { ...now.draft, name: beat.name }
+        : now.draft;
+    if (!beat || !beatChanged({ from: now.from, draft })) {
       slot.state.set({ ...slot.state.get(), editing: null });
       return true;
     }
-    const { id: _, ...patch } = now.draft;
+    const { id: _, ...patch } = draft;
     const written = hasText(beatAnchoredBlocks(controller.state.get(), now.id));
     const saved = await controller.updateBeat(now.id, {
       ...patch,
@@ -591,8 +595,9 @@ export function Beats({
     };
     const mine = work.beatId === item.id;
     const writing = mine && work.pending !== null;
-    const stuck = mine && !writing && work.problem !== "";
-    const kept = work.drafts.find((d) => d.beatId === item.id);
+    const kept = work.drafts.find((d) => d.beatId === item.id && d.problem);
+    const trouble = kept?.problem ?? (mine && !writing ? work.problem : "");
+    const inPage = kept?.inserted || kept?.replaced;
     const on = active === item.id || isNew;
     const field = (
       name: "holdsBack" | "summary" | "purpose" | "learns",
@@ -736,25 +741,26 @@ export function Beats({
             />
           </div>
         )}
-        {stuck && (
+        {trouble !== "" && !kept?.applying && (
           <div className="beat-problem" role="alert">
-            <p>{work.problem}</p>
-            {kept && <p className="beat-kept">{kept.text}</p>}
+            <p>{trouble}</p>
+            {kept && !inPage && <p className="beat-kept">{kept.text}</p>}
             <button
               type="button"
               className="text-action"
               onClick={() =>
-                kept && (kept.inserted || kept.replaced)
-                  ? void placeDraft(drafting, session, item.id)
-                  : void draft(item.id, work.direction)
+                !busy &&
+                void (kept
+                  ? placeDraft(drafting, session, kept, !inPage)
+                  : draft(item.id, work.direction))
               }
             >
-              Try again
+              {kept && !inPage ? "Use it" : "Try again"}
             </button>{" "}
             <button
               type="button"
               className="text-action"
-              onClick={() => forgetDraft(drafting, item.id)}
+              onClick={() => forgetDraft(drafting, kept)}
             >
               Dismiss
             </button>

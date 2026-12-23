@@ -409,7 +409,7 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 
 - A beat with text hangs in the left margin, level with its first line. One without text stands where its text will go, beside "Not written yet. Type here, or draft it."
 - At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), Redraft, the switch between drafts, and "Add a note…", which asks for another draft.
-- **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing.
+- **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing. One that finishes after its beat was changed is kept on the beat, with Use it.
 - Editing or moving a beat that has text says "The text may not match this now." "It's fine" settles it. Nothing is rewritten unasked.
 - Enter adds the next beat, Ctrl or ⌘+Enter drafts, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
 - "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
@@ -418,7 +418,7 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 
 ### The bar and the right column
 
-- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and the ways into [History](#history). Earlier versions is there while some passage has any that aren't a beat's drafts, and Write while it holds unfinished work.
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and the ways into [History](#history). Earlier versions is there while some passage has any that no beat's arrows on the page can reach, and Write while it holds unfinished work.
 - One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
 - An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
 

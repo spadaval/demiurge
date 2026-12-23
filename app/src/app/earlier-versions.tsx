@@ -27,12 +27,21 @@ import "./earlier-versions.css";
 
 type Command = ResultAsync<unknown, PassageError>;
 
-/** Whether some passage has versions that no beat steps through. */
-export const hiddenVersions = (state: PassagesState): boolean =>
+/**
+ * Whether some passage has versions that nothing on the page steps through.
+ * `arrows` says whether the beats are there to step through their own.
+ */
+export const hiddenVersions = (
+  state: PassagesState,
+  arrows: boolean,
+): boolean =>
   state.branches.some(
     (branch) =>
       branch.versions.length > 1 &&
-      !state.beats.some((beat) => draftsOf(state, beat.id) === branch),
+      !(
+        arrows &&
+        state.beats.some((beat) => draftsOf(state, beat.id) === branch)
+      ),
   );
 
 export function EarlierVersions({ session }: { session: DocumentSession }) {
