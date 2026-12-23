@@ -5,7 +5,7 @@
  *
  * Neutrals are true graphite in visible steps. Hue is kept for meaning: brass
  * for the one current thing, vermilion for AI-made text, and one hue for each
- * layer. Pick every size, space, radius and colour from the tokens here.
+ * layer and each kind of article. Pick every size, space, radius and colour from the tokens here.
  */
 :root {
   /* Surfaces, darkest to nearest. */
@@ -28,8 +28,10 @@
   /* 3:1 on the page: the edge of a switch, and of a choice that has focus. */
   --field-rule: #666a74;
 
-  /* The current thing and the focus ring; never a fill, never a paragraph. */
+  /* The current thing and the focus ring; never a paragraph. Its only fill is
+     the tint, behind the current row and the chosen half of a switch. */
   --accent: #f0b468;
+  --tint: rgb(240 180 104 / 0.11);
   --brass: #e8b06a;
   --danger: #ff9a8f;
   --danger-fill: #a92f24;
@@ -49,6 +51,14 @@
   --say-2: #cfadf5;
   --say-3: #b9d67e;
   --say-4: #e3b48c;
+  /* Kinds of article, through `kindHue()` (kind-hue.ts). */
+  --kind-person: #6fd0c4;
+  --kind-organization: #62bce8;
+  --kind-place: #b8c95c;
+  --kind-culture: #f08fc4;
+  --kind-magic: #d070e0;
+  --kind-object: #cfadf5;
+  --kind-history: #b3a08c;
 
   --font-prose: "Literata Variable", Literata, Georgia, serif;
   --font-apparatus:

@@ -24,6 +24,7 @@ import {
   railLines,
   railRow,
   rowMenu,
+  showEmptyFolders,
 } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
@@ -144,24 +145,26 @@ async function nameArticle(view: HTMLElement, name: string) {
   await settle();
 }
 
-/** Waits for the tree, which the sidebar's World section shows at once. */
+/** Shows the World, with the starter folders nobody has used yet. */
 async function openWorldTab(view: HTMLElement) {
+  await showEmptyFolders(view);
   await until(() => treeLines(view).length > 0);
 }
 
 const STARTER = [
-  "People",
-  "Organizations",
-  "Places",
-  "Cultures",
-  "Magic",
-  "Objects",
-  "History",
+  "Empty folders",
+  "  People",
+  "  Organizations",
+  "  Places",
+  "  Cultures",
+  "  Magic",
+  "  Objects",
+  "  History",
 ];
 
 const toast = () => document.querySelector(".toast")?.textContent ?? "";
 const addTo = (view: HTMLElement, ...path: string[]) =>
-  openMenu(view, "New in World").then(() => chooseMenuItem(...path));
+  openMenu(view, "New article or folder").then(() => chooseMenuItem(...path));
 
 test("a fresh world's tree: a place made in Places, filed in a new folder, renamed, and the same after a reload", async () => {
   const { view, router, storage } = await renderWorld();
@@ -175,7 +178,12 @@ test("a fresh world's tree: a place made in Places, filed in a new folder, renam
   const [place] = (await loadStory(storage))._unsafeUnwrap().entities;
   expect(place?.kind).toBe("place");
   expect(router.state.location.search).toEqual({ at: `entity:${place?.id}` });
-  expect(treeLines(view).slice(2, 4)).toEqual(["Places", "  Saltcombe"]);
+  // In use now, Places heads the World over what is in it.
+  expect(treeLines(view).slice(0, 3)).toEqual([
+    "Places",
+    "  Saltcombe",
+    "Empty folders",
+  ]);
 
   // A folder made from Places goes inside it, and is named where it stands.
   await rowMenu(view, "Places", "New folder");
@@ -208,7 +216,7 @@ test("a fresh world's tree: a place made in Places, filed in a new folder, renam
   expect(document.querySelector(".menu")).toBeNull();
 
   const tree = treeLines(view);
-  expect(tree.slice(2, 5)).toEqual([
+  expect(tree.slice(0, 3)).toEqual([
     "Places",
     "  Coast",
     "    Saltcombe Harbour",
@@ -268,7 +276,8 @@ test("deleting a folder asks only when it holds something, moves that up, and Un
   );
   await until(() => !treeLines(view).includes("Places"));
   expect(treeLines(view)).toContain("Coast");
-  expect(treeLines(view)).toContain("Saltcombe");
+  // In no folder now, under a heading that says so.
+  expect(treeLines(view).slice(1, 3)).toEqual(["No folder", "  Saltcombe"]);
   // Focus lands on the row now standing where it was.
   expect(document.activeElement?.closest(".rail-row")).not.toBeNull();
   await until(() => toast().includes("Deleted “Places”."));
@@ -293,7 +302,7 @@ test("deleting a folder asks only when it holds something, moves that up, and Un
 
   // An empty one just goes.
   await press(railRow(view, "Cultures"), "Delete");
-  await until(() => !treeLines(view).includes("Cultures"));
+  await until(() => !treeLines(view).includes("  Cultures"));
   expect(document.querySelector("dialog.confirm")).toBeNull();
 });
 
@@ -306,7 +315,7 @@ test("a folder with unfinished fields is kept until they are saved or discarded"
   await press(railRow(view, "People"), "Delete");
   await settle();
   expect(toast()).toContain("unfinished fields");
-  expect(treeLines(view)).toContain("People");
+  expect(treeLines(view)).toContain("  People");
 });
 
 test("Move to Trash from the tree asks nothing, and keeps an article's prose and references", async () => {
@@ -367,6 +376,7 @@ test("an unfinished summary blocks Trash, and is settled in the dialog that says
       })
     )._unsafeUnwrap();
   });
+  await openWorldTab(view);
   await until(() => treeLines(view).includes("  Mara"));
   const summary = services.articles.summary({ kind: "actor", id: "mara" });
   await act(async () => summary.type("A ferry"));
@@ -462,18 +472,18 @@ test("dragging a folder keeps a draft, excludes descendants and can move it back
   expect(await dragEvent(railRow(view, "History"), "dragover")).toBe(true);
   expect(railRow(view, "History").dataset.drop).toBe("inside");
   await dragEvent(railRow(view, "History"), "drop");
-  await until(() => treeLines(view).includes("  People"));
+  await until(() => treeLines(view).includes("History"));
+  expect(treeLines(view).slice(0, 2)).toEqual(["History", "  People"]);
   expect(
     services.folders.field("starter-places", "name").state.get().text,
   ).toBe("Unfinished");
   const history = railRow(view, "History");
   expect(await dragOnto(history, history)).toBe(false);
   expect(await dragOnto(history, railRow(view, "People"))).toBe(false);
-  const heading = view.querySelector("#sidebar-world-heading");
-  const top = heading?.closest(".rail-heading");
-  if (!top) throw Error("No World heading");
+  const top = view.querySelector(".rail-add");
+  if (!top) throw Error("Nowhere to drop it");
   expect(await dragOnto(railRow(view, "People"), top)).toBe(true);
-  await until(() => treeLines(view).includes("People"));
+  await until(() => !treeLines(view).includes("History"));
   expect(
     (await loadStory(storage))
       ._unsafeUnwrap()
@@ -489,7 +499,7 @@ test("a read-only world keeps the tree but offers no change and drags nothing", 
   await openWorldTab(view);
   expect(treeLines(view)).toEqual(STARTER);
   expect(view.querySelector('.rail [draggable="true"]')).toBeNull();
-  expect(view.querySelector('.rail [aria-label^="New in"]')).toBeNull();
+  expect(view.querySelector(".rail .rail-add")).toBeNull();
   await openMenu(railRow(view, "Places"), "Actions for");
   expect(menuLabels()).toEqual(["Open to the side"]);
   await press(document.querySelector(".menu") as Element, "Escape");
@@ -528,7 +538,7 @@ test("an unchanged rename returns focus to its row and never takes it back later
   await nameRow(view, " Places ");
   expect(document.activeElement).toBe(railRow(view, "Places"));
   const home = view.querySelector<HTMLElement>(".rail-place");
-  if (!home) throw Error("No Home link");
+  if (!home) throw Error("No planning link");
   home.focus();
   await act(async () => {
     (

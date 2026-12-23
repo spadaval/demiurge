@@ -113,7 +113,7 @@ const sceneRows = (view: HTMLElement) =>
 
 async function newScene(view: HTMLElement) {
   const before = sceneRows(view).length;
-  await openMenu(view, "New in Manuscript");
+  await openMenu(view, "New scene or chapter");
   await chooseMenuItem("New scene");
   await until(
     () =>
@@ -295,7 +295,8 @@ test("the demo's Story reads its bible as Book › Chapter › Scene, and books 
 
   await foldRow(view, DEMO_CHAPTER);
   expect(storyTree(view)).toEqual(DEMO_FOLDED);
-  expect([...services.sidebar.get().foldedTree]).toHaveLength(1);
+  // And the unused starter folders, which start folded.
+  expect([...services.sidebar.get().foldedTree]).toHaveLength(2);
 
   // The book folds to its one row, from the keyboard as well.
   await press(railRow(view, "Book One"), "ArrowLeft");
@@ -1122,7 +1123,7 @@ test("a committed scene survives failed document reads and the reachable retry n
   expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
   expect(f.services.manuscript.creation.get().saved).toBeNull();
   await act(async () => f.router.navigate({ to: "/overview" }));
-  await openMenu(f.view, "New in Manuscript");
+  await openMenu(f.view, "New scene or chapter");
   await chooseMenuItem("New scene");
   expect((await loadStory(base))._unsafeUnwrap().scenes).toHaveLength(2);
 });

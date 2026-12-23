@@ -1,6 +1,7 @@
 /**
  * A tree in the sidebar: the manuscript, the World's folders, the story
- * trees. One tab stop; the arrow keys walk its rows, Enter opens, F2 renames,
+ * trees. Books, chapters and top folders are headings, and what they hold
+ * stands flush under them, so a name gets the whole width. One tab stop; the arrow keys walk its rows, Enter opens, F2 renames,
  * Delete removes, Alt+↑/↓ moves, and typing jumps to a name. A row's "⋯",
  * right-click and Menu key open the same menu.
  */
@@ -18,20 +19,31 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ArticleKind } from "~/story/wiki";
 import { activeTab } from "~/workspace/tabs";
 import { BesideContext } from "./beside";
 import { Chevron } from "./chevron";
 import { useServices, useStore } from "./hooks";
 import { InlineRename } from "./inline-rename";
+import { kindHue } from "./kind-hue";
 import { isMac, MenuButton, type MenuItem, useMenu } from "./menu";
 import { type NewItemPlace, useNewItems, useObjectMenu } from "./object-menus";
 import type { ObjectTarget } from "./objects";
 import { tabRoute } from "./tab-routes";
+import { thingIcons } from "./view-icons";
+import { ARTICLE_KINDS } from "./wiki-model";
 
 export interface TreeRow {
   /** `objectKey` of its target, or a key of its own. */
   readonly key: string;
+  /** How deep it is, for the keyboard and a screen reader. */
   readonly depth: number;
+  /** How many steps in it stands. Only folders in folders step in. */
+  readonly indent?: number;
+  /** Heads what follows it: a book over its chapters, or any other group. */
+  readonly heading?: "book" | "group";
+  /** An article's, for its dot. */
+  readonly kind?: ArticleKind;
   /** As shown: "Untitled chapter" while `name` is empty. */
   readonly label: string;
   readonly name: string;
@@ -109,7 +121,52 @@ export function AddButton({
   );
 }
 
-const indent = (depth: number) => ({ "--depth": depth }) as CSSProperties;
+/** The last row of a list, which adds to it, and takes what is dropped there. */
+export function AddRow({
+  label,
+  items,
+  drop,
+  dropLabel,
+}: {
+  label: string;
+  items: () => readonly MenuItem[];
+  drop?: HTMLAttributes<HTMLElement>;
+  /** What dropping a row here does, said while one is over it. */
+  dropLabel?: string;
+}) {
+  const menu = useMenu();
+  return (
+    <>
+      <button
+        type="button"
+        className="rail-add"
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
+        data-drop-label={dropLabel}
+        onClick={(event) => menu.openUnder(event.currentTarget, label, items())}
+        {...drop}
+      >
+        <Plus size={16} aria-hidden="true" />
+        <span className="rail-title">{label}</span>
+      </button>
+      {menu.node}
+    </>
+  );
+}
+
+const Folder = thingIcons.folder;
+const kindName = (kind: ArticleKind) =>
+  ARTICLE_KINDS.find((k) => k.kind === kind)?.label ?? "";
+
+/**
+ * Whether a row needs a gap before it. Rows stand flush, so without one a
+ * scene after a chapter's last would look like that chapter's.
+ */
+const standsApart = (row: TreeRow, before: TreeRow | undefined) =>
+  !row.heading &&
+  before !== undefined &&
+  row.depth < before.depth &&
+  (row.indent ?? 0) === (before.indent ?? 0);
 
 export function RailTree({
   label,
@@ -302,12 +359,15 @@ export function RailTree({
   };
 
   if (rows.length === 0) return null;
+  // One column for every scene's number, as wide as the longest.
+  const numbers = Math.max(...rows.map((row) => row.position?.length ?? 0));
   return (
     <>
       <div
         className="rail-tree"
         role="tree"
         aria-label={label}
+        style={{ "--numbers": numbers } as CSSProperties}
         ref={tree}
         onBlur={() => {
           held.current = null;
@@ -326,6 +386,21 @@ export function RailTree({
               )
             : null;
           const buttons = row.key === stop ? 0 : -1;
+          const chevron = fold && (
+            // The arrow keys fold a row; this is the pointer's way.
+            // biome-ignore lint/a11y/noStaticElementInteractions: aria-expanded and ←/→ on the row carry this for the keyboard
+            // biome-ignore lint/a11y/useKeyWithClickEvents: as above
+            <span
+              className="rail-fold"
+              data-open={fold.open || undefined}
+              onClick={(event) => {
+                event.stopPropagation();
+                sidebar.toggleTree(fold.key);
+              }}
+            >
+              <Chevron />
+            </span>
+          );
           return (
             // The tree's rows are its options, and hold the link they open.
             <div
@@ -333,11 +408,14 @@ export function RailTree({
               role="treeitem"
               className="rail-row"
               data-row={row.key}
+              data-heading={row.heading}
+              data-apart={standsApart(row, rows[index - 1]) || undefined}
               data-planned={row.planned || undefined}
               data-menu={menu.isOpen && last === row.key ? "" : undefined}
-              style={indent(row.depth)}
+              style={{ "--indent": row.indent ?? 0 } as CSSProperties}
               tabIndex={row.key === stop ? 0 : -1}
               aria-label={`${row.position ? `${row.position} ` : ""}${row.label}${row.planned ? ", planned" : ""}`}
+              aria-description={row.kind && kindName(row.kind)}
               aria-level={row.depth + 1}
               aria-expanded={fold?.open}
               aria-current={isCurrent(row) ? "page" : undefined}
@@ -355,22 +433,19 @@ export function RailTree({
               }}
               {...(edited || workspace.readOnly ? {} : drag?.(row, index))}
             >
-              {fold ? (
-                // The arrow keys fold a row; this is the pointer's way.
-                // biome-ignore lint/a11y/noStaticElementInteractions: aria-expanded and ←/→ on the row carry this for the keyboard
-                // biome-ignore lint/a11y/useKeyWithClickEvents: as above
+              {row.kind ? (
                 <span
-                  className="rail-fold"
-                  data-open={fold.open || undefined}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    sidebar.toggleTree(fold.key);
-                  }}
-                >
-                  <Chevron />
-                </span>
+                  className="rail-dot"
+                  style={{ "--kind": kindHue(row.kind) } as CSSProperties}
+                />
               ) : (
-                <span className="rail-fold" />
+                !row.heading &&
+                target?.kind === "folder" &&
+                (chevron ?? (
+                  <span className="rail-fold">
+                    <Folder size={12} aria-hidden="true" />
+                  </span>
+                ))
               )}
               {edited ? (
                 <InlineRename
@@ -399,7 +474,11 @@ export function RailTree({
                   tabIndex={-1}
                   draggable={false}
                   className="rail-link"
-                  title={row.label}
+                  title={
+                    row.kind
+                      ? `${row.label} · ${kindName(row.kind)}`
+                      : row.label
+                  }
                   onClick={sideClick(tab)}
                 >
                   {row.position && (
@@ -408,6 +487,7 @@ export function RailTree({
                   <span className="rail-title">{row.label}</span>
                 </Link>
               )}
+              {!edited && row.heading && chevron}
               {!edited && fold && !fold.open && row.count ? (
                 <span className="rail-count" aria-hidden="true">
                   {row.count}

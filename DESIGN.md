@@ -17,6 +17,7 @@ colors:
   rule-strong: "#43464d"
   field-rule: "#666a74"
   accent: "#f0b468"
+  tint: "rgb(240 180 104 / 0.11)"
   brass: "#e8b06a"
   danger: "#ff9a8f"
   danger-fill: "#a92f24"
@@ -34,6 +35,13 @@ colors:
   say-2: "#cfadf5"
   say-3: "#b9d67e"
   say-4: "#e3b48c"
+  kind-person: "#6fd0c4"
+  kind-organization: "#62bce8"
+  kind-place: "#b8c95c"
+  kind-culture: "#f08fc4"
+  kind-magic: "#d070e0"
+  kind-object: "#cfadf5"
+  kind-history: "#b3a08c"
 typography:
   display:
     fontFamily: "Literata Variable, Literata, Georgia, serif"
@@ -154,12 +162,22 @@ components:
     backgroundColor: "{colors.ground}"
     textColor: "{colors.ink}"
     rounded: "{rounded.dialog}"
-  tab-active:
-    backgroundColor: "{colors.ground}"
+  tab-active: # with a 2px accent line under it
     textColor: "{colors.ink}"
   sidebar-row:
     textColor: "{colors.ink-2}"
     height: "28px"
+  sidebar-row-current:
+    backgroundColor: "{colors.tint}"
+    textColor: "{colors.ink}"
+  sidebar-heading:
+    textColor: "{colors.ink-3}"
+    typography: "{typography.label}"
+    height: "28px"
+  sidebar-switch-selected:
+    backgroundColor: "{colors.tint}"
+    textColor: "{colors.accent}"
+    rounded: "{rounded.small}"
   page-title:
     textColor: "{colors.ink}"
     typography: "{typography.title}"
@@ -223,18 +241,19 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 ### Surfaces and ink
 
 - **`rail`** is the darkest surface: the sidebar and the tab strips. **`ground`** is the page. The page is lighter than its frame, so the eye goes to it.
-- **`raised`**, **`hover`** and **`selected`** are fills for controls and rows at rest, under the pointer and current. **`popover`** is for menus and anything else that floats. **`field`** is a small step up from the page: enough to find an input, too little to notice it.
+- **`raised`**, **`hover`** and **`selected`** are fills for controls and rows at rest, under the pointer and current. The sidebar's current row is filled with `tint` instead. **`popover`** is for menus and anything else that floats. **`field`** is a small step up from the page: enough to find an input, too little to notice it.
 - **`ink`** is for writing, titles and what is current. **`ink-2`** is for ordinary interface text. **`ink-3`** is for metadata, icons and placeholders. All three are readable on every surface, so don't dim them further.
 - **`rule`** separates rows. **`rule-strong`** edges things that float. **`field-rule`** edges switches and a focused `select`, at 3:1 against the page. Inputs have no edge at rest.
 
 ### Hues
 
-- **`accent`** marks the current thing and the focus ring: a small dot, a drop line, the caret. It is never a fill behind text and never colours a paragraph. If it filled buttons, focus would stop standing out.
+- **`accent`** marks the current thing and the focus ring: the line under the current tab, the current scene's number, a drop line, the caret. It never colours a paragraph or fills a button, because focus would stop standing out. Its one fill is **`tint`**, the same amber at 11%, behind the sidebar's current row and the chosen half of its switch.
 - **`brass`** is for the emblem and the drawing on an empty planning page only.
 - **`ai`** marks text the model wrote, waiting for the writer's judgement: the segment in the prose, and the same draft in Write and in a comparison. Its fill is `ai-wash`.
 - **`time`** is story time wherever a date or a span appears. `time-band` is its highlight behind the words.
 - **`subtext`** is what is implied.
 - **`say-0`** to **`say-4`** are speakers, given out in each scene in the order they first speak. The fifth and later speakers share `say-4`.
+- **`kind-person`** to **`kind-history`** are kinds of article, taken from `kindHue(kind)` in `kind-hue.ts` and never by name. Species share the hue of cultures, natural laws that of magic, technology that of objects, and notes that of history, because more hues than seven can't be told apart. A person's and an object's are the same as two of the speakers', so never use both in one mark.
 - **`danger`** is for an action that destroys something, and `danger-fill` for the button that confirms it. **`warn`**, on `warn-fill` with `warn-rule`, is for a failure or a risk to the writing. **`good`** marks a chosen answer.
 
 ### Named rules
@@ -243,7 +262,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 
 **The Vermilion Rule.** `ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a discussion and a story tree are not that, so they stay neutral. Errors use `warn`.
 
-**The Paired Tint Rule.** A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking.
+**The Paired Tint Rule.** A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking. A kind's dot stands beside the article's name, which stays in ordinary ink, and the row's tooltip and description say the kind.
 
 ## Typography
 
@@ -295,7 +314,7 @@ Any page opens in any pane: a scene beside an article, Timeline beside Scene ord
 - **Preview tabs.** A pane has one tab in italics, which the next page opened replaces. Double-clicking its title, pressing Enter on it, or working in the page keeps it.
 - **Tabs move** by dragging, or with Alt+← and Alt+→. Shift moves the tab to the next pane. Dropping one at the right edge splits. A tab's menu has Keep open, Open to the side, Move to the other pane, and three ways to close.
 - **Open to the side** needs 420px for each pane and is not offered when there isn't room. ⌘\ or Ctrl+\ splits. The divider can be dragged, or moved with the arrow keys.
-- **The focused pane** receives what the sidebar opens. Its active tab is in full ink and the others' are in `ink-3`.
+- **The focused pane** receives what the sidebar opens. Its current tab is in full ink with an amber line under it and no fill. The others' are in `ink-3`.
 - **When the saved panes don't fit,** they merge into one tab group, left pane first, with the focused pane's tab still active. The saved arrangement is kept and comes back when there is room. Tabs opened or closed meanwhile are folded back into it.
 - **Following references.** A click opens the page or selects its tab, and Back returns. ⌘-click or Ctrl-click opens it to the side.
 - **One editor for each document.** If two panes show the same document, the focused one has the editor and the other a copy of the text. Clicking the copy moves the editor there.
@@ -397,17 +416,21 @@ A `.ref` is ink with a quiet underline. Use it for a link to a record in text. A
 
 ### Sidebar
 
-The sidebar has a head, one scroll and a foot. ⌘B or its button hides it. As a drawer, the backdrop, Escape or following a link closes it.
+The sidebar shows one half of the world at a time, so a name has the width and the list has the height. ⌘B or its button hides it. As a drawer, the backdrop, Escape or following a link closes it.
 
-- **Head:** the world's name opens a menu of the other worlds. Under it are Home, Find and Discussions. Discussions counts only what a model raised.
-- **Sections** are Manuscript, World, Story trees and Planning. They fold, and their headings stay in sight at the edges, so each is one click away. A heading's "+" shows on hover and focus, on touch, and while the section is empty.
-- **Rows** are 28px high and 44px with a coarse pointer, and each level indents 16px. At rest a row shows its name. A scene also has its number, and a folded row has a count. A scene not written yet is quieter.
+- **Head:** the world's name opens a menu of the other worlds. Beside it are Find and the button that hides the sidebar.
+- **The switch** under it is a `Segmented` choice between Manuscript and World, kept for each world. Opening a page switches to the half it lives in and shows its row, once each time the writer comes to it (`rail-place.ts`). After that, the half they choose by hand stays until they open another page. Home, discussions, Trash and History are in neither half and change nothing, and neither does the tab left when another closes, so deleting scenes down the list never swaps the list.
+- **Manuscript** has books and chapters as headings, then loose Drafts, then Story trees. A single book is a heading like any other, so its menu stays in reach.
+- **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
+- **Rows** are 28px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article a dot in its kind's hue, and a folded heading its count. A scene not written yet is quieter.
+- **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
+- **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only the questions and contradictions that wait for an answer are counted.
+- **Foot:** one row of icons for Home, Discussions, Versions, Trash and Settings. Discussions counts only what a model raised. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.
 - **Creating** a book, chapter or folder starts with its name open for typing. No forms open in the sidebar.
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
 - **Removing:** scenes, articles, drafts and trees go to Trash at once. Deleting a book, chapter or folder moves what it holds up one level, and asks first only when it holds something.
 - **Keyboard:** each tree is one tab stop. ↑ and ↓ walk it, ← and → fold and unfold, Enter opens, ⌘Enter opens to the side, and typing jumps to a name.
-- **Foot:** Versions, Trash and Settings.
 
 Scene numbers are the same in the sidebar, tabs, pages and Scene order, and count planned scenes and empty chapters. See [manuscript containers](docs/rebuild/manuscript-containers.md).
 

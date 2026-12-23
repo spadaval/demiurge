@@ -1,12 +1,8 @@
 /* Versions: its row in the sidebar's foot, and its dialog, with the versions
    on the left and what the chosen one says and did on the right. */
 .versions-control {
-  width: 100%;
-  min-width: 0;
-}
-
-.versions-control > .versions-open {
-  width: 100%;
+  /* What it says stands in the foot itself, above its icons (shell.css). */
+  display: contents;
 }
 
 .versions-alert,

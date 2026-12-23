@@ -195,7 +195,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await page.evaluate(`(${button(name)}).focus()`);
     await key(page, "Enter", { type: "keyDown", text: "\r" });
   };
-  const ready = `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`;
+  const ready = `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`;
   const load = async () => {
     await page.until(ready, "the app");
     await page.evaluate(`${inPage}; true`);

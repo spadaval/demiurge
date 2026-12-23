@@ -998,12 +998,17 @@ export function createObjects(input: ObjectsInput) {
         draft.state.get().from,
         draft.saw,
       );
-      if (refused === null || (shown ? shown() : renaming.get() === key))
+      // Its field shows only in the half of the sidebar its row is in.
+      if (
+        refused === null ||
+        (shown ? shown() : renaming.get() === key && sidebar.holds(key))
+      )
         return refused;
       if (
         renaming.get() === null &&
         target.kind !== "topic" &&
-        sidebar.shown()
+        sidebar.shown() &&
+        sidebar.holds(key)
       ) {
         renaming.set(key);
         return refused;

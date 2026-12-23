@@ -8,6 +8,7 @@ import type { StorageAdapter, StoredDocument } from "~/storage/types";
 import documentsFile from "~/story/fixtures/lighthouse.documents.json";
 import { loadStory, saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
+import { showHalf } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
@@ -204,24 +205,28 @@ const touchList = (view: HTMLElement, heading: string) => {
 };
 
 describe("the World inspector", () => {
-  test("the sidebar lists the five lenses, and counts only what waits for an answer", async () => {
+  test("each half of the sidebar lists its own lenses, and counts only what waits for an answer", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
-    const planning = [
-      ...view.querySelectorAll('#sidebar-plan .rail-place[href^="/world"]'),
-    ].map((row) => [
-      row.querySelector(".rail-title")?.textContent,
-      row.querySelector(".rail-count")?.textContent,
-    ]);
-    expect(planning).toEqual([
-      ["Scene order", undefined],
+    const planning = () =>
+      [...view.querySelectorAll("#sidebar-plan .rail-place")].map((row) => [
+        row.querySelector(".rail-title")?.textContent,
+        row.querySelector(".rail-count")?.textContent,
+      ]);
+    // Cast is the World's, so the sidebar shows that half.
+    expect(planning()).toEqual([
       ["Timeline", undefined],
       ["Cast", undefined],
-      ["Open questions", undefined],
       ["Contradictions", "1"],
     ]);
     expect(
       view.querySelector("#sidebar-plan [aria-current='page']")?.textContent,
     ).toBe("Cast");
+    await showHalf(view, "Manuscript");
+    expect(planning()).toEqual([
+      ["Scene order", undefined],
+      ["Open questions", undefined],
+      ["Scratchpad", undefined],
+    ]);
   });
 
   test("an inspector sheet shows in the World tab, without scene controls", async () => {
@@ -544,6 +549,7 @@ describe("the World inspector, in review", () => {
       view.querySelector<HTMLButtonElement>(".rail-toggle")?.click(),
     );
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(true);
+    await showHalf(view, "Manuscript");
     await follow(view, "Open questions", ".rail");
     expect(title(view)).toBe("Open questions");
     expect(workspace()?.hasAttribute("data-rail-open")).toBe(false);

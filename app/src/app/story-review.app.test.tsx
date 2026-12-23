@@ -41,7 +41,8 @@ async function until(check: () => boolean) {
 }
 function button(view: ParentNode, text: string) {
   const found = [...view.querySelectorAll<HTMLButtonElement>("button")].find(
-    (b) => b.textContent?.trim() === text,
+    (b) =>
+      b.textContent?.trim() === text || b.getAttribute("aria-label") === text,
   );
   if (!found) throw Error(`Missing button: ${text}`);
   return found;
@@ -547,7 +548,7 @@ for (const timing of ["before", "during"] as const)
         from: { version: "main" },
       })
     )._unsafeUnwrap();
-    await click(f.view, "Versions Main");
+    await click(f.view, "Versions, Main");
     await until(() =>
       Boolean(document.querySelector(".versions-dialog .versions-body")),
     );

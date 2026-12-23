@@ -5,6 +5,7 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  label,
 }: {
   options: readonly {
     readonly value: T;
@@ -13,10 +14,15 @@ export function Segmented<T extends string>({
   }[];
   value: T;
   onChange: (value: T) => void;
+  /** What is being chosen, when no label beside it says so. */
+  label?: string;
 }) {
   const name = useId();
   return (
-    <div className="segmented">
+    <div
+      className="segmented"
+      {...(label ? { role: "radiogroup", "aria-label": label } : {})}
+    >
       {options.map((option) => (
         <label
           key={option.value}

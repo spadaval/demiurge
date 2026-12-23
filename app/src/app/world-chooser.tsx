@@ -37,7 +37,6 @@ export function WorldSwitcher() {
   if (!worlds)
     return (
       <span className="rail-world">
-        <Emblem size={20} />
         <span className="rail-title">{name}</span>
       </span>
     );
@@ -85,7 +84,6 @@ export function WorldSwitcher() {
         aria-expanded={menu.isOpen}
         onClick={(event) => void show(event.currentTarget)}
       >
-        <Emblem size={20} />
         <span className="rail-title">{name}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>

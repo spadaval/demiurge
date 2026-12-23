@@ -649,7 +649,11 @@ test("opening the same result in its pane adds no duplicate tab or history entry
 for (const width of [320, 860, 1400])
   test(`${width}px: labelled touch entry, drawer, keyboard traversal and cancel focus`, async () => {
     const f = await fixture({ width });
-    const trigger = button(f.view, "Find");
+    // The pane's: the sidebar's may be in a closed drawer.
+    const trigger = button(
+      required(f.view.querySelector<HTMLElement>(".masthead") ?? undefined),
+      "Find",
+    );
     await act(async () => {
       trigger.focus();
       trigger.click();

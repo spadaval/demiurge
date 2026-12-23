@@ -390,13 +390,13 @@ async function mount(f: Fixture) {
 }
 async function click(scope: ParentNode, text: string) {
   const button = [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
-    (b) => b.textContent?.trim() === text,
+    (b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim() === text,
   );
   if (!button) throw new Error(`Missing ${text}`);
   await act(async () => button.click());
 }
 async function openVersions(container: HTMLElement) {
-  await click(container, "Versions Main");
+  await click(container, "Versions, Main");
   await until(
     () => !!document.querySelector(".versions-dialog .versions-body"),
   );

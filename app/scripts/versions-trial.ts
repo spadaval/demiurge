@@ -117,7 +117,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     expect("no error", alert === null, alert);
   };
-  const ready = `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`;
+  const ready = `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`;
   const load = async () => {
     await page.until(ready, "the app");
     await page.evaluate(`${inPage}; true`);

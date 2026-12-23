@@ -20,6 +20,26 @@ export function railLines(view: ParentNode, tree?: string): string[] {
   });
 }
 
+/** Switches the sidebar to its Manuscript or its World, as a click does. */
+export const showHalf = (view: ParentNode, half: "Manuscript" | "World") =>
+  act(async () =>
+    view
+      .querySelector<HTMLInputElement>(
+        `.rail-mode input[value="${half.toLowerCase()}"]`,
+      )
+      ?.click(),
+  );
+
+/** Opens the group the unused starter folders wait in. */
+export async function showEmptyFolders(view: ParentNode) {
+  await showHalf(view, "World");
+  const group = view.querySelector('[data-row="container:empty-folders"]');
+  if (group?.getAttribute("aria-expanded") === "false")
+    await act(async () =>
+      group.querySelector<HTMLElement>(".rail-fold")?.click(),
+    );
+}
+
 /** The row with this accessible name: "2.1 Storm" for a numbered scene. */
 export function railRow(view: ParentNode, name: string): HTMLElement {
   const found = railRows(view).find(
@@ -67,9 +87,10 @@ export async function rowMenu(
 }
 
 export async function openMenu(scope: ParentNode, label: string) {
-  const control = [
-    ...scope.querySelectorAll<HTMLButtonElement>("button[aria-label]"),
-  ].find((b) => b.getAttribute("aria-label")?.startsWith(label));
+  const control = [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) =>
+      (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(label),
+  );
   if (!control) throw new Error(`No control ${label}`);
   await act(async () => control.click());
 }
