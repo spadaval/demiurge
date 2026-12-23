@@ -59,7 +59,7 @@ Out of scope:
 - Sending history between devices. Sync isn't switched on yet (worldcrafter-zvj0).
 - Merging two versions of a world automatically.
 - Outside agents reaching a world through MCP. That is backlog item worldcrafter-76it.
-- Replacing the accept step in Scratchpad Process, Bookkeeping and story trees' saved proposals. Undo makes that possible, and it is a separate choice for Sumeet.
+- Replacing the accept step in Scratchpad Process and Bookkeeping. Undo makes that possible, and it is a separate choice for Sumeet. Story trees drop theirs in their own mission (worldcrafter-n5hu), once worldcrafter-cphx lands.
 
 Story trees (worldcrafter-n5hu) can carry on beside this. Its criterion 2 asks for a Git bundle round trip. Once worldcrafter-mnhn lands, a world file with its history takes that place.
 
@@ -71,7 +71,7 @@ The choices behind this are in [decisions.md](decisions.md), and what was checke
 
 Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives kept apart from it, and Git removed. The lead makes reversible engineering and layout decisions within `DESIGN.md`.
 
-Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Sumeet also settles the open question in decision 6 before worldcrafter-0e3x starts. Tests use simulated providers. No dev servers, watches or skipped checks.
+Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
 
 ## Plan responses
 

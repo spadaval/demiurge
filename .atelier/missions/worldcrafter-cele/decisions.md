@@ -52,7 +52,7 @@ Demiurge has one writer, one tab that saves, and permanent block IDs. Paragraph-
 
 **Decision:** naming a moment, starting another version from it, switching, comparing, archiving and restoring all stay, built on the log. The writer no longer makes checkpoints, because every moment is already recorded.
 
-**Open, for Sumeet to settle before worldcrafter-0e3x starts.** The planner proposes that "Propose to Main" goes. It is an approval step between a writer and themselves. **Use this version as Main** replaces it: one undoable change to Main, which says first how much Main has changed since the version began, and works even if it has. Main keeps its own conversations and gains the version's, and undoing it removes neither. Existing proposals keep their note as text on the version. If Sumeet would rather keep proposing, it carries over as it works today.
+**Decision:** "Propose to Main" goes. It is an approval step between a writer and themselves. **Use this version as Main** replaces it: one undoable change to Main, which says first how much Main has changed since the version began, and works even if it has. Main keeps its own conversations and gains the version's, and undoing it removes neither. Existing proposals keep their note as text on the version.
 
 Switching versions swaps the whole world, conversations included, as it does today. Requests and agent sessions stay (decision 4).
 
