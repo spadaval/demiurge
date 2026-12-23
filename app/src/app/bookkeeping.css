@@ -93,7 +93,7 @@
   font-size: var(--text-xs);
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .bookkeeping-toggle {
     min-height: 44px;
   }

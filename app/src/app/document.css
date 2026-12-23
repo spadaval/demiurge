@@ -78,6 +78,15 @@ input.title-field:focus-visible {
   background: var(--field);
 }
 
+/* On the title's line, as the sidebar and the tab have it. */
+.scene-number {
+  flex: none;
+  padding-right: 8px;
+  font: 400 var(--text-title) / 1.25 var(--font-prose);
+  letter-spacing: -0.01em;
+  color: var(--ink-3);
+}
+
 .document-menu {
   position: relative;
   margin-top: 4px;
@@ -127,7 +136,6 @@ input.title-field:focus-visible {
     no-repeat;
 }
 
-.scene-number,
 .save-status {
   font: inherit;
   color: inherit;
@@ -1393,7 +1401,7 @@ div.writing-quote {
 }
 
 /* As tall as the ✕ beside it, whether or not it has actions of its own. */
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .tool-title {
     min-height: 44px;
   }
@@ -1466,7 +1474,8 @@ div.writing-quote {
     right: calc(50% - 16px);
   }
 
-  .title-field {
+  .title-field,
+  .scene-number {
     font-size: calc(var(--text-title) - 4px);
   }
 
@@ -1484,7 +1493,7 @@ div.writing-quote {
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   /* The line keeps its height; a finger's 44px reach past it. */
   .writing-count > summary {
     position: relative;

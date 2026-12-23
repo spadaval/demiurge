@@ -44,6 +44,20 @@ export function TimelinePage() {
       ]
         .filter(Boolean)
         .join(" · ")}
+      after={
+        story.counts.length > 0 && (
+          <section aria-labelledby="timeline-quantities">
+            <h2 id="timeline-quantities" className="section-title">
+              Quantities
+            </h2>
+            <ul className="rows">
+              {story.counts.map((c) => (
+                <Quantity key={c.id} count={c} />
+              ))}
+            </ul>
+          </section>
+        )
+      }
     >
       {placed.length > 0 && (
         <ol className="timeline" aria-label="Events in order">
@@ -87,18 +101,6 @@ export function TimelinePage() {
           <ul className="rows">
             {unplaced.map((row) => (
               <EventItem key={row.event.id} row={row} year={null} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {story.counts.length > 0 && (
-        <section aria-labelledby="timeline-quantities">
-          <h2 id="timeline-quantities" className="section-title">
-            Quantities
-          </h2>
-          <ul className="rows">
-            {story.counts.map((c) => (
-              <Quantity key={c.id} count={c} />
             ))}
           </ul>
         </section>

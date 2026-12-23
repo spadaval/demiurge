@@ -484,7 +484,8 @@ A story tree is for trying ideas that are not canon. It is an outline of pieces 
 
 ### Touch, keyboard and screen readers
 
-- Targets are 44px and field text 16px only under `any-pointer: coarse`. With a mouse, controls stay compact. The larger text stops iOS from zooming into a field.
+- Targets are 44px and field text 16px only under `pointer: coarse`, when touch is the main way to point. A laptop that also has a touchscreen (`any-pointer`) is used with its trackpad, so it stays compact. The larger text stops iOS from zooming into a field.
+- The way to add to a list is its last row (`.add-row`), where the new one will appear, not a button in the page's corner.
 - What shows on hover must also show on focus, and stay visible with a coarse pointer.
 - When something closes or disappears, put focus back on what opened it, or on the nearest thing left. `focus-keeper.ts` does the second when nothing else has.
 - An action that opens somewhere to type puts the caret there, so the next words can't land in the prose.

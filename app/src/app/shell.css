@@ -422,7 +422,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   background: var(--scrim);
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .rail {
     --row: 44px;
     font-size: var(--text-base);

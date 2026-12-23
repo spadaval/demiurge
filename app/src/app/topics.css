@@ -397,7 +397,7 @@
 
 /* ── Touch ────────────────────────────────────────────────────────────── */
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .topic-row-end {
     grid-auto-flow: column;
   }

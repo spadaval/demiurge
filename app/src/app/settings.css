@@ -691,7 +691,7 @@ textarea.settings-code {
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .model-sources > button,
   .settings-index-link {
     min-height: 44px;

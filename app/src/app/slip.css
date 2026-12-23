@@ -516,7 +516,7 @@
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   :is(.request-slip, .agent-slip, .context-viewer) :is(summary, .button),
   .context-viewer-cards > li:not(:has(> details)),
   .request-slip-stale button,

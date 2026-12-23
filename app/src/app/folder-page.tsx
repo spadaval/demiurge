@@ -226,16 +226,7 @@ export function FolderPage({
       )}
       {retry || (
         <section aria-label="Folder contents">
-          <h2 className="section-title">
-            Contents
-            {!workspace.readOnly && (
-              <MenuButton
-                label={`New in ${folder.name}`}
-                icon={Plus}
-                items={() => newItems({ kind: "folder", id })}
-              />
-            )}
-          </h2>
+          <h2 className="section-title">Contents</h2>
           {total === 0 ? (
             <p className="empty">Nothing is filed here yet.</p>
           ) : (
@@ -278,6 +269,16 @@ export function FolderPage({
                 );
               })}
             </ul>
+          )}
+          {!workspace.readOnly && (
+            <MenuButton
+              label={`New in ${folder.name}`}
+              icon={Plus}
+              className="add-row"
+              items={() => newItems({ kind: "folder", id })}
+            >
+              New
+            </MenuButton>
           )}
         </section>
       )}

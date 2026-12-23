@@ -151,7 +151,7 @@
   opacity: 0;
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .row-actions {
     opacity: 1;
   }
@@ -197,7 +197,7 @@
   width: auto;
 }
 
-.report-head + .edit-form {
+.report-head ~ .edit-form {
   margin-bottom: 16px;
 }
 
@@ -291,7 +291,7 @@
 
 /* ── Planning pages ───────────────────────────────────────────────────── */
 
-.report-head button[aria-disabled="true"],
+.page-sheet .add-row[aria-disabled="true"],
 .report-start button[aria-disabled="true"] {
   cursor: wait;
   opacity: 0.6;

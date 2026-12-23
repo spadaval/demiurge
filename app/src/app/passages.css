@@ -178,7 +178,7 @@ button.passages-excerpt:hover {
   margin-top: 12px;
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .passages-anchored .icon-button {
     opacity: 1;
   }

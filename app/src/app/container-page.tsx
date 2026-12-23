@@ -248,13 +248,6 @@ export function ContainerPage({
         <section aria-label={`${kind} contents`}>
           <h2 className="section-title">
             {kind === "book" ? "Contents" : "Scenes"}
-            {!homeless && newItems({ kind, id }).length > 0 && (
-              <MenuButton
-                label={`New in ${name}`}
-                icon={Plus}
-                items={() => newItems({ kind, id })}
-              />
-            )}
           </h2>
           {view?.ungrouped && (
             <p className="page-note">
@@ -270,6 +263,16 @@ export function ContainerPage({
             </p>
           ) : (
             <Contents entries={entries} />
+          )}
+          {!homeless && newItems({ kind, id }).length > 0 && (
+            <MenuButton
+              label={`New in ${name}`}
+              icon={Plus}
+              className="add-row"
+              items={() => newItems({ kind, id })}
+            >
+              New
+            </MenuButton>
           )}
         </section>
       )}

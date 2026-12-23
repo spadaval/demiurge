@@ -105,7 +105,7 @@
   color: var(--ink-3);
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .comparison-whitespace,
   :is(.text-comparison, .writing-comparison) summary {
     min-height: 44px;

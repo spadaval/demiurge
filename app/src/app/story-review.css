@@ -130,7 +130,7 @@
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   :is(.story-review, .saved-reviews, .review-list) :is(button, summary) {
     min-height: 44px;
   }

@@ -799,7 +799,7 @@ button.tree-row-fold:hover {
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .story-tree {
     --toolbar: 52px;
   }

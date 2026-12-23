@@ -173,11 +173,6 @@ function DocumentView({ session }: { session: DocumentSession }) {
         head={
           <div className="document-head">
             <div className="document-title">
-              <TitleField session={session} readOnly={readOnly} />
-              {/* Kept while held, so its confirmation can report a rollback. */}
-              <DocumentMenu documentId={session.documentId} />
-            </div>
-            <div className="page-meta document-meta">
               {scene && (
                 <span
                   className="scene-number"
@@ -186,6 +181,11 @@ function DocumentView({ session }: { session: DocumentSession }) {
                   {scene.position}
                 </span>
               )}
+              <TitleField session={session} readOnly={readOnly} />
+              {/* Kept while held, so its confirmation can report a rollback. */}
+              <DocumentMenu documentId={session.documentId} />
+            </div>
+            <div className="page-meta document-meta">
               <StoryTimeStamp active={session.documentId} />
               <SceneWritingCount documentId={session.documentId} />
               <SaveStatusLine session={session} />

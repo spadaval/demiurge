@@ -54,17 +54,19 @@ export function QuestionsPage() {
       meta={[tally("open"), tally("answered"), tally("left open")]
         .filter(Boolean)
         .join(" · ")}
+      after={
+        leftOpen.length > 0 && (
+          <section aria-labelledby="questions-left-open">
+            <h2 id="questions-left-open" className="section-title">
+              Left open
+            </h2>
+            {list(leftOpen)}
+          </section>
+        )
+      }
     >
       {rest.length > 0 && (
         <section aria-label="Questions">{list(rest)}</section>
-      )}
-      {leftOpen.length > 0 && (
-        <section aria-labelledby="questions-left-open">
-          <h2 id="questions-left-open" className="section-title">
-            Left open
-          </h2>
-          {list(leftOpen)}
-        </section>
       )}
     </PlanningPage>
   );
@@ -75,28 +77,12 @@ function Question({ question: q }: { question: OpenQuestion }) {
   const { writable, pending } = useBibleEdits();
   const menu = useRecordMenu();
   const forms = useForms(`question:${q.id}`);
+  const adding = forms.open("answer");
   const subject: Ref = { kind: "openQuestion", id: q.id };
   return (
     <li className="question">
       <ul className="record-rows">
-        <ActionRow
-          name={q.question}
-          items={() => menu(subject, { at: "row" })}
-          actions={
-            writable && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Add an answer to ${quoted(story, subject)}`}
-                title="Add an answer"
-                disabled={pending}
-                onClick={() => forms.show("answer")}
-              >
-                <Plus size={16} aria-hidden="true" />
-              </button>
-            )
-          }
-        >
+        <ActionRow name={q.question} items={() => menu(subject, { at: "row" })}>
           <div className="row-body">
             <RecordRef subject={subject} className="row-link" />
             {q.leftOpen !== undefined && (
@@ -106,7 +92,19 @@ function Question({ question: q }: { question: OpenQuestion }) {
           <span className="row-note row-end">{questionStatus(story, q)}</span>
         </ActionRow>
       </ul>
-      <Candidates question={q} adding={forms.open("answer")} />
+      <Candidates question={q} adding={adding} />
+      {writable && !adding && (
+        <button
+          type="button"
+          className="add-row"
+          aria-label={`Add an answer to ${quoted(story, subject)}`}
+          disabled={pending}
+          onClick={() => forms.show("answer")}
+        >
+          <Plus size={16} aria-hidden="true" />
+          Add an answer
+        </button>
+      )}
       <Superseded question={q} />
     </li>
   );

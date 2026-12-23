@@ -420,7 +420,7 @@ export function MenuButton({
       <button
         type="button"
         className={className}
-        aria-label={children ? undefined : label}
+        aria-label={label}
         title={children ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={menu.isOpen}

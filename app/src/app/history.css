@@ -250,7 +250,7 @@
   }
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .history-version {
     min-height: 44px;
   }

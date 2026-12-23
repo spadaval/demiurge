@@ -117,7 +117,7 @@
   font: 500 var(--text-title) / 1.25 var(--font-prose);
 }
 
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .world-row {
     min-height: 48px;
   }

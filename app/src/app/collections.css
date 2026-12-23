@@ -195,7 +195,7 @@
 }
 
 /* Out of the way until the row is in use, but still there for the keyboard. */
-@media not (any-pointer: coarse) {
+@media not (pointer: coarse) {
   .object-row > .icon-button,
   .object-action {
     opacity: 0;

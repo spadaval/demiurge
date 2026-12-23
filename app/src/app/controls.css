@@ -8,6 +8,7 @@
  *   .button-danger          destroys something: ghost, in the danger hue
  *   .button-small           28px, beside dense rows
  *   .icon-button            a square ghost with an aria-label and a title
+ *   .add-row                adds to the list it ends
  *   .text-action            an action inside a sentence or a metadata line
  *   .field                  a label above its control, a hint below
  *   .field-problem          why its value was refused, under the control
@@ -129,6 +130,41 @@
   color: var(--ink-3);
   opacity: 0.45;
   cursor: default;
+}
+
+/* The way to add to a list, at its end, where the new one will be. */
+.add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  height: var(--control);
+  /* The icon stands on the text's edge; its hover hangs outside it. */
+  margin: 4px 0 0 -8px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background-color var(--fade) var(--ease-out);
+}
+
+.add-row > svg {
+  flex: none;
+}
+
+.add-row:hover:not(:disabled),
+.add-row[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.add-row:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .text-action {
@@ -664,7 +700,7 @@ textarea[aria-invalid="true"],
 /* ── Touch ────────────────────────────────────────────────────────────── */
 
 /* Fingers get 44px; a mouse never pays for it. */
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   .button,
   .menu-item,
   .segmented > label,

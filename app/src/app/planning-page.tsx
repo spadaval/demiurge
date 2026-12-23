@@ -1,7 +1,8 @@
 /**
  * The frame of the World's planning pages (Scene order, Timeline, Cast, Open
- * questions, Contradictions): a title, one line of counts, one action, and a
- * drawing with a prompt while there is nothing to list.
+ * questions, Contradictions): a title, one line of counts, the list with the
+ * way to add to it at its end, and a drawing with a prompt while there is
+ * nothing to list.
  */
 
 import { Plus } from "lucide-react";
@@ -44,12 +45,16 @@ export function PlanningPage({
   empty,
   meta,
   children,
+  after,
 }: {
   view: InspectorView;
   empty: boolean;
   /** The counts, under the title. */
   meta: ReactNode;
+  /** The list a new one joins, which ends with the way to add it. */
   children: ReactNode;
+  /** What follows that list. */
+  after?: ReactNode;
 }) {
   const { writable, pending } = useBibleEdits();
   const { articles, manuscript } = useServices();
@@ -66,7 +71,7 @@ export function PlanningPage({
   const action = writable && !adding && (empty || view !== "reader-order") && (
     <button
       type="button"
-      className={empty ? "button button-primary" : "button"}
+      className={empty ? "button button-primary" : "add-row"}
       disabled={pending}
       aria-disabled={waiting || undefined}
       onClick={(event) => {
@@ -104,7 +109,6 @@ export function PlanningPage({
     <>
       <header className="page-head report-head">
         <h1 className="page-title sheet-title">{viewTitle(view)}</h1>
-        {!empty && action}
         {!empty && <p className="page-meta report-summary">{meta}</p>}
       </header>
       {view === "cast" && <ArticleCreationProblem />}
@@ -116,8 +120,9 @@ export function PlanningPage({
         </div>
       ) : (
         <>
-          {form}
           {children}
+          {form || action}
+          {after}
         </>
       )}
     </>

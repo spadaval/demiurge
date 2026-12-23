@@ -62,29 +62,33 @@ export function CastPage() {
       ]
         .filter(Boolean)
         .join(" · ")}
+      after={
+        <>
+          {groups.length > 0 && (
+            <section aria-labelledby="cast-organizations">
+              <h2 id="cast-organizations" className="section-title">
+                Organizations
+              </h2>
+              {cast(groups)}
+            </section>
+          )}
+          {orphans.length > 0 && (
+            <section aria-labelledby="cast-orphans">
+              <h2 id="cast-orphans" className="section-title">
+                Nobody’s yet
+              </h2>
+              <ul className="rows motivations">
+                {orphans.map((d) => (
+                  <Motivation key={d.id} drive={d} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      }
     >
       {people.length > 0 && (
         <section aria-label="People">{cast(people)}</section>
-      )}
-      {groups.length > 0 && (
-        <section aria-labelledby="cast-organizations">
-          <h2 id="cast-organizations" className="section-title">
-            Organizations
-          </h2>
-          {cast(groups)}
-        </section>
-      )}
-      {orphans.length > 0 && (
-        <section aria-labelledby="cast-orphans">
-          <h2 id="cast-orphans" className="section-title">
-            Nobody’s yet
-          </h2>
-          <ul className="rows motivations">
-            {orphans.map((d) => (
-              <Motivation key={d.id} drive={d} />
-            ))}
-          </ul>
-        </section>
       )}
     </PlanningPage>
   );
@@ -104,20 +108,6 @@ function Person({ actor: a }: { actor: Actor }) {
           name={a.name}
           items={() => menu(actor(a.id), { at: "row" })}
           className="record-row person-head"
-          actions={
-            writable && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={`Add motivation for ${a.name}`}
-                title="Add motivation"
-                disabled={pending}
-                onClick={() => forms.show("drive")}
-              >
-                <Plus size={16} aria-hidden="true" />
-              </button>
-            )
-          }
         >
           <RecordRef subject={actor(a.id)} className="row-link" />
           {a.summary && <span className="row-note">{a.summary}</span>}
@@ -134,6 +124,18 @@ function Person({ actor: a }: { actor: Actor }) {
             </li>
           )}
         </ul>
+      )}
+      {writable && !adding && (
+        <button
+          type="button"
+          className="add-row"
+          aria-label={`Add motivation for ${a.name}`}
+          disabled={pending}
+          onClick={() => forms.show("drive")}
+        >
+          <Plus size={16} aria-hidden="true" />
+          Add motivation
+        </button>
       )}
     </li>
   );
