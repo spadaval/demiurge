@@ -1,0 +1,1198 @@
+/*
+ * The World's pages: planning, articles and records (inspector.tsx). They
+ * stand on `.page-sheet` from controls.css; this file has the one kind of row
+ * their lists share, then what each page adds.
+ */
+
+/* ── The page ─────────────────────────────────────────────────────────── */
+
+.inspector-sheet:not(.sheet) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.ref-removed,
+.gap {
+  color: var(--ink-3);
+}
+
+.record-notice {
+  flex-basis: 100%;
+  margin-top: 16px;
+  font-size: var(--text-base);
+  color: var(--ink-2);
+}
+
+.record-problem {
+  flex-basis: 100%;
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+
+.former-summary,
+.unfinished-summary {
+  padding-bottom: 0;
+}
+
+/* A list keeps the name first and its actions out of the way until the row
+   is under the pointer or holds the focus. */
+.record-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-row {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+}
+
+/* The wash reaches past the text without moving the text's own edge. */
+.record-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: var(--radius);
+}
+
+.inspector-sheet:not(.sheet) .record-row {
+  z-index: 0;
+}
+
+.record-row:is(:hover, :focus-within):has(.row-actions)::before {
+  background: rgb(255 255 255 / 0.03);
+}
+
+.row-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row-link {
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.row-link:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.row-line {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.row-note {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+/* Links inside quiet text stay quiet until pointed at. */
+:is(.row-line, .row-note) .ref {
+  text-decoration-color: transparent;
+  color: var(--ink-2);
+}
+
+:is(.row-line, .row-note) .ref:hover {
+  text-decoration-color: currentColor;
+  color: var(--ink);
+}
+
+:is(.row-line, .row-note) .row-warning,
+.row-warning {
+  color: var(--warn);
+}
+
+.row-value {
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  height: 21px;
+  align-items: center;
+  margin-left: auto;
+  opacity: 0;
+}
+
+.record-row:is(:hover, :focus-within) .row-actions,
+.row-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+/* A quiet word at the row's end keeps the edge, and gives it up to the
+   actions while they show. */
+.record-row > .row-end ~ .row-actions {
+  position: absolute;
+  right: 0;
+}
+
+.record-row:is(:hover, :focus-within) > .row-end {
+  opacity: 0;
+}
+
+@media (pointer: coarse) {
+  .row-actions {
+    opacity: 1;
+  }
+
+  .record-row > .row-end ~ .row-actions {
+    position: static;
+  }
+
+  .record-row:is(:hover, :focus-within) > .row-end {
+    opacity: 1;
+  }
+}
+
+/* Hung in the page's margin, as a year is on the Timeline. */
+.row-number,
+.timeline-year {
+  position: absolute;
+  right: calc(100% + 16px);
+  font-size: var(--text-sm);
+  line-height: 21px;
+  white-space: nowrap;
+}
+
+.row-number {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* ── Forms ────────────────────────────────────────────────────────────── */
+
+.edit-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: var(--prose-width);
+  padding: 4px 0;
+}
+
+.edit-form input {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+.report-head ~ .edit-form {
+  margin-bottom: 16px;
+}
+
+.count-form {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.record-text {
+  display: block;
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ── The last edit ────────────────────────────────────────────────────── */
+
+.edit-report-place {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: auto;
+  padding-inline: var(--margin-width);
+  pointer-events: none;
+}
+
+.edit-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 16px;
+  width: fit-content;
+  min-width: min(320px, 100%);
+  max-width: var(--prose-width);
+  max-height: 40vh;
+  margin-bottom: 24px;
+  padding: 8px 8px 8px 16px;
+  overflow-y: auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+
+.edit-report-head {
+  padding: 4px 0;
+  color: var(--ink);
+}
+
+.edit-report[data-error] .edit-report-head {
+  color: var(--danger);
+}
+
+.edit-report-lines,
+.edit-report-unread {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px 8px 8px 0;
+  list-style: none;
+}
+
+.edit-report-lines > li + li {
+  margin-top: 8px;
+}
+
+.edit-report-suspects {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edit-report-more {
+  display: block;
+  margin-top: 8px;
+  color: var(--ink-3);
+}
+
+.touch-how {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* ── Planning pages ───────────────────────────────────────────────────── */
+
+.page-sheet .add-row[aria-disabled="true"],
+.report-start button[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.report-start {
+  display: grid;
+  justify-items: start;
+  gap: 24px;
+  padding-top: 32px;
+}
+
+.report-start > p {
+  font: 400 var(--text-lg) / 1.4 var(--font-prose);
+  color: var(--ink-2);
+}
+
+.report-start > .button {
+  padding: 0 12px;
+  font-size: var(--text-sm);
+}
+
+.report-start .edit-form {
+  max-width: 480px;
+}
+
+.report-mark {
+  display: block;
+  margin: 0;
+  color: var(--brass);
+  opacity: 0.75;
+}
+
+/* Cast: a name, and under it what they want. */
+.person,
+.question {
+  padding: 8px 0;
+}
+
+.person > .record-rows > .record-row {
+  padding-block: 4px;
+}
+
+.person-head .row-link {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.person-head .row-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.motivations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.motivation {
+  padding-block: 4px;
+}
+
+.motivation .row-link {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.motivations.rows > .motivation {
+  padding-block: 8px;
+}
+
+/* Open questions: the answers under each, one mark apiece. */
+.candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question > .record-rows > .record-row {
+  padding-block: 4px;
+}
+
+.candidate {
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.candidate .row-link {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.candidate[data-candidate="chosen"] .row-link {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.candidate[data-candidate="rejected"] .row-link {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-3);
+  color: var(--ink-3);
+}
+
+.candidate-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: flex-start;
+  width: 21px;
+  height: 21px;
+  margin-left: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+}
+
+.candidate[data-candidate="chosen"] .candidate-mark {
+  color: var(--good);
+}
+
+button.candidate-mark {
+  cursor: pointer;
+}
+
+button.candidate-mark > svg {
+  grid-area: 1 / 1;
+}
+
+button.candidate-mark > svg + svg {
+  scale: 0.65;
+  opacity: 0;
+}
+
+button.candidate-mark:is(:hover, :focus-visible) {
+  color: var(--ink);
+}
+
+button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
+  opacity: 1;
+}
+
+.superseded {
+  padding: 4px 0;
+  font-size: var(--text-sm);
+}
+
+.superseded summary {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.superseded ul {
+  margin: 4px 0 0;
+  padding: 0 0 0 28px;
+  list-style: none;
+  color: var(--ink-2);
+}
+
+/* Timeline: a line down the margin's edge, a point for each event. */
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline-event {
+  min-height: 56px;
+}
+
+.timeline-year {
+  right: calc(100% + 36px);
+  font-weight: 500;
+}
+
+.timeline-event .row-body::before,
+.timeline-event .row-body::after,
+.timeline-gap::before {
+  content: "";
+  position: absolute;
+}
+
+.timeline-event .row-body::before {
+  inset: 0 auto 0 -20px;
+  width: 1px;
+  background: var(--rule-strong);
+}
+
+.timeline-event:first-child .row-body::before {
+  top: 18px;
+}
+
+.timeline-event:last-child .row-body::before {
+  bottom: calc(100% - 18px);
+}
+
+.timeline-event .row-body::after {
+  top: 14px;
+  left: -24px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--time);
+  box-shadow: 0 0 0 4px var(--ground);
+}
+
+.timeline-gap {
+  position: relative;
+  padding: 12px 0;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.timeline-gap::before {
+  inset: 0 auto 0 -20px;
+  border-left: 1px dashed var(--rule-strong);
+}
+
+/* Scene order: rows and the graph share one grid of row heights. */
+.scene-order {
+  --graph: 0px;
+  position: relative;
+}
+
+.scene-order[data-graph] {
+  --graph: 45%;
+  /* The years stand above the first row. */
+  margin-top: 40px;
+}
+
+.scene-order-row {
+  align-items: center;
+  height: var(--row);
+  padding-block: 0;
+  padding-right: calc(var(--graph) + 16px);
+}
+
+.scene-order-row .row-actions {
+  align-self: center;
+}
+
+.scene-order-row > .row-end ~ .row-actions {
+  right: calc(var(--graph) + 8px);
+}
+
+.scene-order-row .row-number,
+.article-scenes .row-number {
+  line-height: inherit;
+}
+
+.scene-order-row .row-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-place {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+.scene-order-row[draggable="true"] {
+  cursor: grab;
+}
+
+.scene-order-row[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.scene-order-row[data-drop="before"]::after {
+  top: -1px;
+}
+
+.scene-order-row[data-drop="after"]::after {
+  bottom: -1px;
+}
+
+.chronology {
+  position: absolute;
+  inset: 0 24px 0 auto;
+  width: calc(var(--graph) - 48px);
+  pointer-events: none;
+}
+
+.chronology svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.chronology-axis {
+  position: absolute;
+  inset: -22px 0 auto;
+  height: 18px;
+  font-size: var(--text-xs);
+}
+
+.chronology-axis > span {
+  position: absolute;
+  translate: -50%;
+  white-space: nowrap;
+}
+
+.chronology-tick {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.chronology-line {
+  fill: none;
+  stroke: var(--time);
+  stroke-width: 1.5;
+  opacity: 0.55;
+  vector-effect: non-scaling-stroke;
+}
+
+.chronology-point {
+  fill: var(--time);
+  stroke: var(--ground);
+  stroke-width: 3;
+  paint-order: stroke;
+}
+
+.chronology-point[data-flashback] {
+  fill: var(--ground);
+  stroke: var(--time);
+  stroke-width: 2;
+  paint-order: normal;
+}
+
+/* ── A record ─────────────────────────────────────────────────────────── */
+
+.page-title[data-sentence] {
+  font-size: var(--text-lg);
+  line-height: 1.45;
+}
+
+.record > .page-head {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+/* On the title's own line, however many it runs to. */
+:is(.record, .article-page) .page-head > .icon-button {
+  margin: 5px 0 0 -8px;
+}
+
+.record > .page-head > .button {
+  margin-top: 3px;
+}
+
+.page-title[data-sentence] ~ .icon-button {
+  margin-top: 1px;
+}
+
+.record-lede {
+  margin-bottom: 16px;
+}
+
+/* Fields and the touches under them line up on one column of names. */
+.record .properties {
+  grid-template-columns: 128px minmax(0, 1fr);
+}
+
+.record .properties > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  margin: 0;
+}
+
+.record .properties dt {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.record .properties dd {
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.record .properties .ref {
+  text-decoration-color: transparent;
+}
+
+.record .properties .ref:hover {
+  text-decoration-color: currentColor;
+}
+
+.record .properties .record-text {
+  margin-block: -6px;
+  font-size: var(--text-sm);
+}
+
+.property-ref + .property-ref::before {
+  content: ", ";
+}
+
+/* A choice set among plain values: its box shows only in use. */
+.property-select {
+  width: auto;
+  max-width: 100%;
+  margin: -6px 0 -6px -9px;
+  border-color: transparent;
+  background-color: transparent;
+  field-sizing: content;
+}
+
+.property-select:hover:not(:disabled) {
+  background-color: var(--raised);
+}
+
+.record-fields .actions {
+  margin-top: 24px;
+}
+
+.record-fields .candidates {
+  margin-top: 16px;
+}
+
+.touch-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.touch-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.record .touch-group {
+  margin-bottom: 8px;
+}
+
+.record-gaps .gap {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.record-gaps .record-row {
+  padding-block: 4px;
+}
+
+.gap-kept .gap {
+  font-style: italic;
+}
+
+.record-checks {
+  margin-top: 32px;
+}
+
+/* One of the page's sections, folded. */
+.record-checks > .scene-check > summary {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.record-checks > * {
+  margin: 0;
+  border: 0;
+}
+
+.record-talk {
+  margin: 32px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.record-talk .record-field {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 24px;
+  margin: 0;
+}
+
+.record-talk :is(dt, dd) {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.record-talk button {
+  text-align: left;
+}
+
+.record-talk dt {
+  color: var(--ink-3);
+}
+
+.record-talk .record-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* ── An article ───────────────────────────────────────────────────────── */
+
+/* The writing, and beside it what the story holds. The last row takes any
+   height the side column needs beyond the writing's own. */
+.article-page {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, var(--prose-width))
+    minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  max-width: none;
+  padding-inline: 0;
+}
+
+.article-page > .article-head,
+.article-page > .article-prose,
+.article-page > .article-foot {
+  grid-column: 2;
+  grid-row: auto;
+  min-width: 0;
+}
+
+.article-page .page-head {
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+/* The name, set as the page's title and written in place. */
+.article-title {
+  width: auto;
+  min-height: 0;
+  margin: -1px -9px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: none;
+  text-overflow: ellipsis;
+}
+
+.article-title:hover:where(:not(:read-only)) {
+  background: var(--raised);
+}
+
+.article-title:focus-visible {
+  border-color: transparent;
+  background: var(--field);
+}
+
+.article-summary textarea {
+  width: calc(100% + 18px);
+  min-height: 0;
+  margin-inline: -9px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font: 400 var(--text-md) / 1.55 var(--font-apparatus);
+  color: var(--ink-2);
+  resize: none;
+}
+
+.article-summary textarea:hover:where(:not(:read-only)) {
+  background: var(--raised);
+}
+
+.article-summary textarea:focus-visible {
+  border-color: transparent;
+  background: var(--field);
+  color: var(--ink);
+}
+
+.article-page > .article-prose {
+  margin-top: 24px;
+}
+
+.article-foot > :first-child {
+  margin-top: 48px;
+}
+
+.article-scenes .record-row {
+  align-items: center;
+}
+
+.article-scenes .row-link {
+  flex: none;
+  max-width: 60%;
+}
+
+.article-role {
+  flex: 1;
+  min-width: 0;
+}
+
+.article-year {
+  font-size: var(--text-sm);
+}
+
+.infobox {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+  min-width: 0;
+  padding: 8px 24px 0 32px;
+  font-size: var(--text-sm);
+}
+
+.infobox-part + .infobox-part {
+  margin-top: 16px;
+}
+
+.infobox-title,
+.infobox .section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-sm);
+  margin: 0;
+  font: 600 var(--text-sm) / 1.4 var(--font-apparatus);
+  color: var(--ink-3);
+}
+
+.infobox .record-gaps {
+  margin-top: 16px;
+}
+
+.infobox .record-row {
+  gap: 4px;
+  padding-block: 4px;
+}
+
+.infobox .record-row::before {
+  inset-inline: -8px;
+}
+
+.infobox .row-link {
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.infobox .row-note {
+  display: block;
+  font-size: var(--text-xs);
+}
+
+/* Out of the text's way: it covers the end of the line only when shown. */
+.infobox .row-actions {
+  position: absolute;
+  top: 4px;
+  right: -6px;
+  height: 20px;
+}
+
+.infobox .record-row:is(:hover, :focus-within) .row-body {
+  padding-right: 24px;
+}
+
+.infobox-title > .icon-button {
+  margin-right: -6px;
+}
+
+.infobox .record-text {
+  font-size: var(--text-sm);
+}
+
+.infobox .edit-form input {
+  flex-basis: 100%;
+}
+
+.infobox .count-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 4px 0 8px;
+}
+
+/* ── Narrow pages ─────────────────────────────────────────────────────── */
+
+@container pane (max-width: 1079px) {
+  .article-page {
+    grid-template-columns: minmax(0, var(--prose-width));
+    grid-template-rows: none;
+    justify-content: center;
+    padding-inline: var(--margin-width);
+  }
+
+  .article-page > .article-head,
+  .article-page > .article-prose,
+  .article-page > .article-foot {
+    grid-column: 1;
+  }
+
+  /* Reading down: the writing, what the story holds, the manuscript. */
+  .infobox {
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 32px;
+    padding: 24px 0 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .infobox .record-row:is(:hover, :focus-within) .row-body {
+    padding-right: 0;
+  }
+
+  .infobox .row-actions {
+    position: static;
+  }
+
+  /* The margin is too thin to hang anything in. */
+  .row-number {
+    position: static;
+    flex: none;
+    width: 32px;
+  }
+
+  .timeline {
+    padding-left: 72px;
+  }
+}
+
+@container pane (max-width: 540px) {
+  /* The title keeps the line. Adding is a plus beside it. */
+  .report-head > .button {
+    aspect-ratio: 1;
+    padding: 0;
+  }
+
+  .report-head > .button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .record > .page-head > .page-meta {
+    order: 1;
+  }
+
+  .record > .page-head > .button {
+    order: 2;
+    margin-top: 12px;
+  }
+
+  .scene-order[data-graph] {
+    --graph: 38%;
+  }
+
+  .scene-order-row {
+    gap: 4px;
+    padding-right: calc(var(--graph) + 4px);
+  }
+
+  .chronology {
+    right: 12px;
+    width: calc(var(--graph) - 24px);
+  }
+
+  .row-place {
+    display: none;
+  }
+
+  .chronology-axis > span:not([data-edge]) {
+    display: none;
+  }
+
+  .count-form {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .count-form > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .record .properties,
+  .record-talk .record-field {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 8px 16px;
+  }
+
+  .article-scenes .record-row {
+    flex-wrap: wrap;
+  }
+
+  .article-scenes .row-link {
+    flex: 1;
+    max-width: none;
+  }
+
+  .article-role {
+    order: 5;
+    flex-basis: 100%;
+    padding-left: 44px;
+  }
+}
+
+/* ── Ledgers and sheet heads on pages not yet on `.page-sheet` ────────── */
+
+.sheet-title:not(.page-title) {
+  margin: 0;
+  font: 500 var(--text-lg) / 1.25 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.ledger {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  max-width: var(--wide-width);
+}
+
+.ledger-group {
+  margin-top: 24px;
+}
+
+.ledger-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--control-sm);
+  font: 600 var(--text-base) / 1.4 var(--font-apparatus);
+}
+
+.ledger-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ledger-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+}
+
+.ledger-row + .ledger-row {
+  border-top: 1px solid var(--rule);
+}
+
+.ledger-body {
+  min-width: 0;
+}
+
+.ledger-lead {
+  font-size: var(--text-base);
+}
+
+.ledger-line {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.ledger-meta {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+
+/* Keep composer, notices and lists in reading order. */
+.talk-page > .ledger {
+  grid-row: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container pane (max-width: 959px) {
+  .ledger {
+    grid-column: 1;
+  }
+
+  .ledger-row {
+    flex-wrap: wrap;
+    gap: 2px 16px;
+  }
+
+  .ledger-meta {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}

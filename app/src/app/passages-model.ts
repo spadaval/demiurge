@@ -48,11 +48,16 @@ export interface Beat {
   readonly purpose: string;
   readonly learns: string;
   readonly holdsBack: string;
+  /** The plan changed after its text was written, and nobody has said the
+   * text still fits. Absent otherwise. */
+  readonly outdated?: true;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
 export interface BeatInput {
+  /** A new one's, chosen before it is saved so that a retry is the same beat. */
+  readonly id?: string;
   readonly name: string;
   readonly summary?: string;
   readonly purpose?: string;
@@ -60,7 +65,9 @@ export interface BeatInput {
   readonly holdsBack?: string;
 }
 
-export type BeatPatch = Partial<BeatInput>;
+export type BeatPatch = Partial<Omit<BeatInput, "id">> & {
+  readonly outdated?: boolean;
+};
 
 /** Top-level block ID -> beat ID, or `null` when anchored to the document. */
 export type AnchorMap = Readonly<Record<string, string | null>>;
@@ -197,7 +204,7 @@ export function describePassageError(error: PassageError): string {
     case "not_found":
       return `Could not find ${error.entity} "${error.id}".`;
     case "storage":
-      return `Could not save passage data: ${error.message}`;
+      return `Not saved. ${error.message}`;
   }
 }
 
@@ -347,17 +354,23 @@ export function topBlockText(block: TopBlock): string {
 export const hasOriginal = (branch: PassageBranch): boolean =>
   branch.versions.some((version) => version.isOriginal);
 
-/** The branch whose live text is exactly AI segment `id`. */
-export const branchOfSegment = (
+/** The branch whose live text is exactly these top-level blocks. */
+export const branchOfBlocks = (
   branches: readonly PassageBranch[],
-  id: string,
+  ids: readonly string[],
 ): Extract<PassageBranch, { kind: "blocks" }> | undefined =>
   branches.find(
     (branch): branch is Extract<PassageBranch, { kind: "blocks" }> =>
       branch.kind === "blocks" &&
-      branch.scope.blockIds.length === 1 &&
-      branch.scope.blockIds[0] === id,
+      branch.scope.blockIds.length === ids.length &&
+      branch.scope.blockIds.every((id, i) => id === ids[i]),
   );
+
+/** The branch whose live text is exactly AI segment `id`. */
+export const branchOfSegment = (
+  branches: readonly PassageBranch[],
+  id: string,
+) => branchOfBlocks(branches, [id]);
 
 /** Plain text preview of a branch version. */
 export function versionPlainText(version: BranchVersion): string {
@@ -859,6 +872,7 @@ export function parseBeatsRecord(
       purpose,
       learns,
       holdsBack,
+      ...(item.outdated === true ? { outdated: true as const } : {}),
       createdAt,
       updatedAt,
     });

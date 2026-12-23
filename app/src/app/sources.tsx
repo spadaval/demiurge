@@ -1,9 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { textBlocks } from "~/editor/layer-plugin";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import type { SceneBacklinkKind } from "~/story/queries";
 import { formatRef } from "~/story/refs";
+import { numberedScene, storyNumbers } from "~/story/scene-numbers";
 import { sceneOfDocument } from "~/story/scenes";
 import { articleOfDocument } from "~/story/store";
 import type { Story } from "~/story/story";
@@ -13,11 +22,12 @@ import {
   type TextBlock,
 } from "~/talk/passage";
 import type { DocumentSession } from "~/workspace/document-session";
-import { useReloadGuard } from "~/workspace/reload-guard";
 import { selectedPassage } from "./anchored-talk";
-import { useOpenBeside } from "./beside";
-import { describeStorageError } from "./environment";
+import type { DocumentWork } from "./document-work";
+import { describeRefusal, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
+import { Segmented } from "./segmented";
 import {
   ARTICLE_LINK_LABELS,
   type ArticleLinkKind,
@@ -45,7 +55,7 @@ import {
   subscribeEditor,
   unlinkArticleCommands,
 } from "./sources-model";
-import { worldTab } from "./tab-routes";
+import { ToolTitle } from "./tool-panel";
 import "./sources.css";
 
 const BACKLINK_LABELS: Record<SceneBacklinkKind, string> = {
@@ -110,8 +120,21 @@ interface CitationDraft {
   readonly stance: CitationStance;
 }
 
+/** The citation being written, kept while its page is away. */
+const citationSlot = (work: DocumentWork, documentId: string) =>
+  work.slot<{
+    readonly opened: CitationDraft;
+    readonly draft: CitationDraft;
+  } | null>(documentId, "links", {
+    title: "Citation",
+    initial: () => null,
+    pending: (open) =>
+      open !== null &&
+      JSON.stringify(open.draft) !== JSON.stringify(open.opened),
+  });
+
 /**
- * Compact Night Edition apparatus for a document sheet (scene or World Wiki
+ * Compact apparatus for a document sheet (scene or World Wiki
  * article): manual scene ↔ Wiki linking with live backlinks, prose-detected
  * link suggestions (matching article names and aliases), and passage-attached
  * citations persisted via `StorageAdapter.annotations`.
@@ -120,7 +143,6 @@ export function Sources({ session }: { session: DocumentSession }) {
   const { bible, workspace, legacyAliases } = useServices();
   const bibleState = useStore(bible.state);
   const documents = useStore(workspace.documents);
-  const openBeside = useOpenBeside();
 
   const story = bibleState.kind === "ready" ? bibleState.story : null;
   const writable = !session.readOnly && !workspace.readOnly;
@@ -235,13 +257,7 @@ export function Sources({ session }: { session: DocumentSession }) {
         for (const command of commands) {
           const result = await bible.edit(command);
           if (result.isErr()) {
-            setProblem(
-              result.error.kind === "failure" ||
-                result.error.kind === "read_only" ||
-                result.error.kind === "not_found"
-                ? `Could not save link. ${describeStorageError(result.error)}`
-                : `Could not save link: ${result.error.message}`,
-            );
+            setProblem(`Could not save link. ${describeRefusal(result.error)}`);
             return false;
           }
           if (!result.value.ok) {
@@ -295,6 +311,7 @@ export function Sources({ session }: { session: DocumentSession }) {
     useState<ArticleLinkKind>("actor");
 
   const scenes = story?.scenes ?? [];
+  const numbers = story && storyNumbers(story).scenes;
   const chosenScene = scenes.find((s) => s.id === pickSceneId) ?? scenes[0];
   const articleKinds = article ? availableLinkKinds(article.ref.kind) : [];
   const effectiveSceneLinkKind: ArticleLinkKind =
@@ -329,20 +346,20 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   // ── Citation composer ──
-  const [draft, setDraft] = useState<CitationDraft | null>(null);
+  const { documentWork } = useServices();
+  const slot = citationSlot(documentWork, documentId);
+  const kept = slot.state;
+  const draft = useStore(kept)?.draft ?? null;
+  const setDraft = (next: CitationDraft | null) => {
+    const now = kept.get();
+    kept.set(next && { opened: now?.opened ?? next, draft: next });
+  };
   const [draftError, setDraftError] = useState<string | null>(null);
 
-  const [original, setOriginal] = useState<CitationDraft | null>(null);
   function startCitation(input: CitationDraft) {
-    setOriginal(input);
-    setDraft(input);
+    kept.set({ opened: input, draft: input });
     setDraftError(null);
   }
-  useReloadGuard(() =>
-    draft && JSON.stringify(draft) !== JSON.stringify(original)
-      ? "Save or cancel the citation in Links & citations before reloading."
-      : null,
-  );
 
   const openNewCitation = () => {
     const passage = snapshot.selection;
@@ -361,6 +378,11 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   const openEditCitation = (citation: Citation) => {
+    if (draft?.id === citation.id) return;
+    if (slot.pending()) {
+      setDraftError("Save or cancel this citation first.");
+      return;
+    }
     startCitation({
       id: citation.id,
       createdAt: citation.createdAt,
@@ -394,7 +416,7 @@ export function Sources({ session }: { session: DocumentSession }) {
       source = { kind: "url", url: normalized };
     } else if (draft.sourceMode === "internal") {
       if (draft.internalRef.trim() === "") {
-        setDraftError("Choose a Wiki article or scene.");
+        setDraftError("Choose an article or scene.");
         return;
       }
       source = { kind: "internal", ref: draft.internalRef };
@@ -435,16 +457,67 @@ export function Sources({ session }: { session: DocumentSession }) {
         );
         return;
       }
-      setDraft(null);
+      // Typed in while it saved, it stays, as a change to what is stored.
+      if (kept.get()?.draft === draft) setDraft(null);
+      else {
+        const now = kept.get();
+        if (now)
+          setDraft({
+            ...now.draft,
+            id: record.id,
+            createdAt: record.createdAt,
+          });
+      }
       await loadCitations();
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDeleteCitation = async (citationId: string) => {
+  // The selection toolbar's Cite opens this panel and asks for it.
+  const requested = useStore(documentWork.requested);
+  const form = useRef<HTMLFormElement>(null);
+  const citeNow = useRef(openNewCitation);
+  citeNow.current = openNewCitation;
+  const asked =
+    requested?.documentId === documentId &&
+    requested.tool === "links" &&
+    requested.action === "cite";
+  useEffect(() => {
+    if (!asked) return;
+    documentWork.requested.set(null);
+    // An unsaved citation is never replaced by a new one.
+    if (!citationSlot(documentWork, documentId).pending()) citeNow.current();
+    // Left in the prose, the next words typed would replace the passage.
+    requestAnimationFrame(() =>
+      form.current?.querySelector<HTMLElement>('input[name="title"]')?.focus(),
+    );
+  }, [asked, documentWork, documentId]);
+
+  const [removed, setRemoved] = useState<Citation | null>(null);
+  const restoreCitation = async (citation: Citation) => {
     setBusy(true);
     setProblem(null);
+    try {
+      const saved = await bible.edits.track(
+        saveDocumentCitation(bible.storage, citation),
+      );
+      if (saved.isErr())
+        return setProblem(
+          `Could not restore citation. ${describeStorageError(saved.error)}`,
+        );
+      setRemoved(null);
+      await loadCitations();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteCitation = async (citation: Citation) => {
+    const citationId = citation.id;
+    setBusy(true);
+    setProblem(null);
+    setRemoved(null);
     try {
       const deleted = await bible.edits.track(
         deleteDocumentCitation(bible.storage, citationId),
@@ -456,31 +529,89 @@ export function Sources({ session }: { session: DocumentSession }) {
         return;
       }
       if (draft?.id === citationId) setDraft(null);
+      setRemoved(citation);
       await loadCitations();
     } finally {
       setBusy(false);
     }
   };
 
-  const openDocumentOrRecord = (
-    docId: string | undefined,
-    refKey: string,
-    beside: boolean,
+  const menu = useMenu();
+  /** What a linked thing's row offers, from its "⋯" or a right-click. */
+  const linkMenu = (unlink: () => void) => (): MenuItem[] => [
+    { label: "Unlink", icon: Unlink, disabled: busy, run: unlink },
+  ];
+  const row = (
+    key: string,
+    name: string,
+    link: ReactNode,
+    meta: ReactNode,
+    unlink?: () => void,
+    action?: ReactNode,
   ) => {
-    const hasDoc =
-      docId !== undefined && documents.some((doc) => doc.id === docId);
-    const tab = hasDoc ? docId : worldTab(refKey);
-    openBeside(tab, !beside);
+    const items = unlink && writable ? linkMenu(unlink) : null;
+    return (
+      <li
+        key={key}
+        className="tool-row"
+        {...(items ? menu.context(name, items) : {})}
+      >
+        <span className="tool-row-main sources-row-main">
+          {link}
+          <small>{meta}</small>
+        </span>
+        {action}
+        {items && <MenuButton label={`Actions for ${name}`} items={items} />}
+      </li>
+    );
   };
+  const suggested = proseSuggestions.length > 0 && (
+    <section aria-label="Mentioned in the text">
+      <h4 className="tool-subhead">Mentioned in the text</h4>
+      <ul className="tool-list">
+        {proseSuggestions.map((item) =>
+          row(
+            item.key,
+            item.name,
+            <Link to="/world" search={{ at: item.key }}>
+              {item.name}
+            </Link>,
+            <>
+              {item.kindLabel}
+              {item.viaAlias ? ` · as “${item.matchedName}”` : ""}
+            </>,
+            undefined,
+            writable && scene !== undefined && (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                disabled={busy}
+                aria-label={`Link ${item.name}`}
+                onClick={() =>
+                  void handleLinkArticle(
+                    item.ref,
+                    defaultLinkKind(item.ref.kind),
+                  )
+                }
+              >
+                Link
+              </button>
+            ),
+          ),
+        )}
+      </ul>
+    </section>
+  );
 
   return (
-    <section className="sources" aria-label="World links and citations">
+    <section className="sources tool" aria-label="Links">
+      <ToolTitle>Links</ToolTitle>
       {problem !== null && (
-        <div className="save-problem sources-problem" role="alert">
+        <div className="tool-problem" role="alert">
           <span>{problem}</span>
           <button
             type="button"
-            className="sources-action"
+            className="text-action"
             onClick={() => setProblem(null)}
           >
             Dismiss
@@ -489,20 +620,18 @@ export function Sources({ session }: { session: DocumentSession }) {
       )}
 
       {scene !== undefined && story !== null && (
-        <section className="sources-group" aria-label="World links">
-          <div className="sources-head">
-            <h2 className="sources-label">
-              World links
-              {linkedArticles.length > 0 && (
-                <span className="sources-count num">
-                  {linkedArticles.length}
-                </span>
-              )}
-            </h2>
+        <section className="tool-section" aria-label="World links">
+          <div className="tool-head">
+            <h3>World</h3>
+            {linkedArticles.length > 0 && (
+              <span className="count">{linkedArticles.length}</span>
+            )}
             {writable && allArticles.length > 0 && !addingArticle && (
               <button
                 type="button"
-                className="sources-action"
+                className="icon-button"
+                aria-label="Link an article"
+                title="Link an article"
                 disabled={busy}
                 onClick={() => {
                   const first =
@@ -515,22 +644,21 @@ export function Sources({ session }: { session: DocumentSession }) {
                   setAddingArticle(true);
                 }}
               >
-                + Link article
+                <Plus size={16} aria-hidden="true" />
               </button>
             )}
           </div>
 
           {addingArticle && chosenArticle && (
             <form
-              className="sources-inline-form"
+              className="tool-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleLinkArticle(chosenArticle.ref, effectiveArticleKind);
               }}
             >
               <select
-                className="sources-select"
-                aria-label="Wiki article"
+                aria-label="Article"
                 value={chosenArticle.key}
                 onChange={(event) => {
                   const next = allArticles.find(
@@ -547,7 +675,6 @@ export function Sources({ session }: { session: DocumentSession }) {
                 ))}
               </select>
               <select
-                className="sources-select sources-select-kind"
                 aria-label="Link kind"
                 value={effectiveArticleKind}
                 onChange={(event) =>
@@ -560,133 +687,63 @@ export function Sources({ session }: { session: DocumentSession }) {
                   </option>
                 ))}
               </select>
-              <button
-                type="submit"
-                className="button sources-btn"
-                disabled={busy}
-              >
-                Link
-              </button>
-              <button
-                type="button"
-                className="sources-action"
-                onClick={() => setAddingArticle(false)}
-              >
-                Cancel
-              </button>
+              <div className="actions">
+                <button
+                  type="submit"
+                  className="button button-primary button-small"
+                  disabled={busy}
+                >
+                  Link
+                </button>
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  onClick={() => setAddingArticle(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
 
-          {linkedArticles.length > 0 && (
-            <ul className="sources-list">
-              {linkedArticles.map((link) => (
-                <li key={link.key} className="sources-row">
-                  <div className="sources-row-main">
-                    <Link
-                      to="/world"
-                      search={{ at: link.key }}
-                      className="ref"
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey) {
-                          event.preventDefault();
-                          openBeside(worldTab(link.key));
-                        }
-                      }}
-                    >
-                      {link.name}
-                    </Link>
-                    <span className="sources-meta">
-                      {link.kindLabel} ·{" "}
-                      {link.kinds.map((k) => ARTICLE_LINK_LABELS[k]).join(", ")}
-                      {link.sceneCount > 1 && (
-                        <>
-                          {" · "}
-                          <span className="num">{link.sceneCount}</span> scenes
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  {writable && (
-                    <button
-                      type="button"
-                      className="sources-action"
-                      disabled={busy}
-                      aria-label={`Unlink ${link.name}`}
-                      onClick={() => void handleUnlinkArticle(link.ref)}
-                    >
-                      Unlink
-                    </button>
-                  )}
-                </li>
-              ))}
+          {linkedArticles.length > 0 ? (
+            <ul className="tool-list">
+              {linkedArticles.map((link) =>
+                row(
+                  link.key,
+                  link.name,
+                  <Link to="/world" search={{ at: link.key }}>
+                    {link.name}
+                  </Link>,
+                  <>
+                    {link.kindLabel} ·{" "}
+                    {link.kinds.map((k) => ARTICLE_LINK_LABELS[k]).join(", ")}
+                    {link.sceneCount > 1 && ` · ${link.sceneCount} scenes`}
+                  </>,
+                  () => void handleUnlinkArticle(link.ref),
+                ),
+              )}
             </ul>
+          ) : (
+            !addingArticle && <p className="tool-empty">No links yet.</p>
           )}
-
-          {proseSuggestions.length > 0 && (
-            <section
-              className="sources-suggestions"
-              aria-label="Suggested links"
-            >
-              <p className="sources-sublabel">Suggested from prose</p>
-              <ul className="sources-list">
-                {proseSuggestions.map((item) => (
-                  <li key={item.key} className="sources-row">
-                    <div className="sources-row-main">
-                      <Link
-                        to="/world"
-                        search={{ at: item.key }}
-                        className="ref"
-                        onClick={(event) => {
-                          if (event.metaKey || event.ctrlKey) {
-                            event.preventDefault();
-                            openBeside(worldTab(item.key));
-                          }
-                        }}
-                      >
-                        {item.name}
-                      </Link>
-                      <span className="sources-meta">
-                        {item.kindLabel}
-                        {item.viaAlias ? ` · via “${item.matchedName}”` : ""}
-                      </span>
-                    </div>
-                    {writable && (
-                      <button
-                        type="button"
-                        className="sources-action"
-                        disabled={busy}
-                        aria-label={`Link ${item.name}`}
-                        onClick={() =>
-                          void handleLinkArticle(
-                            item.ref,
-                            defaultLinkKind(item.ref.kind),
-                          )
-                        }
-                      >
-                        Link
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {suggested}
         </section>
       )}
 
       {article !== undefined && scene === undefined && story !== null && (
-        <section className="sources-group" aria-label="Linked scenes">
-          <div className="sources-head">
-            <h2 className="sources-label">
-              Linked scenes
-              {backlinks.length > 0 && (
-                <span className="sources-count num">{backlinks.length}</span>
-              )}
-            </h2>
+        <section className="tool-section" aria-label="Linked scenes">
+          <div className="tool-head">
+            <h3>Scenes</h3>
+            {backlinks.length > 0 && (
+              <span className="count">{backlinks.length}</span>
+            )}
             {writable && scenes.length > 0 && !addingScene && (
               <button
                 type="button"
-                className="sources-action"
+                className="icon-button"
+                aria-label="Link a scene"
+                title="Link a scene"
                 disabled={busy}
                 onClick={() => {
                   const linkedIds = new Set(backlinks.map((b) => b.id));
@@ -697,33 +754,31 @@ export function Sources({ session }: { session: DocumentSession }) {
                   setAddingScene(true);
                 }}
               >
-                + Link scene
+                <Plus size={16} aria-hidden="true" />
               </button>
             )}
           </div>
 
           {addingScene && chosenScene && (
             <form
-              className="sources-inline-form"
+              className="tool-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleLinkToScene();
               }}
             >
               <select
-                className="sources-select"
                 aria-label="Scene"
                 value={chosenScene.id}
                 onChange={(event) => setPickSceneId(event.target.value)}
               >
-                {scenes.map((item, idx) => (
+                {scenes.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {idx + 1} {item.title.trim() || item.id}
+                    {numberedScene(story, item)}
                   </option>
                 ))}
               </select>
               <select
-                className="sources-select sources-select-kind"
                 aria-label="Link kind"
                 value={effectiveSceneLinkKind}
                 onChange={(event) =>
@@ -736,244 +791,173 @@ export function Sources({ session }: { session: DocumentSession }) {
                   </option>
                 ))}
               </select>
-              <button
-                type="submit"
-                className="button sources-btn"
-                disabled={busy}
-              >
-                Link
-              </button>
-              <button
-                type="button"
-                className="sources-action"
-                onClick={() => setAddingScene(false)}
-              >
-                Cancel
-              </button>
+              <div className="actions">
+                <button
+                  type="submit"
+                  className="button button-primary button-small"
+                  disabled={busy}
+                >
+                  Link
+                </button>
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  onClick={() => setAddingScene(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
 
-          {backlinks.length > 0 && (
-            <ul className="sources-list">
+          {backlinks.length > 0 ? (
+            <ul className="tool-list">
               {backlinks.map((item) => {
                 const refKey = formatRef({ kind: "scene", id: item.id });
-                const hasDoc =
-                  item.documentId !== undefined &&
-                  documents.some((doc) => doc.id === item.documentId);
-                return (
-                  <li key={item.id} className="sources-row">
-                    <div className="sources-row-main">
-                      {hasDoc && item.documentId !== undefined ? (
-                        <Link
-                          to="/doc/$documentId"
-                          params={{ documentId: item.documentId }}
-                          className="ref"
-                          onClick={(event) => {
-                            if (event.metaKey || event.ctrlKey) {
-                              event.preventDefault();
-                              openDocumentOrRecord(
-                                item.documentId,
-                                refKey,
-                                true,
-                              );
-                            }
-                          }}
-                        >
-                          <span className="num">{item.index + 1}</span>{" "}
-                          {item.title}
-                        </Link>
-                      ) : (
-                        <Link
-                          to="/world"
-                          search={{ at: refKey }}
-                          className="ref"
-                          onClick={(event) => {
-                            if (event.metaKey || event.ctrlKey) {
-                              event.preventDefault();
-                              openBeside(worldTab(refKey));
-                            }
-                          }}
-                        >
-                          <span className="num">{item.index + 1}</span>{" "}
-                          {item.title}
-                        </Link>
-                      )}
-                      <span className="sources-meta">
-                        {item.links.map((k) => BACKLINK_LABELS[k]).join(", ")}
-                      </span>
-                    </div>
-                    {writable && (
-                      <button
-                        type="button"
-                        className="sources-action"
-                        disabled={busy}
-                        aria-label={`Unlink ${item.title}`}
-                        onClick={() => void handleUnlinkFromScene(item.id)}
-                      >
-                        Unlink
-                      </button>
-                    )}
-                  </li>
+                const documentId = documents.some(
+                  (doc) => doc.id === item.documentId,
+                )
+                  ? item.documentId
+                  : undefined;
+                const title = (
+                  <>
+                    <span className="count">{numbers?.get(item.id)}</span>{" "}
+                    {item.title}
+                  </>
+                );
+                return row(
+                  item.id,
+                  item.title,
+                  documentId !== undefined ? (
+                    <Link to="/doc/$documentId" params={{ documentId }}>
+                      {title}
+                    </Link>
+                  ) : (
+                    <Link to="/world" search={{ at: refKey }}>
+                      {title}
+                    </Link>
+                  ),
+                  item.links.map((k) => BACKLINK_LABELS[k]).join(", "),
+                  () => void handleUnlinkFromScene(item.id),
                 );
               })}
             </ul>
+          ) : (
+            !addingScene && <p className="tool-empty">No scenes linked yet.</p>
           )}
-
-          {proseSuggestions.length > 0 && (
-            <section
-              className="sources-suggestions"
-              aria-label="Mentioned in prose"
-            >
-              <p className="sources-sublabel">Mentioned in prose</p>
-              <ul className="sources-list">
-                {proseSuggestions.map((item) => (
-                  <li key={item.key} className="sources-row">
-                    <div className="sources-row-main">
-                      <Link
-                        to="/world"
-                        search={{ at: item.key }}
-                        className="ref"
-                        onClick={(event) => {
-                          if (event.metaKey || event.ctrlKey) {
-                            event.preventDefault();
-                            openBeside(worldTab(item.key));
-                          }
-                        }}
-                      >
-                        {item.name}
-                      </Link>
-                      <span className="sources-meta">
-                        {item.kindLabel}
-                        {item.viaAlias ? ` · via “${item.matchedName}”` : ""}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {suggested}
         </section>
       )}
 
-      <section className="sources-group" aria-label="Citations">
-        <div className="sources-head">
-          <h2 className="sources-label">
-            Citations
-            {citations.length > 0 && (
-              <span className="sources-count num">{citations.length}</span>
-            )}
-          </h2>
+      <section className="tool-section" aria-label="Citations">
+        <div className="tool-head">
+          <h3>Citations</h3>
+          {citations.length > 0 && (
+            <span className="count">{citations.length}</span>
+          )}
           {writable && draft === null && (
-            <div className="sources-cite-trigger">
-              {snapshot.selection === null && (
-                <span className="sources-hint">Select text to cite</span>
-              )}
-              <button
-                type="button"
-                className="sources-action"
-                disabled={busy || snapshot.selection === null}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={openNewCitation}
-              >
-                + Cite selection
-              </button>
-            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Cite selection"
+              title={
+                snapshot.selection === null
+                  ? "Select text to cite"
+                  : "Cite selection"
+              }
+              disabled={busy || snapshot.selection === null}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={openNewCitation}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
           )}
         </div>
 
         {draft !== null && (
           <form
-            className="sources-cite-form"
+            ref={form}
+            className="tool-form"
+            data-work="links"
             aria-label={draft.id === null ? "Add citation" : "Edit citation"}
             onSubmit={(event) => {
               event.preventDefault();
               void handleSaveCitation();
             }}
           >
-            <blockquote className="sources-excerpt">
+            <blockquote className="excerpt">
               {excerpt(draft.passage.quote)}
             </blockquote>
 
-            <div className="sources-form-row">
+            <label className="field">
+              Source
               <input
                 type="text"
-                className="sources-input"
-                aria-label="Citation title"
-                placeholder="Source title"
+                name="title"
+                placeholder="Its title"
                 value={draft.title}
                 onChange={(event) =>
                   setDraft({ ...draft, title: event.target.value })
                 }
               />
-            </div>
+            </label>
 
-            <div className="sources-form-controls">
-              <fieldset
-                className="sources-segment"
-                aria-label="Citation stance"
-              >
-                {CITATION_STANCES.map((stance) => (
-                  <button
-                    key={stance}
-                    type="button"
-                    aria-pressed={draft.stance === stance}
-                    onClick={() => setDraft({ ...draft, stance })}
-                  >
-                    {CITATION_STANCE_LABELS[stance]}
-                  </button>
-                ))}
-              </fieldset>
+            <fieldset className="field">
+              <legend>Used as</legend>
+              <Segmented
+                options={CITATION_STANCES.map((stance) => ({
+                  value: stance,
+                  label: CITATION_STANCE_LABELS[stance],
+                }))}
+                value={draft.stance}
+                onChange={(stance) => setDraft({ ...draft, stance })}
+              />
+            </fieldset>
 
-              <fieldset className="sources-segment" aria-label="Source kind">
-                {(
-                  [
-                    ["url", "URL"],
-                    ["internal", "World"],
-                    ["none", "Note"],
-                  ] as const
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={draft.sourceMode === mode}
-                    disabled={
-                      mode === "internal" && internalSources.length === 0
-                    }
-                    onClick={() =>
-                      setDraft({
-                        ...draft,
-                        sourceMode: mode,
-                        internalRef:
-                          draft.internalRef || (internalSources[0]?.key ?? ""),
-                      })
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </fieldset>
-            </div>
+            <fieldset className="field">
+              <legend>Found</legend>
+              <Segmented
+                options={[
+                  { value: "url", label: "Online" },
+                  {
+                    value: "internal",
+                    label: "In this world",
+                    disabled: internalSources.length === 0,
+                  },
+                  { value: "none", label: "Elsewhere" },
+                ]}
+                value={draft.sourceMode}
+                onChange={(sourceMode) =>
+                  setDraft({
+                    ...draft,
+                    sourceMode,
+                    internalRef:
+                      draft.internalRef || (internalSources[0]?.key ?? ""),
+                  })
+                }
+              />
+            </fieldset>
 
             {draft.sourceMode === "url" && (
-              <div className="sources-form-row">
+              <label className="field">
+                Address
                 <input
                   type="url"
-                  className="sources-input"
-                  aria-label="Citation URL"
+                  name="url"
                   placeholder="https://…"
                   value={draft.url}
                   onChange={(event) =>
                     setDraft({ ...draft, url: event.target.value })
                   }
                 />
-              </div>
+              </label>
             )}
 
             {draft.sourceMode === "internal" && (
-              <div className="sources-form-row">
+              <label className="field">
+                Article or scene
                 <select
-                  className="sources-select"
-                  aria-label="Internal source"
+                  name="internal"
                   value={draft.internalRef}
                   onChange={(event) => {
                     const nextRef = event.target.value;
@@ -1006,39 +990,38 @@ export function Sources({ session }: { session: DocumentSession }) {
                     );
                   })}
                 </select>
-              </div>
+              </label>
             )}
 
-            <div className="sources-form-row">
+            <label className="field">
+              Page or quote
               <input
                 type="text"
-                className="sources-input"
-                aria-label="Quote or locator"
-                placeholder="Quote or locator (page, chapter, excerpt…)"
+                name="locator"
                 value={draft.locator}
                 onChange={(event) =>
                   setDraft({ ...draft, locator: event.target.value })
                 }
               />
-            </div>
+            </label>
 
             {draftError !== null && (
-              <p className="save-problem sources-problem" role="alert">
+              <p className="tool-problem" role="alert">
                 {draftError}
               </p>
             )}
 
-            <div className="sources-form-actions">
+            <div className="actions">
               <button
                 type="submit"
-                className="button button-primary sources-btn"
+                className="button button-primary button-small"
                 disabled={busy}
               >
                 Save citation
               </button>
               <button
                 type="button"
-                className="sources-action"
+                className="button button-ghost button-small"
                 onClick={() => {
                   setDraft(null);
                   setDraftError(null);
@@ -1050,75 +1033,101 @@ export function Sources({ session }: { session: DocumentSession }) {
           </form>
         )}
 
+        {citations.length === 0 && draft === null && (
+          <p className="tool-empty">
+            No citations yet. Select text to cite a source for it.
+          </p>
+        )}
         {citations.length > 0 && (
-          <ul className="sources-list sources-citations">
+          <ul className="tool-list sources-citations">
             {citations.map((citation) => {
               const located =
                 passageSpans(snapshot.blocks, citation.passage) !== null;
+              const items = (): MenuItem[] => [
+                {
+                  label: "Edit",
+                  icon: Pencil,
+                  disabled: busy,
+                  run: () => openEditCitation(citation),
+                },
+                SEPARATOR,
+                {
+                  label: "Remove",
+                  icon: Trash2,
+                  danger: true,
+                  disabled: busy,
+                  run: () => void handleDeleteCitation(citation),
+                },
+              ];
               return (
-                <li key={citation.id} className="sources-cite-item">
-                  <div className="sources-cite-head">
-                    <span className="sources-stance">
-                      {CITATION_STANCE_LABELS[citation.stance]}
+                <li
+                  key={citation.id}
+                  {...(writable ? menu.context(citation.title, items) : {})}
+                >
+                  <div className="tool-row">
+                    <span className="tool-row-main sources-row-main">
+                      <CitationSourceLink
+                        citation={citation}
+                        story={story}
+                        documents={documents}
+                      />
+                      <small>
+                        {CITATION_STANCE_LABELS[citation.stance]}
+                        {citation.locator !== "" && ` · ${citation.locator}`}
+                      </small>
                     </span>
-                    <CitationSourceLink
-                      citation={citation}
-                      story={story}
-                      documents={documents}
-                      onOpenBeside={openBeside}
-                    />
                     {writable && (
-                      <span className="sources-cite-actions">
-                        <button
-                          type="button"
-                          className="sources-action"
-                          disabled={busy}
-                          aria-label={`Edit citation ${citation.title}`}
-                          onClick={() => openEditCitation(citation)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="sources-action"
-                          disabled={busy}
-                          aria-label={`Remove citation ${citation.title}`}
-                          onClick={() => void handleDeleteCitation(citation.id)}
-                        >
-                          Remove
-                        </button>
-                      </span>
+                      <MenuButton
+                        label={`Actions for ${citation.title}`}
+                        items={items}
+                      />
                     )}
                   </div>
-                  {citation.locator !== "" && (
-                    <p className="sources-locator">{citation.locator}</p>
+                  <button
+                    type="button"
+                    className="sources-passage"
+                    disabled={!located}
+                    title={located ? "Go to the passage" : undefined}
+                    onClick={() => {
+                      selectPassageInEditor(session.editor, citation.passage);
+                    }}
+                  >
+                    “{excerpt(citation.passage.quote)}”
+                  </button>
+                  {!located && (
+                    <small className="sources-changed">
+                      This passage has changed.
+                    </small>
                   )}
-                  <div className="sources-passage-row">
-                    <button
-                      type="button"
-                      className="sources-passage-btn"
-                      disabled={!located}
-                      title={
-                        located
-                          ? "Jump to cited passage"
-                          : "Cited passage text has changed"
-                      }
-                      onClick={() => {
-                        selectPassageInEditor(session.editor, citation.passage);
-                      }}
-                    >
-                      “{excerpt(citation.passage.quote)}”
-                    </button>
-                    {!located && (
-                      <span className="sources-meta">passage changed</span>
-                    )}
-                  </div>
                 </li>
               );
             })}
           </ul>
         )}
       </section>
+
+      {removed && (
+        <output className="tool-undo">
+          <span>Removed “{removed.title}”.</span>
+          <button
+            type="button"
+            className="text-action"
+            disabled={busy}
+            onClick={() => void restoreCitation(removed)}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Dismiss"
+            onClick={() => setRemoved(null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </output>
+      )}
+      {menu.node}
     </section>
   );
 }
@@ -1127,12 +1136,10 @@ function CitationSourceLink({
   citation,
   story,
   documents,
-  onOpenBeside,
 }: {
   citation: Citation;
   story: Story | null;
   documents: readonly { readonly id: string }[];
-  onOpenBeside: (tab: string, same?: boolean) => void;
 }) {
   const { source, title } = citation;
   if (source === null) {
@@ -1155,7 +1162,7 @@ function CitationSourceLink({
         >
           {title}
         </a>
-        {host !== "" && <span className="sources-meta">{host}</span>}
+        {host !== "" && <span>{host}</span>}
       </span>
     );
   }
@@ -1182,31 +1189,15 @@ function CitationSourceLink({
           to="/doc/$documentId"
           params={{ documentId: resolved.documentId }}
           className="ref"
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey) {
-              event.preventDefault();
-              onOpenBeside(resolved.documentId as string);
-            }
-          }}
         >
           {title}
         </Link>
       ) : (
-        <Link
-          to="/world"
-          search={{ at: refKey }}
-          className="ref"
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey) {
-              event.preventDefault();
-              onOpenBeside(worldTab(refKey));
-            }
-          }}
-        >
+        <Link to="/world" search={{ at: refKey }} className="ref">
           {title}
         </Link>
       )}
-      {showTargetName && <span className="sources-meta">{resolved.label}</span>}
+      {showTargetName && <span>{resolved.label}</span>}
     </span>
   );
 }

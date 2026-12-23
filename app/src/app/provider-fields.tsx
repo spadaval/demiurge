@@ -1,8 +1,10 @@
-import { Plus, X } from "lucide-react";
+import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BACKEND_KINDS, type ProfileForm } from "~/generate/profile";
 import { normalizeBaseUrl } from "~/llm/proxy";
 import type { BackendKind } from "~/llm/types";
+import { refused } from "./field-problem";
+import { Segmented } from "./segmented";
 
 export type ModelRow = { key: string; value: string };
 
@@ -70,11 +72,10 @@ const SUBSCRIPTION_PRESETS: readonly ProviderPreset[] = [
   },
 ];
 
-const ROUTES: readonly { readonly proxied: boolean; readonly label: string }[] =
-  [
-    { proxied: false, label: "Directly" },
-    { proxied: true, label: "Through this app's server" },
-  ];
+const ROUTES = [
+  { value: "direct", label: "Directly" },
+  { value: "proxied", label: "Through this app's server" },
+] as const;
 
 /**
  * Reusable provider connection fields for creating or editing a saved
@@ -86,13 +87,26 @@ export function ProviderFields({
   extraModels,
   setModels,
   change,
+  refusal,
 }: {
   form: ProfileForm;
   extraModels: readonly ModelRow[];
   setModels: (models: ModelRow[]) => void;
   change: (patch: Partial<ProfileForm>) => void;
+  refusal: { readonly field: "name" | "baseUrl"; readonly text: string } | null;
 }) {
   const id = useId();
+  const problem = (field: "name" | "baseUrl") =>
+    refusal?.field === field && (
+      <p id={`${id}-problem`} className="field-problem" role="alert">
+        {refusal.text}
+      </p>
+    );
+  const refusedFor = (field: "name" | "baseUrl") =>
+    refused(
+      `${id}-problem`,
+      refusal?.field === field ? refusal.text : undefined,
+    );
   const lastModel = useRef<HTMLInputElement>(null);
   const adding = useRef(false);
   useLayoutEffect(() => {
@@ -146,10 +160,8 @@ export function ProviderFields({
 
   return (
     <>
-      <div className="settings-field">
-        <label className="settings-label" htmlFor={`${id}-model-preset`}>
-          Provider preset
-        </label>
+      <div className="field">
+        <label htmlFor={`${id}-model-preset`}>Provider preset</label>
         <select
           id={`${id}-model-preset`}
           value={presetValue}
@@ -164,10 +176,8 @@ export function ProviderFields({
         </select>
       </div>
 
-      <div className="settings-field">
-        <label className="settings-label" htmlFor={`${id}-model-name`}>
-          Name
-        </label>
+      <div className="field">
+        <label htmlFor={`${id}-model-name`}>Name</label>
         <input
           id={`${id}-model-name`}
           type="text"
@@ -175,13 +185,13 @@ export function ProviderFields({
           onChange={(event) => change({ name: event.target.value })}
           autoComplete="off"
           placeholder="e.g. OpenRouter"
+          {...refusedFor("name")}
         />
+        {problem("name")}
       </div>
 
-      <div className="settings-field settings-wide">
-        <label className="settings-label" htmlFor={`${id}-model-base-url`}>
-          Base URL
-        </label>
+      <div className="field settings-wide">
+        <label htmlFor={`${id}-model-base-url`}>Base URL</label>
         <input
           id={`${id}-model-base-url`}
           aria-describedby={`${id}-model-base-url-hint`}
@@ -196,16 +206,16 @@ export function ProviderFields({
           spellCheck={false}
           autoComplete="off"
           placeholder="http://localhost:8080/v1"
+          {...refusedFor("baseUrl")}
         />
-        <span id={`${id}-model-base-url-hint`} className="settings-hint">
-          Include the version path, such as /v1. Changing it clears the key.
+        {problem("baseUrl")}
+        <span id={`${id}-model-base-url-hint`} className="field-hint">
+          With the version path, such as /v1. A new address clears the key.
         </span>
       </div>
 
-      <div className="settings-field settings-wide">
-        <label className="settings-label" htmlFor={`${id}-model-api-key`}>
-          API key
-        </label>
+      <div className="field settings-wide">
+        <label htmlFor={`${id}-model-api-key`}>API key</label>
         <div className="settings-key">
           <input
             id={`${id}-model-api-key`}
@@ -228,31 +238,35 @@ export function ProviderFields({
           <button
             type="button"
             disabled={form.proxied}
-            className="settings-reveal"
+            className="icon-button"
+            aria-label="Show the key"
+            title={keyVisible ? "Hide the key" : "Show the key"}
             aria-pressed={keyVisible}
             aria-controls={`${id}-model-api-key`}
             onClick={() => setShowKey((shown) => !shown)}
           >
-            {keyVisible ? "Hide" : "Show"}
+            {keyVisible ? (
+              <EyeOff size={16} aria-hidden="true" />
+            ) : (
+              <Eye size={16} aria-hidden="true" />
+            )}
           </button>
         </div>
-        <span id={`${id}-model-api-key-hint`} className="settings-hint">
+        <span id={`${id}-model-api-key-hint`} className="field-hint">
           {form.proxied
-            ? "Held by this app's server; none is stored here."
+            ? "Kept on this app's server, not here."
             : needsKey
-              ? "Enter your NanoGPT key. The preset supplies the server and model."
-              : "Sent only to this server. Local servers usually need none."}
+              ? "The preset fills in the server and model."
+              : "Kept in this browser and sent only to this server. Never in backups."}
         </span>
       </div>
 
-      <div className="settings-field settings-wide">
+      <div className="field settings-wide">
         <div className="settings-heading">
-          <label className="settings-label" htmlFor={`${id}-model-id`}>
-            Default model
-          </label>
+          <label htmlFor={`${id}-model-id`}>Default model</label>
           <button
             type="button"
-            className="button"
+            className="button button-ghost button-small"
             onClick={() => {
               adding.current = true;
               setModels([
@@ -261,7 +275,7 @@ export function ProviderFields({
               ]);
             }}
           >
-            <Plus size={15} aria-hidden="true" />
+            <Plus size={16} aria-hidden="true" />
             Add model
           </button>
         </div>
@@ -290,7 +304,7 @@ export function ProviderFields({
             />
             <button
               type="button"
-              className="text-action"
+              className="button button-ghost button-small"
               disabled={!model.trim()}
               onClick={() => {
                 change({ model });
@@ -309,76 +323,58 @@ export function ProviderFields({
             </button>
             <button
               type="button"
-              className="dialog-close"
+              className="icon-button"
               aria-label={`Remove model ${model || index + 1}`}
               onClick={() =>
                 setModels(extraModels.filter((_, i) => i !== index))
               }
             >
-              <X size={16} />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
         ))}
-        <span className="settings-hint">
-          Use the provider’s model IDs. Roles using the default follow it when
-          it changes.
+        <span className="field-hint">
+          The provider’s own model IDs. Roles on the default follow it.
         </span>
       </div>
-      <details className="settings-disclosure settings-wide">
-        <summary className="settings-disclosure-toggle">
-          Advanced options
-        </summary>
+      <details className="settings-wide settings-advanced">
+        <summary>Advanced options</summary>
         <div className="settings-fields">
           <fieldset
-            className="settings-field settings-kind"
+            className="field"
             aria-describedby={`${id}-model-kind-hint`}
           >
-            <legend className="settings-label">Server</legend>
-            <div className="settings-switch">
-              {BACKEND_KINDS.map(({ kind, label }) => (
-                <label key={kind} data-checked={form.kind === kind}>
-                  <input
-                    type="radio"
-                    name={`${id}-model-kind`}
-                    value={kind}
-                    checked={form.kind === kind}
-                    onChange={() => change({ kind })}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-            <span id={`${id}-model-kind-hint`} className="settings-hint">
-              Selects small provider-specific headers.
+            <legend>Server</legend>
+            <Segmented
+              options={BACKEND_KINDS.map(({ kind, label }) => ({
+                value: kind,
+                label,
+              }))}
+              value={form.kind}
+              onChange={(kind) => change({ kind })}
+            />
+            <span id={`${id}-model-kind-hint`} className="field-hint">
+              For the headers some providers want.
             </span>
           </fieldset>
 
           <fieldset
-            className="settings-field settings-kind"
+            className="field"
             aria-describedby={`${id}-model-route-hint`}
           >
-            <legend className="settings-label">Send requests</legend>
-            <div className="settings-switch">
-              {ROUTES.map(({ proxied, label }) => (
-                <label key={label} data-checked={form.proxied === proxied}>
-                  <input
-                    type="radio"
-                    name={`${id}-model-route`}
-                    value={proxied ? "proxied" : "direct"}
-                    checked={form.proxied === proxied}
-                    onChange={() => {
-                      if (proxied) setShowKey(false);
-                      change({ proxied });
-                    }}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-            <span id={`${id}-model-route-hint`} className="settings-hint">
+            <legend>Send requests</legend>
+            <Segmented
+              options={ROUTES}
+              value={form.proxied ? "proxied" : "direct"}
+              onChange={(route) => {
+                if (route === "proxied") setShowKey(false);
+                change({ proxied: route === "proxied" });
+              }}
+            />
+            <span id={`${id}-model-route-hint`} className="field-hint">
               {form.proxied
-                ? "Forwarded by this app's server, which adds the key for allowed HTTPS URLs."
-                : "Sent directly from this browser with the API key above."}
+                ? "The app's server adds the key, for the addresses it allows."
+                : "From this browser, with the key above."}
             </span>
           </fieldset>
         </div>

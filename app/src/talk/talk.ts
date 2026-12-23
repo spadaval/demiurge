@@ -61,6 +61,7 @@ import {
 import { mergeSampler } from "../llm/client";
 import type { ChatMessage, Fetch, Sampler } from "../llm/types";
 import type { ChangeOrigin } from "../storage/change-log";
+import { describeStorageError } from "../storage/describe";
 import { recordedAs, rootStorage } from "../storage/origin";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { parseRef } from "../story/refs";
@@ -412,7 +413,7 @@ function runText(steps: readonly AgentStep[]): string {
     .join("\n\n");
 }
 
-// Shared by every Talk instance on an adapter, including both panes.
+// Shared by every Talk instance on an adapter.
 const adapterRuns = new WeakMap<StorageAdapter, Set<string>>();
 const adapterQueues = new WeakMap<
   StorageAdapter,
@@ -1514,35 +1515,33 @@ export function describeTalkError(error: TalkError): string {
     case "no_model":
       return "No model is set up. Set one up to talk with it.";
     case "topic_closed":
-      return `This topic is ${error.status}. Reopen it to go on.`;
+      return `This discussion is ${error.status}. Reopen it to go on.`;
     case "no_title":
-      return "Name this topic first.";
+      return "Name this discussion first.";
     case "empty_message":
       return "Write something to send.";
     case "turn_running":
     case "busy":
-      return "A turn is running in this topic. Stop it or let it finish first.";
+      return "The model is still answering here. Stop it or let it finish first.";
     case "turn_stopped":
-      return "The model's last turn stopped before it answered. Try it again first.";
+      return "The model stopped before it answered. Try that again first.";
     case "topic_exists":
-      return "A topic with this ID already exists.";
+      return "This discussion is already saved.";
     case "invalid_scope":
       return error.message;
     case "no_topic":
-      return "This topic doesn't exist (any more).";
+      return "This discussion is no longer here.";
     case "no_session":
-      return "This topic's agent session is missing.";
+      return "This discussion can’t go on: what the model was told is missing. Start a new one.";
     case "not_ready":
       return error.message;
     case "invalid_talk_record":
     case "invalid_agent_record":
-      return `A stored record can't be read (${error.id}): ${error.message}`;
+      return `Part of this discussion can’t be read. ${error.message}`;
     case "not_found":
-      return `Storage has no ${error.collection} record ${error.id}.`;
     case "read_only":
-      return "This tab is read-only: another tab holds the world.";
     case "failure":
-      return error.message;
+      return describeStorageError(error);
     default:
       // Story errors: each says what went wrong.
       return error.message;

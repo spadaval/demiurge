@@ -7,8 +7,9 @@ import { parseGeneratedText } from "~/content/generated-text";
 import { startGeneration } from "~/editor/ai-segment";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import { railLines } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
-import { type KeyValueStore, mergePanes, openTabs } from "~/workspace/tabs";
+import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import type { Environment } from "./environment";
 import { AppProviders, type AppServices } from "./hooks";
@@ -138,17 +139,16 @@ async function setup() {
 test("the shell lays out rail, tab strip, prose and gloss columns", async () => {
   const workspace = await setup();
   const view = await render(workspace, "/doc/doc1");
-  expect(view.querySelector(".rail .document-list")?.textContent).toBe(
-    "The Mill",
-  );
+  expect(railLines(view)).toContain("  The Mill");
   expect(view.querySelector(".masthead .tab-strip")?.textContent).toContain(
     "The Mill",
   );
   expect(view.querySelector(".sheet .prose")).not.toBeNull();
   expect(view.querySelector(".sheet .gloss-column")).not.toBeNull();
-  expect(mergePanes(workspace.tabs.get())).toEqual({
+  expect(workspace.tabs.get()).toEqual({
     open: ["doc1"],
     active: "doc1",
+    preview: "doc1",
   });
 });
 
@@ -276,11 +276,11 @@ test("a close behind a failed close finishes, clears the stale error and keeps t
     closeButton?.click();
     closeButton?.click();
   });
-  for (let i = 0; i < 20 && openTabs(workspace.tabs.get()).length > 0; i++) {
+  for (let i = 0; i < 20 && workspace.tabs.get().open.length > 0; i++) {
     await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
   }
 
-  expect(openTabs(workspace.tabs.get())).toEqual([]);
+  expect(workspace.tabs.get().open).toEqual([]);
   expect(workspace.session("doc1")).toBeUndefined();
   expect(view.querySelector(".notice-error")).toBeNull();
   const stored = (await storage.documents.load("doc1"))._unsafeUnwrap();

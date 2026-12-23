@@ -1,7 +1,8 @@
 /**
  * A story tree's page (DESIGN.md, Story trees): an outline of the tree, and
- * the one page that is open, ending with the list of what could happen next. What they do is `story-trees.ts`; where they sit is the
- * Arrangement block of `story-tree.css`.
+ * the one page that is open, ending with the list of what could happen next.
+ * What they do is `story-trees.ts`; where they sit is the Arrangement block of
+ * `story-tree.css`.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -11,14 +12,13 @@ import {
   ChevronRight,
   Copy,
   CornerLeftUp,
-  Ellipsis,
   Feather,
   FileSearch,
   ListTree,
   Pencil,
   RefreshCw,
-  SendHorizontal,
   Square,
+  SquarePen,
   Trash2,
   Undo2,
   X,
@@ -26,7 +26,6 @@ import {
 import {
   type FocusEvent,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
   useEffect,
   useId,
@@ -47,7 +46,16 @@ import {
   versionsOf,
 } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
+import { focusOnOpen } from "./focus-keeper";
 import { useServices, useStore } from "./hooks";
+import {
+  MenuButton,
+  type MenuItem,
+  menuItems,
+  SEPARATOR,
+  keys as shortcut,
+  useMenu,
+} from "./menu";
 import { caretToEnd, IdeaField, StoryTreeNext } from "./story-tree-next";
 import { TreeText, whyRecovered } from "./story-tree-notes";
 import { StoryTreeOutline } from "./story-tree-outline";
@@ -100,6 +108,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
   /** In a narrow pane the outline and the page take turns. */
   const [view, setView] = useState<"piece" | "outline">("piece");
   const [sent, setSent] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const writable = !trees.readOnly && !tree.removed;
   const outlined = tree.nodes.length > 0;
 
@@ -120,6 +129,16 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [place]);
+
+  /** The writer's last press or focus was on this page. */
+  const touched = useRef(false);
+  // Write, an idea and Stop go once pressed. The page takes their focus, so
+  // the next space doesn't press whatever button came in their place.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what take controls away
+  useLayoutEffect(() => {
+    if (touched.current && document.activeElement === document.body)
+      scroller.current?.focus({ preventScroll: true });
+  }, [place, writing]);
 
   /** Where the focus goes once what held it is gone. */
   const [landing, setLanding] = useState<"outline" | "next" | null>(null);
@@ -156,6 +175,68 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     await trees.undo(tree.id);
     setLanding("outline");
   };
+  /** A page's menu, from its row, its "⋯" or its text. */
+  const itemsOf = (id: string): MenuItem[] => {
+    const piece = tree.nodes.find((each) => each.id === id);
+    if (!piece) return [];
+    const busy = runs.get(id)?.state === "writing";
+    const text = runs.get(id)?.text || piece.text;
+    const all = branchSizes(tree).get(id) ?? 1;
+    const blank = isIdea(piece);
+    return menuItems(
+      writable &&
+        piece.direction !== "" && {
+          label: blank ? "Write" : "Regenerate",
+          icon: blank ? Feather : RefreshCw,
+          disabled: busy,
+          run: () => {
+            go(id);
+            void trees.regenerate(tree.id, id);
+          },
+        },
+      writable && {
+        label: blank ? "Type it yourself" : "Edit",
+        icon: SquarePen,
+        disabled: busy,
+        run: () => {
+          go(id);
+          trees.edit(tree.id, id);
+        },
+      },
+      writable && {
+        label: "Rename",
+        icon: Pencil,
+        shortcut: "F2",
+        run: () => {
+          setView("outline");
+          setRenaming(id);
+        },
+      },
+      SEPARATOR,
+      {
+        label: "Copy text",
+        icon: Copy,
+        disabled: text === "",
+        run: () => void navigator.clipboard.writeText(text),
+      },
+      {
+        label: "What was sent",
+        icon: FileSearch,
+        run: () => {
+          go(id);
+          setSent(true);
+        },
+      },
+      SEPARATOR,
+      writable && {
+        label: all > 1 ? `Delete ${nodeCount(all)}` : "Delete",
+        icon: Trash2,
+        shortcut: shortcut("⌫", "Del"),
+        danger: true,
+        run: () => void remove(id),
+      },
+    );
+  };
 
   // Escape and undo work from anywhere on the page, as they do in a document.
   // A control that goes away once pressed (Done, Undo, the open text) leaves
@@ -181,12 +262,11 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     }
   };
   useEffect(() => {
-    let touched = false;
     const touch = (event: Event) => {
-      touched = sheet.current?.contains(event.target as Node) ?? false;
+      touched.current = sheet.current?.contains(event.target as Node) ?? false;
     };
     const press = (event: globalThis.KeyboardEvent) => {
-      const lost = event.target === document.body && touched;
+      const lost = event.target === document.body && touched.current;
       if (lost || sheet.current?.contains(event.target as Node))
         keys.current(event);
     };
@@ -214,6 +294,9 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
             place={place}
             path={path}
             writable={writable}
+            renaming={renaming}
+            onRename={setRenaming}
+            itemsOf={itemsOf}
             onGo={go}
             onStart={begin}
             onDelete={(id) => void remove(id)}
@@ -237,7 +320,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
               onGo={go}
               onDelete={(id) => void remove(id)}
               onUndo={() => void undo()}
-              onSent={() => setSent(true)}
+              itemsOf={itemsOf}
             />
           )}
           <div className="tree-page" ref={scroller} tabIndex={-1}>
@@ -250,16 +333,18 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
                 parent={path.at(-2)}
                 run={run}
                 writable={writable}
+                itemsOf={itemsOf}
                 onGo={go}
               />
             ) : (
               writable && (
                 <header className="tree-start">
-                  <h2>{outlined ? "Start again" : "How does it start?"}</h2>
+                  <h2 className="page-title">
+                    {outlined ? "Start again" : "How does it start?"}
+                  </h2>
                   <p>
                     Write down an idea, or as many as you have. Each one can
-                    become a page, and every page ends with its own list of what
-                    could happen next.
+                    become a page.
                   </p>
                 </header>
               )
@@ -272,6 +357,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
                 node={node}
                 fieldId={addId}
                 writable={writable}
+                itemsOf={itemsOf}
                 onGo={go}
                 onDelete={(id) => void remove(id, "next")}
               />
@@ -315,7 +401,7 @@ function Toolbar({
   onGo,
   onDelete,
   onUndo,
-  onSent,
+  itemsOf,
 }: {
   tree: StoryTree;
   node: TreeNode | undefined;
@@ -326,7 +412,7 @@ function Toolbar({
   onGo: (node: string) => void;
   onDelete: (node: string) => void;
   onUndo: () => void;
-  onSent: () => void;
+  itemsOf: (node: string) => readonly MenuItem[];
 }) {
   const { trees } = useServices();
   const editing = useStore(trees.edits).has(node?.id ?? "");
@@ -342,236 +428,133 @@ function Toolbar({
     [tree, node],
   );
   const writing = run?.state === "writing";
-  const tool = (
-    name: string,
-    icon: ReactNode,
-    onPress: () => void,
-    more: {
-      readonly title?: string;
-      readonly off?: boolean;
-      readonly keepFocus?: boolean;
-      /** In the narrowest panes it is in the More menu instead. */
-      readonly spare?: boolean;
-    } = {},
-  ) => (
-    <button
-      type="button"
-      className="tree-tool"
-      aria-label={name}
-      data-spare={more.spare}
-      title={more.title ?? name}
-      disabled={more.off}
-      // Taking the focus from the text would close and save it first, and the
-      // press would then open it again.
-      onMouseDown={
-        more.keepFocus ? (event) => event.preventDefault() : undefined
-      }
-      onClick={onPress}
-    >
-      {icon}
-      <span>{name}</span>
-    </button>
-  );
-  const size = { size: 15, "aria-hidden": true } as const;
-  const copy = () =>
-    void navigator.clipboard
-      .writeText(run?.text || node?.text || "")
-      .then(() => setCopied(node?.id ?? null));
-  const nothing = !node?.text && !run?.text;
-  const deletes =
-    after > 0
-      ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
-      : "Delete. You can undo it.";
   return (
     <div className="tree-toolbar" role="toolbar" aria-label="This page">
       <button
         type="button"
-        className="tree-tool tree-outline-toggle"
+        className="button button-ghost button-small tree-outline-toggle"
         aria-label="Pages"
         aria-pressed={outline}
         title="Show every page in this story tree"
         onClick={onOutline}
       >
-        <ListTree {...size} />
+        <ListTree size={16} aria-hidden="true" />
         <span>Pages</span>
       </button>
       {/* Where the outline, which has its own, is out of sight. */}
       {writable && undo && !outline && (
         <button
           type="button"
-          className="tree-tool tree-toolbar-undo"
+          className="icon-button tree-toolbar-undo"
           aria-label={undo}
           title={undo}
           onClick={onUndo}
         >
-          <Undo2 {...size} />
+          <Undo2 size={16} aria-hidden="true" />
         </button>
       )}
       {node && (
         <div className="tree-piece-tools">
           <VersionSwitch tree={tree} node={node} onGo={onGo} />
-          <span className="tree-toolbar-gap" />
-          {writing &&
-            writable &&
-            tool(
-              "Stop",
-              <Square size={13} fill="currentColor" aria-hidden="true" />,
-              () => void trees.stop(node.id),
-              { title: "Stop writing (Esc)" },
-            )}
           {writable &&
-            !writing &&
             node.direction !== "" &&
-            node.text !== "" &&
-            tool(
-              "Regenerate",
-              <RefreshCw {...size} />,
-              () => void trees.regenerate(tree.id, node.id),
-              {
-                title:
-                  "Regenerate: write another version of this now. This one is kept.",
-              },
+            (node.text !== "" || writing) && (
+              <button
+                type="button"
+                className="button button-ghost button-small"
+                aria-label="Regenerate"
+                title="Regenerate: write another version of this now. This one is kept."
+                // Not `disabled`, which would drop the focus it has.
+                aria-disabled={writing || undefined}
+                onClick={() => {
+                  if (!writing) void trees.regenerate(tree.id, node.id);
+                }}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+                <span>Regenerate</span>
+              </button>
             )}
-          {writable &&
-            (editing
-              ? tool(
-                  "Done",
-                  <Check {...size} />,
-                  () => void trees.saveEdit(node.id),
-                  { title: "Save and close (Esc)", keepFocus: true },
-                )
-              : tool(
-                  "Edit",
-                  <Pencil {...size} />,
-                  () => trees.edit(tree.id, node.id),
-                  { off: writing, title: "Edit (or double-click the text)" },
-                ))}
-          {tool(
-            copied === node.id ? "Copied" : "Copy",
-            copied === node.id ? <Check {...size} /> : <Copy {...size} />,
-            copy,
-            { off: nothing, title: "Copy the text", spare: true },
-          )}
-          {writable &&
-            tool("Delete", <Trash2 {...size} />, () => onDelete(node.id), {
-              title: deletes,
-              spare: true,
-            })}
-          <More
-            items={[
-              {
-                name: copied === node.id ? "Copied" : "Copy the text",
-                icon: <Copy {...size} />,
-                onPress: copy,
-                spare: true,
-                off: nothing,
-              },
-              {
-                name: "What was sent",
-                icon: <FileSearch {...size} />,
-                onPress: onSent,
-              },
-              ...(writable
-                ? [
-                    {
-                      name: "Delete",
-                      icon: <Trash2 {...size} />,
-                      title: deletes,
-                      onPress: () => onDelete(node.id),
-                      spare: true,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface MenuItem {
-  readonly name: string;
-  readonly icon: ReactNode;
-  readonly title?: string;
-  readonly onPress: () => void;
-  /** It has a tool of its own, except where the pane is too narrow for it. */
-  readonly spare?: boolean;
-  readonly off?: boolean;
-}
-
-/** What is seldom wanted, a press away. */
-function More({ items }: { items: readonly MenuItem[] }) {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  /** Moves the focus by `step` among the items that are shown. */
-  const move = (step: number) => {
-    const shown = [
-      ...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? []),
-    ].filter(
-      (item) => !item.disabled && getComputedStyle(item).display !== "none",
-    );
-    const at = shown.indexOf(document.activeElement as HTMLButtonElement);
-    shown.at((at + step) % shown.length)?.focus();
-  };
-  // A menu takes the focus as it opens.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only as it opens
-  useEffect(() => {
-    if (open) move(1);
-  }, [open]);
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: it only sees the menu's own focus and keys
-    <div
-      className="tree-more"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (!open) return;
-        if (event.key === "Escape") {
-          setOpen(false);
-          opener.current?.focus();
-        } else if (event.key === "ArrowDown") move(1);
-        else if (event.key === "ArrowUp") move(-1);
-        else return;
-        event.preventDefault();
-      }}
-    >
-      <button
-        ref={opener}
-        type="button"
-        className="tree-icon"
-        aria-label="More"
-        title="More"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Ellipsis size={17} aria-hidden="true" />
-      </button>
-      {open && (
-        <div ref={menu} role="menu" aria-label="More">
-          {items.map(({ name, icon, title, onPress, spare, off }) => (
+          {/* A page being written can be stopped, and not yet edited. */}
+          {writable && writing && (
             <button
-              key={name}
               type="button"
-              role="menuitem"
-              className="tree-tool"
-              data-spare={spare}
-              title={title}
-              disabled={off}
-              onClick={() => {
-                setOpen(false);
-                // A dialog gives the focus back to what had it.
-                opener.current?.focus();
-                onPress();
-              }}
+              className="button button-ghost button-small"
+              aria-label="Stop"
+              title="Stop writing (Esc)"
+              aria-keyshortcuts="Escape"
+              onClick={() => void trees.stop(node.id)}
             >
-              {icon}
-              {name}
+              <Square size={16} fill="currentColor" aria-hidden="true" />
+              <span>Stop</span>
             </button>
-          ))}
+          )}
+          {writable && !writing && (
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              data-tool="edit"
+              aria-label={editing ? "Done" : "Edit"}
+              title={
+                editing
+                  ? "Save and close (Esc)"
+                  : "Edit (or double-click the text)"
+              }
+              // Taking the focus from the text would close and save it first,
+              // and the press would then open it again.
+              onMouseDown={(event) => editing && event.preventDefault()}
+              onClick={() =>
+                editing
+                  ? void trees.saveEdit(node.id)
+                  : trees.edit(tree.id, node.id)
+              }
+            >
+              {editing ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <SquarePen size={16} aria-hidden="true" />
+              )}
+              <span>{editing ? "Done" : "Edit"}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-button"
+            data-tool="copy"
+            aria-label={copied === node.id ? "Copied" : "Copy"}
+            title="Copy the text"
+            disabled={node.text === "" && !run?.text}
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(run?.text || node.text)
+                .then(() => setCopied(node.id))
+            }
+          >
+            {copied === node.id ? (
+              <Check size={16} aria-hidden="true" />
+            ) : (
+              <Copy size={16} aria-hidden="true" />
+            )}
+          </button>
+          {writable && (
+            <button
+              type="button"
+              className="icon-button"
+              data-tool="delete"
+              aria-label="Delete"
+              title={
+                after > 0
+                  ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
+                  : "Delete. You can undo it."
+              }
+              onClick={() => onDelete(node.id)}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          )}
+          <MenuButton
+            label="Actions for this page"
+            items={() => itemsOf(node.id)}
+          />
         </div>
       )}
     </div>
@@ -595,7 +578,7 @@ function VersionSwitch({
     const next = siblings[at + by];
     return {
       type: "button" as const,
-      className: "tree-icon",
+      className: "icon-button",
       "aria-disabled": next === undefined || undefined,
       onClick: () => next && onGo(next.id),
     };
@@ -625,6 +608,7 @@ function Piece({
   parent,
   run,
   writable,
+  itemsOf,
   onGo,
 }: {
   tree: StoryTree;
@@ -632,9 +616,11 @@ function Piece({
   parent: TreeNode | undefined;
   run: NodeRun | undefined;
   writable: boolean;
+  itemsOf: (node: string) => readonly MenuItem[];
   onGo: (node: string) => void;
 }) {
   const { trees } = useServices();
+  const menu = useMenu();
   const editing = useStore(trees.edits).has(node.id);
   /** Where a double-click opened the text; its start otherwise. */
   const caret = useRef(0);
@@ -649,15 +635,23 @@ function Piece({
       aria-label={nodeName(node)}
       data-node={node.id}
       aria-busy={writing || undefined}
+      onContextMenu={(event) => {
+        // Words picked out keep the browser's menu, which copies them.
+        if (window.getSelection()?.isCollapsed === false) return;
+        menu
+          .context(nodeName(node), () => itemsOf(node.id))
+          .onContextMenu(event);
+      }}
     >
+      {menu.node}
       {parent && (
         <button
           type="button"
-          className="tree-from"
+          className="button button-ghost button-small tree-from"
           title="Go to the page before this one"
           onClick={() => onGo(parent.id)}
         >
-          <CornerLeftUp size={14} aria-hidden="true" />
+          <CornerLeftUp size={16} aria-hidden="true" />
           <span className="visually-hidden">Follows </span>
           <span>{nodeName(parent)}</span>
         </button>
@@ -683,7 +677,7 @@ function Piece({
           >
             <span className="visually-hidden">Change this idea: </span>
             <span className="tree-asked-words">{node.direction}</span>
-            <Pencil size={13} aria-hidden="true" />
+            <Pencil size={16} aria-hidden="true" />
           </button>
         )
       ) : (
@@ -714,7 +708,7 @@ function Piece({
               title="Let the model write this page"
               onClick={() => void trees.regenerate(tree.id, node.id)}
             >
-              <Feather size={15} aria-hidden="true" />
+              <Feather size={16} aria-hidden="true" />
               Write
             </button>
           )}
@@ -762,7 +756,7 @@ function Asked({
       >
         <span className="visually-hidden">Change the idea and write it: </span>
         <span className="tree-asked-words">{node.direction}</span>
-        <Pencil size={13} aria-hidden="true" />
+        <Pencil size={16} aria-hidden="true" />
       </button>
     );
   const ready = changed.direction.trim() !== "";
@@ -782,8 +776,6 @@ function Asked({
         aria-label="The changed idea"
         rows={1}
         value={changed.direction}
-        // biome-ignore lint/a11y/noAutofocus: the writer pressed the prompt to change it
-        autoFocus
         ref={caretToEnd}
         // Left as it was, there is nothing to send or to keep open.
         onBlur={() => {
@@ -803,7 +795,7 @@ function Asked({
       />
       <button
         type="button"
-        className="tree-icon"
+        className="icon-button"
         aria-label="Cancel"
         title="Leave it as it was (Esc)"
         onMouseDown={(event) => event.preventDefault()}
@@ -813,13 +805,12 @@ function Asked({
       </button>
       <button
         type="submit"
-        className="button"
+        className="button button-small"
         title="Write it as another page (Enter). This one is kept."
         disabled={!ready}
         onMouseDown={(event) => event.preventDefault()}
       >
         Write
-        <SendHorizontal size={14} aria-hidden="true" />
       </button>
     </form>
   );
@@ -862,8 +853,7 @@ function PieceEditor({
       <textarea
         aria-label="Text"
         value={edit.text}
-        // biome-ignore lint/a11y/noAutofocus: the writer asked to write here
-        autoFocus
+        ref={focusOnOpen}
         onFocus={({ target }) => {
           // Only as it opens: coming back to the window keeps the caret.
           if (opened.current) return;
@@ -884,19 +874,28 @@ function PieceEditor({
             event.key === "Enter" && (event.ctrlKey || event.metaKey);
           if (!enter && event.key !== "Escape") return;
           event.preventDefault();
-          save();
+          // Leaving the text saves it, and this button stays as it closes.
+          const done = event.currentTarget
+            .closest(".story-tree")
+            ?.querySelector<HTMLElement>('[data-tool="edit"]');
+          if (done?.checkVisibility()) done.focus();
+          else save();
         }}
       />
       {edit.problem && (
         <div className="story-tree-note story-tree-problem" role="alert">
           <p>{edit.problem}</p>
-          <div className="tree-buttons">
-            <button type="button" className="button" onClick={save}>
+          <div className="actions">
+            <button
+              type="button"
+              className="button button-small"
+              onClick={save}
+            >
               Save again
             </button>
             <button
               type="button"
-              className="button"
+              className="button button-small"
               onClick={() => trees.discardEdit(node)}
             >
               Discard this edit
@@ -925,10 +924,10 @@ function RunState({
   const retry = writable && node.direction !== "" && (
     <button
       type="button"
-      className="button"
+      className="button button-small"
       onClick={() => void trees.regenerate(tree.id, node.id)}
     >
-      <RefreshCw size={14} aria-hidden="true" />
+      <RefreshCw size={16} aria-hidden="true" />
       Try again
     </button>
   );
@@ -937,11 +936,11 @@ function RunState({
   return (
     <div className="story-tree-note story-tree-problem" role="alert">
       <p>{run.problem}</p>
-      <div className="tree-buttons">
+      <div className="actions">
         {unsaved ? (
           <button
             type="button"
-            className="button"
+            className="button button-small"
             onClick={() => void trees.saveRun(node.id)}
           >
             Save again
@@ -952,7 +951,7 @@ function RunState({
         {(unsaved || node.text !== "") && (
           <button
             type="button"
-            className="button"
+            className="button button-small"
             onClick={() => trees.dismissRun(node.id)}
           >
             {unsaved ? "Discard this text" : "Keep what arrived"}
@@ -990,11 +989,11 @@ function Notes({
     <div className="tree-notes">
       {tree.removed && (
         <div className="story-tree-note">
-          <p>This story tree was removed. Everything in it is kept.</p>
+          <p>This story tree is in Trash. Everything in it is kept.</p>
           {!trees.readOnly && (
             <button
               type="button"
-              className="button"
+              className="button button-small"
               onClick={async () => setProblem(await trees.restore(tree.id))}
             >
               Restore
@@ -1010,7 +1009,7 @@ function Notes({
               Your edit to “{nodeName(each)}” isn’t saved.{" "}
               <button
                 type="button"
-                className="tree-link"
+                className="text-action"
                 aria-label={`Go to the unsaved edit of ${nodeName(each)}`}
                 onClick={() => onGo(each.id)}
               >
@@ -1027,7 +1026,7 @@ function Notes({
               “{nodeName(each)}” was recovered.{" "}
               <button
                 type="button"
-                className="tree-link"
+                className="text-action"
                 aria-label={`Go to ${nodeName(each)}`}
                 onClick={() => onGo(each.id)}
               >
@@ -1058,14 +1057,17 @@ function Toast({
   if (!notice) return null;
   return (
     <div
-      className="tree-toast"
+      className="toast tree-toast"
       data-kind={notice.kind}
       role={notice.kind === "error" ? "alert" : "status"}
     >
       <p>{notice.text}</p>
       {notice.undo && writable && (
-        <button type="button" className="button" onClick={onUndo}>
-          <Undo2 size={14} aria-hidden="true" />
+        <button
+          type="button"
+          className="button button-small button-ghost"
+          onClick={onUndo}
+        >
           Undo
         </button>
       )}
@@ -1073,14 +1075,14 @@ function Toast({
         <Link
           to="/settings"
           search={{ section: notice.settings }}
-          className="button"
+          className="button button-small"
         >
           Open Settings
         </Link>
       )}
       <button
         type="button"
-        className="tree-icon"
+        className="icon-button"
         aria-label="Dismiss"
         title="Dismiss"
         onClick={() => trees.dismissNotice(tree.id)}

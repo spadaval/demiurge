@@ -20,6 +20,8 @@ export interface TitleDraft {
   /** Changes on typing and discard, including drafts begun during preparation. */
   readonly revision: number;
   hasPending(): boolean;
+  /** Whether a committed name has yet to be saved or refused. */
+  readonly saving: boolean;
   readonly state: Store<TitleDraftState>;
   /** The writer typed `text`. */
   type(text: string): void;
@@ -67,8 +69,8 @@ export interface TitleDrafts {
 
 /**
  * Title drafts, kept per document rather than in a mounted field, so a draft,
- * its pending rename and a refusal survive the field going away: moving the
- * editor to another pane mounts a new field for the same document.
+ * its pending rename and a refusal survive the field going away:
+ * coming back to the page mounts a new field for the same document.
  */
 export function createTitleDrafts(): TitleDrafts {
   const drafts = new Map<DraftKey, TitleDraft>();
@@ -121,6 +123,9 @@ function createTitleDraft(): TitleDraft {
     state,
     get revision() {
       return revision;
+    },
+    get saving() {
+      return inFlight > 0;
     },
     // An unmounted field may still show a saved title until its next reading.
     hasPending: () =>

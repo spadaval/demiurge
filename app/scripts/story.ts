@@ -616,6 +616,22 @@ export const EDITS: EditSpecs = {
         : { order: a.number(a.text("order") ?? "", "--order") }),
     }),
   },
+  removeBook: {
+    group: "Books and chapters",
+    args: ["id"],
+    summary:
+      "Remove a book but nothing in it: its chapters and scenes keep their order, in no book.",
+    example: ["remove-book", "one"],
+    build: (a) => ({ type: "removeBook", id: a.arg("id") }),
+  },
+  removeChapter: {
+    group: "Books and chapters",
+    args: ["id"],
+    summary:
+      "Remove a chapter but nothing in it: its scenes keep their order, in its book.",
+    example: ["remove-chapter", "first"],
+    build: (a) => ({ type: "removeChapter", id: a.arg("id") }),
+  },
   setPremise: {
     group: "The premise",
     args: ["premise"],

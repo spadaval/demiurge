@@ -5,8 +5,9 @@
  * an agent slip's prompt and sampler edits take.
  */
 
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import type { EditScope } from "~/agent/next-turn";
+import { Segmented } from "~/app/segmented";
 
 export const count = (n: number) => n.toLocaleString("en");
 
@@ -82,7 +83,8 @@ export function SentPart({
       <summary>
         <span className="context-viewer-part-label">{label}</span>
         <span className="context-viewer-part-size">
-          {state} · {count(value.length)} characters
+          <span className="visually-hidden">{state} · </span>
+          {count(value.length)} characters
         </span>
       </summary>
       {children}
@@ -97,9 +99,9 @@ export function SentPart({
   );
 }
 
-const SCOPES: readonly { scope: EditScope; label: string }[] = [
-  { scope: "session", label: "This session" },
-  { scope: "default", label: "Profile default" },
+const SCOPES: readonly { value: EditScope; label: string }[] = [
+  { value: "session", label: "This session" },
+  { value: "default", label: "Profile default" },
 ];
 
 export const scopeState = (scope: EditScope) =>
@@ -120,25 +122,11 @@ export function ScopeChoice({
   reach: string;
   onChange: (scope: EditScope) => void;
 }) {
-  const name = useId();
   return (
     <>
       <fieldset className="slip-scope">
         <legend className="visually-hidden">{label}</legend>
-        <div className="settings-switch">
-          {SCOPES.map((choice) => (
-            <label key={choice.scope} data-checked={scope === choice.scope}>
-              <input
-                type="radio"
-                name={name}
-                value={choice.scope}
-                checked={scope === choice.scope}
-                onChange={() => onChange(choice.scope)}
-              />
-              {choice.label}
-            </label>
-          ))}
-        </div>
+        <Segmented options={SCOPES} value={scope} onChange={onChange} />
       </fieldset>
       {scope === "default" ? <p className="slip-reach">{reach}</p> : null}
     </>

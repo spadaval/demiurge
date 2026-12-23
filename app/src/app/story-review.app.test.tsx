@@ -41,7 +41,8 @@ async function until(check: () => boolean) {
 }
 function button(view: ParentNode, text: string) {
   const found = [...view.querySelectorAll<HTMLButtonElement>("button")].find(
-    (b) => b.textContent?.trim() === text,
+    (b) =>
+      b.textContent?.trim() === text || b.getAttribute("aria-label") === text,
   );
   if (!found) throw Error(`Missing button: ${text}`);
   return found;
@@ -55,7 +56,6 @@ async function render(
     reader?: boolean;
     path?: string;
     idb?: boolean;
-    width?: number;
   } = {},
 ) {
   const factory = new IDBFactory(),
@@ -96,22 +96,9 @@ async function render(
     workspace,
     createMemoryHistory({ initialEntries: [options.path ?? "/overview"] }),
   );
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const rect = original.call(this);
-    return this.classList.contains("panes")
-      ? ({
-          ...rect,
-          toJSON: () => ({}),
-          width: options.width ?? 1600,
-          right: options.width ?? 1600,
-        } as DOMRect)
-      : rect;
-  };
   cleanups.push(() => {
     act(() => root.unmount());
     view.remove();
-    HTMLElement.prototype.getBoundingClientRect = original;
   });
   await act(async () => {
     root.render(
@@ -324,51 +311,41 @@ test("invalidated open controls show how to recover instead of accepting stale c
   );
 });
 
-test("Scratchpad reviews stay in the writing column in both panes", async () => {
+test("Scratchpad reviews stay in the writing column", async () => {
   const storage = createMemoryStorage();
   await seedReview(storage);
-  const f = await render({ storage, path: "/scratchpad", width: 1600 });
+  const f = await render({ storage, path: "/scratchpad" });
   await click(f.view, "Open review");
   await until(() => Boolean(f.view.querySelector(".review-effects")));
-  await act(async () => f.workspace.commands.splitRight());
-  await until(() => f.view.querySelectorAll(".saved-reviews").length === 2);
-  const panes = f.view.querySelectorAll(".pane");
-  expect(panes).toHaveLength(2);
-  for (const pane of panes) {
-    // A direct child of .sheet auto-flows into the narrow margin on desktop.
-    expect(pane.querySelector(".sheet-head .saved-reviews")).not.toBeNull();
-    expect(pane.querySelector(".sheet > .article-prose")).not.toBeNull();
-  }
+  expect(f.view.querySelectorAll(".saved-reviews")).toHaveLength(1);
+  expect(f.view.querySelector(".scratchpad > .saved-reviews")).not.toBeNull();
+  expect(f.view.querySelector(".scratchpad > .article-prose")).not.toBeNull();
 });
 
 for (const [action, outcome] of [
   ["Accept all changes", "Already applied"],
   ["Decline changes", "Declined. No changes"],
 ] as const)
-  test(`${action} settles the same review in both panes without moving focus`, async () => {
+  test(`${action} settles a review and hands focus to its outcome`, async () => {
     const storage = createMemoryStorage();
     await seedReview(storage);
-    const f = await render({ storage, width: 1600 });
-    await act(async () => f.workspace.commands.splitRight());
-    const [left, right] = f.view.querySelectorAll<HTMLElement>(".pane");
-    if (!left || !right) throw Error("Missing split panes");
-    await click(left, "Open review");
-    await click(right, "Open review");
-    await until(() => f.view.querySelectorAll(".review-actions").length === 2);
-    await click(right, action);
-    await until(() => right.querySelector(".review-outcome") !== null);
-    for (const pane of [left, right]) {
-      expect(pane.querySelector(".review-state")?.textContent).toContain(
-        outcome,
-      );
-      expect(pane.querySelector(".review-actions")).toBeNull();
-    }
-    expect(document.activeElement).toBe(right.querySelector(".review-outcome"));
+    const f = await render({ storage });
+    await click(f.view, "Open review");
+    await until(() => f.view.querySelector(".review-actions") !== null);
+    await click(f.view, action);
+    await until(() => f.view.querySelector(".review-outcome") !== null);
+    expect(f.view.querySelector(".review-state")?.textContent).toContain(
+      outcome,
+    );
+    expect(f.view.querySelector(".review-actions")).toBeNull();
+    expect(document.activeElement).toBe(
+      f.view.querySelector(".review-outcome"),
+    );
     expect(f.services.reviewWork.open.pending()).toBe(true);
   });
 
 for (const width of [320, 860, 1600])
-  test(`reviews remain usable with keyboard controls and split panes at ${width}px`, async () => {
+  test(`reviews remain usable with keyboard controls at ${width}px`, async () => {
     const storage = createMemoryStorage();
     await seedReview(storage);
     const happy = window as unknown as {
@@ -378,35 +355,18 @@ for (const width of [320, 860, 1600])
     cleanups.push(() =>
       happy.happyDOM.setViewport({ width: 1024, height: 900 }),
     );
-    const f = await render({ storage, width });
+    const f = await render({ storage });
     await click(f.view, "Open review");
     await until(() => Boolean(f.view.querySelector(".review-actions")));
     button(f.view, "Accept all changes").focus();
     expect(document.activeElement).toBe(button(f.view, "Accept all changes"));
-    await act(async () => f.workspace.commands.splitRight());
-    const panes = f.view.querySelectorAll(".pane");
-    expect(panes).toHaveLength(width <= 860 ? 1 : 2);
-    if (width > 860) {
-      await click(panes[1] ?? f.view, "Open review");
-      await until(() => f.view.querySelectorAll(".story-review").length === 2);
-      await click(panes[0] ?? f.view, "Close review");
-      expect(f.services.reviewWork.open.pending()).toBe(true);
-      await click(panes[1] ?? f.view, "Decline changes");
-      await until(() =>
-        Boolean(panes[1]?.textContent?.includes("Declined. No changes")),
-      );
-      await click(panes[0] ?? f.view, "Open review");
-      await until(() =>
-        Boolean(panes[0]?.textContent?.includes("Declined. No changes")),
-      );
-    } else {
-      await click(f.view, "Open review");
-      await until(() => Boolean(f.view.querySelector(".review-actions")));
-      await click(f.view, "Decline changes");
-      await until(() =>
-        Boolean(f.view.textContent?.includes("Declined. No changes")),
-      );
-    }
+    await click(f.view, "Close review");
+    await click(f.view, "Open review");
+    await until(() => Boolean(f.view.querySelector(".review-actions")));
+    await click(f.view, "Decline changes");
+    await until(() =>
+      Boolean(f.view.textContent?.includes("Declined. No changes")),
+    );
     expect((await loadStory(storage))._unsafeUnwrap().actors).toHaveLength(0);
   });
 
@@ -548,7 +508,7 @@ for (const timing of ["before", "during"] as const)
         from: { version: "main" },
       })
     )._unsafeUnwrap();
-    await click(f.view, "Versions Main");
+    await click(f.view, "Versions, Main");
     await until(() =>
       Boolean(document.querySelector(".versions-dialog .versions-body")),
     );

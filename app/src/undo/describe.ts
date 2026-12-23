@@ -301,8 +301,8 @@ const LISTS: Readonly<Record<string, string>> = {
   order: "Order of paragraphs",
   children: "Paragraphs in the AI text",
   beats: "Order of beats",
-  branches: "Alternatives",
-  versions: "Alternatives",
+  branches: "Earlier versions",
+  versions: "Earlier versions",
 };
 const listName = (part: string) => LISTS[part.split(":")[0] ?? ""];
 

@@ -2,16 +2,7 @@
  * Versions: the world's versions, every change to it, and the world as it was
  * at any moment (DESIGN.md, Sidebar). Looking changes nothing.
  */
-import {
-  Archive,
-  ArrowLeft,
-  Bookmark,
-  Check,
-  GitBranch,
-  History,
-  Plus,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Bookmark, Check, Plus, X } from "lucide-react";
 import type { Result } from "neverthrow";
 import { useEffect, useId, useRef, useState } from "react";
 import type { WorldState } from "~/storage/change-log";
@@ -30,6 +21,8 @@ import { describeStorageError } from "./environment";
 import { requestVersion } from "./history-session";
 import { day, span, time } from "./history-time";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, type MenuItem, menuItems, useMenu } from "./menu";
+import { closeModal, modalEscape } from "./modal";
 import { RecordChanges, RunChange } from "./run-change";
 import { WORLD_KEY } from "./undo";
 import { preventDeparture } from "./work-guards";
@@ -130,15 +123,28 @@ export default function VersionsDialog({
   useEffect(() => {
     if (busy) return;
     if (!form && !question && page === CHANGES) {
-      if (opener.current instanceof HTMLElement) opener.current.focus();
+      const from = opener.current;
       opener.current = null;
+      if (!(from instanceof HTMLElement)) return;
+      from.focus();
+      // What was pressed is gone once its work is done: carry on nearby.
+      const dialog = modal.current;
+      if (dialog && !dialog.contains(document.activeElement))
+        (
+          dialog.querySelector<HTMLElement>(".versions-head button") ??
+          dialog.querySelector<HTMLElement>(
+            '.versions-item[aria-current="true"]',
+          )
+        )?.focus();
       return;
     }
     const panel = modal.current?.querySelector(".versions-main");
     if (panel) panel.scrollTop = 0;
     if (form) panel?.querySelector("input")?.focus();
     else if (question)
-      panel?.querySelector<HTMLElement>(".versions-question button")?.focus();
+      panel
+        ?.querySelector<HTMLElement>(".versions-question .button-primary")
+        ?.focus();
     else panel?.querySelector<HTMLElement>("[data-opened]")?.focus();
   }, [busy, form, question, page]);
   useEffect(() => {
@@ -247,7 +253,7 @@ export default function VersionsDialog({
     const dialog = modal.current;
     dialog?.showModal();
     void start.current();
-    return () => dialog?.close();
+    return () => closeModal(dialog);
   }, []);
 
   const earlier = async () => {
@@ -419,23 +425,23 @@ export default function VersionsDialog({
   const selected = view?.selected;
   const active = view?.list.active;
   const current = selected !== undefined && selected.id === active;
+  // One filled button at a time: a form's or a question's comes first.
+  const main = form || question ? "button" : ("button button-primary" as const);
 
   return (
     <dialog
       ref={modal}
-      className="versions-dialog"
+      className="dialog versions-dialog"
       aria-label="Versions"
-      onCancel={(event) => {
-        event.preventDefault();
+      {...modalEscape(() => {
         if (!task.current) close();
-      }}
+      })}
     >
-      <header className="versions-header">
-        <History size={22} aria-hidden="true" />
-        <h1>Versions</h1>
+      <header className="dialog-head versions-header">
+        <h1 className="dialog-title">Versions</h1>
         <button
           type="button"
-          className="button"
+          className="button button-ghost button-small"
           disabled={busy}
           onClick={() => void run(() => show())}
         >
@@ -443,12 +449,13 @@ export default function VersionsDialog({
         </button>
         <button
           type="button"
-          className="versions-x"
+          className="icon-button"
           aria-label="Close versions"
+          title="Close"
           disabled={busy}
           onClick={close}
         >
-          <X size={20} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </header>
       {error && (
@@ -467,26 +474,22 @@ export default function VersionsDialog({
               <button
                 key={version.id}
                 type="button"
+                className="versions-item"
+                data-archived={version.archived || undefined}
                 aria-current={version.id === selected.id ? "true" : undefined}
                 onClick={() => void run(() => show({ id: version.id }))}
               >
-                {version.archived ? (
-                  <Archive size={15} aria-hidden="true" />
+                <span>{version.name}</span>
+                {version.id === active ? (
+                  <Check size={16} aria-label="Open now" />
                 ) : (
-                  <GitBranch size={15} aria-hidden="true" />
-                )}
-                <span>
-                  {version.name}
-                  {version.archived && <small>Archived</small>}
-                </span>
-                {version.id === active && (
-                  <Check size={15} aria-label="Open now" />
+                  version.archived && <small>Archived</small>
                 )}
               </button>
             ))}
             <button
               type="button"
-              className="versions-new"
+              className="versions-item"
               onClick={() =>
                 void run(async () => {
                   await show({ id: view.list.active });
@@ -495,7 +498,7 @@ export default function VersionsDialog({
               }
             >
               <Plus size={16} aria-hidden="true" />
-              New version
+              <span>New version</span>
             </button>
           </nav>
           <section
@@ -510,7 +513,7 @@ export default function VersionsDialog({
                 </p>
                 <button
                   type="button"
-                  className="button"
+                  className="button button-small"
                   onClick={() =>
                     void run(async () => {
                       value(await storage.versions.dismissDropped());
@@ -523,73 +526,66 @@ export default function VersionsDialog({
               </div>
             )}
             <div className="versions-summary">
-              <p className="versions-status">
-                {current
-                  ? "Open now"
-                  : selected.archived
-                    ? "Archived version"
-                    : "Version"}
-              </p>
-              <h2>{selected.name}</h2>
-              {selected.note && <blockquote>{selected.note}</blockquote>}
-              <div className="versions-actions">
-                {!current && !selected.archived && (
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => askSwitch(selected)}
-                  >
-                    Switch to this version
-                  </button>
-                )}
+              <header className="versions-head">
+                <h2>{selected.name}</h2>
                 {!current && (
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() =>
-                      void compare(selected.name, () => stateOf(selected.id))
-                    }
-                  >
-                    Compare with current
-                  </button>
-                )}
-                {selected.id !== MAIN && !selected.archived && (
-                  <>
+                  <div className="actions">
+                    {!selected.archived && (
+                      <button
+                        type="button"
+                        className={main}
+                        onClick={() => askSwitch(selected)}
+                      >
+                        Switch to this version
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="button"
-                      onClick={() => void run(() => askMain(selected))}
+                      onClick={() =>
+                        void compare(selected.name, () => stateOf(selected.id))
+                      }
                     >
-                      Use this version as Main
+                      Compare with current
                     </button>
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => begin({ kind: "rename" })}
-                    >
-                      Rename
-                    </button>
-                  </>
+                  </div>
                 )}
-                {!current && selected.id !== MAIN && (
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() =>
-                      void run(async () => {
-                        value(
-                          await storage.versions.edit(selected.id, {
-                            archived: !selected.archived,
-                          }),
-                        );
-                        await show();
-                      })
+                {selected.id !== MAIN && (
+                  <MenuButton
+                    label={`Actions for ${selected.name}`}
+                    items={() =>
+                      menuItems(
+                        !selected.archived && {
+                          label: "Rename",
+                          run: () => begin({ kind: "rename" }),
+                        },
+                        !selected.archived && {
+                          label: "Use this version as Main…",
+                          run: () => void run(() => askMain(selected)),
+                        },
+                        !current && {
+                          label: selected.archived ? "Reopen" : "Archive",
+                          run: () =>
+                            void run(async () => {
+                              value(
+                                await storage.versions.edit(selected.id, {
+                                  archived: !selected.archived,
+                                }),
+                              );
+                              await show();
+                            }),
+                        },
+                      )
                     }
-                  >
-                    {selected.archived ? "Reopen" : "Archive"}
-                  </button>
+                  />
                 )}
-              </div>
+              </header>
+              {(current || selected.archived) && (
+                <p className="versions-status">
+                  {current ? "Open now" : "Archived version"}
+                </p>
+              )}
+              {selected.note && <blockquote>{selected.note}</blockquote>}
               {form && (
                 <NameForm
                   key={JSON.stringify(form)}
@@ -602,20 +598,20 @@ export default function VersionsDialog({
               {question && (
                 <div className="versions-question" role="alert">
                   <p>{question.text}</p>
-                  <div className="versions-actions">
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="button button-ghost"
+                      onClick={() => setQuestion(null)}
+                    >
+                      Cancel
+                    </button>
                     <button
                       type="button"
                       className="button button-primary"
                       onClick={() => void run(question.work)}
                     >
                       {question.yes}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => setQuestion(null)}
-                    >
-                      Cancel
                     </button>
                   </div>
                 </div>
@@ -624,10 +620,10 @@ export default function VersionsDialog({
             {page.kind !== "changes" && (
               <button
                 type="button"
-                className="button versions-back"
+                className="button button-ghost button-small versions-back"
                 onClick={() => reset()}
               >
-                <ArrowLeft size={14} aria-hidden="true" />
+                <ArrowLeft size={16} aria-hidden="true" />
                 Changes
               </button>
             )}
@@ -647,17 +643,17 @@ export default function VersionsDialog({
                     })
                   }
                 />
-                <div className="versions-heading">
+                <div className="section-title">
                   <h3>Changes</h3>
                   <button
                     type="button"
-                    className="button"
+                    className="button button-ghost button-small"
                     aria-pressed={view.agentOnly}
                     onClick={() =>
                       void run(() => show({ agentOnly: !view.agentOnly }))
                     }
                   >
-                    {view.agentOnly && <Check size={14} aria-hidden="true" />}
+                    {view.agentOnly && <Check size={16} aria-hidden="true" />}
                     Only the agent's
                   </button>
                 </div>
@@ -669,19 +665,19 @@ export default function VersionsDialog({
                 {view.next !== null ? (
                   <button
                     type="button"
-                    className="button"
+                    className="button button-ghost button-small versions-more"
                     onClick={() => void run(earlier)}
                   >
                     Earlier changes
                   </button>
                 ) : (
-                  <p className="versions-end">
-                    {view.rows.length === 0 && view.agentOnly
-                      ? "The agent hasn't changed this version."
-                      : view.rows.length === 0
-                        ? "Nothing has changed in this version yet."
-                        : "That is every recorded change to this version."}
-                  </p>
+                  view.rows.length === 0 && (
+                    <p className="empty">
+                      {view.agentOnly
+                        ? "The agent hasn't changed this version."
+                        : "Nothing has changed in this version yet."}
+                    </p>
+                  )
                 )}
               </div>
             }
@@ -690,11 +686,11 @@ export default function VersionsDialog({
                 <h3 data-opened tabIndex={-1} className="versions-opened">
                   The world on {when(page.at.at)}
                 </h3>
-                <div className="versions-actions">
+                <div className="actions">
                   {current && (
                     <button
                       type="button"
-                      className="button button-primary"
+                      className={main}
                       onClick={() => askRestore(page.at)}
                     >
                       Restore this moment
@@ -803,23 +799,31 @@ function NameForm({
         onSubmit(String(text ?? "").trim());
       }}
     >
-      <label htmlFor={id}>
-        {label}
-        {form.kind === "version" && " (optional)"}
-      </label>
-      <input
-        id={id}
-        name="name"
-        maxLength={200}
-        required={form.kind !== "version"}
-        defaultValue={held ?? name}
-      />
-      <button type="submit" className="button button-primary">
-        {form.kind === "version" ? "Create version" : "Save name"}
-      </button>
-      <button type="button" className="button" onClick={onCancel}>
-        Cancel
-      </button>
+      <div className="field">
+        <label htmlFor={id}>
+          {label}
+          {form.kind === "version" && " (optional)"}
+        </label>
+        <input
+          id={id}
+          name="name"
+          maxLength={200}
+          required={form.kind !== "version"}
+          defaultValue={held ?? name}
+        />
+      </div>
+      <div className="actions">
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button type="submit" className="button button-primary">
+          {form.kind === "version" ? "Create version" : "Save name"}
+        </button>
+      </div>
     </form>
   );
 }
@@ -838,38 +842,53 @@ function Moments({
   if (moments.length === 0) return null;
   return (
     <>
-      <h3>Named moments</h3>
-      <ul className="versions-moments">
+      <h3 className="section-title">Named moments</h3>
+      <ul className="rows versions-moments">
         {moments.map((moment) => (
-          <li key={moment.id}>
-            <Bookmark size={16} aria-hidden="true" />
-            <span>
-              {moment.name}
-              <small>{when(moment.at)}</small>
-            </span>
-            <div className="versions-actions">
-              {(
-                [
-                  ["See the world then", onOpen],
-                  ["Rename", onRename],
-                  ["Remove name", onRemove],
-                ] as const
-              ).map(([label, act]) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="text-action"
-                  aria-label={`${label}: ${moment.name}`}
-                  onClick={() => act(moment)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </li>
+          <Moment
+            key={moment.id}
+            moment={moment}
+            items={() => [
+              { label: "See the world then", run: () => onOpen(moment) },
+              { label: "Rename", run: () => onRename(moment) },
+              { label: "Remove name", run: () => onRemove(moment) },
+            ]}
+            onOpen={() => onOpen(moment)}
+          />
         ))}
       </ul>
     </>
+  );
+}
+
+/** Its name opens it. What else it offers is in its "⋯" and its right-click. */
+function Moment({
+  moment,
+  items,
+  onOpen,
+}: {
+  moment: NamedMoment;
+  items: () => readonly MenuItem[];
+  onOpen: () => void;
+}) {
+  const menu = useMenu();
+  const label = `Actions for ${moment.name}`;
+  return (
+    <li className="row" {...menu.context(label, items)}>
+      <span>
+        <button
+          type="button"
+          className="versions-moment"
+          aria-label={`See the world then: ${moment.name}`}
+          onClick={onOpen}
+        >
+          {moment.name}
+        </button>
+        <small>{when(moment.at)}</small>
+      </span>
+      <MenuButton label={label} items={items} />
+      {menu.node}
+    </li>
   );
 }
 
@@ -957,7 +976,7 @@ function Chosen({
   }, [bible, undo, live, row, view.names]);
   return (
     <div className="versions-chosen">
-      <div className="versions-actions">
+      <div className="actions">
         <button
           type="button"
           className="text-action"
@@ -996,7 +1015,7 @@ function Kinds({
   /** Everything is there; nothing was added or removed. */
   whole?: boolean;
 }) {
-  if (held.length === 0) return <p className="versions-end">{none}</p>;
+  if (held.length === 0) return <p className="empty">{none}</p>;
   return held.map((each) => <Kind key={each.kind} view={each} whole={whole} />);
 }
 
@@ -1013,10 +1032,10 @@ function Kind({
   const left = things.length - count;
   return (
     <section className="versions-kind" aria-label={kind}>
-      <h4>
-        {kind} <small>{things.length}</small>
+      <h4 className="section-title">
+        {kind} <span className="count">{things.length}</span>
       </h4>
-      <ul>
+      <ul className="rows">
         {things.slice(0, count).map((thing) => (
           <li key={thing.key}>
             <Thing name={thing.name} did={whole ? null : DID[thing.did]}>
@@ -1070,8 +1089,7 @@ function Text({ records }: { records: readonly ShownRecord[] }) {
       after ? [{ key: `${key}/${part}`, label, text: after }] : [],
     ),
   );
-  if (parts.length === 0)
-    return <p className="versions-end">It had no text yet.</p>;
+  if (parts.length === 0) return <p className="empty">It had no text yet.</p>;
   return parts.map(({ key, label, text }) => (
     <div key={key} className="versions-text">
       {label && <h5>{label}</h5>}

@@ -619,7 +619,7 @@ for (const adapter of ["memory", "indexeddb"]) {
     f.storage.close();
   });
 
-  test(`${adapter}: accept and decline are serialized across panes`, async () => {
+  test(`${adapter}: accept and decline are serialized`, async () => {
     const f = await fixture();
     await value(service(f.storage).stage(spec));
     const [declined, accepted] = await Promise.all([

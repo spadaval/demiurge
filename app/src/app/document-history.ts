@@ -90,6 +90,7 @@ const COMMANDS: Readonly<Record<string, string>> = {
   importWorld: "Imported",
   acceptGeneration: "Accepted AI text",
   insertDraft: "Inserted a draft",
+  replaceWithDraft: "Replaced a passage with a draft",
   offerDraft: "Offered another version of a passage",
   branchBlocks: "Kept another version of a passage",
   branchInline: "Kept another version of a passage",

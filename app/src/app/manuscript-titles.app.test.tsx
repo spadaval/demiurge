@@ -10,12 +10,14 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory, saveStory } from "~/story/store";
+import { press } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { documentDraftKey } from "./draft-key";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
+import { ManuscriptDownload } from "./manuscript-download";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { containerTab } from "./tab-routes";
@@ -86,10 +88,13 @@ async function until(done: () => boolean) {
     );
   expect(done()).toBe(true);
 }
-async function type(input: HTMLInputElement, text: string) {
+async function type(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      Object.getPrototypeOf(input),
       "value",
     )?.set?.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -242,14 +247,14 @@ async function fixture(
   const view = document.createElement("div");
   document.body.append(view);
   let root = createRoot(view);
-  await act(async () =>
-    root.render(
-      <AppProviders services={services}>
-        <RouterProvider router={router} />
-      </AppProviders>,
-    ),
+  // The download beside the page, so a title can change while it runs.
+  const app = (
+    <AppProviders services={services}>
+      <RouterProvider router={router} />
+      <ManuscriptDownload />
+    </AppProviders>
   );
-  await act(async () => workspace.commands.splitRight());
+  await act(async () => root.render(app));
   const open = async () => {
     await act(async () => {
       if (kind === "scene")
@@ -265,7 +270,7 @@ async function fixture(
     await until(
       () =>
         view.querySelector(
-          `input[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
+          `:is(input, textarea)[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
         ) !== null,
     );
   };
@@ -309,8 +314,8 @@ async function fixture(
     return el;
   };
   const input = () => {
-    const el = view.querySelector<HTMLInputElement>(
-      `input[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
+    const el = view.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `:is(input, textarea)[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
     );
     assert(el);
     return el;
@@ -333,8 +338,11 @@ async function fixture(
   const save = async (wait = true) => {
     await act(async () => {
       if (kind === "scene") {
+        // Enter, not leaving it: that is what asks again after a refusal.
         input().focus();
-        input().blur();
+        input().dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
       } else button(view, `Save ${kind} title`).click();
     });
     await settle();
@@ -348,13 +356,7 @@ async function fixture(
     },
     remount: async () => {
       root = createRoot(view);
-      await act(async () =>
-        root.render(
-          <AppProviders services={services}>
-            <RouterProvider router={router} />
-          </AppProviders>,
-        ),
-      );
+      await act(async () => root.render(app));
       await settle();
     },
     view,
@@ -650,8 +652,27 @@ for (const adapter of ["memory", "indexeddb"] as const) {
   });
 }
 
-// These use the real sidebar form beside the mounted World home. The written
+// These rename in the real sidebar beside the mounted World home. The written
 // scene deliberately has a different scene ID and document ID.
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const rowOf = (f: Fixture, target: { kind: Kind; id: string }) => {
+  const row = f.view.querySelector<HTMLElement>(
+    `.rail-row[data-row="${target.kind}:${target.id}"]`,
+  );
+  assert(row);
+  return row;
+};
+const renameField = (f: Fixture) =>
+  f.view.querySelector<HTMLInputElement>(".rail .inline-rename");
+const startRename = async (
+  f: Fixture,
+  target: { kind: Kind; id: string },
+): Promise<HTMLInputElement> => {
+  await press(rowOf(f, target), "F2");
+  const field = renameField(f);
+  assert(field);
+  return field;
+};
 for (const adapter of ["memory", "indexeddb"] as const) {
   for (const kind of ["book", "chapter", "scene"] as const) {
     const target = {
@@ -670,75 +691,47 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     ] as const) {
       test(`${adapter}: sidebar ${kind} ${scenario} refuses download and requires a fresh explicit retry`, async () => {
         const f = await fixture(adapter, kind);
-        const plan = () => {
-          const form =
-            f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-          assert(form);
-          return form;
-        };
         const title = () => {
-          const input = plan().querySelector<HTMLInputElement>("input");
-          assert(input);
-          return input;
+          const field = renameField(f);
+          assert(field);
+          return field;
         };
         const done = () =>
           button(f.home(), "Download manuscript").getAttribute(
             "aria-disabled",
           ) === "false";
-        // The adjacent row button must open the actual contributing owner.
-        const link = f.view.querySelector(
-          kind === "scene"
-            ? '.scene-list a[href="/doc/ten"]'
-            : `[data-container-tab="${containerTab(kind, target.id)}"]`,
+        const late = ["late-read", "late-version", "cancel-during"].includes(
+          scenario,
         );
-        assert(link);
-        const edit = link
-          .closest(".manuscript-item")
-          ?.querySelector<HTMLButtonElement>(".manuscript-edit");
-        assert(edit);
-        await act(async () => edit.click());
+        const refused = scenario.endsWith("failed");
+        const pending = scenario.endsWith("pending");
+        await startRename(f, target);
         if (scenario === "late-read") f.holdRead(2);
-        if (scenario === "late-version" || scenario === "cancel-during")
-          f.holdVersion();
-        if (
-          scenario === "late-read" ||
-          scenario === "late-version" ||
-          scenario === "cancel-during"
-        ) {
+        else if (late) f.holdVersion();
+        if (late) {
           await f.download(false);
           await (scenario === "late-read"
             ? f.readStarted.promise
             : f.versionStarted.promise);
         }
         await type(title(), "Sidebar title");
-        if (scenario === "failed" || scenario === "hidden-failed")
-          f.refuse(true);
-        if (scenario === "pending" || scenario === "hidden-pending")
-          f.holdWrite();
-        if (
-          ["failed", "hidden-failed", "pending", "hidden-pending"].includes(
-            scenario,
-          )
-        ) {
-          await act(async () => button(plan(), "Save plan").click());
-          if (scenario === "pending" || scenario === "hidden-pending")
-            await f.writeStarted.promise;
+        if (refused) f.refuse(true);
+        if (pending) f.holdWrite();
+        if (refused || pending) {
+          await press(title(), "Enter");
+          if (pending) await f.writeStarted.promise;
           else
-            await until(() => plan().querySelector('[role="alert"]') !== null);
+            await until(() => title().getAttribute("aria-invalid") === "true");
         }
         if (scenario.startsWith("hidden")) {
           await f.unmount();
-          expect(f.view.querySelector(".manuscript-plan")).toBeNull();
+          expect(renameField(f)).toBeNull();
           await f.remount();
+          await until(() => renameField(f) !== null);
         }
-        if (scenario === "cancel-during")
-          await act(async () => button(plan(), "Cancel").click());
+        if (scenario === "cancel-during") await press(title(), "Escape");
         const before = f.writes();
-        if (
-          scenario === "late-read" ||
-          scenario === "late-version" ||
-          scenario === "cancel-during"
-        ) {
+        if (late) {
           await act(async () => {
             f.readRelease.resolve();
             f.versionRelease.resolve();
@@ -753,13 +746,9 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         if (scenario !== "cancel-during")
           expect(title().value).toBe("Sidebar title");
         f.refuse(false);
-        if (scenario === "pending" || scenario === "hidden-pending") {
-          await act(async () => f.writeRelease.resolve());
-          await until(() => f.view.querySelector(".manuscript-plan") === null);
-        } else if (scenario !== "cancel-during") {
-          await act(async () => button(plan(), "Save plan").click());
-          await until(() => f.view.querySelector(".manuscript-plan") === null);
-        }
+        if (pending) await act(async () => f.writeRelease.resolve());
+        else if (scenario !== "cancel-during") await press(title(), "Enter");
+        await until(() => renameField(f) === null);
         expect(f.urls).toHaveLength(0);
         await f.download();
         expect(f.urls).toHaveLength(1);
@@ -772,83 +761,37 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     }
     test(`${adapter}: sidebar ${kind} cancellation preserves saved headings on a fresh retry`, async () => {
       const f = await fixture(adapter, kind);
-      await act(async () => f.services.sidebar.requestPlan(target));
-      const plan = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-      assert(plan);
-      const input = plan.querySelector("input");
-      assert(input);
-      await type(input, "Cancel this title");
+      const field = await startRename(f, target);
+      await type(field, "Cancel this title");
       await f.download();
       expect(f.urls).toHaveLength(0);
-      await act(async () => button(plan, "Cancel").click());
+      await press(field, "Escape");
       expect(f.urls).toHaveLength(0);
       await f.download();
       expect(await f.urls[0]?.text()).toBe(expected);
     });
-  }
-}
-
-for (const adapter of ["memory", "indexeddb"] as const) {
-  for (const kind of ["book", "chapter", "scene"] as const) {
-    const target = {
-      kind,
-      id: kind === "book" ? "first" : kind === "chapter" ? "lamp" : "scene-ten",
-    };
-    for (const placement of [
-      "untouched",
-      "changed",
-      "pending",
-      "failed",
-      "late-cancel",
-    ] as const) {
-      test(`${adapter}: sidebar ${kind} ${placement} placement without a title edit permits a complete saved file`, async () => {
-        const f = await fixture(adapter, kind);
-        if (placement === "late-cancel") {
-          f.holdVersion();
-          await f.download(false);
-          await f.versionStarted.promise;
-        }
-        await act(async () => f.services.sidebar.requestPlan(target));
-        const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-        assert(form);
-        if (["changed", "pending", "failed"].includes(placement)) {
-          const place = form.querySelector<HTMLSelectElement>(
-            "label:last-of-type select",
-          );
-          assert(place);
-          await act(async () => {
-            place.value = "end";
-            place.dispatchEvent(new Event("change", { bubbles: true }));
-          });
-        }
-        if (placement === "pending" || placement === "failed") {
-          if (placement === "pending") f.holdWrite();
-          else f.refuse(true);
-          await act(async () => button(form, "Save plan").click());
-          if (placement === "pending") await f.writeStarted.promise;
-          else await until(() => form.querySelector('[role="alert"]') !== null);
-        }
-        const before = f.writes();
-        if (placement === "late-cancel") {
-          await act(async () => button(form, "Cancel").click());
-          await act(async () => f.versionRelease.resolve());
-          await until(() => f.urls.length === 1);
-        } else await f.download();
-        expect(f.urls).toHaveLength(1);
-        expect(await f.urls[0]?.text()).toBe(expected);
-        expect(f.writes()).toBe(before);
-      });
-    }
+    test(`${adapter}: opening and leaving the sidebar's ${kind} name untouched permits a complete saved file`, async () => {
+      const f = await fixture(adapter, kind);
+      f.holdVersion();
+      await f.download(false);
+      await f.versionStarted.promise;
+      const field = await startRename(f, target);
+      const before = f.writes();
+      await press(field, "Escape");
+      await act(async () => f.versionRelease.resolve());
+      await until(() => f.urls.length === 1);
+      expect(await f.urls[0]?.text()).toBe(expected);
+      await startRename(f, target);
+      await f.download();
+      expect(await f.urls[1]?.text()).toBe(expected);
+      expect(f.writes()).toBe(before);
+    });
     for (const refused of [false, true]) {
       test(`${adapter}: sidebar ${kind} save ${refused ? "fails" : "completes"} while unmounted without losing its result`, async () => {
         const f = await fixture(adapter, kind);
-        await act(async () => f.services.sidebar.requestPlan(target));
-        const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-        const input = form?.querySelector("input");
-        assert(form && input);
-        await type(input, "Settles while away");
+        await type(await startRename(f, target), "Settles while away");
         f.holdWrite();
-        await act(async () => button(form, "Save plan").click());
+        await press(renameField(f) as HTMLInputElement, "Enter");
         await f.writeStarted.promise;
         await f.unmount();
         f.refuse(refused);
@@ -857,20 +800,18 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         await f.remount();
         expect(f.urls).toHaveLength(0);
         if (refused) {
-          const recovered =
-            f.view.querySelector<HTMLFormElement>(".manuscript-plan");
+          await until(() => f.view.querySelector(".rename-problem") !== null);
+          const recovered = renameField(f);
           assert(recovered);
-          expect(recovered.querySelector("input")?.value).toBe(
-            "Settles while away",
-          );
+          expect(recovered.value).toBe("Settles while away");
           expect(
-            recovered.querySelector('[role="alert"]')?.textContent,
-          ).toContain("refused");
+            f.view.querySelector(".rename-problem")?.textContent,
+          ).toContain("Not renamed.");
           await f.download();
           expect(f.urls).toHaveLength(0);
           f.refuse(false);
-          await act(async () => button(recovered, "Save plan").click());
-          await until(() => f.services.sidebar.get().planTarget === null);
+          await press(recovered, "Enter");
+          await until(() => f.services.objects.renaming.get() === null);
         }
         await f.download();
         expect(await f.urls[0]?.text()).toBe(
@@ -880,17 +821,14 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     }
     test(`${adapter}: sidebar and page ${kind} drafts remain independent until each is resolved`, async () => {
       const f = await fixture(adapter, kind);
-      await act(async () => f.services.sidebar.requestPlan(target));
-      const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-      const input = form?.querySelector("input");
-      assert(form && input);
-      await type(input, "Sidebar draft");
+      const field = await startRename(f, target);
+      await type(field, "Sidebar draft");
       await type(f.input(), "Page draft");
       await f.download();
       expect(f.urls).toHaveLength(0);
-      expect(input.value).toBe("Sidebar draft");
+      expect(field.value).toBe("Sidebar draft");
       expect(f.input().value).toBe("Page draft");
-      await act(async () => button(form, "Cancel").click());
+      await press(field, "Escape");
       await f.download();
       expect(f.urls).toHaveLength(0);
       expect(f.input().value).toBe("Page draft");
@@ -905,30 +843,19 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     { kind: "chapter", id: "empty" },
     { kind: "scene", id: "four" },
     { kind: "scene", id: "plan" },
-    { kind: "scene", id: "ten" }, // document ID is not a scene identity
-    { kind: "book" },
-    { kind: "chapter" },
-    { kind: "scene" },
   ] as const) {
-    test(`${adapter}: sidebar ${target.kind} ${"id" in target ? target.id : "new"} noncontributing title stays outside the checkpoint`, async () => {
+    test(`${adapter}: sidebar ${target.kind} ${target.id} noncontributing title stays outside the checkpoint`, async () => {
       const f = await fixture(adapter, "book");
       f.holdVersion();
       await f.download(false);
       await f.versionStarted.promise;
-      await act(async () => f.services.sidebar.requestPlan(target));
-      const form = f.view.querySelector<HTMLFormElement>(".manuscript-plan");
-      const input = form?.querySelector("input");
-      assert(form && input);
-      await type(input, "Unrelated title");
-      await act(async () => button(form, "Cancel").click());
+      const field = await startRename(f, target);
+      await type(field, "Unrelated title");
+      await press(field, "Escape");
       await act(async () => f.versionRelease.resolve());
       await until(() => f.urls.length === 1);
       expect(await f.urls[0]?.text()).toBe(expected);
-      await act(async () => f.services.sidebar.requestPlan(target));
-      const reopened = f.view.querySelector<HTMLInputElement>(
-        ".manuscript-plan input",
-      );
-      assert(reopened);
+      const reopened = await startRename(f, target);
       await type(reopened, "Still unrelated");
       const before = f.writes();
       await f.download();
@@ -937,17 +864,21 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       expect(reopened.value).toBe("Still unrelated");
     });
   }
+  test(`${adapter}: a document ID is not a scene's identity, so a name typed under one stays outside the checkpoint`, async () => {
+    const f = await fixture(adapter, "book");
+    await act(async () =>
+      f.services.objects.renames.of("scene:ten").type("Unrelated title"),
+    );
+    await f.download();
+    expect(await f.urls[0]?.text()).toBe(expected);
+  });
   test(`${adapter}: reader ignores even retained sidebar title work without writes`, async () => {
     const f = await fixture(adapter, "book", true);
     await act(async () => {
-      for (const target of [
-        { kind: "book", id: "first" },
-        { kind: "chapter", id: "lamp" },
-        { kind: "scene", id: "scene-ten" },
-      ] as const) {
-        const draft = f.services.sidebar.planDrafts.of(target);
-        draft.type("Saved", "Writer draft");
-        draft.begin();
+      for (const key of ["book:first", "chapter:lamp", "scene:scene-ten"]) {
+        const rename = f.services.objects.renames.of(key);
+        rename.type("Writer draft");
+        rename.begin();
       }
     });
     const before = f.writes();

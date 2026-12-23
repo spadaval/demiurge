@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync, okAsync } from "neverthrow";
 import { act } from "react";
@@ -9,6 +8,7 @@ import type { StorageAdapter } from "~/storage/types";
 import { applyStoryCommand, type StoryCommand } from "~/story/commands";
 import { saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
+import { pickMenu } from "~/test/menu";
 import { createStorageConnection } from "~/workspace/connection";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -154,12 +154,20 @@ async function openCheck(view: HTMLElement) {
   await settle();
 }
 
+const SCENE_MENU = "[aria-label='Scene actions']";
+
+async function openDetails(pane: Element) {
+  await until(() => pane.querySelector(SCENE_MENU) !== null);
+  await pickMenu(pane, "Scene actions", "Scene details");
+  await until(() => pane.querySelector(".scene-check") !== null);
+}
+
 async function checkHistory(
   router: ReturnType<typeof createAppRouter>,
   pane: Element,
 ) {
   await act(async () => router.history.back());
-  await until(() => pane.querySelector(".scene-check-link") !== null);
+  await until(() => pane.querySelector(SCENE_MENU) !== null);
   expect(router.state.location.pathname).toBe("/doc/prose");
   await act(async () => router.history.forward());
   await until(() => pane.querySelector(".scene-check") !== null);
@@ -178,13 +186,13 @@ for (const readOnly of [false, true]) {
     expect(view.querySelector(".scene-check-body")).toBeNull();
     await openCheck(view);
     expect(view.querySelector(".scene-check")?.textContent).toContain(
-      "Planned scene; no prose document",
+      "This scene has no prose yet",
     );
     expect(view.querySelector(".scene-check")?.textContent).toContain(
-      "Opening time is uncertain",
+      "Nothing in this scene is placed in time yet",
     );
     expect(view.querySelector(".scene-check")?.textContent).toContain(
-      "No viewpoint recorded",
+      "No viewpoint is set",
     );
     expect(workspace.loaded.get().size).toBe(0);
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
@@ -198,14 +206,17 @@ for (const readOnly of [false, true]) {
       "/doc/prose",
       readOnly,
     );
-    expect(view.querySelectorAll(".document-toolbar > button").length).toBe(
-      readOnly ? 2 : 6,
-    );
-    const link = view.querySelector<HTMLAnchorElement>(".scene-check-link");
-    expect(link?.getAttribute("href")).toContain("/world?at=scene%3Awritten");
+    expect(
+      [...view.querySelectorAll(".document-ways button")].map(
+        (b) => b.getAttribute("aria-label") ?? b.textContent,
+      ),
+    ).toEqual([
+      ...(readOnly ? [] : ["Check scene", "Links"]),
+      "History",
+      "Paragraph history",
+    ]);
     const before = (await storage.dump())._unsafeUnwrap();
-    await act(async () => link?.click());
-    await until(() => view.querySelector(".scene-check") !== null);
+    await openDetails(view);
     await openCheck(view);
     await until(
       () =>
@@ -214,182 +225,22 @@ for (const readOnly of [false, true]) {
           ?.textContent?.includes("A planned secret") === true,
     );
     expect(view.querySelector(".scene-check-beats")?.textContent).toContain(
-      "Intends the reader to learn",
+      "The reader learns",
     );
     expect(view.querySelector(".scene-check-beats")?.textContent).toContain(
       "A differently worded discovery",
     );
     expect(view.querySelector(".scene-check-body")?.textContent).toContain(
-      "withholds The lamp was out",
+      "The lamp was out: held back",
     );
     expect(view.querySelector(".scene-check-body")?.textContent).not.toContain(
-      "reveals A differently worded discovery",
+      "A differently worded discovery: revealed",
     );
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
     await checkHistory(router, view);
     expect(requests()).toBe(0);
   });
 }
-
-for (const activation of [
-  "click",
-  "Ctrl-click",
-  "Meta-click",
-  "keyboard",
-] as const) {
-  test(`mirror ${activation} preserves its link until activation and opens in the intended pane`, async () => {
-    const storage = await seed();
-    const { view, workspace, requests, router } = await render(
-      storage,
-      "/doc/prose",
-    );
-    await act(async () =>
-      view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-    );
-    await until(() => view.querySelectorAll(".scene-check-link").length === 2);
-    const link = view.querySelector<HTMLAnchorElement>(
-      ".document-mirror .scene-check-link",
-    );
-    assert(link);
-    const origin = link.closest<HTMLElement>(".pane");
-    assert(origin);
-    const originalEditorPane = view
-      .querySelector(".prose")
-      ?.closest<HTMLElement>(".pane");
-    const originalFocus = workspace.tabs.get().activePaneId;
-    const before = (await storage.dump())._unsafeUnwrap();
-    expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
-    if (activation !== "keyboard") {
-      await act(async () =>
-        link.dispatchEvent(
-          new PointerEvent("pointerdown", {
-            bubbles: true,
-            pointerType: "mouse",
-            ctrlKey: activation === "Ctrl-click",
-            metaKey: activation === "Meta-click",
-          }),
-        ),
-      );
-      expect(link.isConnected).toBe(true);
-    }
-    await act(async () => link.focus());
-    expect(document.activeElement).toBe(link);
-    expect(link.isConnected).toBe(true);
-    expect(workspace.tabs.get().activePaneId).toBe(originalFocus);
-    expect(view.querySelectorAll(".prose")).toHaveLength(1);
-    expect(view.querySelector(".prose")?.closest(".pane")).toBe(
-      originalEditorPane,
-    );
-    if (activation === "keyboard") {
-      await act(async () =>
-        link.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-        ),
-      );
-      // happy-dom does not synthesize the browser's Enter click. The lead
-      // checks native Tab/Enter; here the same focused node must survive.
-      expect(document.activeElement).toBe(link);
-    } else {
-      for (const type of ["mousedown", "pointerup", "mouseup"]) {
-        await act(async () =>
-          link.dispatchEvent(new MouseEvent(type, { bubbles: true })),
-        );
-        expect(link.isConnected).toBe(true);
-      }
-    }
-    await act(async () =>
-      link.dispatchEvent(
-        new MouseEvent("click", {
-          bubbles: true,
-          cancelable: true,
-          detail: activation === "keyboard" ? 0 : 1,
-          ctrlKey: activation === "Ctrl-click",
-          metaKey: activation === "Meta-click",
-        }),
-      ),
-    );
-    await until(() => view.querySelector(".scene-check") !== null);
-    const target = view.querySelector(".scene-check")?.closest(".pane");
-    if (activation === "click" || activation === "keyboard")
-      expect(target).toBe(origin);
-    else expect(target).toBe(originalEditorPane);
-    await openCheck(view);
-    expect(view.querySelector(".scene-check-body")?.textContent).toContain(
-      "Typed disclosures and withheld material",
-    );
-    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-    if (activation === "click" || activation === "keyboard")
-      await checkHistory(router, origin);
-    expect(requests()).toBe(0);
-  });
-}
-
-for (const sameScene of [false, true]) {
-  test(`mirror history starts at its own prose with a third pane on ${sameScene ? "the same scene" : "World home"}`, async () => {
-    const storage = await seed();
-    const { view, workspace, router, requests } = await render(
-      storage,
-      "/doc/prose",
-    );
-    for (const count of [2, 3]) {
-      await act(async () => workspace.commands.splitRight());
-      await until(
-        () => view.querySelectorAll(".scene-check-link").length === count,
-      );
-    }
-    await act(async () => {
-      if (sameScene)
-        await router.navigate({
-          to: "/world",
-          search: { at: "scene:written" },
-        });
-      else await router.navigate({ to: "/overview" });
-    });
-    const third = view.querySelector('.pane[data-focused="true"]');
-    const other = sameScene ? ".scene-check" : ".home-next";
-    assert(third);
-    await until(() => third.querySelector(other) !== null);
-    const link = view.querySelector<HTMLAnchorElement>(
-      ".document-mirror .scene-check-link",
-    );
-    const origin = link?.closest(".pane");
-    assert(link && origin && origin !== third);
-    const before = (await storage.dump())._unsafeUnwrap();
-    await act(async () => link.focus());
-    expect(link.isConnected).toBe(true);
-    await act(async () => link.click());
-    await until(() => origin.querySelector(".scene-check") !== null);
-    expect(origin.getAttribute("data-focused")).toBe("true");
-    await checkHistory(router, origin);
-    expect(third.querySelector(other)).not.toBeNull();
-    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-    expect(requests()).toBe(0);
-  });
-}
-
-test("ordinary mirror prose still transfers the single live editor", async () => {
-  const { view, workspace } = await render(await seed(), "/doc/prose");
-  await act(async () =>
-    view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => view.querySelector(".document-mirror") !== null);
-  const prose = view.querySelector<HTMLElement>(".mirror-prose");
-  assert(prose);
-  const pane = prose.closest<HTMLElement>(".pane");
-  assert(pane);
-  await act(async () =>
-    prose.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
-    ),
-  );
-  const paneId = pane.dataset.paneId;
-  assert(paneId);
-  expect(workspace.tabs.get().activePaneId).toBe(paneId);
-  expect(view.querySelectorAll(".prose")).toHaveLength(1);
-  expect(pane.querySelector(".prose")).not.toBeNull();
-  expect(view.querySelectorAll(".document-mirror")).toHaveLength(1);
-  expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
-});
 
 test("absent notes are distinct from unreadable notes and explicit retry reads a later save", async () => {
   const storage = await seed();
@@ -403,10 +254,10 @@ test("absent notes are distinct from unreadable notes and explicit retry reads a
     () =>
       view
         .querySelector(".scene-check-beats")
-        ?.textContent?.includes("No saved beat intentions.") === true,
+        ?.textContent?.includes("No beats yet.") === true,
   );
   expect(view.querySelector(".scene-check-beats")?.textContent).not.toContain(
-    "could not be read",
+    "couldn’t be read",
   );
   await act(async () => {
     (
@@ -418,12 +269,12 @@ test("absent notes are distinct from unreadable notes and explicit retry reads a
     () =>
       view
         .querySelector(".scene-check-beats")
-        ?.textContent?.includes("unreadable") === true,
+        ?.textContent?.includes("damaged") === true,
   );
   (await storage.annotations.save(saved))._unsafeUnwrap();
   await act(async () =>
     [...view.querySelectorAll<HTMLButtonElement>(".scene-check button")]
-      .find((b) => b.textContent === "Try reading saved notes again")
+      .find((b) => b.textContent === "Try again")
       ?.click(),
   );
   await until(
@@ -454,16 +305,16 @@ test("an open check follows disclosure moves, removal and restoration", async ()
   const reader = () =>
     [...view.querySelectorAll(".scene-check-body > details")].find(
       (d) =>
-        d.querySelector("summary")?.textContent === "Prior reader disclosures",
+        d.querySelector("summary")?.textContent === "What the reader knows",
     )?.textContent ?? "";
-  expect(reader()).toContain("reveals in A planned scene");
+  expect(reader()).toContain("revealed in A planned scene");
   await act(async () => {
     (
       await services.bible.execute({ type: "moveScene", id: "plan", index: 1 })
     )._unsafeUnwrap();
     await services.bible.refresh();
   });
-  expect(reader()).toContain("No prior disclosures recorded");
+  expect(reader()).toContain("Nothing yet.");
   await act(async () => {
     (
       await services.bible.execute({ type: "moveScene", id: "plan", index: 0 })
@@ -480,7 +331,7 @@ test("an open check follows disclosure moves, removal and restoration", async ()
     )._unsafeUnwrap();
     await services.bible.refresh();
   });
-  expect(reader()).toContain("reveals in A planned scene");
+  expect(reader()).toContain("revealed in A planned scene");
   await act(async () => {
     (
       await services.bible.execute({ type: "removeScene", id: "written" })
@@ -556,14 +407,14 @@ for (const failure of [
     await openCheck(view);
     const notice =
       failure === "missing prose"
-        ? "The linked prose is missing"
+        ? "This scene’s prose is missing"
         : failure === "unreadable prose"
-          ? "Saved prose is unreadable"
+          ? "This scene’s prose is damaged"
           : failure === "unreadable notes"
-            ? "Saved beat intentions are unreadable"
+            ? "The beats are damaged"
             : failure === "failed notes"
-              ? "Saved beat intentions could not be read"
-              : "Saved prose could not be read";
+              ? "The beats couldn’t be read"
+              : "This scene’s prose couldn’t be read";
     await until(
       () =>
         view
@@ -571,7 +422,7 @@ for (const failure of [
           ?.textContent?.includes(notice) === true,
     );
     expect(view.querySelector(".scene-check-body")?.textContent).toContain(
-      "withholds The lamp was out",
+      "The lamp was out: held back",
     );
     expect(workspace.loaded.get().size).toBe(0);
     expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
@@ -677,11 +528,11 @@ test("renders every persisted colon-ID change and collapses the repeated version
     [...view.querySelectorAll(".scene-check-body li")]
       .map((li) => li.textContent)
       .filter(
-        (text) => text?.startsWith("Begins ") || text?.startsWith("Ends "),
+        (text) => text?.startsWith("Starts ") || text?.startsWith("Stops "),
       );
   expect(changes()).toHaveLength(3);
-  expect(changes().join(" ")).toContain("fact:lamp:then");
-  expect(changes().join(" ")).toContain("event:then:discovery");
+  expect(changes().join(" ")).toContain("Green lamp");
+  expect(changes().join(" ")).toContain("Earlier");
   await act(async () => services.bible.refresh());
   expect(changes()).toHaveLength(3);
 });

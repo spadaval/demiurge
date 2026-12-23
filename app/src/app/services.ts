@@ -20,6 +20,7 @@ import { createDocumentWork } from "./document-work";
 import { documentDraftKey } from "./draft-key";
 import type { Environment } from "./environment";
 import { createFolders } from "./folders";
+import { createFormDrafts } from "./form-drafts";
 import { createGeneration } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { AppServices } from "./hooks";
@@ -27,6 +28,10 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
+import { createObjects, objectOfKey, storedName } from "./objects";
+import { createPageViewStore } from "./page-view";
+import { createRecordDrafts } from "./record-drafts";
+import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
@@ -164,11 +169,24 @@ export async function createAppServices(
   /** The version storage has open, which another tab may have changed. */
   const openVersion = () =>
     bible.storage.sync.place().map(({ version }): string | null => version);
+  const renames = createRenames((key) => {
+    const target = objectOfKey(key);
+    const state = bible.state.get();
+    return (
+      target &&
+      storedName(target, {
+        story: state.kind === "ready" ? state.story : null,
+        trees,
+        talk,
+        workspace,
+      })
+    );
+  });
   const writing = createWriting({
     metadata: createWritingMetadata({
       titleDrafts,
       manuscriptPages,
-      sidebar,
+      renames,
       articles,
       folders,
     }),
@@ -178,11 +196,11 @@ export async function createAppServices(
     titleCheckpoint() {
       const scene = titleDrafts.checkpoint();
       const container = manuscriptPages.titleCheckpoint();
-      const plan = sidebar.planDrafts.checkpoint();
+      const row = renames.checkpoint();
       return (titles) =>
         titles.every(
           (title) =>
-            plan(title) &&
+            row(`${title.kind}:${title.id}`) &&
             (title.kind === "scene"
               ? scene(documentDraftKey(title.documentId))
               : container(title.kind, title.id)),
@@ -215,7 +233,6 @@ export async function createAppServices(
     titleDrafts,
     generation,
     talk,
-    sidebar,
   });
   documentWork.setBlocked((id) =>
     trash.suspended.get().has(documentDraftKey(id)),
@@ -232,7 +249,7 @@ export async function createAppServices(
     articles,
     articleDrafts,
     titleDrafts,
-    sidebar,
+    renames,
     trash,
   });
   const agentMarks = createAppAgentMarks({
@@ -277,6 +294,21 @@ export async function createAppServices(
   };
   bible.state.subscribe(() => reconcileWork(false));
   workspace.documents.subscribe(() => reconcileWork(true));
+  const objects = createObjects({
+    bible,
+    workspace,
+    manuscript,
+    manuscriptPages,
+    folders,
+    trash,
+    trees,
+    talk,
+    sidebar,
+    renames,
+  });
+  const records = createRecordDrafts(bible, (text) =>
+    objects.notice.set({ text, error: true }),
+  );
   const services: AppServices = {
     documentWork,
     writing,
@@ -299,6 +331,7 @@ export async function createAppServices(
     legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
+    pageView: createPageViewStore(keyValue, workspace.worldId),
     sidebar,
     layerSource: input.layerSource,
     environment: input.environment,
@@ -333,6 +366,9 @@ export async function createAppServices(
     trash,
     undo,
     agentMarks,
+    objects,
+    records,
+    forms: createFormDrafts(),
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

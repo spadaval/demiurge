@@ -8,6 +8,7 @@
 import type { Contradiction } from "~/story/contradictions";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
+import { describePosition } from "~/story/render";
 import {
   type OpenQuestion,
   questionState,
@@ -85,6 +86,26 @@ export function scenePosition(
 /** The whole unit a position starts in: the year, in a year-based story. */
 export const positionYear = (position: Position): number =>
   Math.floor(position.start);
+
+/**
+ * A position with the year left out, for a row whose margin already gives the
+ * year: "12 November, 23:00", "autumn". Null when the year is all there is.
+ */
+export function momentInYear(story: Story, position: Position): string | null {
+  const { precision } = position;
+  const when = describePosition(story, { ...position, precision: null });
+  const year = positionYear(position);
+  // A span that ends as the next year begins lies in one year.
+  const oneYear =
+    story.timeline.worldUnit === "year" &&
+    Math.ceil(Math.max(position.end, year + 1)) === year + 1;
+  const moment = !oneYear
+    ? when
+    : when === `year ${year}`
+      ? ""
+      : when.replace(new RegExp(` ${year}(?!\\d)`), "");
+  return [moment, precision ?? ""].filter((t) => t !== "").join(", ") || null;
+}
 
 // ── Rail ─────────────────────────────────────────────────────────────────
 
@@ -182,8 +203,6 @@ export function eventRows(
 
 export type SceneRowData = {
   readonly scene: Scene;
-  /** From 1, in telling order. */
-  readonly position: number;
   readonly time: Position | undefined;
   /** Earlier on the world clock than the last placed scene before it. */
   readonly flashback: boolean;
@@ -191,15 +210,86 @@ export type SceneRowData = {
 
 export function sceneRows(story: Story): SceneRowData[] {
   let previous: Position | undefined;
-  return story.scenes.map((scene, index) => {
+  return story.scenes.map((scene) => {
     const time = scenePosition(story, scene);
     const flashback =
       time !== undefined &&
       previous !== undefined &&
       time.end <= previous.start;
     if (time !== undefined) previous = time;
-    return { scene, position: index + 1, time, flashback };
+    return { scene, time, flashback };
   });
+}
+
+export type Chronology = {
+  /** How far along world time each row's scene falls, from 0 to 1. */
+  readonly at: readonly (number | null)[];
+  readonly ticks: readonly { readonly at: number; readonly label: string }[];
+};
+
+/** Labels closer than this share of the axis would run into each other. */
+const TICK_GAP = 0.12;
+
+/**
+ * Where each scene falls on one time axis. Long gaps are compressed, by the
+ * logarithm of their length: on a plain scale one flashback of three centuries
+ * would press every other scene into a single line. Order is kept, equal
+ * times share a point, and the labelled years say what the distances mean.
+ */
+export function chronology(
+  story: Story,
+  rows: readonly SceneRowData[],
+): Chronology | null {
+  const times = rows
+    .flatMap((r) => (r.time ? [r.time] : []))
+    .sort((a, b) => a.start - b.start)
+    .filter((t, i, all) => t.start !== all[i - 1]?.start);
+  const [first] = times;
+  if (first === undefined) return null;
+  const gaps = times.slice(1).map((t, i) => t.start - (times[i]?.start ?? 0));
+  const least = Math.min(...gaps);
+  const along = [0];
+  for (const gap of gaps)
+    along.push((along.at(-1) ?? 0) + Math.log2(1 + gap / least));
+  const total = along.at(-1) ?? 0;
+  const place = new Map(
+    times.map((t, i) => [t.start, total === 0 ? 0.5 : (along[i] ?? 0) / total]),
+  );
+  const { worldUnit } = story.timeline;
+  const inOneYear =
+    times.length > 1 &&
+    times.every((t) => positionYear(t) === positionYear(first));
+  const marks = inOneYear
+    ? [first, times.at(-1) ?? first].map((t) => ({
+        at: place.get(t.start) ?? 0,
+        label: describePosition(story, { ...t, precision: null }),
+      }))
+    : times
+        .filter(
+          (t, i) =>
+            i === 0 || positionYear(t) !== positionYear(times[i - 1] ?? t),
+        )
+        .map((t) => ({
+          at: place.get(t.start) ?? 0,
+          label:
+            worldUnit === "year"
+              ? `${positionYear(t)}`
+              : `${worldUnit} ${positionYear(t)}`,
+        }));
+  // Both ends keep their labels; between them, only those with room.
+  const last = marks.at(-1);
+  const ticks: { at: number; label: string }[] = [];
+  for (const mark of marks) {
+    const before = ticks.at(-1);
+    const roomBefore = !before || mark.at - before.at >= TICK_GAP;
+    const roomAfter =
+      !last || mark === last || !before || last.at - mark.at >= TICK_GAP;
+    if (mark === last || (roomBefore && roomAfter)) ticks.push(mark);
+  }
+  return {
+    at: rows.map((r) => (r.time ? (place.get(r.time.start) ?? null) : null)),
+    ticks,
+  };
 }
 
 export type ReaderQuestionRow = {

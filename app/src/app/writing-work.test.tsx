@@ -50,9 +50,15 @@ const failure: StorageError = {
   message: "simulated write failure",
   cause: null,
 };
+const end = { type: "p", id: "end", children: [{ text: "She waited." }] };
 const content = [
   { type: "p", id: "rain", children: [{ text: "Rain tapped the glass." }] },
-  { type: "p", id: "end", children: [{ text: "She waited." }] },
+  end,
+];
+/** The page once a draft took the first paragraph's words. */
+const replaced = [
+  { type: "p", id: "rain", children: [{ text: "The rain drummed." }] },
+  end,
 ];
 function stream(text = "The rain drummed.") {
   return new Response(
@@ -285,12 +291,12 @@ for (const indexeddb of [false, true])
         ).toHaveLength(1);
       });
     }
-    for (const action of ["insert", "alternative"] as const) {
+    for (const action of ["insert", "replace"] as const) {
       for (const change of [
         "same ID edit",
         "deleted block",
         "range split",
-        "alternative",
+        "replace",
         "beat",
         "owner",
       ] as const) {
@@ -321,7 +327,7 @@ for (const indexeddb of [false, true])
             f.session.editor.tf.select({ path: [0, 0], offset: 5 });
             f.session.editor.tf.insertBreak();
           }
-          if (change === "alternative")
+          if (change === "replace")
             await c.branchInline("rain", 0, 4, {
               text: "Snow",
               activate: true,
@@ -528,7 +534,7 @@ test("toolbar remount retrieves selection, drafts and action without resending",
         </AppProviders>,
       ),
     );
-  f.services.documentWork.panels.set(new Map([["doc", 1]]));
+  f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
   await render();
   expect(host.textContent).toContain("The rain drummed.");
   expect(host.querySelector("textarea")?.value).toBe("Listen closely");
@@ -548,83 +554,68 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true);
 }
 for (const kind of ["loose", "scene", "article"] as const) {
-  for (const reverse of [false, true])
-    test(`${kind}: World home recovery and both split focus orders (${reverse})`, async () => {
-      const f = await fixture(kind);
-      await draft(f);
-      const rect = HTMLElement.prototype.getBoundingClientRect;
-      HTMLElement.prototype.getBoundingClientRect = function () {
-        const r = rect.call(this);
-        return this.classList.contains("panes")
-          ? ({ ...r.toJSON(), width: 1600, right: 1600 } as DOMRect)
-          : r;
-      };
-      cleanups.push(() => {
-        HTMLElement.prototype.getBoundingClientRect = rect;
-      });
-      const host = document.createElement("div");
-      document.body.append(host);
-      const root = createRoot(host);
-      cleanups.push(() => {
-        act(() => root.unmount());
-        host.remove();
-      });
-      const router = createAppRouter(
-        f.workspace,
-        createMemoryHistory({ initialEntries: ["/doc/doc"] }),
-      );
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
-      await act(() =>
-        root.render(
-          <AppProviders services={f.services}>
-            <RouterProvider router={router} />
-          </AppProviders>,
-        ),
-      );
-      await until(() => !!host.querySelector(".writing-body"));
-      await act(() => router.navigate({ to: "/overview" }));
-      await until(
-        () => !!host.querySelector('[aria-label="Pending document work"]'),
-      );
-      const recovery = host.querySelector(
-        '[aria-label="Pending document work"] button',
-      );
-      expect(recovery?.textContent).toContain("Return to Write & revise");
-      expect(recovery?.parentElement?.textContent).toContain(
-        kind === "article" ? "Ada" : "Rain",
-      );
-      await act(() => (recovery as HTMLButtonElement).click());
-      await until(() => !!host.querySelector(".writing-body"));
-      if (kind === "article") {
-        expect(router.state.location.pathname).toBe("/world");
-        expect(router.state.location.search).toEqual({ at: "actor:person" });
-      }
-      expect(
-        host
-          .querySelector(".writing-body textarea")
-          ?.getAttribute("placeholder"),
-      ).toBe("Optional details or constraints");
-      expect(host.textContent).toContain("The rain drummed.");
-      const recovered = f.workspace.session("doc");
-      const original = f.workspace.tabs.get().activePaneId;
-      await act(() => f.workspace.commands.splitRight(original));
-      const side = f.workspace.tabs.get().activePaneId;
-      for (const pane of reverse
-        ? [side, original, side]
-        : [original, side, original]) {
-        await act(() => f.workspace.commands.focusPane(pane));
-        await until(
-          () =>
-            host.querySelectorAll(
-              '[data-slate-editor="true"][contenteditable="true"]',
-            ).length === 1,
-        );
-        expect(host.querySelectorAll(".writing-body").length).toBe(1);
-        expect(f.workspace.session("doc") === recovered).toBe(true);
-        expect(f.slot.state.get().direction).toBe("Listen closely");
-      }
-      expect(f.calls()).toBe(1);
+  test(`${kind}: World home recovery, then leaving and coming back`, async () => {
+    const f = await fixture(kind);
+    await draft(f);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    cleanups.push(() => {
+      act(() => root.unmount());
+      host.remove();
     });
+    const router = createAppRouter(
+      f.workspace,
+      createMemoryHistory({ initialEntries: ["/doc/doc"] }),
+    );
+    f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
+    await act(() =>
+      root.render(
+        <AppProviders services={f.services}>
+          <RouterProvider router={router} />
+        </AppProviders>,
+      ),
+    );
+    await until(() => !!host.querySelector(".writing-body"));
+    await act(() => router.navigate({ to: "/overview" }));
+    await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
+    const recovery = host.querySelector('[aria-label="Unfinished"] button');
+    expect(recovery?.getAttribute("aria-label")).toBe("Return to Write");
+    expect(recovery?.closest("li")?.textContent).toContain(
+      kind === "article" ? "Ada" : "Rain",
+    );
+    await act(() => (recovery as HTMLButtonElement).click());
+    await until(() => !!host.querySelector(".writing-body"));
+    if (kind === "article") {
+      expect(router.state.location.pathname).toBe("/world");
+      expect(router.state.location.search).toEqual({ at: "actor:person" });
+    }
+    expect(
+      host.querySelector(".writing-body textarea")?.getAttribute("placeholder"),
+    ).toBe("Optional details or constraints");
+    expect(host.textContent).toContain("The rain drummed.");
+    await act(async () =>
+      f.workspace.commands.keepTab(f.workspace.tabs.get().active ?? ""),
+    );
+    const recovered = f.workspace.session("doc");
+    for (let i = 0; i < 2; i++) {
+      await act(() => router.navigate({ to: "/overview" }));
+      await until(() => !host.querySelector(".writing-body"));
+      await act(() => router.history.back());
+      await until(
+        () =>
+          host.querySelectorAll(
+            '[data-slate-editor="true"][contenteditable="true"]',
+          ).length === 1,
+      );
+      expect(host.querySelectorAll(".writing-body").length).toBe(1);
+      // A scene's tab keeps its session; an article's goes with its page.
+      if (kind !== "article")
+        expect(f.workspace.session("doc") === recovered).toBe(true);
+      expect(f.slot.state.get().direction).toBe("Listen closely");
+    }
+    expect(f.calls()).toBe(1);
+  });
 }
 
 test("errors and partial streaming stay reachable through a toolbar remount", async () => {
@@ -670,17 +661,17 @@ test("errors and partial streaming stay reachable through a toolbar remount", as
 });
 
 for (const indexeddb of [false, true]) {
-  test(`${indexeddb}: alternative save failure and retry keep one alternative`, async () => {
+  test(`${indexeddb}: a replacement whose save failed goes in once, over text that is kept`, async () => {
     const f = await fixture("scene", indexeddb);
     const d = await draft(f);
     f.fail(true);
     await Promise.all([
-      applyWriting(f.slot, d, "alternative"),
-      applyWriting(f.slot, d, "alternative"),
+      applyWriting(f.slot, d, "replace"),
+      applyWriting(f.slot, d, "replace"),
     ]);
     f.fail(false);
     await f.session.flush();
-    await applyWriting(f.slot, d, "alternative");
+    await applyWriting(f.slot, d, "replace");
     await f.workspace.commands.closeTab("doc");
     const session = (
       await f.workspace.commands.openDocument("doc")
@@ -688,8 +679,11 @@ for (const indexeddb of [false, true]) {
     const c = getPassagesController(session);
     await c.ready();
     expect(c.state.get().branches).toHaveLength(1);
-    expect(c.state.get().branches[0]?.versions).toHaveLength(2);
-    expect(session.editor.children).toEqual(content);
+    expect(c.state.get().branches[0]?.versions.map(versionPlainText)).toEqual([
+      "Rain tapped the glass.",
+      "The rain drummed.",
+    ]);
+    expect(session.editor.children).toEqual(replaced);
   });
   test(`${indexeddb}: a block range and an anchored beat retain their exact source`, async () => {
     const f = await fixture("scene", indexeddb);
@@ -753,13 +747,11 @@ test("World home returns directly to Stop during a held request and Trash expose
       </AppProviders>,
     ),
   );
-  await until(
-    () => !!host.querySelector('[aria-label="Pending document work"] button'),
-  );
+  await until(() => !!host.querySelector('[aria-label="Unfinished"] button'));
   await act(() =>
     (
       host.querySelector(
-        '[aria-label="Pending document work"] button',
+        '[aria-label="Unfinished"] button',
       ) as HTMLButtonElement
     ).click(),
   );
@@ -774,15 +766,13 @@ test("World home returns directly to Stop during a held request and Trash expose
     await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
   });
   await act(() => router.navigate({ to: "/overview" }));
-  await until(
-    () => !!host.querySelector('[aria-label="Pending document work"]'),
-  );
-  const recovery = host.querySelector('[aria-label="Pending document work"]');
-  expect(recovery?.textContent).toContain("Restore the source from Trash");
+  await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
+  const recovery = host.querySelector('[aria-label="Unfinished"]');
+  expect(recovery?.textContent).toContain("Its source is in Trash");
   expect(recovery?.textContent).not.toContain("Listen closely");
   expect(recovery?.querySelectorAll("button").length).toBe(1);
-  expect(recovery?.querySelector("button")?.textContent).toBe(
-    "Discard Write & revise",
+  expect(recovery?.querySelector("button")?.getAttribute("aria-label")).toBe(
+    "Discard Write",
   );
 });
 
@@ -798,7 +788,7 @@ async function writingView(
     host.remove();
   });
   await act(async () => {
-    f.services.documentWork.panels.set(new Map([["doc", 1]]));
+    f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
     root.render(
       <AppProviders services={f.services}>
         <DocumentTools session={f.session} />
@@ -808,10 +798,23 @@ async function writingView(
   });
   const button = (name: string) => {
     const found = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === name,
+      (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
     );
     if (!found) throw Error(`Missing button ${name}: ${host.textContent}`);
     return found;
+  };
+  /** Picks from the draft's own menu. */
+  const menu = async (name: string) => {
+    await act(() =>
+      host
+        .querySelector<HTMLElement>('[aria-label="More draft actions"]')
+        ?.click(),
+    );
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((i) => i.textContent?.trim() === name);
+    if (!item) throw Error(`Missing menu item ${name}`);
+    await act(() => item.click());
   };
   const select = async (paragraph = 0, start = 0, end = 22) => {
     await act(async () => {
@@ -822,7 +825,7 @@ async function writingView(
       await Promise.resolve();
     });
   };
-  return { host, button, select };
+  return { host, button, menu, select };
 }
 
 for (const clearFirst of [false, true]) {
@@ -859,7 +862,7 @@ for (const clearFirst of [false, true]) {
     expect(f.packets).toHaveLength(1);
     expect(f.packets[0]).not.toContain("Excerpt:");
     expect(view.host.querySelector("q")).toBeNull();
-    expect(view.host.textContent).not.toContain("Keep as alternative");
+    expect(view.host.textContent).not.toContain("Replace passage");
   });
 }
 
@@ -869,7 +872,7 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   const view = await writingView(f);
   await view.select();
   await act(() => view.button("Clear excerpt").click());
-  await act(() => view.button("Write & revise").click());
+  await act(() => view.button("Close").click());
   await view.select(1, 0, 3);
   expect(f.slot.state.get().excerpt).toBe("");
   expect(f.slot.pending()).toBe(false);
@@ -879,15 +882,19 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   window.dispatchEvent(unload);
   stopUnload();
   expect(unload.defaultPrevented).toBe(false);
-  await act(() => view.button("Write & revise").click());
+  // With nothing in it, the text is the way to it, not the bar.
+  expect(document.querySelector(".document-toolbar")?.textContent).not.toMatch(
+    /Write/,
+  );
+  await act(async () => f.services.documentWork.open("doc", "writing"));
   await view.select();
   await act(() => updateWriting(f.slot, { direction: "Keep this target" }));
   const retained = structuredClone(f.slot.state.get().selectionStamp);
-  await act(() => view.button("Write & revise · Pending").click());
+  await act(() => view.button("Write · Pending").click());
   await view.select(1, 0, 3);
   expect(f.slot.state.get().excerpt).toBe("Rain tapped the glass.");
   expect(f.slot.state.get().selectionStamp).toEqual(retained);
-  await act(() => view.button("Write & revise · Pending").click());
+  await act(() => view.button("Write · Pending").click());
   expect(view.host.querySelector("q")?.textContent).toBe(
     "Rain tapped the glass.",
   );
@@ -972,7 +979,7 @@ test("visible quote is refused after an edit before sending and stale previews c
     });
     await f.session.flush();
   });
-  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(view.button("Replace passage").disabled).toBe(true);
   expect(view.button("Insert after passage").disabled).toBe(true);
   expect(f.slot.state.get().direction).toBe("Keep the direction");
 });
@@ -1041,17 +1048,15 @@ for (const anchored of [false, true]) {
     expect(f.packets).toHaveLength(1);
     expect(f.packets[0]).not.toContain("Excerpt:");
     expect(f.slot.state.get().drafts[0]?.quote).toBe("");
-    expect(view.host.textContent?.includes("Keep as alternative")).toBe(
-      anchored,
-    );
+    expect(view.host.textContent?.includes("Replace passage")).toBe(anchored);
     if (!anchored) {
       const d = f.slot.state.get().drafts[0];
       if (!d) throw Error("No draft");
       await act(async () => {
-        await applyWriting(f.slot, d, "alternative");
+        await applyWriting(f.slot, d, "replace");
       });
       expect(f.slot.state.get().problem).toContain("no passage");
-      expect(d.alternative).toBe(false);
+      expect(d.replaced).toBe(false);
     }
   });
 }
@@ -1111,7 +1116,7 @@ test("per-draft discard after restore permits a fresh request without another di
   const old = await draft(f);
   await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
   await f.services.trash.restore({ kind: "scene", id: "doc" });
-  for (const action of ["insert", "alternative"] as const) {
+  for (const action of ["insert", "replace"] as const) {
     await applyWriting(f.slot, old, action);
     expect(f.slot.state.get().problem).toContain("changed");
   }
@@ -1119,7 +1124,7 @@ test("per-draft discard after restore permits a fresh request without another di
     await f.workspace.commands.openDocument("doc")
   )._unsafeUnwrap();
   const view = await writingView({ ...f, session: reopened });
-  await act(() => view.button("Discard").click());
+  await view.menu("Discard draft");
   expect(f.slot.invalidated.get()).toBe(false);
   expect(f.slot.state.get().excerpt).toBe("");
   expect(f.slot.state.get().direction).toBe("Listen closely");
@@ -1153,8 +1158,8 @@ test("pre-mutation Keep refusal reports mixed beat assignments without promising
     "Rain tapped the glass.\n\nShe waited.",
   );
   const d = await draft(f);
-  await applyWriting(f.slot, d, "alternative");
-  expect(d.alternative).toBe(false);
+  await applyWriting(f.slot, d, "replace");
+  expect(d.replaced).toBe(false);
   expect(f.slot.state.get().problem).toContain("different beat assignments");
   expect(f.slot.state.get().problem).not.toContain("Retry to save");
   expect(c.state.get().branches).toHaveLength(0);
@@ -1186,8 +1191,8 @@ test("Keep reports a change during asynchronous apparatus setup as a refusal bef
     });
     return offer(options);
   };
-  await applyWriting(f.slot, d, "alternative");
-  expect(d.alternative).toBe(false);
+  await applyWriting(f.slot, d, "replace");
+  expect(d.replaced).toBe(false);
   expect(f.slot.state.get().problem).toContain("changed");
   expect(f.slot.state.get().problem).not.toContain("Retry to save");
   expect(c.state.get().branches).toHaveLength(0);
@@ -1206,10 +1211,10 @@ test("a fresh request after restoration does not authorize an old draft retained
   });
   const fresh = await draft(f);
   expect(f.slot.state.get().drafts).toHaveLength(2);
-  for (const kind of ["insert", "alternative"] as const)
+  for (const kind of ["insert", "replace"] as const)
     await applyWriting(f.slot, old, kind);
   expect(old.inserted).toBe(false);
-  expect(old.alternative).toBe(false);
+  expect(old.replaced).toBe(false);
   await applyWriting(f.slot, fresh, "insert");
   expect(fresh.inserted).toBe(true);
   expect(f.calls()).toBe(2);
@@ -1245,7 +1250,7 @@ for (const indexeddb of [false, true]) {
           "Selected beat unavailable",
         );
         expect(view.host.textContent).toContain("Choose another beat or Free");
-        expect(view.button("Draft beat").disabled).toBe(true);
+        expect(view.button("Write").disabled).toBe(true);
         // A direct call refuses too, and must not reinterpret the missing beat
         // as the unrelated retained excerpt or free direction.
         await act(async () => runWriting(f.slot, f.services.generation));
@@ -1262,8 +1267,8 @@ for (const indexeddb of [false, true]) {
         expect(f.slot.state.get().problem).toBe("");
         expect(f.slot.state.get().drafts[0]).toBe(old);
         expect(review.state.get().proposal).toBe("Independent review");
+        await view.menu("Discard draft");
         await act(() => {
-          view.button("Discard").click();
           updateWriting(f.slot, { direction: "" });
         });
         expect(f.slot.pending()).toBe(false);
@@ -1384,16 +1389,16 @@ for (const indexeddb of [false, true]) {
               activate: false,
             })
             .andThen(() => offer(options));
-        await applyWriting(f.slot, d, "alternative");
-        expect(d.alternative).toBe(false);
+        await applyWriting(f.slot, d, "replace");
+        expect(d.replaced).toBe(false);
         expect(d.fingerprint).toBe(captured);
         expect(f.slot.state.get().problem).toContain("changed");
         expect(f.slot.state.get().problem).not.toContain("Retry to save");
         c.offerRewrite = offer;
         const before = JSON.stringify(c.state.get().branches);
-        await applyWriting(f.slot, d, "alternative");
+        await applyWriting(f.slot, d, "replace");
         await applyWriting(f.slot, d, "insert");
-        expect(d.alternative).toBe(false);
+        expect(d.replaced).toBe(false);
         expect(d.inserted).toBe(false);
         expect(d.fingerprint).toBe(captured);
         expect(JSON.stringify(c.state.get().branches)).toBe(before);
@@ -1406,7 +1411,7 @@ for (const indexeddb of [false, true]) {
       });
     }
 
-    test("Keep captures only its mutation when another version arrives before the result returns", async () => {
+    test("Replace captures only its mutation when another version arrives before the result returns", async () => {
       const f = await fixture("scene", indexeddb);
       const d = await draft(f);
       const c = getPassagesController(f.session);
@@ -1420,17 +1425,17 @@ for (const indexeddb of [false, true]) {
             })
             .map(() => kept),
         );
-      await applyWriting(f.slot, d, "alternative");
-      expect(d.alternative).toBe(true);
+      await applyWriting(f.slot, d, "replace");
+      expect(d.replaced).toBe(true);
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       expect(writingDraftCurrent(f.slot, f.session, d)).toBe(false);
-      // Retry only saves the already-consumed Keep effect. It cannot authorize
-      // an Insert against the apparatus that arrived after that mutation.
-      await applyWriting(f.slot, d, "alternative");
+      // Retry only saves the already-consumed effect. It cannot authorize an
+      // Insert against the apparatus that arrived after that mutation.
+      await applyWriting(f.slot, d, "replace");
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       await applyWriting(f.slot, d, "insert");
       expect(d.inserted).toBe(false);
-      expect(f.session.editor.children).toEqual(content);
+      expect(f.session.editor.children).toEqual(replaced);
     });
 
     for (const duringAssembly of [false, true]) {
@@ -1472,36 +1477,96 @@ for (const indexeddb of [false, true]) {
       });
     }
 
-    test("our unchanged Keep permits Insert, while retry preserves its exact effect", async () => {
+    test("a refused save of a replacement is retried with its exact effect, and it can't go in a second time", async () => {
       const f = await fixture("scene", indexeddb);
       const d = await draft(f);
       f.fail(true);
-      await applyWriting(f.slot, d, "alternative");
-      expect(d.alternative).toBe(true);
-      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      await applyWriting(f.slot, d, "replace");
+      expect(d.replaced).toBe(true);
+      expect(f.slot.state.get().problem).toContain("has not saved");
+      expect(f.session.editor.children).toEqual(replaced);
       f.fail(false);
-      await applyWriting(f.slot, d, "alternative");
-      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      await applyWriting(f.slot, d, "replace");
+      expect(f.slot.state.get().problem).toBe("");
+      expect(f.session.editor.children).toEqual(replaced);
       await applyWriting(f.slot, d, "insert");
-      await applyWriting(f.slot, d, "insert");
-      expect(d.inserted).toBe(true);
-      expect(
-        f.session.editor.children.filter((b) => b.type === "ai_segment"),
-      ).toHaveLength(1);
+      expect(d.inserted).toBe(false);
+      expect(f.session.editor.children).toEqual(replaced);
       expect(
         getPassagesController(f.session).state.get().branches[0]?.versions,
       ).toHaveLength(2);
-      expect(
-        (await f.base.annotations.listForDocument("doc"))
-          ._unsafeUnwrap()
-          .filter((a) => a.kind === "ai_provenance"),
-      ).toHaveLength(1);
+    });
+
+    test("a paragraph replaced whole is AI text with its request, and the words asked about don't read as changed", async () => {
+      const f = await fixture("scene", indexeddb);
+      captureWritingSelection(
+        f.slot,
+        f.session,
+        { kind: "blocks", blockIds: ["rain"] },
+        "Rain tapped the glass.",
+      );
+      const view = await writingView(f);
+      const d = await act(() => draft(f));
+      await act(() => applyWriting(f.slot, d, "replace"));
+      const [segment, after] = f.session.editor.children;
+      expect(segment).toMatchObject({
+        type: "ai_segment",
+        status: "ready",
+        children: [{ children: [{ text: "The rain drummed." }] }],
+      });
+      expect(after).toEqual(end);
+      // The request behind it is found by the ID it has on the page.
+      const record = (
+        await f.base.annotations.load(String(segment?.id))
+      )._unsafeUnwrap();
+      expect(record.kind).toBe("ai_provenance");
+      expect(JSON.stringify(record)).toContain(d.record.id);
+      // It is the app's own change, so nothing is wrong or stale.
+      expect(view.host.querySelector('[role="alert"]')).toBeNull();
+      expect(view.host.textContent).not.toContain("Stale source");
+      expect(view.host.querySelector("q")).toBeNull();
+      expect(f.slot.state.get().note).toContain("Replaced");
+    });
+
+    test("a second rewrite of the same words is recorded as the model's too", async () => {
+      const f = await fixture("scene", indexeddb);
+      const words = {
+        kind: "inline",
+        blockId: "rain",
+        startOffset: 0,
+        endOffset: 4,
+      } as const;
+      const c = getPassagesController(f.session);
+      const labels: (string | undefined)[] = [];
+      const saveWith = f.session.saveWith.bind(f.session);
+      f.session.saveWith = (records, origin) => {
+        labels.push(origin?.who);
+        return saveWith(records, origin);
+      };
+      for (const text of ["Hail", "Snow"])
+        (
+          await c.offerRewrite({
+            target: words,
+            text,
+            origin: { who: "generation", label: "replaceWithDraft" },
+          })
+        )._unsafeUnwrap();
+      expect(c.state.get().branches).toHaveLength(1);
+      expect(labels).toEqual(["generation", "generation"]);
     });
   });
 }
 
-for (const scope of ["inline", "blocks", "beat", "new"] as const) {
-  test(`${scope}: comparison predicts Keep and Insert while raw output and Request stay intact`, async () => {
+for (const [scope, action] of [
+  ["inline", "replace"],
+  ["inline", "insert"],
+  ["blocks", "replace"],
+  ["blocks", "insert"],
+  ["beat", "replace"],
+  ["beat", "insert"],
+  ["new", "insert"],
+] as const) {
+  test(`${scope}: comparison predicts ${action} while raw output and Request stay intact`, async () => {
     const f = await fixture("scene");
     const raw =
       "  **Rain**  falls.\n\n[Harbor](https://example.invalid/harbor) waits.  ";
@@ -1532,7 +1597,7 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     const request = JSON.stringify(d.record.request);
     const view = await writingView(f);
     const comparison = view.host.querySelector(
-      '.comparison-text[aria-label="Keep as alternative"]',
+      '.comparison-text[aria-label="Draft"]',
     );
     const projected =
       scope === "inline"
@@ -1547,7 +1612,7 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     );
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
-      await act(() => view.button("Copy").click());
+      await view.menu("Copy draft");
       expect(copy).toHaveBeenCalledWith(d.text);
     } finally {
       copy.mockRestore();
@@ -1565,33 +1630,53 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
     ).toContain("https://example.invalid/harbor");
     if (scope === "new") {
       expect(comparison).toBeNull();
-      expect(view.host.textContent).toContain("This draft is new material");
+      expect(view.host.textContent).toContain(
+        "New material: it replaces nothing.",
+      );
     } else {
       expect(comparison?.textContent).toBe(projected);
       const source = view.host.querySelector(
-        '.comparison-text[aria-label="Original passage at request"]',
+        '.comparison-text[aria-label="Original"]',
       )?.textContent;
       expect(source).toBe(
         scope === "inline"
           ? "Rain tapped the glass."
           : "Rain tapped the glass.\n\nShe waited.",
       );
-      await act(() => applyWriting(f.slot, d, "alternative"));
-      const branch = c.state.get().branches[0];
-      const alternative = branch?.versions.at(-1);
-      expect(alternative && versionPlainText(alternative)).toBe(projected);
-      expect(
-        view.host.querySelector(
-          '.comparison-text[aria-label="Original passage at request"]',
-        )?.textContent,
-      ).toBe(source);
-      expect(f.session.editor.children).toEqual(content);
     }
-    await act(() => applyWriting(f.slot, d, "insert"));
-    expect(d.inserted).toBe(true);
+    await act(() => applyWriting(f.slot, d, action));
+    expect(d.inserted).toBe(action === "insert");
+    expect(d.replaced).toBe(action === "replace");
+    if (scope !== "new")
+      expect(
+        view.host.querySelector('.comparison-text[aria-label="Original"]')
+          ?.textContent,
+      ).toBe(
+        scope === "inline"
+          ? "Rain tapped the glass."
+          : "Rain tapped the glass.\n\nShe waited.",
+      );
     await f.session.flush();
     const saved = (await f.base.documents.load("doc"))._unsafeUnwrap();
     const parsed = validateDocument(saved.content)._unsafeUnwrap();
+    if (action === "replace") {
+      const versions = c.state.get().branches[0]?.versions ?? [];
+      expect(versions.map(versionPlainText)).toEqual([
+        scope === "inline"
+          ? "Rain tapped the glass."
+          : "Rain tapped the glass.\n\nShe waited.",
+        // A passage of AI text reads as one block, a line for each paragraph.
+        scope === "inline" ? projected : projected.replace("\n\n", "\n"),
+      ]);
+      expect(parsed.map(topBlockText)).toEqual(
+        scope === "inline"
+          ? [projected, "She waited."]
+          : [projected.replace("\n\n", "\n")],
+      );
+      expect(JSON.stringify(d.record.request)).toBe(request);
+      expect(f.calls()).toBe(1);
+      return;
+    }
     const segment = parsed.find((b) => b.id === d.insertionId);
     if (segment?.type !== "ai_segment") throw Error("Missing insertion");
     expect(segment.children).toHaveLength(2);
@@ -1628,11 +1713,10 @@ test("an anchored beat comparison keeps the request tree after edits, and a miss
   });
   expect(view.host.textContent).toContain("Stale source");
   expect(
-    view.host.querySelector(
-      '.comparison-text[aria-label="Original passage at request"]',
-    )?.textContent,
+    view.host.querySelector('.comparison-text[aria-label="Original"]')
+      ?.textContent,
   ).toBe("Rain tapped the glass.");
-  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(view.button("Replace passage").disabled).toBe(true);
   expect(writingComparisonSource({ ...d, tree: [] })).toBeNull();
   expect(writingComparisonSource({ ...d, target: null })).toEqual([]);
 });
@@ -1711,7 +1795,7 @@ for (const layout of ["chat", "completion"] as const) {
         act(() => root.unmount());
         host.remove();
       });
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
       await act(() =>
         root.render(
           <AppProviders services={f.services}>
@@ -1778,7 +1862,7 @@ for (const indexeddb of [false, true]) {
         act(() => root.unmount());
         host.remove();
       });
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
       await act(() =>
         root.render(
           <AppProviders services={f.services}>

@@ -437,12 +437,7 @@ test("legacy and split saved tabs and document routes point only to the Scratchp
       { getItem: () => JSON.stringify(saved), setItem: () => {} },
       "w",
     );
-    expect(
-      tabs.panes.every(
-        (p) =>
-          p.open.includes(SCRATCHPAD_TAB) && !p.open.includes(SCRATCHPAD_ID),
-      ),
-    ).toBe(true);
+    expect(tabs.open).toEqual([SCRATCHPAD_TAB]);
   }
   expect(tabOfPath(`/doc/${encodeURIComponent(SCRATCHPAD_ID)}`)).toBe(
     SCRATCHPAD_TAB,

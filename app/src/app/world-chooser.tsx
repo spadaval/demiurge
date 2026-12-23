@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RegisteredWorld } from "~/storage/world-registry";
@@ -6,9 +6,15 @@ import type { AppUpdate } from "./app-update";
 import { describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import { importUrl } from "./import-mode";
+import { InlineRename } from "./inline-rename";
+import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
+import { closeModal, modalEscape } from "./modal";
+import { type Renames, worldKey } from "./renames";
+import { Emblem } from "./view-icons";
 import { describeImportError } from "./world-file";
 import {
   type WorldManagement,
+  type WorldManagementError,
   type WorldResult,
   worldUrl,
 } from "./world-management";
@@ -17,38 +23,84 @@ import "./worlds.css";
 export const worldLabel = (row: RegisteredWorld) =>
   row.name ?? "Untitled world";
 
+/** The sidebar's title: the world's name, and the menu of the others. */
 export function WorldSwitcher() {
-  const { worlds, workspace, home, appUpdate } = useServices();
-  const name = useStore(home.name);
-  const [open, setOpen] = useState(false);
+  const { worlds, workspace, home, objects, appUpdate } = useServices();
+  const name = useStore(home.name) ?? "Untitled world";
+  const [open, setOpen] = useState<{
+    create?: true;
+    problem?: string;
+  } | null>(null);
+  const [others, setOthers] = useState<readonly RegisteredWorld[]>([]);
+  const menu = useMenu();
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!worlds) return name ? <span className="world-name">{name}</span> : null;
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
+  if (!worlds)
+    return (
+      <span className="rail-world">
+        <span className="rail-title">{name}</span>
+      </span>
+    );
+  const visit = async (id: string) => {
+    const left = await appUpdate.leave(async () => {
+      const result = await worlds.select(id);
+      if (result.isErr()) {
+        setOpen({ problem: describeWorldError(result.error) });
+        return false;
+      }
+      window.location.assign(worldUrl(window.location.href, id));
+      return true;
+    });
+    const blocked = appUpdate.state.get().blockedReason;
+    if (!left && blocked) setOpen({ problem: blocked });
+  };
+  const show = async (control: HTMLElement) => {
+    const listed = await worlds.registry.list();
+    // Without a list the menu still leads to the dialog, which says why.
+    const rows = listed.isOk() ? listed.value : others;
+    setOthers(rows);
+    menu.openUnder(control, "Worlds", [
+      ...rows
+        .filter((row) => row.state === "active")
+        .map((row) => ({
+          label: worldLabel(row),
+          checked: row.id === workspace.worldId,
+          run: () => {
+            if (row.id !== workspace.worldId) void visit(row.id);
+          },
+        })),
+      SEPARATOR,
+      { label: "New world…", run: () => setOpen({ create: true }) },
+      { label: "Manage worlds…", run: () => setOpen({}) },
+    ]);
   };
   return (
     <>
       <button
         ref={trigger}
         type="button"
-        className="world-switch"
-        aria-label={`Switch worlds, ${name ?? "Untitled world"}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
+        className="rail-world"
+        aria-label={`Switch worlds, ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
+        onClick={(event) => void show(event.currentTarget)}
       >
-        <span>{name ?? "Untitled world"}</span>
-        <ArrowLeftRight size={14} aria-hidden="true" />
-        <span className="visually-hidden">Switch worlds</span>
+        <span className="rail-title">{name}</span>
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
+      {menu.node}
       {open &&
         createPortal(
           <WorldDialog
-            close={close}
+            close={() => {
+              setOpen(null);
+              trigger.current?.focus();
+            }}
             worlds={worlds}
             currentId={workspace.worldId}
+            renames={objects.renames}
             guard={appUpdate}
+            create={open.create ?? false}
+            initialProblem={open.problem ?? ""}
           />,
           document.body,
         )}
@@ -56,47 +108,66 @@ export function WorldSwitcher() {
   );
 }
 
+export const describeWorldError = (error: WorldManagementError): string =>
+  error.kind === "world_unavailable"
+    ? error.message
+    : error.kind === "invalid_world_file" ||
+        error.kind === "unsupported_world_version" ||
+        error.kind === "store_not_empty"
+      ? describeImportError(error)
+      : describeStorageError(error);
+
 function WorldDialog({
   close,
+  create,
   ...props
-}: ChooserProps & { close: () => void; guard: AppUpdate }) {
+}: ChooserProps & {
+  close: () => void;
+  guard: AppUpdate;
+  /** Opened to make a world, so its name comes first. */
+  create: boolean;
+}) {
   const { reloading } = useStore(props.guard.state);
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   useEffect(() => {
     ref.current?.showModal();
-  }, []);
+    if (create)
+      ref.current
+        ?.querySelector<HTMLInputElement>(".world-create input")
+        ?.focus();
+  }, [create]);
+  const leave = () => {
+    closeModal(ref.current);
+    close();
+  };
   return (
     <dialog
       ref={ref}
-      className="world-dialog"
+      className="dialog world-dialog"
       aria-labelledby={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (props.guard.state.get().reloading) return;
-        ref.current?.close();
-        close();
-      }}
+      {...modalEscape(() => {
+        if (!props.guard.state.get().reloading) leave();
+      })}
     >
-      <header>
-        <div>
-          <p className="world-eyebrow">Demiurge</p>
-          <h1 id={title}>Your worlds</h1>
-        </div>
+      <header className="dialog-head">
+        <h1 className="dialog-title" id={title}>
+          Worlds
+        </h1>
         <button
           type="button"
-          className="button"
+          className="icon-button"
           aria-label="Close worlds"
+          title="Close"
           disabled={reloading}
-          onClick={() => {
-            ref.current?.close();
-            close();
-          }}
+          onClick={leave}
         >
-          <X size={18} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </header>
-      <WorldChooser {...props} />
+      <div className="dialog-body">
+        <WorldChooser {...props} />
+      </div>
     </dialog>
   );
 }
@@ -105,6 +176,8 @@ interface ChooserProps {
   worlds: WorldManagement;
   initialProblem?: string;
   currentId?: string;
+  /** Keeps a name typed here after the chooser closes. */
+  renames?: Renames;
   guard?: AppUpdate;
   navigate?: (href: string) => void;
 }
@@ -120,11 +193,8 @@ export function WorldRecovery({
   return (
     <main className="world-landing">
       <div className="world-landing-inner">
-        <p className="world-eyebrow">Demiurge · On this device</p>
-        <h1>A place for every world.</h1>
-        <p className="world-lede">
-          Open a world, begin another, or bring one back.
-        </p>
+        <Emblem size={32} />
+        <h1 className="page-title">Your worlds</h1>
         <WorldChooser worlds={worlds} initialProblem={problem ?? ""} />
       </div>
     </main>
@@ -135,6 +205,7 @@ export function WorldChooser({
   worlds,
   initialProblem = "",
   currentId,
+  renames,
   guard,
   navigate = (href) => window.location.assign(href),
 }: ChooserProps) {
@@ -145,10 +216,10 @@ export function WorldChooser({
   const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
-  const [newName, setNewName] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  /** The row the writer chose Rename for; another comes back by itself. */
+  const asked = useRef<string | null>(null);
   const running = useRef(false);
-  const nameId = useId();
   const chooser = useRef<HTMLDivElement>(null);
   const focusRow = useRef<string | null>(null);
   const refresh = useCallback(async () => {
@@ -157,12 +228,14 @@ export function WorldChooser({
     else {
       setRows(result.value);
       setLoaded(true);
+      const left = result.value.find(
+        (row) =>
+          row.state === "active" &&
+          typeof renames?.peek(worldKey(row.id))?.state.get().to === "string",
+      );
+      if (left) setEditing((now) => now ?? left.id);
     }
-  }, [worlds]);
-  const renameInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (editing) renameInput.current?.focus();
-  }, [editing]);
+  }, [worlds, renames]);
   // Read committed registry rows on each visit and after another tab resumes.
   useEffect(() => {
     const update = () => {
@@ -176,8 +249,10 @@ export function WorldChooser({
     if (busy) return;
     if (problem) {
       // A short viewport can hide the error above the recovery action.
+      // A name being edited keeps the focus: it is where the retry is made.
       focusRow.current = null;
-      chooser.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+      if (!chooser.current?.querySelector(".inline-rename"))
+        chooser.current?.querySelector<HTMLElement>('[role="alert"]')?.focus();
       return;
     }
     if (focusRow.current === null) return;
@@ -190,9 +265,17 @@ export function WorldChooser({
   const run = async (
     action: "import" | (() => WorldResult<RegisteredWorld>),
     leave = false,
-  ) => {
-    if (running.current) return;
+    // A new name leaves nothing, and is itself the unfinished work that
+    // leaving would wait for.
+    guarded = true,
+  ): Promise<string | null> => {
+    if (running.current) return "Another change is still running.";
     running.current = true;
+    let refused: string | null = null;
+    const refuse = (text: string) => {
+      refused = text;
+      setProblem(text);
+    };
     setBusy(true);
     setProblem("");
     setNotice("");
@@ -204,15 +287,7 @@ export function WorldChooser({
         }
         const result = await action();
         if (result.isErr()) {
-          setProblem(
-            result.error.kind === "world_unavailable"
-              ? result.error.message
-              : result.error.kind === "invalid_world_file" ||
-                  result.error.kind === "unsupported_world_version" ||
-                  result.error.kind === "store_not_empty"
-                ? describeImportError(result.error)
-                : describeStorageError(result.error),
-          );
+          refuse(describeWorldError(result.error));
           return false;
         }
         focusRow.current = result.value.id;
@@ -233,168 +308,133 @@ export function WorldChooser({
         }
         setNotice(
           result.value.state === "removed"
-            ? "World removed. Restore it below whenever you need it."
-            : "World saved.",
+            ? `${worldLabel(result.value)} was removed. It can be restored below.`
+            : "",
         );
         return undefined;
       };
-      if (guard) {
+      if (guard && guarded) {
         const passed = await guard.leave(work);
         if (!passed && guard.state.get().blockedReason)
-          setProblem(guard.state.get().blockedReason ?? "");
+          refuse(guard.state.get().blockedReason ?? "");
       } else await work();
       await refresh();
     } finally {
       running.current = false;
       setBusy(false);
     }
+    return refused;
   };
-  const removeButton = (row: RegisteredWorld) => (
-    <button
-      type="button"
-      className="world-remove"
-      disabled={busy}
-      onClick={() => {
-        setRemoving(row.id);
-        setEditing(null);
-      }}
-    >
-      Remove
-      <span className="visually-hidden"> {worldLabel(row)}</span>
-    </button>
-  );
+  /** The question goes under its row, where the menu that asked was. */
   const confirmRemoval = (row: RegisteredWorld) =>
     removing === row.id && (
-      <div className="world-inline">
+      <div className="world-confirm">
         <p>
-          Remove {worldLabel(row)}{" "}
-          {row.state === "initializing"
-            ? "from unfinished worlds?"
-            : "from the active list?"}{" "}
-          All writing and versions stay on this device. You can restore it
-          below.
+          Remove {worldLabel(row)}? Its writing and versions stay on this
+          device, and you can restore it.
         </p>
         <button
           type="button"
-          className="button"
+          className="button button-ghost"
+          disabled={busy}
+          onClick={(event) => {
+            const actions = event.currentTarget
+              .closest("li")
+              ?.querySelector<HTMLButtonElement>("[aria-haspopup]");
+            setRemoving(null);
+            actions?.focus();
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          ref={(button) => button?.focus()}
+          type="button"
+          className="button button-danger-solid"
           disabled={busy}
           onClick={() => void run(() => worlds.remove(row.id))}
         >
           Remove world
         </button>
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={(event) => {
-            setRemoving(null);
-            event.currentTarget
-              .closest("li")
-              ?.querySelector<HTMLButtonElement>(".world-remove")
-              ?.focus();
-          }}
-        >
-          Keep world
-        </button>
       </div>
     );
+  const askToRemove = (row: RegisteredWorld): MenuItem => ({
+    label: "Remove…",
+    danger: true,
+    run: () => {
+      setRemoving(row.id);
+      setEditing(null);
+    },
+  });
   const active = rows.filter((r) => r.state === "active");
   const recoverable = rows.filter((r) => r.state !== "active");
   return (
     <div ref={chooser} className="world-chooser" aria-busy={busy}>
-      <p className="world-detail">
-        Worlds are stored in this browser. Each keeps its own writing, tabs,
-        models and versions.
-      </p>
       {problem && (
-        <p className="notice notice-error" role="alert" tabIndex={-1}>
+        <p className="world-problem" role="alert" tabIndex={-1}>
           {problem}
         </p>
       )}
       {notice && <output className="world-detail">{notice}</output>}
-      {!loaded && !problem && <output>Reading worlds…</output>}
-      {loaded && active.length === 0 && (
-        <p className="world-detail">
-          No active worlds. Create one below or restore a removed world.
-        </p>
+      {!loaded && !problem && (
+        <output className="world-detail">Reading worlds…</output>
       )}
-      <ul className="world-list" aria-label="Active worlds">
+      <ul className="world-list" aria-label="Worlds">
         {active.map((row) => (
           <li key={row.id} data-world={row.id}>
-            <div className="world-row">
-              <button
-                type="button"
-                className="world-open"
-                disabled={busy || row.id === currentId}
-                aria-current={row.id === currentId ? "true" : undefined}
-                onClick={() => void run(() => worlds.select(row.id), true)}
-              >
-                <span>{worldLabel(row)}</span>
-                {row.id === currentId && (
-                  <>
-                    <Check size={15} aria-hidden="true" />
-                    <small>Current</small>
-                  </>
-                )}
-              </button>
-              <div className="world-row-actions">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setEditing(row.id);
-                    setNewName(row.name ?? "");
-                    setRemoving(null);
-                  }}
-                >
-                  Rename
-                  <span className="visually-hidden"> {worldLabel(row)}</span>
-                </button>
-                {removeButton(row)}
-              </div>
-            </div>
-            {editing === row.id && (
-              <form
-                className="world-inline"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(() => worlds.rename(row.id, newName));
-                }}
-              >
-                <label>
-                  World name
-                  <input
-                    ref={renameInput}
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    required
-                    disabled={busy}
-                  />
-                </label>
-                <button
-                  type="submit"
-                  className="button"
-                  disabled={busy || !newName.trim()}
-                >
-                  Save name
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => {
+            <div
+              className="world-row"
+              data-current={row.id === currentId || undefined}
+            >
+              {editing === row.id ? (
+                <InlineRename
+                  name={row.name ?? ""}
+                  placeholder="Untitled world"
+                  label={`Name of ${worldLabel(row)}`}
+                  {...(renames ? { rename: renames.of(worldKey(row.id)) } : {})}
+                  takeFocus={asked.current === row.id}
+                  onSave={(next) =>
+                    run(() => worlds.rename(row.id, next), false, false)
+                  }
+                  onClose={() => {
                     setEditing(null);
                     chooser.current
                       ?.querySelector<HTMLButtonElement>(
-                        `[data-world="${row.id}"] .world-row-actions button`,
+                        `[data-world="${row.id}"] [aria-haspopup]`,
                       )
                       ?.focus();
                   }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="world-open"
+                  disabled={busy || row.id === currentId}
+                  aria-current={row.id === currentId ? "true" : undefined}
+                  onClick={() => void run(() => worlds.select(row.id), true)}
                 >
-                  Cancel
+                  <span className="rail-title">{worldLabel(row)}</span>
+                  {row.id === currentId && (
+                    <span className="count">Open now</span>
+                  )}
                 </button>
-              </form>
-            )}
+              )}
+              <MenuButton
+                label={`Actions for ${worldLabel(row)}`}
+                disabled={busy}
+                items={() => [
+                  {
+                    label: "Rename",
+                    run: () => {
+                      asked.current = row.id;
+                      setEditing(row.id);
+                      setRemoving(null);
+                    },
+                  },
+                  askToRemove(row),
+                ]}
+              />
+            </div>
             {confirmRemoval(row)}
           </li>
         ))}
@@ -406,83 +446,77 @@ export function WorldChooser({
           void run(() => worlds.create(name), true);
         }}
       >
-        <label htmlFor={nameId}>A new world</label>
-        <div className="world-create-fields">
-          <input
-            id={nameId}
-            placeholder="Name your world"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            disabled={busy}
-          />
-          <button
-            type="submit"
-            className="button button-primary"
-            disabled={busy || !name.trim()}
-          >
-            Create world
-          </button>
-        </div>
+        <input
+          aria-label="Name of the new world"
+          placeholder="Name a new world"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          disabled={busy}
+        />
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={busy || !name.trim()}
+        >
+          Create
+        </button>
       </form>
-      <button
-        type="button"
-        className="button"
-        disabled={busy}
-        onClick={() => void run("import")}
-      >
-        Import JSON…
-      </button>
+      <p className="world-detail">
+        Worlds are kept in this browser. To bring one from a file,{" "}
+        <button
+          type="button"
+          className="text-action"
+          disabled={busy}
+          onClick={() => void run("import")}
+        >
+          import it
+        </button>
+        .
+      </p>
       {recoverable.length > 0 && (
-        <section className="world-recovery">
-          <h2>Removed & unfinished</h2>
-          <p className="world-detail">
-            Nothing here is permanently deleted. Restore keeps the original
-            identity and history.
-          </p>
-          <ul className="world-list" aria-label="Recoverable worlds">
+        <section>
+          <h2 className="section-title">Removed</h2>
+          <ul className="world-list" aria-label="Removed worlds">
             {recoverable.map((row) => (
               <li key={row.id} data-world={row.id}>
                 <div className="world-row">
-                  <div className="world-recovery-name">
-                    <span>{worldLabel(row)}</span>
-                    <small>
-                      {row.state === "removed"
-                        ? "Removed"
-                        : "Creation interrupted"}
-                    </small>
-                  </div>
-                  <div className="world-row-actions">
-                    {row.state === "initializing" && removeButton(row)}
-                    <button
-                      type="button"
+                  <span className="world-name rail-title">
+                    {worldLabel(row)}
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-small button-ghost"
+                    disabled={busy}
+                    aria-label={`${row.state === "removed" ? "Restore" : "Recover"} ${worldLabel(row)}`}
+                    onClick={() =>
+                      void run(() =>
+                        row.state === "removed"
+                          ? worlds.restore(row.id)
+                          : worlds.recover(row.id),
+                      )
+                    }
+                  >
+                    {row.state === "removed" ? "Restore" : "Recover"}
+                  </button>
+                  {row.state === "initializing" && (
+                    <MenuButton
+                      label={`Actions for ${worldLabel(row)}`}
                       disabled={busy}
-                      onClick={() =>
-                        void run(() =>
-                          row.state === "removed"
-                            ? worlds.restore(row.id)
-                            : worlds.recover(row.id),
-                        )
-                      }
-                    >
-                      {row.state === "removed" ? "Restore" : "Recover"}
-                      <span className="visually-hidden">
-                        {" "}
-                        {worldLabel(row)}
-                      </span>
-                    </button>
-                  </div>
+                      items={() => [askToRemove(row)]}
+                    />
+                  )}
                 </div>
-                {row.state === "initializing" && confirmRemoval(row)}
                 {row.state === "initializing" && (
                   <p className="world-detail">
                     {row.source === "legacy"
-                      ? "Finish registering the original world."
+                      ? "Not finished: this is the original world, still to be registered."
                       : row.creation === "empty"
-                        ? "Finish creating this empty world."
-                        : "Keep only the contents that reached storage. The file will not be imported again; choose Import JSON to try a fresh copy."}
+                        ? "Not finished: creating this empty world was interrupted."
+                        : "Not finished: its import was interrupted. Recover keeps what reached storage; for a fresh copy, import the file again."}
                   </p>
                 )}
+                {row.state === "initializing" && confirmRemoval(row)}
               </li>
             ))}
           </ul>

@@ -18,7 +18,6 @@ import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import { type AgentMark, markKey, marksOn } from "~/undo/agent-marks";
 import type { MarkRequest } from "./agent-marks";
-import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import { topicTab } from "./tab-routes";
 import "./agent-marks.css";
@@ -262,8 +261,7 @@ function MarkCard({
   onDismiss: (marks: readonly AgentMark[]) => Promise<string | null>;
   onClose: (refocus: boolean) => void;
 }) {
-  const { agentMarks, talk } = useServices();
-  const openBeside = useOpenBeside();
+  const { agentMarks, talk, workspace } = useServices();
   const [request, setRequest] = useState<MarkRequest | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -323,14 +321,14 @@ function MarkCard({
           <button
             type="button"
             className="text-action"
-            onClick={(event) => {
+            onClick={() => {
               if (topic.message !== null)
                 talk.showSlip(topic.id, {
                   kind: "turn",
                   message: topic.message,
                 });
               onClose(false);
-              openBeside(topicTab(topic.id), event.metaKey || event.ctrlKey);
+              workspace.commands.showTab(topicTab(topic.id));
             }}
           >
             Open the request

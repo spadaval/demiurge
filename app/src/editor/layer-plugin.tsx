@@ -16,6 +16,7 @@ import {
   type PlateLeafProps,
   usePluginOption,
 } from "platejs/react";
+import type { CSSProperties } from "react";
 import {
   type EntryName,
   fountainNotes,
@@ -55,7 +56,9 @@ const EMPTY_OPTIONS: LayerOptions = {
 /** Decoration properties on a leaf (all optional; Slate merges overlaps). */
 interface LayerLeafProps {
   wcSay?: number;
-  wcEntity?: true;
+  /** A world entry's name: its record, or "" where that isn't known. */
+  wcEntity?: string;
+  wcHue?: string;
   wcSuggest?: true;
   wcRecord?: true;
   wcTalk?: true;
@@ -123,7 +126,7 @@ function cachedRanges(
   return ranges;
 }
 
-/** Paragraphs carry the speaker's cue in the left margin, Fountain style. */
+/** Paragraphs carry the speaker's cue above them, Fountain style. */
 export const LayerParagraphPlugin =
   ParagraphPlugin.withComponent(ParagraphElement);
 
@@ -153,7 +156,7 @@ function ParagraphElement(props: PlateElementProps) {
 function LayerLeaf(props: PlateLeafProps) {
   const leaf = props.leaf as TText & LayerLeafProps;
   const classes = ["lm"];
-  if (leaf.wcEntity) classes.push("lm-entity");
+  if (leaf.wcEntity !== undefined) classes.push("lm-entity");
   if (leaf.wcSuggest) classes.push("lm-suggest");
   if (leaf.wcRecord) classes.push("lm-record");
   if (leaf.wcTalk) classes.push("lm-talk");
@@ -172,6 +175,10 @@ function LayerLeaf(props: PlateLeafProps) {
         ...(leaf.wcSay !== undefined ? { "data-say": leaf.wcSay } : {}),
         ...(leaf.wcKey
           ? { "data-key": leaf.wcKey, "data-key-layer": leaf.wcKeyLayer }
+          : {}),
+        ...(leaf.wcEntity ? { "data-entry": leaf.wcEntity } : {}),
+        ...(leaf.wcHue
+          ? { style: { "--kind": leaf.wcHue } as CSSProperties }
           : {}),
         ...(leaf.wcAnchor ? { "data-anchor": leaf.wcAnchor } : {}),
       }}
@@ -227,10 +234,12 @@ export function blockDecorations(
     keyed(span, mark.noteId);
   }
   for (const mention of mentions(text, names)) {
+    const entry = names.find(({ entryId }) => entryId === mention.entryId);
     decorations.push({
       start: mention.start,
       end: mention.end,
-      wcEntity: true,
+      wcEntity: entry?.ref ?? "",
+      ...(entry?.hue ? { wcHue: entry.hue } : {}),
     });
   }
   for (const note of fountainNotes(text)) {

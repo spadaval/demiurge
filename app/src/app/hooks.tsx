@@ -23,11 +23,15 @@ import type { Bible } from "./bible";
 import type { DocumentWork } from "./document-work";
 import type { Environment } from "./environment";
 import type { Folders } from "./folders";
+import type { FormDrafts } from "./form-drafts";
 import type { Generation } from "./generation";
 import type { HistorySession } from "./history-session";
 import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
+import type { Objects } from "./objects";
+import type { PageViewStore } from "./page-view";
+import type { RecordDrafts } from "./record-drafts";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
@@ -57,12 +61,17 @@ export interface AppServices {
   readonly folders: Folders;
   readonly manuscriptPages: ManuscriptPages;
   readonly articles: Articles;
+  /** Words on records' pages that are not saved yet. */
+  readonly records: RecordDrafts;
+  /** What is typed in forms that were not sent. */
+  readonly forms: FormDrafts;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
   /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */
   readonly legacyAliases: LegacyAliases;
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
+  readonly pageView: PageViewStore;
   /** The sidebar's folds and collapse, per world. */
   readonly sidebar: SidebarStore;
   readonly layerSource: LayerSource;
@@ -84,11 +93,11 @@ export interface AppServices {
   readonly trees: AppTrees;
   /** Talk pages: topics, the World inbox, and their turns. */
   readonly talk: AppTalk;
-  /** What each title field has typed, per document, across panes. */
+  /** What each title field has typed, per document, across pages. */
   readonly titleDrafts: TitleDrafts;
   /** Settings' World File: export and import of the whole world. */
   readonly worldFile: WorldFile;
-  /** The prose of articles not written yet, per article, across panes. */
+  /** The prose of articles not written yet, per article, across pages. */
   readonly articleDrafts: ArticleDrafts;
   readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Moving writing to Trash and restoring it, one identity at a time. */
@@ -96,6 +105,8 @@ export interface AppServices {
   /** What each agent run changed, and taking it back. */
   readonly undo: AppUndo;
   readonly agentMarks: AppAgentMarks;
+  /** Making, naming, moving and deleting things, from any menu or row. */
+  readonly objects: Objects;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

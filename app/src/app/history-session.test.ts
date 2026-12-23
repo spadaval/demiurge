@@ -206,12 +206,10 @@ test("default keeps original settings, Main tabs and draft tabs without copying 
   expect(createProviderStore(keyValue, "default").get().providers).toEqual(
     original.get().providers,
   );
-  expect(
-    loadTabs(draftTabs(keyValue, "main"), "default").panes[0]?.active,
-  ).toBe("one");
-  expect(
-    loadTabs(draftTabs(keyValue, "draft-1"), "default").panes[0]?.active,
-  ).toBe("two");
+  expect(loadTabs(draftTabs(keyValue, "main"), "default").active).toBe("one");
+  expect(loadTabs(draftTabs(keyValue, "draft-1"), "default").active).toBe(
+    "two",
+  );
   expect(createProviderStore(keyValue, "other").get().providers).toEqual([]);
   expect(data).toEqual(before);
 });

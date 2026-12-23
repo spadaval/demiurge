@@ -25,8 +25,8 @@ the manuscript complete. Plans have no body and contribute zero. Incomplete
 manuscripts retain usable projections for later tools but World home withholds
 the apparent total. A failed whole read returns no pages or current total.
 
-Writers overlay each permitted document session once, independently of how
-many panes show it. First article prose stays with its article before its
+Writers overlay each permitted document session once, whether or
+not its page is open. First article prose stays with its article before its
 first link commits and while the offered editor awaits session adoption.
 Article and loose-draft live bodies participate in the page view, never the
 manuscript total. Reading opens no sessions, recovers nothing and calls no
@@ -34,7 +34,7 @@ model. Readers overlay no editors and Refresh performs only a coherent read.
 Retry saves is an explicit writer action that flushes workspace writing and
 reads again. It remains available after failure or an unconfirmed read, and
 disappears once a ready view has no failed saves or saves still in progress,
-including after automatic retry and saves from another pane. Unrelated unsaved
+including after automatic retry and later saves. Unrelated unsaved
 writing does not keep the retry action around; a pending save does.
 
 A saved interrupted generation establishes a recovery barrier for its document.
@@ -83,12 +83,12 @@ scene counts. Typing reads no storage; autosaves avoid full-library reads.
 Full reads still validate and project all current bodies; there is no
 cross-refresh body cache that can resurrect removed writing.
 
-Permanent service tests cover memory and fake IndexedDB recovery, split/closed
+Permanent service tests cover memory and fake IndexedDB recovery, reopened/closed
 sessions, undo, alternatives, first article adoption and failed saves, plans,
 membership, removal with failed refresh, stale reads, versions, worlds,
 reconnection and a million-word fixture. App tests cover the World home states,
 reader Refresh and writer retry. The million-word test drives six actual
-scheduled autosaves in single and split panes with equal timestamps, counts full
+scheduled autosaves with equal timestamps, counts full
 reads and verifies every unchanged projection identity. Focus tests retain Refresh on failure and success,
 retain Retry saves through pending recovery and confirmation reads, and move
 to Refresh after success only while focus remains on Retry saves. The same
@@ -110,10 +110,7 @@ non-manuscript save failures in its workspace-wide status. Missing, disputed or
 unfinished prose withholds affected totals while unrelated scopes remain usable.
 Opening a page or its native count disclosure initiates no new writing read.
 
-Mirror count summaries and their actions are inspection controls. Pane focus
-capture leaves them mounted for pointer and keyboard use, just as it does
-mirror links. Refresh leaves pane focus and history unchanged; clicking mirror
-prose still transfers the live editor. Scene record counts are keyed by scene
+Scene record counts are keyed by scene
 ID so disclosure and save-retry state cannot carry into another record.
 
 Document editors reconcile ordinary text input before Slate captures the

@@ -6,7 +6,7 @@
 import { useMemo } from "react";
 import { parseGeneratedText } from "~/content/generated-text";
 import type { StoryTree, TreeNode } from "~/trees/records";
-import { FormattedInlines } from "./passages";
+import { FormattedInlines } from "./formatted-text";
 
 const HEADING = /^#{1,6}\s+/;
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s/;

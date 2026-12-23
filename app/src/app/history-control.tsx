@@ -21,7 +21,7 @@ export function preventSwitch(services: AppServices) {
   return preventDeparture(services, "switching versions");
 }
 
-/** One controller for the workspace lifetime, independent of rail and panes. */
+/** One controller for the workspace lifetime, independent of the rail and the page. */
 export function HistoryControl({ children }: { children: ReactNode }) {
   const services = useServices();
   const history = services.history;
@@ -31,8 +31,8 @@ export function HistoryControl({ children }: { children: ReactNode }) {
       <HistoryContext
         value={
           <p className="versions-muted">
-            <GitBranch size={15} aria-hidden="true" /> Versions · {history.name}{" "}
-            · {history.warning ?? "Versions need a writer lock"}
+            Versions · {history.name} ·{" "}
+            {history.warning ?? "Versions need a writer lock"}
           </p>
         }
       >
@@ -96,18 +96,20 @@ function WriterHistory({
         <div className="versions-control">
           <button
             ref={trigger}
-            className="foot-row versions-open"
+            className="icon-button versions-open"
             type="button"
             onClick={() => {
               restoreFocus.current = true;
               setOpen(true);
             }}
+            aria-label={`Versions, ${name}`}
             title={`Versions · ${name}`}
             aria-haspopup="dialog"
           >
-            <GitBranch size={17} aria-hidden="true" /> Versions{" "}
-            <span>{name}</span>
+            <GitBranch size={16} aria-hidden="true" />
           </button>
+          {/* The icon can't say which one is being written in. */}
+          {name !== "Main" && <p className="versions-muted">Version: {name}</p>}
           {problem && (
             <p role="alert" className="versions-alert">
               {problem}

@@ -240,7 +240,7 @@ test("missing article affects only Find; disputed scene withholds the body every
   expect(text(writing)).not.toContain("Original");
 });
 
-test("split panes share unsaved text, failed save, retry, undo, alternatives and close/reopen", async () => {
+test("a reopened document keeps its unsaved text, failed save, retry, undo, alternatives and close/reopen", async () => {
   const base = createMemoryStorage();
   await seed(base);
   let failSave = false;
@@ -257,7 +257,6 @@ test("split panes share unsaved text, failed save, retry, undo, alternatives and
   const session = (
     await workspace.commands.openDocument("doc")
   )._unsafeUnwrap();
-  workspace.commands.splitRight();
   expect((await workspace.commands.openDocument("doc"))._unsafeUnwrap()).toBe(
     session,
   );
@@ -700,7 +699,6 @@ test("1,000 scenes: rapid edits and actual autosaves preserve unchanged projecti
   const savesBegan = performance.now();
   for (let i = 0; i < 6; i++) {
     if (i === 3) {
-      workspace.commands.splitRight();
       expect(
         (await workspace.commands.openDocument("doc-0"))._unsafeUnwrap(),
       ).toBe(session);
@@ -1138,7 +1136,7 @@ test("newest save wins without blocking live or delayed saves in other documents
     },
   );
   const first = (await workspace.commands.openDocument("doc"))._unsafeUnwrap();
-  workspace.commands.splitRight();
+  workspace.commands.keepTab("doc");
   const other = (
     await workspace.commands.openDocument("other")
   )._unsafeUnwrap();
@@ -1479,7 +1477,7 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
     const session = (
       await writer.workspace.commands.openDocument("doc")
     )._unsafeUnwrap();
-    writer.workspace.commands.splitRight();
+
     expect(
       (await writer.workspace.commands.openDocument("doc"))._unsafeUnwrap(),
     ).toBe(session);
@@ -1610,7 +1608,7 @@ test("export blocks missing/disputed scene bodies and read failures, but ignores
   (await base.documents.delete("four"))._unsafeUnwrap();
   const missing = download(writing);
   expect((await missing.result)._unsafeUnwrapErr().join(" ")).toContain(
-    "position 2",
+    "scene 1.2",
   );
   expect(missing.files).toEqual([]);
   await seedCounts(base);

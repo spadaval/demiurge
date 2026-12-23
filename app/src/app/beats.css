@@ -1,0 +1,410 @@
+/*
+ * Beats, in the margin left of the prose (beats.tsx). They hang from a box of
+ * no height at the head of the prose's cell, so they never move the text.
+ */
+
+.sheet {
+  /* From the text to a beat's words: clear of the plate behind AI text. */
+  --beat-gap: 32px;
+}
+
+.beats {
+  --beats-beside: 1;
+  position: relative;
+  grid-column: 2;
+  grid-row: 2;
+  z-index: 1;
+  align-self: start;
+  height: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.beat {
+  position: absolute;
+  right: calc(100% + var(--beat-gap));
+  width: var(--beat-width);
+  color: var(--ink-3);
+}
+
+.beat textarea {
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+}
+
+/* The line is on the first line of the prose, whose type is larger. */
+.beat > .beat-name {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-3);
+}
+
+.beat:hover {
+  z-index: 1;
+}
+
+.beat:hover > .beat-controls {
+  background: var(--ground);
+}
+
+.beat:hover > .beat-name {
+  color: var(--ink-2);
+}
+
+.beat[data-on] > .beat-name {
+  font-weight: 500;
+  color: var(--warn);
+}
+
+.beat[data-near] > .beat-name {
+  color: var(--warn);
+}
+
+.beat-field {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--text-xs);
+}
+
+.beat-field > span {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.beat-field > textarea {
+  color: var(--ink-2);
+}
+
+.beat-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  margin: 2px -8px 0;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* A written beat is only its line until you go to it. */
+@media not (pointer: coarse) {
+  .beat[data-written]:not([data-on], :hover)
+    > .beat-controls:not(:has(.beat-progress)) {
+    opacity: 0;
+  }
+}
+
+.beat-controls button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.beat-controls button:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.beat-controls button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.beat-controls .beat-draft {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.beat-controls > .icon-button,
+.beat-controls > :has(> .icon-button) {
+  margin-left: auto;
+}
+
+.beat-drafts {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.beat-drafts > button {
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+}
+
+.beat-progress {
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ai);
+}
+
+.beat-stale,
+.beat-problem {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--warn);
+}
+
+.beat-kept {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-prose);
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.beat textarea.beat-note {
+  margin-top: 2px;
+  padding: 2px 0;
+  color: var(--ink);
+}
+
+/* Which text a beat is about, on the text's own side of the gap. */
+.beat-ghost {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
+  text-align: left;
+  color: var(--ink-3);
+}
+
+button.beat-ghost {
+  cursor: text;
+}
+
+button.beat-ghost:hover:not(:disabled) {
+  color: var(--ink-2);
+}
+
+.beat-ghost[aria-busy] {
+  color: var(--ink);
+}
+
+.beat-ghost > p + p {
+  margin-top: 20px;
+}
+
+.beat-here-anchor {
+  position: absolute;
+  top: 0;
+  right: 100%;
+}
+
+.beat-here {
+  position: absolute;
+  top: 0;
+  right: calc(var(--beat-gap) - 8px);
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+  font: 500 var(--text-xs) / 1 var(--font-apparatus);
+  white-space: nowrap;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.beat-here:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.beats-add {
+  position: absolute;
+  left: -8px;
+  min-height: var(--control-sm);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: 400 var(--text-sm) / 1 var(--font-apparatus);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.beats-add:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* On the title's line, at the margin's edge. */
+.beats-head {
+  position: absolute;
+  right: calc(100% + var(--beat-gap));
+  bottom: calc(100% + 52px);
+  width: var(--beat-width);
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.beats-action {
+  min-height: var(--control-sm);
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.beats-action:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.beats-suggesting {
+  color: var(--ink-2);
+}
+
+.beats-suggesting .text-action {
+  margin-left: 8px;
+}
+
+.beats-order {
+  font-size: var(--text-xs);
+  color: var(--warn);
+}
+
+.beat-suggested {
+  margin: 6px 0 0;
+  font-style: italic;
+  color: var(--ai);
+}
+
+/* Pinned over the page's foot, so it is seen wherever the beat was. */
+.beats-notice {
+  position: fixed;
+  bottom: 56px;
+  left: 50%;
+  z-index: 8;
+  padding: 8px 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+  translate: -50% 0;
+}
+
+/* With a beat on the page, its own line says what goes there. */
+.sheet:has(.beat) > .prose [data-slate-placeholder] {
+  visibility: hidden;
+}
+
+/* ── Beats alone ──────────────────────────────────────────────────────── */
+
+.sheet[data-view="beats"]
+> :is(.prose, .gloss-column, .agent-marks-anchor, .inline-generate-anchor) {
+  display: none;
+}
+
+[data-view="beats"] > .beats {
+  display: grid;
+  gap: 16px;
+  height: auto;
+  font-size: var(--text-md);
+}
+
+[data-view="beats"] :is(.beat, .beats-head, .beats-add) {
+  position: static;
+  width: 100%;
+  text-align: left;
+}
+
+[data-view="beats"] .beats-add {
+  justify-self: start;
+  width: auto;
+  margin-left: -8px;
+}
+
+[data-view="beats"] .beats-head:empty {
+  display: none;
+}
+
+[data-view="beats"] .beats-action {
+  margin-left: -8px;
+}
+
+[data-view="beats"] .beat {
+  color: var(--ink);
+}
+
+[data-view="beats"] .beat:not([data-on]) > .beat-name {
+  color: var(--ink);
+}
+
+/* ── No margin to put them in ─────────────────────────────────────────── */
+
+@container pane (max-width: 1079px) {
+  .beats {
+    --beats-beside: 0;
+    grid-column: 1;
+  }
+
+  [data-view="both"] .beat {
+    right: auto;
+    left: 0;
+    width: 100%;
+  }
+
+  [data-view="both"] .beats-head {
+    right: auto;
+    left: 0;
+    bottom: 100%;
+    width: 100%;
+    text-align: left;
+  }
+
+  /* It stands between the date and the text, so they make room for it. */
+  .sheet[data-view="both"]:has(.beats-head > *) .sheet-head {
+    padding-bottom: 32px;
+  }
+
+  .sheet[data-view="both"]:has(.beats-head > .beat-problem) .sheet-head {
+    padding-bottom: 96px;
+  }
+
+  .beats-action {
+    margin-left: -8px;
+  }
+
+  .beat-here-anchor {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .beat-controls,
+  .beat-controls button,
+  .beats-add,
+  .beats-action {
+    min-height: 44px;
+  }
+
+  .beat-drafts > button {
+    min-width: 44px;
+  }
+}

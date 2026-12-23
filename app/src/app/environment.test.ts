@@ -26,7 +26,7 @@ test("missing records and failures keep their own messages", () => {
       kind: "failed",
       error: { kind: "not_found", collection: "documents", id: "doc1" },
     }),
-  ).toBe("Not saved: That document no longer exists (doc1). Retrying.");
+  ).toBe("Not saved: That document no longer exists. Retrying.");
   expect(
     describeSaveStatus({
       kind: "failed",
@@ -37,7 +37,9 @@ test("missing records and failures keep their own messages", () => {
         cause: null,
       },
     }),
-  ).toBe("Not saved: Quota exceeded. Retrying.");
+  ).toBe(
+    "Not saved: This browser is out of space. Free some up on this device. Retrying.",
+  );
 });
 
 test("a read-only tab says so shortly", () => {

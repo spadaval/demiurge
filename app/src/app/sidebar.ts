@@ -1,60 +1,97 @@
-import { createStore, type Store } from "~/workspace/store";
+import { createStore, type Store, type WritableStore } from "~/workspace/store";
 import type { KeyValueStore } from "~/workspace/tabs";
-import type { PlanTarget } from "./manuscript-plan";
-import { createPlanDrafts } from "./manuscript-plan-drafts";
-import { containerTab } from "./tab-routes";
+import { treeTab } from "./tab-routes";
 
 /**
- * The sidebar's own UI state (DESIGN.md, Sidebar): which of its
- * sections and which of the manuscript's books and chapters are folded, and
- * whether the whole sidebar is collapsed. Per-world
- * workspace UI state, like the open tabs and the layers: kept in a
+ * The sidebar's own UI state (DESIGN.md, Sidebar): which of its two halves
+ * shows, what is folded in them, and whether the whole sidebar is collapsed.
+ * Per-world workspace UI state, like the open tabs and the layers: kept in a
  * key-value store, never in the world.
  */
-export type SidebarSectionId = "story" | "trees" | "world" | "plan" | "check";
+export type SidebarMode = "manuscript" | "world";
+export type SidebarSectionId = "trees";
 
 export interface SidebarState {
+  readonly mode: SidebarMode;
+  /** The page `mode` last followed, so a switch by hand outlasts it. */
+  readonly followed: string;
   readonly folded: ReadonlySet<SidebarSectionId>;
-  /** Folded books and chapters, by `treeKey`. */
+  /** Folded books, chapters, folders and groups, by `treeKey` or `GROUPS`. */
   readonly foldedTree: ReadonlySet<string>;
   readonly collapsed: boolean;
-  readonly planTarget: PlanTarget | null;
-  readonly folderAction: {
-    id: string;
-    kind: "move" | "reveal" | "delete";
-  } | null;
 }
 
+/** Where a page stands in the sidebar; null for one that has no place in it. */
+export type SidebarPlace = {
+  readonly mode: SidebarMode;
+  /** What must be open for its row to show. */
+  readonly folds: readonly string[];
+} | null;
+
 export interface SidebarStore extends Store<SidebarState> {
-  readonly planDrafts: ReturnType<typeof createPlanDrafts>;
-  requestPlan(target: PlanTarget | null): void;
+  setMode(mode: SidebarMode): void;
+  /**
+   * Shows the half a page lives in, once each time the writer comes to it.
+   * Until they go to another page, the half they choose by hand stays. With
+   * `stay` they didn't come to it: it is only what a closed page left.
+   */
+  follow(tab: string, place: SidebarPlace, stay?: boolean): void;
   toggleSection(section: SidebarSectionId): void;
-  /** Folds or unfolds a book or chapter of the manuscript. */
+  /** Folds or unfolds a book, a chapter or a folder. */
   toggleTree(key: string): void;
+  unfoldTree(keys: readonly string[]): void;
   setCollapsed(collapsed: boolean): void;
-  requestFolderAction(id: string, kind: "move" | "reveal" | "delete"): void;
+  /** Shows a row, opening the sidebar and whatever is folded over it. */
+  reveal(key: string): void;
+  /**
+   * Whether the drawer is open on a narrow screen. Null on a wide one, where
+   * only `collapsed` hides the sidebar.
+   */
+  readonly drawer: WritableStore<boolean | null>;
+  /** The row to show next, by `objectKey`; its tree clears it once shown. */
+  readonly revealed: WritableStore<string | null>;
+  /** Whether the writer can see it now. */
+  shown(): boolean;
+  /** Whether the half that shows is the one this row is in. */
+  holds(key: string): boolean;
 }
+
+/** Versioned ID keys deliberately drop ambiguous old title keys. */
+export const treeKey = (kind: "book" | "chapter" | "folder", id: string) =>
+  `container:${kind}:${id}`;
+
+/** Headings that stand for no record, by what folds them. */
+export const GROUPS = {
+  drafts: "container:drafts",
+  noFolder: "container:no-folder",
+  /** The starter folders nobody has used yet. Folded until it is opened. */
+  emptyFolders: "container:empty-folders",
+} as const;
+
+/** The half a row is in, from its `objectKey`; null when it has no row. */
+const modeOf = (key: string): SidebarMode | null =>
+  /^(book|chapter|scene|draft|tree):/.test(key)
+    ? "manuscript"
+    : /^(folder|actor|object|entity):/.test(key)
+      ? "world"
+      : null;
 
 // Keeps the old product name, as every key of this store does.
 const keyFor = (worldId: string) => `worldcrafter:${worldId}:sidebar`;
 
 const isSection = (value: unknown): value is SidebarSectionId =>
-  value === "story" ||
-  value === "trees" ||
-  value === "world" ||
-  value === "plan" ||
-  value === "check";
+  value === "trees";
 
 export function loadSidebarState(
   store: KeyValueStore,
   worldId: string,
 ): SidebarState {
   const fallback: SidebarState = {
+    mode: "manuscript",
+    followed: "",
     folded: new Set(),
-    foldedTree: new Set(),
+    foldedTree: new Set([GROUPS.emptyFolders]),
     collapsed: false,
-    planTarget: null,
-    folderAction: null,
   };
   let parsed: unknown;
   try {
@@ -63,20 +100,25 @@ export function loadSidebarState(
     return fallback;
   }
   if (typeof parsed !== "object" || parsed === null) return fallback;
-  const { folded, tree, collapsed } = parsed as Record<string, unknown>;
+  const { mode, followed, folded, tree, collapsed } = parsed as Record<
+    string,
+    unknown
+  >;
   return {
+    mode: mode === "world" ? "world" : "manuscript",
+    followed: typeof followed === "string" ? followed : "",
     folded: new Set(Array.isArray(folded) ? folded.filter(isSection) : []),
-    foldedTree: new Set(
-      Array.isArray(tree)
+    foldedTree: new Set([
+      ...(Array.isArray(tree)
         ? tree.filter(
             (key): key is string =>
               typeof key === "string" && key.startsWith("container:"),
           )
-        : [],
-    ),
+        : []),
+      // Saved before there were two halves, or this group.
+      ...(mode === undefined ? [GROUPS.emptyFolders] : []),
+    ]),
     collapsed: collapsed === true,
-    planTarget: null,
-    folderAction: null,
   };
 }
 
@@ -85,15 +127,16 @@ export function createSidebarStore(
   worldId: string,
 ): SidebarStore {
   const store = createStore(loadSidebarState(keyValue, worldId));
-  const planDrafts = createPlanDrafts();
-  let planOpener: HTMLElement | null = null;
-  let planOrigin: string | null = null;
+  const drawer = createStore<boolean | null>(null);
+  const revealed = createStore<string | null>(null);
   const set = (next: SidebarState) => {
     store.set(next);
     try {
       keyValue.setItem(
         keyFor(worldId),
         JSON.stringify({
+          mode: next.mode,
+          followed: next.followed,
           folded: [...next.folded],
           tree: [...next.foldedTree],
           collapsed: next.collapsed,
@@ -104,69 +147,47 @@ export function createSidebarStore(
       console.warn(`Could not save the sidebar state for ${worldId}`, cause);
     }
   };
-  const withFold = (section: SidebarSectionId, fold: boolean) => {
+  const without = <T>(all: ReadonlySet<T>, some: readonly T[]) =>
+    some.some((each) => all.has(each))
+      ? new Set([...all].filter((each) => !some.includes(each)))
+      : all;
+  const reveal = (key: string) => {
     const state = store.get();
-    if (state.folded.has(section) === fold) return state;
-    const folded = new Set(state.folded);
-    if (fold) folded.add(section);
-    else folded.delete(section);
-    return { ...state, folded };
+    set({
+      ...state,
+      mode: modeOf(key) ?? state.mode,
+      folded: key.startsWith("tree:")
+        ? without(state.folded, ["trees"])
+        : state.folded,
+      collapsed: false,
+    });
+    revealed.set(key);
+    if (drawer.get() !== null) drawer.set(true);
   };
   return {
     ...store,
-    planDrafts,
-    requestPlan(target) {
-      // Reopen the same keyed form when the writer hid it mid-edit.
-      const existing = store.get().planTarget;
-      if (!target && existing) planDrafts.of(existing).discard();
-      if (target && existing) {
-        set({
-          ...withFold("story", false),
-          collapsed: false,
-          planTarget: { ...existing },
-        });
-        return;
-      }
-      if (target) {
-        planOpener =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        planOrigin =
-          target.id && target.kind !== "scene"
-            ? containerTab(target.kind, target.id)
-            : target.chapterId
-              ? containerTab("chapter", target.chapterId)
-              : target.bookId
-                ? containerTab("book", target.bookId)
-                : null;
-      }
+    setMode(mode) {
+      if (store.get().mode !== mode) set({ ...store.get(), mode });
+    },
+    follow(tab, place, stay = false) {
+      const state = store.get();
+      const followed = `${place?.mode ?? ""} ${tab}`;
+      if (state.followed === followed) return;
+      if (!place || stay) return set({ ...state, followed });
       set({
-        ...withFold("story", false),
-        collapsed: false,
-        planTarget: target,
+        ...state,
+        followed,
+        mode: place.mode,
+        folded: tab.startsWith(treeTab(""))
+          ? without(state.folded, ["trees"])
+          : state.folded,
+        foldedTree: without(state.foldedTree, place.folds),
       });
-      if (!target) {
-        const opener = planOpener;
-        const origin = planOrigin;
-        planOpener = null;
-        planOrigin = null;
-        queueMicrotask(() => {
-          const row =
-            document.querySelector(".workspace[data-rail-open]") && origin
-              ? [
-                  ...document.querySelectorAll<HTMLAnchorElement>(
-                    ".container-title",
-                  ),
-                ].find((link) => link.dataset.containerTab === origin)
-              : null;
-          if (row) row.focus();
-          else if (opener?.isConnected) opener.focus();
-        });
-      }
     },
     toggleSection(section) {
-      set(withFold(section, !store.get().folded.has(section)));
+      const folded = new Set(store.get().folded);
+      if (!folded.delete(section)) folded.add(section);
+      set({ ...store.get(), folded });
     },
     toggleTree(key) {
       const foldedTree = new Set(store.get().foldedTree);
@@ -178,12 +199,15 @@ export function createSidebarStore(
         set({ ...store.get(), collapsed });
       }
     },
-    requestFolderAction(id, kind) {
-      set({
-        ...withFold("world", false),
-        collapsed: false,
-        folderAction: { id, kind },
-      });
+    unfoldTree(keys) {
+      const state = store.get();
+      const foldedTree = without(state.foldedTree, keys);
+      if (foldedTree !== state.foldedTree) set({ ...state, foldedTree });
     },
+    reveal,
+    drawer,
+    revealed,
+    shown: () => drawer.get() ?? !store.get().collapsed,
+    holds: (key) => (modeOf(key) ?? store.get().mode) === store.get().mode,
   };
 }

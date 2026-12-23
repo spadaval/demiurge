@@ -32,6 +32,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
+import { draftsOf } from "./beat-drafting";
 import type { Manuscript } from "./manuscript";
 import { getPassagesController } from "./passages-controller";
 import { branchOfSegment, describePassageError } from "./passages-model";
@@ -391,16 +392,22 @@ export function createGeneration(options: GenerationOptions): Generation {
     if (!generator) return;
     // A slip showing this segment's request would now be stale.
     if (slip.get()?.replaces === segmentId) slip.set(null);
-    const others =
-      (versionsOf(documentId, segmentId)?.versions.length ?? 1) - 1;
+    const branch = versionsOf(documentId, segmentId);
+    const others = (branch?.versions.length ?? 1) - 1;
     const accepted = await generator.accept(segmentId);
     if (accepted.isErr()) return fail(accepted.error);
     // The caption with its switch is gone, so say where they are now.
-    if (others > 0)
+    if (others > 0) {
+      const session = workspace.session(documentId);
+      const state = session && getPassagesController(session).state.get();
+      const beat = state?.beats.some(
+        ({ id }) => draftsOf(state, id)?.id === branch?.id,
+      );
       notice.set({
         kind: "info",
-        text: `Accepted. ${others === 1 ? "The other version is" : `The other ${others} versions are`} under Alternatives in Outline & versions.`,
+        text: `Accepted. ${others === 1 ? "The other version is" : `The other ${others} versions are`} ${beat ? "beside the beat" : "under Earlier versions"}.`,
       });
+    }
   };
 
   const versionsOf = (documentId: string, segmentId: string) => {

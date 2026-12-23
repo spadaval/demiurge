@@ -46,15 +46,15 @@ export function manuscriptMarkdown(writing: SavedWriting) {
     level: number,
   ) => exportReadableMarkdownHeading(titleOf(page), level);
   for (const scene of writing.scenes) {
-    const label = `${titleOf(scene)} (position ${scene.index + 1} in reading order)`;
+    const label = `${titleOf(scene)} (scene ${scene.number})`;
     if (used.has(scene.id))
       return err([
-        "The manuscript contains a repeated scene identity. Refresh and try again.",
+        "The manuscript contains a repeated scene identity. Try the download again.",
       ]);
     used.add(scene.id);
     if (scene.body.kind === "problem") {
       problems.push(
-        `${label}: ${scene.body.problem.reason === "missing" ? "saved writing is missing" : "writing or ownership could not be confirmed"}. Refresh and try again.`,
+        `${label}: ${scene.body.problem.reason === "missing" ? "saved writing is missing" : "writing or ownership could not be confirmed"}. Try the download again.`,
       );
       continue;
     }
@@ -118,7 +118,7 @@ export function manuscriptMarkdown(writing: SavedWriting) {
     return err(
       problems.length
         ? problems
-        : ["The manuscript is incomplete. Refresh and try again."],
+        : ["The manuscript is incomplete. Try the download again."],
     );
   if (!parts.length)
     return err([

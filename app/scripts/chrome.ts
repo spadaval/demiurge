@@ -4,7 +4,7 @@
  * DevTools protocol. Run `bun run build` first.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,51 +112,50 @@ function devtools(socket: WebSocket) {
 
 export type Chrome = Awaited<ReturnType<typeof openChrome>>;
 
-/** How to end each Chrome that is open, when the script ends without it. */
-const open = new Set<() => void>();
-process.on("exit", () => {
-  for (const end of open) end();
-});
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-  process.once(signal, () => process.exit(1));
-
 /**
- * Opens `url` in its own Chrome with an empty profile. A profile is 170 MB of
- * the machine's temporary space, so it goes however the script ends.
+ * Runs Chrome and outlives the script by a moment: when the script closes
+ * this shell's input, or dies in any way at all (Ctrl-C, SIGTERM, a crash,
+ * even SIGKILL), the shell reads the end of it, stops Chrome with all of its
+ * children and deletes the profile. It leads its own process group, so a
+ * signal sent to the script's group doesn't reach it first.
  */
+const KEEPER = `
+  profile=$1; shift
+  TMPDIR=$profile "$@" & chrome=$!
+  cat >/dev/null
+  trap "" TERM
+  kill -TERM 0
+  wait "$chrome"
+  for _ in 1 2 3 4 5; do rm -rf "$profile" && exit; sleep 0.2; done`;
+
+/** Opens `url` in its own Chrome with an empty profile. */
 export async function openChrome(url: string, window: string) {
   const profile = mkdtempSync(join(tmpdir(), "demiurge-chrome-"));
-  const chrome = spawn(
-    "google-chrome",
+  const keeper = spawn(
+    "sh",
     [
+      "-c",
+      KEEPER,
+      "sh",
+      profile,
+      "google-chrome",
       "--headless=new",
       "--disable-gpu",
+      // A new profile downloads some 170 MB of components otherwise.
+      "--disable-component-update",
+      "--disable-background-networking",
+      "--no-first-run",
       `--window-size=${window}`,
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       url,
     ],
-    // A group of its own, so that Chrome's helpers end with it. One left
-    // behind writes its files again after the profile is removed.
-    { stdio: "ignore", detached: true },
+    { stdio: ["pipe", "ignore", "ignore"], detached: true },
   );
-  const end = () => {
-    try {
-      if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
-    } catch {
-      // It has ended already.
-    }
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-    open.delete(end);
-  };
-  open.add(end);
+  const exited = new Promise((resolve) => keeper.once("exit", resolve));
   const close = async () => {
-    if (chrome.exitCode === null && chrome.signalCode === null) {
-      const exited = new Promise((resolve) => chrome.once("exit", resolve));
-      chrome.kill();
-      await exited;
-    }
-    end();
+    keeper.stdin.end();
+    await exited;
   };
   try {
     const socket = await pageSocket(profile);
