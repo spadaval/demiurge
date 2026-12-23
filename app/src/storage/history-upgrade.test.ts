@@ -1,73 +1,46 @@
 /** A world of the build before the change log, and its versions, meet it. */
 import { expect, test } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import type { IDBFactory } from "fake-indexeddb";
 import { type Checkout, draft, Repository } from "~/history/repository";
 import { changesOf } from "~/test/change-log";
+import {
+  bytes,
+  databaseOf,
+  FIXTURE_NAME,
+  type Fixture,
+  loadFixture,
+  openRaw,
+  readStores,
+} from "~/test/old-world";
 import { stateOf } from "./change-log";
 import {
   DB_VERSION,
   openIndexedDbStorage,
   openRevisionStorage,
-  upgrade,
 } from "./indexeddb";
 import type { JsonValue, StorageAdapter, WorldRecords } from "./types";
 
-type Row = [IDBValidKey, unknown];
-const fixture: {
-  readonly dbVersion: number;
-  readonly stores: Record<string, Row[]>;
-} = await Bun.file(
-  new URL("./fixtures/world-v10.json", import.meta.url),
-).json();
-const name = "worldcrafter-fixture";
-
-const bytes = (value: unknown): unknown =>
-  typeof value === "object" && value !== null && "base64" in value
-    ? new Uint8Array(Buffer.from(String(value.base64), "base64"))
-    : value;
-
-function openRaw(
-  factory: IDBFactory,
-  version?: number,
-  onUpgrade?: (request: IDBOpenDBRequest) => void,
-): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = factory.open(name, version);
-    request.onupgradeneeded = () => onUpgrade?.(request);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-const finished = (tx: IDBTransaction) =>
-  new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error);
-  });
+const fixture = await loadFixture("world-v10.json");
+const logged = await loadFixture("world-v11.json");
+const name = FIXTURE_NAME;
 
 /** The fixture's database, as the older build left it. */
-async function oldWorld(): Promise<IDBFactory> {
-  const factory = new IDBFactory();
-  const db = await openRaw(factory, fixture.dbVersion, (request) =>
-    upgrade(
-      request.result,
-      0,
-      fixture.dbVersion,
-      request.transaction ?? undefined,
-    ),
-  );
-  const names = Object.keys(fixture.stores);
-  expect([...db.objectStoreNames].sort()).toEqual(names.sort());
-  const tx = db.transaction(names, "readwrite");
-  for (const [store, rows] of Object.entries(fixture.stores))
-    for (const [key, value] of rows) {
-      const target = tx.objectStore(store);
-      if (target.keyPath === null) target.put(bytes(value), key);
-      else target.put(bytes(value));
-    }
-  await finished(tx);
-  db.close();
+async function oldWorld(from = fixture): Promise<IDBFactory> {
+  const factory = await databaseOf(from);
+  const { stores } = await readStores(factory);
+  expect(Object.keys(stores).sort()).toEqual(Object.keys(from.stores).sort());
   return factory;
+}
+
+/** Every record `from` had is still in the database, as it was. */
+async function expectKept(factory: IDBFactory, from: Fixture) {
+  const { dbVersion, stores } = await readStores(factory);
+  expect(dbVersion).toBe(DB_VERSION);
+  for (const [store, rows] of Object.entries(from.stores))
+    expect([store, stores[store]]).toEqual([
+      store,
+      rows.map(([key, value]) => [key, bytes(value)]),
+    ]);
 }
 
 async function open(factory: IDBFactory) {
@@ -104,26 +77,7 @@ test("a world of the live build keeps every record and starts its log from them"
   storage.close();
   store.close();
 
-  const db = await openRaw(factory);
-  expect(db.version).toBe(DB_VERSION);
-  const names = Object.keys(fixture.stores);
-  const tx = db.transaction(names);
-  const read = names.map(
-    (store) =>
-      [
-        store,
-        tx.objectStore(store).getAllKeys(),
-        tx.objectStore(store).getAll(),
-      ] as const,
-  );
-  await finished(tx);
-  db.close();
-  for (const [store, keys, values] of read)
-    expect([store, keys.result, values.result]).toEqual([
-      store,
-      fixture.stores[store]?.map(([key]) => key) ?? [],
-      fixture.stores[store]?.map(([, value]) => bytes(value)) ?? [],
-    ]);
+  await expectKept(factory, fixture);
 
   const again = await open(factory);
   const entries = (await again.storage.history.log())._unsafeUnwrap();
@@ -410,4 +364,42 @@ test("a checkout that fails changes neither the world nor the log", async () => 
   ).toBe(true);
   expect(await dump(storage)).toEqual(records);
   expect((await storage.history.log())._unsafeUnwrap()).toEqual(log);
+});
+
+test("a world of the build with the change log keeps every store, and its log goes on", async () => {
+  const factory = await oldWorld(logged);
+  const { storage, store } = await open(factory);
+  expect((await storage.sync.state())._unsafeUnwrap()).toBeNull();
+  expect((await storage.sync.agreed())._unsafeUnwrap()).toEqual([]);
+  storage.close();
+  store.close();
+  await expectKept(factory, logged);
+
+  const again = await open(factory);
+  const entries = logged.stores.historyEntries?.map(([, entry]) => entry);
+  const log = async () =>
+    (await again.storage.history.log())._unsafeUnwrap() as unknown[];
+  expect(await log()).toEqual(entries ?? []);
+  expect((await again.storage.history.worldAt())._unsafeUnwrap()).toEqual(
+    stateOf(await dump(again.storage)),
+  );
+  // It can be synced from here: what turning sync on keeps is the world.
+  const state = (
+    await again.storage.sync.begin("token", "Lighthouse")
+  )._unsafeUnwrap();
+  expect(state.upload?.through).toBe(entries?.length);
+  const kept = (await again.storage.sync.agreed())._unsafeUnwrap();
+  expect(kept).toHaveLength(
+    Object.values(stateOf(await dump(again.storage))).flat().length,
+  );
+  (
+    await again.storage.storyRecords.save({
+      id: "probe/3",
+      kind: "probe",
+      data: {},
+      updatedAt: 9,
+    })
+  )._unsafeUnwrap();
+  expect(await log()).toHaveLength((entries?.length ?? 0) + 1);
+  expect((await again.last()).seq).toBe((entries?.length ?? 0) + 1);
 });

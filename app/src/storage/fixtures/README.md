@@ -33,3 +33,13 @@ It has three versions: Main (open, with one edit since its last checkpoint),
 request, an agent session, a talk topic, a tree node and a pending AI segment;
 "She stays" has a request and a session that only its checkpoint in Git holds.
 `history-upgrade.test.ts` loads it. Keep it unchanged.
+
+# A world with a change log, from the build before sync
+
+`world-v11.json` is every store of the world above after the build at
+`3c653cbf` (`DB_VERSION` 11) opened it and wrote in it. It was made for
+`worldcrafter-jy7w` by running that commit's own storage and Versions code on
+`world-v10.json`, not by the code that now upgrades it. In Main it has typing, a
+story record made and deleted, an annotation an agent run made and changed, and
+that run's session; "She stays" was opened and edited in between.
+`history-upgrade.test.ts` loads it. Keep it unchanged.

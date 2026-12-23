@@ -1,0 +1,913 @@
+/**
+ * Devices that carry a world through the real Worker handler and its SQL
+ * (`worker/testing.ts`), on memory and IndexedDB storage.
+ */
+import { describe, expect, test } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
+import type { ResultAsync } from "neverthrow";
+import {
+  createReplay,
+  EMPTY_STATE,
+  type HistoryEntry,
+  stateOf,
+  type WorldState,
+} from "../storage/change-log";
+import {
+  openIndexedDbStorage,
+  openRevisionStorage,
+} from "../storage/indexeddb";
+import { createMemoryStorage } from "../storage/memory";
+import type { JsonValue, StorageAdapter } from "../storage/types";
+import {
+  databaseOf,
+  FIXTURE_NAME,
+  loadFixture,
+  readStores,
+} from "../test/old-world";
+import { inProcessWorker, sqliteD1 } from "../worker/testing";
+import { encodeBundle } from "./bundle";
+import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
+import { createFetchTransport, type SyncTransport } from "./transport";
+
+async function value<T, E>(result: ResultAsync<T, E>): Promise<T> {
+  return (await result)._unsafeUnwrap();
+}
+async function failed<T, E>(result: ResultAsync<T, E>): Promise<E> {
+  return (await result)._unsafeUnwrapErr();
+}
+
+const openDatabase = (factory = new IDBFactory(), device?: string) =>
+  value(
+    openIndexedDbStorage({
+      name: FIXTURE_NAME,
+      factory,
+      ...(device ? { device: () => device } : {}),
+    }),
+  );
+
+const ADAPTERS: [string, () => Promise<StorageAdapter>][] = [
+  ["memory", async () => createMemoryStorage()],
+  ["IndexedDB", () => openDatabase()],
+];
+
+/** What to do to a request: lose it, or lose its answer. */
+type Fault = "before" | "after" | null;
+
+function server() {
+  const db = sqliteD1();
+  const worker = inProcessWorker(undefined, { db });
+  /** A transport of its own, whose requests `fault` can spoil. */
+  const connect = (
+    fault: (operation: string) => Fault | Promise<Fault> = () => null,
+  ) => {
+    const asked: string[] = [];
+    const transport = createFetchTransport({
+      fetch: async (url, init) => {
+        const operation = url.split("/").at(-1) ?? "";
+        asked.push(operation);
+        const spoiled = await fault(operation);
+        if (spoiled === "before") throw new TypeError("offline");
+        const response = await worker.fetch(url, init);
+        if (spoiled === "after") throw new TypeError("the answer was lost");
+        return response;
+      },
+    });
+    return { transport, asked };
+  };
+  const rows = (sql: string) =>
+    db.sqlite.query<Record<string, string | number>, []>(sql).all();
+  return { db, connect, transport: connect().transport, rows };
+}
+
+const text = (id: string, words: string): JsonValue => ({
+  type: "p",
+  id,
+  children: [{ text: words }],
+});
+const scene = (id: string, words: string[], updatedAt = 1) => ({
+  id,
+  title: `Scene ${id}`,
+  content: words.map((word, i) => text(`${id}-${i}`, word)),
+  updatedAt,
+});
+const probe = (id: string, note: string, updatedAt = 1) => ({
+  id: `probe/${id}`,
+  kind: "probe",
+  data: { note },
+  updatedAt,
+});
+const writer = { who: "writer", label: "test" } as const;
+
+/** A little of everything a world holds. */
+async function write(storage: StorageAdapter, name = "one") {
+  await value(
+    storage.documents.save(scene(name, ["Once", "Twice"]), {
+      who: "writer",
+      burst: { id: `${name}-sitting`, document: name },
+    }),
+  );
+  await value(
+    storage.annotations.save(
+      {
+        id: `${name}-note`,
+        documentId: name,
+        kind: "note",
+        data: { text: "why?" },
+        updatedAt: 1,
+      },
+      { who: "agent", change: `${name}-run`, why: { session: "s" } },
+    ),
+  );
+  await value(
+    storage.annotations.save(
+      {
+        id: `${name}-note`,
+        documentId: name,
+        kind: "note",
+        data: { text: "because" },
+        updatedAt: 2,
+      },
+      { who: "agent", change: `${name}-run`, why: { topic: "t" } },
+    ),
+  );
+  await value(
+    storage.requests.save({
+      id: `${name}-request`,
+      documentId: name,
+      request: { prompt: "On." },
+      createdAt: 1,
+    }),
+  );
+  await value(storage.storyRecords.save(probe(name, "é 🏮"), writer));
+  await value(storage.storyRecords.save(probe(`${name}-gone`, "x"), writer));
+  await value(storage.storyRecords.delete(`probe/${name}-gone`, writer));
+}
+
+const worldOf = async (storage: StorageAdapter) =>
+  stateOf(await value(storage.dump()));
+
+/** The log in the server's order, from what a device holds. */
+async function logOf(storage: StorageAdapter) {
+  const revisions = await value(storage.sync.revisions());
+  const entries: HistoryEntry[] = [];
+  for (const revision of revisions)
+    entries.push(...(await value(storage.sync.entries(revision))));
+  return {
+    revisions,
+    entries,
+    ...(await value(storage.sync.details(entries))),
+  };
+}
+
+/** Replays a device's log in the server's order, from its first start. */
+async function replayed(storage: StorageAdapter): Promise<WorldState> {
+  const { entries, starts } = await logOf(storage);
+  let replay = createReplay(EMPTY_STATE);
+  const left = [...starts];
+  for (const entry of entries) {
+    const start = entry.kind === "start" ? left.shift() : undefined;
+    if (entry.version !== "main") continue;
+    if (start) replay = createReplay(start.state);
+    replay.apply(entry);
+  }
+  return replay.state();
+}
+
+/** The server's records, as whoever reads the database later would. */
+function serverRecords(from: ReturnType<typeof server>): WorldState {
+  const joined = new Map<string, { collection: string; json: string }>();
+  for (const { collection, key, body } of from.rows(
+    "SELECT * FROM records WHERE version = 'main' ORDER BY collection, key, part",
+  )) {
+    const at = `${collection}/${key}`;
+    const json = `${joined.get(at)?.json ?? ""}${body}`;
+    joined.set(at, { collection: String(collection), json });
+  }
+  const state = structuredClone(EMPTY_STATE) as unknown as Record<
+    string,
+    unknown[]
+  >;
+  for (const { collection, json } of joined.values())
+    state[collection]?.push(JSON.parse(json));
+  return state as unknown as WorldState;
+}
+
+/** Both devices, and the server, hold one world with one history. */
+async function expectSame(
+  from: ReturnType<typeof server>,
+  a: StorageAdapter,
+  b: StorageAdapter,
+) {
+  const world = await worldOf(a);
+  expect(await worldOf(b)).toEqual(world);
+  expect(serverRecords(from)).toEqual(world);
+  const log = await logOf(a);
+  expect(log.entries.length).toBeGreaterThan(0);
+  expect(await logOf(b)).toEqual(log);
+  for (const storage of [a, b]) {
+    expect(await replayed(storage)).toEqual(world);
+    const agreed = await value(storage.sync.agreed());
+    expect(agreed).toHaveLength(Object.values(world).flat().length);
+  }
+}
+
+/** Everything a device keeps that a stopped sync must leave alone. */
+const everything = async (storage: StorageAdapter) => ({
+  records: await value(storage.dump()),
+  state: await value(storage.sync.state()),
+  place: await value(storage.sync.place()),
+  agreed: await value(storage.sync.agreed()),
+  revisions: await value(storage.sync.revisions()),
+  log: await value(storage.history.log()),
+});
+
+const contents = (from: ReturnType<typeof server>) =>
+  ["worlds", "pushes", "bundles", "records"].map((table) =>
+    from.rows(`SELECT * FROM ${table}`),
+  );
+
+describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
+  /** A laptop with a world, and a phone that has opened it. */
+  async function together() {
+    const from = server();
+    const laptop = { storage: await open(), transport: from.transport };
+    await write(laptop.storage);
+    await value(turnOn({ ...laptop, name: "Lighthouse" }));
+    const [listed] = await value(listWorlds(from.transport));
+    const world = listed?.world ?? "";
+    const phone = { storage: await open(), transport: from.transport };
+    await value(openWorld({ ...phone, world }));
+    await value(fetchLog(phone));
+    return { from, laptop, phone, world };
+  }
+
+  test("a world reaches a second device whole, with its log, and goes on both ways", async () => {
+    const { from, laptop, phone, world } = await together();
+    expect(await value(listWorlds(from.transport))).toMatchObject([
+      { world, name: "Lighthouse" },
+    ]);
+    await expectSame(from, laptop.storage, phone.storage);
+    // Requests are linked by the log, and stay here until worldcrafter-qzzq.
+    expect(await value(phone.storage.requests.list())).toEqual([]);
+
+    await write(phone.storage, "two");
+    await value(phone.storage.documents.save(scene("one", ["Once", "Thrice"])));
+    const own = await value(phone.storage.history.log());
+    expect(await value(syncWorld(phone))).toEqual({
+      received: 0,
+      sent: own.length,
+    });
+    expect(await value(syncWorld(laptop))).toEqual({
+      received: own.length,
+      sent: 0,
+    });
+    await expectSame(from, laptop.storage, phone.storage);
+
+    await value(laptop.storage.documents.delete("two", writer));
+    await value(syncWorld(laptop));
+    await value(syncWorld(phone));
+    await expectSame(from, laptop.storage, phone.storage);
+    expect(
+      (await value(phone.storage.documents.listTombstones())).map(
+        ({ key }) => key,
+      ),
+    ).toEqual(["two"]);
+    // Nothing is left to do, and doing it again does nothing.
+    const before = contents(from);
+    expect(await value(syncWorld(laptop))).toEqual({ received: 0, sent: 0 });
+    expect(await value(syncWorld(phone))).toEqual({ received: 0, sent: 0 });
+    expect(contents(from)).toEqual(before);
+  });
+
+  test("received entries keep who made them, and each device's history stays its own", async () => {
+    const { laptop, phone } = await together();
+    const mine = await value(laptop.storage.history.changes());
+    const log = await value(laptop.storage.history.log());
+    await write(phone.storage, "two");
+    const theirs = await value(phone.storage.history.changes());
+    await value(syncWorld(phone));
+    await value(syncWorld(laptop));
+
+    expect(await value(laptop.storage.history.changes())).toEqual(mine);
+    expect(await value(laptop.storage.history.log())).toEqual(log);
+    const { changes } = await logOf(laptop.storage);
+    expect(changes.find(({ id }) => id === "two-run")).toEqual({
+      id: "two-run",
+      version: "main",
+      who: "agent",
+      why: { session: "s", topic: "t" },
+      label: null,
+      burst: null,
+    });
+    expect(theirs.changes.map(({ id }) => id).sort()).toEqual(
+      changes
+        .map(({ id }) => id)
+        .filter((id) => theirs.changes.some((change) => change.id === id))
+        .sort(),
+    );
+    // What the laptop writes next is its own change, on its own list.
+    await value(laptop.storage.storyRecords.save(probe("two", "mine"), writer));
+    const after = await value(laptop.storage.history.changes());
+    expect(after.changes.slice(1)).toEqual(mine.changes);
+    expect(await value(laptop.storage.history.log())).toHaveLength(
+      log.length + 1,
+    );
+  });
+
+  test("a new device can write before its log arrives, and the log can stop and go on", async () => {
+    const from = server();
+    const laptop = { storage: await open(), transport: from.transport };
+    await value(turnOn({ ...laptop, name: "World" }));
+    // Each bundle is over a page's room, so each page holds part of one.
+    for (const n of [1, 2, 3]) {
+      const noise = Array.from(
+        crypto.getRandomValues(new Uint8Array(60_000)),
+        (byte) => byte.toString(16),
+      ).join("");
+      await value(
+        laptop.storage.documents.save(scene(`s${n}`, Array(9).fill(noise))),
+      );
+      await value(
+        laptop.storage.storyRecords.save(
+          probe(
+            `p${n}`,
+            crypto.getRandomValues(new Uint32Array(90_000)).join(),
+          ),
+        ),
+      );
+      await value(syncWorld(laptop));
+    }
+    expect(
+      from.rows("SELECT * FROM bundles WHERE part > 0").length,
+    ).toBeGreaterThan(0);
+    const [listed] = await value(listWorlds(from.transport));
+    const phone = { storage: await open(), transport: from.transport };
+    await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+    expect(await worldOf(phone.storage)).toEqual(await worldOf(laptop.storage));
+    expect(await value(phone.storage.sync.revisions())).toEqual([]);
+
+    await value(phone.storage.storyRecords.save(probe("early", "x"), writer));
+    expect(await value(syncWorld(phone))).toEqual({ received: 0, sent: 1 });
+    await value(syncWorld(laptop));
+
+    const kept = [];
+    let done = false;
+    for (let i = 0; !done && i < 40; i += 1) {
+      done = await value(fetchLog(phone, 2));
+      kept.push((await value(phone.storage.sync.revisions())).length);
+      // A device can close here; a sync can run here.
+      if (i === 1) {
+        await value(laptop.storage.storyRecords.save(probe("late", "y")));
+        await value(syncWorld(laptop));
+        await value(syncWorld(phone));
+      }
+    }
+    expect(done).toBe(true);
+    expect(new Set(kept).size).toBeGreaterThan(2);
+    expect((await value(phone.storage.sync.state()))?.log).toBeNull();
+    await expectSame(from, laptop.storage, phone.storage);
+  });
+
+  test("a first upload that stops anywhere shows no world, and starting again finishes it", async () => {
+    let finished = false;
+    for (let stop = 0; !finished; stop += 1) {
+      for (const how of ["before", "after"] as const) {
+        const from = server();
+        const storage = await open();
+        await write(storage);
+        let left = stop;
+        const spoiled = from.connect(() => (left-- === 0 ? how : null));
+        const first = await turnOn({
+          storage,
+          transport: spoiled.transport,
+          name: "World",
+        });
+        finished = first.isOk();
+        const shown = await value(listWorlds(from.transport));
+        // Only an end whose answer was lost shows it.
+        const ended = how === "after" && spoiled.asked.at(-1) === "finish";
+        expect(shown).toHaveLength(finished || ended ? 1 : 0);
+        // Writing goes on meanwhile, and goes with the next sync.
+        await value(storage.storyRecords.save(probe("since", "x"), writer));
+        const again = { storage, transport: from.transport };
+        await value(turnOn({ ...again, name: "World" }));
+        await value(syncWorld(again));
+        expect(from.rows("SELECT * FROM worlds")).toHaveLength(1);
+        const phone = { storage: await open(), transport: from.transport };
+        const [listed] = await value(listWorlds(from.transport));
+        await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+        await value(fetchLog(phone));
+        await expectSame(from, storage, phone.storage);
+      }
+    }
+  });
+
+  test("a refused push changes nothing here, and stops when both have something new", async () => {
+    const { from, laptop, phone } = await together();
+    await write(phone.storage, "two");
+    await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
+    const before = await everything(laptop.storage);
+    // The phone's push lands after the laptop has pulled.
+    const slow = from.connect(async (operation) => {
+      if (operation === "push") await value(syncWorld(phone));
+      return null;
+    });
+    expect(
+      await failed(
+        syncWorld({ storage: laptop.storage, transport: slow.transport }),
+      ),
+    ).toEqual({ kind: "both_changed" });
+    expect(slow.asked).toEqual(["pull", "push", "pull"]);
+    expect(await everything(laptop.storage)).toEqual(before);
+  });
+
+  test("when both devices have unsent changes nothing changes on either side", async () => {
+    const { from, laptop, phone } = await together();
+    await write(phone.storage, "two");
+    await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
+    await value(syncWorld(phone));
+    const before = [
+      await everything(laptop.storage),
+      await everything(phone.storage),
+      contents(from),
+    ];
+    for (let i = 0; i < 2; i += 1)
+      expect(await failed(syncWorld(laptop))).toEqual({ kind: "both_changed" });
+    expect([
+      await everything(laptop.storage),
+      await everything(phone.storage),
+      contents(from),
+    ]).toEqual(before);
+  });
+
+  test("a push whose answer was lost is found, not sent twice", async () => {
+    const { from, laptop, phone } = await together();
+    await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
+    const before = await everything(laptop.storage);
+    const { transport } = from.connect((operation) =>
+      operation === "push" ? "after" : null,
+    );
+    expect(
+      (await failed(syncWorld({ storage: laptop.storage, transport }))).kind,
+    ).toBe("network");
+    // It landed, and this device doesn't take that for granted.
+    expect(await everything(laptop.storage)).toEqual(before);
+    const pushes = from.rows("SELECT * FROM pushes").length;
+
+    await value(laptop.storage.storyRecords.save(probe("later", "y"), writer));
+    expect(await value(syncWorld(laptop))).toEqual({ received: 0, sent: 2 });
+    expect(from.rows("SELECT * FROM pushes")).toHaveLength(pushes + 1);
+    await value(syncWorld(phone));
+    await expectSame(from, laptop.storage, phone.storage);
+  });
+
+  test("a lost answer followed by another device's push: what landed counts as sent", async () => {
+    const { from, laptop, phone } = await together();
+    const lose = async () => {
+      const { transport } = from.connect((operation) =>
+        operation === "push" ? "after" : null,
+      );
+      await failed(syncWorld({ storage: laptop.storage, transport }));
+    };
+    await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
+    await lose();
+    await value(syncWorld(phone));
+    await value(phone.storage.storyRecords.save(probe("mine", "z"), writer));
+    await value(syncWorld(phone));
+    expect(await value(syncWorld(laptop))).toEqual({ received: 1, sent: 1 });
+    expect(await value(laptop.storage.storyRecords.load("probe/mine"))).toEqual(
+      probe("mine", "z"),
+    );
+    await expectSame(from, laptop.storage, phone.storage);
+
+    // With something newer here as well, it stops, but knows what landed.
+    await value(laptop.storage.storyRecords.save(probe("mine", "a"), writer));
+    await lose();
+    await value(syncWorld(phone));
+    await value(phone.storage.storyRecords.save(probe("other", "b"), writer));
+    await value(syncWorld(phone));
+    await value(laptop.storage.storyRecords.save(probe("mine", "c"), writer));
+    const { last } = await value(laptop.storage.sync.place());
+    const world = await worldOf(laptop.storage);
+    expect(await failed(syncWorld(laptop))).toEqual({ kind: "both_changed" });
+    const state = await value(laptop.storage.sync.state());
+    const phoneState = await value(phone.storage.sync.state());
+    expect(state?.sent).toBe(last - 1);
+    expect(state?.agreed).toBe((phoneState?.agreed ?? 0) - 1);
+    expect(await worldOf(laptop.storage)).toEqual(world);
+  });
+
+  test("something written while a pull runs is not written over", async () => {
+    const { from, laptop, phone } = await together();
+    await value(phone.storage.storyRecords.save(probe("one", "phone"), writer));
+    await value(syncWorld(phone));
+    const { storage } = laptop;
+    let typed = false;
+    const slow: SyncTransport = {
+      send: (operation, request) =>
+        from.transport.send(operation, request).andThen((answer) => {
+          if (typed) return from.transport.send(operation, request);
+          typed = true;
+          return storage.storyRecords
+            .save(probe("one", "laptop"), writer)
+            .mapErr(() => ({ kind: "network", message: "" }) as const)
+            .map(() => answer);
+        }),
+    };
+    expect(await failed(syncWorld({ storage, transport: slow }))).toEqual({
+      kind: "both_changed",
+    });
+    expect(await value(storage.storyRecords.load("probe/one"))).toEqual(
+      probe("one", "laptop"),
+    );
+  });
+
+  test("no record, bundle or start is too big", async () => {
+    const from = server();
+    const laptop = { storage: await open(), transport: from.transport };
+    const noise = () =>
+      Array.from({ length: 5 }, () =>
+        String.fromCharCode(
+          ...crypto
+            .getRandomValues(new Uint16Array(60_000))
+            .map((unit) => 0x4e00 + (unit % 0x5000)),
+        ),
+      ).join("🏮");
+    const big = scene("big", [noise(), noise(), noise()]);
+    expect(Buffer.byteLength(JSON.stringify(big))).toBeGreaterThan(2_000_000);
+    await value(laptop.storage.documents.save(big));
+    await value(turnOn({ ...laptop, name: "World" }));
+    const phone = { storage: await open(), transport: from.transport };
+    const [listed] = await value(listWorlds(from.transport));
+    await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+    await value(fetchLog(phone));
+    await expectSame(from, laptop.storage, phone.storage);
+    // And in an ordinary push.
+    await value(
+      phone.storage.documents.save(
+        scene("big", [noise(), noise(), noise()], 2),
+      ),
+    );
+    await value(syncWorld(phone));
+    await value(syncWorld(laptop));
+    await expectSame(from, laptop.storage, phone.storage);
+  });
+
+  test("a start another device recorded in Main replaces the world, with its state", async () => {
+    const { from, laptop, phone, world } = await together();
+    const { agreed } = (await value(laptop.storage.sync.state())) ?? {};
+    const state = {
+      ...EMPTY_STATE,
+      storyRecords: Array.from({ length: 40 }, (_, i) =>
+        probe(`${i}`, "x".repeat(80_000)),
+      ),
+    };
+    const entry: HistoryEntry = {
+      kind: "start",
+      reason: "version",
+      device: "third",
+      seq: 1,
+      at: 5,
+      version: "main",
+      change: "back",
+      records: [],
+      links: [],
+      mark: { head: null, exact: true, snapshot: null },
+    };
+    const kept = Object.values(await worldOf(laptop.storage)).flat();
+    expect(kept.length).toBeGreaterThan(0);
+    const cleared = from.rows("SELECT DISTINCT collection, key FROM records");
+    await value(
+      from.transport.send("push", {
+        world,
+        base: agreed ?? 0,
+        device: "third",
+        follows: null,
+        first: 1,
+        last: 1,
+        version: "main",
+        bundle: await encodeBundle({
+          device: "third",
+          entries: [entry],
+          changes: [
+            {
+              id: "back",
+              version: "main",
+              who: "writer",
+              why: {},
+              label: "restoreVersion",
+              burst: null,
+            },
+          ],
+          starts: [{ seq: 1, state }],
+          about: {},
+        }),
+        records: [
+          ...cleared.map(({ collection, key }) => ({
+            collection: String(collection),
+            key: String(key),
+            json: null,
+          })),
+          ...state.storyRecords.map((record) => ({
+            collection: "storyRecords",
+            key: record.id,
+            json: JSON.stringify(record),
+          })),
+        ],
+      }),
+    );
+    await value(syncWorld(laptop));
+    await value(syncWorld(phone));
+    expect((await worldOf(phone.storage)).storyRecords).toHaveLength(40);
+    await expectSame(from, laptop.storage, phone.storage);
+  });
+
+  test("a record this build couldn't have stored is refused, and nothing of it lands", async () => {
+    const { from, laptop, world } = await together();
+    const { agreed } = (await value(laptop.storage.sync.state())) ?? {};
+    const push = async (bundle: string) =>
+      value(
+        from.transport.send("push", {
+          world,
+          base: agreed ?? 0,
+          device: "third",
+          follows: null,
+          first: 1,
+          last: 1,
+          version: "main",
+          bundle,
+          records: [],
+        }),
+      );
+    await push(
+      await encodeBundle({
+        device: "third",
+        entries: [
+          {
+            kind: "edit",
+            device: "third",
+            seq: 1,
+            at: 5,
+            version: "main",
+            change: "c",
+            links: [],
+            records: [
+              {
+                collection: "storyRecords",
+                key: "probe/bad",
+                before: null,
+                after: 5,
+                parts: [{ part: "field:colour", after: "blue" }],
+              },
+            ],
+          },
+        ],
+        changes: [
+          {
+            id: "c",
+            version: "main",
+            who: "writer",
+            why: {},
+            label: null,
+            burst: null,
+          },
+        ],
+        starts: [],
+        about: {},
+      }),
+    );
+    const before = await everything(laptop.storage);
+    expect((await failed(syncWorld(laptop))).kind).toBe("invalid_record");
+    expect(await everything(laptop.storage)).toEqual(before);
+    // Bundles of a later build say so.
+    const newer = JSON.stringify({ format: 2 });
+    from.db.sqlite
+      .query("UPDATE bundles SET body = ? WHERE rev = ?")
+      .run(
+        Buffer.from(Bun.gzipSync(Buffer.from(newer))).toString("base64"),
+        (agreed ?? 0) + 1,
+      );
+    expect(await failed(syncWorld(laptop))).toEqual({ kind: "newer_app" });
+  });
+
+  test("records that change while they download are fetched again", async () => {
+    const { from, laptop, world } = await together();
+    await value(
+      laptop.storage.documents.save(scene("long", ["x".repeat(1_500_000)])),
+    );
+    await value(syncWorld(laptop));
+    let pushed = false;
+    const slow = from.connect(async (operation) => {
+      if (operation === "records" && slow.asked.length === 3 && !pushed) {
+        pushed = true;
+        await value(laptop.storage.storyRecords.save(probe("one", "moved")));
+        await value(syncWorld(laptop));
+      }
+      return null;
+    });
+    const storage = await open();
+    await value(openWorld({ storage, transport: slow.transport, world }));
+    expect(pushed).toBe(true);
+    expect(await worldOf(storage)).toEqual(await worldOf(laptop.storage));
+  });
+
+  test("a world that holds anything isn't replaced by one from the server", async () => {
+    const { from, world } = await together();
+    const storage = await open();
+    await write(storage, "mine");
+    const before = await everything(storage);
+    expect(
+      await failed(openWorld({ storage, transport: from.transport, world })),
+    ).toEqual({ kind: "not_empty" });
+    expect(await everything(storage)).toEqual(before);
+    expect(
+      await failed(syncWorld({ storage, transport: from.transport })),
+    ).toEqual({ kind: "not_syncing" });
+  });
+});
+
+// ------------------------------------------------------------------ Profiles
+
+describe("a copied browser profile", () => {
+  /** A laptop that syncs, and what copying its profile gives. */
+  async function copied() {
+    const from = server();
+    const factory = new IDBFactory();
+    const laptop = {
+      storage: await openDatabase(factory, "profile"),
+      transport: from.transport,
+    };
+    await write(laptop.storage);
+    await value(turnOn({ ...laptop, name: "World" }));
+    const copy = async () => ({
+      storage: await openDatabase(await databaseOf(await readStores(factory))),
+      transport: from.transport,
+    });
+    return { from, laptop, copy };
+  }
+
+  test("takes a new ID once its old one is used elsewhere, and both go on", async () => {
+    const { from, laptop, copy } = await copied();
+    const twin = await copy();
+    const history = await value(twin.storage.history.changes());
+    const log = await value(twin.storage.history.log());
+
+    await value(laptop.storage.storyRecords.save(probe("a", "laptop"), writer));
+    await value(syncWorld(laptop));
+    await value(syncWorld(twin));
+    const place = await value(twin.storage.sync.place());
+    expect(place.device).not.toBe("profile");
+    expect(place.line).toEqual([{ device: "profile", through: log.length }]);
+    // Its history still lists what it did before, and nothing it didn't.
+    const strip = ({ changes }: typeof history) =>
+      changes.map((change) => ({ ...change, device: "" }));
+    expect(strip(await value(twin.storage.history.changes()))).toEqual(
+      strip(history),
+    );
+    expect(await value(twin.storage.history.log())).toEqual(log);
+
+    await value(twin.storage.storyRecords.save(probe("b", "twin"), writer));
+    await value(syncWorld(twin));
+    await value(laptop.storage.storyRecords.save(probe("c", "laptop"), writer));
+    expect((await failed(syncWorld(laptop))).kind).toBe("both_changed");
+    await value(laptop.storage.storyRecords.delete("probe/c"));
+
+    // The server has the shared log once, and what each did after.
+    const pushes = from.rows("SELECT device, first, last FROM pushes");
+    const n = log.length;
+    expect(pushes.slice(-2)).toEqual([
+      { device: "profile", first: n + 1, last: n + 1 },
+      { device: place.device, first: n + 1, last: n + 1 },
+    ]);
+    expect(
+      pushes
+        .filter(({ last }) => Number(last) <= n)
+        .every(({ device }) => device === "profile"),
+    ).toBe(true);
+    expect((await value(twin.storage.history.log())).at(-1)).toMatchObject({
+      device: place.device,
+      seq: n + 1,
+    });
+    expect(await replayed(twin.storage)).toEqual(await worldOf(twin.storage));
+
+    const phone = { storage: await openDatabase(), transport: from.transport };
+    const [listed] = await value(listWorlds(from.transport));
+    await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+    await value(fetchLog(phone));
+    await expectSame(from, twin.storage, phone.storage);
+  });
+
+  test("with unsent changes on both sides, only the names of its own change", async () => {
+    const { from, laptop, copy } = await copied();
+    // Written before the copy, so both hold it unsent.
+    await value(laptop.storage.storyRecords.save(probe("s", "shared"), writer));
+    const twin = await copy();
+    await value(laptop.storage.storyRecords.save(probe("a", "laptop"), writer));
+    await value(twin.storage.storyRecords.save(probe("b", "twin"), writer));
+    const log = await value(twin.storage.history.log());
+    const n = log.length;
+    await value(syncWorld(laptop));
+    const before = await everything(twin.storage);
+    const held = contents(from);
+
+    expect(await failed(syncWorld(twin))).toEqual({ kind: "both_changed" });
+    const after = await everything(twin.storage);
+    const { device } = after.place;
+    expect(after).toEqual({
+      ...before,
+      place: {
+        ...before.place,
+        device,
+        line: [{ device: "profile", through: n - 1 }],
+      },
+      log: log.map((entry) => (entry.seq === n ? { ...entry, device } : entry)),
+    });
+    expect(contents(from)).toEqual(held);
+    // Trying again finds the same, and takes no further ID.
+    expect(await failed(syncWorld(twin))).toEqual({ kind: "both_changed" });
+    expect(await everything(twin.storage)).toEqual(after);
+  });
+
+  test("that wrote nothing of its own takes in what the other sent of their shared log", async () => {
+    const { from, laptop, copy } = await copied();
+    await value(laptop.storage.storyRecords.save(probe("s", "shared"), writer));
+    const twin = await copy();
+    await value(laptop.storage.storyRecords.save(probe("a", "laptop"), writer));
+    await value(syncWorld(laptop));
+    // One of the two entries in that push is this device's too.
+    expect(await value(syncWorld(twin))).toEqual({ received: 1, sent: 1 });
+    await expectSame(from, laptop.storage, twin.storage);
+  });
+});
+
+test("a browser that opens a world it had before takes a new ID for it", async () => {
+  const from = server();
+  const laptop = {
+    storage: await openDatabase(undefined, "profile"),
+    transport: from.transport,
+  };
+  await write(laptop.storage);
+  await value(turnOn({ ...laptop, name: "World" }));
+  const [listed] = await value(listWorlds(from.transport));
+  const again = {
+    storage: await openDatabase(undefined, "profile"),
+    transport: from.transport,
+  };
+  await value(openWorld({ ...again, world: listed?.world ?? "" }));
+  await value(again.storage.storyRecords.save(probe("again", "x"), writer));
+  expect(await value(syncWorld(again))).toEqual({ received: 0, sent: 1 });
+  await value(fetchLog(again));
+  await value(syncWorld(laptop));
+  await expectSame(from, laptop.storage, again.storage);
+});
+
+// ------------------------------------------------------------------ Versions
+
+test("a world with versions syncs Main, and the whole log with every start", async () => {
+  const from = server();
+  const factory = await databaseOf(await loadFixture("world-v11.json"));
+  const laptop = {
+    storage: await openDatabase(factory),
+    transport: from.transport,
+  };
+  await value(turnOn({ ...laptop, name: "Lighthouse" }));
+  const phone = { storage: await openDatabase(), transport: from.transport };
+  const [listed] = await value(listWorlds(from.transport));
+  await value(openWorld({ ...phone, world: listed?.world ?? "" }));
+  await value(fetchLog(phone));
+  await expectSame(from, laptop.storage, phone.storage);
+  const { starts, entries } = await logOf(phone.storage);
+  expect(starts).toHaveLength(2);
+  expect(new Set(entries.map(({ version }) => version)).size).toBe(2);
+
+  // Another version open: sync waits, and goes on when Main is back.
+  const revisions = await value(
+    openRevisionStorage({ name: FIXTURE_NAME, factory }),
+  );
+  const { Repository } = await import("../history/repository");
+  const repo = new Repository(revisions, laptop.storage, {
+    async flushAll() {},
+    hasUnsavedChanges: () => false,
+  });
+  const checkout = async (id: string) => {
+    const state = await value(repo.checkpoint());
+    await value(repo.checkout({ ...state, action: { kind: "switch", id } }));
+  };
+  const other = (await value(revisions.state())).catalog.drafts.find(
+    ({ id }) => id !== "main",
+  );
+  await checkout(other?.id ?? "");
+  await value(laptop.storage.storyRecords.save(probe("elsewhere", "x")));
+  expect(await failed(syncWorld(laptop))).toEqual({
+    kind: "other_version",
+    version: other?.id ?? "",
+  });
+  await checkout("main");
+  await value(laptop.storage.storyRecords.save(probe("here", "x")));
+  await value(syncWorld(laptop));
+  await value(syncWorld(phone));
+  expect(
+    (await phone.storage.storyRecords.load("probe/elsewhere")).isErr(),
+  ).toBe(true);
+  await expectSame(from, laptop.storage, phone.storage);
+});
