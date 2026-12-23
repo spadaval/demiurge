@@ -140,3 +140,4 @@ After the merge with `105eb683`:
 ### Responses
 
 - 1-66wg.1: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
+- 1-66wg.2: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
