@@ -12,7 +12,7 @@ Considered: files in a bucket (nothing on the server could read inside a world, 
 
 **Decision:** the server numbers pushes and nothing more. The device that syncs second combines.
 
-Each world on the server has a revision. A push says which revision it was built on, and the server takes it only if that is still the newest, in one transaction. Otherwise the device pulls, combines what arrived with its own unsent changes, and pushes again. So the server's log is one line, every push was made with everything before it in view, and each combination happens once, on one device. Other devices take the result as written.
+Each world on the server has a revision. A push says which revision it was built on, and the server takes it only if that is still the newest, in one transaction. Otherwise the device pulls, combines what arrived with its own unsent changes, and pushes again. So the server's log is one line, every push was made with everything before it in view, and each combination happens once, on one device. Other devices take the result as written. To combine, the device rebases its unsent entries on what arrived, as Git's rebase does.
 
 An earlier idea was for every device to work out the same world from the same entries, which amounts to a CRDT for paragraphs. It was dropped because every build would then need identical rules for ever, and a device would have to replay old history whenever late entries arrived. Here a new build can improve the rules without disagreeing with an old one.
 
@@ -29,11 +29,12 @@ The parts are those of `splitRecord` (`app/src/storage/change-log.ts`): a paragr
 | Changed the same part | The device syncing second keeps its own. The other text is listed as a conflict |
 | Added, removed or moved items in one list (paragraph order, scene order, beats) | Both sets of additions, removals and moves apply. If both moved the same item, the second device's place wins, and that isn't listed |
 | One edited what the other deleted | It stays, with the edit, and the deletion is listed |
+| Both replied in one discussion | Both stay, the second device's messages numbered after the first's |
 | Changed something kept whole (an old-style timeline or outline) | As for the same part: one stays, the other is listed |
 
 The second device keeps its own text because that is the text in front of the writer.
 
-A conflict is written into the log by the combining device, with both texts, so every device shows it. It ends only when someone takes the other text or dismisses it. Editing the part again doesn't end it: the writer is often still typing in that paragraph when the conflict arrives, and the next save would end it before anyone had seen it.
+A conflict is a record with both texts, written by the combining device, so every device shows it. It ends only when someone takes the other text or dismisses it. Editing the part again doesn't end it: the writer is often still typing in that paragraph when the conflict arrives, and the next save would end it before anyone had seen it.
 
 ## 4. Who writes the server's current records?
 
@@ -64,3 +65,7 @@ A world reaches a second device only by being opened from the server there, as a
 ## 9. When does sync run?
 
 **Decision:** when the world opens, when its tab comes back into view or the network returns, shortly after a save, and every minute or so while the tab is visible. Only the writer tab syncs. The writer can also press **Sync now**.
+
+## 10. How does a discussion go on when two devices use it?
+
+**Decision:** an agent session is only ever continued by the device that started it. On another device, or when both have replied, the next reply starts a new session that takes up the discussion's messages. So two devices never write the same session, and a discussion can go on before its session has arrived. The cost is that the model no longer sees the tool results of the older session, only what was said.

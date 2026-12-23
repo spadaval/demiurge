@@ -26,7 +26,8 @@ A writer turns on sync, opens the world on a second device and carries on, and d
 - [ ] The world chooser lists the worlds on the server and opens one as a new local world, without touching any world already there. A world already on this device isn't offered twice. The name travels with it.
 - [ ] Sync runs as decision 9 says, in the writer tab only, one run at a time. A read-only tab shows the status.
 - [ ] Changes arrive in open scenes and articles by the path worldcrafter-cphx built for writing from outside an editor. Unsaved typing is saved first and kept, the cursor stays where its text survives, and the next save records nothing. Fetching doesn't stop the writer typing.
-- [ ] While text is generating, or a document can't be saved, applying waits and tries again.
+- [ ] Everything else on screen is as safe as an open document: World entries, titles, scene plans, discussions, Trash and story trees show what arrived without a reload, and an open form never saves over it. Applying waits and tries again while text is generating, a document can't be saved, or unsaved work is about something that arrived. The status says what it is waiting for.
+- [ ] A discussion started on another device can go on here before its agent session has arrived (decision 10).
 - [ ] A small status says synced, syncing, offline, signed out or needs attention, with what to do. Local writing goes on in every case. If the API isn't set up on this site, sync isn't offered.
 - [ ] Conflicts are listed in one place and marked where they are in the text. Each shows both texts, names the devices, and offers to keep this one or take the other. Going on typing in the paragraph leaves the conflict listed, tested with a writer who is typing there when it arrives.
 - [ ] A device whose storage was cleared, a copied browser profile and an expired sign-in each lead to a tested message and a way on.

@@ -39,7 +39,7 @@ The server holds each world's log and its current records in one D1 database, in
 5. **Versions sync.** A version started on one device can be opened on the other, and switching versions between syncs never mixes them.
 6. **It fits the free plan.** For the simulated heavy year in `bun run measure:history`, `docs/rebuild/sync.md` records server storage, rows written on the busiest day, the size and time of a first download, and the bytes one save sends. Storage for the log and records is under 150 MB. If requests and sessions take the total past 300 MB, the figures and choices go to Sumeet.
 7. **It survives trouble.** Offline, signed out, server error, a full or missing database, a page closed mid-sync and a browser whose storage was cleared each leave local writing usable and say what to do.
-8. **The old design is gone.** The record-by-record protocol, the ledger, the Durable Object code and `sync_conflict` handling are removed.
+8. **The old design is gone.** The record-by-record protocol, the ledger, the Durable Object code and the writing of `sync_conflict` snapshots are removed. World files that hold such snapshots still open for as long as mission worldcrafter-cele keeps that format.
 9. `cd app && bun run check` passes on each item and on assembled master. Local Chromium trials cover the sync screens at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md, DESIGN.md and `docs/rebuild/sync.md` describe the result.
 10. **It works live.** Sumeet writes on a laptop, carries on from a phone and comes back, on the deployed site.
 

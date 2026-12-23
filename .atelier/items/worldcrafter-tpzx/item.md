@@ -23,11 +23,13 @@ Two devices that both changed a world while apart end up with one world that hol
 
 ## Done when
 
-- [ ] Each row of decision 3 in the mission's `decisions.md` holds and has named tests, for paragraphs, titles, story fields, scene order, beats, alternatives, tree nodes and discussions.
+- [ ] Each row of decision 3 in the mission's `decisions.md` holds and has named tests, for paragraphs, titles, story fields, scene order, beats, alternatives and tree nodes.
 - [ ] A block that one device moved, accepted out of an AI segment or deleted while the other edited it is in the document exactly once.
-- [ ] The device that syncs second combines, and the result is one entry as `architecture.md` describes. Its unsent entries aren't rewritten. Replaying the server's log gives exactly the server's records.
-- [ ] If another device syncs first, combining starts again as `architecture.md` describes: compared with the revision already taken in, with the refused combining entry kept. Nothing is applied twice, and no newer text from the other device is replaced by its own older text. A named test has one device edit the same paragraph before each of the other's two tries, with typing in between. The property test's failures include this.
-- [ ] A conflict holds both texts, where it is, and which devices and changes they came from. It reaches every device. Taking the other text or dismissing it ends it on every device. Editing that part again doesn't.
+- [ ] The device that syncs second rebases its unsent entries as `architecture.md` ("Combining rebases the unsent entries") describes. Replaying the server's log gives exactly the server's records at every revision, and a world the app can load after every entry.
+- [ ] After a clash, undoing the later edit with worldcrafter-cphx's undo brings back the other device's text, and undoing an edit to a document that was deleted elsewhere removes it again. An edit made and undone while apart doesn't touch the other device's change to the same part.
+- [ ] If another device syncs first, the same entries are rebased again. Nothing is applied twice, nothing is left over from the first try, and no newer text from the other device is replaced by its own older text. A named test has one device edit the same paragraph before each of the other's two tries, with typing in between. The property test's failures include this.
+- [ ] A conflict is a record that holds both texts, where it is, and which devices and changes they came from. It reaches every device, a new one with its first download. Taking the other text or dismissing it ends it on every device. Editing that part again doesn't.
+- [ ] Two devices that both replied in one discussion end with every message once, in an order both agree on, and a topic that `readTopic` accepts, including when either still waits for an answer.
 - [ ] Every combined world passes the checks the app makes when it loads one. If no combination does, the sync stops, both devices keep what they had, and the error says what clashed.
 - [ ] The property test of mission criteria 1 and 2 passes on memory and IndexedDB storage, with failures injected around each write and each request. Its length and seeds are in the report.
 - [ ] A device on a build that doesn't know a kind of record keeps it unchanged and pushes nothing it can't load.

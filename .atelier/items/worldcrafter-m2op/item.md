@@ -26,7 +26,7 @@ History reads as one history. On the phone the writer can see what the laptop's 
 - [ ] The history of a document, a paragraph and the world lists every device's changes in one order, the same on every synced device, with who made each and on which device.
 - [ ] Undoing another device's change works as worldcrafter-cphx's undo does, and the result reaches that device.
 - [ ] Undoing the same change on two devices while apart ends with it undone once.
-- [ ] A combination made by sync reads as something the writer can follow, and its conflicts can be reached from it.
+- [ ] A change made while apart reads as the writer made it, and a conflict it caused can be reached from it.
 - [ ] While older history is still arriving, history says so.
 - [ ] `cd app && bun run check` passes.
 
