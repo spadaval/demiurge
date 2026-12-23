@@ -1,6 +1,6 @@
 /**
- * The world a browser trial fills and reads, from inside the page: through the
- * app's own storage code, so its change log is a real one.
+ * The open world, for the parts of the trial scripts that run in the page:
+ * its storage, through the app's own code, and a story to fill it with.
  */
 import { openIndexedDbStorage } from "../src/storage/indexeddb";
 import type { StorageAdapter, StoredDocument } from "../src/storage/types";
@@ -11,7 +11,6 @@ import { parseStory } from "../src/story/story";
 
 const documents: StoredDocument[] = documentsFile;
 
-/** Runs `work` over the storage of the world the page has open. */
 export async function withStorage<T>(
   work: (storage: StorageAdapter) => Promise<T>,
 ) {
@@ -26,7 +25,8 @@ export async function withStorage<T>(
   }
 }
 
-export const seedLighthouse = () =>
+/** Fills the world with the lighthouse story and its scenes. */
+export const seed = () =>
   withStorage(async (storage) => {
     const story = parseStory(JSON.stringify(storyFile))._unsafeUnwrap();
     (await saveStory(storage, story, 1000))._unsafeUnwrap();

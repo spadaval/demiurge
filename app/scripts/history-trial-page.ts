@@ -3,7 +3,7 @@
  * world, with a scene that was changed thousands of times, and times History.
  */
 import type { JsonValue, StoredDocument } from "../src/storage/types";
-import { seedLighthouse, withStorage } from "./trial-world";
+import { seed, withStorage } from "./trial-world";
 
 const paragraph = (id: number, text: string) => ({
   type: "p",
@@ -16,7 +16,7 @@ const WORDS =
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 const trial = {
-  seed: seedLighthouse,
+  seed,
   /** Deletes a document as sync or a restored version would. */
   lose: () =>
     withStorage(async (storage) => {

@@ -1,19 +1,19 @@
 /**
- * The part of `undo-trial.ts` that runs in the page: it fills the open world
- * and writes prose as an agent's run would, through the app's own storage
- * code, so the change log is a real one.
+ * The part of `undo-trial.ts` that runs in the page: it writes prose as an
+ * agent's run would, through the app's own storage code, so the change log is
+ * a real one.
  */
 import { runOrigin } from "../src/agent/runner";
 import { recordedAs } from "../src/storage/origin";
 import type { StoredDocument } from "../src/storage/types";
 import { loadStory } from "../src/story/store";
 import { listTopics } from "../src/talk/records";
-import { seedLighthouse, withStorage } from "./trial-world";
+import { seed, withStorage } from "./trial-world";
 
 const SCENE = "doc-arrival";
 
 const trial = {
-  seed: seedLighthouse,
+  seed,
   /** Rewrites the scene's first paragraph as part of the topic's first turn. */
   prose: (text: string) =>
     withStorage(async (storage) => {
