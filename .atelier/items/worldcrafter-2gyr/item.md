@@ -60,3 +60,7 @@ Not done: a calendar for a scene's date, and a list of what the AI invented in a
 Review was by Claude Opus 5.6 only, as Sumeet asked for this work, so no reviewer from another lab has read it.
 
 Round 1's five findings are fixed. A draft kept out of the page now stays on its beat, with Use it, whatever is drafted next. "Draft N unwritten beats" looks at each beat again when its turn comes. Typing around an unwritten beat no longer keeps its draft out. Earlier versions is in the bar wherever the beats' arrows aren't.
+
+### Responses
+
+- 1-zmi7.1: fixed in 7fb089d169557580009b8e88cb9d0866b8aa8e5e
