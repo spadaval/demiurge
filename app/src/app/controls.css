@@ -426,9 +426,11 @@ summary::-webkit-details-marker {
 
 /* ── Pages ────────────────────────────────────────────────────────────── */
 
-/* Every page that isn't prose: one left edge, one title baseline. */
+/* Every page that isn't prose: one title baseline, in the middle of the page
+   as prose is, however wide the window. */
 .page-sheet {
   width: 100%;
+  margin-inline: auto;
   max-width: calc(var(--margin-width) * 2 + var(--prose-width));
   padding: var(--page-top) var(--margin-width) 96px;
 }

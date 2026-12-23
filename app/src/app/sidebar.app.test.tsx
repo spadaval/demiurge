@@ -278,7 +278,13 @@ test("the sidebar follows the page to its half and its row, and leaves a switch 
   expect(current()).toBe("Mara");
   const mara = railRow(view, "Mara");
   expect(mara.getAttribute("aria-description")).toBe("Person");
-  expect(mara.querySelector(".rail-dot")).not.toBeNull();
+  // One icon for the kind, on the row and on its tab.
+  expect(mara.querySelector(".rail-icon.lucide-user-round")).not.toBeNull();
+  expect(
+    view.querySelector(
+      'a[aria-current="page"]:has(.tab-title) .lucide-user-round',
+    ),
+  ).not.toBeNull();
   await go("scene:s");
   expect(half(view)).toBe("manuscript");
   expect(current()).toBe("1.1 Storm, planned");
@@ -759,7 +765,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
   const { view, storage, router } = await renderWorld();
   await showEmptyFolders(view);
   await click(placeRow(view, "Cast"));
-  await until(() => view.querySelector(".report-start") !== null);
+  await until(() => view.querySelector(".report-start .empty-sky") !== null);
   await click(control(view, "Add person", ".report-start"));
   const write = async (selector: string, text: string) => {
     const field = findElement(view, selector);
@@ -802,14 +808,14 @@ test("create a character and a motivation from planning, then file the Wiki entr
 test("World home replaces the report preview and Back returns to it", async () => {
   const { view, router } = await renderWorld();
   await click(placeRow(view, "Scene order"));
-  await until(() => view.querySelector(".report-head") !== null);
+  await until(() => view.querySelector(".report-start") !== null);
   await click(footIcon(view, "Home"));
   await until(() => view.querySelector(".home") !== null);
   expect(
     [...view.querySelectorAll(".tab-title")].map((t) => t.textContent),
   ).toEqual(["World home"]);
   await act(async () => router.history.back());
-  await until(() => view.querySelector(".report-head") !== null);
+  await until(() => view.querySelector(".report-start") !== null);
   expect(router.state.location.search.at).toBe("reader-order");
 });
 

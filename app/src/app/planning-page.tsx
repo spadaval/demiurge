@@ -11,22 +11,31 @@ import type { ReactNode } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { ArticleCreationProblem } from "./article-create";
 import { useBibleEdits } from "./bible-edit";
+import { EmptySky } from "./empty-sky";
 import { useForms } from "./form-drafts";
 import { useServices, useStore } from "./hooks";
 import { TextForm } from "./inspector-edits";
 import { type InspectorView, viewTitle } from "./inspector-model";
-import { ReportMark } from "./view-icons";
 
 const pages = {
-  cast: { empty: "Who shapes your story?", action: "Add person" },
-  timeline: { empty: "When does your story begin?", action: "Add event" },
+  cast: {
+    empty: "Everyone who shapes the story, and what each of them wants.",
+    action: "Add person",
+  },
+  timeline: {
+    empty: "What happened and when, before the first page and after it.",
+    action: "Add event",
+  },
   "reader-order": {
-    empty: "Scenes appear here in the order they are read.",
+    empty: "Every scene, in the order it is read. Write the first one.",
     action: "New scene",
   },
-  questions: { empty: "What is still undecided?", action: "Add question" },
+  questions: {
+    empty: "What you haven’t decided yet, kept until you have.",
+    action: "Add question",
+  },
   contradictions: {
-    empty: "Nothing in your world disagrees.",
+    empty: "Nothing in your world disagrees with itself.",
     action: "Add contradiction",
   },
 } satisfies Record<InspectorView, { empty: string; action: string }>;
@@ -105,26 +114,27 @@ export function PlanningPage({
       form={adding}
     />
   );
+  const title = <h1 className="page-title sheet-title">{viewTitle(view)}</h1>;
+  if (empty)
+    return (
+      <div className="report-start">
+        <EmptySky view={view} />
+        {title}
+        <p>{page.empty}</p>
+        {view === "cast" && <ArticleCreationProblem />}
+        {form || action}
+      </div>
+    );
   return (
     <>
       <header className="page-head report-head">
-        <h1 className="page-title sheet-title">{viewTitle(view)}</h1>
-        {!empty && <p className="page-meta report-summary">{meta}</p>}
+        {title}
+        <p className="page-meta report-summary">{meta}</p>
       </header>
       {view === "cast" && <ArticleCreationProblem />}
-      {empty ? (
-        <div className="report-start">
-          <ReportMark view={view} />
-          <p>{page.empty}</p>
-          {form || action}
-        </div>
-      ) : (
-        <>
-          {children}
-          {form || action}
-          {after}
-        </>
-      )}
+      {children}
+      {form || action}
+      {after}
     </>
   );
 }

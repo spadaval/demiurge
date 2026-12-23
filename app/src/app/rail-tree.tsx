@@ -6,7 +6,7 @@
  * right-click and Menu key open the same menu.
  */
 import { Link } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { type LucideIcon, Plus } from "lucide-react";
 import {
   type CSSProperties,
   type HTMLAttributes,
@@ -27,7 +27,7 @@ import { isMac, MenuButton, type MenuItem, useMenu } from "./menu";
 import { type NewItemPlace, useNewItems, useObjectMenu } from "./object-menus";
 import type { ObjectTarget } from "./objects";
 import { tabRoute } from "./tab-routes";
-import { thingIcons } from "./view-icons";
+import { kindIcons, thingIcons } from "./view-icons";
 import { ARTICLE_KINDS } from "./wiki-model";
 
 export interface TreeRow {
@@ -39,7 +39,7 @@ export interface TreeRow {
   readonly indent?: number;
   /** Heads what follows it: a book over its chapters, or any other group. */
   readonly heading?: "book" | "group";
-  /** An article's, for its dot. */
+  /** An article's, for its icon. */
   readonly kind?: ArticleKind;
   /** As shown: "Untitled chapter" while `name` is empty. */
   readonly label: string;
@@ -139,7 +139,15 @@ export function AddRow({
   );
 }
 
-const Folder = thingIcons.folder;
+/** Scenes have their number, and chapters and top folders are headings. */
+function rowIcon({ kind, heading, target }: TreeRow): LucideIcon | null {
+  if (kind) return kindIcons[kind];
+  if (target?.kind === "book") return thingIcons.book;
+  if (heading) return null;
+  if (target?.kind === "folder") return thingIcons.folder;
+  if (target?.kind === "tree") return thingIcons.tree;
+  return target?.kind === "draft" ? thingIcons.scene : null;
+}
 const kindName = (kind: ArticleKind) =>
   ARTICLE_KINDS.find((k) => k.kind === kind)?.label ?? "";
 
@@ -369,6 +377,7 @@ export function RailTree({
                 })
               : [];
           const context = target ? menu.context(row.label, actions) : null;
+          const Icon = rowIcon(row);
           const buttons = row.key === stop ? 0 : -1;
           const chevron = fold && (
             // The arrow keys fold a row; this is the pointer's way.
@@ -417,20 +426,16 @@ export function RailTree({
               }}
               {...(edited || workspace.readOnly ? {} : drag?.(row, index))}
             >
-              {row.kind ? (
-                <span
-                  className="rail-dot"
-                  style={{ "--kind": kindHue(row.kind) } as CSSProperties}
-                />
-              ) : (
-                !row.heading &&
-                target?.kind === "folder" &&
-                (chevron ?? (
-                  <span className="rail-fold">
-                    <Folder size={12} aria-hidden="true" />
-                  </span>
-                ))
-              )}
+              {!row.heading && target?.kind === "folder" && chevron
+                ? chevron
+                : Icon && (
+                    <Icon
+                      size={16}
+                      className="rail-icon"
+                      style={row.kind && { color: kindHue(row.kind) }}
+                      aria-hidden="true"
+                    />
+                  )}
               {edited ? (
                 <InlineRename
                   name={row.name}

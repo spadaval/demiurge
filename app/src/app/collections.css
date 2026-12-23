@@ -236,7 +236,7 @@
 
 /* The nightscape, as wide as the page and gone before the words begin. */
 .home-sky {
-  height: 288px;
+  height: clamp(288px, 26cqw, 560px);
   background: url("./nightscape.svg") center 22% / cover no-repeat;
   mask-image: linear-gradient(#000 40%, transparent 96%);
 }
@@ -480,6 +480,7 @@
 /* Classes other areas still use. Each goes when its area stops using it. */
 .inspector-sheet[data-view] {
   width: 100%;
+  margin-inline: auto;
   max-width: calc(var(--margin-width) * 2 + var(--wide-width));
   padding: var(--page-top) var(--margin-width) 96px;
 }
