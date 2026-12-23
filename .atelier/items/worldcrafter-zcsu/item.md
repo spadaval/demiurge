@@ -33,4 +33,4 @@ Sync works on https://demiurge.spadaval.com, and Sumeet has carried a world from
 
 ## Scope
 
-Needs Sumeet for the account, sign-in and the phone. In: the setup and fixing what it shows. Out: a move to demiurge.ink (worldcrafter-v61k).
+Needs Sumeet for the account, sign-in and the phone. In: the setup and fixing what it shows. This may run before worldcrafter-qzzq, worldcrafter-m2op and worldcrafter-9xrl, because the writing is what needs a real phone. Tell Sumeet beforehand which of them is missing. The mission closes only once the finished ones have been tried on the deployed site too. Out: a move to demiurge.ink (worldcrafter-v61k).

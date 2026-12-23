@@ -21,11 +21,21 @@ Names are a sketch. worldcrafter-jy7w owns the tables and the protocol.
 3. Push unsent entries, the combining entry if there is one, and the current records they touched, naming the revision they were built on.
 4. If the server has moved, go back to 1. If the answer is lost, pull: finding its own entries there tells the device that the push landed. An entry is named by `device` and `seq`, so nothing lands twice.
 
+**Two facts are stored, and they move at different times.** The *agreed revision* is the newest server revision whose changes are in this device's records. It moves in step 2, in the transaction that applies them, whether or not the push that follows lands. *Sent up to* is the last of this device's entries known to be on the server. It moves only when a push is known to have landed, which also moves the agreed revision to that push.
+
+The agreed revision must not wait for the push. Say device A edits a paragraph, B takes that in, B's push is refused because A has edited the paragraph again, and B still compares with the state before A's first edit. Then both seem to have changed the paragraph, and B puts A's older text over A's newer one.
+
 Editing can go on between 2 and 4. Entries made meanwhile are unsent and go next time, so what a push contains is fixed when it is built.
 
-**Combining is an entry.** Unsent entries are never rewritten. Replaying the server's line gives: what others did, then this device's entries as they were made, then one entry that turns that replay into the combined world and holds the conflicts. Its `before` values must match that replay. worldcrafter-tpzx owns its format.
+**Combining is an entry.** What unsent entries say is never rewritten. Replaying the server's line gives: what others did, then this device's entries as they were made, then one entry that turns that replay into the combined world and holds the conflicts. Its `before` values must match that replay. worldcrafter-tpzx owns its format.
 
-**Agreed state.** Combining compares three states: what the devices last agreed on, the server's and the local one. The log can rebuild the agreed state of a record (`recordAt`), if sync stores its place in the log each time.
+If the push is refused, the combining entry stays in the log as an ordinary unsent entry, because its result is already in this device's records and the writer may have typed since. The next round adds another after it. This is safe because replay (`createReplay`) only sets each part to its `after` value, and the last combining entry corrects whatever the earlier entries leave wrong. A refused entry isn't deleted: its `seq` can't be used again, and an answer that was only lost would mean the server has it.
+
+Compare parts, not joined records. Between the entries of one push the replay can hold a state no app ever wrote, such as an edited paragraph in a document the other device deleted, or an `order` naming a block that isn't there. `joinRecord` would turn a missing block into `null`, after which `splitRecord` can't tell the blocks apart.
+
+**Agreed state.** Combining compares three states: the server's at the agreed revision, the server's now, and the local one. Sync keeps the first as its own copy of the records, written in the same transaction that moves the agreed revision. That costs the size of the current records, which is small beside the log. The records of a push are kept until its answer is known, because they become the agreed state if it landed.
+
+Combining can't read the agreed state with `worldAt` or `recordAt`. On worldcrafter-psh6 both see only this device's own entries, and worldcrafter-m2op, which changes that, comes later.
 
 ## Seams
 
@@ -36,13 +46,13 @@ Editing can go on between 2 and 4. Entries made meanwhile are unsent and go next
 - **What the app can load.** `storyFromRecords` accepts dangling references, scenes missing from `sceneOrder` and a populated v2 container whose parent is missing. It refuses duplicate singletons, mismatched Trash records and unknown kinds. A combined world must pass it before it is written. `undo/references.ts` on worldcrafter-cphx knows what refers to what.
 - **`sceneOrder` is one record** whose `data` is a list, so it is one part and not split by field. Two devices that each add a scene both change it. It needs the list rule.
 - **Blocks move between lists.** Accepting AI text moves blocks from `children:<segment>` to `order`. If the other device edited one meanwhile, it must end up in exactly one place.
-- **Starts.** A `start` entry keeps the whole world in `historyStates`, outside the entry. Turning sync on has to send it. The old Versions screen can also make a start in a version that already syncs (`planCheckout`), which has to travel as a difference or as a new whole state.
+- **Starts.** A `start` entry has no records of its own. The whole world it starts from is in `historyStates`, by `device` and `seq`. Turning sync on has to send that too, or no other device can replay the log. The old Versions screen can also make a start in a version that already syncs (`planCheckout`), which has to travel as a difference or as a new whole state.
 - **Unknown kinds.** A device on an older build can receive records it doesn't know. It must keep them unchanged. If it can't load the world, it says to reload and pushes nothing.
 
 ## Known traps
 
 - **`default`.** See decision 5. The registry (`demiurge:world-registry`) is local and holds names. It is the natural place for the server ID and `docs/rebuild/world-registry.md` describes its rules for making a world.
-- **A copied browser profile** gives two devices one ID and the same next `seq`. The server must refuse an entry whose name it holds with other contents, and the device then carries on under a new ID.
+- **A copied browser profile** gives two devices one ID and the same next `seq`. The server must refuse an entry whose name it holds with other contents, and a pull can meet the same clash. The device then takes a new ID for its entries from there on, and gives the unsent ones new names under it, along with what is stored by those names (changes, touches, starts). Entries on the server keep the name they have. Renaming those too would make the whole log look unsent and send it twice. This device's own earlier entries are then under its old ID, and its history must still list them.
 - **Cleared storage** loses unsent changes and the device ID. The device opens the world from the server again as a new one.
 - **Agent session records** have keys numbered within a session, so two devices continuing one discussion offline can write the same key. Neither may be lost. worldcrafter-psh6 already lets a discussion go on in a session of its own when the old one has moved past it.
 - **Wiki migration** (`prepareWiki`, `story/wiki.ts`) writes when a world is loaded. A second device receives a world that has already migrated. Turning sync on must come after migration. This was review finding `3-wpul.1` of worldcrafter-htym, left to worldcrafter-zvj0.
@@ -63,4 +73,4 @@ Read in Cloudflare's documentation on 2026-12-23.
 
 ## Hot files
 
-`app/src/storage/change-log.ts`, `indexeddb.ts`, `indexeddb-history.ts`, `memory.ts`, `memory-history.ts` and `contract.ts`, and `app/src/workspace/workspace.ts` and `document-session.ts`, are also what mission worldcrafter-cele edits. Agree with its lead who edits them when. Any item that raises `DB_VERSION` follows the going-live rules in that mission's `architecture.md`.
+`app/src/storage/change-log.ts`, `indexeddb.ts`, `indexeddb-history.ts`, `memory.ts`, `memory-history.ts` and `contract.ts`, and `app/src/workspace/workspace.ts` and `document-session.ts`, are also what mission worldcrafter-cele edits. Agree with its lead who edits them when. That mission's `architecture.md` still says worldcrafter-zvj0 will read the base of a merge back from the log. Nothing in this plan asks that of the log: sync keeps its own copy ("Agreed state"). Any item that raises `DB_VERSION` follows the going-live rules in that mission's `architecture.md`.

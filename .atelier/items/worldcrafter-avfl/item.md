@@ -28,7 +28,7 @@ A writer turns on sync, opens the world on a second device and carries on, and d
 - [ ] Changes arrive in open scenes and articles by the path worldcrafter-cphx built for writing from outside an editor. Unsaved typing is saved first and kept, the cursor stays where its text survives, and the next save records nothing. Fetching doesn't stop the writer typing.
 - [ ] While text is generating, or a document can't be saved, applying waits and tries again.
 - [ ] A small status says synced, syncing, offline, signed out or needs attention, with what to do. Local writing goes on in every case. If the API isn't set up on this site, sync isn't offered.
-- [ ] Conflicts are listed in one place and marked where they are in the text. Each shows both texts, names the devices, and offers to keep this one or take the other.
+- [ ] Conflicts are listed in one place and marked where they are in the text. Each shows both texts, names the devices, and offers to keep this one or take the other. Going on typing in the paragraph leaves the conflict listed, tested with a writer who is typing there when it arrives.
 - [ ] A device whose storage was cleared, a copied browser profile and an expired sign-in each lead to a tested message and a way on.
 - [ ] Sync can be turned off on a device. The local world stays, and the app says that the server copy stays too.
 - [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch, with two browser profiles syncing through a local Worker started and stopped by the script. PRODUCT.md, DESIGN.md and `docs/rebuild/` describe it.
