@@ -749,6 +749,68 @@ test("a llama.cpp role has XTC and DRY fields, and a saved JSON value moves into
     "Not saved. Use a number from 0 to 1 for XTC probability.",
   );
   expect(sent()?.xtc_probability).toBe(0.5);
+  // A bad sampler holds up no other one, and stays as it was typed.
+  await type(field("XTC threshold", writing), "0.1");
+  await leave(field("XTC threshold", writing));
+  expect(sent()).toMatchObject({ xtc_probability: 0.5, xtc_threshold: 0.1 });
+  expect(field("XTC probability", writing)?.value).toBe("5");
+});
+
+test("an unusable field holds up no other field, and stays said while another is typed in", async () => {
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(),
+  });
+  const writing = section("writing");
+  const saved = () => services.generation.profile.get();
+  const alert = () => writing?.querySelector("[role=alert]")?.textContent;
+  await type(field("Temperature", writing), "warm");
+  expect(alert()).toBeUndefined();
+  await leave(field("Temperature", writing));
+  expect(alert()).toContain("for Temperature");
+  await type(field("Context window", writing), "16384");
+  expect(saved()).toMatchObject({
+    contextTokens: 16384,
+    sampler: PROFILE.sampler,
+  });
+  expect(alert()).toContain("for Temperature");
+  await leave(field("Context window", writing));
+  expect(field("Temperature", writing)?.value).toBe("warm");
+  await type(field("Temperature", writing), "0.5");
+  expect(saved()?.sampler).toEqual({ temperature: 0.5 });
+  expect(saved()?.contextTokens).toBe(16384);
+});
+
+test("an unusable context window holds up no other field, nor a test of the connection", async () => {
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(),
+  });
+  const writing = section("writing");
+  const saved = () => services.generation.profile.get();
+  const alerts = () =>
+    [...(writing?.querySelectorAll("[role=alert]") ?? [])].map(
+      ({ textContent }) => textContent,
+    );
+  await type(field("Context window", writing), "500");
+  await leave(field("Context window", writing));
+  expect(alerts()).toEqual([expect.stringContaining("at least 1,024")]);
+  await type(field("Temperature", writing), "0.5");
+  await leave(field("Temperature", writing));
+  await choose(writing?.querySelector("select"), "completion");
+  await leave(writing?.querySelector("select") ?? null);
+  await type(field("Sampler JSON", writing), '{"seed":7}');
+  await leave(field("Sampler JSON", writing));
+  expect(saved()?.sampler).toEqual({ temperature: 0.5, seed: 7 });
+  expect(saved()?.layout).toBe("completion");
+  expect(saved()?.contextTokens).toBeUndefined();
+  expect(field("Context window", writing)?.value).toBe("500");
+  // What is saved is what is tested. The fake server only knows chat.
+  await choose(writing?.querySelector("select"), "chat");
+  await click(button("Test connection", writing));
+  await until(
+    () => (writing?.textContent ?? "").includes("Connected."),
+    "the test",
+  );
+  expect(alerts()).toEqual([expect.stringContaining("at least 1,024")]);
 });
 
 test("Import JSON… leaves the live app for the import page", async () => {

@@ -7,6 +7,7 @@ import {
 import { Database, Download, SlidersHorizontal, Upload, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { activeTab } from "~/workspace/tabs";
+import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { ProviderSettings, RoleSettings } from "./model-settings";
 import {
@@ -54,17 +55,24 @@ export function SettingsControl() {
 }
 
 function SettingsDialog({ inView }: { inView: SettingsSection }) {
-  const { workspace } = useServices();
+  const { appUpdate, workspace } = useServices();
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const dialog = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
-  // Closed before it leaves the page, so the focus goes back to its opener.
+  // Closed before it leaves the page, so the focus can go back to its opener.
+  // The browser alone would lose the caret of a prose editor.
   useLayoutEffect(() => {
     const element = dialog.current;
+    const focus = findReturnFocus();
     element?.showModal();
-    return () => element?.close();
-  }, []);
+    return () => {
+      element?.close();
+      // Once React is done: an editor told of its caret in the middle of an
+      // update loses it again with the next words typed.
+      queueMicrotask(() => focus.release(!appUpdate.state.get().reloading));
+    };
+  }, [appUpdate]);
   /** Back to the page underneath, leaving nothing of Settings in Back. */
   const close = () => {
     if (closing.current) return;

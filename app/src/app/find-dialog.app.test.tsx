@@ -10,6 +10,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { saveStory } from "~/story/store";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import { createStorageConnection } from "~/workspace/connection";
 import { mergePanes, type PaneGroup } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -978,23 +979,26 @@ for (const width of [320, 860, 1400])
     ).toBeGreaterThanOrEqual(2);
   });
 
-test("native input after established and rapid focus preserves directional selection without losing typing", async () => {
-  const child = Bun.spawn(
-    [process.execPath, "./src/app/fixtures/find-input.tsx"],
-    { cwd: `${import.meta.dir}/../..`, stdout: "pipe", stderr: "pipe" },
-  );
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  expect({ code, stderr, stdout }).toEqual({
-    code: 0,
-    stderr: "",
-    stdout: "Find preserves native selection and immediate typing\n\n",
-  });
-  // It starts a process, which alone takes 2 to 5 s on a busy machine.
-}, 30_000);
+test(
+  "native input after established and rapid focus preserves directional selection without losing typing",
+  async () => {
+    const child = Bun.spawn(
+      [process.execPath, "./src/app/fixtures/find-input.tsx"],
+      { cwd: `${import.meta.dir}/../..`, stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect({ code, stderr, stdout }).toEqual({
+      code: 0,
+      stderr: "",
+      stdout: "Find preserves native selection and immediate typing\n\n",
+    });
+  },
+  SPAWN_TIMEOUT_MS,
+);
 
 test("a search invoked from a drawer control returns to its visible opener", async () => {
   const f = await fixture({ width: 320 });

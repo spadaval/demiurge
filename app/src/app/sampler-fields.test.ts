@@ -25,9 +25,12 @@ test("a key with its own field is refused in the JSON, by the kind of server", (
 });
 
 test("the repetition penalty goes by the name each kind of server reads", () => {
-  const fields = { repeat_penalty: "1.1", repetition_penalty: "1.2" };
-  expect(saved({}, { fields }, "llamacpp")).toEqual({ repeat_penalty: 1.1 });
-  expect(saved({}, { fields }, "openrouter")).toEqual({
+  const draft = {
+    "sampler.repeat_penalty": "1.1",
+    "sampler.repetition_penalty": "1.2",
+  };
+  expect(saved({}, draft, "llamacpp")).toEqual({ repeat_penalty: 1.1 });
+  expect(saved({}, draft, "openrouter")).toEqual({
     repetition_penalty: 1.2,
   });
   expect(saved({ repetition_penalty: 1.3 }, {}, "llamacpp")).toEqual({
@@ -37,18 +40,18 @@ test("the repetition penalty goes by the name each kind of server reads", () => 
 
 test("an untouched value outside a field's range is kept and blocks nothing", () => {
   expect(
-    saved({ top_k: -1, seed: 7 }, { fields: { top_p: "0.9" } }, "generic"),
+    saved({ top_k: -1, seed: 7 }, { "sampler.top_p": "0.9" }, "generic"),
   ).toEqual({ top_k: -1, seed: 7, top_p: 0.9 });
 });
 
 test("ranges are checked, and an emptied field returns to the server's default", () => {
-  expect(problem({ fields: { top_k: "1.5" } }, "generic")).toBe(
+  expect(problem({ "sampler.top_k": "1.5" }, "generic")).toBe(
     "Use a whole number of 0 or more for Top K.",
   );
-  expect(problem({ fields: { top_p: "2" } }, "generic")).toBe(
+  expect(problem({ "sampler.top_p": "2" }, "generic")).toBe(
     "Use a number from 0 to 1 for Top P.",
   );
-  expect(saved({ top_p: 0.9 }, { fields: { top_p: " " } }, "generic")).toEqual(
+  expect(saved({ top_p: 0.9 }, { "sampler.top_p": " " }, "generic")).toEqual(
     {},
   );
 });

@@ -38,10 +38,14 @@ It runs in tests, with the Worker in the same process. The app doesn't call it y
 - [ ] No size a world can reach stops it syncing: bundles, start states and single records over D1's row limit are split over numbered rows and joined on reading. Tested with a record over 2 MB. `docs/rebuild/sync.md` describes the split for whatever reads the records later.
 - [ ] With no database bound the API answers as it does today when Access isn't set, and the site is served as before. `wrangler.jsonc` gets no database binding.
 - [ ] `docs/rebuild/sync.md` describes the new protocol and says the old one is unused. It records what a simulated heavy year takes on the server and what one save sends (mission criterion 6, without requests and sessions).
+- [ ] `DB_VERSION` goes from 11 to 12 for sync's stores, and no further. The upgrade is tested on a fixture world made by the build that is live when this starts (master `3c653cbf`, version 11), as mission worldcrafter-cele's `architecture.md` ("Going live") asks. A world made by this item's own build doesn't count.
+- [ ] In the storage files shared with mission worldcrafter-cele (`change-log.ts`, `indexeddb.ts`, `indexeddb-history.ts`, `memory.ts`, `memory-history.ts`, `contract.ts`, `types.ts`) this only adds: stores for sync's own state, a write for received entries with their records, and the removal of `who: "device"`. The existing readers (`changes`, `entries`, `log`, `worldAt`, `recordAt`) and the recording in `putLive` and `putTombstone` behave as before. The Report lists every change made to those files.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
 
 In: the protocol, the Worker's handlers, the schema, and a client that works on a `StorageAdapter`. Keep `worker/access.ts` and the inference proxy. Remove the record-by-record protocol, client and ledger, moving the helpers other code uses. Leave the `SyncWorld` class exported and bound, answering nothing, until worldcrafter-zcsu deletes it safely. Drop worldcrafter-w1q0 when this lands, since the text it corrects goes.
+
+worldcrafter-cphx (undo, mission worldcrafter-cele) is in review and edits the same storage files. It lands first if it is approved first: merge master in when it does, and say in the Report which conflicts in the shared files were resolved by hand, because the lead has those resolutions reviewed separately. It adds eight batch write kinds and `Workspace.writeOutside`; don't build copies of either. worldcrafter-dpeh builds the combining rule in `app/src/sync/combine/` at the same time, so leave that directory alone.
 
 Out: combining, any screen, stored requests and agent sessions, versions other than the active one, and Cloudflare setup.

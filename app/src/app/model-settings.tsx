@@ -433,8 +433,8 @@ export function RoleSettings({
   const [draft, setDraft] = useState<ModelDraft>({});
   const [instructions, setInstructions] = useState<string>();
   const [limit, setLimit] = useState<string>();
-  /** The writer has left what they typed, so what is wrong can be said. */
-  const [left, setLeft] = useState(false);
+  /** The field being typed in, which isn't called wrong until it is left. */
+  const [typing, setTyping] = useState<string | null>(null);
   const feedback = useFeedback();
   const active = activeModel(settings);
   const provider = catalog.providers.find((p) => p.name === active?.provider);
@@ -445,33 +445,46 @@ export function RoleSettings({
     : undefined;
   const profile = provider ? resolveProfile(catalog, role, option) : null;
   const base = formOf(profile);
-  const form = {
-    ...base,
-    model: override || provider?.model || "",
-    ...draft,
-  };
+  const stored = { ...base, model: override || provider?.model || "" };
+  const form = { ...stored, ...draft };
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
+  // Checked against what is stored, not the rest of the draft, which may hold
+  // another field's bad value.
   const validate = (next: ModelDraft) =>
     samplerText(base.sampler, next, base.kind).andThen((sampler) =>
-      profileFromForm({ ...form, ...next, sampler }, profile),
+      profileFromForm({ ...stored, ...next, sampler }, profile),
     );
-  const checked = provider ? validate(draft) : null;
-  const problem =
-    agent && !isMaxSteps(Number(steps))
-      ? "The step limit must be a whole number from 1 to 100."
-      : checked?.isErr()
-        ? checked.error
-        : null;
+  /** Each field stands alone: a bad value never holds up a good one. */
+  const sort = (typed: ModelDraft) => {
+    let good: ModelDraft = {};
+    const wrong: { readonly field: string; readonly problem: string }[] = [];
+    for (const [field, value] of Object.entries(typed)) {
+      const next = { ...good, [field]: value };
+      const result = validate(next);
+      if (result.isOk()) good = next;
+      else wrong.push({ field, problem: result.error });
+    }
+    return { good, wrong };
+  };
+  const { good, wrong } = provider ? sort(draft) : { good: {}, wrong: [] };
+  if (agent && !isMaxSteps(Number(steps)))
+    wrong.push({
+      field: "steps",
+      problem: "The step limit must be a whole number from 1 to 100.",
+    });
+  const problem = wrong.find(({ field }) => field !== typing)?.problem;
   useReloadGuard(
-    problem !== null && !workspace.readOnly
+    wrong.length > 0 && !workspace.readOnly
       ? "Fix the Settings field that isn't saved before reloading this tab."
       : null,
   );
   const [, redraw] = useState(0);
   const saved = (result: Result<unknown, string>) => {
     feedback.report(result.isErr() ? `Not saved. ${result.error}` : "", true);
+    // A model picked in a closed row has its message inside.
+    if (result.isErr()) expand(true);
     // Talk's defaults are read as this renders, not subscribed to.
     redraw((n) => n + 1);
   };
@@ -481,8 +494,8 @@ export function RoleSettings({
   function change(patch: ModelDraft) {
     const next = { ...draft, ...patch };
     setDraft(next);
-    setLeft(false);
-    const result = validate(next);
+    setTyping(Object.keys(patch)[0] ?? null);
+    const result = validate(sort(next).good);
     if (!provider || result.isErr()) return feedback.report();
     const model = assignment(provider.name, result.value);
     if (!override) delete model.model;
@@ -537,16 +550,21 @@ export function RoleSettings({
   }
   function setSteps(text: string) {
     setLimit(text);
-    setLeft(false);
+    setTyping("steps");
     if (!isMaxSteps(Number(text))) return feedback.report();
     saved(saveDefaults({ maxSteps: Number(text) }));
   }
   function leave() {
-    setLeft(true);
-    if (problem !== null) return;
-    setDraft({});
+    setTyping(null);
+    // Only what can't be saved stays as it was typed.
+    const kept = new Set(wrong.map(({ field }) => field));
+    setDraft(
+      Object.fromEntries(
+        Object.entries(draft).filter(([field]) => kept.has(field)),
+      ),
+    );
     setInstructions(undefined);
-    setLimit(undefined);
+    if (!kept.has("steps")) setLimit(undefined);
   }
   return (
     <form
@@ -569,7 +587,7 @@ export function RoleSettings({
           <span>
             <strong>
               {labels[role]}
-              {problem !== null && left && (
+              {problem !== undefined && (
                 <small className="unsaved"> Not saved</small>
               )}
             </strong>
@@ -700,14 +718,16 @@ export function RoleSettings({
               )}
           </div>
         </fieldset>
-        {problem !== null && left && (
+        {problem !== undefined && (
           <p role="alert" className="settings-outcome settings-problem">
             Not saved. {problem}
           </p>
         )}
         <Actions
           feedback={feedback}
-          {...(checked ? { test: () => void feedback.test(checked) } : {})}
+          {...(provider
+            ? { test: () => void feedback.test(validate(good)) }
+            : {})}
         />
       </div>
     </form>

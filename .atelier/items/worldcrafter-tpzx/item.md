@@ -10,6 +10,7 @@ priority: high
 blocked_by:
 - worldcrafter-jy7w
 - worldcrafter-cphx
+- worldcrafter-dpeh
 implementers: []
 ready: null
 trivial: null
@@ -37,6 +38,8 @@ Two devices that both changed a world while apart end up with one world that hol
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+Builds on worldcrafter-dpeh, which wrote the merge, the rebase, the conflict rule and the three-device property test in memory (`app/src/sync/combine/`). This item wires those functions to storage and the protocol, runs the same property test on memory and IndexedDB storage, and settles the conflict record's stored format. Where a Done when line was already shown by worldcrafter-dpeh on plain records, show it here on storage.
 
 In: combining, the conflict format and its queries, and applying the result to storage. Story trees' own `copy` records for losing edits are replaced by the same conflicts. No world holds any, since sync was never on.
 

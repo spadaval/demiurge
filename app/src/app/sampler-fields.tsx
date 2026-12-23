@@ -48,11 +48,16 @@ const fieldsFor = (kind: BackendKind): readonly SamplerField[] =>
     ? [...mainFields(kind), ...XTC, ...DRY]
     : mainFields(kind);
 
-/** What was typed: a field's text by its key, and the JSON of the rest. */
+/**
+ * What was typed: each field's text by its key, and the JSON of the rest.
+ * The keys stand side by side because Settings saves each of them alone, so
+ * one bad value doesn't hold up the others.
+ */
 export interface SamplerDraft {
-  fields?: Readonly<Record<string, string>>;
+  [field: `sampler.${string}`]: string;
   extra?: string;
 }
+const typedIn = (key: string) => `sampler.${key}` as const;
 
 /** A saved sampler as the form shows it. */
 function split(base: string, kind: BackendKind) {
@@ -100,7 +105,7 @@ export function samplerText(
   const { saved, extra: rest } = split(base, kind);
   const values = { ...saved };
   for (const field of fields) {
-    const text = draft.fields?.[field.key]?.trim();
+    const text = draft[typedIn(field.key)]?.trim();
     if (text === undefined) continue;
     if (text === "") delete values[field.key];
     else if (isNumber(field, text)) values[field.key] = Number(text);
@@ -149,11 +154,9 @@ function NumberFields({
       <input
         id={id + key}
         inputMode="decimal"
-        value={draft.fields?.[key] ?? String(saved[key] ?? "")}
+        value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
         placeholder="Server default"
-        onChange={(e) =>
-          change({ fields: { ...draft.fields, [key]: e.target.value } })
-        }
+        onChange={(e) => change({ [typedIn(key)]: e.target.value })}
       />
     </div>
   ));
