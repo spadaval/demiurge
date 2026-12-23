@@ -1271,7 +1271,41 @@ function createPassagesController(
     stopReadings();
     stopAnchors();
     stopPreparing();
+    stopOutside();
   });
+
+  const stopOutside = session.onOutsideWrite(({ annotations, removed }) => {
+    const beats = annotations.find((r) => r.kind === PASSAGE_BEATS_KIND);
+    const branches = annotations.find((r) => r.kind === PASSAGE_BRANCHES_KIND);
+    tracked.clear();
+    if (beats || removed.includes(beatsAnnotationId(session.documentId))) {
+      const read = beats ? parseBeatsRecord(beats) : ok(EMPTY_BEATS);
+      hasBeatsRecord = beats !== undefined && read.isOk();
+      beatsData = read.unwrapOr(EMPTY_BEATS);
+      unreadableBeats = read.isErr() ? read.error : undefined;
+      pendingDirtyBeats = false;
+    }
+    if (
+      branches ||
+      removed.includes(branchesAnnotationId(session.documentId))
+    ) {
+      const read = branches
+        ? parseBranchesRecord(branches)
+        : ok(EMPTY_BRANCHES);
+      hasBranchesRecord = branches !== undefined && read.isOk();
+      branchesData = read.unwrapOr(EMPTY_BRANCHES);
+      unreadableBranches = read.isErr() ? read.error : undefined;
+      pendingDirtyBranches = false;
+      readingsDirty = false;
+      lastReadTree = undefined;
+    }
+    emit();
+  });
+  /** Runs a command once the records are read and nothing holds the document. */
+  const whenReady = <T>(
+    work: () => ResultAsync<T, PassageError>,
+  ): ResultAsync<T, PassageError> =>
+    new ResultAsync(initialLoad.then(() => session.whenFree(work)));
 
   const guardWritable = (
     check: "beats" | "branches" | "both",
@@ -1303,7 +1337,7 @@ function createPassagesController(
     input: BeatInput,
     anchorBlockIds?: readonly string[],
   ): ResultAsync<Beat, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       const name = input.name.trim();
@@ -1349,7 +1383,7 @@ function createPassagesController(
     beatId: string,
     patch: BeatPatch,
   ): ResultAsync<Beat, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       const existing = beatsData.beats.find((b) => b.id === beatId);
@@ -1389,7 +1423,7 @@ function createPassagesController(
     });
 
   const deleteBeat = (beatId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (!beatsData.beats.some((b) => b.id === beatId)) {
@@ -1415,7 +1449,7 @@ function createPassagesController(
     beatId: string | null,
     origin = command("anchorBlocks"),
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (beatId !== null && !beatsData.beats.some((b) => b.id === beatId)) {
@@ -1463,7 +1497,7 @@ function createPassagesController(
   const reorderBeats = (
     newOrder: readonly string[],
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (!isBeatPermutation(beatsData.beats, newOrder)) {
@@ -1523,7 +1557,7 @@ function createPassagesController(
     beatId: string,
     direction: "up" | "down",
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const index = beatsData.beats.findIndex((b) => b.id === beatId);
       if (index === -1) {
         return fail({ kind: "not_found", entity: "beat", id: beatId });
@@ -1542,9 +1576,7 @@ function createPassagesController(
     });
 
   const repairOrder = (): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() =>
-      reorderBeats(beatsData.beats.map((b) => b.id)),
-    );
+    whenReady(() => reorderBeats(beatsData.beats.map((b) => b.id)));
 
   // ------------------------------------------------------------------ Branching internals
 
@@ -1777,7 +1809,7 @@ function createPassagesController(
     versionId: string,
     origin: ChangeOrigin,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -1844,7 +1876,7 @@ function createPassagesController(
     switchTo(branchId, versionId, command("switchAlternative"));
 
   const restoreOriginal = (branchId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const branch = branchesData.branches.find((b) => b.id === branchId);
       if (!branch) {
         return fail({ kind: "not_found", entity: "branch", id: branchId });
@@ -1856,7 +1888,7 @@ function createPassagesController(
     branchId: string,
     options: AddAlternativeOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -1985,7 +2017,7 @@ function createPassagesController(
     blockIds: readonly string[],
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -2123,7 +2155,7 @@ function createPassagesController(
     endOffset: number,
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -2269,7 +2301,7 @@ function createPassagesController(
   const branchSelection = (
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const sel = readSelectionTarget(session) ?? lastSelection;
       if (!sel) {
         const firstId = liveTopBlockIds(session)[0];
@@ -2296,7 +2328,7 @@ function createPassagesController(
     beatId: string,
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const beat = beatsData.beats.find((b) => b.id === beatId);
       if (!beat) {
         return fail({ kind: "not_found", entity: "beat", id: beatId });
@@ -2318,7 +2350,7 @@ function createPassagesController(
     versionId: string,
     input: UpdateAlternativeInput,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -2456,7 +2488,7 @@ function createPassagesController(
     branchId: string,
     versionId: string,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -2514,7 +2546,7 @@ function createPassagesController(
     });
 
   const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       if (!branchesData.branches.some((b) => b.id === branchId)) {
@@ -2533,7 +2565,7 @@ function createPassagesController(
   const offerRewrite = (
     options: OfferRewriteOptions,
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const source: AlternativeSource = {
@@ -2571,7 +2603,7 @@ function createPassagesController(
     });
 
   const discardUnreadable = (): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (session.readOnly) return fail({ kind: "read_only" });
       const deletes: Array<ResultAsync<void, PassageError>> = [];
       if (unreadableBeats !== undefined) {

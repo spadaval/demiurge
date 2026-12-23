@@ -43,6 +43,8 @@ export interface ChangeWhy {
   readonly session?: string;
   /** The `topicId` of talk records. */
   readonly topic?: string;
+  /** The change this one takes back (`undo/undo.ts`). */
+  readonly undoes?: string;
 }
 
 /** Who makes a write and why, passed with it (`recordedAs`). */

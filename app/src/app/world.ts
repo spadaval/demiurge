@@ -2,6 +2,7 @@ import { errAsync } from "neverthrow";
 import { mergeAliases } from "~/context/gather";
 import type { EntryName } from "~/layers/model";
 import { recordedAs } from "~/storage/origin";
+import type { StorageAdapter } from "~/storage/types";
 import { formatRef } from "~/story/refs";
 import type { Article, Story } from "~/story/story";
 import { createConnectedStorage } from "~/workspace/connected-storage";
@@ -24,12 +25,16 @@ import { describeCommandError } from "./environment";
  * - Document titles change only through the workspace's rename command, the
  *   single writer of document records.
  */
-export function createAppWorldStore(workspace: Workspace): WorldStore {
+export function createAppWorldStore(
+  workspace: Workspace,
+  /** Commands queue by adapter, so the app gives every store the same one. */
+  storage: StorageAdapter = createConnectedStorage(
+    workspace.connection,
+    workspace.readOnly,
+  ),
+): WorldStore {
   const store = createWorldStore(
-    recordedAs(
-      createConnectedStorage(workspace.connection, workspace.readOnly),
-      { who: "writer", label: "editFacts" },
-    ),
+    recordedAs(storage, { who: "writer", label: "editFacts" }),
     {
       renameDocument: (documentId, title) =>
         workspace.commands
