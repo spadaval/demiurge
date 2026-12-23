@@ -1,3 +1,4 @@
+import { Pin } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import type {
   BibleBreakdown,
@@ -147,7 +148,7 @@ function RequestViewer({
   return (
     <section className="context-viewer" aria-label="Request to the model">
       <header className="context-viewer-header">
-        <p className="context-viewer-target">
+        <p className="context-viewer-target" title={request.url}>
           {profileLabel ?? request.profile} · {request.endpoint} ·{" "}
           <code>{request.url}</code>
         </p>
@@ -252,7 +253,7 @@ function RequestViewer({
           <div className="context-viewer-actions">
             <button
               type="button"
-              className="context-viewer-discard"
+              className="button button-ghost button-small context-viewer-discard"
               disabled={!edited || sending}
               onClick={() => setDraft(original)}
             >
@@ -263,7 +264,7 @@ function RequestViewer({
                 <output className="context-viewer-sending">Sending…</output>
                 <button
                   type="button"
-                  className="context-viewer-stop"
+                  className="button button-small context-viewer-stop"
                   onClick={onStop}
                   aria-keyshortcuts={ARIA_SHORTCUTS.stop}
                   title={shortcutLabel("stop")}
@@ -274,7 +275,7 @@ function RequestViewer({
             ) : (
               <button
                 type="submit"
-                className="context-viewer-send"
+                className="button button-primary button-small context-viewer-send"
                 disabled={disabled || assembling || problem !== null}
                 aria-keyshortcuts={ARIA_SHORTCUTS.generate}
                 title={shortcutLabel("generate")}
@@ -364,11 +365,22 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
             <li key={card.entry} data-included={String(card.included)}>
               <details>
                 <summary>
-                  {card.title} · {cardReasons(card)} · {count(card.size)}{" "}
-                  {budget.unit}
-                  {card.included
-                    ? " · included"
-                    : " · left out to fit the budget"}
+                  <span className="context-viewer-part-label">
+                    {card.title}
+                  </span>
+                  <span className="context-viewer-part-size">
+                    <span className="visually-hidden"> · </span>
+                    {count(card.size)}{" "}
+                    <span className="visually-hidden">{budget.unit}</span>
+                    {card.included && (
+                      <span className="visually-hidden"> · included</span>
+                    )}
+                  </span>
+                  <span className="context-viewer-part-why">
+                    <span className="visually-hidden"> · </span>
+                    {cardReasons(card)}
+                    {!card.included && " · left out to fit the budget"}
+                  </span>
                 </summary>
                 <div className="context-viewer-sent">{card.text}</div>
               </details>
@@ -431,9 +443,7 @@ function BibleSections({
     });
   return (
     <div className="context-viewer-bible">
-      <p className="context-viewer-bible-head">
-        Story bible for <code>scene:{bible.scene}</code>
-      </p>
+      <p className="context-viewer-bible-head">Story bible</p>
       {edited && onSelect && (
         <p className="context-viewer-note">
           Changing sections rebuilds the request. Send your edit or choose
@@ -455,13 +465,29 @@ function BibleSections({
           <li key={section.title} data-included={String(section.included)}>
             <details>
               <summary>
-                {section.title} · {count(section.size)} {unit}
-                {section.pinned ? " · pinned" : ""}
-                {section.excluded
-                  ? " · left out by section choice"
-                  : section.included
-                    ? " · included"
-                    : " · left out to fit the budget"}
+                <span className="context-viewer-part-label">
+                  {section.title}
+                </span>
+                <span className="context-viewer-part-size">
+                  <span className="visually-hidden"> · </span>
+                  {count(section.size)}{" "}
+                  <span className="visually-hidden">{unit}</span>
+                  {(section.pinned ||
+                    (section.included && !section.excluded)) && (
+                    <span className="visually-hidden">
+                      {section.pinned && " · pinned"}
+                      {section.included && !section.excluded && " · included"}
+                    </span>
+                  )}
+                </span>
+                {(section.excluded || !section.included) && (
+                  <span className="context-viewer-part-why">
+                    <span className="visually-hidden"> · </span>
+                    {section.excluded
+                      ? "Left out"
+                      : "Left out to fit the budget"}
+                  </span>
+                )}
               </summary>
               <div className="context-viewer-sent">{section.text}</div>
             </details>
@@ -469,6 +495,8 @@ function BibleSections({
               <span className="context-viewer-section-actions">
                 <button
                   type="button"
+                  className="icon-button"
+                  title={section.pinned ? "Unpin" : "Pin"}
                   disabled={edited}
                   aria-disabled={assembling || undefined}
                   aria-pressed={section.pinned}
@@ -477,10 +505,15 @@ function BibleSections({
                     !assembling && pin(section.title, !section.pinned)
                   }
                 >
-                  {section.pinned ? "Unpin" : "Pin"}
+                  <Pin size={14} aria-hidden="true" />
+                  <span className="visually-hidden">
+                    {section.pinned ? "Unpin" : "Pin"}
+                  </span>
                 </button>
                 <button
                   type="button"
+                  className="slip-include"
+                  title={section.excluded ? "Include" : "Leave out"}
                   disabled={edited}
                   aria-disabled={assembling || undefined}
                   aria-pressed={section.excluded}
@@ -489,7 +522,9 @@ function BibleSections({
                     !assembling && exclude(section.title, !section.excluded)
                   }
                 >
-                  {section.excluded ? "Include" : "Leave out"}
+                  <span className="visually-hidden">
+                    {section.excluded ? "Include" : "Leave out"}
+                  </span>
                 </button>
               </span>
             ) : null}

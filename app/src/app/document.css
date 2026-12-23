@@ -1,20 +1,33 @@
-/* The writing page: a scene's or an article's prose, and what surrounds it. */
+/*
+ * The writing page: a scene's or an article's prose and what surrounds it.
+ *
+ * One rule shapes it: the prose never moves. Notes, the request slip, the
+ * document tools and the selection toolbar are all placed out of its flow,
+ * and room they need is kept for them whether they are open or not.
+ */
 
-/* ── Page ─────────────────────────────────────────────────────────────── */
-.page {
+/* ── The frame and the sheet ──────────────────────────────────────────── */
+
+/* Holds the scrolling page and, over it, what stays put. */
+.page-frame {
+  position: relative;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  /* Room for the scrollbar always: otherwise notes or the request slip
-     that make the page overflow take a classic scrollbar's width from the
-     prose, and its lines rewrap. */
-  scrollbar-gutter: stable;
+  /* Where the notes' column starts, less the dock's own padding. */
+  --dock-left: 760px;
+}
+
+.page-frame > .page {
+  grid-row: 1;
 }
 
 .page-empty {
   max-width: calc(var(--margin-width) + var(--prose-width));
-  padding: 48px 0 0 var(--margin-width);
-  font: 400 var(--text-prose) / 1.62 var(--font-prose);
+  padding: var(--page-top) 0 0 var(--margin-width);
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
   color: var(--ink-3);
 }
 
@@ -24,7 +37,8 @@
     var(--margin-width) minmax(0, var(--prose-width)) var(--gutter-width)
     var(--gloss-width);
   grid-template-rows: auto auto;
-  padding: 48px 0 160px;
+  /* Room to bring the last line up to where the eye is. */
+  padding: var(--page-top) 0 40vh;
 }
 
 .sheet-head {
@@ -33,167 +47,210 @@
   margin-bottom: 24px;
 }
 
+.document-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.title-field {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 var(--text-title) / 1.25 var(--font-prose);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+.title-field:focus-visible {
+  outline: none;
+}
+
+.document-menu {
+  position: relative;
+  margin-top: 4px;
+}
+
+/* A loose draft's own confirmation, over the page. */
+.document-menu > .trash-confirm {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  width: min(320px, 80vw);
+  padding: 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-sm);
+}
+
+/* One line of facts, a dot after each but the last. */
+.document-meta {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  line-height: 20px;
+}
+
+.document-meta > * {
+  margin: 0;
+}
+
+.document-meta > :not(:last-child) {
+  padding-right: 17px;
+  background:
+    radial-gradient(circle, var(--ink-3) 1px, #0000 1.6px) right 7px center /
+    4px 4px no-repeat;
+}
+
+.scene-number,
+.save-status {
+  font: inherit;
+  color: inherit;
+}
+
+.save-status-problem {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stamp {
+  color: var(--time);
+}
+
+.stamp-undated {
+  color: var(--ink-3);
+}
+
+.stamp-inferred {
+  margin-left: 6px;
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+.scene-check-link {
+  text-decoration: none;
+  color: var(--ink-3);
+}
+
+.scene-check-link:hover {
+  color: var(--ink);
+}
+
 .save-problem {
   margin: 8px 0 0;
   padding: 8px 12px;
+  border-radius: var(--radius);
   background: var(--raised);
   font-size: var(--text-sm);
   color: var(--ink);
 }
 
-/* ── Prose ────────────────────────────────────────────────────────────── */
-.prose {
-  grid-column: 2;
-  grid-row: 2;
-  position: relative;
-  font: 400 var(--text-prose) / 1.62 var(--font-prose);
-  color: var(--ink);
-  caret-color: var(--ink);
-  outline: none;
-  white-space: pre-wrap;
-}
-
-.prose p,
-.prose blockquote {
-  position: relative;
-  margin: 0 0 20px;
-}
-
-.prose h1,
-.prose h2,
-.prose h3 {
-  margin: 1.4em 0 0.5em;
-  font-weight: 400;
-  line-height: 1.25;
-}
-
-.prose h1 {
-  font-size: var(--text-title);
-}
-
-.prose h2 {
-  font-size: var(--text-title);
-}
-
-.prose h3 {
-  font-size: var(--text-lg);
-}
-
-.prose blockquote {
-  padding-left: 1em;
-  border-left: 1px solid var(--rule-strong);
-  color: var(--ink-2);
-}
-
-.prose ul,
-.prose ol {
-  margin: 0 0 20px;
-}
-
-.prose code {
-  font-size: 0.85em;
-}
-
-.prose .placeholder {
-  font-style: italic;
-  color: var(--ink-3);
-}
-
-@keyframes arriving {
-  to {
-    opacity: 0.55;
-  }
-}
-
-.request-slip-head {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.request-slip-title {
-  margin: 0;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.context-viewer textarea,
-.settings input:not([type="radio"], [type="checkbox"]),
-.settings textarea {
+.trash-moved,
+.trash-held {
   display: block;
-  width: 100%;
-  padding: 8px 8px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--rail);
-  font: 400 var(--text-sm) / 1.5 var(--font-apparatus);
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+
+.actions[hidden] {
+  display: none;
+}
+
+/* ── Word count ───────────────────────────────────────────────────────── */
+
+.writing-count {
+  position: relative;
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: var(--ink-3);
+}
+
+.writing-count > summary {
+  display: block;
+  font: inherit;
+  color: inherit;
+}
+
+.writing-count > summary::before {
+  display: none;
+}
+
+.writing-count > summary:hover {
   color: var(--ink);
-  caret-color: var(--ink);
-  scrollbar-width: thin;
 }
 
-.context-viewer textarea {
-  field-sizing: content;
-  min-height: 3lh;
-  max-height: 16lh;
-  resize: vertical;
-}
-
-.context-viewer textarea:hover,
-.settings input:not([type="radio"], [type="checkbox"]):hover,
-.settings textarea:hover {
-  border-color: var(--rule-strong);
-}
-
-.context-viewer textarea:focus-visible,
-.settings input:focus-visible,
-.settings textarea:focus-visible {
-  border-color: var(--rule-strong);
-  outline-offset: 1px;
-}
-
-.context-viewer textarea:disabled {
+.writing-count > summary > small {
+  font-size: inherit;
   color: var(--ink-2);
 }
 
-::placeholder {
-  color: var(--ink-3);
-  opacity: 1;
+/* A document's own save state is next to it already, and a second one would
+   wrap the line on a phone and push the prose down. */
+.document-meta .writing-count > summary > small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-/* A second view of a document edited in another pane. */
+/* Over the page, so reading it moves nothing. */
+.writing-count-details {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -12px;
+  z-index: 6;
+  display: grid;
+  gap: 8px;
+  width: min(300px, 78vw);
+  padding: 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink-2);
+}
+
+.writing-count-details ul {
+  padding-left: 16px;
+}
+
+.home-word-total {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Prose ────────────────────────────────────────────────────────────── */
+
+.prose,
 .mirror-prose {
   grid-column: 2;
   grid-row: 2;
-  font: 400 var(--text-prose) / 1.62 var(--font-prose);
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  cursor: text;
-}
-
-.mirror-prose p {
-  margin: 0 0 20px;
-}
-
-/* "Talk" or "Talk (N)" in a document sheet's head row (DESIGN.md, Talk
-   pages): an ink-2 text action, the count in tabular figures. */
-.talk-action {
-  flex: none;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.talk-action:hover {
+  font: 400 var(--text-prose) / 1.7 var(--font-prose);
   color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  white-space: pre-wrap;
+}
+
+.prose {
+  position: relative;
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.mirror-prose {
+  color: var(--ink-2);
+  cursor: text;
 }
 
 .mirror-title {
@@ -206,132 +263,43 @@
   color: var(--ink-3);
 }
 
-.document-head {
+.prose :is(p, blockquote, ul, ol),
+.mirror-prose p {
   position: relative;
+  margin: 0 0 20px;
 }
 
-/* The margin beside the title: the scene's number, then the save status. */
-.head-margin {
-  position: absolute;
-  top: 15px;
-  right: calc(100% + 22px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  /* Within the margin, clear of the prose. */
-  width: calc(var(--margin-width) - 22px);
-  text-align: right;
-}
-
-.scene-number {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-}
-
-.title-field {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: 400 var(--text-title) / 1.25 var(--font-prose);
-  color: var(--ink);
-}
-
-.title-field:focus-visible {
-  outline: none;
-}
-
-.save-status {
-  display: block;
-  margin: 0;
-  font-size: var(--text-xs);
-  text-align: right;
-  color: var(--ink-3);
-}
-
-.save-status-problem {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-/* Generate next and Prompt at the caret: a zero-height box in the prose's
-   cell, which the actions hang from in the paragraph gap below the active
-   block. Out of flow, so they never move a line. */
-.inline-generate-anchor {
-  grid-column: 2;
-  grid-row: 2;
-  position: relative;
-  z-index: 2;
-  align-self: start;
-  height: 0;
-}
-
-.inline-generate {
-  position: absolute;
-  right: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding-top: 1px;
-  font: 400 var(--text-xs) / 18px var(--font-apparatus);
-  white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--fade) ease-out,
-    visibility 0s linear var(--fade);
-}
-
-.inline-generate[data-visible="true"] {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity var(--fade) ease-out;
-}
-
-.inline-generate button {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.inline-generate button:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.inline-generate-next {
+.prose :is(h1, h2, h3) {
+  margin: 1.6em 0 0.5em;
   font-weight: 500;
-  color: var(--ink);
+  line-height: 1.3;
 }
 
-.inline-generate-key {
-  margin-left: 8px;
-  color: var(--ink-3);
+.prose h1 {
+  font-size: 1.45em;
 }
 
-.inline-generate-dot {
-  color: var(--ink-3);
+.prose h2 {
+  font-size: 1.2em;
 }
 
-.inline-generate-prompt {
+.prose h3 {
+  font-size: var(--text-lg);
+}
+
+.prose blockquote {
+  padding-left: 16px;
+  border-left: 1px solid var(--rule-strong);
   color: var(--ink-2);
 }
 
-.inline-generate button[aria-disabled="true"] {
-  color: var(--ink-3);
-  cursor: default;
+.prose code {
+  font-size: 0.85em;
 }
 
-@media (pointer: coarse) {
-  .inline-generate-key {
-    display: none;
-  }
+.prose .placeholder {
+  font-style: italic;
+  color: var(--ink-3);
 }
 
 .prose .inline-link {
@@ -346,17 +314,200 @@
 }
 
 .prose .block-hr hr {
-  margin: 1.4em 0;
+  width: 64px;
+  margin: 32px auto;
   border: 0;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--rule-strong);
 }
 
-/* Fountain-style cue: the speaker, in caps, in the left margin. */
+/* ── AI-made text ─────────────────────────────────────────────────────── */
+
+/* A tinted plate that reaches past the measure on both sides, so the words
+   break exactly where they will once accepted. */
+.prose .ai-segment {
+  position: relative;
+  margin: 0 -16px 20px;
+  padding: 0 16px 12px;
+  border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
+  background: var(--ai-wash);
+  box-shadow: inset 2px 0 var(--ai);
+}
+
+.prose .ai-segment > p:last-child {
+  margin-bottom: 0;
+}
+
+.ai-segment-label {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 36px;
+  font: 500 var(--text-xs) / 1.4 var(--font-apparatus);
+  white-space: nowrap;
+  color: var(--ai);
+  user-select: none;
+}
+
+.ai-segment-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-segment-model {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.ai-segment-actions {
+  margin-left: auto;
+}
+
+.ai-segment-controls {
+  display: flex;
+  margin-right: -8px;
+}
+
+.ai-segment-controls button {
+  height: var(--control-sm);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.ai-segment-controls button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--ink);
+}
+
+.ai-segment-controls button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.ai-segment[data-status="generating"] .ai-segment-source {
+  animation: arriving 1.6s var(--ease-out) infinite alternate;
+}
+
+@keyframes arriving {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-segment[data-status="generating"] .ai-segment-source {
+    animation: none;
+  }
+}
+
+/* ── At the caret, and over a selection ───────────────────────────────── */
+
+/* A zero-height box in the prose's cell that both hang from. */
+.inline-generate-anchor {
+  position: relative;
+  grid-column: 2;
+  grid-row: 2;
+  z-index: 2;
+  align-self: start;
+  height: 0;
+}
+
+/* In the gap below the caret's paragraph. */
+.inline-generate {
+  position: absolute;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  height: 20px;
+  font: 500 var(--text-xs) / 20px var(--font-apparatus);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--fade) var(--ease-out),
+    visibility 0s linear var(--fade);
+}
+
+.inline-generate[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--fade) var(--ease-out);
+}
+
+.inline-generate button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+  font: inherit;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.inline-generate button:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.inline-generate button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.inline-generate-key {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.selection-toolbar {
+  position: absolute;
+  display: flex;
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  animation: menu-in 90ms var(--ease-out);
+}
+
+.selection-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: 500 var(--text-sm) / 1 var(--font-apparatus);
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.selection-toolbar button:hover {
+  background: rgb(255 255 255 / 0.09);
+}
+
+.selection-toolbar svg {
+  color: var(--ink-3);
+}
+
+/* ── Layer marks ──────────────────────────────────────────────────────── */
+
+/* Fountain-style cue: the speaker, in the left margin. */
 .cue {
   position: absolute;
   top: 7px;
-  right: calc(100% + 22px);
-  width: var(--margin-width);
+  right: calc(100% + 16px);
+  width: calc(var(--margin-width) - 24px);
   font: 600 var(--text-xs) / 1.4 var(--font-apparatus);
   text-align: right;
   color: var(--say-4);
@@ -386,9 +537,9 @@
 }
 
 /*
- * Layer marks. Three background layers, each drawn left to right by its
- * width: the time band, the subtext dots and the World hairline. They sit
- * behind the text, so turning them on repaints and moves nothing.
+ * Three background layers, each drawn left to right by its width: the time
+ * band, the subtext dots and the World hairline. They sit behind the text,
+ * so turning them on repaints and moves nothing.
  */
 .lm {
   --band: linear-gradient(transparent, transparent);
@@ -416,6 +567,11 @@
    quiet metadata of the page, and weight can't change without reflow. */
 .lm-entity {
   font-weight: 700;
+}
+
+.lm-entity,
+.lm-record,
+.lm-talk {
   --line: linear-gradient(var(--ink-3), var(--ink-3));
 }
 
@@ -427,12 +583,8 @@
   );
 }
 
-/* Words naming a story-bible record a World note is about. */
-.lm-record {
-  --line: linear-gradient(var(--ink-3), var(--ink-3));
-}
-
-[data-layer-world] :is(.lm-entity, .lm-suggest, .lm-record) {
+[data-layer-world] :is(.lm-entity, .lm-suggest, .lm-record),
+[data-layer-notes] .lm-talk {
   --line-w: 100%;
 }
 
@@ -460,7 +612,7 @@
 .lm-note {
   font: italic 400 var(--text-base) var(--font-apparatus);
   color: var(--ink-3);
-  --band: linear-gradient(rgb(230 223 207 / 0.08), rgb(230 223 207 / 0.08));
+  --band: linear-gradient(var(--raised), var(--raised));
 }
 
 .lm-tie {
@@ -470,15 +622,6 @@
 [data-layer-notes] .lm-note {
   color: var(--ink-2);
   --band-w: 100%;
-}
-
-/* A passage a talk topic is about: the Notes layer's hairline, in ink-3. */
-.lm-talk {
-  --line: linear-gradient(var(--ink-3), var(--ink-3));
-}
-
-[data-layer-notes] .lm-talk {
-  --line-w: 100%;
 }
 
 [data-layer-speakers] .lm-say[data-say="0"] {
@@ -501,7 +644,7 @@
   color: var(--say-4);
 }
 
-/* A note's key: a lowered-case letter after its words, out of the flow. */
+/* A note's key: a lower-case letter after its words, out of the flow. */
 .lm-key::after {
   content: attr(data-key);
   position: absolute;
@@ -534,51 +677,16 @@
   opacity: 1;
 }
 
-/* AI segment: the double-ruled plate. */
-.prose .ai-segment {
-  position: relative;
-  margin: 8px 0 24px;
-  padding: 12px 16px;
-  border: 1px solid var(--ai);
-  outline: 1px solid var(--ai);
-  outline-offset: 3px;
-}
+/* ── Notes beside the prose ───────────────────────────────────────────── */
 
-.prose .ai-segment > p:last-child {
-  margin-bottom: 0;
-}
-
-.ai-segment-label {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  margin-bottom: 4px;
-  font: 600 var(--text-xs) / 1.5 var(--font-apparatus);
-  color: var(--ai);
-  user-select: none;
-}
-
-.ai-segment-actions {
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.ai-segment[data-status="generating"] .ai-segment-source {
-  animation: arriving 1.6s var(--ease-out) infinite alternate;
-}
-
-/* ── Gloss ────────────────────────────────────────────────────────────── */
 .gloss-column {
+  position: relative;
   grid-column: 3 / span 2;
   grid-row: 2;
-  position: relative;
   /* Set from the notes' layout: absolutely placed notes don't size it. */
   min-height: var(--gloss-height);
   font-size: var(--text-sm);
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--ink-2);
 }
 
@@ -603,23 +711,10 @@
   stroke-dashoffset: 0;
 }
 
-.gloss-hint {
-  margin: 48px 0 0 var(--gutter-width);
-  padding-top: 8px;
-  border-top: 1px solid var(--rule);
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.gloss-hint b {
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
 .gloss-note {
   position: absolute;
   left: var(--gutter-width);
-  right: 0;
+  right: 16px;
   visibility: hidden;
   opacity: 0;
   transition:
@@ -636,10 +731,8 @@
 .gloss-head {
   display: flex;
   align-items: baseline;
-  margin-bottom: 2px;
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--ink-2);
   white-space: pre;
 }
 
@@ -651,7 +744,6 @@
   color: var(--subtext);
 }
 
-/* Talk notes: the Notes layer adds no hue. */
 .gloss-note[data-layer="notes"] .gloss-head {
   color: var(--ink-3);
 }
@@ -660,43 +752,46 @@
   margin-left: auto;
   padding-left: 12px;
   font-style: normal;
-  font-weight: 500;
+  font-weight: 400;
   color: var(--ink-3);
-}
-
-.gloss-body {
-  margin: 0;
 }
 
 .gloss-strong {
   color: var(--ink);
 }
 
+.gloss-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 3px;
+}
+
+.gloss-ref:hover {
+  text-decoration-color: currentColor;
+}
+
 .gloss-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 4px;
+  gap: 4px;
+  margin: 2px -8px 0;
 }
 
 .gloss-actions button {
-  padding: 0;
+  min-height: 24px;
+  padding: 0 8px;
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
-  font-size: var(--text-sm);
-  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-2);
   cursor: pointer;
 }
 
-.gloss-actions button::after {
-  content: " ›";
-  color: var(--ink-3);
-}
-
 .gloss-actions button:hover:not([aria-disabled]) {
-  text-decoration: underline;
-  text-decoration-color: var(--ink-3);
-  text-underline-offset: 3px;
+  background: var(--raised);
+  color: var(--ink);
 }
 
 .gloss-actions button[aria-disabled] {
@@ -704,49 +799,418 @@
   cursor: default;
 }
 
-.request-slip-where {
-  margin: 2px 0 12px;
+/* ── Document tools ───────────────────────────────────────────────────── */
+
+/* Closed, only the row of four buttons, at the head of the notes' column.
+   Open, a panel docked down the page's right side, the row where it was. */
+.document-tools {
+  position: absolute;
+  top: 0;
+  left: var(--dock-left);
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 12px 0 0 8px;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
-.request-slip-stale {
-  margin: 0 0 12px;
-  padding: 8px 8px;
+.document-tools[data-open] {
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  background: var(--ground);
+  box-shadow: inset 1px 0 var(--rule);
+}
+
+/* Notes and the request wait underneath, out of reach. */
+.page-frame:has(> .document-tools[data-open])
+:is(.gloss-note, .leaders, .request-slip) {
+  visibility: hidden;
+}
+
+.document-toolbar {
+  display: flex;
+  justify-self: start;
+  gap: 4px;
+  border-radius: var(--radius);
+  /* Notes scroll by under it. */
+  background: var(--ground);
+}
+
+.document-toolbar button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  font: 500 var(--text-xs) / 1 var(--font-apparatus);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.document-toolbar button:hover:not(:disabled) {
   background: var(--raised);
   color: var(--ink);
 }
 
-.request-slip-stale button {
-  padding: 0;
-  border: 0;
-  background: none;
+.document-toolbar button[aria-expanded="true"] {
+  background: var(--selected);
   color: var(--ink);
-  text-decoration: underline;
-  text-decoration-color: var(--ink-3);
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 
-.context-viewer-send:hover:not(:disabled) {
-  border-color: var(--ink);
-  background: var(--ink);
-}
-
-.context-viewer-send:disabled {
-  border-color: var(--rule);
-  background: none;
-  color: var(--ink-3);
+.document-toolbar button:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ai-segment[data-status="generating"] .ai-segment-source {
-    animation: none;
-  }
+.document-tool-name,
+.document-tool-pending {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-/* An `ink-3` phrase where the bible has nothing yet: not an error. */
-.gap {
+/* Work is waiting in there. */
+.document-toolbar button:has(.document-tool-pending)::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.document-tools-close {
+  align-self: center;
+  margin-right: 12px;
+}
+
+.document-tool {
+  grid-column: 1 / -1;
+  min-height: 0;
+  margin-left: -8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ── Inside a tool ────────────────────────────────────────────────────── */
+
+.tool {
+  max-width: 440px;
+  padding: 12px 24px 48px 16px;
+  overflow-wrap: anywhere;
+}
+
+.tool-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-sm);
+  margin-bottom: 8px;
+}
+
+.tool-title h2 {
+  font: 600 var(--text-md) / 1.4 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.tool-title > .actions,
+.tool-title > .icon-button {
+  margin-right: -8px;
+}
+
+.tool-section + .tool-section {
+  margin-top: 24px;
+}
+
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.tool-head > h3 {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tool-head > .icon-button:last-child {
+  margin-left: auto;
+  margin-right: -8px;
+}
+
+.tool-head > .tool-quiet {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  text-decoration: none;
   color: var(--ink-3);
+}
+
+.tool-head > .tool-quiet + .icon-button {
+  margin-left: 0;
+}
+
+.tool-subhead {
+  margin: 12px 0 4px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.tool-empty {
+  color: var(--ink-3);
+}
+
+.tool-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row's name is its target; hovering it shows the "⋯". */
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin: 0 -8px;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--radius);
+}
+
+.tool-row:hover,
+.tool-row:focus-within {
+  background: var(--raised);
+}
+
+.tool-row[data-drop="before"] {
+  box-shadow: 0 -1px var(--accent);
+}
+
+.tool-row[data-drop="after"] {
+  box-shadow: 0 1px var(--accent);
+}
+
+.tool-row-main {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ink);
+}
+
+button.tool-row-main {
+  cursor: pointer;
+}
+
+.tool-row > .icon-button {
+  opacity: 0;
+}
+
+.tool-row:is(:hover, :focus-within) > .icon-button,
+.tool-row > .icon-button[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.tool-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--warn-fill);
+  color: var(--warn);
+}
+
+.tool-problem .text-action {
+  color: inherit;
+}
+
+.tool-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+form.tool-form,
+.tool .tool .tool-form {
+  margin: 4px 0 16px;
+}
+
+.tool-form details {
+  display: grid;
+  gap: 12px;
+}
+
+.tool-form details[open] > .field {
+  margin-top: 12px;
+}
+
+.tool-confirm {
+  margin: 4px 0 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.tool-confirm .actions {
+  margin-top: 8px;
+}
+
+/* What was just removed, with a way back. */
+.tool-undo {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  background: var(--popover);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+}
+
+.tool-undo > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.segments {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.segments > button {
+  flex: 1;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font-weight: 500;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.segments > button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.segments > button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.segments > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ── Write ────────────────────────────────────────────────────────────── */
+
+.writing-body .tool-title {
+  margin-bottom: 0;
+}
+
+.writing-body small {
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+.writing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.writing-quote {
+  white-space: pre-wrap;
+}
+
+div.writing-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-height: 12lh;
+  overflow-y: auto;
+}
+
+.writing-quote > q {
+  flex: 1;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--rule-strong);
+  font: italic 400 var(--text-base) / 1.6 var(--font-prose);
+  quotes: none;
+}
+
+.writing-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.writing-output {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ai-wash);
+  box-shadow: inset 2px 0 var(--ai);
+  font: 400 var(--text-md) / 1.6 var(--font-prose);
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.writing-kept {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.writing-kept > button {
+  flex: none;
+  margin-left: auto;
+}
+
+/* ── A record's discussions ───────────────────────────────────────────── */
+
+.gap,
+.touch-how {
+  color: var(--ink-3);
+}
+
+.touch-how {
+  display: block;
+  font-size: var(--text-xs);
 }
 
 .record-group {
@@ -755,7 +1219,8 @@
   border-top: 1px solid var(--rule);
 }
 
-.record-group + .record-group {
+.record-group + .record-group,
+.record-talk {
   margin-top: 16px;
 }
 
@@ -765,7 +1230,7 @@
 
 .record-field dt {
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink-3);
 }
 
@@ -773,55 +1238,163 @@
   max-width: 60ch;
   margin: 4px 0 0;
   font-size: var(--text-base);
-  line-height: 1.5;
   color: var(--ink);
 }
 
 .record-list {
-  list-style: none;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 
 .record-list li + li {
   margin-top: 4px;
 }
 
-/* A record's open topics, then the action that talks about it. */
-.record-talk {
-  margin-top: 16px;
-}
-
 .record-talk .record-list {
   margin-bottom: 8px;
 }
 
-.touch-how {
+/* ── Scene check ──────────────────────────────────────────────────────── */
+
+.scene-check {
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+
+.scene-check summary {
+  min-height: 32px;
+}
+
+.scene-check output {
   display: block;
-  font-size: var(--text-xs);
+  margin-block: 8px;
+}
+
+.scene-check-body {
+  padding: 4px 0 12px 20px;
+}
+
+.scene-check-body > details {
+  border-top: 1px solid var(--rule);
+}
+
+.scene-check-body ul {
+  padding-left: 16px;
+}
+
+.scene-check-body li {
+  margin-block: 8px;
+}
+
+.scene-check-body small {
   color: var(--ink-3);
 }
 
-/* A record named in a gloss note: it keeps the note's ink, or full ink when
-   strong, and opens the record. */
-.gloss-ref {
-  text-decoration: underline;
-  text-decoration-color: var(--rule);
-  text-underline-offset: 3px;
+.scene-check-beats dd {
+  white-space: pre-wrap;
 }
 
-.gloss-ref:hover {
-  text-decoration-color: currentColor;
+/* ── Narrower panes ───────────────────────────────────────────────────── */
+
+@container pane (max-width: 1139px) {
+  .page-frame {
+    --dock-left: 728px;
+  }
+}
+
+/* No room beside the prose for a panel: the tools become a bar along the
+   bottom, and the open one a sheet above it. The page always ends above the
+   bar, so nothing moves when a sheet opens. */
+@container pane (max-width: 1059px) {
+  .page-frame:has(> .document-tools) > .page {
+    margin-bottom: 49px;
+  }
+
+  .document-tools {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 48px;
+    padding: 0;
+    border-top: 1px solid var(--rule);
+    background: var(--ground);
+  }
+
+  .document-tools[data-open] {
+    height: min(62%, 560px);
+    border-top-color: var(--rule-strong);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--ground);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .document-toolbar {
+    grid-row: 2;
+    justify-self: stretch;
+    align-items: center;
+    padding: 0 8px;
+    background: none;
+  }
+
+  .document-tools[data-open] .document-toolbar {
+    border-top: 1px solid var(--rule);
+  }
+
+  .document-toolbar button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: auto;
+    height: 40px;
+  }
+
+  .document-tool-name {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .document-toolbar button:has(.document-tool-pending)::after {
+    position: static;
+  }
+
+  .document-tool {
+    grid-row: 1;
+    grid-column: 1;
+    margin: 0;
+  }
+
+  .document-tools-close {
+    grid-row: 1;
+    grid-column: 1;
+    z-index: 1;
+    align-self: start;
+    justify-self: end;
+    margin: 12px 12px 0 0;
+  }
+
+  .tool {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 12px 24px 24px;
+  }
+
+  .tool-title {
+    padding-right: 32px;
+  }
 }
 
 @container pane (max-width: 959px) {
-  .ai-segment-label {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
-  .ai-segment-actions {
-    margin-left: 0;
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--margin-width);
   }
 
   .sheet-head,
@@ -830,28 +1403,6 @@
   .mirror-prose,
   .gloss-column {
     grid-column: 1;
-  }
-
-  /* The header already names the scene; the save status follows the title. */
-  .document-head {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .head-margin {
-    position: static;
-    order: 2;
-    align-items: flex-start;
-    width: auto;
-    margin-top: 4px;
-  }
-
-  .scene-number {
-    display: none;
-  }
-
-  .title-field {
-    font-size: var(--text-title);
   }
 
   /* Cues sit in the gap above their paragraph instead of the margin. */
@@ -865,26 +1416,18 @@
 
   /* Notes follow the prose as a list, keyed to the letters in the text. */
   .gloss-column {
+    position: static;
     grid-row: 3;
     min-height: 0;
-    margin-top: 12px;
-    padding-top: 16px;
-    border-top: 1px solid var(--rule);
   }
 
   .leaders {
     display: none;
   }
 
-  .gloss-hint {
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
   .gloss-note {
     position: static;
-    margin-bottom: 16px;
+    margin-top: 16px;
   }
 
   .gloss-note[data-visible="false"] {
@@ -892,294 +1435,106 @@
   }
 }
 
-.writing-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.document-tools {
-  margin: 8px 0 0;
-  color: var(--ink-2);
-  font: var(--text-base) / 1.45 var(--font-apparatus);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.document-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 16px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.document-toolbar button {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  background: none;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  padding: 8px 0;
-  font: inherit;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.document-toolbar button:disabled {
-  cursor: default;
-}
-
-.document-toolbar button:hover:not(:disabled),
-.document-toolbar button[aria-expanded="true"] {
-  color: var(--ink);
-  border-color: currentColor;
-}
-
-.document-tools :is(.passages, .bookkeeping, .sources) {
-  border-top: none;
-  margin: 0 0 12px;
-}
-
-.writing-body summary {
-  cursor: pointer;
-}
-
-.writing-body {
-  padding: 8px 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-.writing-body small {
-  font: var(--text-sm) / 1.4 var(--font-apparatus);
-  color: var(--ink-3);
-}
-
-.writing-body label {
-  display: grid;
-  gap: 4px;
-  color: var(--ink-2);
-}
-
-.writing-body textarea,
-.writing-body select {
-  font: inherit;
-  color: var(--ink);
-  padding: 8px;
-  background: var(--rail);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-sm);
-  width: 100%;
-  resize: vertical;
-  min-width: 0;
-}
-
-.writing-body pre,
-.writing-output,
-.writing-quote {
-  white-space: pre-wrap;
-  max-height: 18rem;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
-.writing-output {
-  color: var(--ink);
-  border-left: 2px solid var(--ai);
-  padding-left: 12px;
-  font: var(--text-md) / 1.55 var(--font-prose);
-}
-
-.writing-body article {
-  border-top: 1px solid var(--rule);
-  padding-top: 8px;
-}
-
 @container pane (max-width: 540px) {
-  .document-toolbar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
+  .document-toolbar button {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .document-toolbar button:has(.document-tool-pending)::after {
+    position: absolute;
+    right: calc(50% - 16px);
+  }
+
+  .title-field {
+    font-size: calc(var(--text-title) - 4px);
+  }
+
+  /* Wherever the count wrapped to, its details span the line. */
+  .document-meta {
+    position: relative;
+  }
+
+  .writing-count {
+    position: static;
+  }
+
+  .writing-count-details {
+    left: 0;
+    width: min(300px, 100%);
+  }
+
+  .tool {
+    padding-inline: 16px;
   }
 }
 
-.trash-moved,
-.trash-held {
-  margin: 8px 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.document-removal {
-  margin-top: 8px;
-}
-
-@container pane (max-width: 900px) {
-  .request-slip button,
-  .context-viewer button,
-  .context-viewer summary,
-  .writing-body > article > button,
-  .writing-body > article > details > summary {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
-@media (max-width: 900px), (any-pointer: coarse) {
-  .request-slip button,
-  .context-viewer button,
-  .context-viewer summary,
-  .writing-body > article > button,
-  .writing-body > article > details > summary {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
-/* An optional scene-record check, independent of the writing toolbar. */
-.scene-check-link {
-  display: inline-block;
-  min-height: 32px;
-  align-content: center;
-  font-family: var(--font-apparatus);
-}
-
-.scene-check {
-  margin-block: 16px;
-  border-block: 1px solid var(--rule);
-  overflow-wrap: anywhere;
-}
-
-.scene-check summary {
-  cursor: pointer;
-  min-height: 32px;
-  align-content: center;
-}
-
-.scene-check-body {
-  padding-block-end: 12px;
-}
-
-.scene-check output {
-  display: block;
-  margin-block: 8px;
-}
-
-.scene-check-body > details {
-  border-block-start: 1px solid var(--rule);
-  padding-block: 4px;
-}
-
-.scene-check-body ul {
-  padding-inline-start: 20px;
-}
-
-.scene-check-body li {
-  margin-block: 8px;
-}
-
-.scene-check-body small {
-  color: var(--ink-3);
-}
-
-.scene-check-beats dd {
-  margin-inline-start: 0;
-  white-space: pre-wrap;
-}
-
-@media (max-width: 860px), (pointer: coarse) {
+@media (any-pointer: coarse) {
+  .writing-count > summary,
   .scene-check-link,
   .scene-check summary,
-  .scene-check button {
+  .selection-toolbar button,
+  .ai-segment-controls button,
+  .gloss-actions button,
+  .segments > button,
+  .tool .button,
+  .tool summary,
+  .tool .text-action {
     min-height: 44px;
   }
-}
 
-.home-manuscript {
-  border-block: 1px solid var(--rule);
-  padding-block: 1.25rem;
-  margin-block: 1.5rem;
-  overflow-wrap: anywhere;
-}
-
-.home-manuscript h2 {
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.home-word-total {
-  font-size: var(--text-title);
-  font-variant-numeric: tabular-nums;
-  margin-block: 0.5rem;
-}
-
-.home-manuscript-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block-start: 0.75rem;
-}
-
-.home-manuscript-actions [aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.writing-count-details {
-  padding-block-end: 0.5rem;
-}
-
-@container pane (max-width: 1139px) {
-  .page {
-    --margin-width: 80px;
-    --gutter-width: 32px;
-    --gloss-width: minmax(220px, 300px);
+  .document-meta {
+    line-height: 44px;
+    margin-top: 0;
   }
-}
 
-@container pane (max-width: 959px) {
-  .sheet {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 24px 20px 96px;
+  .writing-count-details {
+    line-height: 1.5;
   }
-  .sheet-head {
-    padding-top: 16px;
-  }
-  .save-problem {
-    order: 3;
-  }
-  .prose p {
-    margin-bottom: 24px;
-  }
-  .prose {
-    font-size: var(--text-md);
-  }
-}
 
-.writing-count {
-  min-width: 0;
-  margin-block: 0.5rem;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
+  .scene-check-link {
+    min-width: 44px;
+  }
 
-.writing-count summary {
-  min-height: 44px;
-  align-content: center;
-  cursor: pointer;
-}
+  .ai-segment-label {
+    height: 48px;
+  }
 
-.writing-count .button {
-  min-height: 44px;
-}
+  .selection-toolbar {
+    height: 52px;
+  }
 
-.writing-count summary small {
-  display: block;
-  min-height: 1.4em;
-  font-size: inherit;
+  .inline-generate button {
+    position: relative;
+  }
+
+  /* The gap between paragraphs is short; the touch reaches past it. */
+  .inline-generate button::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  .inline-generate-key {
+    display: none;
+  }
+
+  .tool-row {
+    min-height: 44px;
+  }
+
+  .tool-row > .icon-button {
+    opacity: 1;
+  }
+
+  .tool .icon-button,
+  .document-tools-close,
+  .document-menu .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .document-menu {
+    margin-top: -4px;
+  }
 }

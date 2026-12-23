@@ -32,7 +32,10 @@ function rule(selector: string): CSSStyleDeclaration | undefined {
   const sheet = style.sheet;
   if (!sheet) return undefined;
   for (const r of [...sheet.cssRules]) {
-    if (r instanceof CSSStyleRule && r.selectorText === selector) {
+    if (
+      r instanceof CSSStyleRule &&
+      r.selectorText.replace(/\s+/g, " ") === selector
+    ) {
       return r.style;
     }
   }
@@ -203,8 +206,10 @@ test("nothing in a topic's slip is set in vermilion", () => {
 });
 
 test("in a pane below 960px a document mirror shares the sheet's one column", () => {
-  // The mirror's own rule sets it in the wide grid's prose column.
-  expect(rule(".mirror-prose")?.getPropertyValue("grid-column")).toBe("2");
+  // The wide grid's prose column.
+  expect(rule(".prose, .mirror-prose")?.getPropertyValue("grid-column")).toBe(
+    "2",
+  );
   const narrow = [...(style.sheet?.cssRules ?? [])]
     .filter(
       (r): r is CSSContainerRule =>
@@ -261,18 +266,12 @@ test("Discussions keeps the composer before wrapping lists with phone targets", 
   ).toBe("44px");
 });
 
-test("page counts wrap within a narrow pane and reserve status space beside stable document tools", () => {
+test("page counts wrap within a narrow pane and keep touch targets", () => {
   expect(rule(".writing-count")?.getPropertyValue("min-width")).toBe("0");
   expect(rule(".writing-count")?.getPropertyValue("overflow-wrap")).toBe(
     "anywhere",
   );
-  expect(rule(".writing-count summary")?.getPropertyValue("min-height")).toBe(
-    "44px",
+  expect(css).toMatch(
+    /@media \(any-pointer: coarse\) \{\s*\.writing-count > summary,[^{]*\{\s*min-height: 44px;/,
   );
-  expect(rule(".writing-count .button")?.getPropertyValue("min-height")).toBe(
-    "44px",
-  );
-  expect(
-    rule(".writing-count summary small")?.getPropertyValue("min-height"),
-  ).toBe("1.4em");
 });

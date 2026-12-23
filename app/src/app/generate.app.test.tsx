@@ -371,7 +371,7 @@ test("regenerate replaces the segment; its request can be seen again", async () 
     "the request put together again",
   );
   expect(query(".request-slip")?.textContent).toContain(
-    "continues the text after “Night fell. Wind.”",
+    "Continues after “Night fell. Wind.”",
   );
   scripts.push(stream("First try."));
   await click(button("Send", ".request-slip"));
@@ -418,7 +418,7 @@ test("when the text a request continues from is gone, the slip offers to put it 
   await render(withProfile());
   await generateNext();
   expect(query(".request-slip")?.textContent).toContain(
-    "continues the text after “Night fell.”",
+    "Continues after “Night fell.”",
   );
   const editor = workspace.session("doc1")?.editor;
   if (!editor) throw new Error("expected the session");
@@ -443,7 +443,7 @@ test("when the text a request continues from is gone, the slip offers to put it 
   await until(
     () =>
       query(".request-slip")?.textContent?.includes(
-        "continues the text after “Mara crossed the flats.”",
+        "Continues after “Mara crossed the flats.”",
       ) ?? false,
     "the request put together at the caret",
   );
@@ -1091,9 +1091,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
         | HTMLTextAreaElement
         | undefined
     )?.value ?? "";
-  expect(query(".request-slip")?.textContent).toContain(
-    "Story bible for scene:arrival",
-  );
+  expect(query(".request-slip")?.textContent).toContain("Story bible");
   expect(sectionList().map(([text]) => (text ?? "").split(" · ")[0])).toEqual([
     "The scene",
     "What the reader has been told before it",
@@ -1108,7 +1106,7 @@ test("the slip shows the scene's story bible sections, to pin or leave out", asy
   );
   await until(() => !system().includes("## People in it"), "the reassembly");
   expect(sectionList()[3]?.[1]).toBe("false");
-  expect(sectionList()[3]?.[0]).toContain("left out");
+  expect(sectionList()[3]?.[0]).toContain("Left out");
   expect(services.generation.sections("doc1")).toEqual({
     pinned: [],
     excluded: ["People in it"],
@@ -1305,7 +1303,7 @@ test("Writing tools keep a generated rewrite beside the active text, and save in
       focus: { path: [2, 0], offset: 5 },
     }),
   );
-  await click(button("Write & revise"));
+  await click(button("Write"));
   const job = query<HTMLSelectElement>(".writing-body select");
   if (!job) throw new Error("missing action");
   await act(async () => {
@@ -1313,7 +1311,7 @@ test("Writing tools keep a generated rewrite beside the active text, and save in
     job.dispatchEvent(new Event("change", { bubbles: true }));
   });
   scripts.push(stream("Dusk"));
-  await click(button("Rewrite"));
+  await click(button("Rewrite", ".writing-actions"));
   await until(() => !!button("Keep as alternative"), "a generated version");
   expect(JSON.stringify(received[0]?.body)).toContain("Rewrite the excerpt");
   await click(button("Keep as alternative"));

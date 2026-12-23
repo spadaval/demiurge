@@ -847,7 +847,7 @@ test("failed scoped saves retain the live total and retire Retry saves after rec
   });
   const node = local(f, "scene");
   expect(node.querySelector("summary")?.textContent).toContain(
-    "5 wordsNot saved",
+    "5 words · Not saved",
   );
   const summary = node.querySelector("summary");
   assert(summary);

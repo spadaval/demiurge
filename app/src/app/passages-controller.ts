@@ -47,6 +47,7 @@ import {
   type BlockBranchVersion,
   type BranchesData,
   type BranchScope,
+  type BranchVersion,
   beatsAnnotationId,
   branchesAnnotationId,
   checkPassageOrder,
@@ -208,6 +209,13 @@ export interface PassagesController {
   ): ResultAsync<Beat, PassageError>;
   updateBeat(beatId: string, patch: BeatPatch): ResultAsync<Beat, PassageError>;
   deleteBeat(beatId: string): ResultAsync<void, PassageError>;
+  /** Undoes `deleteBeat`: the same beat at `index`, anchored to those of
+   * `blockIds` that nothing else has claimed since. The prose never moves. */
+  restoreBeat(
+    beat: Beat,
+    index: number,
+    blockIds: readonly string[],
+  ): ResultAsync<void, PassageError>;
   anchorBlocks(
     blockIds: readonly string[],
     beatId: string | null,
@@ -255,6 +263,12 @@ export interface PassagesController {
   deleteAlternative(
     branchId: string,
     versionId: string,
+  ): ResultAsync<void, PassageError>;
+  /** Undoes `deleteAlternative`: the same version at `index`, not switched to. */
+  restoreAlternative(
+    branchId: string,
+    version: BranchVersion,
+    index: number,
   ): ResultAsync<void, PassageError>;
   removeBranch(branchId: string): ResultAsync<void, PassageError>;
   offerRewrite(
@@ -1390,6 +1404,31 @@ function createPassagesController(
       );
     });
 
+  const restoreBeat = (
+    beat: Beat,
+    index: number,
+    blockIds: readonly string[],
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("beats");
+      if (blocked) return fail(blocked);
+      if (beatsData.beats.some((b) => b.id === beat.id)) return done();
+      const nextAnchors: Record<string, string | null> = {
+        ...beatsData.anchors,
+      };
+      const live = new Set(liveTopBlockIds(session));
+      for (const id of blockIds)
+        if (live.has(id) && (nextAnchors[id] ?? null) === null)
+          nextAnchors[id] = beat.id;
+      const beats = [...beatsData.beats];
+      beats.splice(index, 0, beat);
+      beatsData = { ...beatsData, beats, anchors: nextAnchors };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
   const anchorBlocks = (
     blockIds: readonly string[],
     beatId: string | null,
@@ -2460,6 +2499,51 @@ function createPassagesController(
       });
     });
 
+  const restoreAlternative = (
+    branchId: string,
+    version: BranchVersion,
+    index: number,
+  ): ResultAsync<void, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch)
+        return fail({ kind: "not_found", entity: "branch", id: branchId });
+      if (branch.versions.some((v) => v.id === version.id)) return done();
+      const insert = <V>(versions: readonly V[], one: V): readonly V[] => [
+        ...versions.slice(0, index),
+        one,
+        ...versions.slice(index),
+      ];
+      const updatedAt = session.now();
+      let updated: PassageBranch;
+      if (branch.kind === "blocks" && "blocks" in version)
+        updated = {
+          ...branch,
+          versions: insert(branch.versions, version),
+          updatedAt,
+        };
+      else if (branch.kind === "inline" && "inlines" in version)
+        updated = {
+          ...branch,
+          versions: insert(branch.versions, version),
+          updatedAt,
+        };
+      else
+        return fail({ kind: "not_found", entity: "version", id: version.id });
+      branchesData = {
+        ...branchesData,
+        branches: branchesData.branches.map((b) =>
+          b.id === branchId ? updated : b,
+        ),
+      };
+      emit();
+      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
+        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
+      );
+    });
+
   const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
       const blocked = guardWritable("branches");
@@ -2601,6 +2685,7 @@ function createPassagesController(
     createBeat,
     updateBeat,
     deleteBeat,
+    restoreBeat,
     anchorBlocks,
     anchorSelection,
     reorderBeats,
@@ -2615,6 +2700,7 @@ function createPassagesController(
     switchAlternative,
     restoreOriginal,
     deleteAlternative,
+    restoreAlternative,
     removeBranch,
     offerRewrite,
     focusBlock,

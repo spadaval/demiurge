@@ -40,6 +40,7 @@ import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
+import { OnPageFrame } from "./page-frame";
 import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
 import { useSuspended } from "./trash-page";
 
@@ -441,11 +442,13 @@ function ArticleRequest({ session }: { session: DocumentSession }) {
     if (visible) ref.current?.focus();
   }, [visible]);
   return visible ? (
-    <RequestSlip
-      slip={slip}
-      style={{ position: "static" }}
-      ref={ref}
-      onClose={generation.closeSlip}
-    />
+    <OnPageFrame>
+      <RequestSlip
+        slip={slip}
+        docked
+        ref={ref}
+        onClose={generation.closeSlip}
+      />
+    </OnPageFrame>
   ) : null;
 }

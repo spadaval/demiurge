@@ -100,30 +100,18 @@ export function WritingComparison({
   return (
     <div className="writing-comparison">
       {draft.target ? (
-        <>
-          <TextComparison
-            before={before}
-            after={alternative}
-            beforeLabel="Original passage at request"
-            afterLabel="Keep as alternative"
-            stale={stale}
-          />
-          <p>
-            Keep as alternative stores another version; your current passage
-            stays unchanged.{" "}
-            {draft.target.kind === "inline"
-              ? "For a word selection, parsed paragraphs join with a space."
-              : "For a block or anchored beat, parsed paragraphs stay separate."}
-          </p>
-        </>
+        <TextComparison
+          before={before}
+          after={alternative}
+          beforeLabel="Original"
+          afterLabel="Draft"
+          stale={stale}
+        />
       ) : (
-        <p>
-          This draft is new material. There is no passage to keep as an
-          alternative.
-        </p>
+        <p>New material: it replaces nothing.</p>
       )}
       <details open={!draft.target}>
-        <summary>Insert after passage · new material</summary>
+        <summary>As a new passage</summary>
         <TextComparison
           before=""
           after={inserted}
@@ -131,31 +119,22 @@ export function WritingComparison({
           afterLabel="Inserted text"
           stale={stale}
         />
-        <p>
-          Insert adds separate parsed paragraphs after the passage, including
-          after an inline alternative was kept.
-        </p>
       </details>
       {!paragraphs.length && (
         <p>The output has no insertable text. Copy or discard it.</p>
       )}
-      <p>
-        Comparisons show wording. Each nonblank output line becomes a paragraph;
-        surrounding whitespace is trimmed, tabs become spaces and unsupported
-        control characters are removed. Emphasis and valid links are parsed.
-      </p>
       <details>
         <summary>Formatting and links</summary>
         {draft.target && (
           <>
-            <p>Original passage at request</p>
+            <p>Original</p>
             <div className="writing-formatted">
               {source?.map((block) => (
                 <FormattedBlock key={block.id} block={block} />
               )) ?? "Source unavailable"}
               {source && <LinkDestinations inlines={sourceInlines(source)} />}
             </div>
-            <p>Keep as alternative</p>
+            <p>Draft</p>
             <div className="writing-formatted">
               {draft.target.kind === "inline" ? (
                 <p>

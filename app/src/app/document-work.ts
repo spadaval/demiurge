@@ -38,9 +38,12 @@ interface WorkEntry {
 export function createDocumentWork(workspace: Workspace, version: string) {
   const entries = new Map<string, WorkEntry>();
   const all = createStore<readonly WorkEntry[]>([]);
-  const requested = createStore<{ documentId: string; tool: string } | null>(
-    null,
-  );
+  const requested = createStore<{
+    documentId: string;
+    tool: string;
+    /** What to start once the tool is open; the tool itself clears it. */
+    action?: string;
+  } | null>(null);
   let blocked = (_documentId: string) => false;
   let departed = false;
   const lifetime = createStore(0);
@@ -64,8 +67,8 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     all,
     requested,
     panels: createStore<ReadonlyMap<string, number | null>>(new Map()),
-    open(documentId: string, tool: string) {
-      requested.set({ documentId, tool });
+    open(documentId: string, tool: string, action?: string) {
+      requested.set({ documentId, tool, ...(action ? { action } : {}) });
     },
     slot<T>(
       documentId: string,

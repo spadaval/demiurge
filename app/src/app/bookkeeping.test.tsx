@@ -663,7 +663,7 @@ describe("<Bookkeeping />", () => {
     const callsAfterFirstAuto = scripted.calls.length;
     expect(callsAfterFirstAuto).toBe(2);
     expect(el.textContent).toContain("Auto on idle (1/1)");
-    expect(el.textContent).toContain("setArticleMetadata");
+    expect(el.textContent).toContain("Article summary");
 
     // Further writing respects maxAutoRuns=1 and makes zero additional auto calls.
     await act(async () => {
@@ -1703,7 +1703,7 @@ for (const article of [false, true]) {
     );
     expect(el.textContent).toContain(article ? "Mara Vance" : "At the Dock");
     await act(() => clickReview(el, "Return to Bookkeeping"));
-    await waitFor(() => !!el.querySelector(".bookkeeping-list"));
+    await waitFor(() => !!el.querySelector(".bookkeeping-row"));
     expect(
       el.querySelector('.document-toolbar [aria-expanded="true"]')?.textContent,
     ).toContain("Bookkeeping");
@@ -1724,7 +1724,7 @@ for (const article of [false, true]) {
     expect(review.pending()).toBe(false);
     expect(writing.pending()).toBe(true);
     expect(preventDeparture(f.services, "switching versions")).not.toBeNull();
-    await act(() => clickReview(el, "Return to Write & revise"));
+    await act(() => clickReview(el, "Return to Write"));
     await waitFor(() => !!el.querySelector(".writing-body"));
     expect(el.querySelector(".writing-body textarea")?.textContent).toBe(
       "Independent direction",
@@ -2224,7 +2224,7 @@ for (const indexeddb of [false, true]) {
         if (outcome === "failed" || outcome === "unreadable") {
           expect(reviewButton(view.container, "Apply").disabled).toBe(true);
           expect(reviewButton(view.container, "Re-review").disabled).toBe(true);
-          expect(view.container.textContent).toContain("Outline & versions");
+          expect(view.container.textContent).toContain("Outline");
           await act(async () => {
             await collectBookkeeping(
               f.services,
@@ -2580,7 +2580,7 @@ for (const boundary of ["preparation", "reconnect"] as const) {
       expect(view.container.textContent).toContain(
         unavailable === "loading"
           ? "Passage alternatives are loading"
-          : "Outline & versions",
+          : "Outline",
       );
       await act(() => publishTestState(passages, ready));
       await act(() => clickReview(view.container, "Apply"));
