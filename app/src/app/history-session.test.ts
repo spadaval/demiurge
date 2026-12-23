@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { createProviderStore } from "~/generate/providers";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
-import { createMemoryStorage } from "~/storage/memory";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
+import { undoChange } from "~/undo/undo";
 import { type KeyValueStore, loadTabs } from "~/workspace/tabs";
-import { draftTabs, openHistory, requestCheckout } from "./history-session";
+import type { WriterRole } from "~/workspace/writer-lock";
+import {
+  draftTabs,
+  openHistory,
+  requestVersion,
+  type VersionTicket,
+} from "./history-session";
 
 const previousUrl = window.location.href;
 beforeEach(() => {
@@ -15,97 +20,154 @@ afterEach(() => {
   window.location.href = previousUrl;
   sessionStorage.clear();
 });
-const idle = { async flushAll() {}, hasUnsavedChanges: () => false };
 async function fixture() {
-  const factory = new IDBFactory();
-  const name = "worldcrafter-default";
   const storage = (
-    await openIndexedDbStorage({ name, factory })
-  )._unsafeUnwrap();
-  const store = (await openRevisionStorage({ name, factory }))._unsafeUnwrap();
-  const repo = new Repository(store, storage, idle);
-  (
-    await storage.documents.save({
-      id: "one",
-      title: "Before",
-      content: [],
-      updatedAt: 1,
+    await openIndexedDbStorage({
+      name: "worldcrafter-default",
+      factory: new IDBFactory(),
     })
   )._unsafeUnwrap();
-  const before = (await repo.checkpoint())._unsafeUnwrap();
+  const title = async (text: string, updatedAt: number) =>
+    (
+      await storage.documents.save({
+        id: "one",
+        title: text,
+        content: [],
+        updatedAt,
+      })
+    )._unsafeUnwrap();
+  await title("Before", 1);
   (
-    await storage.documents.save({
-      id: "one",
-      title: "After",
-      content: [],
-      updatedAt: 2,
+    await storage.versions.create({
+      id: "other",
+      name: "Other",
+      from: { version: "main" },
     })
   )._unsafeUnwrap();
-  const after = (await repo.checkpoint())._unsafeUnwrap();
+  await title("After", 2);
+  const { device, last, version } = (
+    await storage.sync.place()
+  )._unsafeUnwrap();
   const ticket = {
-    version: after.version,
-    working: after.working,
-    action: { kind: "restore" as const, oid: draft(before.catalog).head },
+    action: "switch" as const,
+    id: "other",
+    place: { device, seq: last, version },
   };
-  return { storage, store, ticket, name, factory };
+  const saved = async () =>
+    (await storage.documents.load("one"))._unsafeUnwrap().title;
+  return { storage, ticket, title, saved };
 }
+const arrive = (handoff: unknown, world = "default") => {
+  sessionStorage.setItem("worldcrafter:checkout:one", JSON.stringify(handoff));
+  window.history.replaceState(null, "", `?world=${world}&checkout=one`);
+};
+const spent = () => {
+  expect(sessionStorage.getItem("worldcrafter:checkout:one")).toBeNull();
+  expect(new URL(location.href).searchParams.has("checkout")).toBe(false);
+};
 
-for (const bound of [true, false]) {
-  test(`default consumes a ${bound ? "world-bound" : "legacy"} checkout exactly once`, async () => {
-    const { storage, store, ticket, name, factory } = await fixture();
-    sessionStorage.setItem(
-      "worldcrafter:checkout:one",
-      JSON.stringify(bound ? { worldId: "default", ticket } : ticket),
-    );
-    window.history.replaceState(null, "", "?world=default&checkout=one");
-    const open = () => openRevisionStorage({ name, factory, create: false });
-    const session = await openHistory(name, storage, "writer", "default", open);
-    expect(session.warning).toBeUndefined();
-    expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
-      "Before",
-    );
-    expect(sessionStorage.getItem("worldcrafter:checkout:one")).toBeNull();
-    expect(new URL(location.href).searchParams.has("checkout")).toBe(false);
-    session.store?.close();
-    store.close();
+test("a switch happens exactly once, before anything opens the world", async () => {
+  const { storage, ticket, title, saved } = await fixture();
+  arrive({ worldId: "default", ticket });
+  const session = await openHistory(storage, "writer");
+  expect(session).toEqual({ active: "other", name: "Other", tabs: "other" });
+  expect(await saved()).toBe("Before");
+  spent();
+  await title("Later", 3);
+  // A reload, or the same address opened again, has no ticket to spend.
+  window.history.replaceState(null, "", "?world=default&checkout=one");
+  const again = await openHistory(storage, "writer");
+  expect(again.active).toBe("other");
+  expect(again.warning).toContain("Only the tab that asked");
+  expect(await saved()).toBe("Later");
+  storage.close();
+});
+
+const refusals: readonly {
+  readonly name: string;
+  readonly says: string;
+  readonly role?: WriterRole;
+  readonly handoff: (ticket: VersionTicket) => unknown;
+}[] = [
+  {
+    name: "another world's",
+    says: "another world",
+    handoff: (ticket) => ({ worldId: "other-world", ticket }),
+  },
+  {
+    name: "an older build's",
+    says: "Demiurge was updated",
+    handoff: () => ({
+      worldId: "default",
+      ticket: { version: 3, working: "w", action: { kind: "checkout" } },
+    }),
+  },
+  {
+    name: "a second tab's",
+    says: "another tab",
+    role: "reader",
+    handoff: (ticket) => ({ worldId: "default", ticket }),
+  },
+  {
+    name: "a missing version's",
+    says: "wasn't switched",
+    handoff: (ticket) => ({
+      worldId: "default",
+      ticket: { ...ticket, id: "gone" },
+    }),
+  },
+];
+for (const { name, says, role = "writer", handoff } of refusals)
+  test(`${name} switch is refused and writes nothing`, async () => {
+    const { storage, ticket, saved } = await fixture();
+    arrive(handoff(ticket));
+    const session = await openHistory(storage, role);
+    expect(session.warning).toContain(says);
+    expect(session.active).toBe("main");
+    expect(await saved()).toBe("After");
+    spent();
     storage.close();
   });
-}
 
-for (const rawWorld of ["other", null]) {
-  test(`another world refuses a ${rawWorld ?? "legacy"} checkout before writing`, async () => {
-    const { storage, store, ticket, name, factory } = await fixture();
-    sessionStorage.setItem(
-      "worldcrafter:checkout:one",
-      JSON.stringify(rawWorld ? { worldId: rawWorld, ticket } : ticket),
-    );
-    window.history.replaceState(null, "", "?world=target&checkout=one");
-    const session = await openHistory(name, storage, "writer", "target", () =>
-      openRevisionStorage({ name, factory }),
-    );
-    expect(session.warning).toContain("another world");
-    expect((await storage.documents.load("one"))._unsafeUnwrap().title).toBe(
-      "After",
-    );
-    expect(sessionStorage.getItem("worldcrafter:checkout:one")).toBeNull();
-    session.store?.close();
-    store.close();
-    storage.close();
+test("a switch is refused once anything was written after the writer chose it", async () => {
+  const { storage, ticket, title, saved } = await fixture();
+  arrive({ worldId: "default", ticket });
+  await title("In another tab", 3);
+  const session = await openHistory(storage, "writer");
+  expect(session.active).toBe("main");
+  expect(session.warning).toContain("wasn't switched");
+  expect(await saved()).toBe("In another tab");
+  storage.close();
+});
+
+test("using a version as Main from inside it opens Main and says so", async () => {
+  const { storage, ticket, title, saved } = await fixture();
+  arrive({ worldId: "default", ticket });
+  await openHistory(storage, "writer");
+  await title("In the other", 3);
+  const { device, last, version } = (
+    await storage.sync.place()
+  )._unsafeUnwrap();
+  arrive({
+    worldId: "default",
+    ticket: {
+      action: "main",
+      id: "other",
+      place: { device, seq: last, version },
+    },
   });
-}
-
-test("History reports missing world storage and creates no replacement", async () => {
-  const factory = new IDBFactory();
-  const session = await openHistory(
-    "worldcrafter-missing",
-    createMemoryStorage(),
-    "writer",
-    "missing",
-    () => openRevisionStorage({ name: "worldcrafter-missing", factory }),
-  );
-  expect(session.warning).toContain("Could not open version history");
-  expect(session.store).toBeUndefined();
-  expect(await factory.databases()).toEqual([]);
+  const session = await openHistory(storage, "writer");
+  expect(session).toMatchObject({ active: "main", name: "Main" });
+  expect(session.notice).toContain("Main now says");
+  expect(session.warning).toBeUndefined();
+  expect(await saved()).toBe("In the other");
+  const [change] = (
+    await storage.history.changes({ version: "main" })
+  )._unsafeUnwrap().changes;
+  expect(change?.label).toBe("useAsMain");
+  (await undoChange(storage, change?.id ?? ""))._unsafeUnwrap();
+  expect(await saved()).toBe("After");
+  storage.close();
 });
 
 test("default keeps original settings, Main tabs and draft tabs without copying providers", () => {
@@ -154,12 +216,12 @@ test("default keeps original settings, Main tabs and draft tabs without copying 
   expect(data).toEqual(before);
 });
 
-test("checkout returns to World home in the same world and binds a one-shot ticket", async () => {
-  const { storage, store, ticket } = await fixture();
+test("a switch returns to World home in the same world and binds a one-shot ticket", async () => {
+  const { storage, ticket } = await fixture();
   window.history.replaceState(null, "", "?world=other#/doc/one");
   const replace = spyOn(location, "replace").mockImplementation(() => {});
   try {
-    requestCheckout(ticket, "target");
+    requestVersion(ticket, "target");
     const target = new URL(String(replace.mock.calls[0]?.[0]));
     expect(target.hash).toBe("#/overview");
     expect(target.searchParams.get("world")).toBe("target");
@@ -172,7 +234,6 @@ test("checkout returns to World home in the same world and binds a one-shot tick
     ).toEqual({ worldId: "target", ticket });
   } finally {
     replace.mockRestore();
-    store.close();
     storage.close();
   }
 });

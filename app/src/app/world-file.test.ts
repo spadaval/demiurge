@@ -148,7 +148,7 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
   test("Export as JSON names the file for the world and the day, and imports into an empty store as the same records", async () => {
     const source = await writtenWorld(open);
     const { worldFile } = service(source);
-    const exported = await value(worldFile.export());
+    const exported = await value(worldFile.export({ history: false }));
     expect(exported.name).toBe("the-lighthouse-2026-12-06.json");
 
     const empty = await open();
@@ -164,7 +164,9 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     session.editor.tf.insertText("Latest prose. ");
     await until(() => workspace.hasUnsavedChanges(), "the edit");
     const { worldFile } = service(adapter, false, workspace);
-    const exported = JSON.parse((await value(worldFile.export())).text);
+    const exported = JSON.parse(
+      (await value(worldFile.export({ history: true }))).text,
+    );
     expect(JSON.stringify(exported.records.documents)).toContain(
       "Latest prose.",
     );
@@ -173,7 +175,7 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     refuse.on = true;
     session.editor.tf.insertText("Lost? ");
     await until(() => workspace.hasUnsavedChanges(), "the second edit");
-    const error = await failure(worldFile.export());
+    const error = await failure(worldFile.export({ history: true }));
     expect(error).toEqual({ kind: "unsaved_documents" });
     expect(describeExportError(error)).toStartWith("Not exported:");
   });
@@ -190,9 +192,9 @@ describe.each(adapters)("the World File over %s storage", (_, open) => {
     reader.worldFile.openImport();
     expect(reader.opened).toHaveLength(1);
     // Export still works there.
-    expect((await value(reader.worldFile.export())).text).toContain(
-      "demiurge-world",
-    );
+    expect(
+      (await value(reader.worldFile.export({ history: true }))).text,
+    ).toContain("demiurge-world");
   });
 });
 

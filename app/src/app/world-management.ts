@@ -1,8 +1,12 @@
 /** World lifecycle operations never delete data or copy world-scoped settings. */
 import { err, ok, type Result } from "neverthrow";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
-import type { StorageError, WorldRecords } from "~/storage/types";
-import { parseWorldFile, type WorldImportError } from "~/storage/world-file";
+import type { StorageError } from "~/storage/types";
+import {
+  readWorldFile,
+  type WorldFileContents,
+  type WorldImportError,
+} from "~/storage/world-file";
 import {
   type RegisteredWorld,
   type WorldRegistry,
@@ -81,7 +85,7 @@ export function createWorldManagement(options: {
   const initialize = async (
     row: RegisteredWorld,
     recovery: boolean,
-    records?: WorldRecords,
+    file?: WorldFileContents,
   ): WorldResult<RegisteredWorld> =>
     locked(row.id, async () => {
       const found = await rowOf(row.id);
@@ -99,18 +103,19 @@ export function createWorldManagement(options: {
           ? { initialization: { token: latest.creationToken, recovery } }
           : {}),
         create:
-          records !== undefined ||
+          file !== undefined ||
           latest.creation === "empty" ||
           latest.source === "legacy",
         device: thisDevice,
       });
       if (opened.isErr()) return err(opened.error);
       try {
-        if (records !== undefined) {
-          const restored = await opened.value.restore(records, undefined, {
-            who: "writer",
-            label: "importWorld",
-          });
+        if (file !== undefined) {
+          const restored = await opened.value.restore(
+            file.records,
+            file.history ? { history: file.history } : undefined,
+            { who: "writer", label: "importWorld" },
+          );
           if (restored.isErr()) return err(restored.error);
         }
         return await registry.ready(row.id);
@@ -123,11 +128,11 @@ export function createWorldManagement(options: {
     text?: string,
   ): WorldResult<RegisteredWorld> => {
     // Invalid input leaves no allocation, database or lock behind.
-    let records: WorldRecords | undefined;
+    let file: WorldFileContents | undefined;
     if (text !== undefined) {
-      const parsed = parseWorldFile(text);
+      const parsed = readWorldFile(text);
       if (parsed.isErr()) return err(parsed.error);
-      records = parsed.value;
+      file = parsed.value;
     }
     if (!options.locks) return refused(lockUnavailable);
     const reserved = await registry.allocate(
@@ -136,7 +141,7 @@ export function createWorldManagement(options: {
     );
     return reserved.isErr()
       ? err(reserved.error)
-      : initialize(reserved.value, false, records);
+      : initialize(reserved.value, false, file);
   };
   return {
     registry,

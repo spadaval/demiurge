@@ -66,7 +66,7 @@ export function createAppAgentMarks(input: {
     async load(document) {
       const turn = (reads.get(document) ?? 0) + 1;
       reads.set(document, turn);
-      const writes = await agentWrites(storage.history, document);
+      const writes = await agentWrites(storage, document);
       const dismissed = await dismissedMarks(storage, document);
       if (reads.get(document) !== turn) return;
       if ("kind" in writes || dismissed.isErr()) {

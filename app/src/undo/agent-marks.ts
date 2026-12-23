@@ -5,6 +5,11 @@
  * soon as the paragraph is edited, or the run undone, and comes back if that
  * is taken back.
  *
+ * It is on that text in every version, wherever the run wrote it: a version
+ * begun later has the paragraph too, and so does Main once it uses one. The
+ * log says who wrote what only in the version it was written in, so every
+ * version's is read.
+ *
  * Only a dismissal is stored: a small record naming the document, the block
  * and the change. It copies nothing from the log and names no entry, so it
  * holds however the change's entries are written again.
@@ -41,16 +46,33 @@ export const markKey = ({ block, change }: AgentMark) =>
 
 const PAGE = 200;
 
-/** Everything agents' runs wrote in a document's paragraphs, newest first. */
+/** Everything agents' runs wrote in a document's paragraphs, in any version. */
 export async function agentWrites(
+  storage: Pick<StorageAdapter, "history" | "versions">,
+  document: string,
+): Promise<readonly AgentWrite[] | StorageError> {
+  const list = await storage.versions.list();
+  if (list.isErr()) return list.error;
+  const writes: AgentWrite[] = [];
+  for (const { id } of list.value.versions) {
+    const found = await writesIn(storage.history, document, id);
+    if ("kind" in found) return found;
+    writes.push(...found);
+  }
+  return writes;
+}
+
+async function writesIn(
   history: HistoryReader,
   document: string,
+  version: string,
 ): Promise<readonly AgentWrite[] | StorageError> {
   const writes: AgentWrite[] = [];
   let before: number | null = null;
   do {
     const page: Awaited<ReturnType<HistoryReader["changes"]>> =
       await history.changes({
+        version,
         document,
         limit: PAGE,
         ...(before === null ? {} : { before }),
@@ -58,7 +80,7 @@ export async function agentWrites(
     if (page.isErr()) return page.error;
     for (const { id, who } of page.value.changes) {
       if (who !== "agent" || runOfChange(id) === null) continue;
-      const entries = await history.entries(id);
+      const entries = await history.entries(id, version);
       if (entries.isErr()) return entries.error;
       /** A run may write a paragraph twice: only its last word counts. */
       const last = new Map<string, string>();

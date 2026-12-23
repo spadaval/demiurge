@@ -241,8 +241,10 @@
 .versions-output:empty {
   display: none;
 }
-.versions-main > h3,
-.versions-heading h3 {
+.versions-main [hidden] {
+  display: none;
+}
+.versions-main h3 {
   margin-inline: 0;
 }
 .versions-heading {

@@ -15,7 +15,8 @@ import {
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { storyFromRecords, storyRecordId } from "~/story/store";
 import { describeChange, type Names, type ShownRecord } from "~/undo/describe";
-import { changeTitle } from "./document-history";
+import { changeTitle, WHO } from "./document-history";
+import { day } from "./history-time";
 import { loadAnnotated, ReadProblem, unwrap } from "./undo";
 
 type Read = Pick<StorageAdapter, "history" | "versions" | "annotations">;
@@ -170,6 +171,33 @@ export const loadWorldRows = (
     });
     return { rows: rows.map(({ row }) => row), next };
   });
+
+export interface Group {
+  readonly who: string;
+  readonly rows: WorldRow[];
+}
+export interface Day {
+  readonly name: string;
+  readonly groups: Group[];
+}
+
+/** By day, and in a day by who: a run of one maker's changes is one group. */
+export function daysOf(rows: readonly WorldRow[]): readonly Day[] {
+  const days: Day[] = [];
+  for (const row of rows) {
+    const name = day(row.endedAt);
+    let last = days.at(-1);
+    if (last?.name !== name) {
+      last = { name, groups: [] };
+      days.push(last);
+    }
+    const who = byAgent(row) ? "Agent" : WHO[row.who];
+    const group = last.groups.at(-1);
+    if (group?.who === who) group.rows.push(row);
+    else last.groups.push({ who, rows: [row] });
+  }
+  return days;
+}
 
 /** What a row's changes did, record by record. */
 export const loadRecords = (

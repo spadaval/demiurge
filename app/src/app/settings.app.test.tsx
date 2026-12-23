@@ -826,10 +826,13 @@ test("Import JSON… can create another world from a read-only source", async ()
   expect(button("Export as JSON", file)?.disabled).toBe(false);
   expect(file?.textContent).toContain("creates a new world");
   expect(file?.textContent).toContain("review the file and name a copy");
-  expect(file?.textContent).toContain(
-    "JSON does not include Git checkpoints or versions",
-  );
-  expect(file?.textContent).toContain("starts its own Git history");
+  expect(file?.textContent).toContain("can hold text you have deleted");
+  expect(file?.textContent).toContain("keys are never in the file");
+  // Included unless the writer says otherwise.
+  const history = file?.querySelector<HTMLInputElement>("[type=checkbox]");
+  expect(history?.checked).toBe(true);
+  await click(history ?? null);
+  expect(file?.textContent).toContain("only the version that is open");
 });
 
 const cancelled = async () =>

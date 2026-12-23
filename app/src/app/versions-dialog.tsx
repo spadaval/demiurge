@@ -26,7 +26,6 @@ import {
 } from "~/storage/versions";
 import type { Names, ShownRecord } from "~/undo/describe";
 import { COUNTED, mainChangesSince } from "~/undo/world";
-import { WHO } from "./document-history";
 import { describeStorageError } from "./environment";
 import { requestVersion } from "./history-session";
 import { day, span, time } from "./history-time";
@@ -35,8 +34,8 @@ import { RecordChanges, RunChange } from "./run-change";
 import { WORLD_KEY } from "./undo";
 import { preventDeparture } from "./work-guards";
 import {
-  byAgent,
   compareStates,
+  daysOf,
   describeState,
   type KindView,
   loadRecords,
@@ -56,6 +55,8 @@ function value<T>(result: Result<T, StorageError>): T {
 
 /** What the dialog was opened on. Nothing in it changes by itself. */
 interface View {
+  /** Counts readings, so that a new one starts fresh. */
+  readonly read: number;
   readonly list: VersionList;
   readonly place: VersionPlace;
   readonly selected: WorldVersion;
@@ -118,13 +119,21 @@ export default function VersionsDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const note = useStore(undo.notes).get(WORLD_KEY);
+  const working = useStore(undo.working);
   const task = useRef(false);
+  /** What opened a page, a form or a question, to go back to. */
+  const opener = useRef<Element | null>(null);
   const dismiss = useRef(close);
   dismiss.current = close;
 
   // What an action asks, and what a moment held, open at the top.
   useEffect(() => {
-    if (busy || !(form || question || page !== CHANGES)) return;
+    if (busy) return;
+    if (!form && !question && page === CHANGES) {
+      if (opener.current instanceof HTMLElement) opener.current.focus();
+      opener.current = null;
+      return;
+    }
     const panel = modal.current?.querySelector(".versions-main");
     if (panel) panel.scrollTop = 0;
     if (form) panel?.querySelector("input")?.focus();
@@ -144,8 +153,33 @@ export default function VersionsDialog({
     return () => document.removeEventListener("keydown", onEscape);
   }, []);
 
+  // A change undone in the list is the writer's own, so what they looked at
+  // still stands and they can go on to switch.
+  const undid = useRef(false);
+  useEffect(() => {
+    if (working !== null) {
+      undid.current = true;
+      return;
+    }
+    if (!undid.current) return;
+    undid.current = false;
+    let current = true;
+    void storage.sync.place().then((found) => {
+      if (!current || found.isErr()) return;
+      const { device, last, version } = found.value;
+      setView(
+        (view) => view && { ...view, place: { device, seq: last, version } },
+      );
+    });
+    return () => {
+      current = false;
+    };
+  }, [storage, working]);
+
   const run = async (work: () => Promise<void>) => {
     if (task.current) return;
+    if (!form && !question && page === CHANGES)
+      opener.current = document.activeElement;
     task.current = true;
     setBusy(true);
     setError("");
@@ -194,6 +228,7 @@ export default function VersionsDialog({
     );
     reset();
     setView({
+      read: (view?.read ?? 0) + 1,
       list,
       place: await placeNow(),
       selected,
@@ -272,11 +307,17 @@ export default function VersionsDialog({
     await show();
   };
 
+  const opening = () => {
+    if (!form && !question && page === CHANGES && !task.current)
+      opener.current = document.activeElement;
+  };
   const ask = (next: Question) => {
+    opening();
     setForm(null);
     setQuestion(next);
   };
   const begin = (next: Form) => {
+    opening();
     setQuestion(null);
     setForm(next);
   };
@@ -457,7 +498,10 @@ export default function VersionsDialog({
               New version
             </button>
           </nav>
-          <section className="versions-main" key={selected.id}>
+          <section
+            className="versions-main"
+            key={`${selected.id}/${view.read}`}
+          >
             {view.list.dropped && (
               <div className="versions-dropped">
                 <p>
@@ -587,8 +631,9 @@ export default function VersionsDialog({
                 Changes
               </button>
             )}
-            {page.kind === "changes" && (
-              <>
+            {
+              // Kept while a moment is open, so going back is to the same row.
+              <div hidden={page.kind !== "changes"}>
                 <Moments
                   moments={view.list.moments.filter(
                     ({ version }) => version === selected.id,
@@ -617,7 +662,7 @@ export default function VersionsDialog({
                   </button>
                 </div>
                 <Changes
-                  key={`${view.place.seq}/${view.agentOnly}`}
+                  key={String(view.agentOnly)}
                   view={view}
                   onOpen={(at) => void open(at)}
                 />
@@ -638,8 +683,8 @@ export default function VersionsDialog({
                         : "That is every recorded change to this version."}
                   </p>
                 )}
-              </>
-            )}
+              </div>
+            }
             {page.kind === "moment" && (
               <>
                 <h3 data-opened tabIndex={-1} className="versions-opened">
@@ -826,33 +871,6 @@ function Moments({
       </ul>
     </>
   );
-}
-
-interface Group {
-  readonly who: string;
-  readonly rows: WorldRow[];
-}
-interface Day {
-  readonly name: string;
-  readonly groups: Group[];
-}
-
-/** By day, and in a day by who: a run of one maker's changes is one group. */
-function daysOf(rows: readonly WorldRow[]): readonly Day[] {
-  const days: Day[] = [];
-  for (const row of rows) {
-    const name = day(row.endedAt);
-    let last = days.at(-1);
-    if (last?.name !== name) {
-      last = { name, groups: [] };
-      days.push(last);
-    }
-    const who = byAgent(row) ? "Agent" : WHO[row.who];
-    const group = last.groups.at(-1);
-    if (group?.who === who) group.rows.push(row);
-    else last.groups.push({ who, rows: [row] });
-  }
-  return days;
 }
 
 function Changes({ view, onOpen }: { view: View; onOpen: (at: At) => void }) {

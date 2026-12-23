@@ -264,7 +264,7 @@ describe.each(["memory", "indexeddb"] as const)("over %s", (kind) => {
       "Done.",
     );
     const marks = async () => {
-      const writes = await agentWrites(w.storage.history, "one");
+      const writes = await agentWrites(w.storage, "one");
       if ("kind" in writes) throw new Error(writes.kind);
       return marksOn(
         (await w.content("one")) as unknown[],
