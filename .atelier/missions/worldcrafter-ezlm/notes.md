@@ -39,4 +39,4 @@ The planner asked for the three-device property test early, because the rebase r
 
 ## 2026-12-23: reviewers
 
-Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out until about 2026-12-26 22:00. Until then GPT-6.1 Sol holds the record and Grok 4.6 is the second reviewer. Sol's first run was interrupted before it started and five hours passed before the notice came, so the round was started again.
+Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out until about 2026-12-26 22:00. Codex is out of usage too: a GPT-6.1 Sol review never started, and five hours passed before the notice came. Sumeet said to use an Opus 5.6 reviewer for now. That is the implementers' lab, so until Gemini or Codex is back, Grok 4.6 is the only other lab and stays second reviewer on every item.
