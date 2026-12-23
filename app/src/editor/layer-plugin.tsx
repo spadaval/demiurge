@@ -126,7 +126,7 @@ function cachedRanges(
   return ranges;
 }
 
-/** Paragraphs carry the speaker's cue in the left margin, Fountain style. */
+/** Paragraphs carry the speaker's cue above them, Fountain style. */
 export const LayerParagraphPlugin =
   ParagraphPlugin.withComponent(ParagraphElement);
 

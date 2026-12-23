@@ -1705,14 +1705,14 @@ for (const article of [false, true]) {
     await waitFor(() => !!el.querySelector(".bookkeeping-row"));
     expect(
       el.querySelector('.document-toolbar [aria-expanded="true"]')?.textContent,
-    ).toContain("Bookkeeping");
+    ).toContain("Check scene");
     expect(el.textContent).toContain("Home retained review");
     expect(scripted.calls).toHaveLength(2);
     if (article) {
       expect(router.state.location.pathname).toBe("/world");
       expect(router.state.location.search).toEqual({ at: "actor:mara" });
     }
-    await act(() => clickReview(el, "Bookkeeping · Pending"));
+    await act(() => clickReview(el, "Check scene · Pending"));
     expect(el.querySelector(".bookkeeping")?.parentElement?.hidden).toBe(true);
     expect(departureBlocked(f.services)).toBe(true);
     await act(() => router.navigate({ to: "/overview" }));
@@ -2222,7 +2222,7 @@ for (const indexeddb of [false, true]) {
         if (outcome === "failed" || outcome === "unreadable") {
           expect(reviewButton(view.container, "Apply").disabled).toBe(true);
           expect(reviewButton(view.container, "Re-review").disabled).toBe(true);
-          expect(view.container.textContent).toContain("Outline");
+          expect(view.container.textContent).toContain("Earlier versions");
           await act(async () => {
             await collectBookkeeping(
               f.services,
@@ -2578,7 +2578,7 @@ for (const boundary of ["preparation", "reconnect"] as const) {
       expect(view.container.textContent).toContain(
         unavailable === "loading"
           ? "Passage alternatives are loading"
-          : "Outline",
+          : "Earlier versions",
       );
       await act(() => publishTestState(passages, ready));
       await act(() => clickReview(view.container, "Apply"));

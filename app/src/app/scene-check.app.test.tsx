@@ -207,9 +207,15 @@ for (const readOnly of [false, true]) {
       "/doc/prose",
       readOnly,
     );
-    expect(view.querySelectorAll(".document-toolbar button").length).toBe(
-      readOnly ? 2 : 6,
-    );
+    expect(
+      [...view.querySelectorAll(".document-ways button")].map(
+        (b) => b.getAttribute("aria-label") ?? b.textContent,
+      ),
+    ).toEqual([
+      ...(readOnly ? [] : ["Check scene", "Links"]),
+      "History",
+      "Paragraph history",
+    ]);
     const before = (await storage.dump())._unsafeUnwrap();
     await openDetails(view);
     await openCheck(view);

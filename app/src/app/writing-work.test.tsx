@@ -50,9 +50,15 @@ const failure: StorageError = {
   message: "simulated write failure",
   cause: null,
 };
+const end = { type: "p", id: "end", children: [{ text: "She waited." }] };
 const content = [
   { type: "p", id: "rain", children: [{ text: "Rain tapped the glass." }] },
-  { type: "p", id: "end", children: [{ text: "She waited." }] },
+  end,
+];
+/** The page once a draft took the first paragraph's words. */
+const replaced = [
+  { type: "p", id: "rain", children: [{ text: "The rain drummed." }] },
+  end,
 ];
 function stream(text = "The rain drummed.") {
   return new Response(
@@ -666,7 +672,7 @@ test("errors and partial streaming stay reachable through a toolbar remount", as
 });
 
 for (const indexeddb of [false, true]) {
-  test(`${indexeddb}: alternative save failure and retry keep one alternative`, async () => {
+  test(`${indexeddb}: a replacement whose save failed goes in once, over text that is kept`, async () => {
     const f = await fixture("scene", indexeddb);
     const d = await draft(f);
     f.fail(true);
@@ -684,8 +690,11 @@ for (const indexeddb of [false, true]) {
     const c = getPassagesController(session);
     await c.ready();
     expect(c.state.get().branches).toHaveLength(1);
-    expect(c.state.get().branches[0]?.versions).toHaveLength(2);
-    expect(session.editor.children).toEqual(content);
+    expect(c.state.get().branches[0]?.versions.map(versionPlainText)).toEqual([
+      "Rain tapped the glass.",
+      "The rain drummed.",
+    ]);
+    expect(session.editor.children).toEqual(replaced);
   });
   test(`${indexeddb}: a block range and an anchored beat retain their exact source`, async () => {
     const f = await fixture("scene", indexeddb);
@@ -800,7 +809,7 @@ async function writingView(
   });
   const button = (name: string) => {
     const found = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === name,
+      (b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name,
     );
     if (!found) throw Error(`Missing button ${name}: ${host.textContent}`);
     return found;
@@ -864,7 +873,7 @@ for (const clearFirst of [false, true]) {
     expect(f.packets).toHaveLength(1);
     expect(f.packets[0]).not.toContain("Excerpt:");
     expect(view.host.querySelector("q")).toBeNull();
-    expect(view.host.textContent).not.toContain("Keep as alternative");
+    expect(view.host.textContent).not.toContain("Replace passage");
   });
 }
 
@@ -874,7 +883,7 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   const view = await writingView(f);
   await view.select();
   await act(() => view.button("Clear excerpt").click());
-  await act(() => view.button("Write").click());
+  await act(() => view.button("Close").click());
   await view.select(1, 0, 3);
   expect(f.slot.state.get().excerpt).toBe("");
   expect(f.slot.pending()).toBe(false);
@@ -884,7 +893,9 @@ test("a collapsed writing tool never captures unrelated selection or overwrites 
   window.dispatchEvent(unload);
   stopUnload();
   expect(unload.defaultPrevented).toBe(false);
-  await act(() => view.button("Write").click());
+  // With nothing in it, the text is the way to it, not the bar.
+  expect(() => view.button("Write")).toThrow();
+  await act(async () => f.services.documentWork.open("doc", "writing"));
   await view.select();
   await act(() => updateWriting(f.slot, { direction: "Keep this target" }));
   const retained = structuredClone(f.slot.state.get().selectionStamp);
@@ -977,7 +988,7 @@ test("visible quote is refused after an edit before sending and stale previews c
     });
     await f.session.flush();
   });
-  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(view.button("Replace passage").disabled).toBe(true);
   expect(view.button("Insert after passage").disabled).toBe(true);
   expect(f.slot.state.get().direction).toBe("Keep the direction");
 });
@@ -1046,9 +1057,7 @@ for (const anchored of [false, true]) {
     expect(f.packets).toHaveLength(1);
     expect(f.packets[0]).not.toContain("Excerpt:");
     expect(f.slot.state.get().drafts[0]?.quote).toBe("");
-    expect(view.host.textContent?.includes("Keep as alternative")).toBe(
-      anchored,
-    );
+    expect(view.host.textContent?.includes("Replace passage")).toBe(anchored);
     if (!anchored) {
       const d = f.slot.state.get().drafts[0];
       if (!d) throw Error("No draft");
@@ -1411,7 +1420,7 @@ for (const indexeddb of [false, true]) {
       });
     }
 
-    test("Keep captures only its mutation when another version arrives before the result returns", async () => {
+    test("Replace captures only its mutation when another version arrives before the result returns", async () => {
       const f = await fixture("scene", indexeddb);
       const d = await draft(f);
       const c = getPassagesController(f.session);
@@ -1429,13 +1438,13 @@ for (const indexeddb of [false, true]) {
       expect(d.replaced).toBe(true);
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       expect(writingDraftCurrent(f.slot, f.session, d)).toBe(false);
-      // Retry only saves the already-consumed Keep effect. It cannot authorize
-      // an Insert against the apparatus that arrived after that mutation.
+      // Retry only saves the already-consumed effect. It cannot authorize an
+      // Insert against the apparatus that arrived after that mutation.
       await applyWriting(f.slot, d, "replace");
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       await applyWriting(f.slot, d, "insert");
       expect(d.inserted).toBe(false);
-      expect(f.session.editor.children).toEqual(content);
+      expect(f.session.editor.children).toEqual(replaced);
     });
 
     for (const duringAssembly of [false, true]) {
@@ -1477,36 +1486,96 @@ for (const indexeddb of [false, true]) {
       });
     }
 
-    test("our unchanged Keep permits Insert, while retry preserves its exact effect", async () => {
+    test("a refused save of a replacement is retried with its exact effect, and it can't go in a second time", async () => {
       const f = await fixture("scene", indexeddb);
       const d = await draft(f);
       f.fail(true);
       await applyWriting(f.slot, d, "replace");
       expect(d.replaced).toBe(true);
-      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      expect(f.slot.state.get().problem).toContain("has not saved");
+      expect(f.session.editor.children).toEqual(replaced);
       f.fail(false);
       await applyWriting(f.slot, d, "replace");
-      expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
+      expect(f.slot.state.get().problem).toBe("");
+      expect(f.session.editor.children).toEqual(replaced);
       await applyWriting(f.slot, d, "insert");
-      await applyWriting(f.slot, d, "insert");
-      expect(d.inserted).toBe(true);
-      expect(
-        f.session.editor.children.filter((b) => b.type === "ai_segment"),
-      ).toHaveLength(1);
+      expect(d.inserted).toBe(false);
+      expect(f.session.editor.children).toEqual(replaced);
       expect(
         getPassagesController(f.session).state.get().branches[0]?.versions,
       ).toHaveLength(2);
-      expect(
-        (await f.base.annotations.listForDocument("doc"))
-          ._unsafeUnwrap()
-          .filter((a) => a.kind === "ai_provenance"),
-      ).toHaveLength(1);
+    });
+
+    test("a paragraph replaced whole is AI text with its request, and the words asked about don't read as changed", async () => {
+      const f = await fixture("scene", indexeddb);
+      captureWritingSelection(
+        f.slot,
+        f.session,
+        { kind: "blocks", blockIds: ["rain"] },
+        "Rain tapped the glass.",
+      );
+      const view = await writingView(f);
+      const d = await act(() => draft(f));
+      await act(() => applyWriting(f.slot, d, "replace"));
+      const [segment, after] = f.session.editor.children;
+      expect(segment).toMatchObject({
+        type: "ai_segment",
+        status: "ready",
+        children: [{ children: [{ text: "The rain drummed." }] }],
+      });
+      expect(after).toEqual(end);
+      // The request behind it is found by the ID it has on the page.
+      const record = (
+        await f.base.annotations.load(String(segment?.id))
+      )._unsafeUnwrap();
+      expect(record.kind).toBe("ai_provenance");
+      expect(JSON.stringify(record)).toContain(d.record.id);
+      // It is the app's own change, so nothing is wrong or stale.
+      expect(view.host.querySelector('[role="alert"]')).toBeNull();
+      expect(view.host.textContent).not.toContain("Stale source");
+      expect(view.host.querySelector("q")).toBeNull();
+      expect(f.slot.state.get().note).toContain("Replaced");
+    });
+
+    test("a second rewrite of the same words is recorded as the model's too", async () => {
+      const f = await fixture("scene", indexeddb);
+      const words = {
+        kind: "inline",
+        blockId: "rain",
+        startOffset: 0,
+        endOffset: 4,
+      } as const;
+      const c = getPassagesController(f.session);
+      const labels: (string | undefined)[] = [];
+      const saveWith = f.session.saveWith.bind(f.session);
+      f.session.saveWith = (records, origin) => {
+        labels.push(origin?.who);
+        return saveWith(records, origin);
+      };
+      for (const text of ["Hail", "Snow"])
+        (
+          await c.offerRewrite({
+            target: words,
+            text,
+            origin: { who: "generation", label: "replaceWithDraft" },
+          })
+        )._unsafeUnwrap();
+      expect(c.state.get().branches).toHaveLength(1);
+      expect(labels).toEqual(["generation", "generation"]);
     });
   });
 }
 
-for (const scope of ["inline", "blocks", "beat", "new"] as const) {
-  test(`${scope}: comparison predicts Keep and Insert while raw output and Request stay intact`, async () => {
+for (const [scope, action] of [
+  ["inline", "replace"],
+  ["inline", "insert"],
+  ["blocks", "replace"],
+  ["blocks", "insert"],
+  ["beat", "replace"],
+  ["beat", "insert"],
+  ["new", "insert"],
+] as const) {
+  test(`${scope}: comparison predicts ${action} while raw output and Request stay intact`, async () => {
     const f = await fixture("scene");
     const raw =
       "  **Rain**  falls.\n\n[Harbor](https://example.invalid/harbor) waits.  ";
@@ -1583,21 +1652,40 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
           ? "Rain tapped the glass."
           : "Rain tapped the glass.\n\nShe waited.",
       );
-      await act(() => applyWriting(f.slot, d, "replace"));
-      const branch = c.state.get().branches[0];
-      const alternative = branch?.versions.at(-1);
-      expect(alternative && versionPlainText(alternative)).toBe(projected);
+    }
+    await act(() => applyWriting(f.slot, d, action));
+    expect(d.inserted).toBe(action === "insert");
+    expect(d.replaced).toBe(action === "replace");
+    if (scope !== "new")
       expect(
         view.host.querySelector('.comparison-text[aria-label="Original"]')
           ?.textContent,
-      ).toBe(source);
-      expect(f.session.editor.children).toEqual(content);
-    }
-    await act(() => applyWriting(f.slot, d, "insert"));
-    expect(d.inserted).toBe(true);
+      ).toBe(
+        scope === "inline"
+          ? "Rain tapped the glass."
+          : "Rain tapped the glass.\n\nShe waited.",
+      );
     await f.session.flush();
     const saved = (await f.base.documents.load("doc"))._unsafeUnwrap();
     const parsed = validateDocument(saved.content)._unsafeUnwrap();
+    if (action === "replace") {
+      const versions = c.state.get().branches[0]?.versions ?? [];
+      expect(versions.map(versionPlainText)).toEqual([
+        scope === "inline"
+          ? "Rain tapped the glass."
+          : "Rain tapped the glass.\n\nShe waited.",
+        // A passage of AI text reads as one block, a line for each paragraph.
+        scope === "inline" ? projected : projected.replace("\n\n", "\n"),
+      ]);
+      expect(parsed.map(topBlockText)).toEqual(
+        scope === "inline"
+          ? [projected, "She waited."]
+          : [projected.replace("\n\n", "\n")],
+      );
+      expect(JSON.stringify(d.record.request)).toBe(request);
+      expect(f.calls()).toBe(1);
+      return;
+    }
     const segment = parsed.find((b) => b.id === d.insertionId);
     if (segment?.type !== "ai_segment") throw Error("Missing insertion");
     expect(segment.children).toHaveLength(2);
@@ -1637,7 +1725,7 @@ test("an anchored beat comparison keeps the request tree after edits, and a miss
     view.host.querySelector('.comparison-text[aria-label="Original"]')
       ?.textContent,
   ).toBe("Rain tapped the glass.");
-  expect(view.button("Keep as alternative").disabled).toBe(true);
+  expect(view.button("Replace passage").disabled).toBe(true);
   expect(writingComparisonSource({ ...d, tree: [] })).toBeNull();
   expect(writingComparisonSource({ ...d, target: null })).toEqual([]);
 });

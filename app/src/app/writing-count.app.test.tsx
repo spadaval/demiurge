@@ -270,7 +270,12 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   const title = f.view.querySelector(".title-field");
   const tools = f.view.querySelector(".document-toolbar");
   assert(tools);
-  expect(tools.querySelectorAll("button")).toHaveLength(6);
+  const ways = () =>
+    [...f.view.querySelectorAll(".document-ways button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent,
+    );
+  const listed = ["Check scene", "Links", "History", "Paragraph history"];
+  expect(ways()).toEqual(listed);
   const readBefore = reads;
   await act(async () => {
     session.editor.tf.select({ path: [0, 0], offset: 23 });
@@ -313,6 +318,12 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   });
   await until(() => local(f, "scene").textContent?.includes("1 word") === true);
   expect(local(f, "scene").textContent).not.toContain("private");
+  // No beat steps through the text it replaced, so there is a way to it.
+  expect(ways()).toEqual([
+    ...listed.slice(0, 2),
+    "Earlier versions",
+    ...listed.slice(2),
+  ]);
   expect(reads).toBe(readBefore);
   await act(async () => f.workspace.commands.splitRight());
   await until(
@@ -499,7 +510,11 @@ test("a plan becomes prose once and counts its first character while its first l
   await until(
     () => local(f, "scene").textContent?.includes("2 words") === true,
   );
-  expect(f.view.querySelectorAll(".document-toolbar button")).toHaveLength(6);
+  expect(
+    [...f.view.querySelectorAll(".document-ways button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent,
+    ),
+  ).toEqual(["Check scene", "Links", "History", "Paragraph history"]);
   hold = false;
   gate.resolve();
   await act(async () => f.services.manuscript.refresh());

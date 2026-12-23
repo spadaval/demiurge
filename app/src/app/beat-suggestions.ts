@@ -58,7 +58,8 @@ export function readBeats(
 ): SuggestedBeat[] {
   const starts = new Map<number, string>();
   for (const line of text.split("\n")) {
-    const found = /^\W*(\d+)\W*[:.)\]]\s*(.+?)\s*$/.exec(line);
+    // The list may come numbered in other ways, or set in bold.
+    const found = /^\W*(\d+)\W*[:.)\]][\s*]*(.+?)[\s*]*$/.exec(line);
     const at = Number(found?.[1]) - 1;
     if (found?.[2] && at >= 0 && at < ids.length && !starts.has(at))
       starts.set(at, found[2]);

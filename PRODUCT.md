@@ -98,7 +98,7 @@ Not yet earned. An earlier positioning around a typed story model the app checks
 - **AI segments** are AI-written content that is visibly marked. You can accept it, which turns it into ordinary text, or regenerate it. Its provenance (the request, model and sampler) is kept alongside it.
   - **Regenerating keeps the earlier text one step away.** Each result stays in the same place with your edits and its own request. Previous and Next version go between them, and you can regenerate from any of them. Only the one on the page is in the manuscript, word counts, downloads and model requests.
   - A regeneration you stop, or that fails part-way, stays as the newest version. If nothing had arrived, or you delete it while it is being written, the earlier text goes back on the page. Undo takes a regeneration back and redo brings it again.
-  - Accepting one leaves the others under Alternatives in Outline until you delete them. History has them after that.
+  - Accepting one leaves the others beside their beat or under Earlier versions until you delete them. History has them after that.
 - **AI presence in the app: a quiet colleague.** AI work is always visible and attributed, and its interface stays in the background: margins, underlines, an inbox, talk-page topics. It never crowds the story being worked on.
 - **Power controls on demand:** the assembled request can be viewed and edited, and sampler settings and logprobs are available, but none of these is in the way by default.
 - **Terminology:**

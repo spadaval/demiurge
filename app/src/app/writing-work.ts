@@ -649,10 +649,8 @@ export async function applyWriting(
         }
         // The controller mutates the retained apparatus before saveWith. Mark
         // this attempt once, so a failed save can only flush those sidecars.
-        const asked = slot.state.get().selection;
         // Words inside a paragraph can't be marked as AI text of their own.
         const whole = draft.target.kind !== "inline";
-        const selectedBefore = asked && fingerprint(session, asked, null);
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
           origin: { ...origin, change: `${origin.change}/replace` },
@@ -670,17 +668,6 @@ export async function applyWriting(
               state,
             );
             if (current) draft.fingerprint = current;
-            // The words it was asked about are the same ones, too.
-            const { selection, selectionStamp } = slot.state.get();
-            const words =
-              selection &&
-              selectionStamp?.revision === slot.revision.get() &&
-              selectionStamp.fingerprint === selectedBefore &&
-              fingerprint(session, selection, null, undefined, state);
-            if (words)
-              updateWriting(slot, {
-                selectionStamp: { ...selectionStamp, fingerprint: words },
-              });
           },
           valid: () =>
             slot.revision.get() === draft.sourceRevision &&
@@ -693,7 +680,16 @@ export async function applyWriting(
           request: draft.record.id,
           ...(draft.model ? { model: draft.model } : {}),
         });
+        // The words it was asked about have left the text. Still held, they
+        // would read as changed by the writer.
+        const gone =
+          draft.replaced &&
+          JSON.stringify(slot.state.get().selection) ===
+            JSON.stringify(draft.target);
         updateWriting(slot, {
+          ...(gone
+            ? { excerpt: "", selection: null, selectionStamp: null }
+            : {}),
           note: result.isOk() ? "Replaced. The earlier text is kept." : "",
           problem: result.isErr()
             ? draft.replaced && result.error.kind === "storage"

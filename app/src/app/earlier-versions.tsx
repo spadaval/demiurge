@@ -31,6 +31,7 @@ type Command = ResultAsync<unknown, PassageError>;
 export const hiddenVersions = (state: PassagesState): boolean =>
   state.branches.some(
     (branch) =>
+      branch.versions.length > 1 &&
       !state.beats.some((beat) => draftsOf(state, beat.id) === branch),
   );
 
@@ -95,16 +96,34 @@ export function EarlierVersions({ session }: { session: DocumentSession }) {
           The versions could not be loaded: {state.error}
         </p>
       )}
+      {state.unreadable !== null && (
+        <div className="tool-problem" role="alert">
+          The beats or earlier versions stored for this document could not be
+          read ({state.unreadable.branches ?? state.unreadable.beats}). The text
+          is safe.{" "}
+          {!readOnly && (
+            <button
+              type="button"
+              className="text-action"
+              onClick={() => void run(() => controller.discardUnreadable())}
+            >
+              Discard what can’t be read
+            </button>
+          )}
+        </div>
+      )}
       {notice !== null && (
         <p className="tool-problem" role="alert">
           {notice}
         </p>
       )}
-      {state.status === "ready" && state.branches.length === 0 && (
-        <p className="tool-empty">
-          None. A new draft or a rewrite keeps the text it replaces here.
-        </p>
-      )}
+      {state.status === "ready" &&
+        state.unreadable === null &&
+        state.branches.length === 0 && (
+          <p className="tool-empty">
+            None. A new draft or a rewrite keeps the text it replaces here.
+          </p>
+        )}
       {state.branches.map((branch) => {
         const title = scopeOf(
           branch,
