@@ -25,6 +25,7 @@ import { versionsOf } from "../test/versions";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { decodeBundle, encodeBundle } from "./bundle";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
+import { listConflicts } from "./conflicts";
 import { createFetchTransport, type SyncTransport } from "./transport";
 
 async function value<T, E>(result: ResultAsync<T, E>): Promise<T> {
@@ -88,10 +89,11 @@ const scene = (id: string, words: string[], updatedAt = 1) => ({
   content: words.map((word, i) => text(`${id}-${i}`, word)),
   updatedAt,
 });
+/** A story record that holds one note. */
 const probe = (id: string, note: string, updatedAt = 1) => ({
-  id: `probe/${id}`,
-  kind: "probe",
-  data: { note },
+  id: `count/${id}`,
+  kind: "count",
+  data: { id, label: id, notes: note, values: [] },
   updatedAt,
 });
 const writer = { who: "writer", label: "test" } as const;
@@ -138,8 +140,11 @@ async function write(storage: StorageAdapter, name = "one") {
   );
   await value(storage.storyRecords.save(probe(name, "é 🏮"), writer));
   await value(storage.storyRecords.save(probe(`${name}-gone`, "x"), writer));
-  await value(storage.storyRecords.delete(`probe/${name}-gone`, writer));
+  await value(storage.storyRecords.delete(`count/${name}-gone`, writer));
 }
+
+const conflictsIn = async (storage: StorageAdapter) =>
+  (await value(listConflicts(storage))).map(({ conflict }) => conflict);
 
 const worldOf = async (storage: StorageAdapter) =>
   stateOf(await value(storage.dump()));
@@ -423,42 +428,45 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     expect(await value(listWorlds(from.transport))).toHaveLength(1);
   });
 
-  test("a refused push changes nothing here, and stops when both have something new", async () => {
+  test("a push another device got ahead of is combined with it, and sent again", async () => {
     const { from, laptop, phone } = await together();
     await write(phone.storage, "two");
     await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
-    const before = await everything(laptop.storage);
+    let ahead = true;
     // The phone's push lands after the laptop has pulled.
     const slow = from.connect(async (operation) => {
-      if (operation === "push") await value(syncWorld(phone));
+      if (operation === "push" && ahead) {
+        ahead = false;
+        await value(syncWorld(phone));
+      }
       return null;
     });
-    expect(
-      await failed(
-        syncWorld({ storage: laptop.storage, transport: slow.transport }),
-      ),
-    ).toEqual({ kind: "both_changed" });
-    expect(slow.asked).toEqual(["pull", "push", "pull"]);
-    expect(await everything(laptop.storage)).toEqual(before);
+    const { received, sent } = await value(
+      syncWorld({ storage: laptop.storage, transport: slow.transport }),
+    );
+    expect(received).toBeGreaterThan(0);
+    expect(sent).toBe(1);
+    expect(slow.asked).toEqual(["pull", "push", "pull", "push"]);
+    await value(syncWorld(phone));
+    await expectSame(from, laptop.storage, phone.storage);
   });
 
-  test("when both devices have unsent changes nothing changes on either side", async () => {
+  test("what both devices wrote apart is in both, whoever syncs first", async () => {
     const { from, laptop, phone } = await together();
     await write(phone.storage, "two");
     await value(laptop.storage.storyRecords.save(probe("mine", "x"), writer));
+    const [entry] = (await value(laptop.storage.history.log())).slice(-1);
     await value(syncWorld(phone));
-    const before = [
-      await everything(laptop.storage),
-      await everything(phone.storage),
-      contents(from),
-    ];
-    for (let i = 0; i < 2; i += 1)
-      expect(await failed(syncWorld(laptop))).toEqual({ kind: "both_changed" });
-    expect([
-      await everything(laptop.storage),
-      await everything(phone.storage),
-      contents(from),
-    ]).toEqual(before);
+    await value(syncWorld(laptop));
+    // Nobody else touched what it wrote, so it was sent as it was written.
+    expect((await value(laptop.storage.history.log())).at(-1)).toEqual(
+      entry as HistoryEntry,
+    );
+    await value(syncWorld(phone));
+    await expectSame(from, laptop.storage, phone.storage);
+    const world = await worldOf(phone.storage);
+    expect(world.documents.map(({ id }) => id)).toEqual(["one", "two"]);
+    expect(world.storyRecords.map(({ id }) => id)).toContain("count/mine");
   });
 
   test("a push whose answer was lost is found, not sent twice", async () => {
@@ -496,26 +504,26 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     await value(phone.storage.storyRecords.save(probe("mine", "z"), writer));
     await value(syncWorld(phone));
     expect(await value(syncWorld(laptop))).toEqual({ received: 1, sent: 1 });
-    expect(await value(laptop.storage.storyRecords.load("probe/mine"))).toEqual(
+    expect(await value(laptop.storage.storyRecords.load("count/mine"))).toEqual(
       probe("mine", "z"),
     );
     await expectSame(from, laptop.storage, phone.storage);
 
-    // With something newer here as well, it stops, but knows what landed.
+    // With something newer here as well, only that is combined and sent.
     await value(laptop.storage.storyRecords.save(probe("mine", "a"), writer));
     await lose();
     await value(syncWorld(phone));
     await value(phone.storage.storyRecords.save(probe("other", "b"), writer));
     await value(syncWorld(phone));
     await value(laptop.storage.storyRecords.save(probe("mine", "c"), writer));
-    const { last } = await value(laptop.storage.sync.place());
-    const world = await worldOf(laptop.storage);
-    expect(await failed(syncWorld(laptop))).toEqual({ kind: "both_changed" });
-    const state = await value(laptop.storage.sync.state());
-    const phoneState = await value(phone.storage.sync.state());
-    expect(state?.sent).toBe(last - 1);
-    expect(state?.agreed).toBe((phoneState?.agreed ?? 0) - 1);
-    expect(await worldOf(laptop.storage)).toEqual(world);
+    expect(await value(syncWorld(laptop))).toEqual({ received: 1, sent: 2 });
+    expect(await value(laptop.storage.storyRecords.load("count/mine"))).toEqual(
+      probe("mine", "c"),
+    );
+    // Its own older text is no other device's.
+    expect(await conflictsIn(laptop.storage)).toEqual([]);
+    await value(syncWorld(phone));
+    await expectSame(from, laptop.storage, phone.storage);
   });
 
   test("something written while a pull runs is not written over", async () => {
@@ -535,12 +543,28 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
             .map(() => answer);
         }),
     };
-    expect(await failed(syncWorld({ storage, transport: slow }))).toEqual({
-      kind: "both_changed",
-    });
-    expect(await value(storage.storyRecords.load("probe/one"))).toEqual(
+    await value(syncWorld({ storage, transport: slow }));
+    expect(await value(storage.storyRecords.load("count/one"))).toEqual(
       probe("one", "laptop"),
     );
+    // The other device's is listed beside it, with where each came from.
+    const change = async (of: StorageAdapter, nth: number) => {
+      const { changes } = await value(of.history.changes());
+      const { device = "", id = "" } = changes[nth] ?? {};
+      return { device, change: id };
+    };
+    expect(await conflictsIn(storage)).toEqual([
+      {
+        collection: "storyRecords",
+        key: "count/one",
+        unit: "data:notes",
+        texts: [{ value: "phone", from: await change(phone.storage, 0) }],
+        // The change after it is the one that lists this conflict.
+        kept: { value: "laptop", from: await change(storage, 1) },
+      },
+    ]);
+    await value(syncWorld(phone));
+    await expectSame(from, storage, phone.storage);
   });
 
   test("no record, bundle or start is too big", async () => {
@@ -675,7 +699,7 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
             records: [
               {
                 collection: "storyRecords",
-                key: "probe/bad",
+                key: "count/bad",
                 before: null,
                 after: 5,
                 parts: [{ part: "field:colour", after: "blue" }],
@@ -888,8 +912,6 @@ describe("a copied browser profile", () => {
     await value(twin.storage.storyRecords.save(probe("b", "twin"), writer));
     await value(syncWorld(twin));
     await value(laptop.storage.storyRecords.save(probe("c", "laptop"), writer));
-    expect((await failed(syncWorld(laptop))).kind).toBe("both_changed");
-    await value(laptop.storage.storyRecords.delete("probe/c"));
 
     // The server has the shared log once, and what each did after.
     const pushes = from.rows("SELECT device, first, last FROM pushes");
@@ -914,9 +936,11 @@ describe("a copied browser profile", () => {
     await value(openWorld({ ...phone, world: listed?.world ?? "" }));
     await value(fetchLog(phone));
     await expectSame(from, twin.storage, phone.storage);
+    for (const device of [laptop, twin]) await value(syncWorld(device));
+    await expectSame(from, laptop.storage, twin.storage);
   });
 
-  test("with unsent changes on both sides, only the names of its own change", async () => {
+  test("with unsent changes on both sides, its own get new names and are combined", async () => {
     const { from, laptop, copy } = await copied();
     // Written before the copy, so both hold it unsent.
     await value(laptop.storage.storyRecords.save(probe("s", "shared"), writer));
@@ -926,25 +950,15 @@ describe("a copied browser profile", () => {
     const log = await value(twin.storage.history.log());
     const n = log.length;
     await value(syncWorld(laptop));
-    const before = await everything(twin.storage);
-    const held = contents(from);
-
-    expect(await failed(syncWorld(twin))).toEqual({ kind: "both_changed" });
-    const after = await everything(twin.storage);
-    const { device } = after.place;
-    expect(after).toEqual({
-      ...before,
-      place: {
-        ...before.place,
-        device,
-        line: [{ device: "profile", through: n - 1 }],
-      },
-      log: log.map((entry) => (entry.seq === n ? { ...entry, device } : entry)),
-    });
-    expect(contents(from)).toEqual(held);
-    // Trying again finds the same, and takes no further ID.
-    expect(await failed(syncWorld(twin))).toEqual({ kind: "both_changed" });
-    expect(await everything(twin.storage)).toEqual(after);
+    expect(await value(syncWorld(twin))).toEqual({ received: 1, sent: 2 });
+    const { device, line } = await value(twin.storage.sync.place());
+    expect(device).not.toBe("profile");
+    expect(line).toEqual([{ device: "profile", through: n - 1 }]);
+    expect(await value(twin.storage.history.log())).toEqual(
+      log.map((entry) => (entry.seq === n ? { ...entry, device } : entry)),
+    );
+    await value(syncWorld(laptop));
+    await expectSame(from, laptop.storage, twin.storage);
   });
 
   test("that wrote nothing of its own takes in what the other sent of their shared log", async () => {
@@ -1015,7 +1029,7 @@ test("a world with versions syncs Main, and the whole log with every start", asy
   await value(syncWorld(laptop));
   await value(syncWorld(phone));
   expect(
-    (await phone.storage.storyRecords.load("probe/elsewhere")).isErr(),
+    (await phone.storage.storyRecords.load("count/elsewhere")).isErr(),
   ).toBe(true);
   await expectSame(from, laptop.storage, phone.storage);
 });

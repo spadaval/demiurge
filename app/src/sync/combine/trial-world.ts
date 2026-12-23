@@ -3,27 +3,13 @@
  * the checks the app makes when it loads one.
  */
 import {
-  parseBeatsRecord,
-  parseBranchesRecord,
-} from "../../app/passages-model";
-import { validateDocument } from "../../content/schema";
-import {
   EMPTY_STATE,
   type LoggedCollectionName,
   splitRecord,
 } from "../../storage/change-log";
-import type {
-  AnnotationRecord,
-  JsonValue,
-  StoredStoryRecord,
-  StoredTalkRecord,
-  StoredTreeRecord,
-} from "../../storage/types";
-import { storyFromRecords } from "../../story/store";
-import { readMessage, readTopic } from "../../talk/records";
+import type { JsonValue, StoredStoryRecord } from "../../storage/types";
 import { emptyTimeline } from "../../time/timeline";
-import { parseTreeRecord } from "../../trees/records";
-import { readConflict } from "./conflicts";
+import { isKnown, recordProblem, storyProblem } from "./loads";
 import { type Held, nameOf, recordOf, type World, worldOf } from "./world";
 
 export type Json = { [key: string]: JsonValue };
@@ -297,72 +283,10 @@ export function edited(
 
 // ------------------------------------------------------------------ Loading
 
-const joined = new WeakMap<Held, Json>();
-/** `recordOf`, once for each record: a run asks for the same ones often. */
-export function jsonOf(held: Held): Json {
-  let record = joined.get(held);
-  if (record === undefined) {
-    record = recordOf(held);
-    joined.set(held, record);
-  }
-  return record;
-}
-
-const loaded = new WeakMap<Held, string | null>();
-
-/** Why the app couldn't load `held`; null when it can. */
-function recordProblem(held: Held): string | null {
-  const record: unknown = jsonOf(held);
-  const problem = (): string | null => {
-    switch (held.collection) {
-      case "documents": {
-        const { content } = record as { content: JsonValue };
-        return validateDocument(content).match(
-          () => null,
-          (error) => JSON.stringify(error),
-        );
-      }
-      case "annotations": {
-        const annotation = record as AnnotationRecord;
-        if (annotation.kind === "passage_beats")
-          return parseBeatsRecord(annotation).match(
-            () => null,
-            (reason) => reason,
-          );
-        if (annotation.kind === "passage_branches")
-          return parseBranchesRecord(annotation).match(
-            () => null,
-            (reason) => reason,
-          );
-        return readConflict(held) === null ? "not a conflict" : null;
-      }
-      case "talkRecords": {
-        const talk = record as StoredTalkRecord;
-        if (talk.kind === "topic")
-          return readTopic(talk).match(
-            () => null,
-            ({ message }) => message,
-          );
-        return readMessage(talk).match(
-          (message) => (message.id === talk.id ? null : "misnamed message"),
-          ({ message }) => message,
-        );
-      }
-      case "treeRecords":
-        return parseTreeRecord(record as StoredTreeRecord) === null
-          ? "unreadable tree record"
-          : null;
-      default:
-        return null;
-    }
-  };
-  let known = loaded.get(held);
-  if (known === undefined) {
-    known = problem();
-    loaded.set(held, known);
-  }
-  return known;
-}
+/** Why the app couldn't load `held`; a kind it doesn't know is no trial's. */
+const strictProblem = (held: Held): string | null =>
+  recordProblem(held) ??
+  (isKnown(held) ? null : `the trial wrote a ${held.collection} of no kind`);
 
 /** Why the app couldn't load `world`; null when it can. */
 export function loadProblem(world: World, before?: World): string | null {
@@ -373,7 +297,7 @@ export function loadProblem(world: World, before?: World): string | null {
       story.push(held);
       if (before?.get(name) !== held) changed = true;
     }
-    const problem = recordProblem(held);
+    const problem = strictProblem(held);
     if (problem !== null) return `${name}: ${problem}`;
   }
   // A deleted record only takes items away, but may leave what named it.
@@ -381,10 +305,5 @@ export function loadProblem(world: World, before?: World): string | null {
     for (const [name, { collection }] of before)
       if (collection === "storyRecords" && !world.has(name)) changed = true;
   if (!changed) return null;
-  return storyFromRecords(
-    story.map((held) => jsonOf(held) as unknown as StoredStoryRecord),
-  ).match(
-    () => null,
-    (error) => error.message,
-  );
+  return storyProblem(story);
 }

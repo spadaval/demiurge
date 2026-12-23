@@ -7,12 +7,14 @@
 import type { ResultAsync } from "neverthrow";
 import type {
   ChangeMade,
+  ChangeOrigin,
   HistoryEntry,
   LineStep,
   LoggedCollectionName,
   RecordChange,
   WorldState,
 } from "./change-log";
+import { subjectsOf } from "./change-log";
 import type { JsonValue, StorageError } from "./types";
 
 export interface SyncState {
@@ -66,6 +68,27 @@ export interface RecordWrite extends RecordKey {
   readonly deletedAt: number;
 }
 
+/**
+ * What this device last had in common with the server of a record the server
+ * deleted and this device kept, or of some alternatives of one. It is no whole
+ * record, so it is kept as its parts (`splitRecord`).
+ */
+export interface OutlivedRecord extends RecordKey {
+  readonly at: number;
+  readonly parts: readonly (readonly [part: string, value: JsonValue])[];
+}
+
+/** This device's unsent entries as combining leaves them. */
+export interface RebasedEntries {
+  /**
+   * Each takes the place of the one with its name, whose change and version it
+   * has. A `start` may become an `edit` that says the differences.
+   */
+  readonly entries: readonly HistoryEntry[];
+  /** The documents of annotations they changed, as in `ReceivedEntries`. */
+  readonly about: Readonly<Record<string, string>>;
+}
+
 /** The whole state a `start` entry stored. */
 export interface StartState {
   readonly seq: number;
@@ -109,6 +132,12 @@ export interface SyncWrite {
   readonly revisions?: readonly StoredRevision[];
   /** Moves the agreed records. */
   readonly agreed?: readonly RecordWrite[];
+  /**
+   * All that combining has to remember besides, in place of what was kept.
+   * Every write that moves the agreed records has to give it: one that moved
+   * without the other would later put an old text over a newer one.
+   */
+  readonly outlived?: readonly OutlivedRecord[];
   readonly received?: readonly ReceivedEntries[];
   /**
    * Changes the world's own records, without recording it as a change of this
@@ -118,6 +147,12 @@ export interface SyncWrite {
   readonly live?: {
     readonly last: number;
     readonly records: readonly RecordWrite[];
+    readonly rebased?: RebasedEntries;
+    /** One entry of this device's to add, whose changes `records` holds. */
+    readonly added?: {
+      readonly records: readonly RecordChange[];
+      readonly origin: ChangeOrigin;
+    };
   };
 }
 
@@ -176,6 +211,8 @@ export interface SyncStore {
     { collection: LoggedCollectionName; record: JsonValue }[],
     StorageError
   >;
+  /** What `SyncWrite.outlived` last left. */
+  outlived(): ResultAsync<OutlivedRecord[], StorageError>;
   /** What goes with `entries`, which this store must hold. */
   details(
     entries: readonly HistoryEntry[],
@@ -219,6 +256,34 @@ export function checkReceived(received: ReceivedEntries): void {
       throw problem(seq, "has a state and isn't a start");
 }
 
+/** Throws unless `entry` may take the place of `held`, the one it rewrites. */
+export function checkRebased(
+  held: HistoryEntry | undefined,
+  entry: HistoryEntry,
+): void {
+  const same =
+    held?.device === entry.device &&
+    held.seq === entry.seq &&
+    held.change === entry.change &&
+    held.version === entry.version &&
+    (held.kind === entry.kind ||
+      (held.kind === "start" && entry.kind === "edit"));
+  if (!same)
+    throw new Error(`entry ${entry.device}/${entry.seq} rewrites another`);
+}
+
+/** The last of `entries` to touch each subject. */
+export function touchesOf(
+  entries: readonly HistoryEntry[],
+  documentOf: (annotation: string) => string | undefined,
+): Map<string, number> {
+  const last = new Map<string, number>();
+  for (const entry of entries)
+    for (const subject of subjectsOf(entry, documentOf))
+      last.set(subject, Math.max(entry.seq, last.get(subject) ?? 0));
+  return last;
+}
+
 /** The document an entry itself says an annotation is about. */
 export function documentInParts({
   parts,
@@ -230,7 +295,7 @@ export function documentInParts({
 
 /** The documents that `entries` themselves say annotations are about. */
 export const documentsIn = (
-  entries: readonly HistoryEntry[],
+  entries: readonly Pick<HistoryEntry, "records">[],
 ): Map<string, string> =>
   new Map(
     entries.flatMap(({ records }) =>

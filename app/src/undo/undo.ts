@@ -82,6 +82,7 @@ import {
   samePart,
   sameRecord,
   type UndoPlan,
+  undoable,
   withOlder,
 } from "./plan";
 import { documentOf, namesOf, ownsDocument, referencesOf } from "./references";
@@ -304,7 +305,10 @@ async function readWorld(
         put(name, await take(absent(storage.documents.load(key))));
         if (created)
           annotations.push(
-            ...(await take(storage.annotations.listForDocument(key))),
+            // A conflict listed for a document is no use of it.
+            ...(await take(storage.annotations.listForDocument(key))).filter(
+              ({ id }) => undoable("annotations", id),
+            ),
           );
         break;
       case "annotations": {

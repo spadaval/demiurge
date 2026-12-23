@@ -7,14 +7,14 @@
  * - `syncWorld` takes in what other devices sent and sends what is new here.
  *
  * Each can be called again after any error, and goes on from what landed. A
- * network answer that was lost is looked up, never assumed. So far a sync
- * stops with `both_changed` when this device and another both have something
- * new (`worldcrafter-tpzx`).
+ * network answer that was lost is looked up, never assumed. When this device
+ * and another both wrote something, this one combines the two before it sends
+ * (`combine/stored.ts`).
  *
  * Nothing here knows of open editors. What calls it in the app has to save
  * them first and show the result after.
  */
-import { err, ok, Result, ResultAsync, safeTry } from "neverthrow";
+import { err, ok, okAsync, Result, ResultAsync, safeTry } from "neverthrow";
 import { canonicalJson } from "~/storage/canonical";
 import {
   createReplay,
@@ -36,6 +36,7 @@ import {
   type RecordWrite,
   type SyncMovedError,
   type SyncState,
+  type SyncWrite,
 } from "~/storage/sync-store";
 import type {
   AnnotationRecord,
@@ -45,6 +46,13 @@ import type {
 } from "~/storage/types";
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
+import { storyProblem } from "./combine/loads";
+import {
+  type CombineError,
+  combineStored,
+  outlivedAfter,
+} from "./combine/stored";
+import { type HeldRecord, stateFrom, worldOf } from "./combine/world";
 import {
   type BundleCursor,
   type BundleRow,
@@ -59,19 +67,16 @@ import type { SyncTransport, TransportError } from "./transport";
 export type SyncError =
   | TransportError
   | BundleError
-  | { readonly kind: "storage"; readonly error: StorageError }
+  /** Storage failed, or `cannot_combine`: neither side moved. */
+  | CombineError
   /** What arrived doesn't have a record's fields. None of it was stored. */
   | { readonly kind: "invalid_record"; readonly error: WorldFileError }
   /** Sync isn't on for this world. */
   | { readonly kind: "not_syncing" }
   /** Only Main syncs so far, and another version is open. */
   | { readonly kind: "other_version"; readonly version: string }
-  /** This device and another both changed the world. Neither side moved. */
-  | { readonly kind: "both_changed" }
   /** The storage a world was to be opened in already holds something. */
-  | { readonly kind: "not_empty" }
-  /** The world kept changing while it synced. Trying again is safe. */
-  | { readonly kind: "busy" };
+  | { readonly kind: "not_empty" };
 
 export interface SyncReport {
   /** Entries of other devices taken in. */
@@ -124,18 +129,6 @@ const written = <T>(
   );
 
 const placeAt = ({ collection, key }: RecordKey) => `${collection}/${key}`;
-
-type HeldRecord = { collection: LoggedCollectionName; record: JsonValue };
-
-/** Records as a state, as `createReplay` starts from. */
-function stateFrom(records: readonly HeldRecord[]): WorldState {
-  const state = Object.fromEntries(
-    LOGGED_COLLECTIONS.map((name): [string, JsonValue[]] => [name, []]),
-  );
-  for (const { collection, record } of records) state[collection]?.push(record);
-  // Storage or `checkStoredRecord` vouches for each record's shape.
-  return state as unknown as WorldState;
-}
 
 const keyed = (state: WorldState) =>
   new Map(
@@ -205,6 +198,64 @@ function advance(
       ...write,
       record: now.get(place)?.record ?? null,
     }));
+  });
+}
+
+/** What a write that moves the agreed records past this device's own needs. */
+const agreedAfter = (
+  storage: StorageAdapter,
+  version: string,
+  parts: readonly Pick<ReceivedEntries, "entries" | "starts">[],
+) =>
+  advance(storage, version, parts).andThen((agreed) =>
+    outlivedAfter(storage, version, agreed).map((outlived) => ({
+      agreed,
+      outlived,
+    })),
+  );
+
+/** Refuses entries about a collection this build doesn't have. */
+const checkKnown = (
+  parts: readonly Pick<ReceivedEntries, "entries">[],
+): Result<void, SyncError> =>
+  parts.some(({ entries }) =>
+    entries.some(({ records }) =>
+      records.some(
+        ({ collection }) => !LOGGED_COLLECTIONS.includes(collection),
+      ),
+    ),
+  )
+    ? err({ kind: "newer_app" })
+    : ok(undefined);
+
+/**
+ * Refuses a story this build can't read, as it stands or once `records` are
+ * written: a newer one wrote it. The app couldn't open the world, and what
+ * this build sent would be worked out from what it doesn't understand.
+ */
+function checkStory(
+  storage: StorageAdapter,
+  records: readonly RecordWrite[] = [],
+): ResultAsync<void, SyncError> {
+  const changed = new Map(
+    records
+      .filter(({ collection }) => collection === "storyRecords")
+      .map(({ key, record }) => [key, record]),
+  );
+  if (records.length > 0 && changed.size === 0) return okAsync(undefined);
+  return stored(storage.storyRecords.list()).andThen((held) => {
+    const story = [
+      ...held.filter(({ id }) => !changed.has(id)),
+      ...[...changed.values()].filter((record) => record !== null),
+    ];
+    const world = worldOf({
+      ...EMPTY_STATE,
+      // `checkRecords` has seen each one that arrived.
+      storyRecords: story as unknown as WorldState["storyRecords"],
+    });
+    return storyProblem([...world.values()]) === null
+      ? ok(undefined)
+      : err<never, SyncError>({ kind: "newer_app" });
   });
 }
 
@@ -601,7 +652,7 @@ function takeIn(
         storage.sync.write({
           from: now,
           to,
-          agreed: yield* advance(storage, now.version, parts),
+          ...(yield* agreedAfter(storage, now.version, parts)),
           revisions: landed.map(({ rev, part }) => revisionOf(rev, part)),
         }),
       );
@@ -609,13 +660,27 @@ function takeIn(
     }
     if (others === -1) return ok({ state: now, received: 0 });
 
-    // Nothing here is unsent, so the records become the server's.
-    if (place.last > known.sent)
-      return err<never, SyncError>({ kind: "both_changed" });
     const rest = arrived.slice(others);
     const parts = rest.map(({ part }) => part);
+    yield* checkKnown(parts);
     const records = yield* advance(storage, now.version, parts);
     yield* checkRecords(records);
+    let combined: Pick<SyncWrite, "agreed" | "outlived" | "live">;
+    if (place.last > known.sent)
+      combined = yield* combineStored(storage, {
+        version: now.version,
+        sent: known.sent,
+        agreedSent: now.sent,
+        last: place.last,
+        parts,
+        isOwn,
+      });
+    else {
+      // Nothing here is unsent, so the records become the server's.
+      yield* checkStory(storage, records);
+      const live = { last: place.last, records };
+      combined = { agreed: records, outlived: [], live };
+    }
     const received = parts.map((part) => ({
       ...part,
       // This device's own are in its log already.
@@ -633,8 +698,7 @@ function takeIn(
       storage.sync.write({
         from: now,
         to,
-        agreed: records,
-        live: { last: place.last, records },
+        ...combined,
         received,
         revisions: rest.map(({ rev, part }) => revisionOf(rev, part)),
       }),
@@ -699,15 +763,18 @@ function pushAll(
       const place = yield* onMain(storage);
       const entries = yield* nextEntries(storage, state.sent);
       if (entries.length === 0) return ok(state);
+      if (state === start) yield* checkStory(storage);
       const part = yield* packed(storage, entries);
-      const records = yield* advance(storage, state.version, [part]);
+      const { agreed, outlived } = yield* agreedAfter(storage, state.version, [
+        part,
+      ]);
       const { rev } = yield* push(
         connection,
         { ...state, world: state.world as string },
         state.agreed,
         place,
         part,
-        sentRecords(records),
+        sentRecords(agreed),
       );
       const revision = revisionOf(rev, part);
       const to = { ...state, agreed: rev, sent: revision.last };
@@ -715,7 +782,8 @@ function pushAll(
         storage.sync.write({
           from: state,
           to,
-          agreed: records,
+          agreed,
+          outlived,
           revisions: [revision],
         }),
       );

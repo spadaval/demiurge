@@ -101,6 +101,15 @@ export type TreeRecord =
     }
   | { readonly kind: "copy"; readonly data: CopyData };
 
+/** The kinds this build knows. Any other is left as it is. */
+export const TREE_RECORD_KINDS: readonly string[] = [
+  "tree",
+  "node",
+  "label",
+  "removed",
+  "pruned",
+] satisfies TreeRecord["kind"][];
+
 type Fields = { readonly [key: string]: JsonValue };
 
 function isFields(value: JsonValue): value is Fields {

@@ -839,7 +839,7 @@ export const subjectOf = ({ document, block }: HistoryQuery): string =>
       : blockSubject(document, block);
 
 /** What a change can be looked up by, for one of its entries. */
-function subjectsOf(
+export function subjectsOf(
   entry: HistoryEntry,
   /** The document an annotation in `records` is about. */
   documentOf: (annotation: string) => string | undefined,

@@ -91,9 +91,9 @@ async function world(storage: StorageAdapter) {
 function said(state: WorldState) {
   const found: Record<string, unknown> = {};
   for (const collection of LOGGED_COLLECTIONS) {
-    if (!undoable(collection)) continue;
     for (const record of state[collection]) {
       const key = syncedKey(collection, record);
+      if (!undoable(collection, key)) continue;
       found[`${collection}/${key}`] = Object.fromEntries(
         [...splitRecord(collection, record)].filter(
           ([part]) => part !== "data:updatedAt",

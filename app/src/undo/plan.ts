@@ -18,6 +18,7 @@ import {
   splitRecord,
 } from "../storage/change-log";
 import type { JsonValue } from "../storage/types";
+import { isConflictKey } from "../sync/combine/conflicts";
 import { emptyTimeline } from "../time/timeline";
 
 /** Why something a change did is still there after an undo. */
@@ -81,9 +82,13 @@ type Parts = Map<string, JsonValue>;
  * Whether undo may touch a record. Conversations are kept as they were said.
  * Requests and agent sessions are never in an entry's records, and the
  * story's identity markers are written anew with the story records they mark.
+ * A conflict between two devices ends only when someone settles it, whatever
+ * else goes back.
  */
-export const undoable = (collection: LoggedCollectionName) =>
-  collection !== "talkRecords" && collection !== "agentRecords";
+export const undoable = (collection: LoggedCollectionName, key: string) =>
+  collection !== "talkRecords" &&
+  collection !== "agentRecords" &&
+  !(collection === "annotations" && isConflictKey(key));
 
 const isObject = (
   value: unknown,
@@ -655,7 +660,7 @@ export function changedRecords(
   for (const { records } of entries)
     for (const change of records) {
       const { collection, key } = change;
-      if (!undoable(collection)) continue;
+      if (!undoable(collection, key)) continue;
       const name = recordName(collection, key);
       found.set(name, [...(found.get(name) ?? []), change]);
     }

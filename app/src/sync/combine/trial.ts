@@ -13,23 +13,29 @@
  */
 
 import { canonicalJson } from "../../storage/canonical";
-import type { HistoryEntry, RecordChange } from "../../storage/change-log";
+import {
+  type HistoryEntry,
+  type RecordChange,
+  splitRecord,
+} from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
 import {
   type Conflict,
   conflictName,
   readConflict,
+  sameText,
   type Text,
 } from "./conflicts";
-import { clusterOf, clustersChanged } from "./merge";
+import { jsonOf } from "./loads";
+import { clusterOf, clustersChanged, placeOf } from "./merge";
 import { type Answer, ModelDevice, ModelServer, type Push } from "./model";
+import { takeText } from "./settle";
 import {
   baseWorld,
   beat,
   documentRecord,
   edited,
   type Json,
-  jsonOf,
   loadProblem,
   messageAt,
   nodeRecord,
@@ -70,7 +76,9 @@ function textsIn(world: World): Set<string> {
   for (const held of world.values()) {
     let texts = textsOf.get(held);
     if (texts === undefined) {
-      texts = JSON.stringify([...held.parts.values()]).match(TEXT) ?? [];
+      // What a conflict says stood in place is a note, and offers no text.
+      const said = readConflict(held)?.texts ?? [...held.parts.values()];
+      texts = JSON.stringify(said).match(TEXT) ?? [];
       textsOf.set(held, texts);
     }
     for (const text of texts) found.add(text);
@@ -92,6 +100,22 @@ interface Replaced {
   readonly by: readonly string[];
   /** Whether the whole record it was in was deleted. */
   readonly whole: boolean;
+}
+
+/** A write to one record, as the device that made it saw it. */
+interface Wrote {
+  readonly entry: string;
+  readonly before: Held | undefined;
+  readonly after: Held | undefined;
+}
+
+/** A conflict ended on a device, by a dismissal or by taking a text. */
+interface Ended {
+  readonly conflict: Conflict;
+  /** Every entry its device had then. */
+  readonly known: ReadonlySet<string>;
+  /** What stood in place there from then on. */
+  readonly place: Text | null;
 }
 
 // ------------------------------------------------------------------ Writing
@@ -504,75 +528,6 @@ const same0 = (a: Held, b: Held | undefined) =>
       canonicalJson(value) === canonicalJson(b.parts.get(part) ?? null),
   );
 
-/** Puts one of a conflict's texts in place, if its place is still there. */
-export function takeText(
-  world: World,
-  { collection, key, unit }: Conflict,
-  text: Text,
-  at: number,
-): World {
-  const name = nameOf(collection, key);
-  const held = world.get(name);
-  if (held === undefined) return world;
-  const next = new Map(world);
-  if (unit === null) {
-    next.delete(name);
-    return next;
-  }
-  const parts = new Map(held.parts);
-  const names = unit.split("+");
-  if ("gone" in text) {
-    const [part = ""] = names;
-    // An item leaves its list with it, unless something still needs it.
-    const id = part.slice(part.search(/[:/][^:/]*$/) + 1);
-    if (/^(block|beat|branch|version):/.test(part)) {
-      for (const [list, ids] of parts) {
-        if (
-          !/^(order$|children:|beats$|branches$|versions:)/.test(list) ||
-          !Array.isArray(ids) ||
-          !ids.includes(id)
-        )
-          continue;
-        const left = ids.filter((item) => item !== id);
-        if (left.length === 0 && /^(children|versions):/.test(list))
-          return world;
-        parts.set(list, left);
-      }
-      if (part.startsWith("version:")) {
-        const owner = part.slice("version:".length, part.indexOf("/"));
-        const chosen = parts.get(`branch:${owner}`);
-        if (
-          isObject(chosen) &&
-          [chosen.originalVersionId, chosen.activeVersionId].includes(id)
-        )
-          return world;
-      }
-      if (part.startsWith("branch:"))
-        for (const other of [...parts.keys()])
-          if (other === `versions:${id}` || other.startsWith(`version:${id}/`))
-            parts.delete(other);
-    }
-    parts.delete(part);
-  } else if (names.length === 1) {
-    if (!parts.has(unit) && !unit.startsWith("data:")) return world;
-    // A passage names the alternative in use, which may be gone since.
-    const chosen = isObject(text.value) ? text.value : {};
-    if (
-      unit.startsWith("branch:") &&
-      !parts.has(`version:${unit.slice(7)}/${String(chosen.activeVersionId)}`)
-    )
-      return world;
-    parts.set(unit, text.value);
-  } else if (isObject(text.value))
-    for (const part of names) {
-      const value = text.value[part];
-      if (value === undefined) parts.delete(part);
-      else parts.set(part, value);
-    }
-  next.set(name, { ...held, at, parts });
-  return next;
-}
-
 /**
  * Takes one change back, as worldcrafter-cphx does: only where the part still
  * says what the change left. A record goes back whole or not at all, but for
@@ -783,6 +738,8 @@ function run(steps: readonly Step[]): RunStats {
   const authors = new Map(
     [...textsIn(start)].map((text) => [text, new Set<string>()]),
   );
+  const wrote = new Map<RecordName, Wrote[]>();
+  const ended: Ended[] = [];
   const stats = { rebases: 0, retries: 0, conflicts: 0, refused: 0, found: 0 };
   const moved = new Set<string>();
 
@@ -803,6 +760,19 @@ function run(steps: readonly Step[]): RunStats {
     const known = new Set(
       [...device.landed, ...device.unsent].map(nameOfEntry),
     );
+    for (const { collection, key } of entry.records) {
+      const name = nameOf(collection, key);
+      const [was, is] = [before.get(name), next.get(name)];
+      const made = { entry: nameOfEntry(entry), before: was, after: is };
+      wrote.set(name, [...(wrote.get(name) ?? []), made]);
+      const conflict = readConflict(was);
+      if (conflict && !is)
+        ended.push({
+          conflict,
+          place: placeOf(conflict, next),
+          known: new Set([...known].filter((name) => name !== made.entry)),
+        });
+    }
     // A text put back is in use again, whatever this device knew of its end.
     // Only what had ended it before the edit this takes back still has.
     const back = [...now].filter((text) => !old.has(text));
@@ -951,11 +921,48 @@ function run(steps: readonly Step[]): RunStats {
       }
     });
   finish(server, states, owns, replaced, authors);
+  checkEnded(server.records, ended, wrote);
   return {
     entries: server.log.length,
     revisions: server.rev,
     ...stats,
   };
+}
+
+/**
+ * A text that somebody settled is listed again only if it was written again,
+ * or by someone the settling device hadn't heard from.
+ */
+function checkEnded(
+  final: World,
+  ended: readonly Ended[],
+  wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
+): void {
+  for (const { conflict, known, place } of ended) {
+    const open = readConflict(final.get(conflictName(conflict)));
+    const name = nameOf(conflict.collection, conflict.key);
+    const says = (held: Held | undefined) =>
+      placeOf(conflict, new Map(held ? [[name, held]] : []));
+    for (const text of open?.texts ?? []) {
+      if (!conflict.texts.some((other) => sameText(other, text))) continue;
+      // It stood there then, so it is listed once somebody replaces it. Until
+      // they do, only the settled conflict itself can say it.
+      const stands = placeOf(conflict, final);
+      const replaced = !(stands && sameText(stands, text));
+      if (place && sameText(place, text) && replaced) continue;
+      const again = (wrote.get(name) ?? []).some(({ entry, before, after }) => {
+        const [was, is] = [says(before), says(after)];
+        return (
+          !known.has(entry) &&
+          is !== null &&
+          sameText(is, text) &&
+          !(was && sameText(was, text))
+        );
+      });
+      if (!again)
+        fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
+    }
+  }
 }
 
 const nameOfEntry = ({ device, seq }: Pick<HistoryEntry, "device" | "seq">) =>
@@ -1027,9 +1034,21 @@ function checkRebase(
   });
   const listed = device.unsent.slice(entries.length);
   if (listed.length > 1) fail("conflicts took more than one entry");
+  for (const [name, held] of device.world) checkParted(name, held);
   const differs = difference(replay(world, listed), device.world);
   if (differs)
     fail(`${device.id} doesn't hold what its entries say: ${differs}`);
+}
+
+const parted = new WeakSet<Held>();
+/** Storage reads a record's parts anew, so the log has to name those. */
+function checkParted(name: string, held: Held): void {
+  if (parted.has(held)) return;
+  parted.add(held);
+  const parts = splitRecord(held.collection, recordOf(held));
+  const said = (of: Held["parts"]) => canonicalJson(Object.fromEntries(of));
+  if (said(parts) !== said(held.parts))
+    fail(`${name} is in other parts once stored`);
 }
 
 const ITEM = /^(block|beat|branch|version):/;

@@ -6,7 +6,10 @@
  * and `local` this device's. This device's text stays in place where both
  * changed the same thing. A record only one side changed is taken as it is.
  */
-import type { LoggedCollectionName } from "../../storage/change-log";
+import {
+  type LoggedCollectionName,
+  splitRecord,
+} from "../../storage/change-log";
 import type { JsonValue } from "../../storage/types";
 import {
   type Conflict,
@@ -30,23 +33,12 @@ import {
   nameOf,
   namesIn,
   type Parts,
-  put,
   type RecordName,
   recordOf,
   same,
   sameParts,
   type World,
 } from "./world";
-
-export interface Merged {
-  /** A world the app can load, with no conflict that this merge found. */
-  readonly world: World;
-  /**
-   * The conflicts to write after it, each with every text it now lists. They
-   * replace the record `world` holds for the same unit, if any.
-   */
-  readonly conflicts: readonly Conflict[];
-}
 
 // ------------------------------------------------------------------ Units
 
@@ -102,7 +94,10 @@ const branchOfVersion = (part: string) =>
 type Side = Pick<ReadonlyMap<RecordName, Held | undefined>, "get">;
 
 /** What a unit says on one device; null when it went with something larger. */
-function placeOf({ key, collection, unit }: Unit, side: Side): Text | null {
+export function placeOf(
+  { key, collection, unit }: Unit,
+  side: Side,
+): Text | null {
   const name = nameOf(collection, key);
   const held = side.get(name);
   if (unit === null) return held === undefined ? GONE : THERE;
@@ -472,9 +467,12 @@ function mergeHeld(
     mergeUnit(old, theirs, ours, unit, parts, report);
   }
   // Nothing of this device's is left in it, so it is the server's.
-  return sameParts(parts, server.parts)
-    ? server
-    : { ...server, at: Math.max(server.at, local.at), parts };
+  if (sameParts(parts, server.parts)) return server;
+  const merged = { ...server, at: Math.max(server.at, local.at), parts };
+  // Storage takes every record apart again when it next reads one.
+  return whole
+    ? { ...merged, parts: splitRecord(server.collection, recordOf(merged)) }
+    : merged;
 }
 
 /** A record on each side as it last stood, when that side has deleted it. */
@@ -592,11 +590,6 @@ export interface Memory {
   readonly server: World;
   readonly local: World;
 }
-const NOTHING: Memory = {
-  outlived: new Map(),
-  server: new Map(),
-  local: new Map(),
-};
 
 /** Notes in `last` what a change deletes, before it is gone. */
 export function noteDeleted(
@@ -776,7 +769,7 @@ export function mergeCluster(
   server: World,
   local: World,
   names: Iterable<RecordName>,
-  memory: Memory = NOTHING,
+  memory: Memory,
 ): {
   readonly records: ReadonlyMap<RecordName, Held | undefined>;
   readonly conflicts: readonly Conflict[];
@@ -851,6 +844,9 @@ export function mergeCluster(
       [...theirs.listed, ...ours.listed].some((other) => sameText(other, text)),
     );
     const at = Math.max(server.get(name)?.at ?? 0, local.get(name)?.at ?? 0);
+    const kept = [server, local].flatMap(
+      (world) => readConflict(world.get(name))?.kept ?? [],
+    )[0];
     const matching = [server, local].find((world) => {
       const listed = readConflict(world.get(name))?.texts;
       return (
@@ -863,7 +859,10 @@ export function mergeCluster(
       known.length === 0
         ? undefined
         : (matching?.get(name) ??
-            conflictRecord({ ...unit, texts: known }, at)),
+            conflictRecord(
+              { ...unit, texts: known, ...(kept ? { kept } : {}) },
+              at,
+            )),
     );
     if (texts.length > known.length) conflicts.push({ ...unit, texts });
   }
@@ -895,21 +894,4 @@ export function namesByCluster(
       found.set(cluster, names.add(name));
     }
   return found;
-}
-
-/** Combines two devices' worlds. Pure, and the arguments are left alone. */
-export function merge(agreed: World, server: World, local: World): Merged {
-  const world = new Map(server);
-  const conflicts: Conflict[] = [];
-  const names = namesByCluster(clustersChanged(agreed, local), [
-    agreed,
-    server,
-    local,
-  ]);
-  for (const [cluster, held] of names) {
-    const merged = mergeCluster(cluster, agreed, server, local, held);
-    for (const [name, record] of merged.records) put(world, name, record);
-    conflicts.push(...merged.conflicts);
-  }
-  return { world, conflicts };
 }

@@ -15,6 +15,12 @@ test("three devices agree after any run, and nothing written is lost", () => {
   expect(stats.found).toBeGreaterThan(1300);
 }, 60_000);
 
+test("a conflict that was dismissed doesn't come back", () => {
+  // Compare the listed texts together with the one in place (`unmoved` in
+  // `combineTexts`), and this is the first seed that lists one again.
+  trials({ from: 1597, count: 1, length: 80 });
+});
+
 test("a seed always gives the same steps", () => {
   expect(stepsFrom(7, 40)).toEqual(stepsFrom(7, 40));
   expect(stepsFrom(7, 40)).not.toEqual(stepsFrom(8, 40));

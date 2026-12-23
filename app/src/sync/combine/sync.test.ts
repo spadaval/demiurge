@@ -4,7 +4,8 @@ import { diffStates } from "../../storage/change-log";
 import { conflictName, GONE, readConflict, type Text } from "./conflicts";
 import { ModelDevice, ModelServer } from "./model";
 import { rebase } from "./rebase";
-import { takeText, undoEntry } from "./trial";
+import { takeText } from "./settle";
+import { undoEntry } from "./trial";
 import {
   baseWorld,
   edited,
@@ -78,7 +79,12 @@ const read = (world: World, block: string) => {
   return (found?.children as Json[] | undefined)?.[0]?.text;
 };
 const open = (world: World) =>
-  [...world.values()].flatMap((held) => readConflict(held) ?? []);
+  [...world.values()].flatMap((held) => {
+    const conflict = readConflict(held);
+    if (conflict === null) return [];
+    const texts = conflict.texts.map(({ from: _, ...text }): Text => text);
+    return [{ ...conflict, texts }];
+  });
 const p = (id: string, text: string): Text => ({ value: paragraph(id, text) });
 const jsonOfPassages = () =>
   recordOf(

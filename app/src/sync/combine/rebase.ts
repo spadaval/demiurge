@@ -12,7 +12,17 @@
  * touched none of them is returned as the same object.
  */
 import type { HistoryEntry, RecordChange } from "../../storage/change-log";
-import { type Conflict, conflictName, conflictRecord } from "./conflicts";
+import {
+  type Conflict,
+  conflictName,
+  conflictRecord,
+  type ListedText,
+  sameText,
+  type Text,
+  type TextSource,
+  THERE,
+  type Unit,
+} from "./conflicts";
 import {
   clusterOf,
   clustersChanged,
@@ -20,6 +30,7 @@ import {
   mergeCluster,
   namesByCluster,
   noteDeleted,
+  placeOf,
   stillHeld,
 } from "./merge";
 import {
@@ -52,7 +63,7 @@ export interface Rebased {
 export function rebase(
   agreed: World,
   /** What the server took since, in its order. */
-  arrived: readonly Pick<HistoryEntry, "records">[],
+  arrived: readonly Pick<HistoryEntry, "records" | "device" | "change">[],
   entries: readonly HistoryEntry[],
   /** What `outlived` was after the last one (`stillHeld`). */
   outlived: World = new Map(),
@@ -120,7 +131,20 @@ export function rebase(
   return {
     entries: rebased,
     world,
-    conflicts: [...conflicts.values()].flat(),
+    conflicts: [...conflicts.values()].flat().map((conflict) => {
+      const theirs = createSources(conflict, agreed, arrived);
+      const ours = createSources(conflict, agreed, entries);
+      const kept = placeOf(conflict, world);
+      const signed = (text: ListedText, ...sides: Sources[]): ListedText => {
+        const from = text.from ?? sourceOf(text, sides);
+        return from ? { ...text, from } : text;
+      };
+      return {
+        ...conflict,
+        texts: conflict.texts.map((text) => signed(text, theirs, ours)),
+        ...(kept ? { kept: signed(kept, ours, theirs) } : {}),
+      };
+    }),
     server,
     outlived: stillHeld(
       server,
@@ -134,12 +158,57 @@ export function rebase(
   };
 }
 
+/** What one side's entries made of a unit, in order. */
+interface Sources {
+  readonly texts: readonly { text: Text; from: TextSource }[];
+  /** The last change to its record, whatever it did there. */
+  readonly last: TextSource | null;
+}
+
+function createSources(
+  unit: Unit,
+  agreed: World,
+  entries: readonly Pick<HistoryEntry, "records" | "device" | "change">[],
+): Sources {
+  const name = nameOf(unit.collection, unit.key);
+  const texts: { text: Text; from: TextSource }[] = [];
+  let last: TextSource | null = null;
+  let held = agreed.get(name);
+  const say = () => placeOf(unit, new Map(held ? [[name, held]] : []));
+  let was = say();
+  for (const { device, change, records } of entries)
+    for (const record of records) {
+      if (nameOf(record.collection, record.key) !== name) continue;
+      last = { device, change };
+      held = applyChange(held, record);
+      const now = say();
+      if (now && !(was && sameText(now, was)))
+        texts.push({ text: now, from: last });
+      was = now;
+    }
+  return { texts, last };
+}
+
+/** The change `text` came from: the first of `sides` that wrote it says. */
+function sourceOf(
+  text: Text,
+  sides: readonly Sources[],
+): TextSource | undefined {
+  for (const { texts } of sides)
+    for (const other of [...texts].reverse())
+      if (sameText(other.text, text)) return other.from;
+  // A record kept for an edit in it says only that it is there.
+  return sameText(text, THERE)
+    ? (sides.find(({ last }) => last)?.last ?? undefined)
+    : undefined;
+}
+
 /** What the entry after the rebased ones writes. */
 export function conflictChanges(
   world: World,
   conflicts: readonly Conflict[],
   at: number,
-): RecordChange[] {
+): readonly RecordChange[] {
   return conflicts.flatMap(
     (conflict) =>
       changeBetween(

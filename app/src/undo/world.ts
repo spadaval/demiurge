@@ -156,7 +156,7 @@ export function mainChangesSince(
           entries.value.some(
             ({ seq, records }) =>
               seq > base &&
-              records.some(({ collection }) => undoable(collection)),
+              records.some(({ collection, key }) => undoable(collection, key)),
           )
         )
           found++;
@@ -238,7 +238,6 @@ function planOf(
 ): Map<RecordName, RecordPlan> {
   const records = new Map<RecordName, RecordPlan>();
   for (const collection of LOGGED_COLLECTIONS) {
-    if (!undoable(collection)) continue;
     const keyed = (state: WorldState) =>
       new Map<string, unknown>(
         state[collection].map((record) => [
@@ -250,6 +249,7 @@ function planOf(
     if (collection === "annotations")
       passagesOf(was, is, then, now, keepAlternatives);
     for (const key of new Set([...is.keys(), ...was.keys()])) {
+      if (!undoable(collection, key)) continue;
       const current = is.get(key);
       const older = was.get(key);
       const next =
@@ -294,7 +294,8 @@ function passagesOf(
   }
 }
 
-function worldOf(live: WorldState): World {
+/** What `writesOf` needs to know of a world, when the plan names all it touches. */
+export function worldOf(live: WorldState): World {
   const story = storyFromRecords([...live.storyRecords]);
   if (story.isErr())
     throw new Halt<UndoError>({

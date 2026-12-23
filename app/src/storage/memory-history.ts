@@ -22,7 +22,14 @@ import {
   type WorldState,
 } from "./change-log";
 import { syncedKey } from "./internal";
-import type { EntryDetails, ReceivedEntries } from "./sync-store";
+import {
+  checkRebased,
+  documentsIn,
+  type EntryDetails,
+  type RebasedEntries,
+  type ReceivedEntries,
+  touchesOf,
+} from "./sync-store";
 import type { CollectionRecords } from "./types";
 import {
   cleanName,
@@ -305,6 +312,39 @@ export function createMemoryHistory() {
       line,
     }),
     receive,
+    /** Throws, having changed nothing, unless `rewrite` can take these. */
+    checkRewrite: (of: readonly HistoryEntry[]): void => {
+      for (const entry of of) checkRebased(entries[entry.seq - 1], entry);
+    },
+    /** Puts entries in place of the ones with their names. */
+    rewrite({ entries: rebased, about }: RebasedEntries): void {
+      for (const id of new Set(rebased.map(({ change }) => change))) {
+        const of = () => entries.filter(({ change }) => change === id);
+        const was = of();
+        for (const entry of rebased) {
+          if (entry.change !== id) continue;
+          entries[entry.seq - 1] = entry;
+          if (entry.kind !== "start") starts.delete(entry.seq);
+        }
+        const now = of();
+        const documents = documentsIn([...was, ...now]);
+        const documentOf = (key: string) => about[key] ?? documents.get(key);
+        const left = touchesOf(now, documentOf);
+        for (const subject of touchesOf(was, documentOf).keys())
+          if (!left.has(subject)) touches.get(subject)?.delete(id);
+        for (const [subject, last] of left) {
+          const held = [...(touches.get(subject) ?? [])];
+          touches.set(
+            subject,
+            new Map(
+              [...held.filter(([key]) => key !== id), [id, last] as const].sort(
+                ([, a], [, b]) => a - b,
+              ),
+            ),
+          );
+        }
+      }
+    },
     /** A world opened from the server: its log starts from `state`. */
     open(state: WorldState, as: string = device): void {
       device = as;
