@@ -187,7 +187,7 @@ function createNaming({ rows, documents }: Names) {
     if (value.kind === "candidate")
       return row("openQuestion", value.questionId);
     if (value.kind === "document")
-      return documents.get(textOf(value.id))?.title ?? "";
+      return documents.has(textOf(value.id)) ? document(textOf(value.id)) : "";
     return depth > 2 ? "" : row(value.kind, value.id);
   };
   const document = (id: string) => {

@@ -257,6 +257,68 @@ test("a paragraph shows its earlier wordings, from the caret", async () => {
   expect((await stored())[0]).toBe("The sea was wild.");
 });
 
+test("a renamed scene's history never shows the title its document was made with", async () => {
+  const scene = story.scenes.find((s) => s.documentId === SCENE);
+  const rename = async (title: string) =>
+    (
+      await saveStory(
+        storage,
+        {
+          ...story,
+          scenes: story.scenes.map((s) =>
+            s.id === scene?.id ? { ...s, title } : s,
+          ),
+        },
+        2000,
+      )
+    )._unsafeUnwrap();
+  await rename("The Landing");
+  // `beforeEach` changed the document's own title from "Arrival" to `SCENE`.
+  await open(`/history/${SCENE}`);
+  await until(() => rows().length === 3, "the list");
+  const leftover = () =>
+    [SCENE, "title now"].filter((title) =>
+      container.querySelector(".history-sheet")?.textContent?.includes(title),
+    );
+  expect(leftover()).toEqual([]);
+  for (const at of [0, 1, 2]) {
+    await choose(at);
+    expect(texts(".history-text-title")).toEqual([]);
+    expect(leftover()).toEqual([]);
+  }
+  // In Trash the scene still has its name, and its document that title.
+  await act(async () => {
+    await services.trash.remove({ kind: "scene", id: scene?.id ?? "" }, "it");
+  });
+  await until(
+    () => texts(".history-lede")[0]?.includes("in Trash") === true,
+    "Trash",
+  );
+  expect(texts(".history-sheet h1")).toEqual(["History of The Landing"]);
+  expect(texts(".history-text-title")).toEqual([]);
+  expect(leftover()).toEqual([]);
+});
+
+test("a draft's own title is part of its older texts", async () => {
+  await save([p("x", "Words.")], WRITER, "loose");
+  (
+    await storage.documents.save(
+      {
+        id: "loose",
+        title: "Renamed",
+        content: [p("x", "Words.")],
+        updatedAt: 1,
+      },
+      WRITER,
+    )
+  )._unsafeUnwrap();
+  await open("/history/loose");
+  await until(() => rows().length === 2, "the list");
+  expect(texts(".history-row-detail").join()).toContain("title now “Renamed”");
+  await choose(1);
+  expect(texts(".history-text-title")).toEqual(["loose"]);
+});
+
 test("Trash leads to the history of what is in it, and of what is deleted", async () => {
   await save([p("x", "Lost words.")], WRITER, "loose");
   (await storage.documents.delete("loose", { who: "app" }))._unsafeUnwrap();

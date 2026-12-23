@@ -55,6 +55,7 @@ import {
 } from "./environment";
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
+import { linkedName } from "./names";
 import type { SidebarStore } from "./sidebar";
 import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
@@ -301,9 +302,14 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       : null;
   };
 
-  const titleOf = (id: string) =>
-    workspace.documents.get().find((document) => document.id === id)?.title ||
-    "Untitled";
+  const titleOf = (id: string) => {
+    const state = bible.state.get();
+    return (
+      (state.kind === "ready" ? linkedName(state.story, id) : undefined) ||
+      workspace.documents.get().find((document) => document.id === id)?.title ||
+      "Untitled"
+    );
+  };
 
   const options: OpenUndoOptions = {
     ready,

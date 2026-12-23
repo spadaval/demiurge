@@ -6,6 +6,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync } from "neverthrow";
+import {
+  loadBehind,
+  loadMoment,
+  loadParagraph,
+  loadRows,
+} from "~/app/document-history";
 import { getPassagesController } from "~/app/passages-controller";
 import {
   beatsAnnotationId,
@@ -23,7 +29,7 @@ import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { brokenLinks, changesOf } from "~/test/change-log";
-import { undoChange } from "~/undo/undo";
+import { restoreMoment, undoChange } from "~/undo/undo";
 import { createStorageConnection } from "~/workspace/connection";
 import {
   type DocumentSession,
@@ -846,6 +852,113 @@ describe.each([
     expect(replies).toHaveLength(1);
     expect(page()).toBe(`${BEFORE}|[One.]`);
     expect(generator.active.get()).toBeNull();
+  });
+  /** `AI text: Regenerated AI text`, newest first, as History lists them. */
+  const listed = async () => {
+    await session.flush();
+    return (await loadRows(storage, DOC, true))._unsafeUnwrap().rows;
+  };
+  const inSegment = () => {
+    const [found] = live().flatMap((node) =>
+      node.type === "ai_segment" ? node.children : [],
+    );
+    if (!found) throw new Error("no AI text");
+    return found.id;
+  };
+  /** A paragraph's wordings, each with the request History opens for it. */
+  const wordings = async (block: string) => {
+    await session.flush();
+    const read = (await loadParagraph(storage, DOC, block))._unsafeUnwrap();
+    return Promise.all(
+      read.wordings.map(async ({ title, text, behind }) => {
+        const found = behind && (await loadBehind(storage, behind));
+        return [
+          title,
+          text,
+          found
+            ? found.match(
+                (r) => (r.kind === "request" ? r.record.id : r.kind),
+                (problem) => problem,
+              )
+            : null,
+        ];
+      }),
+    );
+  };
+
+  test("History tells a regeneration and a switch apart from other writing", async () => {
+    const first = await write("One.");
+    const one = inSegment();
+    // Not saved yet when the next is asked for.
+    type(" Mine.");
+    const other = await request("Colder.");
+    await again("Two.", other);
+    await show(0);
+    const rows = await listed();
+    expect(rows.map(({ who, title }) => `${who}: ${title}`)).toEqual([
+      "writer: Switched to another version of a passage",
+      "generation: Regenerated AI text",
+      "writer: Typing",
+      "generation: Wrote text",
+      "app: Updated",
+    ]);
+    expect(rows[1]).toMatchObject({
+      why: { request: other },
+      detail: "1 paragraph added, 1 removed, 1 word fewer",
+    });
+    const view = (
+      await loadMoment(storage, DOC, rows[1] as (typeof rows)[0], true)
+    )._unsafeUnwrap();
+    expect(view.blocks.map(({ text, mark }) => `${mark} ${text}`)).toEqual([
+      "same Mara crossed the flats.",
+      "same Night fell.",
+      "removed One. Mine.",
+      "added Two.",
+    ]);
+    expect(await wordings(one)).toEqual([
+      ["Switched to another version of a passage", "One. Mine.", null],
+      ["Regenerated AI text: taken out", null, null],
+      ["Typing", "One. Mine.", null],
+      ["Wrote text", "One.", first.requestId],
+    ]);
+  });
+
+  test("a version switched to after it was accepted leads to its own request", async () => {
+    const first = await write("One.");
+    const one = inSegment();
+    await again("Two.", await request("Colder."));
+    await show(0);
+    (await generator.accept(segment()))._unsafeUnwrap();
+    await show(1);
+    await show(0);
+    expect((await wordings(one))[0]).toEqual([
+      "Switched to another version of a passage",
+      "One.",
+      first.requestId,
+    ]);
+  });
+
+  test("an older text restored across a regeneration keeps its versions and request", async () => {
+    const first = await write("One.");
+    const other = await request("Colder.");
+    await again("Two.", other);
+    const restore = async (title: string) => {
+      const row = (await listed()).find((each) => each.title === title);
+      if (!row) throw new Error(`no ${title}`);
+      session.dispose();
+      (
+        await restoreMoment(storage, { document: DOC, entry: row.entry })
+      )._unsafeUnwrap();
+      await openIt();
+    };
+    await restore("Wrote text");
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+    expect(versions()).toBe("*One.*, Two.");
+    expect(await requestOf()).toBe(first.requestId);
+    await restore("Regenerated AI text");
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    expect(versions()).toBe("One., *Two.*");
+    expect(await requestOf()).toBe(other);
   });
 });
 

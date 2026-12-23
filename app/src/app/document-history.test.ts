@@ -54,7 +54,7 @@ function world() {
     )._unsafeUnwrap();
   const rows = async (limit?: number) =>
     (
-      await loadRows(storage, "d", limit === undefined ? {} : { limit })
+      await loadRows(storage, "d", true, limit === undefined ? {} : { limit })
     )._unsafeUnwrap();
   const moment = async (at = 0) => {
     const row = (await rows()).rows[at];
@@ -111,10 +111,16 @@ describe("the list of changes", () => {
       await write([p("a", `v${i}`)], { who: "agent", change: `c${i}` });
     const first = await rows(3);
     const second = (
-      await loadRows(storage, "d", { limit: 3, before: first.next as number })
+      await loadRows(storage, "d", true, {
+        limit: 3,
+        before: first.next as number,
+      })
     )._unsafeUnwrap();
     const third = (
-      await loadRows(storage, "d", { limit: 3, before: second.next as number })
+      await loadRows(storage, "d", true, {
+        limit: 3,
+        before: second.next as number,
+      })
     )._unsafeUnwrap();
     expect(
       [first, second, third].flatMap(({ rows }) => rows.map(({ key }) => key)),
@@ -217,6 +223,37 @@ describe("the text at a moment", () => {
     expect(deleted).toMatchObject([{ id: "d", title: "D" }]);
     await write([p("a", "Back")]);
     expect((await loadDeleted(storage))._unsafeUnwrap()).toEqual([]);
+  });
+
+  test("prose deleted with its scene is named as the scene was", async () => {
+    const { storage, write } = world();
+    const scene = {
+      id: "scene/s",
+      kind: "scene",
+      data: { id: "s", title: "The Landing", documentId: "d" },
+      updatedAt: 1,
+    };
+    (await storage.storyRecords.save(scene))._unsafeUnwrap();
+    await write([p("a", "One")], { who: "app" });
+    await write([p("a", "One")], { who: "app" }, { title: "Older" });
+    (
+      await storage.batch(
+        [
+          { kind: "deleteStoryRecord", id: "scene/s" },
+          { kind: "deleteDocument", id: "d" },
+        ],
+        { who: "app" },
+      )
+    )._unsafeUnwrap();
+    expect((await loadDeleted(storage))._unsafeUnwrap()).toMatchObject([
+      { id: "d", title: "The Landing" },
+    ]);
+    const { rows } = (await loadRows(storage, "d", true))._unsafeUnwrap();
+    expect(rows.map(({ detail }) => detail).join()).not.toContain("title");
+    for (const row of rows)
+      expect(
+        (await loadMoment(storage, "d", row, true))._unsafeUnwrap().title,
+      ).toBe("");
   });
 
   test("looking writes nothing", async () => {

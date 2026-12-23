@@ -16,6 +16,7 @@ import { type DeletedDocument, loadDeleted } from "./document-history";
 import type { DraftKey } from "./draft-key";
 import { describeCommandError, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
+import { useDocumentName } from "./names";
 import { historyTab, tabRoute } from "./tab-routes";
 import type {
   RemovalBlocker,
@@ -210,6 +211,7 @@ function HistoryLink({
 function DeletedWriting() {
   const { bible, workspace } = useServices();
   const documents = useStore(workspace.documents);
+  const nameOf = useDocumentName();
   const [found, setFound] = useState<readonly DeletedDocument[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
@@ -240,18 +242,17 @@ function DeletedWriting() {
         what they said, to read and copy.
       </p>
       <ul className="trash-list">
-        {found.map((document) => (
-          <li className="trash-row" key={document.id}>
-            <span className="trash-kind">
-              Deleted {DELETED.format(document.at)}
-            </span>
-            <span className="trash-title">{document.title || "Untitled"}</span>
-            <HistoryLink
-              documentId={document.id}
-              title={document.title || "Untitled"}
-            />
-          </li>
-        ))}
+        {found.map(({ id, title, at }) => {
+          // A scene or an article can outlast its prose, and still names it.
+          const name = nameOf(id) || title || "Untitled";
+          return (
+            <li className="trash-row" key={id}>
+              <span className="trash-kind">Deleted {DELETED.format(at)}</span>
+              <span className="trash-title">{name}</span>
+              <HistoryLink documentId={id} title={name} />
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

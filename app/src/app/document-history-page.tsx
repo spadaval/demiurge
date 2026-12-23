@@ -386,6 +386,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
   const { bible, history } = useServices();
   const { storage } = bible;
   const subject = useSubject(documentId);
+  const { loose } = subject;
   const tick = useFreshness(documentId);
   const [again, setAgain] = useState(0);
   const [pages, setPages] = useState(1);
@@ -410,6 +411,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
         const read = await loadRows(
           storage,
           documentId,
+          loose,
           next === null ? {} : { before: next },
         );
         if (!current) return;
@@ -439,7 +441,7 @@ function WholeHistory({ documentId }: { documentId: string }) {
     return () => {
       current = false;
     };
-  }, [storage, documentId, active, tick, pages, again]);
+  }, [storage, documentId, loose, active, tick, pages, again]);
 
   const ready = state.kind === "ready" ? state : null;
   const row = ready?.rows.find(({ changes }) => changes.includes(chosen ?? ""));

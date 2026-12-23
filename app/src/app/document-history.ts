@@ -261,8 +261,14 @@ const LIST = new Intl.ListFormat("en-GB", { type: "unit" });
 const many = (n: number, one: string) =>
   `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
 
-/** What changed in the prose, or null when nothing in it did. */
-function describeProse(parts: ReadonlyMap<string, PartChange>): string | null {
+/**
+ * What changed in the prose, or null when nothing in it did. `titled` is
+ * whether the document goes by its own title (`isTitled`).
+ */
+function describeProse(
+  parts: ReadonlyMap<string, PartChange>,
+  titled: boolean,
+): string | null {
   let [added, removed, changed, words] = [0, 0, 0, 0];
   for (const { part, before, after } of parts.values()) {
     if (!part.startsWith("block:")) continue;
@@ -289,7 +295,7 @@ function describeProse(parts: ReadonlyMap<string, PartChange>): string | null {
       : [`${many(Math.abs(words), "word")} ${words > 0 ? "more" : "fewer"}`]),
   ];
   const title = parts.get("title");
-  if (title?.after !== undefined && title.before !== undefined)
+  if (titled && title?.after !== undefined && title.before !== undefined)
     said.push(`title now “${String(title.after)}”`);
   if (said.length === 0 && parts.has("content")) said.push("text changed");
   if (said.length === 0 && movedIn(parts)) said.push("paragraphs moved");
@@ -317,10 +323,77 @@ const sameTyping = (newer: HistoryRow, older: HistoryRow) =>
   newer.version === older.version &&
   newer.startedAt - older.endedAt < BURST_IDLE_MS;
 
+/**
+ * Whether a change by a model put new AI text where there was some. The new
+ * text has a segment of its own, so another one goes.
+ */
+const regenerates = (
+  { who }: Pick<HistoryChange, "who">,
+  entries: readonly HistoryEntry[],
+) => {
+  if (who !== "generation") return false;
+  const segments = entries.flatMap(({ records }) =>
+    records
+      .filter(({ collection }) => collection === "documents")
+      .flatMap(({ parts }) => parts)
+      .filter(({ before, after }) => isSegment(before ?? after)),
+  );
+  const made = new Set(
+    segments.flatMap(({ part, before }) =>
+      before === undefined ? [part] : [],
+    ),
+  );
+  return segments.some(
+    ({ part, after }) => after === undefined && !made.has(part),
+  );
+};
+
+/** What a change is called, by what it wrote as well. */
+const titleOf = (change: HistoryChange, entries: readonly HistoryEntry[]) =>
+  regenerates(change, entries) ? "Regenerated AI text" : changeTitle(change);
+
+/** The name of the record whose prose a document was, if both went at once. */
+const ownerDeletedIn = (
+  entries: readonly HistoryEntry[],
+  document: string,
+): string | undefined => {
+  for (const { records } of entries)
+    for (const { collection, after, parts } of records) {
+      if (collection !== "storyRecords" || after !== null) continue;
+      const was = (field: string) =>
+        parts.find(({ part }) => part === `data:${field}`)?.before;
+      if (was("documentId") === document)
+        return String(was("title") ?? was("name") ?? "");
+    }
+  return undefined;
+};
+
+/**
+ * Whether a document goes by its own title. One that a scene or an article
+ * has goes by that record's name, and its title is only what it was made
+ * with: no one sees or edits it, and Restore leaves the name alone.
+ */
+async function isTitled(
+  storage: Read,
+  document: string,
+  loose: boolean,
+): Promise<boolean> {
+  if (!loose || (await orNull(storage.documents.load(document)))) return loose;
+  // Deleted, so only the log still knows whose it was.
+  const { changes } = await take(
+    storage.history.changes({ document, limit: 1 }),
+  );
+  const [last] = changes;
+  if (!last) return true;
+  const entries = await take(storage.history.entries(last.id, last.version));
+  return ownerDeletedIn(entries, document) === undefined;
+}
+
 async function rowOf(
   storage: Read,
   document: string,
   change: HistoryChange,
+  titled: boolean,
 ): Promise<{ row: HistoryRow; entries: HistoryEntry[] } | null> {
   const entries = await entriesOf(storage, document, change);
   const last = entries.at(-1);
@@ -337,7 +410,7 @@ async function rowOf(
     row: {
       key: change.id,
       changes: [change.id],
-      title: deleted ? "Deleted" : changeTitle(change),
+      title: deleted ? "Deleted" : titleOf(change, entries),
       who: change.who,
       why: change.why,
       startedAt: first.at,
@@ -345,7 +418,7 @@ async function rowOf(
       version: change.version,
       burst: change.burst,
       entry: { device: last.device, seq: last.seq },
-      detail: describeProse(fold(document, entries)),
+      detail: describeProse(fold(document, entries), titled),
       undoable: change.label !== null && OWN.has(change.label),
     },
   };
@@ -358,6 +431,8 @@ async function rowOf(
 export const loadRows = (
   storage: Read,
   document: string,
+  /** No scene or article has this document, so its title is its own. */
+  loose: boolean,
   options: { readonly before?: number; readonly limit?: number } = {},
 ): Promise<Result<HistoryRows, StorageError>> =>
   reading(async () => {
@@ -368,8 +443,9 @@ export const loadRows = (
         ...(options.before === undefined ? {} : { before: options.before }),
       }),
     );
+    const titled = await isTitled(storage, document, loose);
     const found = await Promise.all(
-      page.changes.map((change) => rowOf(storage, document, change)),
+      page.changes.map((change) => rowOf(storage, document, change, titled)),
     );
     const rows: HistoryRow[] = [];
     let entries: HistoryEntry[] = [];
@@ -386,7 +462,7 @@ export const loadRows = (
         ...newer,
         changes: [...newer.changes, ...each.row.changes],
         startedAt: each.row.startedAt,
-        detail: describeProse(fold(document, entries)),
+        detail: describeProse(fold(document, entries), titled),
       };
     }
     return { rows, next: page.next };
@@ -479,6 +555,7 @@ export interface ViewBlock {
 export type Now = "same" | "differs" | "gone";
 
 export interface MomentView {
+  /** Empty when the document goes by the name of its scene or article. */
   readonly title: string;
   readonly blocks: readonly ViewBlock[];
   /** The document didn't exist then: what shows is what was deleted. */
@@ -757,7 +834,7 @@ export const loadMoment = (
   document: string,
   /** A row, or where recording began. */
   at: HistoryRow | Beginning,
-  /** The document is its own record, so its title goes back with it. */
+  /** No scene or article has it, so its title is its own and goes back too. */
   loose: boolean,
 ): Promise<Result<MomentView, StorageError>> =>
   reading(async () => {
@@ -783,7 +860,9 @@ export const loadMoment = (
     const own = fold(document, entries);
     const then = splitRecord("documents", record);
     const now = current ? splitRecord("documents", current) : null;
-    const title = then.get("title") ?? own.get("title")?.before;
+    const title = (await isTitled(storage, document, loose))
+      ? (then.get("title") ?? own.get("title")?.before)
+      : undefined;
     return {
       title: typeof title === "string" ? title : "",
       deleted: record === null,
@@ -834,8 +913,8 @@ export type Behind =
       readonly change: string;
     }
   /**
-   * An alternative the writer switched to. The change that made it has the
-   * request, and is looked for only when it is asked for.
+   * An alternative the writer switched to, from before one named its request.
+   * The change that made it has it, and is looked for only when asked for.
    */
   | {
       readonly kind: "alternative";
@@ -886,7 +965,10 @@ async function switchedTo(
       const reading = then.get(`version:${branch}/${activeVersionId}`);
       if (!isObject(reading) || !isObject(reading.source)) continue;
       if (reading.source.kind !== "rewrite") continue;
-      const { model } = reading.source;
+      const { model, request } = reading.source;
+      // The change that made it may have made it from text already there, and
+      // names the request for the text it put beside that.
+      if (typeof request === "string") return { kind: "request", request };
       return {
         kind: "alternative",
         document,
@@ -1022,8 +1104,8 @@ export const loadParagraph = (
           before === undefined && change.burst !== null
             ? "First written"
             : text === null
-              ? `${changeTitle(change)}: taken out`
-              : changeTitle(change),
+              ? `${titleOf(change, entries)}: taken out`
+              : titleOf(change, entries),
         who: change.who,
         at: last.at,
         version: change.version,
@@ -1177,7 +1259,9 @@ export const loadDeleted = (
             const title = parts.find(({ part }) => part === "title")?.before;
             found.set(key, {
               id: key,
-              title: typeof title === "string" ? title : "",
+              title:
+                ownerDeletedIn(entries, key) ??
+                (typeof title === "string" ? title : ""),
               at,
             });
           }

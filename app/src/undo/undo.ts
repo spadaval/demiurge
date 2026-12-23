@@ -1219,8 +1219,8 @@ export function restoreMoment(
           const name = recordName("annotations", id);
           const record = world.records.get(name);
           if (record === undefined) return;
+          // Empty when there was no such record yet.
           const older = await partsAt(current, "annotations", id);
-          if (older.size === 0) return;
           const was = splitRecord("annotations", record);
           const changed = joinRecord("annotations", id, at, change(older, was));
           if (!sameRecord("annotations", record, changed))
@@ -1234,7 +1234,7 @@ export function restoreMoment(
         // AI text that comes back is waiting again, so its record says so too.
         for (const id of back)
           if (then.has(`children:${id}`))
-            await annotation(id, (older) => older);
+            await annotation(id, (older, was) => (older.size ? older : was));
         return next;
       },
     },

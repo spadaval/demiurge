@@ -394,7 +394,8 @@ test("undoes prose in an open scene, or says why it can't", async () => {
   ];
   (
     await storage.documents.save(
-      { ...scene, content, updatedAt: 2 },
+      // A scene is named by its record, whatever its document was called.
+      { ...scene, title: "Leftover", content, updatedAt: 2 },
       runOrigin(session, 1),
     )
   )._unsafeUnwrap();
