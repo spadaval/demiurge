@@ -725,6 +725,62 @@ describe.each([
       await agree(a, b);
       expect(await a.listed()).toEqual([[B1, "A"]]);
     });
+    test("deleted by both, where the text one had put back is listed", async () => {
+      const { a, b, agree } = await setUp(open);
+      await b.save(block("b1", "B"));
+      await b.sync();
+      const edit = await a.save(block("b1", "A"));
+      await a.sync();
+      await a.undo(edit);
+      await a.save(withoutDocument);
+      await b.sync();
+      await b.save(block("b1", "B2"));
+      await b.save(withoutDocument);
+      await b.sync();
+      await agree(a, b);
+      expect(await a.listed()).toEqual([[B1, "B", "B2"]]);
+    });
+    test("a text dismissed after both deleted it doesn't come back", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      // A keeps the document as B left it, and deletes it after all.
+      await a.save(block("b2", "A"));
+      await a.loses("before");
+      await a.save(withoutDocument);
+      const edit = await c.save(block("b1", "C"));
+      await c.sync();
+      // The edit was all that kept the document, so it goes with it.
+      await c.undo(edit);
+      expect((await c.world()).has("documents/d1")).toBe(false);
+      await c.sync();
+      await b.sync();
+      expect(await b.listed()).toContainEqual([B1, "B"]);
+      await dismiss(b, "block:b1");
+      await a.sync();
+      await agree(b, a, c);
+      expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
+    });
+    test("a passage deleted with what was typed in one of its alternatives", async () => {
+      const { a, b, agree } = await setUp(open);
+      await a.save(alternative("v2", "typed"));
+      await a.save(
+        passages("passage-branches:d1", (data) => {
+          data.branches = [];
+        }),
+      );
+      await a.sync();
+      await b.save(alternative("v2", "B"));
+      await b.sync();
+      await agree(a, b);
+      has(await a.says(), "B");
+      expect(await a.listed()).toEqual([
+        ["annotations/passage-branches:d1 branch:r1", "gone"],
+        ["annotations/passage-branches:d1 version:r1/v2", "typed"],
+      ]);
+    });
     test("put back by both, typed in and deleted again by one", async () => {
       const { a, b, agree } = await setUp(open);
       const deletion = await a.save(withoutDocument);

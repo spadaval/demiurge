@@ -340,7 +340,12 @@ function checkEnded(
       // they do, only the settled conflict itself can say it.
       const stands = placeOf(conflict, final);
       const replaced = !(stands && sameText(stands, text));
-      if (place && sameText(place, text) && replaced) continue;
+      // Someone who hadn't heard deleted the record it stood in, and so left
+      // the list as the only place that said it. A third may keep the record.
+      const deleted = (wrote.get(name) ?? []).some(
+        ({ entry, after }) => !known.has(entry) && after === undefined,
+      );
+      if (place && sameText(place, text) && (replaced || deleted)) continue;
       const again = (wrote.get(name) ?? []).some(({ entry, before, after }) => {
         const [was, is] = [says(before), says(after)];
         return (

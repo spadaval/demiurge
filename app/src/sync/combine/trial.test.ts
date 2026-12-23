@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { failureOf } from "./trial";
-import { reduce, type Step, stepsFrom } from "./trial-steps";
+import { DELETIONS, reduce, type Step, stepsFrom } from "./trial-steps";
 import { trials } from "./trials";
 
 // `bun scripts/combine-trial.ts` makes longer runs.
@@ -14,6 +14,19 @@ test("three devices agree after any run, and nothing written is lost", () => {
   expect(stats.conflicts).toBeGreaterThan(1000);
   expect(stats.refused).toBeGreaterThan(900);
   expect(stats.found).toBeGreaterThan(1300);
+}, 60_000);
+
+test("three devices lose nothing when they delete what others write in", () => {
+  // Each of these seeds fails with one of the faults that `mergeRecord`,
+  // `mergeCluster` or `rebase` had once: 12 is a text typed and deleted by the
+  // device that combines, 199 and 230 one that was undone before its document
+  // was found deleted, 276 one dismissed because it stood in a document that
+  // another device deleted, and 280 a document put back and deleted again.
+  trials({ from: 1, count: 300, length: 80, only: DELETIONS });
+  // Both typed in it and deleted it (515). A document only this device still
+  // had (1391). One dismissed before its device had pushed (1750).
+  for (const from of [515, 1391, 1750])
+    trials({ from, count: 1, length: 80, only: DELETIONS });
 }, 60_000);
 
 test("a conflict that was dismissed doesn't come back", () => {

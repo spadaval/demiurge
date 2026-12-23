@@ -143,7 +143,7 @@ export function combineTexts(
   agreed: Texts,
   server: Texts,
   local: Texts,
-  /** What the merge left in place. */
+  /** What the merge left in place, or null where the record is gone. */
   place: Text | null,
   /**
    * One side deleted what the text is in. The text itself may be as it was,
@@ -183,8 +183,8 @@ export function combineTexts(
     keys.has(key) &&
     (!was.has(key) ||
       // A listed text that was taken was put there anew, whatever the other
-      // device did with the list.
-      (key === keyOf(side.place) && moved(side)));
+      // device did with the list. Not so where all that was in place is gone.
+      (place !== null && key === keyOf(side.place) && moved(side)));
   return [...texts]
     .filter(
       ([key]) =>

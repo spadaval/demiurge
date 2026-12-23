@@ -26,7 +26,6 @@ import {
 import {
   clusterOf,
   clustersChanged,
-  inCommon,
   mergeCluster,
   namesByCluster,
   noteDeleted,
@@ -143,9 +142,6 @@ export function rebase(
     return { ...entry, records };
   });
   const found = [...conflicts.values()].flat();
-  const inView = new Map(world);
-  for (const conflict of found)
-    inView.set(conflictName(conflict), conflictRecord(conflict, 0));
   return {
     entries: rebased,
     world,
@@ -167,10 +163,9 @@ export function rebase(
     outlived: stillHeld(
       server,
       world,
-      new Map([
-        ...agreed,
-        ...inCommon(deleted.server, inView, agreed, outlived),
-      ]),
+      // What the server said last of a record is in common from now on: once
+      // combined, this device has all of it in view, in place or listed.
+      new Map([...agreed, ...deleted.server]),
       outlived,
     ),
   };
