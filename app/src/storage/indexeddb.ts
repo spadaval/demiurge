@@ -21,6 +21,23 @@ import {
   type Touched,
 } from "./indexeddb-history";
 import {
+  beginSync,
+  createSync,
+  openSynced,
+  readAgreed,
+  readDetails,
+  readPlace,
+  readRange,
+  readRevisions,
+  readSyncState,
+  renameDevice,
+  SYNC_STORES,
+  SYNC_WRITE_STORES,
+  type SyncStoreName,
+  type WriteRecord,
+  writeSync,
+} from "./indexeddb-sync";
+import {
   batchContext,
   type FailureContext,
   failure,
@@ -34,6 +51,7 @@ import {
   type RevisionState,
   type RevisionStorage,
 } from "./revisions";
+import { SyncMoved, type SyncMovedError } from "./sync-store";
 import {
   type AgentRecordCollection,
   type AnnotationCollection,
@@ -75,8 +93,9 @@ import {
  * 10: story trees (`treeRecords`).
  * 11: the change log (`indexeddb-history.ts`), which starts from what the
  * world holds. Earlier builds would write without recording it.
+ * 12: what sync keeps (`indexeddb-sync.ts`), empty until a world syncs.
  */
-export const DB_VERSION = 11;
+export const DB_VERSION = 12;
 const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
@@ -104,6 +123,7 @@ const TOMBSTONES = "tombstones";
 
 type StoreName =
   | HistoryStoreName
+  | SyncStoreName
   | typeof REVISIONS
   | typeof OBJECTS
   | CollectionName
@@ -150,6 +170,14 @@ function putTombstone(
     deletedAt,
   } satisfies TombstoneRecord);
 }
+
+const writeRecord: WriteRecord = (
+  tx,
+  { collection, key, record, deletedAt },
+) =>
+  record === null
+    ? putTombstone(tx, collection, key, deletedAt)
+    : putLive(tx, collection, key, record);
 
 /**
  * Moves a database from `oldVersion` to `newVersion` by running each step in
@@ -224,6 +252,7 @@ export function upgrade(
       throw Error("The change log requires the upgrade transaction");
     createHistory(db, transaction, oldVersion === 0, device);
   }
+  if (step(12)) createSync(db);
 }
 
 export interface IndexedDbStorageOptions {
@@ -416,6 +445,13 @@ function transact<T>(
   });
 }
 
+/** Tells the old Versions screen that the working copy has changed. */
+function putWorkingToken(tx: IDBTransaction): void {
+  // Ordinary saves also work on HTTP origins without randomUUID.
+  const token = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  tx.objectStore(REVISIONS).put(token, "working");
+}
+
 function createAdapter(db: IDBDatabase): StorageAdapter {
   // Values read back are trusted to have the shape this module wrote; the
   // schema is versioned by DB_VERSION and moved forward only by `upgrade`.
@@ -432,11 +468,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         writing ? [...stores, REVISIONS] : stores,
         mode,
         (tx, abort) => {
-          if (writing) {
-            // Ordinary saves also work on HTTP origins without randomUUID.
-            const token = crypto.getRandomValues(new Uint32Array(4)).join("-");
-            tx.objectStore(REVISIONS).put(token, "working");
-          }
+          if (writing) putWorkingToken(tx);
           return issue(tx, abort);
         },
       ),
@@ -475,6 +507,41 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       [REVISIONS, ...HISTORY_STORES],
       "readonly",
       read,
+    );
+  }
+
+  /** Reads what sync keeps in one step. */
+  function readSync<T>(
+    read: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError> {
+    return runIn(
+      { operation: "list" },
+      [REVISIONS, ...HISTORY_STORES, ...SYNC_STORES],
+      "readonly",
+      read,
+    );
+  }
+
+  /** One write of sync's, which the change log doesn't record. */
+  function writeForSync<T>(
+    /** Whether it can change the world's own records. */
+    changes: boolean,
+    write: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError | SyncMovedError> {
+    return ResultAsync.fromPromise(
+      transact(
+        db,
+        [...SYNC_WRITE_STORES, TOMBSTONES],
+        "readwrite",
+        (tx, abort) => {
+          if (changes) putWorkingToken(tx);
+          return write(tx, abort);
+        },
+      ),
+      (cause) =>
+        cause instanceof SyncMoved
+          ? { kind: "sync_moved" }
+          : failure({ operation: "save" }, cause),
     );
   }
 
@@ -905,6 +972,22 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       worldAt: (options = {}) => readHistory(readWorldAt(options)),
       recordAt: (entry, collection, key) =>
         readHistory(readRecordAt(entry, collection, key)),
+    },
+    sync: {
+      state: () => readSync(readSyncState),
+      place: () => readSync(readPlace),
+      begin: (token, name) => writeForSync(false, beginSync(token, name)),
+      open: (options) => writeForSync(true, openSynced(options, writeRecord)),
+      write: (write) =>
+        writeForSync(
+          (write.live?.records.length ?? 0) > 0,
+          writeSync(write, writeRecord),
+        ),
+      rename: (options) => writeForSync(false, renameDevice(options)),
+      agreed: (keys) => readSync(readAgreed(keys)),
+      details: (entries) => readSync(readDetails(entries)),
+      revisions: () => readSync(readRevisions),
+      entries: (range) => readSync(readRange(range)),
     },
     close: () => db.close(),
   };

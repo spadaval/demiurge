@@ -1,5 +1,6 @@
 import type { ResultAsync } from "neverthrow";
 import type { ChangeOrigin, HistoryReader } from "./change-log";
+import type { SyncStore } from "./sync-store";
 
 /**
  * Any value that survives a JSON round trip. Document content is stored as
@@ -258,9 +259,9 @@ export interface StoredRequest {
  * example repeated block IDs) and the editor repaired it; the snapshot keeps
  * the original before the repaired version replaces it.
  *
- * `sync_conflict`: sync took another device's newer revision (or delete) of
- * a document edited here since it last synced; the snapshot keeps the local
- * prose it replaced (`src/sync/client.ts`).
+ * `sync_conflict`: an earlier sync design kept the local prose of a document
+ * that another device had changed too. Nothing writes it now; world files that
+ * hold one still open.
  */
 export type SnapshotReason =
   | "accepted_ai_change"
@@ -520,6 +521,8 @@ export interface StorageAdapter {
    * no entry.
    */
   readonly history: HistoryReader;
+  /** What sync keeps, and the write for what it brings (`src/sync/`). */
+  readonly sync: SyncStore;
   /** Releases the store. Later operations fail with a `StorageFailure`. */
   close(): void;
 }

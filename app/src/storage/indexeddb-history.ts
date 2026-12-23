@@ -12,8 +12,15 @@
  *                      entry of the change that touched the subject
  *     historyStates    [device, seq, collection, key]: each record of a start
  *
- * Every key begins with the device, so entries of another device could be
- * kept beside these without a place in their order.
+ * Every key begins with the device, so entries of other devices are kept beside
+ * these without a place in their order (`indexeddb-sync.ts`). The readers here
+ * list only this device's log. If a copied profile made it take a new ID, the
+ * earlier part of that log is still under the old one: "log" then has a `line`,
+ * and `lineSpans` says which `seq` is where. Changes, touches and starts are
+ * kept under the newest ID for the whole of it.
+ *
+ * ["start", device, version, 0] is a start without an entry: the records a
+ * world opened from the server began with here.
  */
 import {
   APP_ORIGIN,
@@ -31,9 +38,12 @@ import {
   type HistoryQuery,
   isLinked,
   type KnownVersion,
+  type LineSpan,
+  type LineStep,
   type LinkChange,
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
+  lineSpans,
   planCheckout,
   type RecordChange,
   recordSubject,
@@ -53,11 +63,11 @@ import type {
 } from "./types";
 
 export const REVISIONS = "revisions";
-const META = "historyMeta";
-const ENTRIES = "historyEntries";
-const CHANGES = "historyChanges";
-const TOUCHES = "historyTouches";
-const STATES = "historyStates";
+export const META = "historyMeta";
+export const ENTRIES = "historyEntries";
+export const CHANGES = "historyChanges";
+export const TOUCHES = "historyTouches";
+export const STATES = "historyStates";
 export const HISTORY_STORES = [
   META,
   ENTRIES,
@@ -67,21 +77,23 @@ export const HISTORY_STORES = [
 ] as const;
 export type HistoryStoreName = (typeof HISTORY_STORES)[number];
 
-const BY_CHANGE = "byChange";
+export const BY_CHANGE = "byChange";
 const BY_LAST = "byLast";
 
-interface LogRow {
+export interface LogRow {
   readonly device: string;
   readonly next: number;
+  /** Earlier parts of this log, under IDs it gave up (`LineStep`). */
+  readonly line?: readonly LineStep[];
 }
-interface TouchRow {
+export interface TouchRow {
   readonly device: string;
   readonly version: string;
   readonly subject: string;
   readonly change: string;
   readonly last: number;
 }
-interface StateRow {
+export interface StateRow {
   readonly collection: LoggedCollectionName;
   readonly record: CollectionRecords[LoggedCollectionName];
 }
@@ -89,14 +101,18 @@ interface StateRow {
 export type Abort = (cause: unknown) => void;
 
 /** Every key that begins with `prefix`: arrays sort after other values. */
-const within = (...prefix: IDBValidKey[]) =>
+export const within = (...prefix: IDBValidKey[]) =>
   IDBKeyRange.bound(prefix, [...prefix, []]);
 
 /**
  * Runs `work` when `request` succeeds. What it throws rolls the transaction
  * back with that cause, where the browser would only say it was aborted.
  */
-const then = (request: IDBRequest, abort: Abort, work: () => void) => {
+export const onSuccess = (
+  request: IDBRequest,
+  abort: Abort,
+  work: () => void,
+) => {
   request.onsuccess = () => {
     try {
       work();
@@ -107,14 +123,14 @@ const then = (request: IDBRequest, abort: Abort, work: () => void) => {
 };
 
 /** Calls `work` once every request in `requests` has succeeded. */
-const whenAll = (
+export const whenAll = (
   requests: readonly IDBRequest[],
   abort: Abort,
   work: () => void,
 ) => {
   // A transaction's requests succeed in the order they were made.
   const last = requests.at(-1);
-  if (last) then(last, abort, work);
+  if (last) onSuccess(last, abort, work);
 };
 
 export const readState = (tx: IDBTransaction) => {
@@ -133,7 +149,7 @@ export const readState = (tx: IDBTransaction) => {
 };
 
 type Refs = Pick<RevisionState, "captured" | "catalog"> | undefined;
-const activeVersion = (refs: Refs) => refs?.catalog.active ?? "main";
+export const activeVersion = (refs: Refs) => refs?.catalog.active ?? "main";
 const headOf = (refs: Refs) =>
   refs?.catalog.drafts.find(({ id }) => id === activeVersion(refs))?.head ??
   null;
@@ -180,7 +196,7 @@ function add(
         change: change.id,
         last: seq,
       } satisfies TouchRow);
-    tx.objectStore(META).put({ device, next: seq + 1 } satisfies LogRow, "log");
+    tx.objectStore(META).put({ ...log, next: seq + 1 } satisfies LogRow, "log");
     if (!state) return;
     tx.objectStore(META).put(true, ["start", device, version, seq]);
     const states = tx.objectStore(STATES);
@@ -195,7 +211,7 @@ function add(
   };
   if (origin.change !== undefined) {
     const named = changes.get([device, version, origin.change]);
-    then(named, abort, () => write({ named: named.result }));
+    onSuccess(named, abort, () => write({ named: named.result }));
   } else if (origin.burst !== undefined) {
     const latest = touches
       .index(BY_LAST)
@@ -203,11 +219,11 @@ function add(
         within(device, version, documentSubject(origin.burst.document)),
         "prev",
       );
-    then(latest, abort, () => {
+    onSuccess(latest, abort, () => {
       const touch = latest.result?.value as TouchRow | undefined;
       if (touch === undefined) return write({});
       const change = changes.get([device, version, touch.change]);
-      then(change, abort, () => write({ latest: change.result }));
+      onSuccess(change, abort, () => write({ latest: change.result }));
     });
   } else write({});
 }
@@ -450,16 +466,55 @@ export function recordCheckout(
 
 // ------------------------------------------------------------------ Reading
 
+/** The ID entry `seq` of this device's log is under. */
+const deviceAt = (spans: readonly LineSpan[], seq: number): string =>
+  (spans.find(({ last }) => seq <= last) as LineSpan).device;
+
+/** Requests entries after `after`, up to `last`, from wherever they are. */
+const getSpans = (
+  tx: IDBTransaction,
+  spans: readonly LineSpan[],
+  after: number,
+  last: number = Number.POSITIVE_INFINITY,
+  limit?: number,
+): IDBRequest[] =>
+  spans
+    .map(({ device, ...span }) => ({
+      device,
+      first: Math.max(after + 1, span.first),
+      last: Math.min(last, span.last),
+    }))
+    // IndexedDB refuses an empty range.
+    .filter((span) => span.first <= span.last)
+    .map((span) =>
+      tx
+        .objectStore(ENTRIES)
+        .getAll(
+          IDBKeyRange.bound(
+            [span.device, span.first],
+            [span.device, span.last],
+          ),
+          limit,
+        ),
+    );
+
+const joined = (requests: readonly IDBRequest[]): HistoryEntry[] =>
+  requests.flatMap(({ result }) => result as HistoryEntry[]);
+
 /** What a read of the log needs first: the device, and the active version. */
 function open(
   tx: IDBTransaction,
   abort: Abort,
-  work: (device: string, active: string) => void,
+  work: (device: string, active: string, spans: LineSpan[]) => void,
 ): void {
   const log = tx.objectStore(META).get("log");
   const refs = tx.objectStore(REVISIONS).get("refs");
   whenAll([log, refs], abort, () =>
-    work((log.result as LogRow).device, activeVersion(refs.result)),
+    work(
+      (log.result as LogRow).device,
+      activeVersion(refs.result),
+      lineSpans(log.result as LogRow),
+    ),
   );
 }
 
@@ -485,7 +540,7 @@ export const readChanges =
           "prev",
         );
       let last = 0;
-      then(cursor, abort, () => {
+      onSuccess(cursor, abort, () => {
         if (!cursor.result) return;
         const touch = cursor.result.value as TouchRow;
         if (found.length === limit) {
@@ -504,17 +559,39 @@ export const readChanges =
     return () => ({ changes: found.map(({ result }) => result), next });
   };
 
+/** Requests a change's entries, under every ID this device's log has had. */
+const getChange = (
+  tx: IDBTransaction,
+  spans: readonly LineSpan[],
+  version: string,
+  change: string,
+): (() => HistoryEntry[]) => {
+  const found = spans.map(
+    (span) =>
+      [
+        span,
+        tx
+          .objectStore(ENTRIES)
+          .index(BY_CHANGE)
+          .getAll([span.device, version, change]),
+      ] as const,
+  );
+  return () =>
+    found.flatMap(([{ first, last }, { result }]) =>
+      (result as HistoryEntry[]).filter(
+        ({ seq }) => seq >= first && seq <= last,
+      ),
+    );
+};
+
 export const readEntries =
   (change: string, version?: string): Read<HistoryEntry[]> =>
   (tx, abort) => {
-    let found: IDBRequest | undefined;
-    open(tx, abort, (device, active) => {
-      found = tx
-        .objectStore(ENTRIES)
-        .index(BY_CHANGE)
-        .getAll([device, version ?? active, change]);
+    let found: (() => HistoryEntry[]) | undefined;
+    open(tx, abort, (_, active, spans) => {
+      found = getChange(tx, spans, version ?? active, change);
     });
-    return () => found?.result ?? [];
+    return () => found?.() ?? [];
   };
 
 export const readLog =
@@ -526,22 +603,27 @@ export const readLog =
     limit?: number;
   } = {}): Read<HistoryEntry[]> =>
   (tx, abort) => {
-    let found: IDBRequest | undefined;
-    open(tx, abort, (device) => {
-      found = tx
-        .objectStore(ENTRIES)
-        .getAll(IDBKeyRange.bound([device, after], [device, []], true), limit);
+    let found: IDBRequest[] = [];
+    open(tx, abort, (_, __, spans) => {
+      found = getSpans(tx, spans, after, undefined, limit);
     });
-    return () => found?.result ?? [];
+    return () => joined(found).slice(0, limit);
   };
 
 export const readStarts = (): Read<HistoryEntry[]> => (tx, abort) => {
   const found: IDBRequest[] = [];
-  open(tx, abort, (device) => {
+  open(tx, abort, (device, _, spans) => {
     const keys = tx.objectStore(META).getAllKeys(within("start", device));
-    then(keys, abort, () => {
-      for (const key of keys.result as [string, string, string, number][])
-        found.push(tx.objectStore(ENTRIES).get([device, key[3]]));
+    onSuccess(keys, abort, () => {
+      // A world opened from the server started without an entry.
+      for (const [, , , seq] of keys.result as [
+        string,
+        string,
+        string,
+        number,
+      ][])
+        if (seq > 0)
+          found.push(tx.objectStore(ENTRIES).get([deviceAt(spans, seq), seq]));
     });
   });
   return () =>
@@ -561,7 +643,7 @@ function findStart(
   const cursor = tx
     .objectStore(META)
     .openKeyCursor(IDBKeyRange.bound(from, [...from, seq ?? []]), "prev");
-  then(cursor, abort, () => {
+  onSuccess(cursor, abort, () => {
     if (cursor.result) work((cursor.result.key as number[])[3] as number);
   });
 }
@@ -572,20 +654,16 @@ export const readWorldAt =
     readonly seq?: number;
   }): Read<WorldState | null> =>
   (tx, abort) => {
-    let found: { states: IDBRequest; entries: IDBRequest } | undefined;
+    let found: { states: IDBRequest; entries: IDBRequest[] } | undefined;
     let version = options.version;
-    open(tx, abort, (device, active) => {
+    open(tx, abort, (device, active, spans) => {
       version ??= active;
       findStart(tx, abort, [device, version, options.seq], (start) => {
         found = {
-          states: tx.objectStore(STATES).getAll(within(device, start)),
-          // The start is among them: it changes nothing, and leaving it out
-          // would make an empty range, which IndexedDB refuses.
-          entries: tx
-            .objectStore(ENTRIES)
-            .getAll(
-              IDBKeyRange.bound([device, start], [device, options.seq ?? []]),
-            ),
+          states: tx
+            .objectStore(STATES)
+            .getAll(within(deviceAt(spans, start), start)),
+          entries: getSpans(tx, spans, start, options.seq),
         };
       });
     });
@@ -597,7 +675,7 @@ export const readWorldAt =
       for (const { collection, record } of found.states.result as StateRow[])
         state[collection]?.push(record);
       const replay = createReplay(state as unknown as WorldState);
-      for (const entry of found.entries.result as HistoryEntry[])
+      for (const entry of joined(found.entries))
         if (entry.version === version) replay.apply(entry);
       return replay.state();
     };
@@ -612,16 +690,24 @@ export const readRecordAt =
   (tx, abort) => {
     let state: IDBRequest | undefined;
     let start = 0;
-    const found: IDBRequest[] = [];
+    const found: (() => HistoryEntry[])[] = [];
     const { device, seq } = ref;
     const at = tx.objectStore(ENTRIES).get([device, seq]);
-    then(at, abort, () => {
+    const log = tx.objectStore(META).get("log");
+    whenAll([at, log], abort, () => {
       const entry = at.result as HistoryEntry | undefined;
       if (!entry) return;
       const { version } = entry;
+      // Under an ID other than this device's own, a log is all in one place.
+      const spans =
+        device === (log.result as LogRow).device
+          ? lineSpans(log.result as LogRow)
+          : lineSpans({ device });
       findStart(tx, abort, [device, version, seq], (from) => {
         start = from;
-        state = tx.objectStore(STATES).get([device, start, collection, key]);
+        state = tx
+          .objectStore(STATES)
+          .get([deviceAt(spans, start), start, collection, key]);
         const touches = tx
           .objectStore(TOUCHES)
           .index(BY_LAST)
@@ -631,20 +717,15 @@ export const readRecordAt =
               [device, version, recordSubject(collection, key), []],
             ),
           );
-        then(touches, abort, () => {
+        onSuccess(touches, abort, () => {
           for (const { change } of touches.result as TouchRow[])
-            found.push(
-              tx
-                .objectStore(ENTRIES)
-                .index(BY_CHANGE)
-                .getAll([device, version, change]),
-            );
+            found.push(getChange(tx, spans, version, change));
         });
       });
     });
     return () => {
       const entries = found
-        .flatMap(({ result }) => result as HistoryEntry[])
+        .flatMap((read) => read())
         .filter((entry) => entry.seq > start && entry.seq <= seq)
         .sort((a, b) => a.seq - b.seq);
       return replayRecord(

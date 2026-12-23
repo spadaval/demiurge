@@ -6,6 +6,7 @@
  */
 
 import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
+import { canonicalJson } from "../storage/canonical";
 import { failure } from "../storage/internal";
 import { createCommandQueue } from "../storage/queue";
 import type {
@@ -15,7 +16,6 @@ import type {
   StorageError,
   StoredTreeRecord,
 } from "../storage/types";
-import { canonicalJson } from "../sync/state";
 import {
   branchOf,
   type LabelData,

@@ -42,7 +42,9 @@ import {
   type Result,
   ResultAsync,
 } from "neverthrow";
+import { hashRecord } from "../storage/canonical";
 import { failure } from "../storage/internal";
+import { MAX_KEY_LENGTH } from "../storage/limits";
 import { rootStorage } from "../storage/origin";
 import { createCommandQueue } from "../storage/queue";
 import type {
@@ -54,8 +56,6 @@ import type {
   StoredDocument,
   StoredStoryRecord,
 } from "../storage/types";
-import { MAX_KEY_LENGTH } from "../sync/protocol";
-import { hashRecord } from "../sync/state";
 import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,

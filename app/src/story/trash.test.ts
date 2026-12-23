@@ -873,11 +873,9 @@ test("a Trash backup refuses a downgrade and validates marker identities", async
   const records = (await storage.dump())._unsafeUnwrap();
   const marker = records.storyRecords.find((r) => r.kind === "trash");
   if (!marker) throw Error("Missing marker");
-  const { checkRecordKey } = await import("../sync/protocol");
+  const { checkStoredRecord } = await import("../storage/world-file");
   expect(marker.id).toBe("trash/scene/arrival");
-  expect(checkRecordKey("storyRecords", marker.id, marker, "").isOk()).toBe(
-    true,
-  );
+  expect(checkStoredRecord("storyRecords", marker).isOk()).toBe(true);
   const file = JSON.parse((await exportWorld(storage))._unsafeUnwrap());
   expect(file.version).toBe(5);
   for (const version of [3, 4])
@@ -897,9 +895,7 @@ test("a Trash backup refuses a downgrade and validates marker identities", async
       records: { ...records, storyRecords: [record] },
     });
     expect(parseWorldFile(text).isErr()).toBe(true);
-    expect(checkRecordKey("storyRecords", record.id, record, "").isErr()).toBe(
-      true,
-    );
+    expect(checkStoredRecord("storyRecords", record).isErr()).toBe(true);
   }
 });
 

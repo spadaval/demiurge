@@ -1,7 +1,7 @@
 /** Device-local identities and names, deliberately outside versioned world data. */
 import { ResultAsync } from "neverthrow";
-import { WORLD_ID_PATTERN } from "~/sync/protocol";
 import { failure } from "./internal";
+import { WORLD_ID_PATTERN } from "./limits";
 import type { StorageFailure, StorageOperation } from "./types";
 
 // Outside the worldcrafter-<id> namespace: no world ID can name this database.
