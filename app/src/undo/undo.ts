@@ -66,7 +66,7 @@ import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
-import { idsIn, missingBlocks, type PartMap, readingsBack } from "./passages";
+import { idsIn, missingIn, type PartMap, readingsBack } from "./passages";
 import {
   changedRecords,
   isListPart,
@@ -581,11 +581,6 @@ interface Passages {
   readonly missing: ReadonlySet<string>;
 }
 
-const missingIn = (branches: unknown, document: unknown) =>
-  missingBlocks(
-    splitRecord("annotations", branches),
-    splitRecord("documents", document),
-  );
 /** Each passage and block once: another passage may miss the same block. */
 const named = (missing: ReadonlyMap<string, readonly string[]>) =>
   [...missing].flatMap(([branch, ids]) => ids.map((id) => `${branch}/${id}`));

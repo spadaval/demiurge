@@ -30,7 +30,7 @@ import type {
   StoredAgentRecord,
 } from "../storage/types";
 import type { StoryRecordChange } from "../story/store";
-import type { StoryToolResult } from "../story/tools";
+import type { ShownProse, StoryToolResult } from "../story/tools";
 import type { AgentScope, ContextPacket } from "./context";
 import { AGENT_ROLES, type AgentRole } from "./profiles";
 
@@ -82,6 +82,8 @@ export type AgentRun = {
 export type AgentSession = {
   /** Union of identities read by tools in this conversation. Missing on older logs. */
   toolSources?: string[];
+  /** What it was last shown of each document it read, by document ID. */
+  shownProse?: Record<string, ShownProse>;
   /** Absent on v1 sessions from before atomic tool completion. */
   mode?: "execute";
   /** Matches the current tool step only. Never infer this on legacy resume. */
@@ -270,6 +272,8 @@ export function readSession(
       !data.toolSources.every((s) => typeof s === "string"))
   )
     return invalid("invalid tool sources");
+  if (data.shownProse !== undefined && !isObject(data.shownProse))
+    return invalid("invalid shown prose");
   if (!NEXT_MOVES.includes(data.next)) {
     return invalid(`unknown next move ${String(data.next)}`);
   }

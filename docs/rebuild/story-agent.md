@@ -6,7 +6,7 @@ The app runs its own tool-calling loop between a model and the story bible (`app
 
 A session has a role and a scope, fixed when it starts, and a system prompt, model and sampler the writer can change.
 
-- **Role.** `plan` is structural work and talk: outlining, reworking, weighing open questions. It offers every story tool by default. `prose` is drafting a scene, and offers no tools by default. Each role is bound to its own backend profile and sampler (`ProfileBindings` in `profiles.ts`), so planning can go to a reasoning model and drafting to a finetune or a local model. A binding can narrow or widen its tools (`all`, `queries`, `none`) and can stream. Bindings are browser configuration like the backend profile: the runner is given them, and a session records only its role, so no API key is stored.
+- **Role.** `plan` is structural work and talk: outlining, reworking, weighing open questions. It offers every story tool by default, and the two that read and edit prose ([Editing prose](#editing-prose)). `prose` is drafting a scene, and offers no tools by default. Each role is bound to its own backend profile and sampler (`ProfileBindings` in `profiles.ts`), so planning can go to a reasoning model and drafting to a finetune or a local model. A binding can narrow or widen its tools (`all`, `queries`, `none`) and can stream. Bindings are browser configuration like the backend profile: the runner is given them, and a session records only its role, so no API key is stored.
 - **Scope.** The whole story, one scene, or one bible record (`drive:keep-light`). A scope the bible doesn't have is refused when the session starts.
 - **History.** A session can start with a conversation already under way (`history`: writer and model turns without packets), as a talk page that the model raised does.
 - **System prompt, model and sampler.** A session starts with its profile's defaults for the role (`defaults.ts`: what the writer saved as "Profile default", else the built-in prompt, the profile's model and no sampler of its own). `configure` changes any of them for the session's next model calls and keeps the change on the session record. The session's model replaces its profile's, on the profile's server; its sampler is laid over its binding's. Earlier steps keep the requests they sent. The built-in default for `plan` is `.agents/skills/story-sketch/craft.md` word for word, then that skill's mechanics rewritten for the tools; a test fails when craft.md changes and the copy in `prompt.ts` doesn't. The default for `prose` is drafting guidance drawn from the skill's "Writing a scene".
@@ -35,6 +35,27 @@ Older unanswered edits may have committed without their log. Even a step stopped
 
 `replayModel` answers with a log's recorded responses and refuses a request that differs from the recorded one. Replay on a separate copy of the starting world to compare the results.
 
+## Editing prose
+
+Asked for a change to the text, the agent makes it. There is no accept step: the line under its turn undoes everything the message led to, and a mark stands beside each paragraph it wrote (`history.md`, "The agent's mark").
+
+| Tool | What it does |
+|---|---|
+| `readProse` | Gives a scene's text, or an article's that has some, one block to a line with its ID (the `addressable` projection). With the document open, it gives what the editor holds, unsaved typing included. |
+| `editProse` | Replaces, inserts and deletes blocks of one scene or article by ID. One call applies whole or not at all. |
+
+They live in `agent/prose-tools.ts`, apart from `STORY_TOOLS`, so proposals and bookkeeping never have them. A binding that allows only queries has `readProse` alone. "Ask before edits" covers `editProse` as it does any edit.
+
+**What can't be reached.** Neither tool gives the Scratchpad, anything in Trash, or a passage alternative that isn't on the page. A scene or article without prose is refused: starting one is the writer's. Writer notes (`[[ ]]`) are cut from what is read. Replacing a block keeps its notes in place, deleting one leaves its notes behind, and new text can't contain one.
+
+**Text that changed.** The session keeps a hash of each block as it was last shown (`shownProse`). An edit is refused with `changed` if a block it names says something else now, or if other text now stands where an insert would go. The agent is told which blocks, and can read again and retry. Its own edits count as read. An edit is also refused with `busy` while text is generating in the document or its typing can't be saved.
+
+**Only when asked.** The prompt and the tool's description say when prose may be changed. As a check on that, `editProse` must quote the words of the writer's latest message that ask for it, and a quote that isn't there is refused with `not_asked`. The check can't judge what the words mean: a model that quotes a question as if it were a request gets through, and Undo is the answer to that.
+
+**What an edit keeps** (`content/block-edits.ts`). Old and new text are compared word by word. Words in both keep their marks and links, new words take the marks they stand among, and a block keeps its ID and type. An edit builds the new content from the old rather than by editor commands, so it can't duplicate a paragraph at an AI segment's edge. Inside an AI segment the paragraph stays in it; elsewhere an edit never makes one. Beats and alternatives follow the edit: a new paragraph takes the beat and joins the reading of the one it is put after, and a deleted one leaves it. A passage whose text is all deleted closes, as it does when older text is put back (`undo/passages.ts`): with no text on the page, there is no place to put another version. The agent is told so, and Undo brings the passage back with every version. A passage that had lost its text before the edit is left as it was.
+
+**How it is saved.** Open editors are held and updated through `Workspace.writeOutside` (`history.md`, "Writing under an open editor"). The document, its beats and alternatives, the session and its step are one batch. New block IDs come from the session, the call and the document, so a log replays.
+
 ## The agent slip
 
 The context viewer (`app/src/generate/context-viewer.tsx`, `kind: "turn"` and `kind: "next"`) shows a session's turns, as DESIGN.md's Agent Slip describes. `inspect.ts` reads the log for it: the steps of each writer message as one turn, each tool call in order with how long it ran, the contradictions its edits kept, the records and prose its edits and `trace` queries suspect may now be stale, and the records each call wrote. The next turn's slip holds the writer's edits until the composer sends them, with `sendNextTurn` (`next-turn.ts`): a "Profile default" edit is saved first, then the session is changed, then the message goes.
@@ -45,7 +66,7 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 
 - Running sessions in the Worker (`worldcrafter-ji5d`).
 - A running turn's slip: the slip opens on a turn once it is recorded, not while it runs.
-- Writing a draft into the scene's document: the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
+- Starting a scene's or an article's text (`worldcrafter-h0zg` for articles): the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.
 - Timeline values the model writes are asserted, as the CLI's are. Whether they should carry an `inferred` authority is a product call.
 

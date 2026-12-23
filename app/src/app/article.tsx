@@ -27,6 +27,7 @@ import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import type { CommandError, Workspace } from "~/workspace/workspace";
+import { AgentMarks } from "./agent-mark-view";
 import {
   type ArticleSubject,
   articleDraftKey,
@@ -396,6 +397,7 @@ function ProseEditor({
     <Plate editor={editor} readOnly={readOnly}>
       <DocumentTools session={session ?? null} readOnly={readOnly} />
       {session && <ArticleRequest session={session} />}
+      {session && <AgentMarks documentId={session.documentId} />}
       <SegmentActionsContext
         value={(segment) =>
           session && !readOnly ? (

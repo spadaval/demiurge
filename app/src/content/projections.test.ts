@@ -788,9 +788,12 @@ describe("prose: writer notes", () => {
     expect(plain(tree).text).toBe("a [[x]] b");
   });
 
-  test("addressable keeps notes, so a rewrite of the block sees them", () => {
-    const tree: ContentDocument = [p("b", { text: "a [[x]] b" })];
-    expect(addressable(tree).text).toBe("[b] a [[x]] b");
+  test("addressable cuts notes, and leaves out a block that is only notes", () => {
+    const tree: ContentDocument = [
+      p("b", { text: "a [[x]] b" }),
+      p("c", { text: "[[y]]" }),
+    ];
+    expect(addressable(tree).text).toBe("[b] a b");
   });
 });
 

@@ -37,6 +37,7 @@ import {
   prepareNextTurn,
 } from "../agent/next-turn";
 import type { ModelBinding } from "../agent/profiles";
+import type { ProseHost } from "../agent/prose-tools";
 import {
   type AgentRecordError,
   type AgentSession,
@@ -116,6 +117,8 @@ export type TalkOptions = {
   fetch?: Fetch;
   /** Calls the model; the runner's default unless a test says. */
   complete?: Complete;
+  /** The open editors a turn reads and edits prose under. */
+  prose?: ProseHost;
   /** Epoch milliseconds. */
   now?: () => number;
   /** A new topic's ID. */
@@ -436,6 +439,7 @@ export function createTalk(options: TalkOptions): Talk {
       now,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.complete === undefined ? {} : { complete: options.complete }),
+      ...(options.prose === undefined ? {} : { prose: options.prose }),
     });
 
   // Use the same session snapshot for the stop reason and the disclosure.

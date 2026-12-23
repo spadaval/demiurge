@@ -647,6 +647,12 @@ function saveNow(
     });
 }
 
+/**
+ * `loadStory` for an `inStoryQueue` attempt, on the adapter it was given:
+ * `loadStory` there would wait for the attempt it is in, forever.
+ */
+export const loadStoryInQueue = (storage: StorageAdapter) => loadNow(storage);
+
 /** The world's story bible. An empty store holds an empty story. */
 export function loadStory(storage: StorageAdapter) {
   return serialised(storage, () => loadNow(storage), onThrow);
