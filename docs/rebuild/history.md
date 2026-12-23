@@ -43,7 +43,14 @@ A file with history has format version 8. A file without one keeps the number it
 - No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Main, Main has the version's.
 - Main gains the version's conversations. One Main lacks is added, and one that only went on in the version goes on in Main. One that went on in both is added beside Main's under the version's name, and a new question there starts a session of its own.
 
-**Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing. `worldcrafter-mnhn` removes the old data and the code that reads it, in `app/src/history/`; nothing in the app runs that code any more.
+**Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing.
+
+**Removing what older builds kept.** After a world has opened in the tab that may write, `clearOldHistory` (`app/src/app/old-history.ts`) removes what nothing reads any more:
+
+- Git's objects, its list of versions (`refs`), its record of the open version (`working`) and the Recovery list, and the copies of documents that builds before the log took. These go as they are, not as changes to the world. Git's list goes only once step 13 has read it. The `creationToken` beside them stays: it is what stops a new world from opening another one's storage.
+- The replaced text that the regeneration archive stored: `replaces.content`, and the archived copies of output. A record that says which request wrote a text keeps that. This one is a recorded change to the world, "Removed old copies of regenerated text", so what the log had already recorded of that text stays in the log.
+
+It is done on open and not in an upgrade step, because an upgrade that fails keeps the world shut, and because an upgrade also runs in a read-only tab. One that fails or stops halfway changes nothing the app reads, and the next open finishes it. The emptied stores stay in the schema.
 
 ## The change log
 
@@ -85,7 +92,7 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 
 Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. A version started by the writer begins with one too. A **checkout** records a switch to a version the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when Versions ran on Git.
 
-Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. Document snapshots are not recorded, and neither is a write that changes nothing.
+Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. A write that changes nothing is not recorded.
 
 ### Reading it
 
@@ -169,15 +176,9 @@ Never call it from inside the story queue: saving a session waits in that queue.
 
 ### What it costs
 
-`bun run measure:history` measures this in headless Chrome, over the real storage, checkpoints and snapshot rule. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves and 100 checkpoints. By the end the world holds 290 scenes and 100 story records.
+`bun run measure:history` measures this in headless Chrome, over the real storage. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves. By the end the world holds 290 scenes and 100 story records.
 
-| Kept for a year of writing | Size |
-|---|---|
-| Change log | 118 MB |
-| Document snapshots | 69 MB |
-| Git objects and the operation journal, until `worldcrafter-0e3x` | 245 MB |
-
-So the log takes 37% of the 314 MB that snapshots and Git took. Git is no longer written, which leaves the log and the snapshots. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
+A year of writing adds 118 MB to the log. The Git checkpoints and document snapshots it replaced took 314 MB for the same year. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
 
 | Saving a scene, median | Before the log (`2d6935f1`) | With it |
 |---|---|---|

@@ -25,7 +25,7 @@ import {
  *    where the caller says), streams text into it through
  *    the output grammar (`content/generated-text.ts`), then marks it ready
  *    and saves its provenance with it.
- * 4. `accept` unwraps the segment and snapshots the document, in one write.
+ * 4. `accept` unwraps the segment.
  *    `regenerate` sends again; the text it replaces becomes an alternative in
  *    the same place (`PassagesController.regeneration`), in the write that
  *    takes it off the page.
@@ -137,11 +137,7 @@ import type {
 } from "~/storage/types";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import type { TimelineStoreError } from "~/time/store";
-import type {
-  DocumentSession,
-  ReadOnlyReason,
-  SaveStatus,
-} from "~/workspace/document-session";
+import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
   type GenerationOutcome,
@@ -162,7 +158,7 @@ export type GenerateError =
   | { kind: "world_context_failed"; error: TimelineStoreError }
   /** The story bible's packet for the document's scene couldn't be built. */
   | { kind: "bible_context_failed"; error: ContextError }
-  | { kind: "read_only"; documentId: string; reason: ReadOnlyReason }
+  | { kind: "read_only"; documentId: string }
   /** A generation is already running in this document (its segment is null while it loads). */
   | { kind: "busy"; documentId: string; segmentId: string | null }
   | { kind: "unknown_profile"; profile: string }
@@ -370,9 +366,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
   const refuse = (): GenerateError | null => {
     if (isScratchpadId(documentId))
       return { kind: "private_document", documentId };
-    if (session.readOnlyReason) {
-      return { kind: "read_only", documentId, reason: session.readOnlyReason };
-    }
+    if (session.readOnly) return { kind: "read_only", documentId };
     const running = active.get();
     if (running) {
       return { kind: "busy", documentId, segmentId: running.segmentId };
@@ -1024,13 +1018,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
       controller?.abort();
     },
     accept(segmentId) {
-      if (session.readOnlyReason) {
-        return errAsync({
-          kind: "read_only",
-          documentId,
-          reason: session.readOnlyReason,
-        });
-      }
+      if (session.readOnly) return errAsync({ kind: "read_only", documentId });
       const ready = readySegment(segmentId);
       if (ready.isErr()) return errAsync(ready.error);
       return loadProvenance(segmentId).andThen((stored) =>
@@ -1043,7 +1031,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
           const blocks = unwrapSegment(editor, segmentId) ?? [];
           return ResultAsync.fromSafePromise(
             session.saveWith(
-              { snapshot: "accepted_ai_change" },
+              {},
               {
                 who: "writer",
                 label: "acceptGeneration",

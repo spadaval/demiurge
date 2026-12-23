@@ -847,7 +847,7 @@ test("reader reconnect retries a coherent read and persistent failure settles wi
   expect(reads).toBe(3);
 });
 
-test("an unadopted article owns prose and failure ahead of a no_snapshot session, then recovers", async () => {
+test("an unadopted article owns prose and failure when its session can't load, then recovers", async () => {
   const base = createMemoryStorage();
   (
     await saveStory(base, {
@@ -857,7 +857,7 @@ test("an unadopted article owns prose and failure ahead of a no_snapshot session
   )._unsafeUnwrap();
   let release = () => {},
     arrived = () => {},
-    failSnapshot = true,
+    failLoad = true,
     holdLoad = true;
   const gate = new Promise<void>((done) => {
     release = done;
@@ -870,18 +870,14 @@ test("an unadopted article owns prose and failure ahead of a no_snapshot session
     documents: {
       ...base.documents,
       load: (id) => {
-        if (!holdLoad) return base.documents.load(id);
+        if (!holdLoad)
+          return failLoad ? errAsync(failure) : base.documents.load(id);
         holdLoad = false;
         arrived();
         return ResultAsync.fromSafePromise(gate).andThen(() =>
-          base.documents.load(id),
+          failLoad ? errAsync(failure) : base.documents.load(id),
         );
       },
-    },
-    snapshots: {
-      ...base.snapshots,
-      save: (snapshot) =>
-        failSnapshot ? errAsync(failure) : base.snapshots.save(snapshot),
     },
   };
   const { articleDrafts, workspace, writing } = await fixture(storage);
@@ -896,17 +892,15 @@ test("an unadopted article owns prose and failure ahead of a no_snapshot session
   const keep = workspace.hold(id);
   editor.tf.insertText(" extra unsaved words");
   release();
-  const session = (await keep.session)._unsafeUnwrap();
+  expect((await keep.session).isErr()).toBe(true);
   await workspace.flushAll();
   await writing.refresh();
-  expect(session.readOnlyReason?.kind).toBe("no_snapshot");
-  expect(session.editor).not.toBe(editor);
   expect(ready(writing).status).toBe("failed");
   expect(text(writing)).toBe("First prose extra unsaved words");
   expect(
     ready(writing).pages.filter((p) => p.page.kind === "draft"),
   ).toHaveLength(0);
-  failSnapshot = false;
+  failLoad = false;
   keep.release();
   await tick();
   await workspace.flushAll();

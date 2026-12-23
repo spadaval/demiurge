@@ -1,3 +1,4 @@
+import { READ_ONLY } from "~/app/environment";
 import { describePassageError } from "~/app/passages-model";
 import type { LlmError } from "~/llm/types";
 import type { GenerateError, GenerationResult } from "./generator";
@@ -6,10 +7,7 @@ import type { GenerateError, GenerationResult } from "./generator";
 export function describeGenerateError(error: GenerateError): string {
   switch (error.kind) {
     case "read_only":
-      // A storage refusal (no reason) also means another tab holds the world.
-      return !("reason" in error) || error.reason.kind === "other_tab"
-        ? "This tab is read-only because Demiurge is open in another tab."
-        : "This document is read-only because Demiurge couldn't save a copy of it before editing. Free up disk space, then close and reopen it.";
+      return READ_ONLY;
     case "busy":
       return "A generation is already running in this document. Stop it first.";
     case "unknown_profile":

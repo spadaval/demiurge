@@ -33,14 +33,6 @@ export async function bundle(
             contents: "export const recordedAs = (storage) => storage;",
             loader: "js",
           }));
-          // As vite.config.ts does.
-          build.onLoad(
-            { filter: /isomorphic-git\/index\.js$/ },
-            async ({ path }) => ({
-              contents: `import { Buffer } from "buffer/";\n${await Bun.file(path).text()}`,
-              loader: "js",
-            }),
-          );
         },
       },
     ],

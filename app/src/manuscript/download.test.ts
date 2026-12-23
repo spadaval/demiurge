@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
 import { IDBFactory as TestDatabase } from "fake-indexeddb";
 import { validateDocument } from "~/content/schema";
-import { exportBundle, importBundle } from "~/history/bundle";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
 import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { saveStory } from "~/story/store";
+import { fromBackup, versionsOf } from "~/test/versions";
 import { manuscriptFileName, manuscriptMarkdown } from "./download";
 import { countedStory, seedCounts } from "./fixtures/counts";
 import { readSavedWriting } from "./saved-view";
@@ -296,57 +295,34 @@ test("missing/conflicting parents flatten in place, headings escape, empty plans
   );
 });
 
-test("whole manuscript survives Git bundle restore and download leaves history and exact notes alone", async () => {
-  const factory = new TestDatabase();
-  const name = crypto.randomUUID();
+test("the whole manuscript survives versions and a backup with history, and download leaves both and exact notes alone", async () => {
   const storage = (
-    await openIndexedDbStorage({ name, factory })
+    await openIndexedDbStorage({
+      name: crypto.randomUUID(),
+      factory: new TestDatabase(),
+    })
   )._unsafeUnwrap();
-  const revisions = (
-    await openRevisionStorage({ name, factory })
-  )._unsafeUnwrap();
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
-  try {
-    await seed(storage);
-    const checkpoint = (await repo.checkpoint())._unsafeUnwrap();
-    expect((await file(storage))._unsafeUnwrap().text).toBe(expected);
-    const bundle = (await exportBundle(revisions, checkpoint))._unsafeUnwrap();
-    const otherName = crypto.randomUUID();
-    const target = (
-      await openIndexedDbStorage({ name: otherName, factory })
-    )._unsafeUnwrap();
-    const targetRevisions = (
-      await openRevisionStorage({ name: otherName, factory })
-    )._unsafeUnwrap();
-    try {
-      const targetRepo = new Repository(targetRevisions, target, {
-        async flushAll() {},
-        hasUnsavedChanges: () => false,
-      });
-      const initial = (await targetRepo.checkpoint())._unsafeUnwrap();
-      const imported = (
-        await importBundle(targetRevisions, initial, bundle)
-      )._unsafeUnwrap();
-      const records = (
-        await targetRepo.read(draft(checkpoint.catalog).head)
-      )._unsafeUnwrap();
-      (await target.restore(records))._unsafeUnwrap();
-      expect((await file(target))._unsafeUnwrap().text).toBe(expected);
-      expect((await exportWorld(target))._unsafeUnwrap()).toContain("PRIVATE");
-      expect((await targetRevisions.state())._unsafeUnwrap().catalog).toEqual(
-        imported.catalog,
-      );
-      expect((await revisions.state())._unsafeUnwrap().catalog).toEqual(
-        checkpoint.catalog,
-      );
-    } finally {
-      target.close();
-    }
-  } finally {
-    storage.close();
+  const versions = versionsOf(storage);
+  await seed(storage);
+  const written = await versions.now();
+  const id = await versions.start("As it was", written);
+  const four = (await storage.documents.load("four"))._unsafeUnwrap();
+  (await storage.documents.save({ ...four, content: [] }))._unsafeUnwrap();
+  await versions.open(id);
+  const copy = await fromBackup(storage);
+  for (const world of [storage, copy]) {
+    const held = async () => [
+      (await exportWorld(world, { history: true }))._unsafeUnwrap(),
+      (await world.versions.list())._unsafeUnwrap(),
+    ];
+    const before = await held();
+    expect((await file(world))._unsafeUnwrap().text).toBe(expected);
+    expect(await held()).toEqual(before);
+    expect(before[0]).toContain("PRIVATE");
+    // Main went on without that scene's words, and still does.
+    await versionsOf(world).open("main");
+    expect((await file(world))._unsafeUnwrap().text).not.toBe(expected);
+    world.close();
   }
 });
 

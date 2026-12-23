@@ -52,9 +52,9 @@ import type { Bible } from "./bible";
 import type { DocumentWork } from "./document-work";
 import { articleDraftKey, documentDraftKey } from "./draft-key";
 import {
-  describeReadOnly,
   describeSaveStatus,
   describeStorageError,
+  READ_ONLY,
 } from "./environment";
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
@@ -359,7 +359,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
           case "generating":
             return `Text is being written in ${name}. Stop it or let it finish, then try again.`;
           case "read_only":
-            return `Nothing was changed. ${name}: ${describeReadOnly(error.refusal.reason)}`;
+            return `Nothing was changed. ${name}: ${READ_ONLY}`;
           case "unsaved":
             return `Nothing was changed, because ${name} has writing that isn't saved. ${describeSaveStatus(error.refusal.status)}`;
           case "closed":

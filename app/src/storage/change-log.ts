@@ -108,15 +108,17 @@ export interface LinkChange {
   readonly deleted?: true;
 }
 
-/** Where the old history stood, so its conversion knows where to stop. */
+/**
+ * Where Git and the document snapshots stood at an entry written while the
+ * app still had them. Nothing reads it, but entries are permanent and every
+ * build that reads a world file expects the field. New entries have `NO_MARK`.
+ */
 export interface GitMark {
-  /** The active version's newest checkpoint; null when it had none. */
   readonly head: string | null;
-  /** Whether the world was exactly that checkpoint, with nothing saved since. */
   readonly exact: boolean;
-  /** The newest document snapshot's ID; null when there was none. */
   readonly snapshot: number | null;
 }
+export const NO_MARK: GitMark = { head: null, exact: false, snapshot: null };
 
 /** An entry's permanent ID, the same wherever the entry is read. */
 export interface EntryRef {
@@ -132,7 +134,7 @@ export interface EntryRef {
 interface EntryCommon extends EntryRef {
   /** Epoch milliseconds, set by the store. Clocks jump; order by `seq`. */
   readonly at: number;
-  /** The version of the world it changed (`Catalog.active`). */
+  /** The version of the world it changed. */
   readonly version: string;
   readonly change: string;
   readonly records: readonly RecordChange[];
@@ -155,8 +157,8 @@ export type HistoryEntry = EntryCommon &
         readonly from?: string;
       }
     /**
-     * The old Versions screen replaced the working copy: a switch, or a
-     * restore or adoption, whose edits are in `records`.
+     * A switch to another version. When Versions ran on Git it could also be
+     * a restore or an adoption, whose edits are in `records`.
      */
     | {
         readonly kind: "checkout";
@@ -256,11 +258,11 @@ export interface HistoryPage {
 }
 
 /**
- * What the log can rebuild: every record but snapshots, stored requests and
- * agent sessions. `agentRecords` holds only the story's identity markers,
+ * What the log can rebuild: every record but stored requests and agent
+ * sessions. `agentRecords` holds only the story's identity markers,
  * which say which record of an ID this is, so they belong to a version.
  */
-export type WorldState = Omit<WorldRecords, "snapshots" | "requests">;
+export type WorldState = Omit<WorldRecords, "requests">;
 
 /**
  * Reads what this device recorded. Nothing here writes: storage records by
@@ -335,9 +337,7 @@ export function isLinked(
 }
 
 /** The part of a world's records the log keeps. */
-export function stateOf(
-  records: Omit<WorldRecords, "snapshots" | "requests">,
-): WorldState {
+export function stateOf(records: Omit<WorldRecords, "requests">): WorldState {
   const state = Object.fromEntries(
     LOGGED_COLLECTIONS.map((name) => [name, records[name]]),
   ) as unknown as WorldState;
@@ -881,12 +881,12 @@ export const annotationDocument = (
 ): string | undefined =>
   ((after ?? before) as AnnotationRecord | undefined)?.documentId;
 
-// ------------------------------------------------------------------ Checkouts
+// ------------------------------------------------------------------ Versions
 
 /** What the log knows of a version it has met. */
 export interface KnownVersion {
   readonly version: string;
-  /** `stateDigest` when it was last switched away from; null while active. */
+  /** What builds that ran Versions on Git kept to see if it had changed. */
   readonly left: string | null;
 }
 
@@ -920,31 +920,4 @@ export function stateDigest(state: WorldState): string {
     }
   }
   return `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
-}
-
-/** What to record when the old Versions screen replaces the working copy. */
-export function planCheckout(options: {
-  readonly from: string;
-  readonly to: string;
-  /** `to`, if the log has met it. */
-  readonly known: KnownVersion | undefined;
-  readonly live: WorldState;
-  readonly next: WorldState;
-  readonly mark: GitMark;
-  readonly at: number;
-}): { readonly entry: EntryDraft; readonly state: WorldState | null } {
-  const { from, to, known, live, next, mark, at } = options;
-  const common = { at, version: to, links: [], mark, from };
-  // Restoring and adopting change the version the writer is in.
-  if (known && from === to)
-    return {
-      entry: { ...common, kind: "checkout", records: diffStates(live, next) },
-      state: null,
-    };
-  if (known && known.left === stateDigest(next))
-    return { entry: { ...common, kind: "checkout", records: [] }, state: null };
-  return {
-    entry: { ...common, kind: "start", reason: "version", records: [] },
-    state: next,
-  };
 }

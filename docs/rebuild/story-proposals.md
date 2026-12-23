@@ -218,7 +218,7 @@ Ordinary edits leave tokens unchanged. Recreation
 gets a new token even with identical data and a fixed clock. Legacy records
 retain marker absence across edits; recreation introduces a token. Unchanged
 starter records need no marker, and staging itself creates no markers. JSON,
-Git and sync retain these records using the existing generic agent envelope.
+the history and sync retain these records using the existing generic agent envelope.
 Restoring or switching a World version doesn't take a proposal back: one that
 was applied stays applied, even where the restored story lacks its records.
 
@@ -338,14 +338,15 @@ Live session and step records stay at v1. Their readers skip `proposal` and
 `story-identity` kinds. Ordinary resume of a proposal run ID returns `no_session`
 without calling
 a provider. Staged requests and unanswered calls never become live records.
-World JSON and Git keep their existing outer formats: ordinary worlds write
+World JSON keeps its existing outer formats: ordinary worlds write
 v3, Scratchpad ownership requires v4 and Trash requires v5. No database upgrade
-is needed. Strict previous JSON, Git and sync readers accept the unchanged
+is needed. Strict previous JSON and sync readers accept the unchanged
 story envelopes and generic inert records. Pinned older files and histories
 remain readable. This change does not add discussion scopes or require v6.
 
 The focused tests cover both adapters, JSON import into an empty new world,
-Git tree/commit round trips, actual IndexedDB Git checkout and reopen, failure
+a backup with its history, going back to an earlier moment in IndexedDB and
+reopening, failure
 before and after the acceptance batch, structured-clone abort, fixed-clock
 identity reuse, stale fields and ownership, Trash, interruption while staging,
 late answers after decline, duplicate decisions, ordinary v1 logs and isolated

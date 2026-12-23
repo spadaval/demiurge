@@ -32,8 +32,6 @@
     "@platejs/list": "^52",
     "@tanstack/history": "1.162.5",
     "@tanstack/react-router": "^1.170.45",
-    "buffer": "^6.0.3",
-    "isomorphic-git": "^1.45.12",
     "lucide-react": "^1.92.0",
     "neverthrow": "^8.2.0",
     "platejs": "^52.3.2",

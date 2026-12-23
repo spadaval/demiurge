@@ -8,6 +8,7 @@ import {
   type LinkChange,
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
+  NO_MARK,
   type RecordChange,
   stateOf,
   type WorldState,
@@ -18,7 +19,6 @@ import {
   failure,
   notFound,
   restoreContext,
-  snapshotInfo,
   syncedKey,
   touchedBy,
 } from "./internal";
@@ -40,10 +40,6 @@ import type {
   BatchWrite,
   Collection,
   JsonValue,
-  NewSnapshot,
-  Snapshot,
-  SnapshotCollection,
-  SnapshotInfo,
   StorageAdapter,
   StorageError,
   StoredAgentRecord,
@@ -147,8 +143,6 @@ export function createMemoryStorage(): StorageAdapter {
         deletedAt: tombstonesOf(collection).get(key),
       })),
     );
-    const heldSnapshots = new Map(snapshotRecords);
-    const heldSnapshotId = nextSnapshotId;
     try {
       const result = write();
       const records: RecordChange[] = [];
@@ -183,10 +177,6 @@ export function createMemoryStorage(): StorageAdapter {
         if (deletedAt === undefined) tombstonesOf(collection).delete(key);
         else tombstonesOf(collection).set(key, deletedAt);
       }
-      snapshotRecords.clear();
-      for (const [id, snapshot] of heldSnapshots)
-        snapshotRecords.set(id, snapshot);
-      nextSnapshotId = heldSnapshotId;
       throw cause;
     }
   }
@@ -312,42 +302,6 @@ export function createMemoryStorage(): StorageAdapter {
     agentRecords: agentRecordMap,
     talkRecords: talkRecordMap,
     treeRecords: treeRecordMap,
-  };
-
-  const snapshotRecords = new Map<number, Snapshot>();
-  let nextSnapshotId = 1;
-  /** Stores an already-copied snapshot. */
-  const addSnapshot = (input: NewSnapshot) => {
-    const snapshot: Snapshot = {
-      ...input,
-      id: nextSnapshotId,
-      createdAt: Date.now(),
-    };
-    snapshotRecords.set(snapshot.id, snapshot);
-    nextSnapshotId += 1;
-    return snapshotInfo(snapshot);
-  };
-  const snapshots: SnapshotCollection = {
-    save: (input) =>
-      run(
-        { operation: "save", collection: "snapshots", id: input.documentId },
-        () => addSnapshot(structuredClone(input)),
-      ),
-    list: (documentId) =>
-      run({ operation: "list", collection: "snapshots", id: documentId }, () =>
-        [...snapshotRecords.values()]
-          .filter((snapshot) => snapshot.documentId === documentId)
-          .sort((a, b) => a.id - b.id)
-          .map(snapshotInfo),
-      ),
-    load: (id) =>
-      run({ operation: "load", collection: "snapshots", id }, () =>
-        snapshotRecords.get(id),
-      ).andThen((snapshot) =>
-        snapshot === undefined
-          ? errAsync(notFound("snapshots", id))
-          : okAsync(structuredClone(snapshot)),
-      ),
   };
 
   /** What sync keeps (`sync-store.ts`). */
@@ -494,7 +448,6 @@ export function createMemoryStorage(): StorageAdapter {
       worldEntries: sorted(worldEntryRecords),
       annotations: sorted(annotationRecords),
       requests: sorted(requestRecords),
-      snapshots: [...snapshotRecords.values()].sort((a, b) => a.id - b.id),
       outlines: sorted(outlineRecords),
       timelines: sorted(timelineRecords),
       storyRecords: sorted(storyRecords),
@@ -513,7 +466,6 @@ export function createMemoryStorage(): StorageAdapter {
     ),
     annotations,
     requests: keyed("requests", (record) => record.id, requestRecords),
-    snapshots,
     outlines: keyed("outlines", (record) => record.id, outlineRecords),
     timelines: keyed("timelines", (record) => record.id, timelineRecords),
     storyRecords: {
@@ -543,7 +495,6 @@ export function createMemoryStorage(): StorageAdapter {
         // Copy every value before changing anything, so a value that can't
         // be stored fails the batch with nothing written.
         const copies = structuredClone(writes);
-        const saved: SnapshotInfo[] = [];
         const now = Date.now();
         const apply = (write: BatchWrite) => {
           switch (write.kind) {
@@ -557,9 +508,6 @@ export function createMemoryStorage(): StorageAdapter {
                 write.record.id,
                 write.record,
               );
-              break;
-            case "saveSnapshot":
-              saved.push(addSnapshot(write.snapshot));
               break;
             case "saveStoryRecord":
               put("storyRecords", storyRecords, write.record.id, write.record);
@@ -616,17 +564,14 @@ export function createMemoryStorage(): StorageAdapter {
           }
         };
         recorded(touchedBy(copies), origin, () => copies.forEach(apply));
-        return saved;
       }),
     dump: () => read(everything),
     restore: (records, options = {}, origin = APP_ORIGIN) => {
       const holding = (): CollectionName | undefined => {
-        const size = (name: CollectionName) =>
-          name === "snapshots" ? snapshotRecords.size : maps[name].size;
         const replaceable = options.replaceableStory ?? (() => false);
         return COLLECTION_NAMES.find(
           (name) =>
-            size(name) > 0 &&
+            maps[name].size > 0 &&
             !(name === "storyRecords" && replaceable(sorted(storyRecords))),
         );
       };
@@ -654,23 +599,12 @@ export function createMemoryStorage(): StorageAdapter {
             put(name, target, syncedKey(name, record), record);
           }
         };
-        for (const name of COLLECTION_NAMES) {
-          if (name !== "snapshots") putAll(name);
-        }
-        for (const snapshot of copy.snapshots) {
-          snapshotRecords.set(snapshot.id, snapshot);
-          nextSnapshotId = Math.max(nextSnapshotId, snapshot.id + 1);
-        }
-        const newest = Math.max(...copy.snapshots.map(({ id }) => id));
+        for (const name of COLLECTION_NAMES) putAll(name);
         history.add(
           {
             kind: "start",
             reason: "file",
-            mark: {
-              head: null,
-              exact: false,
-              snapshot: copy.snapshots.length > 0 ? newest : null,
-            },
+            mark: NO_MARK,
             at: now,
             version: MEMORY_VERSION,
             records: [],
@@ -712,6 +646,8 @@ export function createMemoryStorage(): StorageAdapter {
         read(() => ({ records: everything(), history: history.archive() })),
     },
     sync: createSync(),
+    // A world in memory began with this build.
+    removeOldHistory: () => run({ operation: "delete" }, () => undefined),
     close: () => {
       closed = true;
     },

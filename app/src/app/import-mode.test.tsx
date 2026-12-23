@@ -227,7 +227,6 @@ test("validated inventory and editable name precede allocation; cancellation cha
     "Legacy world entries",
     "Annotations",
     "Generation requests",
-    "Document snapshots",
     "Legacy outlines",
     "Legacy timelines",
     "Story records",
@@ -239,7 +238,7 @@ test("validated inventory and editable name precede allocation; cancellation cha
     [...(container?.querySelectorAll("dd") ?? [])].map((e) =>
       Number(e.textContent),
     ),
-  ).toEqual([3, 0, 0, 0, 0, 1, 1, 50, 0, 0, 0]);
+  ).toEqual([3, 0, 0, 0, 1, 1, 50, 0, 0, 0]);
   const field =
     container?.querySelector<HTMLInputElement>("#import-world-name");
   expect(field?.value).toBe("Harbor");
@@ -288,8 +287,9 @@ test("form submission imports the exact preview with a trimmed name and refuses 
       create: false,
     })
   )._unsafeUnwrap();
+  const { snapshots: _, ...records } = lighthouse.records;
   expect((await copy.dump())._unsafeUnwrap()).toEqual({
-    ...lighthouse.records,
+    ...records,
     treeRecords: [],
   });
   copy.close();

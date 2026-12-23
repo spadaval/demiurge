@@ -108,6 +108,7 @@ const COMMANDS: Readonly<Record<string, string>> = {
   deleteSource: "Deleted a citation",
   editFacts: "Edited its facts",
   repairDocument: "Repaired",
+  clearReplacedText: "Removed old copies of regenerated text",
   undoChange: "Undid a change",
   putBack: "Put back an older text",
   restoreText: "Restored an earlier text",

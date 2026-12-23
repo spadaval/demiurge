@@ -1,12 +1,10 @@
 /**
  * Measures what the change log costs (docs/rebuild/history.md, "What it
- * costs"): its size after a year of heavy writing beside the snapshots and Git
- * objects kept for the same writing, and the time it adds to saving a scene.
+ * costs"): its size after a year of heavy writing and the time it adds to saving a scene.
  *
  *     bun run measure:history
  *
- * Both halves run in headless Chrome, over the real storage, checkpoints and
- * snapshot rule. It writes whole days from
+ * Both halves run in headless Chrome, over the real storage. It writes whole days from
  * the start, the middle and the end of one and takes their average: a day's
  * cost depends on the scene being written and on how much the world holds.
  * The time is compared with the last build that had no change log, taken from
@@ -69,20 +67,11 @@ try {
         .map(([, size]) => size),
     );
   const log = (day: DayResult) => store(day, (name) => /^history/.test(name));
-  const snapshots = (day: DayResult) =>
-    store(day, (name) => /^snapshot/.test(name));
-  const git = (day: DayResult) =>
-    store(day, (name) => name === "revisions" || name === "gitObjects");
   for (const day of days) {
-    console.log(
-      `day ${day.day}: ${day.saves} saves, ${day.checkpoints} checkpoints, ${day.snapshots} snapshots;`,
-      `log ${mb(log(day))}, snapshots ${mb(snapshots(day))}, Git ${mb(git(day))}`,
-    );
+    console.log(`day ${day.day}: ${day.saves} saves, log ${mb(log(day))}`);
     console.log("   ", JSON.stringify(day.grew));
   }
-  console.log(
-    `a year: log ${mb(a(log))}, snapshots ${mb(a(snapshots))}, Git ${mb(a(git))}`,
-  );
+  console.log(`a year: log ${mb(a(log))}`);
 
   const times = new Map<string, { now: number[]; before: number[] }>();
   for (let round = 0; round < ROUNDS; round++) {

@@ -35,6 +35,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { blockHistory, brokenLinks, changesOf } from "~/test/change-log";
 import { createTimelineStore } from "~/time/store";
+import { undoChange } from "~/undo/undo";
 import { createStorageConnection } from "~/workspace/connection";
 import {
   type DocumentSession,
@@ -418,7 +419,8 @@ for (const [name, open] of [
         branch?.versions.map((v) => ("blocks" in v ? v.blocks : [])),
       ).toEqual([[segment], [segmentAt(document, 3)]]);
 
-      // Accept: plain blocks with IDs, provenance as it was, a snapshot taken.
+      // Accept: plain blocks with IDs, provenance as it was.
+      const offered = structuredClone(document);
       const accepted = (await generator.accept(secondId))._unsafeUnwrap();
       expect(accepted.save).toEqual({ kind: "saved" });
       const [blockId] = accepted.blocks;
@@ -435,12 +437,15 @@ for (const [name, open] of [
       expect(
         (await storage.annotations.load(secondId))._unsafeUnwrap(),
       ).toEqual(secondRecord);
-      const snapshots = (await storage.snapshots.list("doc1"))._unsafeUnwrap();
-      const last = snapshots.at(-1);
-      expect(last?.reason).toBe("accepted_ai_change");
-      expect(
-        (await storage.snapshots.load(last?.id ?? -1))._unsafeUnwrap().content,
-      ).toEqual(document);
+
+      // The log has the text as it was before, and can bring it back.
+      const [change] = (
+        await storage.history.changes({ document: "doc1" })
+      )._unsafeUnwrap().changes;
+      expect(change).toMatchObject({ label: "acceptGeneration" });
+      session.dispose();
+      (await undoChange(storage, change?.id ?? ""))._unsafeUnwrap();
+      expect(await stored()).toEqual(offered);
     });
 
     test("cancel keeps the text that arrived, marked cancelled", async () => {

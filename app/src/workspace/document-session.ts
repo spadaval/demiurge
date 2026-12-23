@@ -26,7 +26,6 @@ import type {
   AnnotationRecord,
   BatchWrite,
   JsonValue,
-  SnapshotReason,
   StorageError,
   StoredDocument,
 } from "~/storage/types";
@@ -56,20 +55,8 @@ export type SaveStatus =
   | { readonly kind: "invalid"; readonly error: ContentError }
   /** Storage failed. The save is retried, and again on the next change. */
   | { readonly kind: "failed"; readonly error: StorageError }
-  /** This session never saves; `reason` says why. */
-  | { readonly kind: "read_only"; readonly reason: ReadOnlyReason };
-
-/**
- * Why a session is read-only.
- * - `other_tab`: another tab holds the world, so this tab never saves.
- * - `no_snapshot`: the snapshot taken before editing couldn't be written
- *   (for example the disk is full). Editing without it would leave the
- *   stored content unrecoverable, so the document opens to read only.
- *   Reopening it tries again.
- */
-export type ReadOnlyReason =
-  | { readonly kind: "other_tab" }
-  | { readonly kind: "no_snapshot"; readonly error: StorageError };
+  /** This session never saves: another tab holds the world. */
+  | { readonly kind: "read_only" };
 
 export interface SessionOptions {
   readonly connection: StorageConnection;
@@ -81,8 +68,6 @@ export interface SessionOptions {
   readonly retryDelayMs: number;
   /** Schedules the save loop's delayed saves. Defaults to `setTimeout`. */
   readonly schedule?: Scheduler;
-  /** Least time between periodic snapshots. Defaults to five minutes. */
-  readonly snapshotIntervalMs?: number;
   readonly onSaved?: (document: StoredDocument) => void;
   /**
    * An editor the writer is already typing in that this document's session
@@ -96,8 +81,6 @@ export interface SessionOptions {
   /** Only the owned Scratchpad surface may opt in. */
   readonly scratchpad?: boolean;
 }
-
-export const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
 
 /** Runs `callback` after `delayMs`; returns a function that cancels it. */
 export type Scheduler = (callback: () => void, delayMs: number) => () => void;
@@ -114,8 +97,6 @@ export interface SidecarWrites {
    * replaced by a later one with the same ID.
    */
   readonly annotations?: readonly AnnotationRecord[];
-  /** Also snapshots the content saved, for this reason. */
-  readonly snapshot?: SnapshotReason;
 }
 
 /** What something other than this session wrote about its document. */
@@ -131,7 +112,7 @@ export interface OutsideWrite {
 export type HoldRefusal =
   /** What it holds couldn't be saved first. */
   | { readonly kind: "unsaved"; readonly status: SaveStatus }
-  | { readonly kind: "read_only"; readonly reason: ReadOnlyReason }
+  | { readonly kind: "read_only" }
   | { readonly kind: "generating" }
   | { readonly kind: "closed" };
 
@@ -164,8 +145,6 @@ export interface DocumentSession {
   readonly title: Store<string>;
   readonly status: Store<SaveStatus>;
   readonly readOnly: boolean;
-  /** Why the session is read-only; `null` when it saves. */
-  readonly readOnlyReason: ReadOnlyReason | null;
   setTitle(title: string): void;
   /** Saves now if anything is unsaved; resolves with the resulting status. */
   flush(): Promise<SaveStatus>;
@@ -224,25 +203,12 @@ export interface DocumentSession {
  * repaired and the tree is normalised into the schema. If that changed the
  * stored content, the session saves the repaired version.
  *
- * Snapshot policy (decision worldcrafter-js76). Storage is last-write-wins, so snapshots are what make an
- * accidental select-all + delete recoverable after it has been saved:
- * - On open, a writer session snapshots the stored content unless the
- *   document's newest snapshot already holds exactly that content. So the
- *   state before every editing session can be recovered. The reason is
- *   `repaired_on_load` when the stored content is outside the schema (the
- *   editor is about to replace it with a repaired tree), else `periodic`.
- *   If that snapshot can't be written (or the snapshots can't be read to
- *   decide), the document opens read-only with reason `no_snapshot`: the
- *   writer can still read it, and nothing replaces the stored content
- *   without a recoverable copy. A failure loading the document itself
- *   still fails the open.
- * - While editing, after a successful save, the saved content is snapshotted
- *   (`periodic`) if it differs from the session's last snapshot and at least
- *   `snapshotIntervalMs` has passed since it. A failed periodic snapshot
- *   doesn't fail the save; the next save tries again.
- * - Accepting an AI segment snapshots the accepted content
- *   (`accepted_ai_change`), in the same write as the document (`saveWith`).
- * Read-only sessions take no snapshots.
+ * Nothing here guards what a save writes over: the change log does. Storage
+ * records what the text was in the very transaction that replaces it
+ * (docs/rebuild/history.md), so an accidental select-all and delete, accepted
+ * AI text and a repair on load can all be found and taken back afterwards.
+ * Content outside the schema is recorded whole, as it was stored. If storage
+ * can't record it, the save fails and the stored text stays.
  */
 export function openDocumentSession(
   documentId: string,
@@ -266,70 +232,21 @@ export function openDocumentSession(
                 })
               : okAsync(doc),
           )
-        : assertActiveDocument(storage, documentId).andThen(() =>
-            storage.documents.load(documentId),
-          ),
+        : // In this order: it can go to Trash while it loads.
+          storage.documents
+            .load(documentId)
+            .andThen((stored) =>
+              assertActiveDocument(storage, documentId).map(() => stored),
+            ),
     )
-    .andThen((stored) =>
-      (options.readOnly
-        ? okAsync<ReadOnlyReason | null, never>({ kind: "other_tab" })
-        : snapshotOnOpen(options, stored)
-            .map((): ReadOnlyReason | null => null)
-            .orElse((error) =>
-              okAsync<ReadOnlyReason | null, never>({
-                kind: "no_snapshot",
-                error,
-              }),
-            )
-      ).andThen((readOnly) =>
-        options.connection
-          .run((storage) =>
-            isScratchpadId(documentId)
-              ? okAsync(undefined)
-              : assertActiveDocument(storage, documentId),
-          )
-          .map(() => createSession(stored, options, readOnly)),
-      ),
-    );
-}
-
-function snapshotOnOpen(
-  { connection }: SessionOptions,
-  stored: StoredDocument,
-): ResultAsync<void, StorageError> {
-  const content = JSON.stringify(stored.content);
-  return connection.run((storage) =>
-    storage.snapshots.list(stored.id).andThen((infos) => {
-      const newest = infos.at(-1);
-      const unchanged: ResultAsync<boolean, StorageError> = newest
-        ? storage.snapshots
-            .load(newest.id)
-            .map((snapshot) => JSON.stringify(snapshot.content) === content)
-        : okAsync(false);
-      return unchanged.andThen((same) =>
-        same
-          ? okAsync(undefined)
-          : storage.snapshots
-              .save({
-                documentId: stored.id,
-                reason: validateDocument(stored.content).isErr()
-                  ? "repaired_on_load"
-                  : "periodic",
-                content: stored.content,
-              })
-              .map(() => undefined),
-      );
-    }),
-  );
+    .map((stored) => createSession(stored, options));
 }
 
 function createSession(
   stored: StoredDocument,
   options: SessionOptions,
-  readOnlyReason: ReadOnlyReason | null,
 ): DocumentSession {
-  const { connection } = options;
-  const readOnly = readOnlyReason !== null;
+  const { connection, readOnly } = options;
   const original = stored.content;
   // Content changed when Slate replaced the root array; selection-only
   // batches keep it.
@@ -347,17 +264,12 @@ function createSession(
   seen = editor.children;
   const title = createStore(stored.title);
   const status = createStore<SaveStatus>(
-    readOnlyReason
-      ? { kind: "read_only", reason: readOnlyReason }
-      : { kind: "saved" },
+    readOnly ? { kind: "read_only" } : { kind: "saved" },
   );
 
   /** Bumped on every change; a save records the version it wrote. */
   let version = 0;
   let savedVersion = 0;
-  /** What the newest snapshot holds (as JSON), and when this session knew it. */
-  let lastSnapshot = { content: JSON.stringify(original), at: options.now() };
-  const snapshotInterval = options.snapshotIntervalMs ?? SNAPSHOT_INTERVAL_MS;
   const scheduleTimer = options.schedule ?? timeoutScheduler;
   let cancelTimer = () => {};
   let inFlight: Promise<SaveStatus> | null = null;
@@ -415,7 +327,6 @@ function createSession(
       origin,
       live,
       annotations: new Map([...(joins ? last.annotations : []), ...added]),
-      snapshot: writes.snapshot ?? (joins ? last.snapshot : null),
     });
   };
   const mark = () => {
@@ -499,7 +410,6 @@ function createSession(
       steps.shift();
       if (left > 1) continue;
       savedVersion = writing;
-      if (wrote.value) await snapshotIfDue(wrote.value);
     }
     const settled = version === writing && steps.length === 0;
     const result: SaveStatus = settled
@@ -536,7 +446,6 @@ function createSession(
       content,
       title: step.title,
       annotations: [...step.annotations.values()],
-      snapshot: step.snapshot,
     };
     const { live: generation } = step;
     const theirs =
@@ -567,8 +476,7 @@ function createSession(
       });
       if (wrote.isErr()) return wrote;
       // The generation added nothing since, and has nothing to go with it.
-      if (same(all, saved) && !all.annotations.length && !all.snapshot)
-        return wrote;
+      if (same(all, saved) && !all.annotations.length) return wrote;
     }
     return write({
       ...all,
@@ -581,7 +489,6 @@ function createSession(
     readonly title: string;
     readonly origin: ChangeOrigin;
     readonly annotations?: readonly AnnotationRecord[];
-    readonly snapshot?: SnapshotReason | null;
   }): Promise<Result<StoredDocument, StorageError>> => {
     const record: StoredDocument = {
       ...stored,
@@ -598,18 +505,6 @@ function createSession(
           record: annotation,
         }),
       ),
-      ...(next.snapshot
-        ? [
-            {
-              kind: "saveSnapshot" as const,
-              snapshot: {
-                documentId: record.id,
-                reason: next.snapshot,
-                content: record.content,
-              },
-            },
-          ]
-        : []),
     ];
     const done = await connection.run((storage) => {
       const recorded = recordedAs(storage, next.origin);
@@ -619,31 +514,8 @@ function createSession(
     });
     if (done.isErr()) return err(done.error);
     saved = { content: record.content, title: record.title };
-    if (next.snapshot)
-      lastSnapshot = {
-        content: JSON.stringify(record.content),
-        at: record.updatedAt,
-      };
     options.onSaved?.(record);
     return ok(record);
-  };
-
-  const snapshotIfDue = async (record: StoredDocument) => {
-    const content = JSON.stringify(record.content);
-    if (
-      record.updatedAt - lastSnapshot.at < snapshotInterval ||
-      content === lastSnapshot.content
-    ) {
-      return;
-    }
-    const snapshot = await connection.run((storage) =>
-      storage.snapshots.save({
-        documentId: record.id,
-        reason: "periodic",
-        content: record.content,
-      }),
-    );
-    if (snapshot.isOk()) lastSnapshot = { content, at: record.updatedAt };
   };
 
   const flush = async (): Promise<SaveStatus> => {
@@ -691,7 +563,6 @@ function createSession(
           origin: repaired,
           live: null,
           annotations: new Map(),
-          snapshot: null,
         });
       }
       status.set({ kind: "saved" });
@@ -703,8 +574,7 @@ function createSession(
   const hold = async (): Promise<Result<SessionHold, HoldRefusal>> => {
     while (held) await held.over;
     if (disposed) return err({ kind: "closed" });
-    if (readOnlyReason)
-      return err({ kind: "read_only", reason: readOnlyReason });
+    if (readOnly) return err({ kind: "read_only" });
     if (live) return err({ kind: "generating" });
     let end = () => {};
     const current = {
@@ -794,7 +664,6 @@ function createSession(
     title,
     status,
     readOnly,
-    readOnlyReason,
     setTitle(next) {
       if (readOnly || next === title.get()) return;
       title.set(next);

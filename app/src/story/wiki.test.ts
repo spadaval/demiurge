@@ -826,7 +826,7 @@ describe("legacy world entries", () => {
     const file = JSON.stringify({
       format: WORLD_FILE_FORMAT,
       version: 1,
-      records: v1,
+      records: { ...v1, snapshots: [] },
     });
 
     const storage = await make();

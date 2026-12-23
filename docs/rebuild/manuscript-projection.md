@@ -12,7 +12,7 @@ preparation belong to their own items.
 ## Which writing survives
 
 The tree contains the active passage alternative. This function reads no
-annotations, requests, old versions, snapshots or model output records.
+annotations, requests, old versions, history or model output records.
 Ready AI segments contribute their visible blocks, including output the
 writer stopped or cancelled. Placeholders contribute nothing. Every
 `generating` segment contributes nothing, even when some complete words

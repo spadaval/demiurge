@@ -80,9 +80,8 @@ async function syncDay(
   );
   await phase("log");
   const log = await time(() => value(fetchLog(connection)));
-  // Snapshots stay on the device that made them.
   const held = async (storage: StorageAdapter) =>
-    canonicalJson({ ...(await value(storage.dump())), snapshots: [] });
+    canonicalJson(await value(storage.dump()));
   if ((await held(phone)) !== (await held(laptop)))
     throw new Error("The devices hold different worlds");
   laptop.close();

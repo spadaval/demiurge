@@ -5,12 +5,13 @@ import {
   DB_VERSION,
   type IndexedDbStorageOptions,
   openIndexedDbStorage,
-  openRevisionStorage,
   upgrade,
 } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
 import { exportWorld } from "~/storage/world-file";
 import { openWorldRegistry, worldDatabaseName } from "~/storage/world-registry";
+import { versionsOf } from "~/test/versions";
 import {
   acquireWriterLease,
   type LockRequester,
@@ -75,29 +76,25 @@ async function file() {
   return (await exportWorld(source))._unsafeUnwrap();
 }
 
-test("create, rename, select, remove and restore retain identity, records and all Git versions", async () => {
+test("create, rename, select, remove and restore retain identity, records and all versions with their history", async () => {
   const f = await fixture();
   const row = (await f.worlds.create("First"))._unsafeUnwrap();
   const storage = (
     await f.open({ name: worldDatabaseName(row.id), create: false })
   )._unsafeUnwrap();
   (await storage.documents.save(doc))._unsafeUnwrap();
-  const history = (
-    await openRevisionStorage({
-      name: worldDatabaseName(row.id),
-      factory: f.factory,
-    })
-  )._unsafeUnwrap();
-  const state = (await history.state())._unsafeUnwrap();
+  const versions = versionsOf(storage);
+  const id = await versions.start("Kept", await versions.now());
+  await versions.open(id);
   (
-    await history.publish(
-      state,
-      state.catalog,
-      new Map([["git/object", new Uint8Array([1, 2, 3])]]),
-      "Keep this version",
-    )
+    await storage.documents.save({ ...doc, title: "In the version" })
   )._unsafeUnwrap();
-  const before = (await history.state())._unsafeUnwrap();
+  await versions.open("main");
+  const kept = async () => ({
+    list: (await storage.versions.list())._unsafeUnwrap(),
+    file: (await exportWorld(storage, { history: true }))._unsafeUnwrap(),
+  });
+  const before = await kept();
   (await f.worlds.rename(row.id, "Renamed"))._unsafeUnwrap();
   (await f.worlds.select(row.id))._unsafeUnwrap();
   expect((await f.registry.lastSelected())._unsafeUnwrap()).toBe(row.id);
@@ -117,11 +114,7 @@ test("create, rename, select, remove and restore retain identity, records and al
     state: "active",
   });
   expect((await storage.documents.load(doc.id))._unsafeUnwrap()).toEqual(doc);
-  expect((await history.state())._unsafeUnwrap()).toEqual(before);
-  expect((await history.object("git/object"))._unsafeUnwrap()).toEqual(
-    new Uint8Array([1, 2, 3]),
-  );
-  history.close();
+  expect(await kept()).toEqual(before);
   storage.close();
   f.registry.close();
 });
@@ -151,7 +144,7 @@ test("two tabs cannot manage an open world, and temporary locks are released", a
   f.registry.close();
 });
 
-for (const entry of ["recovery", "switcher", "history"] as const) {
+for (const entry of ["recovery", "switcher"] as const) {
   test(`${entry} leaves an older writer connected and preserves its final save`, async () => {
     const f = await fixture();
     const source = (await f.worlds.create("Other world"))._unsafeUnwrap();
@@ -181,10 +174,7 @@ for (const entry of ["recovery", "switcher", "history"] as const) {
             current: { id: source.id, role: "writer" },
           })
         : f.worlds;
-    const result =
-      entry === "history"
-        ? await openRevisionStorage({ name, factory: f.factory })
-        : await chooser.select(id);
+    const result = await chooser.select(id);
     expect(disconnected).toBe(false);
     expect(result._unsafeUnwrapErr()).toMatchObject({
       kind: "failure",
@@ -432,48 +422,18 @@ test("concurrent imports get independent worlds, and a storage failure leaves a 
   f.registry.close();
 });
 
-test("repeated imports preserve snapshots but start independent Git history while a source tab keeps writing", async () => {
+test("repeated imports bring the file's history and go on independently while a source tab keeps writing", async () => {
   const f = await fixture();
   const source = (await f.worlds.create("Original"))._unsafeUnwrap();
   const storage = (
     await f.open({ name: worldDatabaseName(source.id), create: false })
   )._unsafeUnwrap();
   (await storage.documents.save(doc))._unsafeUnwrap();
-  (
-    await storage.snapshots.save({
-      documentId: doc.id,
-      content: doc.content,
-      reason: "periodic",
-    })
-  )._unsafeUnwrap();
-  const text = (await exportWorld(storage))._unsafeUnwrap();
-  const history = (
-    await openRevisionStorage({
-      name: worldDatabaseName(source.id),
-      factory: f.factory,
-    })
-  )._unsafeUnwrap();
-  const originalState = (await history.state())._unsafeUnwrap();
-  const catalog = {
-    active: "draft-source",
-    drafts: [
-      {
-        id: "draft-source",
-        name: "Original draft",
-        head: "original-head",
-        base: "original-base",
-      },
-    ],
-  };
-  (
-    await history.publish(
-      originalState,
-      catalog,
-      new Map([["source-object", new Uint8Array([1, 2, 3])]]),
-      "Source checkpoint",
-    )
-  )._unsafeUnwrap();
-  const historyBefore = (await history.state())._unsafeUnwrap();
+  await versionsOf(storage).start("Kept", await versionsOf(storage).now());
+  const text = (await exportWorld(storage, { history: true }))._unsafeUnwrap();
+  const logOf = async (from: StorageAdapter) =>
+    (await from.history.log())._unsafeUnwrap();
+  const log = await logOf(storage);
   const lease = await acquireWriterLease(f.locks, source.id);
   f.lock.names.length = 0;
   const firstPromise = f.worlds.import("Same name", text);
@@ -494,35 +454,25 @@ test("repeated imports preserve snapshots but start independent Git history whil
   expect((await storage.documents.load(doc.id))._unsafeUnwrap()?.title).toBe(
     "Concurrent edit",
   );
-  // The working token changes with the edit; refs and objects remain the source's.
-  expect((await history.state())._unsafeUnwrap().catalog).toEqual(
-    historyBefore.catalog,
-  );
-  expect((await history.object("source-object"))._unsafeUnwrap()).toEqual(
-    new Uint8Array([1, 2, 3]),
-  );
+  // The source's log only went on with that edit.
+  expect((await logOf(storage)).slice(0, -1)).toEqual(log);
   for (const imported of [first, second]) {
     const copy = (
       await f.open({ name: worldDatabaseName(imported.id), create: false })
     )._unsafeUnwrap();
     expect((await copy.documents.load(doc.id))._unsafeUnwrap()).toEqual(doc);
-    expect((await copy.snapshots.list(doc.id))._unsafeUnwrap()).toHaveLength(1);
-    const versions = (
-      await openRevisionStorage({
-        name: worldDatabaseName(imported.id),
-        factory: f.factory,
-      })
-    )._unsafeUnwrap();
-    expect((await versions.state())._unsafeUnwrap().catalog.drafts).toEqual([]);
-    expect((await versions.objects())._unsafeUnwrap().size).toBe(0);
-    expect(
-      (await versions.object("source-object"))._unsafeUnwrap(),
-    ).toBeUndefined();
-    versions.close();
+    // The second copy has none of what the first did after its import.
+    expect(await logOf(copy)).toEqual(log);
+    const names = async () =>
+      (await copy.versions.list())
+        ._unsafeUnwrap()
+        .versions.map(({ name }) => name);
+    expect(await names()).toEqual(["Main", "Kept"]);
+    await versionsOf(copy).start("Own", await versionsOf(copy).now());
+    expect(await names()).toEqual(["Main", "Kept", "Own"]);
     copy.close();
   }
   await lease.release();
-  history.close();
   storage.close();
   f.registry.close();
 });

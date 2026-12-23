@@ -119,7 +119,7 @@ Costs of the sidecar:
 
 - **Don't prune while undo can bring a block back.** Undo restores a deleted block with its old ID (Boundary 4). If its anchor had been dropped, it is treated as new, and the first block of a passage falls into the previous beat (shown). Prune only when a session opens, while its history is still empty.
 - **New blocks need hooks** (question 2).
-- **Snapshot restore.** Restoring a snapshot would bring back blocks whose anchors were pruned, and they would be treated as new (reasoning). Restore isn't built yet; the note is on worldcrafter-jd8b.
+- **Going back.** Taking the text back to an earlier moment also has to bring back the anchors of its blocks. The log records both in one change, so undo and restore put them back together ([history.md](history.md)).
 - **Two records per scene.** Sync would have to merge two records per scene. The map merges key by key (reasoning); that isn't designed here.
 
 **The alternative, which would need Sumeet's decision:** a `beat` property on each top-level content block. It breaks Boundary 1's "annotations never write to the tree", and changes Boundary 2's schema (`schema.ts`, `ContentSchemaPlugin`, `canonicalize`, the markdown export). Today the schema plugin strips it on load, and `validateDocument` rejects it (`property "beat" is not allowed here`) (shown).
@@ -212,32 +212,23 @@ Views read through the session, because the map lives in a plugin and an undo's 
 - **`passageProblems()`** loads the scene's current beats through the port and runs the pure check over the live top-level blocks and the map. It returns the beats with the problems, so a view renders both from one read.
 - **`passagesChanged`**, a `Store` holding a counter. It goes up when the map changes, when the sequence of top-level block IDs changes, and when a beat save by this session finishes (reorder, undo or redo; saved or failed). A view subscribes to it and calls `passageProblems()` again. Slate's `onChange` reports undo, and the ID sequence changes on a delete or undo but not on typing (shown). A beat change made through a story command isn't signalled here; its caller already knows.
 
-If the record exists but is malformed, the document still opens: a sidecar problem must not lock the writer out of their prose (reasoning). The record is left untouched, `anchors` is unreadable with the parser's error, and the plugin assigns nothing, so nothing can overwrite it. `anchorBlocks`, `reorderBeats` and `passageProblems()` fail with a typed error. Prose saves as usual. `discardAnchors()` resolves it: it deletes the record, which leaves the scene with no record, and every block anchored to the scene. A storage failure while reading the record is different. The record may be fine, so discarding must not be offered. The open fails with the storage error, as the snapshot on open already does (`openDocumentSession`).
+If the record exists but is malformed, the document still opens: a sidecar problem must not lock the writer out of their prose (reasoning). The record is left untouched, `anchors` is unreadable with the parser's error, and the plugin assigns nothing, so nothing can overwrite it. `anchorBlocks`, `reorderBeats` and `passageProblems()` fail with a typed error. Prose saves as usual. `discardAnchors()` resolves it: it deletes the record, which leaves the scene with no record, and every block anchored to the scene. A storage failure while reading the record is different. The record may be fine, so discarding must not be offered. The open fails with the storage error (`openDocumentSession`).
 
 ### Effects on later work
 
 - **Drafting.** Drafting into a beat with no prose inserts after the previous beat's passage, and the drafted segment takes its anchor explicitly (reasoning). This is the same in either storage option.
 - **Sync.** This design doesn't decide sync. The sidecar adds a second record per scene that must merge consistently with the content. The tree option would avoid that.
 
-## Snapshot retention
+## Getting earlier text back
 
-Revision snapshots (`SnapshotCollection`, policy in `openDocumentSession`) make a saved select-all + delete recoverable, so they are append-only and kept after their document is deleted (decision worldcrafter-js76). They are device-local: sync doesn't carry them (worldcrafter-ji5d). The save loop adds one full copy per editing session of a changed document and at most one per five minutes of saving, about 20 copies a day for a writer who opens 20 documents and a few hundred MB a year for a heavy writer. Nothing ever removes one.
+Every save records what each changed part said before and after, in the same transaction as the save ([history.md](history.md), "The change log"). That is what makes text recoverable. Builds before the log took separate copies of whole documents instead; those copies are no longer written or read, and are removed when a world opens.
 
-### Decided: a failed snapshot on open opens the document read-only (worldcrafter-my9t, built)
+- **Select all and delete**, saved: the change holds every deleted block. Undo in the document's History, or restoring an earlier moment in Versions, brings them back. This holds after the document is deleted too.
+- **Accepting AI text** is one change, and undoing it puts the segment back.
+- **Repair on load.** A document whose stored content is outside the schema is repaired as it opens, and stays as it was in storage until something is saved. The save that replaces it records the original exactly as it was stored. Undo refuses to put back content the editor can't open, so the original is read from the log.
+- **A change that can't be recorded isn't saved.** The two are one transaction. On a full disk a document opens and can be edited, the page says "Not saved", and saving is retried while the stored text stays as it was.
 
-The snapshot taken on open is the recovery point for the editing session that follows, so editing without it isn't allowed. Before this, a failed snapshot also refused the open, so a full disk locked the writer out of their prose. Now, if the snapshot can't be written, or the snapshots can't be read to decide whether one is needed, the document opens read-only (`ReadOnlyReason` `no_snapshot`). The editor shows the content as stored, and nothing saves, repairs or renames it. The page says why, under the title: "Demiurge couldn't save a copy of it before editing", the storage error, and "Free up disk space, then close and reopen it." Reopening tries the snapshot again. A failure loading the document itself still fails the open. Generation and rename refuse with the same reason, not "open in another tab".
-
-### Proposed, waiting for Sumeet: thinning old periodic snapshots
-
-This deletes snapshots, so it isn't enabled (mission worldcrafter-3z9j's Authority). The rule is written and tested as `planSnapshotThinning` in `app/src/storage/retention.ts`, which only returns what it would remove; storage has no snapshot delete yet. Enabling it is worldcrafter-ey04.
-
-- **Always kept:** every snapshot whose reason isn't `periodic`: accepting AI text (`accepted_ai_change`), repair on load (`repaired_on_load`), and any reason added later unless the rule is changed to name it. That covers sync's pre-overwrite snapshots (`sync_conflict`, worldcrafter-ji5d, `docs/rebuild/sync.md`). Also kept: the newest snapshot of each document, of any reason, including a deleted document's, and every snapshot under 14 days old.
-- **Thinned:** `periodic` snapshots 14 to 90 days old keep the newest one per document per UTC day; older ones keep the newest per document per week. Buckets are fixed from the epoch, so thinning again removes nothing more, and the last state of each kept day or week survives.
-- **Effect:** most of the bulk is several periodic copies a day of the documents being worked on. Those collapse to one a day after two weeks and one a week after three months, so after the first 90 days a document's history grows by about one copy a week instead of one or more a day. A writer who works on 20 documents every day keeps roughly 280 copies for the last two weeks, 1,500 for the following 76 days, and 20 a week beyond.
-- **When it runs (recommended):** in the writer tab at startup, at most once a day, in one transaction per document so a crash leaves each document either thinned or untouched. The rule never touches the last two weeks, so a mistake there is the first thing it can't reach.
-- **Seeing and reclaiming space (recommended):** a Storage section in settings that shows `navigator.storage.estimate()` usage against quota, the snapshot count and size per document (size measured when a snapshot is written and stored in its metadata, since listing doesn't read content), and a "Thin old snapshots" button that first says how many copies and how much space it would free. Deleting a document's whole history stays a separate, explicit action per deleted document, if it is wanted at all.
-
-Questions for Sumeet: are 14 days and 90 days the right windows; should thinning run automatically or only from the button; and should a deleted document's history be thinned like a live one's or kept whole.
+Nothing thins the log.
 
 ## Open questions
 

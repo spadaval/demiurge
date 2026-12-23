@@ -7,8 +7,8 @@ import {
  * import of docs/rebuild/data-model-boundaries.md (Boundary 3). It holds
  * every record of every `StorageAdapter` collection as storage keeps it, so
  * importing a file into an empty store and exporting again gives the same
- * file: block IDs, annotations, snapshot IDs and times, story-bible records
- * and all.
+ * file: block IDs, annotations, story-bible records and all. The exception is
+ * `snapshots`, below.
  *
  *     {
  *       "format": "demiurge-world",
@@ -21,12 +21,17 @@ import {
  * database (`DB_VERSION`): bump it when the shape of a record changes, and
  * teach `parseWorldFile` to read the older version.
  *
+ * `records.snapshots` is where builds before the change log put copies of
+ * documents. A file still has the key, empty, because older builds refuse one
+ * without it. What an older file has there is not brought in: a document's
+ * past is in `history`.
+ *
  * Import checks the file's structure: every record has exactly its storage
  * fields with the right types, and no two records of a collection share a
  * key. It does not check what lives in the JSON fields (content trees, facts,
  * story data, timelines): the modules that own those check them on load, as
  * they do for stored data. A stored document may be outside the content
- * schema on purpose, and so may a `repaired_on_load` snapshot.
+ * schema on purpose.
  *
  * The readable, one-way export of a document is `exportReadableMarkdown` in
  * `content/markdown.ts`.
@@ -64,8 +69,6 @@ import {
   type OutlineBook,
   type OutlineChapter,
   type RestoreError,
-  type Snapshot,
-  type SnapshotReason,
   type StorageAdapter,
   type StorageError,
   type StoredAgentRecord,
@@ -110,6 +113,9 @@ export function worldFileVersion(records: WorldRecords, history = false) {
     ? 4
     : 3;
 }
+
+/** The key of what is no longer kept (see the top of this file). */
+const SNAPSHOTS = "snapshots";
 
 /** The collections a file of each version holds. */
 const VERSION_3 = COLLECTION_NAMES.filter((name) => name !== "treeRecords");
@@ -168,7 +174,18 @@ export function serializeWorldFile(
   records: WorldRecords,
   history: WorldHistory | null = null,
 ): string {
-  const { treeRecords, ...rest } = records;
+  const { treeRecords, ...others } = records;
+  // The key goes where older builds put it (see the top of this file).
+  const rest = Object.fromEntries(
+    Object.entries(others).flatMap(([name, held]) =>
+      name === "requests"
+        ? [
+            [name, held],
+            [SNAPSHOTS, []],
+          ]
+        : [[name, held]],
+    ),
+  );
   if (history !== null)
     return JSON.stringify({
       format: WORLD_FILE_FORMAT,
@@ -285,21 +302,6 @@ export function readWorldFile(
 
 // ------------------------------------------------------------------ checks
 
-const snapshotId = expect(
-  (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
-  "expected a positive integer",
-);
-const SNAPSHOT_REASONS: readonly SnapshotReason[] = [
-  "accepted_ai_change",
-  "periodic",
-  "repaired_on_load",
-  "sync_conflict",
-];
-const snapshotReason = expect(
-  (v) => SNAPSHOT_REASONS.some((reason) => reason === v),
-  `expected one of ${SNAPSHOT_REASONS.join(", ")}`,
-);
-
 const chapter = shape<OutlineChapter>({
   id: string,
   title: string,
@@ -375,16 +377,6 @@ const COLLECTIONS: {
       documentId: nullableString,
       request: json,
       createdAt: time,
-    }),
-    key: (record) => record.id,
-  },
-  snapshots: {
-    check: shape<Snapshot>({
-      id: snapshotId,
-      documentId: string,
-      reason: snapshotReason,
-      createdAt: time,
-      content: json,
     }),
     key: (record) => record.id,
   },
@@ -493,8 +485,10 @@ function checkRecords(
   names: readonly CollectionName[],
 ): Check<WorldRecords> {
   if (!isRecord(value)) return invalid("records", "expected an object");
-  const keys = checkKeys(value, names, "records");
+  const keys = checkKeys(value, [...names, SNAPSHOTS], "records");
   if (keys.isErr()) return err(keys.error);
+  if (!Array.isArray(value[SNAPSHOTS]))
+    return invalid(join("records", SNAPSHOTS), "expected an array");
   const records: Partial<Record<CollectionName, unknown[]>> = {};
   for (const name of COLLECTION_NAMES) {
     if (!names.includes(name)) {

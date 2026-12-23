@@ -21,7 +21,7 @@ import { ContextViewer } from "~/generate/context-viewer";
 import { labelOf } from "~/generate/profile";
 import { SegmentControls } from "~/generate/segment-controls";
 import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
-import { describeReadOnly } from "./environment";
+import { READ_ONLY } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
@@ -72,8 +72,8 @@ export function useGenerateActions(documentId: string | null) {
     /** Why it can't generate now, if it can't. */
     unavailable: !session
       ? "Open a document to generate in it."
-      : session.readOnlyReason
-        ? describeReadOnly(session.readOnlyReason)
+      : session.readOnly
+        ? READ_ONLY
         : running
           ? "A generation is running. Stop it or let it finish first."
           : preparing

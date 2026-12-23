@@ -1,13 +1,8 @@
 import { expect, test } from "bun:test";
 import { IDBFactory as TestDatabase } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import { commitTree, documentTree, gitFiles, readWorld } from "../history/git";
-import { draft, Repository } from "../history/repository";
 import type { BackendProfile, Completion, ToolCall } from "../llm/types";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-} from "../storage/indexeddb";
+import { openIndexedDbStorage } from "../storage/indexeddb";
 import { failure } from "../storage/internal";
 import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../storage/limits";
 import { createMemoryStorage } from "../storage/memory";
@@ -26,6 +21,7 @@ import {
   updateStory,
 } from "../story/store";
 import { brokenLinks, changesOf } from "../test/change-log";
+import { fromBackup, versionsOf } from "../test/versions";
 import {
   createProposalService,
   loadProposal,
@@ -415,7 +411,7 @@ for (const adapter of ["memory", "indexeddb"]) {
     f.storage.close();
   });
 
-  test(`${adapter}: pending and applied JSON and Git records reopen alongside v1 logs`, async () => {
+  test(`${adapter}: pending and applied records reopen from a world file, with and without its history, alongside v1 logs`, async () => {
     const f = await fixture();
     const live = createAgentRunner({
       storage: f.storage,
@@ -443,12 +439,7 @@ for (const adapter of ["memory", "indexeddb"]) {
       await value(importWorld(target, exported));
       expect((await value(loadProposal(target, p.id))).state).toBe(state);
       expect(await value(exportWorld(target))).toBe(exported);
-      const git = gitFiles();
-      const tree = await documentTree(git, await value(target.dump()));
-      const oid = await commitTree(git, tree, [], "proposal checkpoint", 1);
-      const roundtrip = await readWorld(git, oid);
-      const restored = createMemoryStorage();
-      await value(restored.restore(roundtrip));
+      const restored = await fromBackup(target);
       expect((await value(loadProposal(restored, p.id))).state).toBe(state);
       expect((await value(listSessions(restored))).map((s) => s.id)).toEqual([
         "legacy",
@@ -1553,45 +1544,34 @@ test("proposal readers fail closed on unknown schemas, modes, identities, change
   storage.close();
 });
 
-test("a Git checkout restores the story and leaves the proposal as it was last, on reopen too", async () => {
+test("going back to an earlier moment restores the story and leaves the proposal as it was last, on reopen and in a backup too", async () => {
   const factory = new TestDatabase();
   const storage = await value(
     openIndexedDbStorage({ name: "history", factory }),
   );
-  const revisions = await value(
-    openRevisionStorage({ name: "history", factory }),
-  );
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
+  const versions = versionsOf(storage);
   await value(service(storage).stage(spec));
-  const pending = await value(repo.checkpoint());
+  const pending = await versions.now();
   await value(service(storage).accept("staged"));
-  const applied = await value(repo.checkpoint());
-  const restored = await value(
-    repo.checkout({
-      ...applied,
-      action: { kind: "restore", oid: draft(pending.catalog).head },
-    }),
-  );
-  // What a stored session records happened, so switching never takes it back.
+  const applied = await versions.now();
+  await versions.restore(pending);
+  // What a stored session records happened, so going back never undoes it.
   expect((await value(loadProposal(storage, "staged"))).state).toBe("applied");
   expect((await value(loadStory(storage))).actors).toHaveLength(0);
-  await value(
-    repo.checkout({
-      ...restored,
-      action: { kind: "restore", oid: draft(applied.catalog).head },
-    }),
-  );
+  await versions.restore(applied);
+  const copy = await fromBackup(storage);
   storage.close();
-  revisions.close();
   const reopened = await value(
     openIndexedDbStorage({ name: "history", factory }),
   );
-  expect((await value(loadProposal(reopened, "staged"))).state).toBe("applied");
-  expect((await value(loadStory(reopened))).actors).toHaveLength(2);
-  reopened.close();
+  for (const world of [reopened, copy]) {
+    expect((await value(loadProposal(world, "staged"))).state).toBe("applied");
+    expect((await value(loadStory(world))).actors).toHaveLength(2);
+    // The copy can still go back to before the proposal was accepted.
+    await versionsOf(world).restore(pending);
+    expect((await value(loadStory(world))).actors).toHaveLength(0);
+    world.close();
+  }
 });
 
 for (const adapter of ["memory", "indexeddb"]) {
@@ -1664,15 +1644,11 @@ for (const adapter of ["memory", "indexeddb"]) {
     expect(
       JSON.stringify(await value(loadProposal(storage, saved.id))),
     ).not.toContain("OUTSIDE");
-    const git = gitFiles();
-    const tree = await documentTree(git, await value(storage.dump()));
-    const oid = await commitTree(git, tree, [], "selection checkpoint", 1);
-    const roundtrip = await readWorld(git, oid);
-    const fromHistory = roundtrip.agentRecords.find(
-      (r) => r.id === "selection/proposal",
+    const exported = JSON.parse(
+      await value(exportWorld(storage, { history: true })),
     );
-    expect(JSON.stringify(fromHistory)).not.toContain("OUTSIDE");
-    const exported = JSON.parse(await value(exportWorld(storage)));
+    // The log never copies an agent's records, so the file has it once.
+    expect(JSON.stringify(exported.history)).not.toContain("OUTSIDE");
     const fromJson = exported.records.agentRecords.find(
       (r: { id: string }) => r.id === "selection/proposal",
     );

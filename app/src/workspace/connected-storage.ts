@@ -7,7 +7,6 @@ import type {
   Collection,
   CollectionName,
   ReadOnlyError,
-  SnapshotCollection,
   StorageAdapter,
   StorageError,
   StoredStoryRecord,
@@ -128,16 +127,6 @@ export function createConnectedStorage(
       run((storage) => storage.treeRecords.listForTree(treeId)),
   };
 
-  const snapshots: SnapshotCollection = {
-    save: (snapshot) =>
-      write(
-        { kind: "read_only", operation: "save", collection: "snapshots" },
-        (storage) => storage.snapshots.save(snapshot),
-      ),
-    list: (documentId) => run((storage) => storage.snapshots.list(documentId)),
-    load: (id) => run((storage) => storage.snapshots.load(id)),
-  };
-
   return {
     documents: keyed(
       "documents",
@@ -155,7 +144,6 @@ export function createConnectedStorage(
       (storage) => storage.requests,
       (r) => r.id,
     ),
-    snapshots,
     outlines: keyed(
       "outlines",
       (storage) => storage.outlines,
@@ -240,6 +228,11 @@ export function createConnectedStorage(
       revisions: () => run((storage) => storage.sync.revisions()),
       entries: (range) => run((storage) => storage.sync.entries(range)),
     },
+    removeOldHistory: () =>
+      write(
+        { kind: "read_only", operation: "delete", collection: "documents" },
+        (storage) => storage.removeOldHistory(),
+      ),
     close: () => connection.close(),
   };
 }

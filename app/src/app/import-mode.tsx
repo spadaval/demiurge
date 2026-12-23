@@ -282,7 +282,6 @@ const INVENTORY_LABELS: Record<CollectionName, string> = {
   worldEntries: "Legacy world entries",
   annotations: "Annotations",
   requests: "Generation requests",
-  snapshots: "Document snapshots",
   outlines: "Legacy outlines",
   timelines: "Legacy timelines",
   storyRecords: "Story records",

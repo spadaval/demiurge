@@ -329,9 +329,7 @@ function TitleField({
 
 /** A status the writer must act on: shown as an alert under the title. */
 const isProblem = (status: SaveStatus) =>
-  status.kind === "invalid" ||
-  status.kind === "failed" ||
-  (status.kind === "read_only" && status.reason.kind === "no_snapshot");
+  status.kind === "invalid" || status.kind === "failed";
 
 /** The short status, in the margin beside the title. */
 export function SaveStatusLine({ session }: { session: DocumentSession }) {

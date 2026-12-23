@@ -6,18 +6,14 @@ import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { openRegisteredWorld, resolveWorld } from "~/app/world-startup";
 import { seedDemoWorld } from "~/demo/ninefold";
-import { importBundle } from "~/history/bundle";
-import { draft, Repository } from "~/history/repository";
-import { loadStory } from "~/story/store";
+import { loadStory, storyFromRecords } from "~/story/store";
 import { parseStory, serializeStory } from "~/story/story";
 import { executeStoryTool } from "~/story/tools";
 import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-  upgrade,
-} from "./indexeddb";
+import { fromBackup, versionsOf } from "~/test/versions";
+import { openIndexedDbStorage, upgrade } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
+import type { StorageAdapter, WorldRecords } from "./types";
 import {
   exportWorld,
   importWorld,
@@ -34,7 +30,6 @@ const baselineStory = parseStory(
     new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
   ).text(),
 )._unsafeUnwrap();
-const noPending = { async flushAll() {}, hasUnsavedChanges: () => false };
 
 for (const adapter of ["memory", "IndexedDB"]) {
   for (const version of [1, 2, 3]) {
@@ -121,42 +116,20 @@ test("the original v5 database is registered in place with all baseline data", a
   registry.close();
 });
 
-test("the pre-change Git bundle adds a draft and restores its checkpoint without renaming the world", async () => {
+test("a pinned world survives versions, going back and a backup with history without renaming the world", async () => {
   const factory = new IDBFactory();
   const name = "worldcrafter-default";
   const storage = (
     await openIndexedDbStorage({ name, factory })
   )._unsafeUnwrap();
-  const store = (await openRevisionStorage({ name, factory }))._unsafeUnwrap();
-  const repo = new Repository(store, storage, noPending);
-  const mainDoc = {
-    id: "main-only",
-    title: "Keep Main",
-    content: [],
-    updatedAt: 5,
-  };
-  (await storage.documents.save(mainDoc))._unsafeUnwrap();
-  const main = (await repo.checkpoint())._unsafeUnwrap();
-  const imported = (
-    await importBundle(
-      store,
-      main,
-      new Uint8Array(await Bun.file(file("lighthouse.bundle")).arrayBuffer()),
-    )
-  )._unsafeUnwrap();
-  expect(draft(imported.catalog).head).toBe(draft(main.catalog).head);
-  expect((await storage.documents.list())._unsafeUnwrap()).toEqual([mainDoc]);
-  const old = imported.catalog.drafts.find((d) => d.id !== "main");
-  if (!old) throw Error("Missing imported branch");
-  expect((await repo.read(old.head))._unsafeUnwrap()).toEqual(expected);
   const registry = (await openWorldRegistry({ factory }))._unsafeUnwrap();
   (await registry.defaultIntent())._unsafeUnwrap();
   (await registry.ready("default"))._unsafeUnwrap();
   (await registry.rename("default", "A name outside history"))._unsafeUnwrap();
-  const switched = (
-    await repo.checkout({ ...imported, action: { kind: "switch", id: old.id } })
-  )._unsafeUnwrap();
-  expect((await storage.dump())._unsafeUnwrap()).toEqual(expected);
+  (await importWorld(storage, source))._unsafeUnwrap();
+  const versions = versionsOf(storage);
+  const then = await versions.now();
+  const id = await versions.start("As it came", then);
   const originalDocument = expected.documents[0];
   if (!originalDocument) throw Error("Missing original document");
   (
@@ -165,20 +138,27 @@ test("the pre-change Git bundle adds a draft and restores its checkpoint without
       title: "Changed later",
     })
   )._unsafeUnwrap();
-  const later = (await repo.checkpoint())._unsafeUnwrap();
-  (
-    await repo.checkout({
-      ...later,
-      action: { kind: "restore", oid: draft(switched.catalog).head },
-    })
-  )._unsafeUnwrap();
-  expect((await storage.dump())._unsafeUnwrap()).toEqual(expected);
+  const dump = async (world: StorageAdapter) =>
+    (await world.dump())._unsafeUnwrap();
+  for (const world of [storage, await fromBackup(storage)]) {
+    const history = versionsOf(world);
+    expect((await dump(world)).documents[0]?.title).toBe("Changed later");
+    await history.open(id);
+    expect(await dump(world)).toEqual(expected);
+    await history.open("main");
+    await history.restore(then);
+    const said = ({ documents }: WorldRecords) =>
+      documents.map(({ id, title, content }) => ({ id, title, content }));
+    expect(said(await dump(world))).toEqual(said(expected));
+    expect(serializeStory((await loadStory(world))._unsafeUnwrap())).toBe(
+      serializeStory(storyFromRecords(expected.storyRecords)._unsafeUnwrap()),
+    );
+    world.close();
+  }
   expect((await registry.list())._unsafeUnwrap()[0]?.name).toBe(
     "A name outside history",
   );
   registry.close();
-  storage.close();
-  store.close();
 });
 
 test("agent commands can query and edit a pinned legacy world without dropping plans or prose", async () => {
@@ -291,8 +271,6 @@ test("compatibility inputs stay pinned independently of the current serializer",
       "8d4aac58f097f7cf6ae8bbccef56cde11a9b9ceb4c5af2b0621a5085438c0c33",
     "lighthouse-v3.json":
       "d177d63810e8c37a42f88397a27c903ba397e97d9f6c5a5397f41ef475d47511",
-    "lighthouse.bundle":
-      "77430a40fbc4d590ca37697be90b396d48c5299e4a07c33d94deac3812d9830a",
   };
   for (const [name, hash] of Object.entries(hashes)) {
     expect(

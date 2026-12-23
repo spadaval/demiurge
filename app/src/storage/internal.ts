@@ -4,8 +4,6 @@ import {
   type CollectionName,
   type CollectionRecords,
   type NotFoundError,
-  type Snapshot,
-  type SnapshotInfo,
   type StorageFailure,
   type StorageOperation,
   SYNC_FIELDS,
@@ -58,15 +56,6 @@ export function syncedKey<Name extends SyncedCollectionName>(
   return String(fields[SYNC_FIELDS[name].key]);
 }
 
-export function snapshotInfo(snapshot: Snapshot): SnapshotInfo {
-  return {
-    id: snapshot.id,
-    documentId: snapshot.documentId,
-    reason: snapshot.reason,
-    createdAt: snapshot.createdAt,
-  };
-}
-
 /** Where a batch failure is reported: its first write's collection and key. */
 export function batchContext(writes: readonly BatchWrite[]): FailureContext {
   const first = writes[0];
@@ -83,12 +72,6 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
         operation: "save",
         collection: "annotations",
         id: first.record.id,
-      };
-    case "saveSnapshot":
-      return {
-        operation: "save",
-        collection: "snapshots",
-        id: first.snapshot.documentId,
       };
     case "saveStoryRecord":
       return {
@@ -153,14 +136,14 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
   }
 }
 
-/** The records a batch saves or deletes; its snapshots have no key yet. */
+/** The records a batch saves or deletes. */
 export function touchedBy(
   writes: readonly BatchWrite[],
 ): Map<SyncedCollectionName, Set<string>> {
   const touched = new Map<SyncedCollectionName, Set<string>>();
   for (const write of writes) {
     const { collection, id } = batchContext([write]);
-    if (collection === undefined || collection === "snapshots") continue;
+    if (collection === undefined) continue;
     const keys = touched.get(collection) ?? new Set();
     touched.set(collection, keys.add(String(id)));
   }

@@ -14,16 +14,13 @@ import {
   resolveInternalSource,
 } from "../app/sources-model";
 import { gatherWorldContext } from "../context/gather";
-import { draft, Repository } from "../history/repository";
 import { bibleScene } from "../layers/bible";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-} from "../storage/indexeddb";
+import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter, StoredDocument } from "../storage/types";
 import { exportWorld, importWorld } from "../storage/world-file";
 import { scopeName, topicScopeProblem } from "../talk/scope";
+import { fromBackup, versionsOf } from "../test/versions";
 import { createTimelineStore } from "../time/store";
 import { createStorageConnection } from "../workspace/connection";
 import { createWorkspace } from "../workspace/workspace";
@@ -414,47 +411,29 @@ test("generation excludes a legacy Watcher alias after import and refuses malfor
   ).toBe(true);
 });
 
-test("history restores removal markers together with the canonical graph", async () => {
-  const factory = new IDBFactory();
+test("history restores removal markers together with the canonical graph, here and in a backup", async () => {
   const storage = (
-    await openIndexedDbStorage({ name: "trash-history", factory })
+    await openIndexedDbStorage({
+      name: "trash-history",
+      factory: new IDBFactory(),
+    })
   )._unsafeUnwrap();
   (await saveStory(storage, lighthouse, 1))._unsafeUnwrap();
-  const revisions = (
-    await openRevisionStorage({ name: "trash-history", factory })
-  )._unsafeUnwrap();
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
-  const before = (await repo.checkpoint())._unsafeUnwrap();
+  const before = await versionsOf(storage).now();
   (
     await executeStoryCommand(storage, { type: "removeActor", id: "mara" }, 2)
   )._unsafeUnwrap();
-  const removed = (await repo.checkpoint())._unsafeUnwrap();
-  (
-    await repo.checkout({
-      ...removed,
-      action: { kind: "restore", oid: draft(before.catalog).head },
-    })
-  )._unsafeUnwrap();
-  expect((await loadStory(storage))._unsafeUnwrap().trash).toEqual(
-    lighthouse.trash,
-  );
-  const current = (await repo.checkpoint())._unsafeUnwrap();
-  (
-    await repo.checkout({
-      ...current,
-      action: { kind: "restore", oid: draft(removed.catalog).head },
-    })
-  )._unsafeUnwrap();
-  expect(
-    inTrash((await loadStory(storage))._unsafeUnwrap(), {
-      kind: "actor",
-      id: "mara",
-    }),
-  ).toBe(true);
-  revisions.close();
+  const removed = await versionsOf(storage).now();
+  for (const world of [storage, await fromBackup(storage)]) {
+    const story = async () => (await loadStory(world))._unsafeUnwrap();
+    const mara = { kind: "actor", id: "mara" } as const;
+    expect(inTrash(await story(), mara)).toBe(true);
+    await versionsOf(world).restore(before);
+    expect((await story()).trash).toEqual(lighthouse.trash);
+    await versionsOf(world).restore(removed);
+    expect(inTrash(await story(), mara)).toBe(true);
+    world.close();
+  }
 });
 
 test.each([
@@ -572,18 +551,18 @@ test("pending opens, persisted tabs and held sessions cannot cross removal", asy
   const barrier = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let snapshotStarted = () => {};
+  let loading = () => {};
   const started = new Promise<void>((resolve) => {
-    snapshotStarted = resolve;
+    loading = resolve;
   });
   const storage: StorageAdapter = {
     ...base,
-    snapshots: {
-      ...base.snapshots,
-      save: (input) => {
-        snapshotStarted();
+    documents: {
+      ...base.documents,
+      load: (id) => {
+        loading();
         return ResultAsync.fromSafePromise(barrier).andThen(() =>
-          base.snapshots.save(input),
+          base.documents.load(id),
         );
       },
     },
