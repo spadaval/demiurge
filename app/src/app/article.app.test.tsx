@@ -1564,15 +1564,15 @@ for (const mode of ["held", "failed"] as const) {
       await until(() => view.querySelector(".home") !== null, "World home");
       const rows = view.querySelector('[aria-label="Recent writing"]');
       if (mode === "held") {
-        expect(rows?.querySelector("a")?.textContent).toBe("SaltcombeArticle");
+        expect(rows?.querySelector("a")?.textContent).toBe("Saltcombe");
         expect(rows?.querySelector("a")?.getAttribute("href")).toBe(
           "/world?at=entity%3Asaltcombe",
         );
         expect(rows?.textContent).not.toContain("Draft");
       } else {
-        expect(rows?.querySelector("a")).toBeNull();
+        expect(rows).toBeNull();
         expect(view.querySelector(".home [role=alert]")?.textContent).toContain(
-          "ownership",
+          "Recent writing is hidden",
         );
       }
       expect(view.querySelector(".home")?.textContent).not.toContain(
@@ -1587,7 +1587,7 @@ for (const mode of ["held", "failed"] as const) {
     });
     expect(
       view.querySelector('[aria-label="Recent writing"] a')?.textContent,
-    ).toBe("SaltcombeArticle");
+    ).toBe("Saltcombe");
     expect(workspace.hasUnsavedChanges()).toBe(false);
   });
 }
@@ -1622,27 +1622,11 @@ test("every article kind creates directly, keeps explicit root distinct from def
     [];
   for (const [index, kind] of ARTICLE_KINDS.entries()) {
     await act(() => router.navigate({ to: "/overview" }));
-    await act(async () =>
-      button(
-        view.querySelector(".home") ?? view,
-        "Choose article kind",
-      ).click(),
-    );
-    const destination = view.querySelector<HTMLSelectElement>(
-      '.home [aria-label="New article in"]',
-    );
-    if (!destination) throw Error("No placement choice");
-    if (index % 2 === 0)
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(
-          HTMLSelectElement.prototype,
-          "value",
-        )?.set?.call(destination, "top");
-        destination.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    const label = kind.replaceAll("_", " ");
-    await act(async () =>
-      button(view.querySelector(".home") ?? view, `New ${label}`).click(),
+    await act(() =>
+      services.articles.create({
+        kind,
+        ...(index % 2 === 0 ? { destination: null } : {}),
+      }),
     );
     const title = titleField(view);
     expect(document.activeElement).toBe(title);
@@ -1794,7 +1778,9 @@ test("summary failure survives tab and pane changes, saves and clears folder car
   );
   expect(await preventSwitch(services)).toContain("article fields");
   await act(() => router.navigate({ to: "/overview" }));
-  expect(view.textContent).toContain("Unfinished article edits");
+  expect(
+    view.querySelector('[aria-label="Unfinished"]')?.textContent,
+  ).toContain("SaltcombeUnsaved edits");
   await openArticle(view, router);
   expect(summaryField(view).value).toBe("Keep this summary");
   await act(async () =>

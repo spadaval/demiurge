@@ -132,6 +132,7 @@ export function HomePage() {
                   void manuscript.createScene(undefined, event.currentTarget)
                 }
               >
+                <Feather size={16} aria-hidden="true" />
                 New scene
               </button>
               <button
@@ -151,11 +152,13 @@ export function HomePage() {
         <ArticleCreationProblem />
         {problem && (
           <p className="save-problem" role="alert">
-            {problem}{" "}
+            {problem} {readProblem && "Recent writing is hidden until it can. "}
             <button
               type="button"
               className="text-action"
-              onClick={() => void manuscript.refresh()}
+              onClick={() =>
+                void (readProblem ? bible.refresh() : manuscript.refresh())
+              }
             >
               Try again
             </button>
