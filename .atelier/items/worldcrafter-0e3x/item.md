@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-0e3x
 title: Run Versions on the new history, and put that history in backups
-status: in_review
+status: approved
 mission: worldcrafter-cele
 labels: []
 priority: high
