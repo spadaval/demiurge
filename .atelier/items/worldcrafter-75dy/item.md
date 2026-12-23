@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-75dy
 title: "Rebuild the story tree page: one piece at a time, a file-tree outline, one-click actions"
-status: building
+status: in_review
 mission: worldcrafter-n5hu
 labels: []
 priority: medium
