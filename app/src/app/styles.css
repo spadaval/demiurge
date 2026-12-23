@@ -3177,6 +3177,9 @@ fieldset.settings-fields {
   line-height: 1.45;
   color: var(--ink-3);
 }
+p.settings-hint.settings-wide {
+  margin: -8px 0 6px;
+}
 .settings :is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
   width: 100%;
   min-width: 0;
@@ -3212,9 +3215,6 @@ fieldset.settings-fields {
 }
 .settings-disclosure .settings-fields {
   grid-template-columns: 1fr;
-}
-.settings-parameters {
-  grid-row: 5;
 }
 .settings .settings-switch {
   max-width: 100%;
@@ -3314,12 +3314,6 @@ form.settings .settings-actions {
   }
   .role-details {
     padding: 0 14px 14px;
-  }
-  .settings-columns .settings-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .settings-parameters {
-    grid-row: auto;
   }
 }
 @media (max-width: 475px) {
