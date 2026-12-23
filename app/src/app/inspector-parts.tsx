@@ -2,7 +2,9 @@
  * What every page of the World tab is built from: the story it reads, the
  * ways it names and links a record, and the one kind of row its lists have.
  */
+
 import { Link } from "@tanstack/react-router";
+import { Columns2, MessageSquare, PenLine } from "lucide-react";
 import {
   createContext,
   type HTMLAttributes,
@@ -21,6 +23,7 @@ import {
   WORLD_ENTITY_KIND_WORDS,
 } from "~/story/story";
 import { refLabel } from "~/story/touches";
+import { refTarget, targetText } from "~/talk/scope";
 import type { Position } from "~/time/timeline";
 import { worldTab } from "~/workspace/tabs";
 import { isArticleSubject } from "./article-drafts";
@@ -32,8 +35,15 @@ import {
   scenePosition,
 } from "./inspector-model";
 import { manuscriptView, type SceneRow } from "./manuscript";
-import { MenuButton, type MenuItem, menuItems, useMenu } from "./menu";
+import {
+  MenuButton,
+  type MenuItem,
+  menuItems,
+  SEPARATOR,
+  useMenu,
+} from "./menu";
 import { type ObjectMenuOptions, useObjectMenu } from "./object-menus";
+import { talkTab } from "./tab-routes";
 
 export type InspectorData = {
   readonly story: Story;
@@ -299,9 +309,20 @@ export function useRecordMenu(): (
     return menuItems(
       options.at === "row" && {
         label: "Open to the side",
+        icon: Columns2,
         run: () => openBeside(worldTab(formatRef(ref))),
       },
-      options.rename && { label: "Edit", run: options.rename },
+      {
+        label: "Discuss",
+        icon: MessageSquare,
+        run: () => openBeside(talkTab(targetText(refTarget(ref)))),
+      },
+      SEPARATOR,
+      options.rename && {
+        label: "Edit",
+        icon: PenLine,
+        run: options.rename,
+      },
     );
   };
 }

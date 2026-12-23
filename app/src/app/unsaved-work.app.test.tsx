@@ -155,7 +155,7 @@ const pageField = () =>
   page().querySelector<HTMLInputElement>(".inline-rename");
 const toasts = () =>
   [...document.querySelectorAll(".toast")].map((t) => t.textContent ?? "");
-const dialog = () => document.querySelector<HTMLElement>("dialog.question");
+const dialog = () => document.querySelector<HTMLElement>("dialog.confirm");
 
 function must<T>(found: T | null | undefined, what = "it"): T {
   if (found === null || found === undefined) throw new Error(`No ${what}`);

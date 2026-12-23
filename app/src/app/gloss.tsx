@@ -56,8 +56,8 @@ const NO_BIBLE_NOTES: readonly BibleNote[] = [];
 /** Space between stacked notes in the gloss column. */
 const NOTE_GAP = 14;
 
-/** Kept above the request slip, for the tools' buttons, and below it. */
-const SLIP_ABOVE = 56;
+/** Kept above the request slip, for the tools on the title's line, and below it. */
+const SLIP_ABOVE = 100;
 const SLIP_BELOW = 16;
 
 /** One line of prose (18px at 1.7), to align the slip with a block's last line. */

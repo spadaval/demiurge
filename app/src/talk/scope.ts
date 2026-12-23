@@ -308,17 +308,6 @@ export function sameScope(a: TopicScope, b: TopicScope): boolean {
 }
 
 /**
- * The scope of a topic about the bible record `ref`. A scene record's topic
- * is about the scene, as one started from its prose is, so the model sees
- * the scene's packet and the topic is listed with the scene's.
- */
-export function recordTopicScope(ref: Ref): TopicScope {
-  return ref.kind === "scene"
-    ? { kind: "scene", scene: ref.id }
-    : { kind: "record", ref: formatRef(ref) };
-}
-
-/**
  * What a Talk page is about, and what anchored topics are listed on: the
  * world (World Talk), a scene with its passages, or one bible record.
  */

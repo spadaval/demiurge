@@ -780,7 +780,7 @@ test("deletion waits for the folder's draft, and Cancel gives focus back to its 
     await chooseMenuItem("Delete folder…");
   };
   await askToDelete();
-  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector("dialog.confirm")).toBeNull();
   expect(document.querySelector(".toast")?.textContent).toContain(
     "unfinished fields of “Maps” before deleting",
   );
@@ -794,7 +794,7 @@ test("deletion waits for the folder's draft, and Cancel gives focus back to its 
   expect(await kept()).toBe(true);
   await act(async () => button(page(), "Discard description").click());
   await askToDelete();
-  const dialog = document.querySelector<HTMLElement>("dialog.question");
+  const dialog = document.querySelector<HTMLElement>("dialog.confirm");
   if (!dialog) throw Error("No question");
   await act(async () => button(dialog, "Cancel").click());
   expect(await kept()).toBe(true);

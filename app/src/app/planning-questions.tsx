@@ -1,5 +1,5 @@
 /** Open questions, with the answers in the running, and Contradictions. */
-import { Check, Circle, Plus, X } from "lucide-react";
+import { Check, Circle, Plus, RotateCcw, X } from "lucide-react";
 import { nanoid } from "platejs";
 import { useState } from "react";
 import type { StoryCommand } from "~/story/commands";
@@ -234,9 +234,15 @@ export function useCandidate(q: OpenQuestion, c: Candidate) {
         writable &&
           state === "live" && {
             label: "Rule out…",
+            icon: X,
             run: () => setRejecting(true),
           },
-        writable && state !== "live" && { label: "Reopen", run: reopen },
+        writable &&
+          state !== "live" && {
+            label: "Reopen",
+            icon: RotateCcw,
+            run: reopen,
+          },
       ),
     form: rejecting && (
       <TextForm

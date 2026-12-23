@@ -7,7 +7,9 @@ import {
 } from "@tanstack/react-router";
 import {
   ArrowRightLeft,
+  ArrowRightToLine,
   ChevronsUpDown,
+  CircleX,
   Columns2,
   Download,
   House,
@@ -108,7 +110,7 @@ import {
   worldTabAt,
 } from "./tab-routes";
 import { TalkPage, TopicPage, talkPageTitle } from "./topics";
-import { TrashNotice, TrashPage } from "./trash-page";
+import { TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
 /** A message for the writer: an error, or a note about what isn't built yet. */
@@ -808,7 +810,6 @@ function Pane({
           <div className="notices" aria-live="polite">
             <SceneCreationProblem />
             <UpdateNotice />
-            <TrashNotice />
             <Notices />
             {tab !== OVERVIEW_TAB && tab !== null && <BibleNotice />}
             <GenerationNotice />
@@ -1078,11 +1079,13 @@ function TabStrip({
       { label: "Close", icon: X, run: () => void close(id) },
       {
         label: "Close others",
+        icon: CircleX,
         disabled: group.open.length < 2,
         run: () => void closeAll(group.open.filter((other) => other !== id)),
       },
       {
         label: "Close to the right",
+        icon: ArrowRightToLine,
         disabled: index === group.open.length - 1,
         run: () => void closeAll(group.open.slice(index + 1)),
       },
@@ -1261,7 +1264,7 @@ function TabStrip({
               >
                 <TabIcon tab={id} />
                 <span className="tab-title">
-                  {scene && isActive ? `${scene.position} ` : ""}
+                  {scene ? `${scene.position} ` : ""}
                   {titleOf(id)}
                 </span>
               </Link>
@@ -1754,7 +1757,9 @@ function Notices() {
                 ? "The browser refused persistent storage."
                 : "This browser doesn't offer persistent storage."}{" "}
             </span>
-            Your browser may remove this world if disk space runs low.
+            <span className="storage-why">
+              Your browser may remove this world if disk space runs low.
+            </span>
           </span>
           <Link to="/settings" search={{ section: "file" }}>
             <Download size={15} aria-hidden="true" />

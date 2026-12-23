@@ -17,9 +17,10 @@ const TOOLS = [
 ] as const;
 
 /**
- * A document's tools: four buttons beside the prose, and the open one's
- * panel docked under them. In a wide pane that is the notes' column; in a
- * narrow one a bar along the bottom, with the panel as a sheet above it.
+ * A document's tools: four words on the title's line, beside the prose, and
+ * the open one's panel docked under them. In a wide pane that is the notes'
+ * column; in a narrow one a bar along the bottom, with the panel as a sheet
+ * above it.
  *
  * It is placed on the page's frame, which doesn't scroll, so nothing here
  * can move the prose.

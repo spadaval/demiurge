@@ -213,7 +213,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   flex: none;
   min-width: 20px;
   font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
 
@@ -474,6 +473,8 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   display: grid;
   gap: 8px;
   position: fixed;
+  display: grid;
+  gap: 8px;
   bottom: 48px;
   left: 8px;
   z-index: 50;
@@ -499,15 +500,15 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   overflow-wrap: anywhere;
 }
 
-.question {
+.confirm {
   width: min(400px, calc(100vw - 32px));
 }
 
-.question-text {
+.confirm-text {
   color: var(--ink-2);
 }
 
-.question-actions {
+.confirm-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;

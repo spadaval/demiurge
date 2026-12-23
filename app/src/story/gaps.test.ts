@@ -309,17 +309,17 @@ describe("storyGaps", () => {
       {
         kind: "drive_without_origin",
         ref: { kind: "drive", id: "idle" },
-        message: `The drive "idle" doesn't come from any event yet.`,
+        message: `The drive “idle” doesn't come from any event yet.`,
       },
       {
         kind: "drive_unopposed",
         ref: { kind: "drive", id: "idle" },
-        message: `Nothing opposes the drive "idle" yet.`,
+        message: `Nothing opposes the drive “idle” yet.`,
       },
       {
         kind: "drive_without_scene",
         ref: { kind: "drive", id: "idle" },
-        message: `No scene puts the drive "idle" under pressure yet.`,
+        message: `No scene puts the drive “idle” under pressure yet.`,
       },
     ]);
   });

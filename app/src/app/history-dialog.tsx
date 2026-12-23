@@ -573,6 +573,7 @@ export default function HistoryDialog({
                 }}
               >
                 <input
+                  ref={focusField}
                   name="name"
                   aria-label={labels[form.kind]}
                   maxLength={200}
@@ -581,15 +582,15 @@ export default function HistoryDialog({
                   defaultValue={form.kind === "rename" ? selected.name : ""}
                 />
                 <div className="actions">
-                  <button type="submit" className="button button-primary">
-                    {labels[form.kind]}
-                  </button>
                   <button
                     type="button"
                     className="button button-ghost"
                     onClick={() => setForm(null)}
                   >
                     Cancel
+                  </button>
+                  <button type="submit" className="button button-primary">
+                    {labels[form.kind]}
                   </button>
                 </div>
               </form>
@@ -603,17 +604,17 @@ export default function HistoryDialog({
                 <div className="actions">
                   <button
                     type="button"
-                    className="button button-primary"
-                    onClick={() => void run(() => apply(confirm.action))}
-                  >
-                    Continue
-                  </button>
-                  <button
-                    type="button"
                     className="button button-ghost"
                     onClick={() => setConfirm(null)}
                   >
                     Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => void run(() => apply(confirm.action))}
+                  >
+                    Continue
                   </button>
                 </div>
               </div>
@@ -732,6 +733,9 @@ export default function HistoryDialog({
     </dialog>
   );
 }
+
+/** A form opens ready to type in. */
+const focusField = (field: HTMLInputElement | null) => field?.focus();
 
 /** One checkpoint. What it offers is in its "⋯" and its right-click. */
 function Checkpoint({

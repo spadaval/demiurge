@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { Feather, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { activeStory } from "~/story/trash";
 import { useServices, useStore } from "./hooks";
@@ -419,7 +419,9 @@ function SceneItem({
       quiet={planned}
       problem={problem}
       items={
-        startable ? [{ label: "Start writing", run: () => void start() }] : []
+        startable
+          ? [{ label: "Start writing", icon: Feather, run: () => void start() }]
+          : []
       }
       action={
         startable ? (

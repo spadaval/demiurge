@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { activeStory, inTrash } from "~/story/trash";
 /**
  * A World Wiki article's own parts (architecture §1 and §5 of mission
@@ -176,9 +177,12 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
 export function ArticleProse({
   subject,
   live,
+  meta,
 }: {
   subject: ArticleSubject;
   live: boolean;
+  /** The page's meta line, which says whether the prose is saved. */
+  meta: HTMLElement | null;
 }) {
   const { articleDrafts, bible, workspace } = useServices();
   const state = useStore(bible.state);
@@ -197,13 +201,19 @@ export function ArticleProse({
         key={articleDraftKey(subject)}
         subject={subject}
         documentId={documentId}
+        meta={meta}
       />
     );
   }
   if (documentId !== undefined) {
     return (
       <div className="article-prose">
-        <HeldProse key={documentId} documentId={documentId} live={live} />
+        <HeldProse
+          key={documentId}
+          documentId={documentId}
+          live={live}
+          meta={meta}
+        />
       </div>
     );
   }
@@ -253,9 +263,11 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
 function HeldProse({
   documentId,
   live,
+  meta,
 }: {
   documentId: string;
   live: boolean;
+  meta: HTMLElement | null;
 }) {
   const { workspace } = useServices();
   const held = useHeld(workspace, documentId);
@@ -263,13 +275,30 @@ function HeldProse({
   if (held.kind === "error") return <HoldProblem error={held.error} />;
   return live ? (
     <>
-      <p className="article-status">
-        <SaveStatusLine session={held.session} />
-      </p>
+      <ArticleStatus session={held.session} meta={meta} />
       <ProseEditor editor={held.session.editor} readOnly />
     </>
   ) : (
     <ProseMirror session={held.session} />
+  );
+}
+
+/** The prose's save state, in the page's meta line. */
+function ArticleStatus({
+  session,
+  meta,
+}: {
+  session: DocumentSession | null;
+  meta: HTMLElement | null;
+}) {
+  return (
+    meta &&
+    createPortal(
+      <span className="article-status">
+        {session !== null && <SaveStatusLine session={session} />}
+      </span>,
+      meta,
+    )
   );
 }
 
@@ -297,9 +326,11 @@ function HoldProblem({ error }: { error: CommandError }) {
 function WritableProse({
   subject,
   documentId,
+  meta,
 }: {
   subject: ArticleSubject;
   documentId: string | undefined;
+  meta: HTMLElement | null;
 }) {
   const { articleDrafts, workspace } = useServices();
   /**
@@ -350,9 +381,7 @@ function WritableProse({
   const editor = session?.editor ?? draft;
   return (
     <div className="article-prose">
-      <p className="article-status">
-        {session !== null && <SaveStatusLine session={session} />}
-      </p>
+      <ArticleStatus session={session} meta={meta} />
       {editor !== undefined && (
         <ProseEditor
           key={editor.id}

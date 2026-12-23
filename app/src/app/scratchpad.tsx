@@ -243,8 +243,8 @@ export function ScratchpadPage({ live }: { live: boolean }) {
             <ScratchpadDiscussion editor={editor} />
           </>
         )}
-        <div className="page-meta">
-          Kept out of the book and out of what models read
+        <div className="page-meta document-meta">
+          <span>Kept out of the book and out of what models read</span>
           {session && !problem && <SaveStatusLine session={session} />}
         </div>
       </header>

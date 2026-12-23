@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   BookOpen,
   CircleHelp,
   FileText,
@@ -6,13 +7,18 @@ import {
   House,
   ListOrdered,
   ListTree,
+  type LucideIcon,
   MessagesSquare,
+  NotebookText,
   Settings2,
   Split,
+  StickyNote,
+  Tag,
   Timer,
   Trash2,
   Users,
 } from "lucide-react";
+import type { Ref } from "~/story/story";
 import { isSheetTab, SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { type InspectorView, parseAt } from "./inspector-model";
 import {
@@ -32,32 +38,64 @@ export const viewIcons = {
   timeline: Timer,
 } satisfies Record<InspectorView, typeof Users>;
 
-export function TabIcon({ tab }: { tab: string }) {
-  if (folderOfTab(tab) !== null) return <Folder size={16} aria-hidden="true" />;
-  if (treeOfTab(tab) !== null) return <ListTree size={16} aria-hidden="true" />;
-  const container = containerOfTab(tab);
-  if (container) {
-    const Icon = container.kind === "book" ? BookOpen : ListOrdered;
-    return <Icon size={16} aria-hidden="true" />;
+/** The one icon each kind of thing has, wherever it shows. */
+export const thingIcons = {
+  book: BookOpen,
+  chapter: Bookmark,
+  scene: FileText,
+  article: NotebookText,
+  folder: Folder,
+  tree: ListTree,
+  discussion: MessagesSquare,
+  scratchpad: StickyNote,
+} as const;
+
+/** A record takes the icon of the planning page that lists it. */
+function recordIcon(kind: Ref["kind"]): LucideIcon {
+  switch (kind) {
+    case "scene":
+      return thingIcons.scene;
+    case "actor":
+    case "object":
+    case "entity":
+      return thingIcons.article;
+    case "drive":
+      return viewIcons.cast;
+    case "event":
+    case "count":
+      return viewIcons.timeline;
+    case "openQuestion":
+    case "candidate":
+    case "readerQuestion":
+      return viewIcons.questions;
+    default:
+      return Tag;
   }
+}
+
+function tabIcon(tab: string): LucideIcon {
+  if (folderOfTab(tab) !== null) return thingIcons.folder;
+  if (treeOfTab(tab) !== null) return thingIcons.tree;
+  const container = containerOfTab(tab);
+  if (container) return thingIcons[container.kind];
   const at = worldTabAt(tab);
-  const page = at === null ? null : parseAt(at);
-  const Icon =
-    tab === SETTINGS_TAB
-      ? Settings2
-      : tab === TRASH_TAB
-        ? Trash2
-        : tab === OVERVIEW_TAB
-          ? House
-          : page?.kind === "view"
-            ? viewIcons[page.view]
-            : page
-              ? BookOpen
-              : tab === SCRATCHPAD_TAB
-                ? FileText
-                : isSheetTab(tab)
-                  ? MessagesSquare
-                  : FileText;
+  if (at !== null) {
+    const page = parseAt(at);
+    return page.kind === "view"
+      ? viewIcons[page.view]
+      : page.kind === "record"
+        ? recordIcon(page.ref.kind)
+        : Tag;
+  }
+  if (tab === SETTINGS_TAB) return Settings2;
+  if (tab === TRASH_TAB) return Trash2;
+  if (tab === OVERVIEW_TAB) return House;
+  if (tab === SCRATCHPAD_TAB) return thingIcons.scratchpad;
+  return isSheetTab(tab) ? thingIcons.discussion : thingIcons.scene;
+}
+
+export function TabIcon({ tab }: { tab: string }) {
+  const Icon = tabIcon(tab);
   return <Icon size={16} aria-hidden="true" />;
 }
 

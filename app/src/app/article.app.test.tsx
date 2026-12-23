@@ -506,7 +506,7 @@ test("typing at every step of an article's first save keeps every key in one foc
   });
   await openArticle(view, router);
   const toolbar = view.querySelector(".document-toolbar");
-  const status = view.querySelector(".article-prose .article-status");
+  const status = view.querySelector(".page-meta .article-status");
   expect(toolbar?.querySelectorAll("button")).toHaveLength(4);
   expect(toolbar?.querySelectorAll("button:disabled")).toHaveLength(4);
   expect(toolbar?.querySelectorAll("button[aria-controls]")).toHaveLength(0);
@@ -530,9 +530,7 @@ test("typing at every step of an article's first save keeps every key in one foc
     expect(fields, step).toHaveLength(1);
     expect(fields[0], step).toBe(field);
     expect(view.querySelector(".document-toolbar"), step).toBe(toolbar);
-    expect(view.querySelector(".article-prose .article-status"), step).toBe(
-      status,
-    );
+    expect(view.querySelector(".page-meta .article-status"), step).toBe(status);
     expect(field.getAttribute("contenteditable"), step).toBe("true");
     expect(document.activeElement, step).toBe(field);
   };
@@ -621,7 +619,7 @@ test("first-write failure and retry keep the article controls, editor and every 
     name: "Saltcombe and the very long coast beyond the northern storm front",
   });
   const toolbar = view.querySelector(".document-toolbar");
-  const status = view.querySelector(".article-prose .article-status");
+  const status = view.querySelector(".page-meta .article-status");
   const field = view.querySelector<HTMLElement>(".article-prose .prose");
   const editor = services.articleDrafts.editor(PLACE);
   await act(async () => {
@@ -635,7 +633,7 @@ test("first-write failure and retry keep the article controls, editor and every 
   );
   expect((await memory.documents.list())._unsafeUnwrap()).toHaveLength(0);
   expect(view.querySelector(".document-toolbar")).toBe(toolbar);
-  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(view.querySelector(".page-meta .article-status")).toBe(status);
   expect(document.activeElement).toBe(field);
   await act(async () => editor.tf.insertText("torm front."));
   await act(() => workspace.flushAll());
@@ -645,7 +643,7 @@ test("first-write failure and retry keep the article controls, editor and every 
   );
   expect(view.querySelector(".article-prose .prose")).toBe(field);
   expect(view.querySelector(".document-toolbar")).toBe(toolbar);
-  expect(view.querySelector(".article-prose .article-status")).toBe(status);
+  expect(view.querySelector(".page-meta .article-status")).toBe(status);
   expect(document.activeElement).toBe(field);
   expect(editor.selection?.focus).toEqual({ path: [0, 0], offset: 12 });
   const documents = (await memory.documents.list())._unsafeUnwrap();

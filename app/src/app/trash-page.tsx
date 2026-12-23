@@ -24,7 +24,6 @@ import type {
   TrashEntry,
   TrashIdentity,
 } from "./trash";
-import { trashKey } from "./trash";
 
 /** A link to restored writing, where it opens by its identity. */
 function OpenRestored({
@@ -473,7 +472,17 @@ export function TrashConfirm({
         })}
         <button
           type="button"
-          className="button button-small button-danger-solid"
+          className="button button-ghost"
+          aria-disabled={pending || undefined}
+          onClick={() => {
+            if (!pending) onCancel();
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button button-danger-solid"
           ref={confirm}
           aria-label={
             problem
@@ -486,16 +495,6 @@ export function TrashConfirm({
         >
           {pending ? "Moving…" : problem ? "Try again" : "Move to Trash"}
         </button>
-        <button
-          type="button"
-          className="button button-ghost button-small"
-          aria-disabled={pending || undefined}
-          onClick={() => {
-            if (!pending) onCancel();
-          }}
-        >
-          Cancel
-        </button>
       </div>
     </fieldset>
   );
@@ -505,70 +504,6 @@ const blockerKey = (blocker: RemovalBlocker) =>
   blocker.kind === "summary"
     ? `summary:${formatRef(blocker.subject)}`
     : `title:${blocker.key}`;
-
-/**
- * The last removal, under the focused pane's masthead, with Restore to
- * undo it. It takes focus when the removal left focus nowhere (the page
- * that asked closed).
- */
-export function TrashNotice() {
-  const { trash, workspace } = useServices();
-  const notice = useStore(trash.notice);
-  const restoring = useStore(trash.restoring);
-  const [problem, setProblem] = useState<string | null>(null);
-  const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    setProblem(null);
-    if (!notice) return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected)
-      ref.current?.focus();
-  }, [notice]);
-  if (!notice) return null;
-  const pending = restoring.has(trashKey(notice.target));
-  return (
-    <p
-      className={
-        problem ? "notice notice-error update-notice" : "notice update-notice"
-      }
-      role={problem ? "alert" : "status"}
-      tabIndex={-1}
-      ref={ref}
-    >
-      <span>
-        {problem
-          ? `“${notice.name}” was not restored. ${problem}`
-          : `Moved “${notice.name}” to Trash.`}
-      </span>
-      <span className="update-notice-actions">
-        {!workspace.readOnly && (
-          <button
-            type="button"
-            className="notice-action"
-            aria-disabled={pending || undefined}
-            onClick={async () => {
-              if (pending) return;
-              const result = await trash.restore(notice.target);
-              if (!result.ok) setProblem(result.message);
-            }}
-          >
-            {pending ? "Restoring…" : "Restore"}
-          </button>
-        )}
-        <Link to="/trash" className="notice-action">
-          Open Trash
-        </Link>
-        <button
-          type="button"
-          className="notice-dismiss"
-          onClick={() => trash.notice.set(null)}
-        >
-          Dismiss
-        </button>
-      </span>
-    </p>
-  );
-}
 
 /** What a page or link to writing in Trash shows instead of it. */
 export function InTrash({ what }: { what: string }) {
