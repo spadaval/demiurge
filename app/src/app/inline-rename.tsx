@@ -14,6 +14,7 @@ export function InlineRename({
   label,
   placeholder,
   rename,
+  clears = false,
   onSave,
   onClose,
 }: {
@@ -23,6 +24,8 @@ export function InlineRename({
   label: string;
   /** What it is called while it has no name. */
   placeholder?: string;
+  /** Emptied, it goes back to a name of its own instead of staying as it was. */
+  clears?: boolean;
   /** Saves the trimmed name; resolves to a problem to show, or null. */
   onSave: (name: string) => Promise<string | null>;
   onClose: () => void;
@@ -37,10 +40,11 @@ export function InlineRename({
   const unfinished = useCallback(() => {
     const now = draft.state.get();
     const next = (now.to ?? "").trim();
-    return now.saving || next === "" || next === name
+    const kept = next === "" && (!clears || now.to === null);
+    return now.saving || kept || next === name
       ? null
       : "Finish renaming before leaving.";
-  }, [draft, name]);
+  }, [draft, name, clears]);
   useReloadGuard(unfinished);
   useEffect(() => {
     field.current?.focus();
@@ -51,8 +55,8 @@ export function InlineRename({
   const save = async () => {
     const now = draft.state.get();
     if (now.saving) return;
-    const next = (now.to ?? "").trim();
-    if (next === "" || next === name) {
+    const next = (now.to ?? name).trim();
+    if ((next === "" && !clears) || next === name) {
       draft.discard();
       return onClose();
     }

@@ -113,67 +113,6 @@
   font: 500 var(--text-title) / 1.25 var(--font-prose);
 }
 
-.world-eyebrow {
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.world-lede {
-  margin-bottom: 16px;
-  font-size: var(--text-md);
-  color: var(--ink-2);
-}
-
-.world-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-.world-import-preview {
-  margin-top: 24px;
-  padding-top: 24px;
-  border-top: 1px solid var(--rule);
-}
-
-.world-import-preview h2 {
-  font: 600 var(--text-lg) / 1.3 var(--font-apparatus);
-}
-
-.world-import-preview label {
-  display: block;
-  margin: 24px 0 8px;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--ink-2);
-}
-
-.world-import-inventory {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0 24px;
-  margin: 16px 0;
-  font-size: var(--text-base);
-}
-
-.world-import-inventory > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.world-import-inventory dt {
-  color: var(--ink-2);
-}
-
-.world-import-inventory dd {
-  font-variant-numeric: tabular-nums;
-}
-
 @media (any-pointer: coarse) {
   .world-row {
     min-height: 48px;

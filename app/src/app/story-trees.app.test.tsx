@@ -12,7 +12,14 @@ import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { brokenLinks, changesOf } from "~/test/change-log";
-import { menuLabels, nameRow, openMenu, railLines, rowMenu } from "~/test/rail";
+import {
+  chooseMenuItem,
+  menuLabels,
+  nameRow,
+  openMenu,
+  railLines,
+  rowMenu,
+} from "~/test/rail";
 import { pathTo } from "~/trees/path";
 import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
@@ -340,7 +347,20 @@ const FORKED = [
 ];
 const toast = (app: App) => page(app).querySelector(".tree-toast");
 const dialog = (app: App) =>
-  app.view.querySelector<HTMLDialogElement>(".tree-dialog");
+  app.view.querySelector<HTMLDialogElement>(".story-tree-sheet dialog");
+/** Turns the dialog to another of its views. */
+const show = (app: App, view: string) =>
+  act(async () =>
+    [...(dialog(app)?.querySelectorAll<HTMLElement>("label") ?? [])]
+      .find((label) => label.textContent === view)
+      ?.querySelector("input")
+      ?.click(),
+  );
+/** The open piece's request, by its menu. */
+async function whatWasSent(app: App) {
+  await openMenu(page(app), "Actions for this piece");
+  await chooseMenuItem("What was sent");
+}
 const editor = (app: App) =>
   page(app).querySelector<HTMLTextAreaElement>(".tree-editor textarea");
 /** Whatever changed, everything the writer made is stored. */
@@ -541,14 +561,14 @@ test("one dialog has the instructions, the next request and the one that was sen
   // The next one, before it goes.
   await type(box(app), "A queen.");
   await press(page(app), "Instructions");
-  await press(dialog(app) as Element, "Next request");
+  await show(app, "Next request");
   expect(dialog(app)?.textContent).toContain("Drowned.");
   expect(dialog(app)?.textContent).toContain("A queen.");
   await press(dialog(app) as Element, "Close");
   await type(box(app), "");
 
   // And the open piece's own, as it was sent then.
-  await press(page(app), "What was sent");
+  await whatWasSent(app);
   const parts = () => dialog(app)?.querySelector(".context-viewer");
   await until(() => Boolean(parts()), "the request");
   for (const part of ["Only haiku.", "A city.", "stub-model"])
@@ -583,7 +603,7 @@ test("a story too long for the model says what is left out before and after it i
   await press(dialog(app) as Element, "Close");
   await press(page(app), "Write");
   await idle(app);
-  await press(page(app), "What was sent");
+  await whatWasSent(app);
   const sent = () => dialog(app)?.querySelector("[data-left-out]")?.textContent;
   await until(() => sent() !== undefined, "the stored request");
   expect(sent()).toContain("“Ask b”");
@@ -765,7 +785,7 @@ test("an open request is read again when a retry stores a new one, not for every
     loads++;
     return load(id);
   };
-  await press(page(app), "What was sent");
+  await whatWasSent(app);
   await until(
     () => dialog(app)?.textContent?.includes("No model wrote this") ?? false,
     "the answer",
@@ -1002,13 +1022,19 @@ test("a read-only tab reads a tree and offers no change", async () => {
   expect(names).toEqual([
     // Its row's menu, which only opens it to the side.
     "Actions for Salt",
+    // Each piece's, which copies it or shows its request.
+    "Actions for Ask a",
+    "Actions for Ask b",
     "Pieces",
     "Previous start",
     "Next start",
     "Copy",
-    "What was sent",
+    "Actions for this piece",
     "Go to Ask b",
   ]);
+  await openMenu(page(app), "Actions for this piece");
+  expect(menuLabels()).toEqual(["Copy text", "What was sent"]);
+  await key("Escape");
   await openMenu(app.view, "Actions for Salt");
   expect(menuLabels()).toEqual(["Open to the side"]);
   await key("Escape");
@@ -1227,7 +1253,7 @@ test("deleting is one press, says what went, and is undone by button, by key, or
   const again = await open("/tree/t");
   expect(toast(again)).toBeNull();
   expect(page(again).querySelector(".tree-deleted summary")?.textContent).toBe(
-    "Deleted (1)",
+    "Deleted 1",
   );
   await press(page(again), "Restore Ask b, 2 pieces");
   await until(() => outlined(again).current === "b", "the restore");
@@ -1379,7 +1405,7 @@ test("a deleted branch says a second text is waiting in it", async () => {
   await act(async () => void (await app.services.trees.prune("t", "b")));
   await act(async () => void (await app.services.trees.prune("t", "f")));
   const list = page(app).querySelector(".tree-deleted");
-  expect(list?.querySelector("summary")?.textContent).toBe("Deleted (2)");
+  expect(list?.querySelector("summary")?.textContent).toBe("Deleted 2");
   expect(list?.textContent).toContain(
     "Part of it was edited on two devices. Both texts are kept",
   );
@@ -1463,7 +1489,7 @@ test("a piece is renamed in its row, and goes back to its own name when emptied"
   await given(...FORKED);
   const app = await open("/tree/t");
   const field = () =>
-    page(app).querySelector<HTMLInputElement>(".tree-rename input");
+    page(app).querySelector<HTMLInputElement>(".inline-rename");
   const name = () =>
     rowOf(app, "b").querySelector(".tree-row-name")?.textContent;
   await openRow(app, "b");
@@ -1493,7 +1519,7 @@ test("the tree is renamed from its own heading", async () => {
   const app = await open("/tree/t");
   await press(page(app), "Rename story tree Salt");
   await type(
-    page(app).querySelector<HTMLInputElement>(".tree-rename input"),
+    page(app).querySelector<HTMLInputElement>(".inline-rename"),
     "Bells",
   );
   await key("Enter");
@@ -1502,4 +1528,50 @@ test("the tree is renamed from its own heading", async () => {
     "the title",
   );
   expect((await stored("t")).title).toBe("Bells");
+});
+
+/** A right-click on `target`; whether the browser's own menu was kept. */
+async function rightClick(target: Element | null): Promise<boolean> {
+  if (!target) throw new Error("nothing to click");
+  const event = new MouseEvent("contextmenu", {
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => void target.dispatchEvent(event));
+  return !event.defaultPrevented;
+}
+
+test("a piece has one menu, from its row and from its text", async () => {
+  await given(...FORKED);
+  const app = await open("/tree/t");
+  await openRow(app, "e");
+  const all = ["Regenerate", "Edit", "Rename", "Copy text", "What was sent"];
+  // A row that isn't open: the menu acts on that one, with what is after it.
+  await rightClick(rowOf(app, "b"));
+  expect(menuLabels()).toEqual(["Fold", ...all, "Delete 2 pieces"]);
+  await chooseMenuItem("Fold");
+  expect(outlined(app)).toEqual({ shown: ["a", "b", "c", "e"], current: "e" });
+  await openMenu(rowOf(app, "b"), "Actions for");
+  await chooseMenuItem("Unfold");
+  expect(outlined(app).shown).toContain("d");
+  await rightClick(rowOf(app, "b"));
+  await chooseMenuItem("Delete 2 pieces");
+  await until(() => !outlined(app).shown.includes("b"), "the delete");
+  expect(outlined(app).shown).toEqual(["a", "c", "e"]);
+  await press(toast(app) as Element, "Undo");
+  await until(() => outlined(app).shown.includes("d"), "the undo");
+
+  // The open piece's text has the same one, unless words are picked out.
+  await openRow(app, "d");
+  const words = piece(app)?.querySelector(".tree-text p") as Element;
+  window.getSelection()?.selectAllChildren(words);
+  expect(await rightClick(words)).toBe(true);
+  expect(menuLabels()).toEqual([]);
+  window.getSelection()?.removeAllRanges();
+  expect(await rightClick(words)).toBe(false);
+  expect(menuLabels()).toEqual([...all, "Delete"]);
+  await chooseMenuItem("Rename");
+  const field = page(app).querySelector<HTMLInputElement>(".inline-rename");
+  expect(rowOf(app, "d").contains(field)).toBe(true);
+  expect(document.activeElement).toBe(field);
 });

@@ -6,9 +6,9 @@
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
+  ArrowUp,
   Feather,
   Plus,
-  SendHorizontal,
   SlidersHorizontal,
   Split,
   Square,
@@ -17,6 +17,7 @@ import { type KeyboardEvent, useDeferredValue, useMemo } from "react";
 import { shortcutLabel } from "~/generate/shortcuts";
 import { branchesFrom } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
+import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
 import type { PromptTab } from "./story-tree-prompt";
 import { EMPTY_DRAFT } from "./story-trees";
@@ -61,6 +62,8 @@ export function StoryTreeComposer({
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    // Enter on a button presses it.
+    if (!(event.target instanceof HTMLTextAreaElement)) return;
     // A prompt is a line, so Enter sends it. Writing has lines of its own,
     // and so does a phone's keyboard, which has no Shift+Enter.
     const plain =
@@ -82,20 +85,13 @@ export function StoryTreeComposer({
       : forks
         ? "What else could happen from here?"
         : "What happens next?";
-  const Icon = own
-    ? Plus
-    : !goesOn
-      ? SendHorizontal
-      : forks
-        ? Split
-        : ArrowRight;
   const action = own
-    ? "Add"
+    ? { word: "Add", icon: Plus }
     : !goesOn
-      ? "Write"
+      ? { word: "Write", icon: ArrowUp }
       : forks
-        ? "Another way"
-        : "Continue";
+        ? { word: "Another way", icon: Split }
+        : { word: "Continue", icon: ArrowRight };
   return (
     <form
       className="tree-composer"
@@ -105,103 +101,97 @@ export function StoryTreeComposer({
         event.preventDefault();
         submit();
       }}
+      onKeyDown={onKeyDown}
     >
       {tooLong && (
-        <p className="tree-hint" data-left-out="">
+        <p className="field-hint" data-left-out="">
           This story is longer than the model can read, so some of it won’t be
           sent.{" "}
           <button
             type="button"
-            className="tree-link"
+            className="text-action"
             onClick={() => onPrompt("next")}
           >
             See what is left out
           </button>
         </p>
       )}
-      <div className="tree-composer-box">
-        <textarea
-          id={fieldId}
-          aria-label={label}
-          placeholder={label}
-          rows={1}
-          value={text}
-          // biome-ignore lint/a11y/noAutofocus: an empty tree is this box
-          autoFocus={tree.nodes.length === 0}
-          onChange={(event) =>
-            trees.setDraft(tree.id, { own, text: event.target.value })
-          }
-          onKeyDown={onKeyDown}
-        />
-        <div className="tree-composer-bar">
-          <button
-            type="button"
-            className="tree-tool"
-            aria-label="Write it myself"
-            aria-pressed={own}
-            title={
-              own
-                ? "Ask the model instead"
-                : "Write this piece yourself, without the model"
-            }
-            onClick={() => {
-              trees.setDraft(tree.id, { text, own: !own });
-              document.getElementById(fieldId)?.focus();
-            }}
-          >
-            <Feather size={15} aria-hidden="true" />
-            <span>Write it myself</span>
-          </button>
-          <button
-            type="button"
-            className="tree-tool"
-            aria-label="Instructions"
-            title="What the model is told: your instructions and the next request"
-            onClick={() => onPrompt("instructions")}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            <span>Instructions</span>
-          </button>
-          {!own && (
-            <Link
-              to="/settings"
-              search={{ section: "writing" }}
-              className="tree-model"
-              title="The model that writes. Change it in Settings."
-            >
-              {profile ? (profile.model ?? profile.name) : "Choose a model"}
-            </Link>
-          )}
-          {writing ? (
+      <ComposerBox
+        label={label}
+        fieldId={fieldId}
+        value={text}
+        autoFocus={tree.nodes.length === 0}
+        onChange={(next) => trees.setDraft(tree.id, { own, text: next })}
+        send={action.word}
+        named={action.icon}
+        blocked={
+          ready
+            ? null
+            : asking && !typed
+              ? "Send or cancel the changed request first"
+              : "Write something first"
+        }
+        shortcut={
+          own || goesOn
+            ? shortcutLabel("generate")
+            : "Enter; Shift+Enter for a new line"
+        }
+        ariaShortcut="Control+Enter Meta+Enter"
+        instead={
+          writing ? (
             <button
               type="button"
-              className="button tree-send"
+              className="button"
               title="Stop writing (Esc)"
               aria-keyshortcuts="Escape"
               onClick={() => node && void trees.stop(node.id)}
             >
-              <Square size={13} fill="currentColor" aria-hidden="true" />
+              <Square size={16} fill="currentColor" aria-hidden="true" />
               Stop
             </button>
-          ) : (
-            <button
-              type="submit"
-              className="button button-primary tree-send"
-              disabled={!ready}
-              title={
-                own
-                  ? `Add it (${shortcutLabel("generate")})`
-                  : goesOn
-                    ? `Let the model go on from here${forks ? ", beside what already follows" : ""} (${shortcutLabel("generate")})`
-                    : "Write it (Enter; Shift+Enter for a new line)"
-              }
-            >
-              {action}
-              <Icon size={15} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      >
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          aria-label="Write it myself"
+          aria-pressed={own}
+          title={
+            own
+              ? "Ask the model instead"
+              : "Write this piece yourself, without the model"
+          }
+          onClick={() => {
+            trees.setDraft(tree.id, { text, own: !own });
+            document.getElementById(fieldId)?.focus();
+          }}
+        >
+          <Feather size={16} aria-hidden="true" />
+          <span>Write it myself</span>
+        </button>
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          data-tool="instructions"
+          aria-label="Instructions"
+          title="What the model is told: your instructions and the next request"
+          onClick={() => onPrompt("instructions")}
+        >
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          <span>Instructions</span>
+        </button>
+        {!own && (
+          <Link
+            to="/settings"
+            search={{ section: "writing" }}
+            className="tree-model"
+            title="The model that writes. Change it in Settings."
+          >
+            {profile ? (profile.model ?? profile.name) : "Choose a model"}
+          </Link>
+        )}
+      </ComposerBox>
     </form>
   );
 }

@@ -102,7 +102,7 @@ function Actions({
       {test && (
         <button
           type="button"
-          className="button button-ghost settings-try"
+          className={save ? "button button-ghost settings-try" : "button"}
           onClick={test}
           disabled={testing}
         >

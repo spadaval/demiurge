@@ -1,18 +1,18 @@
 /**
  * A story tree as an outline beside the open piece (DESIGN.md, Story trees):
- * a row for each piece, to open, rename, fold or delete it, and the deleted
+ * a row for each piece, with the menu the open piece has too, and the deleted
  * ones waiting underneath. `trees/outline.ts` decides the rows.
  */
 
 import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Ellipsis,
   Feather,
-  FileText,
   GitCompare,
   LoaderCircle,
   Pencil,
   Plus,
-  RotateCcw,
-  Trash2,
   TriangleAlert,
   Undo2,
   Unplug,
@@ -20,6 +20,7 @@ import {
 import {
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent,
   memo,
   type ReactNode,
   useCallback,
@@ -39,11 +40,13 @@ import {
 import type { StoryTree, TreeNode } from "~/trees/records";
 import { Chevron } from "./chevron";
 import { useServices, useStore } from "./hooks";
+import { InlineRename } from "./inline-rename";
+import { keys, type MenuItem, menuItems, useMenu } from "./menu";
 import type { NodeEdit, NodeRun } from "./story-trees";
 
 const NO_FOLDS: readonly string[] = [];
 
-/** What a row's icon says about its piece. */
+/** What a row's mark says about its piece. */
 type PieceState =
   | "writing"
   | "failed"
@@ -56,7 +59,8 @@ type PieceState =
 
 const STATES: {
   readonly [state in PieceState]: {
-    readonly icon: typeof FileText;
+    /** In place of the dot an ordinary piece has. */
+    readonly icon?: typeof Feather;
     /** Said aloud and in the tooltip; nothing for the ordinary ones. */
     readonly says?: string;
   };
@@ -68,7 +72,7 @@ const STATES: {
   twice: { icon: GitCompare, says: "Edited on two devices" },
   recovered: { icon: Unplug, says: "Recovered" },
   own: { icon: Feather },
-  written: { icon: FileText },
+  written: {},
 };
 
 function stateOf(
@@ -90,6 +94,11 @@ export interface OutlineProps {
   readonly place: string | null;
   readonly path: readonly TreeNode[];
   readonly writable: boolean;
+  /** The piece whose name is being edited in its row. */
+  readonly renaming: string | null;
+  readonly onRename: (node: string | null) => void;
+  /** What can be done to a piece, wherever its menu opens. */
+  readonly itemsOf: (node: string) => readonly MenuItem[];
   /** Goes to a piece; `open` when the writer means to read it now. */
   readonly onGo: (node: string, open: boolean) => void;
   readonly onStart: () => void;
@@ -100,13 +109,15 @@ export interface OutlineProps {
 }
 
 export function StoryTreeOutline(props: OutlineProps) {
-  const { tree, place, path, writable, onGo, onDelete, onSettled } = props;
+  const { tree, place, path, writable, renaming } = props;
+  const { itemsOf, onRename, onGo, onDelete, onSettled } = props;
   const { trees } = useServices();
   const runs = useStore(trees.runs);
   const edits = useStore(trees.edits);
   const folds = useStore(trees.folds).get(tree.id) ?? NO_FOLDS;
   const undo = useStore(trees.undoable).get(tree.id);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const menu = useMenu();
+  const [menuOf, setMenuOf] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const rows = useMemo(() => outlineOf(tree, folds), [tree, folds]);
   const nodes = useMemo(
@@ -171,7 +182,7 @@ export function StoryTreeOutline(props: OutlineProps) {
       Enter: () => onGo(row.id, true),
       " ": () => onGo(row.id, true),
       ...(writable && {
-        F2: () => setRenaming(row.id),
+        F2: () => onRename(row.id),
         Delete: () => onDelete(row.id),
         Backspace: () => onDelete(row.id),
       }),
@@ -183,19 +194,17 @@ export function StoryTreeOutline(props: OutlineProps) {
   };
 
   // One function for every row, so a row redraws only when it changes.
-  const latest = useRef({ onGo, onDelete, onSettled });
-  latest.current = { onGo, onDelete, onSettled };
+  const latest = useRef({ onGo, onRename, onSettled });
+  latest.current = { onGo, onRename, onSettled };
   const onRow = useCallback(
     (id: string, what: RowAction) => {
       switch (what) {
         case "open":
           return latest.current.onGo(id, true);
-        case "delete":
-          return latest.current.onDelete(id);
         case "rename":
-          return setRenaming(id);
+          return latest.current.onRename(id);
         case "renamed":
-          setRenaming(null);
+          latest.current.onRename(null);
           return latest.current.onSettled();
         case "fold":
         case "unfold":
@@ -203,6 +212,33 @@ export function StoryTreeOutline(props: OutlineProps) {
       }
     },
     [trees, tree.id],
+  );
+  const openMenu = useRef<RowMenu>(() => {});
+  openMenu.current = (id, event) => {
+    const row = rows.find((each) => each.id === id);
+    if (!row) return;
+    const items = () => [
+      ...menuItems(
+        (row.foldable || row.folded) && {
+          label: row.folded ? "Unfold" : "Fold",
+          icon: row.folded ? ChevronsUpDown : ChevronsDownUp,
+          shortcut: row.folded ? "→" : "←",
+          run: () => trees.fold(tree.id, id, !row.folded),
+        },
+      ),
+      ...itemsOf(id),
+    ];
+    setMenuOf(id);
+    const context = menu.context(row.name, items);
+    if (event.type === "click")
+      menu.openUnder(event.currentTarget, row.name, items());
+    else if (event.type === "contextmenu")
+      context.onContextMenu(event as MouseEvent<HTMLElement>);
+    else context.onKeyDown(event as KeyboardEvent<HTMLElement>);
+  };
+  const onMenu = useCallback<RowMenu>(
+    (id, event) => openMenu.current(id, event),
+    [],
   );
 
   return (
@@ -212,9 +248,11 @@ export function StoryTreeOutline(props: OutlineProps) {
         {writable && (
           <button
             type="button"
-            className="tree-icon"
+            className="icon-button"
             aria-label={undo ?? "Nothing to undo"}
-            title={undo ? `${undo} (Ctrl+Z)` : "Nothing to undo"}
+            title={
+              undo ? `${undo} (${keys("⌘Z", "Ctrl+Z")})` : "Nothing to undo"
+            }
             aria-disabled={undo === undefined || undefined}
             onClick={props.onUndo}
           >
@@ -252,30 +290,34 @@ export function StoryTreeOutline(props: OutlineProps) {
               above={above.has(row.id)}
               stop={row.id === stop}
               writable={writable}
+              menuOpen={menu.isOpen && menuOf === row.id}
               renaming={
                 renaming === row.id && writable ? (
-                  <RenameField
+                  <InlineRename
                     label={`Name of ${row.name}`}
-                    value={node.label || row.name}
+                    name={node.label || row.name}
+                    clears
                     onSave={(label) => trees.label(tree.id, row.id, label)}
                     onClose={() => onRow(row.id, "renamed")}
                   />
                 ) : null
               }
               onAct={onRow}
+              onMenu={onMenu}
             />
           );
         })}
       </div>
-      <footer>
+      {menu.node}
+      <footer className="tree-outline-foot">
         {writable && (
           <button
             type="button"
-            className="tree-tool tree-new-start"
+            className="button button-ghost button-small tree-new-start"
             title="Begin again from nothing, in this tree"
             onClick={props.onStart}
           >
-            <Plus size={15} aria-hidden="true" />
+            <Plus size={16} aria-hidden="true" />
             New start
           </button>
         )}
@@ -285,7 +327,12 @@ export function StoryTreeOutline(props: OutlineProps) {
   );
 }
 
-type RowAction = "open" | "delete" | "rename" | "renamed" | "fold" | "unfold";
+type RowAction = "open" | "rename" | "renamed" | "fold" | "unfold";
+/** Its "⋯", a right-click, and the Menu key all open one menu. */
+type RowMenu = (
+  id: string,
+  event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
+) => void;
 
 const Row = memo(function Row({
   id,
@@ -304,8 +351,10 @@ const Row = memo(function Row({
   above,
   stop,
   writable,
+  menuOpen,
   renaming,
   onAct,
+  onMenu,
 }: {
   id: string;
   name: string;
@@ -325,25 +374,20 @@ const Row = memo(function Row({
   /** Tab lands here. */
   stop: boolean;
   writable: boolean;
+  menuOpen: boolean;
   renaming: ReactNode;
   onAct: (id: string, what: RowAction) => void;
+  onMenu: RowMenu;
 }) {
   const { icon: Icon, says } = STATES[state];
-  const press = (what: RowAction) => (event: { stopPropagation(): void }) => {
-    event.stopPropagation();
-    onAct(id, what);
-  };
-  // The row's own controls are a pointer's; the keyboard has Left and Right,
-  // F2 and Delete, and the open piece's toolbar.
-  const quiet = { tabIndex: -1, "aria-hidden": true, type: "button" } as const;
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys for all of its rows
     <div
       role="treeitem"
       data-id={id}
       data-state={state}
       data-continues={continues || undefined}
       data-above={above || undefined}
+      data-menu={menuOpen || undefined}
       className="tree-row"
       style={{ "--indent": indent } as CSSProperties}
       tabIndex={stop ? 0 : -1}
@@ -358,12 +402,27 @@ const Row = memo(function Row({
       title={[asked || name, says].filter(Boolean).join("\n")}
       onClick={() => onAct(id, "open")}
       onDoubleClick={() => writable && onAct(id, "rename")}
+      onContextMenu={(event) => onMenu(id, event)}
+      // The tree takes the other keys for all of its rows.
+      onKeyDown={(event) => {
+        if (
+          event.key === "ContextMenu" ||
+          (event.shiftKey && event.key === "F10")
+        )
+          onMenu(id, event);
+      }}
     >
       {foldable || folded ? (
         <button
-          {...quiet}
+          // A pointer's way: the keyboard has Left and Right on the row.
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
           className="tree-row-fold"
-          onClick={press(folded ? "unfold" : "fold")}
+          onClick={(event) => {
+            event.stopPropagation();
+            onAct(id, folded ? "unfold" : "fold");
+          }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <Chevron />
@@ -371,83 +430,34 @@ const Row = memo(function Row({
       ) : (
         <span className="tree-row-fold" />
       )}
-      <Icon size={14} className="tree-row-icon" aria-hidden="true" />
+      <span className="tree-row-mark" aria-hidden="true">
+        {Icon && <Icon size={16} />}
+      </span>
       {renaming ?? (
         <>
           <span className="tree-row-name">{name}</span>
-          {folded && <span className="tree-row-count">{below}</span>}
-          {writable && (
-            <span className="tree-row-actions">
-              <button {...quiet} title="Rename (F2)" onClick={press("rename")}>
-                <Pencil size={13} />
-              </button>
-              <button
-                {...quiet}
-                title={
-                  below > 0
-                    ? `Delete this and ${nodeCount(below)} after it`
-                    : "Delete"
-                }
-                onClick={press("delete")}
-              >
-                <Trash2 size={13} />
-              </button>
-            </span>
-          )}
+          {folded && <span className="count">{below}</span>}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={`Actions for ${name}`}
+            title={`Actions for ${name}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            tabIndex={stop ? 0 : -1}
+            onClick={(event) => {
+              event.stopPropagation();
+              onMenu(id, event);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <Ellipsis size={16} aria-hidden="true" />
+          </button>
         </>
       )}
     </div>
   );
 });
-
-/** A name typed in place: Enter or leaving saves it, Escape doesn't. */
-function RenameField({
-  label,
-  value,
-  onSave,
-  onClose,
-}: {
-  label: string;
-  value: string;
-  /** Answers null once saved, or why not. */
-  onSave: (name: string) => Promise<string | null>;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState(value);
-  const [problem, setProblem] = useState<string | null>(null);
-  const done = useRef(false);
-  const close = async (save: boolean) => {
-    if (done.current) return;
-    done.current = true;
-    const refused = save && name !== value ? await onSave(name) : null;
-    if (refused === null) return onClose();
-    done.current = false;
-    setProblem(refused);
-  };
-  return (
-    <span className="tree-rename">
-      <input
-        aria-label={label}
-        value={name}
-        // biome-ignore lint/a11y/noAutofocus: the writer asked to type a name
-        autoFocus
-        onFocus={(event) => event.target.select()}
-        onChange={(event) => setName(event.target.value)}
-        onBlur={() => void close(true)}
-        onClick={(event) => event.stopPropagation()}
-        onDoubleClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key !== "Enter" && event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          void close(event.key === "Enter");
-        }}
-      />
-      {problem && <span role="alert">{problem}</span>}
-    </span>
-  );
-}
 
 function TreeTitle({ tree, writable }: { tree: StoryTree; writable: boolean }) {
   const { trees } = useServices();
@@ -456,9 +466,11 @@ function TreeTitle({ tree, writable }: { tree: StoryTree; writable: boolean }) {
   const name = treeName(tree);
   if (open && writable)
     return (
-      <RenameField
+      <InlineRename
         label="Title of this story tree"
-        value={tree.title ?? ""}
+        name={tree.title ?? ""}
+        placeholder={name}
+        clears
         onSave={(title) => trees.rename(tree.id, title)}
         onClose={() => {
           setOpen(false);
@@ -467,19 +479,21 @@ function TreeTitle({ tree, writable }: { tree: StoryTree; writable: boolean }) {
       />
     );
   return (
-    <h1 title={name}>
+    <h1>
       {writable ? (
         <button
           ref={button}
           type="button"
+          className="button button-ghost button-small"
           aria-label={`Rename story tree ${name}`}
+          title={`Rename ${name}`}
           onClick={() => setOpen(true)}
         >
           <span>{name}</span>
-          <Pencil size={13} aria-hidden="true" />
+          <Pencil size={16} aria-hidden="true" />
         </button>
       ) : (
-        name
+        <span title={name}>{name}</span>
       )}
     </h1>
   );
@@ -494,8 +508,7 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
   return (
     <details className="tree-deleted">
       <summary>
-        <Trash2 size={14} aria-hidden="true" />
-        Deleted ({deleted.length})
+        Deleted <span className="count">{deleted.length}</span>
       </summary>
       {problem && <p role="alert">{problem}</p>}
       <ul>
@@ -512,11 +525,11 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
             <li key={node.id}>
               <div>
                 <span title={names[index]}>{names[index]}</span>
-                {count > 1 && <small>{nodeCount(count)}</small>}
+                {count > 1 && <span className="count">{nodeCount(count)}</span>}
                 {writable && (
                   <button
                     type="button"
-                    className="tree-tool"
+                    className="button button-ghost button-small"
                     aria-label={`Restore ${names[index]}, ${nodeCount(count)}`}
                     onClick={async () => {
                       const refused = await trees.restoreBranch(
@@ -527,7 +540,6 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
                       if (refused === null) onSettled();
                     }}
                   >
-                    <RotateCcw size={14} aria-hidden="true" />
                     Restore
                   </button>
                 )}

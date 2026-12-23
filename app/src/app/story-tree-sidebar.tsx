@@ -3,7 +3,6 @@ import { treeName } from "~/trees/path";
 import { useServices, useStore } from "./hooks";
 import { RailTree, type TreeRow } from "./rail-tree";
 import { treeTab } from "./tab-routes";
-import "./story-tree.css";
 
 /** The sidebar's Story trees. Removed ones wait in Trash. */
 export function useStoryTreeRows(): readonly TreeRow[] {

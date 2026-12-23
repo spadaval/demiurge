@@ -4,7 +4,6 @@
  * was sent for the open piece.
  */
 
-import { X } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -23,7 +22,9 @@ import {
   type StoredTreeRequest,
   type TreeRequest,
 } from "~/trees/request";
+import { Dialog } from "./dialog";
 import { useServices, useStore } from "./hooks";
+import { Segmented } from "./segmented";
 import { EMPTY_DRAFT, type NodeRun, nodeNames } from "./story-trees";
 
 export type PromptTab = "instructions" | "next" | "sent";
@@ -43,74 +44,42 @@ export function StoryTreePrompt({
   onClose: () => void;
 }) {
   const { trees } = useServices();
-  const dialog = useRef<HTMLDialogElement>(null);
   const run = useStore(trees.runs).get(node?.id ?? "");
-  const id = useId();
+  const body = useRef<HTMLDivElement>(null);
   const writable = !trees.readOnly && !tree.removed;
-  // Closed before it leaves the page, so the focus goes back to its opener.
+  // Not on Close, where a dialog would put it.
   useLayoutEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    // Not on Close, where a dialog would put it.
-    element?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
-    return () => element?.close();
+    body.current?.querySelector<HTMLElement>("input:checked")?.focus();
   }, []);
-  const tabs: readonly { readonly tab: PromptTab; readonly name: string }[] = [
-    ...(writable
-      ? ([
-          { tab: "instructions", name: "Instructions" },
-          { tab: "next", name: "Next request" },
-        ] as const)
-      : []),
-    ...(node ? ([{ tab: "sent", name: "Sent for this piece" }] as const) : []),
-  ];
+  const tabs: readonly { readonly value: PromptTab; readonly label: string }[] =
+    [
+      ...(writable
+        ? ([
+            { value: "instructions", label: "Instructions" },
+            { value: "next", label: "Next request" },
+          ] as const)
+        : []),
+      ...(node ? ([{ value: "sent", label: "What was sent" }] as const) : []),
+    ];
   return (
-    <dialog
-      ref={dialog}
-      className="tree-dialog"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      // A press on the backdrop lands on the dialog itself.
-      onClick={(event) => event.target === event.currentTarget && onClose()}
-      // The page's own keys (Escape, undo) don't reach through it.
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <div className="tree-dialog-body">
-        <header>
-          <h2 id={id}>What the model is told</h2>
-          <button
-            type="button"
-            className="tree-icon"
-            aria-label="Close"
-            title="Close (Esc)"
-            onClick={onClose}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </header>
-        {/* biome-ignore lint/a11y/useSemanticElements: a switch of views, not a form's fieldset */}
-        <div className="tree-dialog-tabs" role="group" aria-label="Show">
-          {tabs.map((each) => (
-            <button
-              key={each.tab}
-              type="button"
-              aria-pressed={tab === each.tab}
-              onClick={() => onTab(each.tab)}
-            >
-              {each.name}
-            </button>
-          ))}
+    // biome-ignore lint/a11y/noStaticElementInteractions: keeps the page's own keys (Escape, undo) from reaching through the dialog
+    <div onKeyDown={(event) => event.stopPropagation()}>
+      <Dialog title="What the model is told" onClose={onClose} wide easy>
+        <div className="tree-prompt" ref={body}>
+          {tabs.length > 1 && (
+            <fieldset>
+              <legend className="visually-hidden">Show</legend>
+              <Segmented options={tabs} value={tab} onChange={onTab} />
+            </fieldset>
+          )}
+          {tab === "instructions" && <Instructions />}
+          {tab === "next" && <NextRequest tree={tree} node={node} />}
+          {tab === "sent" && node && (
+            <SentRequest key={node.id} tree={tree} node={node} run={run} />
+          )}
         </div>
-        {tab === "instructions" && <Instructions />}
-        {tab === "next" && <NextRequest tree={tree} node={node} />}
-        {tab === "sent" && node && (
-          <SentRequest key={node.id} tree={tree} node={node} run={run} />
-        )}
-      </div>
-    </dialog>
+      </Dialog>
+    </div>
   );
 }
 
@@ -120,12 +89,11 @@ function Instructions() {
   const id = useId();
   return (
     <section>
-      <p className="tree-hint" id={id}>
-        Sent first with everything you ask for, in every story tree of this
-        world. Saved as you type, in this browser.
+      <p className="field-hint" id={id}>
+        Sent first with every request, in every story tree of this world. Saved
+        as you type, in this browser.
       </p>
       <textarea
-        className="tree-field"
         aria-label="Instructions"
         aria-describedby={id}
         value={prompt}
@@ -134,7 +102,7 @@ function Instructions() {
       {prompt !== DEFAULT_TREE_PROMPT && (
         <button
           type="button"
-          className="button"
+          className="button button-small"
           onClick={() => trees.setPrompt(DEFAULT_TREE_PROMPT)}
         >
           Restore the original
@@ -162,7 +130,7 @@ function NextRequest({
   );
   return (
     <section>
-      <p className="tree-hint">
+      <p className="field-hint">
         {node
           ? `What would be sent now, to go on from “${nodeName(node)}”.`
           : "What would be sent now."}
@@ -177,7 +145,7 @@ function NextRequest({
           />
         ),
         (problem) => (
-          <p className="tree-hint">{problem}</p>
+          <p className="field-hint">{problem}</p>
         ),
       )}
     </section>
@@ -199,7 +167,7 @@ function LeftOut({
       .map((name) => `“${name}”`)
       .join(", ");
   return (
-    <p className="tree-hint" data-left-out="">
+    <p className="field-hint" data-left-out="">
       This story is longer than the model can read.{" "}
       {leftOut.length > 0 &&
         `The first piece and the nearest ones are sent. Left out: ${quoted(leftOut)}. `}
@@ -254,7 +222,7 @@ function RequestParts({
         state={state}
         code
       />
-      <p className="tree-hint">
+      <p className="field-hint">
         {target} · {request.request.endpoint} · {request.request.url}
       </p>
     </div>
@@ -302,13 +270,13 @@ function SentRequest({
       return null;
     case "none":
       return (
-        <p className="tree-hint">
+        <p className="field-hint">
           No model wrote this, so there is no request to show.
         </p>
       );
     case "problem":
       return (
-        <p className="tree-hint" role="alert">
+        <p className="field-hint" role="alert">
           {found.text}
         </p>
       );

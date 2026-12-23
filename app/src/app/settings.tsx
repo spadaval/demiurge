@@ -67,6 +67,7 @@ function SettingsDialog({ inView }: { inView: SettingsSection }) {
     const element = dialog.current;
     const focus = findReturnFocus();
     element?.showModal();
+    element?.querySelector<HTMLElement>("[aria-current]")?.focus();
     return () => {
       element?.close();
       // Once React is done: an editor told of its caret in the middle of an

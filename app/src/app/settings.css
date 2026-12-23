@@ -258,6 +258,10 @@ textarea.settings-code {
   padding-right: 16px;
 }
 
+.role-toggle {
+  min-height: 64px;
+}
+
 .role-toggle > svg:last-child {
   transition: transform var(--fade) var(--ease-out);
 }
@@ -271,6 +275,7 @@ textarea.settings-code {
 }
 
 .unsaved {
+  white-space: nowrap;
   color: var(--accent);
 }
 
@@ -532,47 +537,6 @@ textarea.settings-code {
   scroll-margin-bottom: 96px;
 }
 
-/* One choice of a few, side by side. */
-.segmented {
-  display: flex;
-  width: fit-content;
-  max-width: 100%;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--field-rule);
-}
-
-.segmented > label {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: var(--control-sm);
-  padding: 2px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-3);
-  cursor: pointer;
-}
-
-.segmented > label:hover {
-  color: var(--ink);
-}
-
-.segmented > label[data-checked="true"] {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.segmented > label:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-}
-
-.segmented input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-
 /* ── Import ───────────────────────────────────────────────────────────── */
 
 .import-page {
@@ -704,8 +668,7 @@ textarea.settings-code {
 
 @media (any-pointer: coarse) {
   .model-sources > button,
-  .settings-index-link,
-  .segmented > label {
+  .settings-index-link {
     min-height: 44px;
   }
 
