@@ -26,6 +26,9 @@ Taken from deferred finding worldcrafter-cphx/1-66wg.6, in .atelier/items/worldc
 
 ## Ready for review
 
+- [ ] Undoing the deletion of an annotation whose document no longer exists leaves the annotation deleted and lists it as stayed, with a test on memory and IndexedDB.
+- [ ] `cd app && bun run check` passes.
+
 ## Scope
 
 In: `app/src/undo/`. Out: undoing the document's own deletion.

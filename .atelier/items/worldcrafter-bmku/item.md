@@ -30,6 +30,10 @@ worldcrafter-m1ro changed this path afterwards (commit c004cfff, `settling` in `
 
 ## Ready for review
 
+- [ ] A test fails a generation's split save between its two parts and retries it. The change log holds the writer's part once.
+- [ ] If the test fails on master, the cause is fixed.
+- [ ] `cd app && bun run check` passes.
+
 ## Scope
 
 In: `app/src/workspace/document-session.ts` and its tests.

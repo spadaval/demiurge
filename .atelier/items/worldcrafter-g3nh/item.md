@@ -28,6 +28,10 @@ Taken from deferred finding worldcrafter-psh6/1-woje.2, in .atelier/items/worldc
 
 ## Ready for review
 
+- [ ] After a request or an agent session is deleted, switching to another version and back does not bring it back, with a test on memory and IndexedDB.
+- [ ] Requests and sessions that were not deleted still survive every switch.
+- [ ] `cd app && bun run check` passes.
+
 ## Scope
 
 In: switching versions in `app/src/storage/` and its tests. Out: syncing requests and sessions (worldcrafter-qzzq).
