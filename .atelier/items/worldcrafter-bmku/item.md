@@ -26,6 +26,8 @@ Taken from deferred finding worldcrafter-psh6/1-woje.3, in .atelier/items/worldc
 >
 > The implementer already named this split. IndexedDB failures mid-save are rare, the retry does keep going, and a time-only extra entry is not listed as a change (`subjectsOf` skips parts-empty edits). Fix it when undo has to walk these entries.
 
+worldcrafter-m1ro changed this path afterwards (commit c004cfff, `settling` in `app/src/workspace/document-session.ts`), and a reviewer's probe then saw no doubled save after a failed save and retry. So first reproduce the finding on master; if it no longer happens, add the test that proves it and close.
+
 ## Ready for review
 
 ## Scope
