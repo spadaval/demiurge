@@ -68,7 +68,6 @@ Topic sheets host it (`worldcrafter-ywt3`, `app/src/app/topics.tsx`): a model tu
 - A running turn's slip: the slip opens on a turn once it is recorded, not while it runs.
 - Starting a scene's or an article's text (`worldcrafter-h0zg` for articles): the prose role's answer is in the log and the conversation, and putting it in the document is the editor's job.
 - Completion-endpoint models: every role uses chat. A finetune served only as raw completions would need a prompt layout for the conversation.
-- Timeline values the model writes are asserted, as the CLI's are. Whether they should carry an `inferred` authority is a product call.
 
 ## Staged proposals
 

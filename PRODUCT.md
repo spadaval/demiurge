@@ -43,7 +43,7 @@ Not yet earned. An earlier positioning around a typed story model the app checks
 
 ## Operating Context
 
-- Sessions mix outlining, building the world, arranging scenes, drafting and reviewing what the AI inferred or proposed. The agent works on the same typed bible as the writer, through the same commands.
+- Sessions mix outlining, building the world, arranging scenes, drafting and reviewing what the AI proposed. The agent works on the same typed bible as the writer, through the same commands.
 - Mainly used on desktop Chromium, on a laptop or desktop screen, and also on a phone.
 - Models are local (llama.cpp) or hosted (OpenRouter, featherless), and the user supplies their own keys. The writer controls samplers, system prompts and prompt format, which coding harnesses and chat frontends decide for you.
 - A world has two sides. The **World** is the diegetic side, what the work depicts: a Wiki of articles (people, organisations, places, cultures, magic, objects and the like) in folders, each a bible record with an Infobox of structured facts and, once written, a prose document. The **Story** is the narrative side, how it is told: scenes in telling order, packaged into books and chapters, each a bible record whose prose is a document. Both live in one typed bible, so a scene names the articles it depicts, and an article lists the scenes that name it. There is no global chat; discussion happens on talk pages attached to what they discuss.
@@ -108,7 +108,6 @@ Not yet earned. An earlier positioning around a typed story model the app checks
   - *arc*: an actor's drives and state traced across scenes (a lens; see `docs/rebuild/story-model.md`)
   - *timeline*, *frame*, *event*
   - *holds* and *revealed*
-  - *inferred* and *asserted*: AI-inferred versus writer-confirmed data
 - **World and Story** (mission worldcrafter-ux8o, settling what decisions worldcrafter-9zj1 and worldcrafter-ok5a left open): every kind of world thing, actor or not, is an article in the bible, and an article and a scene each link at most one prose document. One document is the prose of one article or one scene, never both. Folders only organise the Wiki; telling order and books and chapters only organise the Story. Legacy world entries are moved into the bible once, when an older world opens, and their aliases continue to mark mentions alongside authored article aliases. The legacy outline and timeline are not migrated: chronology and generation still read them for older worlds. Nothing new is written to any of them. The `?demo` world is seeded through the same bible commands as a real world (`app/src/demo/ninefold.ts`).
 
 ## Brand Commitments
