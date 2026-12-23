@@ -16,7 +16,12 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
-import { buildRequest, estimateTokens, framingReserve } from "../llm/client";
+import {
+  buildRequest,
+  estimateTokens,
+  framingReserve,
+  replyRoom,
+} from "../llm/client";
 import type {
   BackendProfile,
   JsonObject,
@@ -65,8 +70,6 @@ export interface TreeRequestInput {
 
 /** Room for a path when the model's context size isn't set, in characters. */
 const DEFAULT_LIMIT = 16_000;
-/** `max_tokens` when the profile sets none, as `buildRequest` sends. */
-const DEFAULT_OUTPUT = 400;
 /** The least of a cut text worth sending, in characters. */
 const SHORTEST = 200;
 const TURN_FRAMING = 8;
@@ -167,9 +170,12 @@ function budgetOf(profile: BackendProfile) {
       size: (text: string) => text.length,
     };
   }
-  const output = profile.sampler.max_tokens ?? DEFAULT_OUTPUT;
+  const { contextTokens } = profile;
   return {
-    limit: Math.max(0, profile.contextTokens - output - framingReserve),
+    limit: Math.max(
+      0,
+      contextTokens - replyRoom(contextTokens) - framingReserve,
+    ),
     unit: "tokens",
     size: estimateTokens,
   };

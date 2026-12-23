@@ -52,7 +52,7 @@ const planner: BackendProfile = {
   baseUrl: stub.url,
   apiKey: "sk-secret-planner",
   model: "reasoner",
-  sampler: { temperature: 0.3, max_tokens: 4000 },
+  sampler: { temperature: 0.3 },
 };
 const drafter: BackendProfile = {
   name: "drafter",
@@ -179,7 +179,6 @@ describe("a multi-turn outline and rework session", () => {
     expect(request1).toMatchObject({
       model: "reasoner",
       temperature: 0.3,
-      max_tokens: 4000,
       stream: false,
     });
     expect(

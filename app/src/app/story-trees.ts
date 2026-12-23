@@ -509,8 +509,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       if (reply.isOk() && reply.value.finishReason === "length") {
         tell(tree, {
           kind: "info",
-          text: "The model reached its output limit, so this may end mid-thought. Ask it to go on, or raise the limit in Settings.",
-          settings: true,
+          text: "The model ran out of room, so this may end mid-thought. Ask it to go on.",
         });
       }
     })().finally(() => {

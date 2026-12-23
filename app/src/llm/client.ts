@@ -37,6 +37,21 @@ export function mergeSampler(...layers: Sampler[]): Sampler {
 }
 
 /**
+ * Nothing Demiurge sends limits how much a model writes: the model ends its
+ * own text, and the writer can stop it. Settings, talk sessions and requests
+ * saved before that may still hold a limit, so it is dropped wherever a
+ * request is built or addressed again.
+ */
+const OUTPUT_LIMIT = "max_tokens";
+
+/**
+ * How much of a model's window the input leaves for the reply. It shapes
+ * what is sent and is never sent itself.
+ */
+export const replyRoom = (contextTokens: number) =>
+  Math.min(4096, Math.floor(contextTokens / 4));
+
+/**
  * Assembles the exact request for `profile`: the profile's default sampler
  * merged with `options.sampler`, then model, input (with its `tools` and
  * `tool_choice`) and `stream`, which always win over same-named sampler keys.
@@ -49,10 +64,8 @@ export function buildRequest(
   const body: JsonObject = {};
   const sampler = mergeSampler(profile.sampler, options.sampler ?? {});
   for (const [key, value] of Object.entries(sampler)) {
-    if (value !== undefined) body[key] = value;
+    if (value !== undefined && key !== OUTPUT_LIMIT) body[key] = value;
   }
-  if (profile.contextTokens && body.max_tokens === undefined)
-    body.max_tokens = 400;
   if (profile.model !== undefined) body.model = profile.model;
   if (input.kind === "chat") {
     body.messages = input.messages;
@@ -188,7 +201,12 @@ export function retarget(
   const newKind = madeFor ? madeFor.kind !== now.kind : true;
   const body: JsonObject = {};
   for (const [key, value] of Object.entries(request.body)) {
-    if (key === "model" || (newKind && foreignKey(profile, key))) continue;
+    if (
+      key === "model" ||
+      key === OUTPUT_LIMIT ||
+      (newKind && foreignKey(profile, key))
+    )
+      continue;
     body[key] = value;
   }
   const keepModel = !moved && (writerModel || !newModel);
@@ -208,7 +226,8 @@ export function addressedTo(
   request: LlmRequest,
   madeFor?: ProfileTarget,
 ): boolean {
-  if (request.profile !== profile.name) return false;
+  if (request.profile !== profile.name || OUTPUT_LIMIT in request.body)
+    return false;
   if (madeFor) return sameTarget(madeFor, targetOf(profile));
   return (
     request.url === endpointUrl(profile, request.endpoint) &&
@@ -389,7 +408,7 @@ export function checkRequest(
     return invalid("stream must be true or false");
   }
   if (profile.contextTokens) {
-    const output = body.max_tokens ?? 400;
+    const output = body.max_tokens ?? replyRoom(profile.contextTokens);
     if (typeof output !== "number" || !Number.isInteger(output) || output < 1)
       return invalid("Use a positive whole number for max_tokens.");
     const needed = inputTokens(body) + output + framingReserve;

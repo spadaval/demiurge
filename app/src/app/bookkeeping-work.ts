@@ -26,7 +26,6 @@ const AUTO_BOUNDS = {
   maxToolCalls: 6,
   maxSuggestions: 6,
   maxProseChars: 8_000,
-  maxOutputTokens: 1_000,
 };
 type SuggestionState =
   | { readonly kind: "pending" | "applying" | "dismissed" }
