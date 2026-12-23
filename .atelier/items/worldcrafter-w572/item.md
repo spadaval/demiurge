@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-w572
 title: Give each sampler its own field in Settings
-status: building
+status: in_review
 mission: worldcrafter-3z9j
 labels: []
 priority: medium
