@@ -110,7 +110,6 @@ export interface WritingState {
   pending: string | null;
   problem: string;
   note: string;
-  history: TopBlock[][] | null;
   selectionStamp:
     | { fingerprint: string; revision: number }
     | { fingerprint: null; revision: number; source: string | null }
@@ -132,7 +131,6 @@ export function writingSlot(work: DocumentWork, documentId: string) {
       pending: null,
       problem: "",
       note: "",
-      history: null,
       selection: null,
       selectionStamp: null,
       excerpt: "",

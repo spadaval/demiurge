@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { contentFixture, describeStorageContract } from "./contract";
 import { DB_VERSION, openIndexedDbStorage, upgrade } from "./indexeddb";
-import type { JsonValue } from "./types";
 
 async function open(factory: IDBFactory) {
   return (
@@ -59,13 +58,6 @@ describe("IndexedDB persistence", () => {
       updatedAt: 1,
     };
     (await first.outlines.save(outline))._unsafeUnwrap();
-    const before = (
-      await first.snapshots.save({
-        documentId: "doc1",
-        reason: "periodic",
-        content: contentFixture,
-      })
-    )._unsafeUnwrap();
     first.close();
 
     const second = await open(factory);
@@ -79,84 +71,10 @@ describe("IndexedDB persistence", () => {
     expect((await second.requests.load("r1"))._unsafeUnwrap()).toMatchObject({
       id: "r1",
     });
-    expect((await second.snapshots.list("doc1"))._unsafeUnwrap()).toEqual([
-      before,
-    ]);
     expect((await second.outlines.load("manuscript"))._unsafeUnwrap()).toEqual(
       outline,
     );
-
-    // Snapshot IDs keep increasing across a reopen, so ordering still holds.
-    const after = (
-      await second.snapshots.save({
-        documentId: "doc1",
-        reason: "accepted_ai_change",
-        content: [],
-      })
-    )._unsafeUnwrap();
-    expect(after.id).toBeGreaterThan(before.id);
     second.close();
-  });
-
-  test("snapshot list reads metadata only; content is a separate store", async () => {
-    const factory = new IDBFactory();
-    const storage = await open(factory);
-    const info = (
-      await storage.snapshots.save({
-        documentId: "doc1",
-        reason: "periodic",
-        content: contentFixture,
-      })
-    )._unsafeUnwrap();
-    storage.close();
-
-    // Remove the content behind the adapter's back.
-    await new Promise<void>((resolve, reject) => {
-      const request = factory.open("worldcrafter", DB_VERSION);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction("snapshotContent", "readwrite");
-        tx.objectStore("snapshotContent").delete(info.id);
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onabort = () => reject(tx.error);
-      };
-      request.onerror = () => reject(request.error);
-    });
-
-    const reopened = await open(factory);
-    expect((await reopened.snapshots.list("doc1"))._unsafeUnwrap()).toEqual([
-      info,
-    ]);
-    expect(
-      (await reopened.snapshots.load(info.id))._unsafeUnwrapErr(),
-    ).toMatchObject({
-      kind: "failure",
-      operation: "load",
-      id: String(info.id),
-    });
-    reopened.close();
-  });
-
-  test("a snapshot whose content can't be stored leaves no metadata", async () => {
-    const storage = await open(new IDBFactory());
-    // A function is not cloneable, so the content write throws DataCloneError.
-    // The type system already forbids this; the cast simulates a caller bug.
-    const content = [{ handler: () => 1 }] as unknown as JsonValue;
-    const result = await storage.snapshots.save({
-      documentId: "doc1",
-      reason: "periodic",
-      content,
-    });
-    expect(result._unsafeUnwrapErr()).toMatchObject({
-      kind: "failure",
-      operation: "save",
-      collection: "snapshots",
-    });
-    expect((await storage.snapshots.list("doc1"))._unsafeUnwrap()).toEqual([]);
-    storage.close();
   });
 
   test("upgrading from version 1 keeps every record and adds story records", async () => {
@@ -257,14 +175,6 @@ describe("IndexedDB persistence", () => {
     expect((await upgraded.timelines.list())._unsafeUnwrap()).toEqual([
       timeline,
     ]);
-    const [info] = (await upgraded.snapshots.list("doc1"))._unsafeUnwrap();
-    expect(info).toMatchObject(snapshot);
-    if (info === undefined) throw new Error("expected the snapshot");
-    expect((await upgraded.snapshots.load(info.id))._unsafeUnwrap()).toEqual({
-      ...info,
-      content: contentFixture,
-    });
-
     const record = {
       id: "actor/mara",
       kind: "actor",
@@ -425,11 +335,7 @@ describe("IndexedDB persistence", () => {
 
     const upgraded = await open(factory);
     const dumped = (await upgraded.dump())._unsafeUnwrap();
-    const { snapshots, ...keyed } = dumped;
-    expect(keyed).toEqual({ ...records, talkRecords: [], treeRecords: [] });
-    expect(snapshots).toEqual([
-      { ...snapshot, id: expect.any(Number), content: contentFixture },
-    ]);
+    expect(dumped).toEqual({ ...records, talkRecords: [], treeRecords: [] });
     expect(
       (await upgraded.annotations.listForDocument("doc1"))._unsafeUnwrap(),
     ).toEqual(records.annotations);

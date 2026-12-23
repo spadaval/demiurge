@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { draft, Repository } from "~/history/repository";
+import { versionsOf } from "~/test/versions";
+import type { WorldMoment } from "~/undo/world";
 import {
   type ChangeOrigin,
   diffRecord,
@@ -13,7 +14,7 @@ import {
   type WorldState,
 } from "./change-log";
 import { contentFixture, emptyWorld } from "./contract";
-import { openIndexedDbStorage, openRevisionStorage } from "./indexeddb";
+import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
 import type { BatchWrite, JsonValue, StorageAdapter } from "./types";
 
@@ -306,7 +307,13 @@ async function longRun(
     expect(entries.length).toBeLessThanOrEqual(1);
     for (const { seq, version, device } of entries) {
       seen = seq;
-      const state = stateOf((await storage.dump())._unsafeUnwrap());
+      // A version just started isn't the one that is open.
+      const { active } = (await storage.versions.list())._unsafeUnwrap();
+      const state =
+        version === active
+          ? stateOf((await storage.dump())._unsafeUnwrap())
+          : (await storage.versions.state(version))._unsafeUnwrap();
+      if (state === null) throw new Error("the version is missing");
       copies.set(seq, { version, state, device });
     }
   };
@@ -449,39 +456,31 @@ describe("the world rebuilt after every entry is the world as it was", () => {
 
   test.each([
     3, 4, 5,
-  ])("in IndexedDB with versions switched and restored, seed %i", async (seed) => {
+  ])("in IndexedDB with versions started from any moment and switched, seed %i", async (seed) => {
     const name = `run-${seed}`;
     const factory = new IDBFactory();
     const storage = (
       await openIndexedDbStorage({ name, factory })
     )._unsafeUnwrap();
-    const store = (
-      await openRevisionStorage({ name, factory })
-    )._unsafeUnwrap();
-    const repo = new Repository(store, storage, {
-      async flushAll() {},
-      hasUnsavedChanges: () => false,
-    });
+    const versions = versionsOf(storage);
     const kinds = new Set<string>();
+    /** Moments of each version that the run can start another from. */
+    const moments: WorldMoment[] = [];
     await longRun(seed, 200, storage, {
       async checkout(r) {
-        let state = (await repo.checkpoint())._unsafeUnwrap();
-        const { drafts, active } = state.catalog;
-        if (drafts.length < 3)
-          state = (
-            await repo.change(state, {
-              kind: "fork",
-              name: `Version ${drafts.length}`,
-              from: draft(state.catalog).head,
-            })
-          )._unsafeUnwrap();
-        const others = state.catalog.drafts.filter((d) => d.id !== active);
-        const log = (await repo.log(draft(state.catalog).head))._unsafeUnwrap();
-        const action = r.chance(0.3)
-          ? ({ kind: "restore", oid: r.pick(log).id } as const)
-          : ({ kind: "switch", id: r.pick(others).id } as const);
-        (await repo.checkout({ ...state, action }))._unsafeUnwrap();
-        kinds.add(action.kind);
+        const now = await versions.now();
+        moments.push(now);
+        const { active, versions: all } = (
+          await storage.versions.list()
+        )._unsafeUnwrap();
+        const others = all.filter(({ id }) => id !== active);
+        if (all.length < 3 || (all.length < 6 && r.chance(0.3))) {
+          await versions.start(`Version ${all.length}`, r.pick(moments));
+          kinds.add("start");
+        } else {
+          await versions.open(r.pick(others).id);
+          kinds.add("switch");
+        }
       },
     });
     expect(kinds.size).toBe(2);

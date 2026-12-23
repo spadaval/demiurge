@@ -10,7 +10,7 @@
  *                      ["parked", version]: its records are in historyStates
  *                      "dropped": what was there before recording began
  *                      ["version", version]: a `KnownVersion`, which only the
- *                      old Versions code reads
+ *                      upgrade to `DB_VERSION` 13 reads
  *                      ["start", device, version, seq]: where replay can start
  *     historyEntries   by [device, seq]
  *     historyChanges   by [device, version, change ID]
@@ -52,24 +52,21 @@ import {
   LOGGED_COLLECTIONS,
   type LoggedCollectionName,
   lineSpans,
-  planCheckout,
+  NO_MARK,
   type RecordChange,
   recordSubject,
   replayRecord,
-  stateDigest,
   stateOf,
   subjectOf,
   type WorldState,
 } from "./change-log";
 import { syncedKey } from "./internal";
-import type { CheckoutKind, RevisionState } from "./revisions";
 import type {
   CollectionRecords,
-  Snapshot,
   SyncedCollectionName,
   WorldRecords,
 } from "./types";
-import { MAIN } from "./versions";
+import { type GitRefs, MAIN } from "./versions";
 
 export const REVISIONS = "revisions";
 export const META = "historyMeta";
@@ -162,8 +159,7 @@ export const readState = (tx: IDBTransaction) => {
   };
 };
 
-type Refs = Pick<RevisionState, "captured" | "catalog"> | undefined;
-const activeInGit = (refs: Refs) => refs?.catalog.active ?? MAIN;
+const activeInGit = (refs: GitRefs | undefined) => refs?.catalog.active ?? MAIN;
 /** The version that is open, once `request` for "active" has succeeded. */
 export const askActive = (tx: IDBTransaction) => {
   const request = tx.objectStore(META).get("active");
@@ -172,16 +168,6 @@ export const askActive = (tx: IDBTransaction) => {
     read: () => (request.result as string | undefined) ?? MAIN,
   };
 };
-/** An entry of now has no old history to mark a place in. */
-export const NO_MARK: GitMark = { head: null, exact: false, snapshot: null };
-const headOf = (refs: Refs) =>
-  refs?.catalog.drafts.find(({ id }) => id === activeInGit(refs))?.head ?? null;
-
-const newestSnapshot = (snapshots: readonly Pick<Snapshot, "id">[]) =>
-  snapshots.reduce<number | null>(
-    (newest, { id }) => (newest === null || id > newest ? id : newest),
-    null,
-  );
 
 // ------------------------------------------------------------------ Writing
 
@@ -363,7 +349,7 @@ export function recordFile(
     recordStart(tx, abort, {
       log: log.result,
       version: active.read(),
-      mark: { ...NO_MARK, snapshot: newestSnapshot(records.snapshots) },
+      mark: NO_MARK,
       reason: "file",
       state: stateOf(records),
       origin: origin ?? APP_ORIGIN,
@@ -393,97 +379,18 @@ export function createHistory(
   }).createIndex(BY_LAST, ["device", "version", "subject", "last"]);
   db.createObjectStore(STATES);
   const abort = () => tx.abort();
-  const revisions = tx.objectStore(REVISIONS);
-  const refs = revisions.get("refs");
-  const working = revisions.get("working");
-  const newest = tx.objectStore("snapshots").openKeyCursor(null, "prev");
+  const refs = tx.objectStore(REVISIONS).get("refs");
   const state = readState(tx);
-  whenAll([refs, working, newest, ...state.requests], abort, () => {
-    const head = headOf(refs.result);
+  whenAll([refs, ...state.requests], abort, () => {
     recordStart(tx, abort, {
       log: { device: device(), next: 1 },
       version: activeInGit(refs.result),
-      mark: {
-        head,
-        exact: head !== null && refs.result.captured === working.result,
-        snapshot: newest.result ? Number(newest.result.key) : null,
-      },
+      mark: NO_MARK,
       reason: created ? "created" : "upgraded",
       state: state.read(),
       origin: APP_ORIGIN,
     });
     done();
-  });
-}
-
-/**
- * Records that the working copy is replaced by the checkpoint `next`, as
- * `install` then does. Runs before anything is replaced, to see what was.
- */
-const CHECKOUT_LABELS: Record<CheckoutKind, string> = {
-  switch: "switchVersion",
-  adopt: "adoptVersion",
-  restore: "restoreVersion",
-  operation: "restoreActivity",
-};
-
-export function recordCheckout(
-  tx: IDBTransaction,
-  abort: Abort,
-  options: {
-    readonly from: string;
-    readonly refs: Pick<RevisionState, "captured" | "catalog">;
-    readonly kind: CheckoutKind;
-    readonly next: WorldRecords;
-    readonly install: () => void;
-  },
-): void {
-  const { from, refs, next } = options;
-  const to = activeInGit(refs);
-  const meta = tx.objectStore(META);
-  const log = meta.get("log");
-  const known = meta.get(["version", to]);
-  const live = readState(tx);
-  whenAll([log, known, ...live.requests], abort, () => {
-    const before = live.read();
-    const { entry, state } = planCheckout({
-      from,
-      to,
-      known: known.result,
-      live: before,
-      next: stateOf(next),
-      at: Date.now(),
-      mark: {
-        head: headOf(refs),
-        exact: true,
-        snapshot: newestSnapshot(next.snapshots),
-      },
-    });
-    if (from !== to)
-      meta.put(
-        { version: from, left: stateDigest(before) } satisfies KnownVersion,
-        ["version", from],
-      );
-    meta.put({ version: to, left: null } satisfies KnownVersion, [
-      "version",
-      to,
-    ]);
-    meta.put(to, "active");
-    options.install();
-    // An annotation can be on either side only.
-    const documents = new Map(
-      [...before.annotations, ...next.annotations].map((annotation) => [
-        annotation.id,
-        annotation.documentId,
-      ]),
-    );
-    add(tx, abort, {
-      log: log.result,
-      draft: entry,
-      origin: { who: "writer", label: CHECKOUT_LABELS[options.kind] },
-      state,
-      documentOf: (annotation) => documents.get(annotation),
-    });
   });
 }
 

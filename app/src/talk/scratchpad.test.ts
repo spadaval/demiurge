@@ -5,17 +5,14 @@ import { buildContextPacket, packetText } from "../agent/context";
 import { loadSessionLog, readSession, sessionRecord } from "../agent/records";
 import type { Complete } from "../agent/runner";
 import type { ScratchpadScope } from "../agent/scope";
-import { draft, Repository } from "../history/repository";
 import type { Completion } from "../llm/types";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-} from "../storage/indexeddb";
+import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { StorageAdapter } from "../storage/types";
 import { exportWorld, importWorld } from "../storage/world-file";
 import { SCRATCHPAD_ID } from "../story/scratchpad-id";
 import { addScratchpadDocument } from "../story/store";
+import { versionsOf } from "../test/versions";
 import { loadTopic, readTopic, topicRecord } from "./records";
 import {
   agentScope,
@@ -485,18 +482,11 @@ test("Scratchpad routes and document IDs never supply a discussion excerpt", () 
   expect(sameScope(scope, whole)).toBe(false);
 });
 
-test("Versions restores the saved excerpt and its history alongside earlier Scratchpad writing", async () => {
+test("a version from an earlier moment has the saved excerpt and its history alongside earlier Scratchpad writing", async () => {
   const env = await setup("indexeddb");
-  const store = (
-    await openRevisionStorage({ name: "excerpt", factory: env.factory })
-  )._unsafeUnwrap();
-  const repo = new Repository(store, env.storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
+  const versions = versionsOf(env.storage);
   (await env.service().start(spec))._unsafeUnwrap();
-  const first = (await repo.checkpoint())._unsafeUnwrap();
-  const original = draft(first.catalog).head;
+  const original = await versions.now();
   const doc = (await env.storage.documents.load(SCRATCHPAD_ID))._unsafeUnwrap();
   (
     await env.storage.documents.save({
@@ -508,13 +498,7 @@ test("Versions restores the saved excerpt and its history alongside earlier Scra
   (await env.service().send(spec.id, "Later version question"))._unsafeUnwrap();
   const later = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
   expect(later.messages).toHaveLength(4);
-  const second = (await repo.checkpoint())._unsafeUnwrap();
-  const restored = (
-    await repo.checkout({
-      ...second,
-      action: { kind: "restore", oid: original },
-    })
-  )._unsafeUnwrap();
+  await versions.open(await versions.start("Earlier", original));
   // Opening it records the answers its session holds, and the later one is no
   // part of the topic this version has.
   (await env.service().load(spec.id))._unsafeUnwrap();
@@ -540,14 +524,7 @@ test("Versions restores the saved excerpt and its history alongside earlier Scra
   expect(continued.topic.session).not.toBe(later.topic.session);
 
   // The later version still has its own turns, and its session goes on.
-  const third = (await repo.checkpoint())._unsafeUnwrap();
-  expect(draft(third.catalog).head).not.toBe(draft(restored.catalog).head);
-  (
-    await repo.checkout({
-      ...third,
-      action: { kind: "restore", oid: draft(second.catalog).head },
-    })
-  )._unsafeUnwrap();
+  await versions.open("main");
   (await env.service().send(spec.id, "Back to the later one"))._unsafeUnwrap();
   expect(env.requests.at(-1)).toContain("Later version question");
   expect(env.requests.at(-1)).not.toContain("Continue restored excerpt");
@@ -555,5 +532,4 @@ test("Versions restores the saved excerpt and its history alongside earlier Scra
   expect(back.topic.session).toBe(later.topic.session);
   expect(back.messages).toHaveLength(6);
   env.storage.close();
-  store.close();
 });

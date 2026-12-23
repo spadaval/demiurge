@@ -8,11 +8,7 @@ import {
 } from "~/manuscript/fixtures/legacy-claims";
 import { readSavedWriting } from "~/manuscript/saved-view";
 import { saveStory, storyToRecords } from "~/story/store";
-import {
-  DB_VERSION,
-  openIndexedDbStorage,
-  openRevisionStorage,
-} from "./indexeddb";
+import { DB_VERSION, openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
 import type { WritingRecords } from "./types";
 import { exportWorld } from "./world-file";
@@ -35,13 +31,17 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
       await value(storage.worldEntries.save(e));
     // These collections deliberately hold invalid application data. Reading
     // current writing must neither inspect nor validate their contents.
+    // The log keeps this once it is overwritten.
+    const article = await value(storage.documents.load("person"));
     await value(
-      storage.snapshots.save({
-        documentId: "person",
-        reason: "periodic",
-        content: { private: "old private revision" },
+      storage.documents.save({
+        ...article,
+        content: [
+          { type: "p", id: "old", children: [{ text: "old private words" }] },
+        ],
       }),
     );
+    await value(storage.documents.save(article));
     await value(
       storage.requests.save({
         id: "request",
@@ -59,12 +59,7 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
         updatedAt: 1,
       }),
     );
-    const before = await value(exportWorld(storage));
-    const revision =
-      adapter === "IndexedDB"
-        ? await value(openRevisionStorage({ name, factory }))
-        : undefined;
-    const state = revision ? await value(revision.state()) : undefined;
+    const before = await value(exportWorld(storage, { history: true }));
     const transactions: {
       stores: string[];
       mode: IDBTransactionMode | undefined;
@@ -102,10 +97,8 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
     const content = records.documents[0]?.content;
     if (Array.isArray(content)) content.pop();
     expect(await value(storage.readWriting())).toEqual(expected);
-    expect(await value(exportWorld(storage))).toBe(before);
-    if (revision) expect<unknown>(await value(revision.state())).toEqual(state);
+    expect(await value(exportWorld(storage, { history: true }))).toBe(before);
     storage.close();
-    revision?.close();
     expect((await storage.readWriting()).isErr()).toBe(true);
   });
 }

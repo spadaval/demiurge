@@ -13,7 +13,8 @@
  * `ai_provenance_archived` is what builds before worldcrafter-2zwj turned a
  * record into once its text was accepted or replaced, keeping the replaced
  * text in `archived.content` or in the newer record's `replaces.content`.
- * Nothing writes it any more. It is still read, for the request it names.
+ * Nothing writes it any more. Opening a world removes the replaced text
+ * (`app/old-history.ts`); the record stays, for the request it names.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -136,4 +137,43 @@ export function copiedProvenance(
   if (read.isErr() || read.value.requestId === null) return null;
   const { archived: _, replaces: __, ...data } = read.value.data;
   return { ...record, id, kind: PROVENANCE, data, updatedAt: now };
+}
+
+const isObject = (
+  value: JsonValue | undefined,
+): value is { [key: string]: JsonValue } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const without = (
+  data: { [key: string]: JsonValue },
+  ...keys: string[]
+): { [key: string]: JsonValue } =>
+  Object.fromEntries(
+    Object.entries(data).filter(([key]) => !keys.includes(key)),
+  );
+
+/**
+ * What stays of a record's data once the text a regeneration replaced is gone
+ * from it: `data` itself when it has none, and undefined when it had nothing else.
+ * `inUse` says that the output is in its document or a kept version after all,
+ * as when the regeneration was undone, so what the model sent for it stays.
+ *
+ * Which request wrote an output always stays. Undo can bring the text back.
+ */
+export function withoutReplacedText(
+  { kind, data }: Pick<AnnotationRecord, "kind" | "data">,
+  inUse: boolean,
+): JsonValue | undefined {
+  if (!isObject(data)) return data;
+  let rest = data;
+  if (isObject(rest.replaces) && "content" in rest.replaces)
+    rest = { ...rest, replaces: without(rest.replaces, "content") };
+  if (kind !== ARCHIVED_PROVENANCE || !isObject(rest.archived)) return rest;
+  const { archived } = rest;
+  if ("content" in archived)
+    rest = { ...rest, archived: without(archived, "content") };
+  if (archived.reason !== "replaced") return rest;
+  if (data.requestId === null) return undefined;
+  const raw = ["text", "received", "logprobs"].filter((key) => key in data);
+  return inUse || raw.length === 0 ? rest : without(rest, ...raw);
 }

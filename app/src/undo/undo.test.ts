@@ -665,7 +665,7 @@ describe.each([
     const lossy: StorageAdapter = {
       ...storage,
       batch: (writes, origin) =>
-        storage.batch(writes, origin).andThen((infos) => {
+        storage.batch(writes, origin).andThen(() => {
           if (lost)
             return errAsync({
               kind: "failure" as const,
@@ -677,7 +677,7 @@ describe.each([
           return errAsync({
             kind: "failure" as const,
             operation: "save" as const,
-            message: `lost ${infos.length}`,
+            message: "lost",
             cause: null,
           });
         }),

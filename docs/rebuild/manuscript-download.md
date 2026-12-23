@@ -6,7 +6,7 @@ readers. It sends no requests and creates no editor, index or durable format.
 The [saved writing selector](saved-writing.md) supplies ownership, privacy and
 telling order. The [shared projection](manuscript-projection.md) supplies the
 active body, private-note cuts and rich Markdown. Existing single-document
-Markdown, JSON and Git exports keep their behavior.
+Markdown and JSON exports keep their behavior.
 
 The writer path captures the identities and immutable trees of existing
 sessions before awaiting work. It checks the version and reads one coherent
@@ -97,7 +97,7 @@ retry and saved-only readers. Their fault gates await real transaction completio
 no browser trial scripts are involved. Sidebar regressions cover all three
 heading kinds, distinct scene/document IDs, pending and failed saves through
 unmount, late edits and cancellations, independent page drafts, placement-only
-forms and omitted/new headings. JSON restore and Git bundle restore retain
+forms and omitted/new headings. Restoring a world file, with its history or without, retains
 the exact private source and reproduce the complete readable manuscript.
 
 DOM tests check the native focusable button, preparation and error feedback,

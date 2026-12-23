@@ -13,6 +13,7 @@ import {
   type HistoryQuery,
   type LineStep,
   type LoggedCollectionName,
+  NO_MARK,
   newChangeId,
   receiveEntry,
   recordSubject,
@@ -99,7 +100,7 @@ export function createMemoryHistory() {
     {
       kind: "start",
       reason: "created",
-      mark: { head: null, exact: false, snapshot: null },
+      mark: NO_MARK,
       at: Date.now(),
       version: MEMORY_VERSION,
       records: [],

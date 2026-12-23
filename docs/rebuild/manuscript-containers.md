@@ -72,8 +72,7 @@ commits the new prose document and scene together.
 
 ## Migration and backups
 
-Story v1 remains readable in the app, CLI, agent, checkpoint reader and bundle
-validator. After reconstructing the complete telling order, each contiguous book
+Story v1 remains readable in the app, CLI, agent, versions and world files. After reconstructing the complete telling order, each contiguous book
 run gets `demiurge:legacy-book:<encoded first scene ID>` and each chapter run gets
 `demiurge:legacy-chapter:<encoded first scene ID>`. Planned and unnamed scenes
 participate. Missing membership stays missing. Repeated titles across an
@@ -91,10 +90,10 @@ Keep an export made by the old app before opening an old world in the updated
 app if an old-format backup is needed. An export after migration contains Story
 v2. A stale app cannot edit newer record kinds. Reload it to load the updated app;
 unsupported kinds fail visibly, and current writers refuse before rewriting any
-story records. JSON and Git bundle exports retain empty containers, IDs, prose,
-legacy outlines and timelines. Checking out an old version reads v1 without
-mutating history; the next writer preparation or successful edit persists v2 in
-the working copy.
+story records. World files and the history retain empty containers, IDs, prose,
+legacy outlines and timelines. Opening an old version reads v1 without
+changing what the log recorded; the next writer preparation or successful edit
+persists v2 in the open version.
 
 The manuscript includes empty containers and planned scenes. Plan creates them;
 each row's Edit form saves its title and placement in one batch of shared commands.

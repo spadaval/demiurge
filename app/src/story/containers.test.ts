@@ -4,13 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync } from "neverthrow";
-import { exportBundle, importBundle } from "~/history/bundle";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { BatchWrite, JsonValue, StorageAdapter } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
 import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
+import { fromBackup, versionsOf } from "~/test/versions";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import {
   containerPosition,
@@ -532,20 +531,13 @@ test("unsupported stored records refuse reads, writer preparation, direct saves 
   expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
 });
 
-test("old and new checkpoints and bundles preserve IDs and empty containers without reader writes", async () => {
-  const factory = new IDBFactory();
+test("earlier moments, versions and backups preserve IDs and empty containers without reader writes", async () => {
   const storage = (
-    await openIndexedDbStorage({ factory, name: "history" })
+    await openIndexedDbStorage({ factory: new IDBFactory(), name: "history" })
   )._unsafeUnwrap();
-  const revisions = (
-    await openRevisionStorage({ factory, name: "history" })
-  )._unsafeUnwrap();
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
+  const versions = versionsOf(storage);
   (await importWorld(storage, source))._unsafeUnwrap();
-  const old = (await repo.checkpoint())._unsafeUnwrap();
+  const old = await versions.now();
   (
     await executeStoryCommand(storage, {
       type: "addBook",
@@ -562,59 +554,29 @@ test("old and new checkpoints and bundles preserve IDs and empty containers with
         bookId: "empty",
       })
     )._unsafeUnwrap();
-  const expected = serializeStory((await loadStory(storage))._unsafeUnwrap());
-  const saved = (await repo.checkpoint())._unsafeUnwrap();
-  const bundle = (await exportBundle(revisions, saved))._unsafeUnwrap();
-  const returned = (
-    await repo.checkout({
-      ...saved,
-      action: { kind: "restore", oid: draft(old.catalog).head },
-    })
-  )._unsafeUnwrap();
-  const raw = (await storage.storyRecords.load("story"))._unsafeUnwrap().data;
-  expect(raw).toMatchObject({ version: 1 });
-  (await loadStory(storage))._unsafeUnwrap();
-  expect(
-    (await storage.storyRecords.load("story"))._unsafeUnwrap().data,
-  ).toEqual(raw);
-  (
-    await repo.checkout({
-      ...returned,
-      action: { kind: "restore", oid: draft(saved.catalog).head },
-    })
-  )._unsafeUnwrap();
-  expect(serializeStory((await loadStory(storage))._unsafeUnwrap())).toBe(
-    expected,
-  );
-  const imported = (
-    await importBundle(
-      revisions,
-      (await repo.checkpoint())._unsafeUnwrap(),
-      bundle,
-    )
-  )._unsafeUnwrap();
-  const added = imported.catalog.drafts.find(
-    (d) => d.id !== imported.catalog.active,
-  );
-  if (!added) throw Error("Missing imported draft");
-  const world = (await repo.read(added.head))._unsafeUnwrap();
-  (
-    await repo.checkout({
-      ...imported,
-      action: { kind: "switch", id: added.id },
-    })
-  )._unsafeUnwrap();
-  expect(serializeStory((await loadStory(storage))._unsafeUnwrap())).toBe(
-    expected,
-  );
-  expect(serializeStory((await loadStory(storage))._unsafeUnwrap())).toBe(
-    expected,
-  );
-  expect(
-    serializeStory(storyFromRecords(world.storyRecords)._unsafeUnwrap()),
-  ).toBe(expected);
-  storage.close();
-  revisions.close();
+  const says = async (world: StorageAdapter) =>
+    serializeStory((await loadStory(world))._unsafeUnwrap());
+  const expected = await says(storage);
+  const saved = await versions.now();
+  const before = await versions.start("Before containers", old);
+  await versions.open(before);
+  const copy = await fromBackup(storage);
+  for (const world of [storage, copy]) {
+    // The older story format comes back as it was, and reading keeps it so.
+    const raw = async () =>
+      (await world.storyRecords.load("story"))._unsafeUnwrap().data;
+    const older = await raw();
+    expect(older).toMatchObject({ version: 1 });
+    (await loadStory(world))._unsafeUnwrap();
+    expect(await raw()).toEqual(older);
+    await versionsOf(world).open("main");
+    expect(await says(world)).toBe(expected);
+    await versionsOf(world).restore(old);
+    expect(await says(world)).not.toBe(expected);
+    await versionsOf(world).restore(saved);
+    expect(await says(world)).toBe(expected);
+    world.close();
+  }
 });
 
 test(

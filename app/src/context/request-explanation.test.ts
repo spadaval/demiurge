@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
+import { fromBackup, versionsOf } from "~/test/versions";
 import { buildContext } from "./builder";
 import captures from "./request-explanation-captures.json";
 import { explanationInputs } from "./request-explanation-fixture";
@@ -81,46 +81,34 @@ test("JSON round trip keeps evidence and original versus edited requests without
   }
 });
 
-test("Git checkpoint keeps exact evidence and original versus edited requests", async () => {
-  const factory = new IDBFactory();
-  const name = crypto.randomUUID();
+test("going back, switching versions and a backup keep exact evidence and original versus edited requests", async () => {
   const storage = (
-    await openIndexedDbStorage({ factory, name })
+    await openIndexedDbStorage({
+      factory: new IDBFactory(),
+      name: crypto.randomUUID(),
+    })
   )._unsafeUnwrap();
-  const revisions = (
-    await openRevisionStorage({ factory, name })
-  )._unsafeUnwrap();
-  try {
-    const requests = createRequestStore(storage);
-    const saved = (await requests.save(assembled(), null))._unsafeUnwrap();
-    const revised = (
-      await requests.revise(saved.id, {
-        ...saved.request,
-        body: { prompt: "Edited text." },
-      })
-    )._unsafeUnwrap();
-    const repository = new Repository(revisions, storage, {
-      async flushAll() {},
-      hasUnsavedChanges: () => false,
-    });
-    const checkpoint = (await repository.checkpoint())._unsafeUnwrap();
+  const versions = versionsOf(storage);
+  const requests = createRequestStore(storage);
+  const saved = (await requests.save(assembled(), null))._unsafeUnwrap();
+  const edit = async (prompt: string) =>
     (
       await requests.revise(saved.id, {
         ...saved.request,
-        body: { prompt: "Later text." },
+        body: { prompt },
       })
     )._unsafeUnwrap();
-    const later = (await repository.checkpoint())._unsafeUnwrap();
-    (
-      await repository.checkout({
-        ...later,
-        action: { kind: "restore", oid: draft(checkpoint.catalog).head },
-      })
-    )._unsafeUnwrap();
-    expect((await requests.load(saved.id))._unsafeUnwrap()).toEqual(saved);
-    expect((await requests.load(revised.id))._unsafeUnwrap()).toEqual(revised);
-  } finally {
-    storage.close();
+  const revised = await edit("Edited text.");
+  const then = await versions.now();
+  const later = await edit("Later text.");
+  const id = await versions.start("Another", then);
+  await versions.restore(then);
+  await versions.open(id);
+  for (const world of [storage, await fromBackup(storage)]) {
+    const kept = createRequestStore(world);
+    for (const request of [saved, revised, later])
+      expect((await kept.load(request.id))._unsafeUnwrap()).toEqual(request);
+    world.close();
   }
 });
 

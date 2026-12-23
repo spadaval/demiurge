@@ -11,6 +11,7 @@ import type {
   StoredDocument,
 } from "~/storage/types";
 import { blockHistory, changesOf, namesOf } from "~/test/change-log";
+import { undoChange } from "~/undo/undo";
 import { createStorageConnection } from "./connection";
 import {
   type DocumentSession,
@@ -207,7 +208,7 @@ describe("document session", () => {
     expect(options.connection.status.get()).toEqual({ kind: "open" });
   });
 
-  test("repeated stored IDs are repaired on load and the original kept as a snapshot", async () => {
+  test("repeated stored IDs are repaired on load and the original stays in the history", async () => {
     const storage = createMemoryStorage();
     const duplicated: JsonValue = [
       { type: "p", id: "a", children: [{ text: "one" }] },
@@ -222,12 +223,22 @@ describe("document session", () => {
     const ids = (saved.content as { id: string }[]).map((block) => block.id);
     expect(ids[0]).toBe("a");
     expect(ids[1]).not.toBe("a");
-    const [snapshot] = (await storage.snapshots.list("doc1"))._unsafeUnwrap();
-    expect(snapshot?.reason).toBe("repaired_on_load");
+    // The repair is a change of its own, and the text before it is there
+    // exactly as it was stored.
+    const [stored, repair, ...others] = await changesOf(storage, {
+      document: "doc1",
+    });
+    expect(others).toEqual([]);
+    expect(repair).toMatchObject({ who: "app", label: "repairDocument" });
     expect(
-      (await storage.snapshots.load(snapshot?.id ?? -1))._unsafeUnwrap()
-        .content,
-    ).toEqual(duplicated);
+      (
+        await storage.history.recordAt(
+          { device: stored?.device ?? "", seq: stored?.lastSeq ?? 0 },
+          "documents",
+          "doc1",
+        )
+      )._unsafeUnwrap(),
+    ).toEqual(document(duplicated));
   });
 
   test("edits made while a save is in flight are saved next", async () => {
@@ -257,41 +268,40 @@ describe("document session", () => {
       readOnly: true,
     });
     session.setTitle("Renamed");
-    expect(session.status.get()).toEqual({
-      kind: "read_only",
-      reason: { kind: "other_tab" },
-    });
-    expect(await session.flush()).toEqual({
-      kind: "read_only",
-      reason: { kind: "other_tab" },
-    });
+    expect(session.status.get()).toEqual({ kind: "read_only" });
+    expect(await session.flush()).toEqual({ kind: "read_only" });
     expect((await storage.documents.load("doc1"))._unsafeUnwrap()).toEqual(
       document(duplicated),
     );
   });
 
-  describe("snapshots", () => {
-    const contents = async (storage: StorageAdapter) => {
-      const infos = (await storage.snapshots.list("doc1"))._unsafeUnwrap();
-      const all = [];
-      for (const info of infos) {
-        const snapshot = (
-          await storage.snapshots.load(info.id)
-        )._unsafeUnwrap();
-        all.push({ reason: snapshot.reason, content: snapshot.content });
-      }
-      return all;
+  describe("what a save writes over", () => {
+    const quota: StorageError = {
+      kind: "failure",
+      operation: "save",
+      collection: "documents",
+      message: "Storage save documents failed: QuotaExceededError",
+      cause: null,
     };
-
-    test("opening snapshots the stored content once; reopening unchanged adds none", async () => {
-      const storage = createMemoryStorage();
-      (await storage.documents.save(document()))._unsafeUnwrap();
-      (await open(sessionOptions(storage))).dispose();
-      (await open(sessionOptions(storage))).dispose();
-      expect(await contents(storage)).toEqual([
-        { reason: "periodic", content: STORED },
-      ]);
-    });
+    /** `storage` on a disk with room to read and, until `room`, none to write. */
+    const fullDisk = (storage: StorageAdapter) => {
+      const disk = { room: false };
+      const full: StorageAdapter = {
+        ...storage,
+        documents: {
+          ...storage.documents,
+          save: (record, origin) =>
+            disk.room
+              ? storage.documents.save(record, origin)
+              : errAsync(quota),
+        },
+        batch: (writes, origin) =>
+          disk.room ? storage.batch(writes, origin) : errAsync(quota),
+        // The connection closes a failing adapter before reopening it.
+        close: () => undefined,
+      };
+      return { disk, full, options: sessionOptions(full, () => okAsync(full)) };
+    };
 
     test("a saved select-all + delete can be recovered after reload", async () => {
       const storage = createMemoryStorage();
@@ -305,42 +315,16 @@ describe("document session", () => {
 
       const reloaded = await open(sessionOptions(storage));
       expect(reloaded.editor.api.string([])).toBe("");
-      const history = await contents(storage);
-      expect(history[0]?.content).toEqual(STORED);
-      // Opening the emptied document snapshots it too.
-      expect(history).toHaveLength(2);
+      reloaded.dispose();
+
+      const change = (await changesOf(storage, { document: "doc1" })).at(-1);
+      (await undoChange(storage, change?.id ?? ""))._unsafeUnwrap();
+      expect(
+        (await storage.documents.load("doc1"))._unsafeUnwrap().content,
+      ).toEqual(STORED);
     });
 
-    test("while editing, a save snapshots at most once per interval", async () => {
-      const storage = createMemoryStorage();
-      (await storage.documents.save(document()))._unsafeUnwrap();
-      let clock = 0;
-      const session = await open({
-        ...sessionOptions(storage),
-        now: () => clock,
-        snapshotIntervalMs: 1000,
-      });
-      const edit = async (text: string) => {
-        session.editor.tf.insertText(text, { at: { path: [1, 0], offset: 0 } });
-        await tick();
-        await session.flush();
-      };
-      clock = 500;
-      await edit("a");
-      expect(await contents(storage)).toHaveLength(1); // only the open one
-      clock = 1200;
-      await edit("b");
-      clock = 1500;
-      await edit("c");
-      const history = await contents(storage);
-      expect(history).toHaveLength(2);
-      expect(JSON.stringify(history[1]?.content)).toContain("baMara");
-      clock = 2300;
-      await edit("d");
-      expect(await contents(storage)).toHaveLength(3);
-    });
-
-    test("saveWith writes the document, its records and a snapshot in one batch", async () => {
+    test("saveWith writes the document and its records in one batch", async () => {
       const storage = createMemoryStorage();
       (await storage.documents.save(document()))._unsafeUnwrap();
       let failBatch = true;
@@ -371,18 +355,14 @@ describe("document session", () => {
       await tick();
 
       // A failed batch writes nothing and keeps everything for the retry.
-      expect(
-        await session.saveWith({
-          annotations: [record],
-          snapshot: "accepted_ai_change",
-        }),
-      ).toMatchObject({ kind: "failed" });
+      expect(await session.saveWith({ annotations: [record] })).toMatchObject({
+        kind: "failed",
+      });
       expect(session.hasUnsavedChanges()).toBe(true);
       expect(
         (await storage.documents.load("doc1"))._unsafeUnwrap().content,
       ).toEqual(STORED);
       expect((await storage.annotations.list())._unsafeUnwrap()).toEqual([]);
-      expect(await contents(storage)).toHaveLength(1);
 
       failBatch = false;
       expect(await session.flush()).toEqual({ kind: "saved" });
@@ -392,10 +372,6 @@ describe("document session", () => {
       expect((await storage.annotations.load("seg"))._unsafeUnwrap()).toEqual(
         record,
       );
-      expect((await contents(storage)).at(-1)).toEqual({
-        reason: "accepted_ai_change",
-        content: saved.content,
-      });
     });
 
     test("saveWith with no content change still writes its records", async () => {
@@ -417,105 +393,55 @@ describe("document session", () => {
       );
     });
 
-    describe("when the snapshot on open can't be written", () => {
-      const quota: StorageError = {
-        kind: "failure",
-        operation: "save",
-        collection: "snapshots",
-        message: "Storage save snapshots failed: QuotaExceededError",
-        cause: null,
-      };
-      /** A disk with room to read but none to write snapshots. */
-      const fullDisk = (storage: StorageAdapter): StorageAdapter => {
-        const full: StorageAdapter = {
-          ...storage,
-          snapshots: { ...storage.snapshots, save: () => errAsync(quota) },
-          // The connection closes a failing adapter before reopening it.
-          close: () => undefined,
-        };
-        return full;
-      };
-      const options = (storage: StorageAdapter) =>
-        sessionOptions(storage, () => okAsync(storage));
-
-      test("the document opens read-only, with the reason, and writes nothing", async () => {
-        const storage = createMemoryStorage();
-        (await storage.documents.save(document()))._unsafeUnwrap();
-        const session = await open(options(fullDisk(storage)));
-
-        expect(session.readOnly).toBe(true);
-        expect(session.readOnlyReason).toEqual({
-          kind: "no_snapshot",
-          error: quota,
-        });
-        expect(session.status.get()).toEqual({
-          kind: "read_only",
-          reason: { kind: "no_snapshot", error: quota },
-        });
-        expect(session.editor.api.string([1])).toBe("Mara walked.");
-
-        session.setTitle("Renamed");
-        session.editor.tf.insertText("lost", {
-          at: { path: [1, 0], offset: 0 },
-        });
-        await tick();
-        expect(session.hasUnsavedChanges()).toBe(false);
-        expect(
-          await session.saveWith({ snapshot: "accepted_ai_change" }),
-        ).toEqual(session.status.get());
-        expect((await storage.documents.load("doc1"))._unsafeUnwrap()).toEqual(
-          document(),
-        );
-        expect(await contents(storage)).toEqual([]);
-      });
-
-      test("content needing repair stays as stored until a snapshot can keep it", async () => {
-        const storage = createMemoryStorage();
-        const duplicated: JsonValue = [
-          { type: "p", id: "a", children: [{ text: "one" }] },
-          { type: "p", id: "a", children: [{ text: "two" }] },
-        ];
-        (await storage.documents.save(document(duplicated)))._unsafeUnwrap();
-        const session = await open(options(fullDisk(storage)));
-        expect(session.readOnlyReason?.kind).toBe("no_snapshot");
-        expect(await session.flush()).toMatchObject({ kind: "read_only" });
-        expect((await storage.documents.load("doc1"))._unsafeUnwrap()).toEqual(
-          document(duplicated),
-        );
-
-        // With room again, reopening snapshots the original and repairs it.
-        const reopened = await open(options(storage));
-        expect(reopened.readOnlyReason).toBeNull();
-        expect(await reopened.flush()).toEqual({ kind: "saved" });
-        expect(await contents(storage)).toEqual([
-          { reason: "repaired_on_load", content: duplicated },
-        ]);
-      });
-
-      test("snapshots that can't be listed also open it read-only", async () => {
-        const storage = createMemoryStorage();
-        (await storage.documents.save(document()))._unsafeUnwrap();
-        const unreadable: StorageAdapter = {
-          ...storage,
-          snapshots: { ...storage.snapshots, list: () => errAsync(quota) },
-          close: () => undefined,
-        };
-        const session = await open(options(unreadable));
-        expect(session.readOnlyReason?.kind).toBe("no_snapshot");
-      });
-
-      test("a document that can't be loaded still fails to open", async () => {
-        const storage = createMemoryStorage();
-        const result = await openDocumentSession("doc1", options(storage));
-        expect(result._unsafeUnwrapErr()).toMatchObject({ kind: "not_found" });
-      });
-    });
-
-    test("a read-only session takes no snapshots", async () => {
+    test("with no room to write, an edit isn't saved, stays in the editor and is retried", async () => {
       const storage = createMemoryStorage();
       (await storage.documents.save(document()))._unsafeUnwrap();
-      await open({ ...sessionOptions(storage), readOnly: true });
-      expect(await contents(storage)).toEqual([]);
+      const { disk, options } = fullDisk(storage);
+      const session = await open(options);
+      session.editor.tf.insertText("Kept. ", {
+        at: { path: [1, 0], offset: 0 },
+      });
+      await tick();
+      expect(await session.flush()).toEqual({ kind: "failed", error: quota });
+      expect(session.hasUnsavedChanges()).toBe(true);
+      expect((await storage.documents.load("doc1"))._unsafeUnwrap()).toEqual(
+        document(),
+      );
+      disk.room = true;
+      expect(await session.flush()).toEqual({ kind: "saved" });
+      expect(
+        JSON.stringify((await storage.documents.load("doc1"))._unsafeUnwrap()),
+      ).toContain("Kept. Mara walked.");
+    });
+
+    test("content needing repair stays as stored until the history can keep it", async () => {
+      const storage = createMemoryStorage();
+      const duplicated: JsonValue = [
+        { type: "p", id: "a", children: [{ text: "one" }] },
+        { type: "p", id: "a", children: [{ text: "two" }] },
+      ];
+      (await storage.documents.save(document(duplicated)))._unsafeUnwrap();
+      const { options } = fullDisk(storage);
+      const session = await open(options);
+      expect(await session.flush()).toMatchObject({ kind: "failed" });
+      expect((await storage.documents.load("doc1"))._unsafeUnwrap()).toEqual(
+        document(duplicated),
+      );
+      expect(await changesOf(storage, { document: "doc1" })).toHaveLength(1);
+    });
+
+    test("a document that can't be loaded fails to open", async () => {
+      const storage = createMemoryStorage();
+      const result = await openDocumentSession("doc1", sessionOptions(storage));
+      expect(result._unsafeUnwrapErr()).toMatchObject({ kind: "not_found" });
+    });
+
+    test("opening writes nothing", async () => {
+      const storage = createMemoryStorage();
+      (await storage.documents.save(document()))._unsafeUnwrap();
+      const log = (await storage.history.log())._unsafeUnwrap();
+      (await open(sessionOptions(storage))).dispose();
+      expect((await storage.history.log())._unsafeUnwrap()).toEqual(log);
     });
   });
 });
@@ -565,10 +491,7 @@ describe("who an open document's saves name", () => {
     type(session, [1], " Typed.");
     session.mark();
     session.editor.tf.removeNodes({ at: [5] });
-    await session.saveWith(
-      { snapshot: "accepted_ai_change" },
-      { who: "writer", label: "aCommand" },
-    );
+    await session.saveWith({}, { who: "writer", label: "aCommand" });
     const changes = (await changesOf(storage, { document: "doc1" })).slice(1);
     expect(changes.map(({ label }) => label)).toEqual([null, "aCommand"]);
     expect(await blockHistory(storage, "doc1", "s1")).toEqual([

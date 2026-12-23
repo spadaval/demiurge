@@ -26,7 +26,6 @@ export const COLLECTION_NAMES = [
   "worldEntries",
   "annotations",
   "requests",
-  "snapshots",
   "outlines",
   "timelines",
   "storyRecords",
@@ -39,10 +38,10 @@ export const COLLECTION_NAMES = [
 export type CollectionName = (typeof COLLECTION_NAMES)[number];
 
 /**
- * The collections that sync between devices: every one but snapshots, which
- * are device-local history. Deleting from one of these leaves a `Tombstone`.
+ * The collections that sync between devices: all of them. Deleting from one
+ * leaves a `Tombstone`.
  */
-export type SyncedCollectionName = Exclude<CollectionName, "snapshots">;
+export type SyncedCollectionName = CollectionName;
 
 /**
  * Each synced collection's key field and change-time field, which a sync
@@ -106,7 +105,7 @@ export interface ReadOnlyError {
   readonly kind: "read_only";
   readonly operation: "save" | "delete";
   readonly collection: CollectionName;
-  /** The record's key; absent for a snapshot, whose ID the store assigns. */
+  /** The record's key; absent for a write to the whole world. */
   readonly id?: string;
 }
 
@@ -256,41 +255,6 @@ export interface StoredRequest {
 }
 
 /**
- * `repaired_on_load`: the stored content was outside the content schema (for
- * example repeated block IDs) and the editor repaired it; the snapshot keeps
- * the original before the repaired version replaces it.
- *
- * `sync_conflict`: an earlier sync design kept the local prose of a document
- * that another device had changed too. Nothing writes it now; world files that
- * hold one still open.
- */
-export type SnapshotReason =
-  | "accepted_ai_change"
-  | "periodic"
-  | "repaired_on_load"
-  | "sync_conflict";
-
-export interface NewSnapshot {
-  readonly documentId: string;
-  readonly reason: SnapshotReason;
-  readonly content: JsonValue;
-}
-
-/** A snapshot without its content, as returned by `list`. */
-export interface SnapshotInfo {
-  /** Assigned by the store; increases with every save, so it orders snapshots. */
-  readonly id: number;
-  readonly documentId: string;
-  readonly reason: SnapshotReason;
-  /** Epoch milliseconds, set by the store when saved. */
-  readonly createdAt: number;
-}
-
-export interface Snapshot extends SnapshotInfo {
-  readonly content: JsonValue;
-}
-
-/**
  * A keyed collection. `save` inserts or replaces (last write wins). `load` of
  * a missing key fails with `NotFoundError`. `list` is ascending by key.
  *
@@ -345,20 +309,9 @@ export interface TreeRecordCollection extends Collection<StoredTreeRecord> {
 }
 
 /**
- * Revision history of documents. Snapshots are append-only and kept on
- * purpose, including after their document is deleted, so it can be recovered.
- */
-export interface SnapshotCollection {
-  save(snapshot: NewSnapshot): ResultAsync<SnapshotInfo, StorageError>;
-  /** Snapshots of one document, oldest first. */
-  list(documentId: string): ResultAsync<SnapshotInfo[], StorageError>;
-  load(id: number): ResultAsync<Snapshot, StorageError>;
-}
-
-/**
  * One write in a `StorageAdapter.batch`. The kinds are the ones accepting an
- * AI segment needs together (the document, its provenance record, and the
- * revision snapshot), the story-bible record writes that saving a story
+ * AI segment needs together (the document and its provenance record), the
+ * story-bible record writes that saving a story
  * makes together, the agent records a session step updates together,
  * the talk records a turn updates together (its message and its topic), and
  * the story-tree records a change writes together; add a kind when another
@@ -367,7 +320,6 @@ export interface SnapshotCollection {
 export type BatchWrite =
   | { readonly kind: "saveDocument"; readonly record: StoredDocument }
   | { readonly kind: "saveAnnotation"; readonly record: AnnotationRecord }
-  | { readonly kind: "saveSnapshot"; readonly snapshot: NewSnapshot }
   | { readonly kind: "saveStoryRecord"; readonly record: StoredStoryRecord }
   | { readonly kind: "deleteStoryRecord"; readonly id: string }
   | { readonly kind: "saveAgentRecord"; readonly record: StoredAgentRecord }
@@ -408,13 +360,12 @@ export interface StoreNotEmptyError {
 
 export type RestoreError = StorageError | StoreNotEmptyError;
 
-/** The record type each collection holds; snapshots with their content. */
+/** The record type each collection holds. */
 export interface CollectionRecords {
   readonly documents: StoredDocument;
   readonly worldEntries: WorldEntry;
   readonly annotations: AnnotationRecord;
   readonly requests: StoredRequest;
-  readonly snapshots: Snapshot;
   readonly outlines: StoredOutline;
   readonly timelines: StoredTimeline;
   readonly storyRecords: StoredStoryRecord;
@@ -424,16 +375,15 @@ export interface CollectionRecords {
 }
 
 /**
- * Every record of a world, by collection. Keyed collections are ascending by
- * key, as `list` returns them; snapshots are ascending by ID and keep the ID
- * and `createdAt` the store gave them. Tombstones are left out: a world file
- * carries what the world holds, not what was deleted from it.
+ * Every record of a world, by collection, ascending by key as `list` returns
+ * them. Tombstones are left out: a world file carries what the world holds,
+ * not what was deleted from it.
  */
 export type WorldRecords = {
   readonly [Name in CollectionName]: readonly CollectionRecords[Name][];
 };
 
-/** Current writing and every claim on it, without private revision/request history. */
+/** Current writing and every claim on it, without requests or annotations. */
 export type WritingRecords = Pick<
   WorldRecords,
   "documents" | "storyRecords" | "worldEntries"
@@ -441,8 +391,8 @@ export type WritingRecords = Pick<
 
 /**
  * The only way the app persists data. Deleting a document does not delete its
- * world entry, annotations or requests; callers delete those explicitly. Its
- * snapshots are never deleted (see `SnapshotCollection`).
+ * world entry, annotations or requests; callers delete those explicitly. What
+ * it said stays in the change log (`history`).
  */
 export interface StorageAdapter {
   readonly documents: Collection<StoredDocument>;
@@ -450,7 +400,6 @@ export interface StorageAdapter {
   readonly worldEntries: Collection<WorldEntry>;
   readonly annotations: AnnotationCollection;
   readonly requests: Collection<StoredRequest>;
-  readonly snapshots: SnapshotCollection;
   /** Keyed by `id`. A world has one outline, saved and loaded whole. */
   readonly outlines: Collection<StoredOutline>;
   /** Keyed by `id`. A world has one timeline, saved and loaded whole. */
@@ -478,13 +427,12 @@ export interface StorageAdapter {
   readonly treeRecords: TreeRecordCollection;
   /**
    * Applies `writes` in order as one atomic step: either all take effect or
-   * none does. Resolves with the info of each snapshot saved, in order. A
-   * failure names the first write's collection.
+   * none does. A failure names the first write's collection.
    */
   batch(
     writes: readonly BatchWrite[],
     origin?: ChangeOrigin,
-  ): ResultAsync<SnapshotInfo[], StorageError>;
+  ): ResultAsync<void, StorageError>;
   /**
    * Connected adapters retry the complete read/check/write operation once on
    * storage failure, instead of replaying its prepared batch. `attempt` must
@@ -507,15 +455,13 @@ export interface StorageAdapter {
   /**
    * Read the current story, documents and legacy ownership in one consistent
    * step, with detached values. No write can land between these collections.
-   * Does not load revisions, requests, annotations or discussion transcripts.
+   * Does not load requests, annotations or discussion transcripts.
    */
   readWriting(): ResultAsync<WritingRecords, StorageError>;
   /**
    * Writes every record of `records` as one atomic step, inserting or
    * replacing by key and removing the tombstone of each key it writes.
-   * Snapshots keep their ID and `createdAt`, and later
-   * snapshot saves get IDs above every restored one. Restoring a dump into an
-   * empty store makes `dump` return it unchanged. A failure names the first
+   * Restoring a dump into an empty store makes `dump` return it unchanged. A failure names the first
    * collection that has a record.
    *
    * It fills only an empty store, checked in the same step as it writes, so
@@ -532,14 +478,23 @@ export interface StorageAdapter {
   ): ResultAsync<void, RestoreError>;
   /**
    * The change log: every write above, recorded in the transaction that made
-   * it (`storage/change-log.ts`). Snapshots are history of their own and add
-   * no entry.
+   * it (`storage/change-log.ts`).
    */
   readonly history: HistoryReader;
   /** The versions of the world, named moments, and the log for a backup. */
   readonly versions: VersionStore;
   /** What sync keeps, and the write for what it brings (`src/sync/`). */
   readonly sync: SyncStore;
+  /**
+   * Deletes what builds before the change log kept of the past: Git's objects,
+   * its list of versions and the Recovery list, and document snapshots.
+   * Nothing reads them. It touches no record of the world and nothing the log
+   * holds, and does nothing in a world that has none.
+   *
+   * Each kind goes in a transaction of its own, so a failure, or a page that
+   * closes halfway, leaves the rest for the next call.
+   */
+  removeOldHistory(): ResultAsync<void, StorageError>;
   /** Releases the store. Later operations fail with a `StorageFailure`. */
   close(): void;
 }

@@ -18,12 +18,10 @@ import {
   loadFixture,
   readStores,
 } from "../storage/fixtures/old-world";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-} from "../storage/indexeddb";
+import { openIndexedDbStorage } from "../storage/indexeddb";
 import { createMemoryStorage } from "../storage/memory";
 import type { JsonValue, StorageAdapter } from "../storage/types";
+import { versionsOf } from "../test/versions";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
 import { decodeBundle, encodeBundle } from "./bundle";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
@@ -1002,28 +1000,17 @@ test("a world with versions syncs Main, and the whole log with every start", asy
   expect(new Set(entries.map(({ version }) => version)).size).toBe(2);
 
   // Another version open: sync waits, and goes on when Main is back.
-  const revisions = await value(
-    openRevisionStorage({ name: FIXTURE_NAME, factory }),
-  );
-  const { Repository } = await import("../history/repository");
-  const repo = new Repository(revisions, laptop.storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
-  const checkout = async (id: string) => {
-    const state = await value(repo.checkpoint());
-    await value(repo.checkout({ ...state, action: { kind: "switch", id } }));
-  };
-  const other = (await value(revisions.state())).catalog.drafts.find(
+  const versions = versionsOf(laptop.storage);
+  const other = (await value(laptop.storage.versions.list())).versions.find(
     ({ id }) => id !== "main",
   );
-  await checkout(other?.id ?? "");
+  await versions.open(other?.id ?? "");
   await value(laptop.storage.storyRecords.save(probe("elsewhere", "x")));
   expect(await failed(syncWorld(laptop))).toEqual({
     kind: "other_version",
     version: other?.id ?? "",
   });
-  await checkout("main");
+  await versions.open("main");
   await value(laptop.storage.storyRecords.save(probe("here", "x")));
   await value(syncWorld(laptop));
   await value(syncWorld(phone));

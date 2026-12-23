@@ -15,6 +15,7 @@ import {
   type HistoryEntry,
   type LineSpan,
   lineSpans,
+  NO_MARK,
   receiveEntry,
   stateDigest,
   stateOf,
@@ -29,7 +30,6 @@ import {
   ENTRIES,
   type LogRow,
   META,
-  NO_MARK,
   onSuccess,
   REVISIONS,
   readState,
@@ -42,7 +42,6 @@ import {
   within,
 } from "./indexeddb-history";
 import { placeOf, putState } from "./indexeddb-sync";
-import type { RevisionState } from "./revisions";
 import { documentsIn } from "./sync-store";
 import type { WorldRecords } from "./types";
 import {
@@ -50,6 +49,7 @@ import {
   cleanName,
   type DroppedVersions,
   editVersion,
+  type GitRefs,
   type LogArchive,
   listVersions,
   MAIN,
@@ -90,7 +90,7 @@ export function createVersions(tx: IDBTransaction, abort: Abort): void {
   const log = meta.get("log");
   whenAll([refs, known, log], abort, () => {
     const { active, renamed, versions, dropped } = carryCatalog({
-      catalog: (refs.result as RevisionState | undefined)?.catalog,
+      catalog: (refs.result as GitRefs | undefined)?.catalog,
       met: new Set((known.result as [string, string][]).map(([, id]) => id)),
       at: Date.now(),
     });

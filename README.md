@@ -89,7 +89,6 @@ The application is in [`app/`](app/). The repository root has no `package.json`.
 ### Prerequisites
 
 - [Bun](https://bun.sh/) (v1.1 or later)
-- Git for the bundle interoperability test
 
 ### Setup
 

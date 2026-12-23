@@ -65,28 +65,12 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
     state.set({
       editor: session.editor,
       session,
-      problem:
-        session.readOnlyReason?.kind === "no_snapshot"
-          ? "The Scratchpad is read-only because a recovery copy couldn’t be saved. Free up space and try again."
-          : null,
+      problem: null,
     });
     await session.flush();
   };
   const save = (): Promise<void> => {
     if (writing) return writing;
-    if (state.get().session?.readOnlyReason?.kind === "no_snapshot") {
-      // Dispose the failed session before acquiring a new lease. Otherwise
-      // the workspace returns the same read-only editor on every retry.
-      writing = (async () => {
-        await hold?.release();
-        hold = null;
-        handed = false;
-        await attach();
-      })().finally(() => {
-        writing = null;
-      });
-      return writing;
-    }
     if (workspace.readOnly || handed || !draft || (!created && !draftChanged()))
       return Promise.resolve();
     const editor = draft;

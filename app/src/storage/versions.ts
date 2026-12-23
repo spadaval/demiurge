@@ -16,7 +16,6 @@ import type {
   LineStep,
   WorldState,
 } from "./change-log";
-import type { Catalog } from "./revisions";
 import type { StartState } from "./sync-store";
 import type { StorageError, WorldRecords } from "./types";
 
@@ -196,6 +195,25 @@ export const listVersions = (
   dropped,
 });
 
+/** What Git kept of a version, as far as anything still reads it. */
+interface GitVersion {
+  readonly id: string;
+  readonly name: string;
+  readonly head: string;
+  readonly proposal?: string;
+  readonly archived?: boolean;
+}
+
+/** `revisions["refs"]`: Git's list of versions, which upgrades still read. */
+export interface GitRefs {
+  /** `working` as it was at the newest checkpoint. */
+  readonly captured: string | null;
+  readonly catalog: {
+    readonly active: string;
+    readonly drafts: readonly GitVersion[];
+  };
+}
+
 /**
  * What Git's list of versions leaves the log: the details of each version the
  * log has met. The rest exist only in Git, and go with it. A world whose Main
@@ -203,7 +221,7 @@ export const listVersions = (
  */
 export function carryCatalog(options: {
   /** Undefined in a world that never had a checkpoint. */
-  readonly catalog: Catalog | undefined;
+  readonly catalog: GitRefs["catalog"] | undefined;
   readonly met: ReadonlySet<string>;
   readonly at: number;
 }): {
