@@ -10,7 +10,8 @@ labels:
 - editor
 - feature
 priority: high
-blocked_by: []
+blocked_by:
+- worldcrafter-cphx
 implementers: []
 ready: null
 trivial: null
