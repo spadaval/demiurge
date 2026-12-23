@@ -72,3 +72,7 @@ The choices behind this are in [decisions.md](decisions.md), and what was checke
 Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives kept apart from it, and Git removed. The lead makes reversible engineering and layout decisions within `DESIGN.md`.
 
 Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Sumeet also settles the open question in decision 6 before worldcrafter-0e3x starts. Tests use simulated providers. No dev servers, watches or skipped checks.
+
+## Plan responses
+
+- 1-abf2.1: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
