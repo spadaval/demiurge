@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jy7w
 title: Carry one device's changes to another through D1
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-psh6
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac02917b4-bf4b-4df9-864a-7935c3acae5a%3Adelegate-task%3Aaa15ed81-dc35-46b8-a9e2-64d705e8221f
 ready: null
 trivial: null
 caused_by: null
