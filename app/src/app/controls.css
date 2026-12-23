@@ -342,6 +342,7 @@ select:focus-visible {
 /* One choice of a few, side by side. */
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   width: fit-content;
   max-width: 100%;
   padding: 2px;

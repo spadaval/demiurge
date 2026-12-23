@@ -27,6 +27,8 @@ import {
 } from "./writing-work";
 
 const JOBS = Object.keys(assignments) as Job[];
+/** Said on screen; the key stays, since saved requests hold it. */
+const nameOf = (job: Job) => (job === "Draft beat" ? "New passage" : job);
 
 export { beatBrief, briefOf } from "./writing-work";
 
@@ -179,7 +181,9 @@ export function WritingTools({
         >
           <optgroup label="Passage">
             {JOBS.filter((key) => !idea(key)).map((key) => (
-              <option key={key}>{key}</option>
+              <option key={key} value={key}>
+                {nameOf(key)}
+              </option>
             ))}
           </optgroup>
           <optgroup label="Ideas">
@@ -189,7 +193,8 @@ export function WritingTools({
           </optgroup>
         </select>
       </label>
-      {job === "Draft beat" && (state.beats.length > 0 || beatId) && (
+      {/* Beats are drafted in the margin; work begun here before keeps its own. */}
+      {job === "Draft beat" && beatId && (
         <label className="field">
           Beat
           <select
@@ -258,7 +263,7 @@ export function WritingTools({
           onChange={(e) => patch({ direction: e.target.value })}
           placeholder={
             job === "Draft beat"
-              ? "What changes in this beat?"
+              ? "What happens?"
               : "Optional details or constraints"
           }
         />
@@ -278,7 +283,11 @@ export function WritingTools({
             }
             onClick={() => void runWriting(slot, generation)}
           >
-            {drafts[0]?.job === job ? "Try another" : job}
+            {drafts[0]?.job === job
+              ? "Try another"
+              : job === "Draft beat"
+                ? "Write"
+                : job}
           </button>
         ) : (
           <button
@@ -319,7 +328,7 @@ export function WritingTools({
       {drafts.map((draft) => (
         <article className="writing-draft" key={draft.record.id}>
           <small>
-            {draft.job} · {draft.model ?? "AI draft"}
+            {nameOf(draft.job)} · {draft.model ?? "AI draft"}
           </small>
           <WritingComparison
             draft={draft}
