@@ -179,6 +179,25 @@ async function choose(input: HTMLSelectElement, value: string) {
 }
 const page = () =>
   view.querySelector<HTMLElement>('[aria-label="Wiki folder"]') ?? view;
+/** Opens the menu a page's control names, and picks from it. */
+async function pick(control: string, ...items: string[]) {
+  const opener = page().querySelector<HTMLButtonElement>(
+    `[aria-label="${control}"]`,
+  );
+  if (!opener) throw Error(control);
+  await act(async () => {
+    opener.focus();
+    opener.click();
+  });
+  for (const item of items) await choosing(item);
+}
+async function choosing(item: string) {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('.menu [role^="menuitem"]'),
+  ].find((i) => i.querySelector(".menu-label")?.textContent === item);
+  if (!found) throw Error(item);
+  await act(async () => found.click());
+}
 async function save(label: string) {
   await act(async () => button(page(), `Save ${label.toLowerCase()}`).click());
 }
@@ -189,7 +208,7 @@ test("a folder's direct contents use tree order, authored summaries and complete
   expect(view.querySelector(".tab .lucide-folder")).not.toBeNull();
   expect(page().textContent).toContain("Where the stories happen");
   const children = [
-    ...page().querySelectorAll<HTMLAnchorElement>(".collection-list a"),
+    ...page().querySelectorAll<HTMLAnchorElement>(".contents a"),
   ];
   expect(children.map((a) => a.querySelector("span")?.textContent)).toEqual([
     "Maps",
@@ -206,25 +225,16 @@ test("a folder's direct contents use tree order, authored summaries and complete
   await act(async () => children[0]?.click());
   expect(f.router.state.location.search).toEqual({ id: "lost:maps" });
   expect(activeTab(f.workspace.tabs.get())).toBe(folderTab("lost:maps"));
-  expect(page().textContent).toContain("This folder is empty");
+  expect(page().textContent).toContain("Nothing is filed here yet.");
   await act(async () => f.router.history.back());
   await settle();
   expect(f.router.state.location.search).toEqual({ id: ID });
   await act(async () =>
     page()
-      .querySelector<HTMLAnchorElement>('.collection-list a[href*="entity"]')
+      .querySelector<HTMLAnchorElement>('.contents a[href*="entity"]')
       ?.click(),
   );
   expect(f.router.state.location.search).toEqual({ at: "entity:harbor" });
-  await act(async () => f.router.navigate({ to: "/overview" }));
-  const links = [
-    ...view.querySelectorAll<HTMLAnchorElement>(
-      '[aria-label="Wiki folders"] a',
-    ),
-  ];
-  expect(links).toHaveLength(2);
-  await act(async () => links[0]?.click());
-  expect(f.router.state.location.search).toEqual({ id: ID });
 });
 
 test("folder fields keep first input, share panes and save through tab replacement and reload", async () => {
@@ -385,18 +395,20 @@ test("a held folder save cannot replace newer typing or edits on another folder"
 
 test("nested defaults inherit, clear and keep article creation at the chosen destination", async () => {
   const f = await render({ path: "/folder?id=lost%3Amaps" });
-  expect(page().textContent).toContain("New articles start as place");
-  await choose(control(page(), "Default article kind"), "object");
-  await save("Default article kind");
-  await act(async () => button(page(), "New article").click());
+  const chosen = (text: string) =>
+    pick("Actions for Maps", "New articles here are…", text);
+  await chosen("Object");
+  await until(() => !f.services.folders.hasPending());
+  // Saved, so nothing about it stays on the page.
+  expect(page().querySelector("select")).toBeNull();
+  await pick("New in Maps", "New article");
   expect(control<HTMLInputElement>(view, "Title").value).toBe(
     "Untitled object",
   );
   await act(() => f.router.navigate(tabRoute(folderTab("lost:maps"))));
-  await choose(control(page(), "Default article kind"), "");
-  await save("Default article kind");
-  expect(page().textContent).toContain("New articles start as place");
-  await act(async () => button(page(), "New article").click());
+  await chosen("Chosen by the folder above");
+  await until(() => !f.services.folders.hasPending());
+  await pick("New in Maps", "New article");
   const title = control<HTMLInputElement>(view, "Title");
   await type(title, "Coast");
   await act(async () =>
@@ -414,7 +426,7 @@ test("nested defaults inherit, clear and keep article creation at the chosen des
 
 test("create a child folder directly, focus its title, then preserve destination through moves and deletion", async () => {
   const f = await render();
-  await act(async () => button(page(), "New folder").click());
+  await pick("New in Maps", "New folder");
   const child = (await loadStory(f.storage))
     ._unsafeUnwrap()
     .folders.find((f) => f.name === "Untitled folder");
@@ -425,7 +437,9 @@ test("create a child folder directly, focus its title, then preserve destination
   ).toBeNull();
   await type(control(page(), "Folder name"), "A new folder");
   await save("Folder name");
-  await act(async () => button(page(), "Move folder").click());
+  await act(async () =>
+    f.services.sidebar.requestFolderAction(child?.id ?? "", "move"),
+  );
   const picker = control<HTMLSelectElement>(view, "Move A new folder to");
   expect([...picker.options].map((o) => o.value)).not.toContain(
     `folder:${child?.id}`,
@@ -435,7 +449,9 @@ test("create a child folder directly, focus its title, then preserve destination
     button(view.querySelector(".wiki-form") ?? view, "Move").click(),
   );
   expect(f.router.state.location.search).toEqual({ id: child?.id });
-  await act(async () => button(page(), "Reveal in Wiki").click());
+  await act(async () =>
+    f.services.sidebar.requestFolderAction(child?.id ?? "", "reveal"),
+  );
   expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
     `folder:${child?.id}`,
   );
@@ -489,10 +505,9 @@ for (const width of [320, 860])
     expect(control<HTMLInputElement>(page(), "Folder name").readOnly).toBe(
       true,
     );
-    expect(
-      control<HTMLSelectElement>(page(), "Default article kind").disabled,
-    ).toBe(true);
-    expect(page().textContent).not.toContain("New folder");
+    expect(page().querySelector(".section-title button")).toBeNull();
+    // The rows still open to the side, but the folder has nothing to offer.
+    expect(page().querySelector(".page-head button")).toBeNull();
     expect(reader.view.querySelector('.wiki [draggable="true"]')).toBeNull();
     happy.happyDOM.setViewport({ width: 1024, height: 900 });
   });
@@ -635,8 +650,8 @@ test("an unreadable refresh keeps a saved field pending until the stored value c
   expect(f.services.folders.field(ID, "description").state.get()).toMatchObject(
     { text: "Saved but not read", dirty: true, saving: false },
   );
-  expect(page().textContent).toContain("Contents are unavailable");
-  expect(page().querySelector(".collection-list")).toBeNull();
+  expect(page().textContent).toContain("The contents can’t be shown");
+  expect(page().querySelector(".contents")).toBeNull();
   failAfterWrite = false;
   failReads = false;
   await act(async () => f.services.bible.refresh());
@@ -670,7 +685,9 @@ test("an unreadable refresh keeps a saved field pending until the stored value c
 test("modifier-click opens a complete legacy folder ID beside the current folder", async () => {
   const f = await render({ path: "/folder?id=lost%3Amaps" });
   const ancestor = [
-    ...page().querySelectorAll<HTMLAnchorElement>(".collection-breadcrumbs a"),
+    ...page().querySelectorAll<HTMLAnchorElement>(
+      '[aria-label="Folder path"] a',
+    ),
   ].find((a) => a.textContent === "Maps");
   if (!ancestor) throw Error("Missing parent link");
   await act(async () => {
@@ -708,7 +725,7 @@ test("an unfinished folder stays protected after closing its page until discard"
   });
   expect(view.querySelector(".collection-page")).toBeNull();
   const recovery = view.querySelector<HTMLAnchorElement>(
-    '[aria-label="Unfinished folder edits"] a',
+    '[aria-label="Unfinished"] a',
   );
   if (!recovery) throw Error("No route back to folder edits");
   await act(async () => recovery.click());
@@ -726,14 +743,14 @@ test("an unfinished folder stays protected after closing its page until discard"
 });
 
 test("a modifier-click preserves a folder ID that looks like a JSON value", async () => {
-  const f = await render({ path: "/overview" });
+  const f = await render();
   await act(async () => {
     (
       await f.services.bible.execute({
         type: "addFolder",
         id: "true",
         name: "Flags",
-        parentId: null,
+        parentId: ID,
       })
     )._unsafeUnwrap();
     await f.services.bible.refresh();
@@ -758,7 +775,7 @@ test("a modifier-click preserves a folder ID that looks like a JSON value", asyn
 test("local deletion waits for the folder draft and Cancel focuses its Wiki row", async () => {
   const f = await render();
   await type(control(page(), "Description"), "Keep my draft");
-  await act(async () => button(page(), "Delete folder").click());
+  await act(async () => f.services.sidebar.requestFolderAction(ID, "delete"));
   const confirm = control<HTMLButtonElement>(view, "Yes, delete folder Maps");
   await act(async () => confirm.click());
   expect(view.textContent).toContain("unfinished fields before deleting");
@@ -782,32 +799,77 @@ test("local deletion waits for the folder draft and Cancel focuses its Wiki row"
   expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
     `folder:${ID}`,
   );
-  await act(async () => button(page(), "Choose article kind").click());
-  const input = control<HTMLSelectElement>(page(), "New article in");
-  await choose(input, "top");
+});
+
+test("a failed change of the default kind stays on the page until it is saved", async () => {
+  const base = createMemoryStorage();
+  let fail = false;
+  const f = await render({
+    storage: {
+      ...base,
+      close() {},
+      batch: (writes) =>
+        fail
+          ? errAsync({
+              kind: "failure",
+              operation: "save",
+              message: "Disk full",
+              cause: null,
+            })
+          : base.batch(writes),
+    },
+  });
+  fail = true;
+  await pick("Actions for Maps", "New articles here are…", "Object");
+  expect(page().textContent).toContain("Disk full");
+  expect(preventSwitch(f.services)).toContain("folder fields");
+  expect(control<HTMLSelectElement>(page(), "Default article kind").value).toBe(
+    "object",
+  );
+  fail = false;
+  await save("Default article kind");
+  expect(preventSwitch(f.services)).toBeNull();
+  expect(
+    (await loadStory(base))._unsafeUnwrap().folders.find((f) => f.id === ID)
+      ?.defaultKind,
+  ).toBe("object");
+});
+
+test("F2 and right-click act on a row: rename in place, and its own menu", async () => {
+  const f = await render();
+  const row = [...page().querySelectorAll<HTMLElement>(".object-row")].find(
+    (r) => r.textContent?.includes("Harbor"),
+  );
+  if (!row) throw Error("No row");
   await act(async () => {
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  expect(document.querySelector(".menu")?.textContent).toContain("Rename");
+  await choosing("Rename");
+  const input = row.querySelector<HTMLInputElement>("input");
+  if (!input) throw Error("No rename field");
+  await type(input, "Old Harbor");
+  await act(async () =>
     input.dispatchEvent(
       new KeyboardEvent("keydown", {
-        key: "Escape",
+        key: "Enter",
         bubbles: true,
         cancelable: true,
       }),
-    );
-  });
-  expect(document.activeElement).toBe(button(page(), "Choose article kind"));
-});
-
-test("World home omits the folder list after the last folder goes away", async () => {
-  const f = await render({ path: "/overview" });
+    ),
+  );
+  await until(() => page().textContent?.includes("Old Harbor") ?? false);
+  expect((await loadStory(f.storage))._unsafeUnwrap().entities[0]?.name).toBe(
+    "Old Harbor",
+  );
   await act(async () => {
-    for (const id of ["lost:maps", ID, "other"])
-      (
-        await f.services.bible.execute({ type: "removeFolder", id })
-      )._unsafeUnwrap();
-    await f.services.bible.refresh();
+    page()
+      .querySelector(".object-row a")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "F2", bubbles: true }),
+      );
   });
-  expect(view.querySelector('[aria-label="Wiki folders"]')).toBeNull();
-  expect(
-    view.querySelector('[aria-label="World Wiki entries"]'),
-  ).not.toBeNull();
+  expect(page().querySelector(".object-row input")).not.toBeNull();
 });

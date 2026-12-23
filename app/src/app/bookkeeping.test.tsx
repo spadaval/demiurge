@@ -1361,7 +1361,8 @@ for (const failureKind of ["unexpected read", "unrelated Trash"] as const)
 
 function clickReview(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   button.click();
@@ -1698,9 +1699,7 @@ for (const article of [false, true]) {
         </AppProviders>,
       ),
     );
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
     expect(el.textContent).toContain(article ? "Mara Vance" : "At the Dock");
     await act(() => clickReview(el, "Return to Bookkeeping"));
     await waitFor(() => !!el.querySelector(".bookkeeping-list"));
@@ -1717,9 +1716,7 @@ for (const article of [false, true]) {
     expect(el.querySelector(".bookkeeping")?.parentElement?.hidden).toBe(true);
     expect(departureBlocked(f.services)).toBe(true);
     await act(() => router.navigate({ to: "/overview" }));
-    await waitFor(
-      () => !!el.querySelector('[aria-label="Pending document work"]'),
-    );
+    await waitFor(() => !!el.querySelector('[aria-label="Unfinished"]'));
     await act(() => clickReview(el, "Discard Bookkeeping"));
     expect(review.pending()).toBe(false);
     expect(writing.pending()).toBe(true);
@@ -1776,9 +1773,9 @@ test("Home returns to the same Stop control after closing the last tab during co
     ),
   );
   await waitFor(
-    () => el.textContent?.includes("Return to Bookkeeping · Running") === true,
+    () => !!el.querySelector('[aria-label="Return to Bookkeeping, running"]'),
   );
-  await act(() => clickReview(el, "Return to Bookkeeping · Running"));
+  await act(() => clickReview(el, "Return to Bookkeeping, running"));
   await waitFor(() => !!el.querySelector(".bookkeeping"));
   await act(() => clickReview(el, "Stop"));
   await run;
@@ -2088,7 +2085,8 @@ function publishTestState<T>(store: Store<T>, value: T) {
 }
 function reviewButton(el: HTMLElement, label: string) {
   const button = [...el.querySelectorAll("button")].find(
-    (b) => b.textContent?.trim() === label,
+    (b) =>
+      b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
   );
   if (!button) throw Error(`Missing ${label}: ${el.textContent}`);
   return button;

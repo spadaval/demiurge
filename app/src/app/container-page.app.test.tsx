@@ -196,6 +196,22 @@ async function choose(input: HTMLSelectElement, value: string) {
   });
 }
 const page = () => view.querySelector<HTMLElement>(".manuscript-page") ?? view;
+/** Opens the menu a page's control names, and picks from it. */
+async function pick(control: string, item: string) {
+  const opener = page().querySelector<HTMLButtonElement>(
+    `[aria-label="${control}"]`,
+  );
+  if (!opener) throw Error(control);
+  await act(async () => {
+    opener.focus();
+    opener.click();
+  });
+  const found = [
+    ...document.querySelectorAll<HTMLElement>('.menu [role^="menuitem"]'),
+  ].find((i) => i.querySelector(".menu-label")?.textContent === item);
+  if (!found) throw Error(item);
+  await act(async () => found.click());
+}
 async function save(label: string) {
   await act(async () => button(page(), `Save ${label.toLowerCase()}`).click());
 }
@@ -205,12 +221,10 @@ test("book pages use active manuscript order and numbering, including direct and
   const text =
     page().querySelector('[aria-label="book contents"]')?.textContent ?? "";
   for (const value of [
-    "Chapter 1",
-    "Scene 1.1",
-    "Scene 2.1",
-    "Chapter 3",
-    "Chapter 4",
-    "Scene 4.1",
+    "1.1First",
+    "2.1Direct",
+    "Empty",
+    "4.1Last",
     "Removed only",
   ])
     expect(text).toContain(value);
@@ -249,7 +263,7 @@ test("book pages use active manuscript order and numbering, including direct and
   await act(async () =>
     f.router.navigate({ to: "/chapter", search: { id: "removed-only" } }),
   );
-  expect(page().textContent).toContain("This chapter is empty");
+  expect(page().textContent).toContain("No scenes yet.");
   expect(page().textContent).not.toContain("SECRET");
   await act(async () =>
     f.router.navigate({ to: "/chapter", search: { id: "root" } }),
@@ -366,7 +380,7 @@ test("invalid, failed and pending field saves retain newer input after the last 
   await act(async () => f.router.navigate({ to: "/overview" }));
   expect(pendingPageFields(f.services)).toBe("manuscript fields");
   const recovery = view.querySelector<HTMLAnchorElement>(
-    '[aria-label="Unfinished manuscript edits"] a',
+    '[aria-label="Unfinished"] a',
   );
   if (!recovery) throw Error("No recovery link");
   await act(async () => recovery.click());
@@ -398,7 +412,9 @@ test("invalid, failed and pending field saves retain newer input after the last 
 test("saving placement keeps a newer page title, and an explicit plan rename still works", async () => {
   const f = await render();
   const edit = async () => {
-    await act(async () => button(page(), "Edit placement").click());
+    await act(async () =>
+      f.services.sidebar.requestPlan({ kind: "book", id: ID }),
+    );
     const form = view.querySelector<HTMLElement>(".manuscript-plan");
     if (!form) throw Error("Missing placement form");
     return form;
@@ -421,7 +437,9 @@ test("saving placement keeps a newer page title, and an explicit plan rename sti
 
 test("a competing rename keeps both versions available until the writer chooses", async () => {
   const f = await render();
-  await act(async () => button(page(), "Edit placement").click());
+  await act(async () =>
+    f.services.sidebar.requestPlan({ kind: "book", id: ID }),
+  );
   const form = view.querySelector<HTMLElement>(".manuscript-plan");
   if (!form) throw Error("Missing placement form");
   await type(control(form, "Title"), "New plan title");
@@ -442,7 +460,9 @@ test("a competing rename keeps both versions available until the writer chooses"
 
 test("an unfinished placement survives closing its page and blocks checkout until cancellation", async () => {
   const f = await render();
-  await act(async () => button(page(), "Plan chapter").click());
+  await act(async () =>
+    f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID }),
+  );
   const form = view.querySelector<HTMLElement>(".manuscript-plan");
   if (!form) throw Error("Missing plan");
   await type(control(form, "Title"), "Keep this plan");
@@ -463,7 +483,9 @@ test("plan three empty chapters from a book, move one and start one existing sce
     await f.services.bible.refresh();
   });
   for (const title of ["One", "Two", "Three"]) {
-    await act(async () => button(page(), "Plan chapter").click());
+    await act(async () =>
+      f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID }),
+    );
     const form = view.querySelector<HTMLElement>(".manuscript-plan");
     if (!form) throw Error("No plan form");
     expect(control<HTMLSelectElement>(form, "Book").value).toBe(ID);
@@ -479,13 +501,20 @@ test("plan three empty chapters from a book, move one and start one existing sce
   await act(async () =>
     f.router.navigate({ to: "/chapter", search: { id: three.id } }),
   );
-  await act(async () => button(page(), "Edit placement").click());
+  await act(async () =>
+    f.services.sidebar.requestPlan({ kind: "chapter", id: three.id }),
+  );
   const form = view.querySelector<HTMLElement>(".manuscript-plan");
   if (!form) throw Error("No move form");
   await choose(control(form, "Place"), `c:${two.id}`);
   await act(async () => button(form, "Save plan").click());
-  expect(page().querySelector(".home-eyebrow")?.textContent).toBe("Chapter 2");
-  await act(async () => button(page(), "Plan scene").click());
+  await act(async () =>
+    f.services.sidebar.requestPlan({
+      kind: "scene",
+      bookId: ID,
+      chapterId: three.id,
+    }),
+  );
   const sceneForm = view.querySelector<HTMLElement>(".manuscript-plan");
   if (!sceneForm) throw Error("No scene form");
   expect(control<HTMLSelectElement>(sceneForm, "Chapter").value).toBe(three.id);
@@ -494,7 +523,7 @@ test("plan three empty chapters from a book, move one and start one existing sce
   story = (await loadStory(f.storage))._unsafeUnwrap();
   const sceneId = story.scenes[0]?.id;
   expect(sceneId).toBeDefined();
-  expect(page().textContent).toContain("Scene 2.1");
+  expect(page().textContent).toContain("2.1Middle plan");
   await act(async () => button(page(), "Start writing").click());
   story = (await loadStory(f.storage))._unsafeUnwrap();
   const documentId = story.scenes[0]?.documentId;
@@ -504,7 +533,7 @@ test("plan three empty chapters from a book, move one and start one existing sce
   await act(async () =>
     f.router.navigate({ to: "/chapter", search: { id: three.id } }),
   );
-  expect(page().textContent).toContain("Written");
+  expect(page().textContent).not.toContain("Planned");
   expect(
     [...page().querySelectorAll("button")].some(
       (b) => b.textContent === "Start writing",
@@ -516,7 +545,7 @@ test("plan three empty chapters from a book, move one and start one existing sce
     seed: false,
     path: `/chapter?id=${encodeURIComponent(three.id)}`,
   });
-  expect(page().textContent).toContain("Scene 2.1");
+  expect(page().textContent).toContain("2.1Middle plan");
   expect(
     (await loadStory(f.storage))._unsafeUnwrap().scenes[0]?.documentId,
   ).toBe(documentId);
@@ -526,7 +555,7 @@ test("missing containers and missing parents remain useful, and readers cannot w
   const f = await render({ readOnly: true });
   expect(control<HTMLInputElement>(page(), "Book title").readOnly).toBe(true);
   expect(page().textContent).not.toContain("Start writing");
-  expect(page().textContent).not.toContain("Plan scene");
+  expect(page().querySelector(".section-title button")).toBeNull();
   expect(page().textContent).not.toContain("SECRET");
   await f.services.manuscriptPages.save("book", ID, "title");
   await act(async () =>
@@ -555,7 +584,7 @@ test("missing containers and missing parents remain useful, and readers cannot w
     await f.services.bible.refresh();
     await f.router.navigate({ to: "/chapter", search: { id: CHAPTER } });
   });
-  expect(page().textContent).toContain("The parent book is unavailable");
+  expect(page().textContent).toContain("This chapter’s book is missing");
 });
 
 test("placement shows a missing parent and allows a direct move to No book", async () => {
@@ -570,7 +599,9 @@ test("placement shows a missing parent and allows a direct move to No book", asy
     })
   )._unsafeUnwrap();
   await act(async () => f.services.bible.refresh());
-  await act(async () => button(page(), "Edit placement").click());
+  await act(async () =>
+    f.services.sidebar.requestPlan({ kind: "chapter", id: "empty" }),
+  );
   const form = view.querySelector<HTMLElement>(".manuscript-plan");
   if (!form) throw Error("Missing form");
   const book = control<HTMLSelectElement>(form, "Book");
@@ -609,7 +640,7 @@ test("Try again reads the timeline as well as the story", async () => {
   fail = false;
   await act(async () => button(page(), "Try again").click());
   await until(() => !!page().querySelector('[aria-label="book contents"]'));
-  expect(page().textContent).toContain("Scene 4.1");
+  expect(page().textContent).toContain("4.1Last");
 });
 
 test("the first failed story read offers a retry on the unavailable sheet", async () => {
@@ -649,11 +680,13 @@ test("desktop plans return focus to the page and resume the same draft after col
   };
   happyDOM.setViewport({ width: 1400, height: 900 });
   const f = await render();
-  const trigger = button(page(), "Plan chapter");
-  await act(async () => {
-    trigger.focus();
-    trigger.click();
-  });
+  const trigger = control<HTMLButtonElement>(page(), "New in Same");
+  const plan = () =>
+    act(async () => {
+      trigger.focus();
+      f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID });
+    });
+  await plan();
   expect(view.querySelector(".workspace")?.hasAttribute("data-rail-open")).toBe(
     false,
   );
@@ -661,10 +694,7 @@ test("desktop plans return focus to the page and resume the same draft after col
   if (!title) throw Error("Missing plan");
   await type(title, "Keep me");
   await act(async () => f.services.sidebar.setCollapsed(true));
-  await act(async () => {
-    trigger.focus();
-    trigger.click();
-  });
+  await plan();
   expect(f.services.sidebar.get().collapsed).toBe(false);
   expect(document.activeElement).toBe(title);
   expect(title.value).toBe("Keep me");
@@ -691,7 +721,9 @@ test("conflicting assignments keep manuscript reading order visible on the page"
   expect(page().textContent).toContain("assignments conflict");
   const contents = page().querySelector('[aria-label="book contents"]');
   expect(
-    [...(contents?.querySelectorAll("a span") ?? [])].map((a) => a.textContent),
+    [...(contents?.querySelectorAll(".object-name a") ?? [])].map(
+      (a) => a.textContent,
+    ),
   ).toEqual(["First", "Direct", "Last"]);
   expect(page().textContent).not.toContain("SECRET");
 });
@@ -751,7 +783,7 @@ test("unavailable containers keep closed-tab drafts recoverable until explicit d
     await f.router.navigate({ to: "/overview" });
   });
   const link = view.querySelector<HTMLAnchorElement>(
-    '[aria-label="Unfinished manuscript edits"] a',
+    '[aria-label="Unfinished"] a',
   );
   if (!link) throw Error("Missing recovery link");
   await act(async () => link.click());
@@ -775,7 +807,12 @@ for (const width of [320, 860]) {
     happyDOM.setViewport({ width, height: 900 });
     try {
       const f = await render();
-      await act(async () => button(page(), "Plan chapter").click());
+      const plan = (kind: "chapter" | "scene") =>
+        act(async () => {
+          control(page(), "New in Same").focus();
+          f.services.sidebar.requestPlan({ kind, bookId: ID });
+        });
+      await plan("chapter");
       const form = view.querySelector<HTMLElement>(".manuscript-plan");
       if (!form) throw Error("Missing form");
       expect(
@@ -789,17 +826,13 @@ for (const width of [320, 860]) {
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(false);
-      const resume = button(page(), "Plan scene");
-      await act(async () => {
-        resume.focus();
-        resume.click();
-      });
+      await plan("scene");
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(true);
       expect(document.activeElement).toBe(control(form, "Title"));
       expect(control<HTMLSelectElement>(form, "Kind").value).toBe("chapter");
-      await act(async () => button(page(), "Plan scene").click());
+      await plan("scene");
       expect(control<HTMLInputElement>(form, "Title").value).toBe(
         "Keep this pending plan",
       );
@@ -842,7 +875,7 @@ for (const width of [320, 860]) {
 
 test("chapter creation fills its own empty boundary while book creation stays a direct child", async () => {
   const f = await render({ path: "/chapter?id=empty" });
-  await act(async () => button(page(), "New scene").click());
+  await pick("New in Empty", "New scene");
   await until(() => !!view.querySelector(".prose"));
   const first = (await loadStory(f.storage))._unsafeUnwrap();
   const scene = first.scenes.find((s) => s.documentId);
@@ -859,7 +892,7 @@ test("chapter creation fills its own empty boundary while book creation stays a 
   ]);
   expect(view.querySelector(".scene-number")?.textContent).toBe("3.1");
   await act(async () => f.router.navigate({ to: "/book", search: { id: ID } }));
-  await act(async () => button(page(), "New scene").click());
+  await pick("New in Same", "New scene");
   await until(
     () =>
       f.services.manuscript.state.get().kind === "ready" &&
@@ -885,7 +918,7 @@ test("chapter creation fills its own empty boundary while book creation stays a 
     seed: false,
     path: "/chapter?id=empty",
   });
-  expect(page().textContent).toContain("Scene 3.1");
+  expect(page().textContent).toContain("3.1");
   expect(page().textContent).not.toContain("SECRET");
 });
 
@@ -905,11 +938,7 @@ test("editing a synopsis during a held committed creation keeps the book and off
       }),
   };
   const f = await render({ storage });
-  const trigger = button(page(), "New scene");
-  await act(async () => {
-    trigger.focus();
-    trigger.click();
-  });
+  await pick("New in Same", "New scene");
   await until(() => held);
   const synopsis = control<HTMLTextAreaElement>(page(), "Synopsis");
   await act(async () => synopsis.focus());
@@ -923,7 +952,7 @@ test("editing a synopsis during a held committed creation keeps the book and off
   expect(saved).not.toBeNull();
   expect(button(view, "Open saved scene")).toBeDefined();
   // A normally completed departure is an independent new request, not retry.
-  await act(async () => button(page(), "New scene").click());
+  await pick("New in Same", "New scene");
   await until(() => !f.services.manuscript.creation.get().pending);
   expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(2);
   expect(f.router.state.location.pathname).not.toBe(`/doc/${saved}`);
@@ -1049,7 +1078,7 @@ test("a stale page refuses a removed parent and follows a chapter's current stor
     })
   )._unsafeUnwrap();
   // The page still has the old book. The serialized creation checks the current chapter.
-  await act(async () => button(page(), "New scene").click());
+  await pick("New in Empty", "New scene");
   await until(() => !!view.querySelector(".prose"));
   const created = (await loadStory(f.storage))
     ._unsafeUnwrap()
@@ -1064,7 +1093,7 @@ test("a stale page refuses a removed parent and follows a chapter's current stor
       books: current.books.filter((b) => b.id !== ID),
     })
   )._unsafeUnwrap();
-  await act(async () => button(page(), "New scene").click());
+  await pick("New in Same", "New scene");
   expect(view.querySelector(".scene-creation-notice")?.textContent).toContain(
     "The chosen book is unavailable",
   );

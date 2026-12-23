@@ -32,7 +32,7 @@ export function HistoryControl({ children }: { children: ReactNode }) {
       <HistoryContext
         value={
           <p className="history-muted">
-            <GitBranch size={15} aria-hidden="true" /> Versions · {history.name}{" "}
+            <GitBranch size={16} aria-hidden="true" /> Versions · {history.name}{" "}
             · {history.warning ?? "Versions need a writer lock"}
           </p>
         }
@@ -182,7 +182,7 @@ function WriterHistory({
             title={`Versions · ${name}`}
             aria-haspopup="dialog"
           >
-            <GitBranch size={17} aria-hidden="true" /> Versions{" "}
+            <GitBranch size={16} aria-hidden="true" /> Versions{" "}
             <span>{name}</span>
           </button>
           {(problem || autoProblem) && (

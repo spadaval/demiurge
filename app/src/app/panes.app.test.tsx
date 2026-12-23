@@ -214,7 +214,7 @@ test("following Overview actions and in-page links reuses the preview", async ()
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/overview");
   const settings = view.querySelector<HTMLButtonElement>(
-    ".page .home-ways button:last-child",
+    ".page .home-model button",
   );
   if (!settings) throw Error("Missing Settings action");
   await pointerDown(settings);

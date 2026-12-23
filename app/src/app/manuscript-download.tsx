@@ -2,7 +2,9 @@ import { Download } from "lucide-react";
 import { err, ok } from "neverthrow";
 import { useEffect, useRef, useState } from "react";
 import { manuscriptFileName } from "~/manuscript/download";
+import { Dialog } from "./dialog";
 import { useServices } from "./hooks";
+import type { MenuItem } from "./menu";
 
 /** The timeout releases a browser resource after handoff, never retries preparation. */
 export function downloadMarkdown(name: string, text: string) {
@@ -67,37 +69,27 @@ export function ManuscriptDownload() {
   };
   return (
     <section
-      className="home-manuscript"
+      className="manuscript-download"
       aria-label="Manuscript download"
       aria-busy={busy}
     >
-      <h2>Read outside Demiurge</h2>
       <p>
-        Download readable Markdown of active scene prose in telling order, with
-        book and chapter headings. Private writer notes, plans, empty sections,
-        Wiki, loose drafts, Scratchpad and discussions stay out.
+        One Markdown file of every written scene, in reading order under its
+        book and chapter. Notes, plans and articles stay out.
       </p>
-      <p>
-        A Markdown manuscript cannot restore your world. The JSON backup in
-        Settings preserves exact writing, alternatives, records and snapshots.
-        Git versions have their own backup.
-      </p>
-      <div className="home-manuscript-actions">
-        <button
-          type="button"
-          className="button"
-          aria-disabled={busy}
-          onClick={() => void run()}
-        >
-          <Download size={17} aria-hidden="true" />
-          Download manuscript
-        </button>
-      </div>
+      <p>It can’t restore your world; a full backup in Settings can.</p>
+      <button
+        type="button"
+        className="button button-primary"
+        aria-disabled={busy}
+        onClick={() => void run()}
+      >
+        <Download size={16} aria-hidden="true" />
+        Download manuscript
+      </button>
       {busy && (
         <output>
-          {workspace.readOnly
-            ? "Preparing saved manuscript…"
-            : "Saving and checking manuscript…"}
+          {workspace.readOnly ? "Preparing…" : "Saving and preparing…"}
         </output>
       )}
       {outcome && (
@@ -109,4 +101,22 @@ export function ManuscriptDownload() {
       )}
     </section>
   );
+}
+
+/** The download in a dialog, for a page's "⋯". Closing it cancels a file
+ * still being prepared. */
+export function useManuscriptDownload() {
+  const [open, setOpen] = useState(false);
+  return {
+    item: {
+      label: "Download manuscript…",
+      icon: Download,
+      run: () => setOpen(true),
+    } satisfies MenuItem,
+    node: open && (
+      <Dialog title="Download manuscript" onClose={() => setOpen(false)}>
+        <ManuscriptDownload />
+      </Dialog>
+    ),
+  };
 }

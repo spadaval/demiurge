@@ -233,11 +233,11 @@ const stored = async (storage: StorageAdapter) =>
 async function openTrash(view: HTMLElement) {
   await click(trashLink(view));
   await until(
-    () => view.querySelector(".trash-sheet .sheet-title") !== null,
+    () => view.querySelector(".trash-sheet .page-title") !== null,
     "the Trash sheet",
   );
   await until(
-    () => view.querySelector(".trash-sheet output.ledger-empty") === null,
+    () => view.querySelector(".trash-sheet output.empty") === null,
     "Trash read",
   );
 }
@@ -347,7 +347,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
   expect(trashLink(view).textContent).toBe("Trash");
   expect(trashLink(view).tabIndex).toBe(0);
   await openTrash(view);
-  expect(view.textContent).toContain("Trash is empty");
+  expect(view.textContent).toContain("Nothing here.");
 
   await act(() =>
     router.navigate({
@@ -390,6 +390,9 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
 
   await openTrash(view);
   expect(rows(view)).toEqual(["Scene Harbour"]);
+  expect(view.querySelector(".trash-sheet .page-meta")?.textContent).toBe(
+    "1 item",
+  );
   await click(labelled(view, "Close Trash"));
   await until(
     () =>
@@ -409,7 +412,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
   await click(labelled(view, "Restore Harbour"));
   await until(() => rows(view).length === 0, "the scene to leave Trash");
   expect(view.querySelector(".trash-outcome")?.textContent).toContain(
-    "Restored “Harbour” where it was.",
+    "Restored “Harbour”.",
   );
   const after = activeStory(await stored(storage));
   expect(after.scenes.map((s) => s.id)).toEqual(["harbour", "storm"]);
@@ -1568,4 +1571,40 @@ test("a Trash hold blocks document tools only on its own prose until rollback", 
     }
     expect(await allowed("doc-mara")).toBe("doc-mara");
   });
+});
+
+test("a removed story tree waits in Trash with the writing, and right-click restores it too", async () => {
+  const storage = createMemoryStorage();
+  await seed(storage);
+  const { view, services } = await renderWorld(storage);
+  let id: string | null = null;
+  await act(async () => {
+    id = await services.trees.create();
+  });
+  if (!id) throw new Error("No tree");
+  const tree: string = id;
+  await act(async () => {
+    expect(await services.trees.remove(tree)).toBeNull();
+  });
+  await openTrash(view);
+  const kinds = () =>
+    [...view.querySelectorAll(".trash-kind")].map((k) => k.textContent);
+  expect(kinds()).toEqual(["Story tree"]);
+  const row = view.querySelector<HTMLElement>(".trash-row");
+  await act(async () => {
+    row?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  const restore = document.querySelector<HTMLElement>(".menu .menu-item");
+  if (!restore) throw new Error("No menu");
+  expect(restore.textContent).toBe("Restore");
+  await click(restore);
+  await until(() => kinds().length === 0, "the tree to leave Trash");
+  const state = services.trees.state.get();
+  expect(
+    state.kind === "ready" &&
+      state.trees.trees.find((t) => t.id === tree)?.removed,
+  ).toBe(false);
+  expect(view.querySelector(".trash-outcome a")?.textContent).toBe("Open it");
 });

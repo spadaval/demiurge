@@ -326,6 +326,7 @@ async function close() {
 async function choose(text: string) {
   await open();
   await query(text);
+  await until(() => rows().length > 0);
   expect(rows().length).toBeGreaterThan(0);
   await act(async () => rows()[0]?.click());
   await until(() => !document.querySelector(".find-dialog"));
@@ -387,7 +388,7 @@ for (const reader of [false, true])
         required(before.panes.find((p) => p.id === sourceId)),
       );
       const sourceText =
-        source === "home" ? "World home" : "Storm season Hold fast";
+        source === "home" ? "Private world notes" : "Storm season Hold fast";
       expect(pane(f.view, sourceId).textContent).toContain(sourceText);
       const length = f.history.length;
       const previous = f.history.location.href;
@@ -718,7 +719,7 @@ test("IME, modified chords, prior dialogs and unrelated shortcuts keep their own
 test("ranked safe text, aliases, escaped markup, scope disclosure and no persisted query", async () => {
   const f = await fixture();
   await open();
-  expect(dialog().textContent).toContain("Find scenes");
+  expect(field().placeholder).toContain("Find scenes");
   const reads = f.reads,
     writes = f.writes;
   await query("The Lamp");
@@ -741,9 +742,6 @@ test("ranked safe text, aliases, escaped markup, scope disclosure and no persist
     expect(rows()).toHaveLength(0);
     expect(dialog().textContent).toContain("No matches.");
   }
-  expect(dialog().querySelector(".find-help summary")?.textContent).toBe(
-    "Search scope and keys",
-  );
   expect(f.reads).toBe(reads);
   expect(f.writes).toBe(writes);
   expect(f.router.state.location.searchStr).toBe("");
@@ -784,6 +782,34 @@ test("a planned scene opens its record without creating prose", async () => {
   expect((await f.base.documents.load("plan")).isErr()).toBe(true);
 });
 
+test("results stand in groups by kind, and the arrows follow the order shown", async () => {
+  await fixture();
+  await open();
+  await query("The Lamp");
+  const groups = [
+    ...dialog().querySelectorAll<HTMLElement>(".find-results > section"),
+  ];
+  const labels = groups.map((g) => g.querySelector("h2")?.textContent);
+  expect(new Set(labels).size).toBe(labels.length);
+  expect(labels[0]).toBe("Books and chapters");
+  expect(rows().map((row) => row.dataset.findIndex)).toEqual(
+    rows().map((_, i) => String(i)),
+  );
+  for (let i = 1; i < rows().length; i++) {
+    await act(async () => {
+      key(field(), { key: "ArrowDown" });
+    });
+    expect(
+      rows().findIndex((r) => r.getAttribute("aria-current") === "true"),
+    ).toBe(i);
+  }
+  // The counting that tells namesakes apart is for the label alone.
+  expect(rows()[0]?.getAttribute("aria-label")).toMatch(/Chapter \d/);
+  expect(rows()[0]?.querySelector("small")?.textContent).not.toMatch(
+    /(book|chapter) \d+:/,
+  );
+});
+
 test("pagination remains bounded, keyboard visible and resets on query and source changes", async () => {
   const f = await fixture({ many: true });
   await open();
@@ -820,32 +846,27 @@ test("pagination remains bounded, keyboard visible and resets on query and sourc
 test("reader saved view, incomplete results, failed read and reachable recovery", async () => {
   const f = await fixture({ reader: true, missing: true });
   const writes = f.writes;
+  // A reader's search starts from what other tabs have saved by now.
   await open();
   await query("Lamp");
-  expect(rows().length).toBeGreaterThan(0);
-  expect(dialog().textContent).toContain("Saved writing");
-  expect(dialog().textContent).toContain("Results incomplete");
+  await until(() => rows().length > 0);
+  expect(dialog().textContent).toContain("Some writing could not be searched");
   await query("absent phrase");
   expect(dialog().textContent).toContain("No matches in the available writing");
   expect(dialog().querySelector(".find-problems summary")).not.toBeNull();
   f.failRead(true);
-  await act(async () => button(dialog(), "Refresh").click());
+  await act(async () => button(dialog(), "Try again").click());
   expect(rows()).toHaveLength(0);
   expect(dialog().textContent).toContain("Find unavailable");
   f.failRead(false);
-  await act(async () => button(dialog(), "Refresh").click());
+  await act(async () => button(dialog(), "Try again").click());
+  expect(document.activeElement).toBe(field());
   await query("Lamp");
   expect(rows().length).toBeGreaterThan(0);
   expect(f.writes).toBe(writes);
 });
 
-for (const cancel of [
-  "Escape",
-  "query",
-  "reopen",
-  "refresh",
-  "unmount",
-] as const)
+for (const cancel of ["Escape", "query", "reopen", "unmount"] as const)
   test(`delayed activation stays inert after ${cancel}`, async () => {
     const f = await fixture();
     await open();
@@ -869,8 +890,6 @@ for (const cancel of [
         await query("Fiore");
       }
     } else if (cancel === "query") await query("Fiore");
-    else if (cancel === "refresh")
-      await act(async () => button(dialog(), "Refresh").click());
     else f.unmount();
     await act(async () => {
       hold.release();
@@ -913,7 +932,7 @@ test("failed saves retain live searchable words and pending reads do not claim a
   expect(dialog().textContent).toContain("have not saved");
   const hold = f.hold();
   await act(async () => {
-    button(dialog(), "Refresh").click();
+    void f.services.find.refresh();
     await hold.started;
   });
   expect(rows()).toHaveLength(0);

@@ -580,14 +580,12 @@ for (const kind of ["loose", "scene", "article"] as const) {
       );
       await until(() => !!host.querySelector(".writing-body"));
       await act(() => router.navigate({ to: "/overview" }));
-      await until(
-        () => !!host.querySelector('[aria-label="Pending document work"]'),
+      await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
+      const recovery = host.querySelector('[aria-label="Unfinished"] button');
+      expect(recovery?.getAttribute("aria-label")).toBe(
+        "Return to Write & revise",
       );
-      const recovery = host.querySelector(
-        '[aria-label="Pending document work"] button',
-      );
-      expect(recovery?.textContent).toContain("Return to Write & revise");
-      expect(recovery?.parentElement?.textContent).toContain(
+      expect(recovery?.closest("li")?.textContent).toContain(
         kind === "article" ? "Ada" : "Rain",
       );
       await act(() => (recovery as HTMLButtonElement).click());
@@ -750,13 +748,11 @@ test("World home returns directly to Stop during a held request and Trash expose
       </AppProviders>,
     ),
   );
-  await until(
-    () => !!host.querySelector('[aria-label="Pending document work"] button'),
-  );
+  await until(() => !!host.querySelector('[aria-label="Unfinished"] button'));
   await act(() =>
     (
       host.querySelector(
-        '[aria-label="Pending document work"] button',
+        '[aria-label="Unfinished"] button',
       ) as HTMLButtonElement
     ).click(),
   );
@@ -771,14 +767,12 @@ test("World home returns directly to Stop during a held request and Trash expose
     await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
   });
   await act(() => router.navigate({ to: "/overview" }));
-  await until(
-    () => !!host.querySelector('[aria-label="Pending document work"]'),
-  );
-  const recovery = host.querySelector('[aria-label="Pending document work"]');
-  expect(recovery?.textContent).toContain("Restore the source from Trash");
+  await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
+  const recovery = host.querySelector('[aria-label="Unfinished"]');
+  expect(recovery?.textContent).toContain("Its source is in Trash");
   expect(recovery?.textContent).not.toContain("Listen closely");
   expect(recovery?.querySelectorAll("button").length).toBe(1);
-  expect(recovery?.querySelector("button")?.textContent).toBe(
+  expect(recovery?.querySelector("button")?.getAttribute("aria-label")).toBe(
     "Discard Write & revise",
   );
 });

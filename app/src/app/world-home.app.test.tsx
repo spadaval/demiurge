@@ -136,7 +136,7 @@ async function render({
 }
 function field(view: ParentNode, label: string) {
   const found = [
-    ...view.querySelectorAll<HTMLLabelElement>(".home-field label"),
+    ...view.querySelectorAll<HTMLLabelElement>(".home .page-field label"),
   ].find((l) => l.textContent === label);
   const input = document.getElementById(found?.htmlFor ?? "");
   if (
@@ -175,6 +175,51 @@ async function depart(services: AppServices, action: () => boolean) {
   return result;
 }
 
+const home = (view: ParentNode) => {
+  const found = view.querySelector<HTMLElement>(".home");
+  if (!found) throw Error("No home");
+  return found;
+};
+/** The world's count, in the home's meta line. */
+const countOf = (view: ParentNode, whose: "Current" | "Saved" = "Current") =>
+  view.querySelector<HTMLElement>(
+    `[aria-label="${whose} manuscript word count"]`,
+  );
+/** Another tab's saves are read when this one is looked at again. */
+const lookAgain = () => window.dispatchEvent(new Event("focus"));
+/** One scene of two words, saved before the app opens. */
+async function seedScene(storage: StorageAdapter) {
+  (
+    await storage.documents.save({
+      id: "seed",
+      title: "",
+      updatedAt: 1,
+      content: [{ type: "p", id: "seed", children: [{ text: "Two words" }] }],
+    })
+  )._unsafeUnwrap();
+  (
+    await saveStory(storage, {
+      ...newStory(""),
+      scenes: [
+        {
+          id: "seed",
+          title: "Seed",
+          summary: "",
+          actors: [],
+          depicts: [],
+          pressures: [],
+          reveals: [],
+          implies: [],
+          withholds: [],
+          plants: [],
+          paysOff: [],
+          documentId: "seed",
+        },
+      ],
+    })
+  )._unsafeUnwrap();
+}
+
 const homeLink = (view: ParentNode) =>
   view.querySelector('a.sidebar-home[href="/overview"]');
 
@@ -188,20 +233,17 @@ for (const path of ["/", "/overview"]) {
     expect(
       empty.view.querySelector(".overview-tab, .tab-title")?.textContent,
     ).toBe("World home");
-    expect(
-      empty.view.querySelector('.home a[href="/scratchpad"]'),
-    ).not.toBeNull();
+    expect(button(home(empty.view), "New scene").disabled).toBe(false);
+    expect(button(home(empty.view), "New article").disabled).toBe(false);
     const demo = await seedDemoWorld("demo", { allLayers: false });
     const seeded = await render({ storage: demo.storage, path, demo: true });
     expect(
       seeded.view.querySelector(".home-next .button-primary")?.textContent,
     ).toContain("Continue");
     expect(
-      seeded.view.querySelector(
-        '[aria-label="World Wiki entries"] .home-list a',
-      ),
+      seeded.view.querySelector('[aria-label="Recent writing"] a'),
     ).not.toBeNull();
-    expect(seeded.view.querySelector(".home-name")).toBeNull();
+    expect(seeded.view.querySelector('[aria-label="World name"]')).toBeNull();
   });
 }
 
@@ -308,18 +350,13 @@ async function checkFirstLink(timelineFails: boolean) {
     expect(f.view.querySelector(".home-next a")?.textContent).toBe(
       "Continue Quiet",
     );
-    expect(
-      f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
-    ).toBe("QuietScene");
-    expect(
-      f.view.querySelector('[aria-label="World Wiki entries"] a')?.textContent,
-    ).toContain("Old Port");
+    expect(f.view.querySelector("#sidebar")?.textContent).toContain("Old Port");
     if (fail) {
       expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
         "Timeline offline",
       );
-      expect(f.view.querySelector(".home-state")?.textContent).not.toContain(
-        "Begin with",
+      expect(f.view.querySelector(".home")?.textContent).not.toContain(
+        "Nothing is written",
       );
     }
   } finally {
@@ -333,7 +370,9 @@ async function checkFirstLink(timelineFails: boolean) {
     fail = false;
     await act(async () => button(f.view, "Try again").click());
     await until(() => !f.view.querySelector(".home [role=alert]"));
-    expect(f.view.querySelector(".home-state")?.textContent).toBe("Scene 1");
+    expect(f.view.querySelector(".home-state")?.textContent).toBe(
+      "Scene 1 · just now",
+    );
     expect(f.view.querySelector(".home-next a")?.textContent).toBe(
       "Continue Quiet",
     );
@@ -430,9 +469,9 @@ test("a refused registry rename retains its name and recoverable input; readers 
     (await f.services.worldFile.export())._unsafeUnwrap().name,
   ).toStartWith("harbor-");
   const reader = await render({ named: true, readOnly: true });
-  expect(reader.view.querySelector(".home-name")).toBeNull();
+  expect(reader.view.querySelector('[aria-label="World name"]')).toBeNull();
   expect(field(reader.view, "Summary").readOnly).toBe(true);
-  expect(reader.view.querySelector(".home-next button")).toBeNull();
+  expect(reader.view.querySelector(".home-first")).toBeNull();
 });
 
 test("shared fields keep newer typing through a held write, pane focus, replacement and reload", async () => {
@@ -609,8 +648,7 @@ for (const width of [320, 860]) {
     await act(async () => button(f.view, "Discard summary").click());
     expect(document.activeElement).toBe(summary);
     expect(summary.value).toBe("");
-    expect(f.view.querySelector(".home-craft summary")).not.toBeNull();
-    expect(f.view.querySelector('.home a[href="/scratchpad"]')).not.toBeNull();
+    expect(f.view.querySelector(".page-details summary")).not.toBeNull();
     happy.happyDOM.setViewport({ width: 1024, height: 900 });
   });
 }
@@ -647,12 +685,10 @@ test("planned-only home and updated recent titles use current records without ex
     )._unsafeUnwrap();
     await f.services.bible.refresh();
   });
-  expect(
-    f.view.querySelector('[aria-label="Recent writing"]')?.textContent,
-  ).toContain("planned");
-  expect(f.view.querySelector(".home-next")?.textContent).not.toContain(
-    "Continue",
+  expect(f.view.querySelector(".home-first")?.textContent).toContain(
+    "Your scenes are planned",
   );
+  expect(f.view.querySelector(".home-next")).toBeNull();
   await act(async () => {
     (await f.services.manuscript.createScene())._unsafeUnwrap();
   });
@@ -674,9 +710,8 @@ test("planned-only home and updated recent titles use current records without ex
     await f.services.bible.refresh();
   });
   await act(() => f.router.navigate({ to: "/overview" }));
-  expect(
-    f.view.querySelector('[aria-label="Recent writing"] a')?.textContent,
-  ).toBe("The tide returnsScene");
+  // The scene to continue isn't listed a second time.
+  expect(f.view.querySelector('[aria-label="Recent writing"]')).toBeNull();
   expect(f.view.querySelector(".home-next .button-primary")?.textContent).toBe(
     "Continue The tide returns",
   );
@@ -690,9 +725,9 @@ test("planned-only home and updated recent titles use current records without ex
     )._unsafeUnwrap();
     await f.services.bible.refresh();
   });
-  expect(
-    f.view.querySelector('[aria-label="World Wiki entries"] a')?.textContent,
-  ).toBe("Harbor at nightplace");
+  expect(f.view.querySelector("#sidebar")?.textContent).toContain(
+    "Harbor at night",
+  );
   expect(f.view.querySelector(".home")?.textContent).not.toContain(
     "Do not excerpt",
   );
@@ -727,15 +762,15 @@ test("an initial failed bible read keeps actions and notes unavailable until a s
     "Cannot read ownership",
   );
   expect(f.view.querySelector('[aria-label="Recent writing"] a')).toBeNull();
-  expect(f.view.querySelector(".home-about textarea")).toBeNull();
-  expect(button(f.view, "New scene").disabled).toBe(true);
+  expect(f.view.querySelector(".home textarea")).toBeNull();
+  expect(button(home(f.view), "New scene").disabled).toBe(true);
   fail = false;
   await act(async () => button(f.view, "Try again").click());
-  await until(() => f.view.querySelector(".home-about textarea") !== null);
-  expect(button(f.view, "New scene").disabled).toBe(false);
+  await until(() => f.view.querySelector(".home textarea") !== null);
+  expect(button(home(f.view), "New scene").disabled).toBe(false);
 });
 
-test("World home shows zero and live manuscript words, unsaved and failed saves with retry", async () => {
+test("World home shows live manuscript words, unsaved and failed saves with retry", async () => {
   const base = createMemoryStorage();
   let fail = false;
   const storage: StorageAdapter = {
@@ -755,8 +790,9 @@ test("World home shows zero and live manuscript words, unsaved and failed saves 
     },
   };
   const f = await render({ storage });
-  const total = () => f.view.querySelector('[aria-label="Current manuscript"]');
-  await until(() => total()?.textContent?.includes("0 words") === true);
+  const total = () => countOf(f.view);
+  // An empty world has nothing to count.
+  expect(total()).toBeNull();
   await act(async () => {
     (await f.services.manuscript.createScene())._unsafeUnwrap();
   });
@@ -772,25 +808,22 @@ test("World home shows zero and live manuscript words, unsaved and failed saves 
   });
   await act(() => f.router.navigate({ to: "/overview" }));
   await until(() => total()?.textContent?.includes("2 words") === true);
-  expect(total()?.textContent).toContain("Includes unsaved writing");
+  expect(total()?.textContent).toBe("2 words · 1 scene");
   fail = true;
   await act(async () => {
     await session.flush();
   });
-  await until(
-    () => total()?.textContent?.includes("could not be saved") === true,
-  );
+  await until(() => total()?.textContent?.includes("Not saved") === true);
   expect(total()?.textContent).toContain("2 words");
   fail = false;
   await act(async () => button(total() ?? f.view, "Retry saves").click());
-  await until(
-    () => total()?.textContent?.includes("could not be saved") === false,
-  );
+  await until(() => total()?.textContent?.includes("Not saved") === false);
   expect(total()?.textContent).toContain("2 words");
 });
 
-test("reader gets saved total and Refresh, with loading, whole read failure and recovery", async () => {
+test("a reader recounts the saved total on return, with loading, whole read failure and recovery", async () => {
   const base = createMemoryStorage();
+  await seedScene(base);
   let fail = false,
     hold = false;
   const arrived = deferred(),
@@ -816,29 +849,29 @@ test("reader gets saved total and Refresh, with loading, whole read failure and 
     },
   };
   const f = await render({ storage, readOnly: true });
-  const total = () => f.view.querySelector('[aria-label="Saved manuscript"]');
-  await until(() => total()?.textContent?.includes("0 words") === true);
+  const total = () => countOf(f.view, "Saved");
+  await until(() => total()?.textContent?.includes("2 words") === true);
   hold = true;
   await act(async () => {
-    button(total() ?? f.view, "Refresh").click();
+    lookAgain();
     await arrived.promise;
   });
-  expect(total()?.textContent).toContain("Reading manuscript");
-  expect(total()?.querySelector(".home-word-total")).toBeNull();
+  expect(total()?.textContent).toContain("Counting…");
+  expect(total()?.textContent).not.toContain("words ·");
   await act(async () => {
     hold = false;
     release.resolve();
   });
-  await until(() => total()?.textContent?.includes("0 words") === true);
+  await until(() => total()?.textContent?.includes("2 words") === true);
   fail = true;
-  await act(async () => button(total() ?? f.view, "Refresh").click());
+  await act(async () => lookAgain());
   await until(
-    () => total()?.textContent?.includes("could not be read") === true,
+    () => total()?.textContent?.includes("could not be counted") === true,
   );
-  expect(total()?.querySelector(".home-word-total")).toBeNull();
+  expect(total()?.textContent).not.toContain("words ·");
   fail = false;
-  await act(async () => button(total() ?? f.view, "Refresh").click());
-  await until(() => total()?.textContent?.includes("0 words") === true);
+  await act(async () => button(total() ?? f.view, "Count again").click());
+  await until(() => total()?.textContent?.includes("2 words") === true);
   expect(total()?.textContent).not.toContain("Retry saves");
 });
 
@@ -863,8 +896,8 @@ test("incomplete totals identify only affected active scenes and approximate tot
     )._unsafeUnwrap();
     await f.services.writing.refresh();
   });
-  const total = () => f.view.querySelector('[aria-label="Current manuscript"]');
-  expect(total()?.textContent).toContain("Manuscript total incomplete");
+  const total = () => countOf(f.view);
+  expect(total()?.textContent).toContain("Count incomplete");
   expect(total()?.textContent).toContain(
     "Active affected scene (position 1 in reading order): Saved writing is missing.",
   );
@@ -988,8 +1021,9 @@ for (const failedRefresh of [false, true]) {
   });
 }
 
-test("Refresh retains focus through busy, failure and success and refuses repeated dispatch", async () => {
+test("Count again retains focus through busy and failure, hands it on after success, and refuses repeated dispatch", async () => {
   const base = createMemoryStorage();
+  await seedScene(base);
   let hold = false,
     fail = false,
     reads = 0;
@@ -1014,41 +1048,39 @@ test("Refresh retains focus through busy, failure and success and refuses repeat
     },
   };
   const f = await render({ storage, readOnly: true });
-  const total = f.view.querySelector('[aria-label="Saved manuscript"]');
+  const total = countOf(f.view, "Saved");
   if (!total) throw Error("No total");
-  const refresh = button(total, "Refresh");
-  refresh.focus();
+  fail = true;
+  await act(async () => lookAgain());
+  await until(
+    () => total.textContent?.includes("could not be counted") === true,
+  );
+  const again = button(total, "Count again");
+  again.focus();
+  await act(async () => again.click());
+  await until(() => again.getAttribute("aria-disabled") === "false");
+  expect(button(total, "Count again")).toBe(again);
+  expect(document.activeElement).toBe(again);
   const before = reads;
   await act(async () => {
     hold = true;
-    refresh.click();
-    refresh.click();
+    again.click();
+    again.click();
   });
   expect(reads).toBe(before + 1);
-  expect(document.activeElement).toBe(refresh);
-  expect(refresh.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(again);
+  expect(again.getAttribute("aria-disabled")).toBe("true");
   await act(async () => {
     hold = false;
+    fail = false;
     release.resolve();
   });
-  await until(() => total.textContent?.includes("0 words") === true);
-  expect(document.activeElement).toBe(refresh);
-  await act(async () => {
-    fail = true;
-    refresh.click();
-  });
-  await until(() => total.textContent?.includes("could not be read") === true);
-  expect(document.activeElement).toBe(refresh);
-  await act(async () => {
-    fail = false;
-    refresh.click();
-  });
-  await until(() => total.textContent?.includes("0 words") === true);
-  expect(document.activeElement).toBe(refresh);
+  await until(() => total.textContent === "2 words · 1 scene");
+  expect(document.activeElement).toBe(total);
 });
 
 for (const moveFocus of [false, true]) {
-  test(`Retry saves retains focus on failure and ${moveFocus ? "respects focus moved away" : "hands focus to Refresh on success"}`, async () => {
+  test(`Retry saves retains focus on failure and ${moveFocus ? "respects focus moved away" : "hands focus to the count on success"}`, async () => {
     const base = createMemoryStorage();
     let fail = false,
       failRead = false,
@@ -1100,7 +1132,7 @@ for (const moveFocus of [false, true]) {
       await session.flush();
     });
     await act(() => f.router.navigate({ to: "/overview" }));
-    const total = f.view.querySelector('[aria-label="Current manuscript"]');
+    const total = countOf(f.view);
     if (!total) throw Error("No total");
     const retry = button(total, "Retry saves");
     retry.focus();
@@ -1114,11 +1146,10 @@ for (const moveFocus of [false, true]) {
       retry.click();
     });
     await until(
-      () => total.textContent?.includes("could not be read") === true,
+      () => total.textContent?.includes("could not be counted") === true,
     );
     expect(button(total, "Retry saves")).toBe(retry);
     expect(document.activeElement).toBe(retry);
-    const refresh = button(total, "Refresh");
     const other = document.createElement("button");
     f.view.append(other);
     const before = writes;
@@ -1137,13 +1168,13 @@ for (const moveFocus of [false, true]) {
     });
     await until(() => !total.textContent?.includes("Retry saves"));
     expect(writes).toBe(before + 1);
-    expect(document.activeElement).toBe(moveFocus ? other : refresh);
+    expect(document.activeElement).toBe(moveFocus ? other : total);
   });
 }
 
 for (const recovery of ["automatic", "pane", "confirmation"] as const) {
   for (const moveFocus of [false, true]) {
-    test(`${recovery} recovery retires a failed Retry saves attempt and ${moveFocus ? "respects focus elsewhere" : "hands focus to Refresh"}`, async () => {
+    test(`${recovery} recovery retires a failed Retry saves attempt and ${moveFocus ? "respects focus elsewhere" : "hands focus to the count"}`, async () => {
       const base = createMemoryStorage();
       if (recovery === "pane")
         (
@@ -1224,10 +1255,9 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
           f.workspace.commands.keepTab("other-draft");
         });
       await act(() => f.router.navigate({ to: "/overview" }));
-      const total = f.view.querySelector('[aria-label="Current manuscript"]');
+      const total = countOf(f.view);
       if (!total) throw Error("No total");
-      const retry = button(total, "Retry saves"),
-        refresh = button(total, "Refresh");
+      const retry = button(total, "Retry saves");
       retry.focus();
       await act(async () => {
         if (recovery === "confirmation") {
@@ -1240,7 +1270,7 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
       expect(button(total, "Retry saves")).toBe(retry);
       expect(document.activeElement).toBe(retry);
       if (recovery === "confirmation")
-        expect(total.textContent).toContain("could not be read");
+        expect(total.textContent).toContain("could not be counted");
       else expect(session.status.get().kind).toBe("failed");
       if (recovery === "pane")
         await act(async () => {
@@ -1280,7 +1310,7 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
       await until(() => !total.textContent?.includes("Retry saves"));
       expect(total.textContent).toContain("2 words");
       expect(session.status.get().kind).toBe("saved");
-      expect(document.activeElement).toBe(moveFocus ? other : refresh);
+      expect(document.activeElement).toBe(moveFocus ? other : total);
       expect(f.services.writing.state.get()).toMatchObject({
         kind: "ready",
         status: recovery === "pane" ? "unsaved" : "saved",
@@ -1412,11 +1442,10 @@ for (const readOnly of [false, true]) {
           ],
         })
       )._unsafeUnwrap();
+      await f.services.bible.refresh();
       await f.services.writing.refresh();
     });
-    const total = f.view.querySelector(
-      `[aria-label="${readOnly ? "Saved" : "Current"} manuscript"]`,
-    );
+    const total = countOf(f.view, readOnly ? "Saved" : "Current");
     const rows = [...(total?.querySelectorAll("li") ?? [])].map(
       (row) => row.textContent,
     );

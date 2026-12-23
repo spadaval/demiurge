@@ -76,6 +76,8 @@ export interface TrashEntry {
   /** "Scene", "Planned scene", "Character", "Place", "Draft"… */
   readonly kindLabel: string;
   readonly title: string;
+  /** Where Restore puts it back: its book and chapter, or its folder. */
+  readonly place: string;
   /** Whether Restore can run here now. */
   readonly restorable: boolean;
   /** What the writer should know about it, if anything. */
@@ -211,7 +213,7 @@ export function trashEntries(
     id === undefined ? undefined : documents.find((d) => d.id === id);
   const entries = (story.trash ?? []).map((marker): TrashEntry => {
     const target = { kind: marker.kind, id: marker.id };
-    const base = { target, key: trashKey(target) };
+    const base = { target, key: trashKey(target), place: "" };
     const prose = (documentId: string | undefined) =>
       documentId === undefined || titleOf(documentId) ? null : PROSE_LATE;
     switch (marker.kind) {
@@ -230,6 +232,12 @@ export function trashEntries(
           kindLabel: scene.documentId === undefined ? "Planned scene" : "Scene",
           title:
             scene.title || titleOf(scene.documentId)?.title || "Untitled scene",
+          place: [
+            story.books.find((b) => b.id === scene.bookId)?.title,
+            story.chapters.find((c) => c.id === scene.chapterId)?.title,
+          ]
+            .filter(Boolean)
+            .join(", "),
           restorable: true,
           note: prose(scene.documentId),
         };
@@ -267,6 +275,8 @@ export function trashEntries(
                   ? WORLD_ENTITY_KIND_WORDS[entity.kind]
                   : "Article",
           title: record.name || "Untitled article",
+          place:
+            story.folders.find((f) => f.id === record.folderId)?.name ?? "",
           restorable: true,
           note: prose(record.documentId),
         };

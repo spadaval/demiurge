@@ -341,9 +341,8 @@ test("Scratchpad reviews stay in the writing column in both panes", async () => 
   const panes = f.view.querySelectorAll(".pane");
   expect(panes).toHaveLength(2);
   for (const pane of panes) {
-    // A direct child of .sheet auto-flows into the narrow margin on desktop.
-    expect(pane.querySelector(".sheet-head .saved-reviews")).not.toBeNull();
-    expect(pane.querySelector(".sheet > .article-prose")).not.toBeNull();
+    expect(pane.querySelector(".scratchpad > .saved-reviews")).not.toBeNull();
+    expect(pane.querySelector(".scratchpad > .article-prose")).not.toBeNull();
   }
 });
 

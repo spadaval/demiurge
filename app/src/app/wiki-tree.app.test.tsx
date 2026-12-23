@@ -132,7 +132,7 @@ const labelled = <T extends Element>(view: HTMLElement, label: string) => {
 
 async function type(field: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(
-    HTMLInputElement.prototype,
+    Object.getPrototypeOf(field),
     "value",
   )?.set;
   await act(async () => {
@@ -328,7 +328,7 @@ test("Move to Trash from the tree keeps an article's prose and references", asyn
 
   await action(view, "Mara", "Move to Trash");
   expect(view.querySelector(".trash-confirm")?.textContent).toContain(
-    "Its prose, links and place are kept",
+    "You can restore it from there",
   );
   await act(async () =>
     labelled<HTMLButtonElement>(view, "Move Mara to Trash").click(),

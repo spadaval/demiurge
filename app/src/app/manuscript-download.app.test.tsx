@@ -189,15 +189,15 @@ for (const reader of [false, true]) {
     f.button.focus();
     expect(f.button.type).toBe("button");
     expect(f.button.textContent).toContain("Download manuscript");
-    expect(f.view.textContent).toContain("Markdown manuscript cannot restore");
-    expect(f.view.textContent).toContain("JSON backup");
+    expect(f.view.textContent).toContain("can’t restore your world");
+    expect(f.view.textContent).toContain("full backup");
     const before = f.writes();
     f.hold();
     await f.click();
     await f.started.promise;
     expect(f.button.getAttribute("aria-disabled")).toBe("true");
     expect(f.view.textContent).toContain(
-      reader ? "Preparing saved" : "Saving and checking",
+      reader ? "Preparing…" : "Saving and preparing…",
     );
     await f.click();
     expect(f.clicks).toHaveLength(0);
@@ -233,7 +233,7 @@ test("failed read explains retry and a fresh explicit attempt downloads", async 
   await settle();
   expect(f.clicks).toHaveLength(0);
   expect(f.view.querySelector('[role="alert"]')?.textContent).toContain(
-    "Refresh, then download again",
+    "Try the download again",
   );
   expect(f.button.getAttribute("aria-disabled")).toBe("false");
   f.fail(false);
