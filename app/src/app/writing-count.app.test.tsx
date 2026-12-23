@@ -335,7 +335,7 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
       (s) => s.textContent,
     ),
   ).toEqual(["Current scene · 1 word", "Current scene · 1 word"]);
-  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+  expect(f.view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
   expect(f.requests()).toBe(0);
 });
 

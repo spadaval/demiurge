@@ -191,7 +191,7 @@ for (const readOnly of [false, true]) {
     expect(requests()).toBe(0);
   });
 
-  test(`writing links to the same check, without a fifth tool (${readOnly ? "reader" : "writer"})`, async () => {
+  test(`writing links to the same check, without a tool of its own (${readOnly ? "reader" : "writer"})`, async () => {
     const storage = await seed();
     const { view, requests, router } = await render(
       storage,
@@ -199,7 +199,7 @@ for (const readOnly of [false, true]) {
       readOnly,
     );
     expect(view.querySelectorAll(".document-toolbar > button").length).toBe(
-      readOnly ? 0 : 4,
+      readOnly ? 2 : 6,
     );
     const link = view.querySelector<HTMLAnchorElement>(".scene-check-link");
     expect(link?.getAttribute("href")).toContain("/world?at=scene%3Awritten");
@@ -258,7 +258,7 @@ for (const activation of [
       ?.closest<HTMLElement>(".pane");
     const originalFocus = workspace.tabs.get().activePaneId;
     const before = (await storage.dump())._unsafeUnwrap();
-    expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+    expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
     if (activation !== "keyboard") {
       await act(async () =>
         link.dispatchEvent(
@@ -388,7 +388,7 @@ test("ordinary mirror prose still transfers the single live editor", async () =>
   expect(view.querySelectorAll(".prose")).toHaveLength(1);
   expect(pane.querySelector(".prose")).not.toBeNull();
   expect(view.querySelectorAll(".document-mirror")).toHaveLength(1);
-  expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(4);
+  expect(view.querySelectorAll(".document-toolbar > button")).toHaveLength(6);
 });
 
 test("absent notes are distinct from unreadable notes and explicit retry reads a later save", async () => {
