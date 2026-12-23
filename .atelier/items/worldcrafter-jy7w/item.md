@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-jy7w
 title: Carry one device's changes to another through D1
-status: in_review
+status: changes_requested
 mission: worldcrafter-ezlm
 labels: []
 priority: high
