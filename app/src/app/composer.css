@@ -1,0 +1,75 @@
+/* The composer (composer.tsx): one rounded field that holds its own foot. */
+
+.composer {
+  position: relative;
+  border: 1px solid var(--field-rule);
+  border-radius: var(--radius-lg);
+  background: var(--field);
+  transition: border-color var(--fade) var(--ease-out);
+}
+
+.composer:hover {
+  border-color: var(--ink-3);
+}
+
+.composer:has(.composer-text:focus-visible) {
+  border-color: var(--accent);
+}
+
+.composer-text,
+.composer-text:is(:hover, :focus-visible) {
+  min-height: calc(2lh + 16px);
+  max-height: 40dvh;
+  padding: 12px 16px 4px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 400 var(--text-md) / 1.55 var(--font-apparatus);
+}
+
+.composer-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 4px 8px 8px;
+}
+
+.composer-with {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-width: 0;
+  min-height: var(--control-sm);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+
+/* A button's words, not its fill, stand under the writing, on every line. */
+.composer-with > :not(.button) {
+  padding-left: 8px;
+}
+
+.composer-foot .button-ghost {
+  color: var(--ink-3);
+}
+
+.composer-foot .button-ghost:is(:hover, [aria-expanded="true"]) {
+  color: var(--ink);
+}
+
+.composer-send {
+  flex: none;
+  width: var(--control-sm);
+  min-height: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+}
+
+@media (any-pointer: coarse) {
+  .composer-send {
+    width: 44px;
+    height: 44px;
+  }
+}

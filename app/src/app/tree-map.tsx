@@ -9,7 +9,7 @@
  * along a row, which is also where the boxes are.
  */
 
-import { Maximize, Minus, Plus } from "lucide-react";
+import { LocateFixed, Maximize, Minus, Plus } from "lucide-react";
 import {
   memo,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -23,6 +23,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { LayoutSize, TreeLayout } from "~/trees/layout";
+import { type MenuItem, useMenu } from "./menu";
 import "./tree-map.css";
 
 export interface MapItem {
@@ -55,6 +56,8 @@ interface TreeMapProps {
   readonly onFold: (id: string, folded: boolean) => void;
   readonly onRename?: ((id: string) => void) | undefined;
   readonly onRemove?: ((id: string) => void) | undefined;
+  /** A box's own menu, on a right click or the Menu key. */
+  readonly menuFor: (id: string) => readonly MenuItem[];
 }
 
 /** Around the drawing, so the outermost boxes aren't against the edge. */
@@ -78,6 +81,7 @@ export function TreeMap({
   onFold,
   onRename,
   onRemove,
+  menuFor,
 }: TreeMapProps) {
   const view = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -374,6 +378,18 @@ export function TreeMap({
     event.preventDefault();
   };
 
+  // ----------------------------------------------------------------- menu
+
+  const menu = useMenu();
+  // One function for the map's life: a new one would draw every box again.
+  const itemsNow = useRef(menuFor);
+  itemsNow.current = menuFor;
+  const contextNow = useRef(menu.context);
+  contextNow.current = menu.context;
+  const contextOf = useRef((id: string, name: string) =>
+    contextNow.current(`Actions for ${name}`, () => itemsNow.current(id)),
+  ).current;
+
   // -------------------------------------------------------------- drawing
 
   const [lines, trail] = useMemo(
@@ -395,16 +411,17 @@ export function TreeMap({
             height={size.height}
             current={item.id === current}
             stop={item.id === stop}
+            contextOf={contextOf}
           />
         ) : null;
       }),
-    [items, layout, size, current, stop],
+    [items, layout, size, current, stop, contextOf],
   );
   return (
     <div className="tree-map">
       <div className="tree-map-tools">
         <Tool label="Zoom out" onPress={() => zoomBy(0.8)}>
-          <Minus size={15} aria-hidden="true" />
+          <Minus size={16} aria-hidden="true" />
         </Tool>
         <button
           type="button"
@@ -416,19 +433,15 @@ export function TreeMap({
           {percent(scale)}
         </button>
         <Tool label="Zoom in" onPress={() => zoomBy(1.25)}>
-          <Plus size={15} aria-hidden="true" />
+          <Plus size={16} aria-hidden="true" />
         </Tool>
         <Tool label="Show the whole tree" onPress={fit}>
-          <Maximize size={14} aria-hidden="true" />
+          <Maximize size={16} aria-hidden="true" />
         </Tool>
         {current !== null && (
-          <button
-            type="button"
-            className="text-action"
-            onClick={() => reveal(true)}
-          >
-            Where I am
-          </button>
+          <Tool label="Where I am" onPress={() => reveal(true)}>
+            <LocateFixed size={16} aria-hidden="true" />
+          </Tool>
         )}
       </div>
       <div
@@ -487,6 +500,7 @@ export function TreeMap({
           </div>
         </div>
       </div>
+      {menu.node}
     </div>
   );
 }
@@ -506,7 +520,7 @@ function Tool({
   return (
     <button
       type="button"
-      className="tree-map-tool"
+      className="icon-button"
       aria-label={label}
       title={label}
       onClick={onPress}
@@ -551,6 +565,7 @@ const Box = memo(function Box({
   height,
   current,
   stop,
+  contextOf,
 }: MapItem & {
   x: number;
   y: number;
@@ -559,6 +574,10 @@ const Box = memo(function Box({
   height: number;
   current: boolean;
   stop: boolean;
+  contextOf: (
+    id: string,
+    name: string,
+  ) => ReturnType<ReturnType<typeof useMenu>["context"]>;
 }) {
   const here = onPath && !current;
   return (
@@ -584,6 +603,7 @@ const Box = memo(function Box({
         .filter((part) => part !== "")
         .join(". ")}
       style={{ transform: `translate(${x}px, ${y}px)`, width, height }}
+      {...contextOf(id, name)}
     >
       <span className="tree-map-name">{name}</span>
       {hint && (

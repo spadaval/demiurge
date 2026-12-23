@@ -834,7 +834,7 @@ for (const width of [320, 860, 1600]) {
       reopened.view.querySelector(".topic-sheet blockquote")?.textContent,
     ).toBe("chosen");
     expect(
-      reopened.view.querySelector<HTMLInputElement>(".topic-title-row input")
+      reopened.view.querySelector<HTMLTextAreaElement>(".topic-title-field")
         ?.value,
     ).toBe("Renamed after send");
     const history = [...reopened.view.querySelectorAll("details")].find(

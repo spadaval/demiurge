@@ -107,7 +107,7 @@ import {
   useActiveTab,
   worldTabAt,
 } from "./tab-routes";
-import { NextTurnAction, TalkPage, TopicPage, talkPageTitle } from "./topics";
+import { TalkPage, TopicPage, talkPageTitle } from "./topics";
 import { TrashNotice, TrashPage } from "./trash-page";
 import { TabIcon } from "./view-icons";
 
@@ -717,7 +717,6 @@ function Pane({
   const focused = merged || pane.id === state.activePaneId;
   const tab = group.active;
   const documentId = tab !== null && !isSheetTab(tab) ? tab : null;
-  const topic = tab !== null ? topicOfTab(tab) : null;
   const editorKey = tabEditorKey(story, tab, links);
   const live =
     editorKey === null ||
@@ -782,7 +781,6 @@ function Pane({
             onMessage={setMessage}
           />
           <div className="masthead-controls" onClickCapture={keep}>
-            {topic && <NextTurnAction id={topic} className="button" />}
             <TalkAction tab={tab} />
             {documentId && live && <LayersControl documentId={documentId} />}
             {documentId && live && focused && (

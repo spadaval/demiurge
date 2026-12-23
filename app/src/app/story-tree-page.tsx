@@ -6,7 +6,14 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileSearch,
+  Pencil,
+  Scissors,
+  Sprout,
+} from "lucide-react";
 import {
   type ReactNode,
   useDeferredValue,
@@ -41,7 +48,16 @@ import {
   type TreeRequest,
 } from "~/trees/request";
 import type { NodeWriting, RecordWriting } from "~/trees/store";
+import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
+import {
+  keys,
+  MenuButton,
+  type MenuItem,
+  menuItems,
+  SEPARATOR,
+  useMenu,
+} from "./menu";
 import { FormattedInlines } from "./passages";
 import { StoryTreeLayout, type StoryTreeView } from "./story-tree-layout";
 import { pruneLabel, StoryTreeMap } from "./story-tree-map";
@@ -293,12 +309,12 @@ function TreeHead({
     <>
       {/* Until it has a title, its name is only the first direction, which
           the page already opens with. */}
-      <h1 className={tree.title ? "story-tree-title" : "visually-hidden"}>
+      <h1 className={tree.title ? "page-title" : "visually-hidden"}>
         {treeName(tree)}
       </h1>
       {tree.removed && (
         <div className="story-tree-note">
-          <p>This story tree was removed. Everything in it is kept.</p>
+          <p>This story tree is in Trash.</p>
           {!trees.readOnly && (
             <button
               type="button"
@@ -559,6 +575,36 @@ function PathNode({
   const showRequest = requestOf === node.id;
   const name = nodeName(node);
   const writing = run?.state === "writing";
+  const menu = useMenu();
+  const items = (): MenuItem[] =>
+    edit || writing
+      ? []
+      : menuItems(
+          writable && {
+            label: "Edit",
+            icon: Pencil,
+            run: () => trees.edit(tree.id, node.id),
+          },
+          {
+            label: showRequest ? "Hide request" : "Show request",
+            icon: FileSearch,
+            run: () => setRequestOf(showRequest ? null : node.id),
+          },
+          SEPARATOR,
+          writable &&
+            node.parent === null && {
+              label: "New beginning",
+              icon: Sprout,
+              run: () => onBranch(null),
+            },
+          SEPARATOR,
+          writable && {
+            label: pruneLabel(size),
+            icon: Scissors,
+            danger: true,
+            run: () => onPrune(node.id),
+          },
+        );
   return (
     <section
       className="tree-node"
@@ -568,6 +614,10 @@ function PathNode({
       aria-busy={writing || undefined}
       // Takes the focus when the writer opens it from the map.
       tabIndex={-1}
+      // Words selected here are for copying, which is the browser's menu.
+      {...menu.context(`Actions for ${name}`, () =>
+        window.getSelection()?.isCollapsed === false ? [] : items(),
+      )}
     >
       <BranchSwitch tree={tree} node={node} />
       {node.recovered && (
@@ -602,61 +652,28 @@ function PathNode({
           {writable && !last && (
             <button
               type="button"
-              className="text-action tree-quiet"
+              className="button button-ghost button-small tree-quiet"
               aria-label={`Branch from here: ${name}`}
+              title="Go on from here another way"
               onClick={() => onBranch(node.id)}
             >
-              Branch from here
-            </button>
-          )}
-          {writable && (
-            <button
-              type="button"
-              className="text-action tree-quiet"
-              aria-label={`Edit ${name}`}
-              onClick={() => trees.edit(tree.id, node.id)}
-            >
-              Edit
+              Branch
             </button>
           )}
           {writable && node.text !== "" && (
             <button
               type="button"
-              className="text-action tree-quiet"
+              className="button button-ghost button-small tree-quiet"
               aria-label={`Regenerate ${name}`}
+              title="Write another beside this one"
               onClick={() => onRegenerate(node.id)}
             >
               Regenerate
             </button>
           )}
-          {writable && (
-            <button
-              type="button"
-              className="text-action tree-quiet"
-              aria-label={`${pruneLabel(size)}: ${name}`}
-              onClick={() => onPrune(node.id)}
-            >
-              {pruneLabel(size)}
-            </button>
-          )}
-          <button
-            type="button"
-            className="text-action tree-quiet"
-            aria-label={`Request for ${name}`}
-            aria-expanded={showRequest}
-            onClick={() => setRequestOf(showRequest ? null : node.id)}
-          >
-            Request
-          </button>
-          {writable && node.parent === null && (
-            <button
-              type="button"
-              className="text-action tree-quiet"
-              onClick={() => onBranch(null)}
-            >
-              New beginning
-            </button>
-          )}
+          <span className="tree-quiet">
+            <MenuButton label={`Actions for ${name}`} items={items} />
+          </span>
         </div>
       )}
       {asking && writable && (
@@ -665,6 +682,7 @@ function PathNode({
       {showRequest && (
         <SentRequest key={node.id} tree={tree} node={node} run={run} />
       )}
+      {menu.node}
     </section>
   );
 }
@@ -673,7 +691,6 @@ function PathNode({
 function AgainForm({ node, onDone }: { node: string; onDone: () => void }) {
   const { trees } = useServices();
   const asked = useStore(trees.again).get(node);
-  const id = useId();
   if (!asked) return null;
   const ready = asked.direction.trim() !== "";
   const send = async () => {
@@ -701,16 +718,17 @@ function AgainForm({ node, onDone }: { node: string; onDone: () => void }) {
         }
       }}
     >
-      <label className="tree-label" htmlFor={id}>
+      <label className="field">
         Ask again for
+        <textarea
+          data-again={node}
+          value={asked.direction}
+          onChange={(event) => trees.changeAgain(node, event.target.value)}
+        />
+        <span className="field-hint">
+          The new text is a branch beside this one, which stays.
+        </span>
       </label>
-      <textarea
-        id={id}
-        className="tree-field"
-        data-again={node}
-        value={asked.direction}
-        onChange={(event) => trees.changeAgain(node, event.target.value)}
-      />
       <div className="tree-buttons">
         <button
           type="submit"
@@ -721,14 +739,10 @@ function AgainForm({ node, onDone }: { node: string; onDone: () => void }) {
         >
           Write another
         </button>
-        <button type="button" className="text-action" onClick={cancel}>
+        <button type="button" className="button button-ghost" onClick={cancel}>
           Cancel
         </button>
       </div>
-      <p className="tree-hint">
-        The new text is a branch beside this one. This one, and everything below
-        it, stays.
-      </p>
     </form>
   );
 }
@@ -766,6 +780,7 @@ function BranchSwitch({ tree, node }: { tree: StoryTree; node: TreeNode }) {
     >
       <button
         type="button"
+        className="icon-button"
         aria-label={`Previous ${what.toLowerCase()}`}
         {...step(-1)}
       >
@@ -776,6 +791,7 @@ function BranchSwitch({ tree, node }: { tree: StoryTree; node: TreeNode }) {
       </span>
       <button
         type="button"
+        className="icon-button"
         aria-label={`Next ${what.toLowerCase()}`}
         {...step(1)}
       >
@@ -818,12 +834,10 @@ function RunState({
   if (run.state === "writing") {
     return (
       <div className="tree-node-actions">
-        <span className="tree-hint" style={{ margin: 0 }}>
-          Writing…
-        </span>
+        <span className="tree-writing">Writing…</span>
         <button
           type="button"
-          className="text-action"
+          className="button button-small"
           aria-keyshortcuts={ARIA_SHORTCUTS.stop}
           title={shortcutLabel("stop")}
           onClick={() => void trees.stop(node.id)}
@@ -852,7 +866,7 @@ function RunState({
         {(unsaved || node.text !== "") && (
           <button
             type="button"
-            className="text-action"
+            className="button button-ghost"
             onClick={() => trees.dismissRun(node.id)}
           >
             {unsaved ? "Discard this text" : "Keep it as it is"}
@@ -872,15 +886,11 @@ function NodeEditor({ node }: { node: string }) {
   const id = useId();
   if (!edit) return null;
   const field = (name: "direction" | "text", label: string, focus = false) => (
-    <>
-      <label className="tree-label" htmlFor={`${id}-${name}`}>
-        {label}
-      </label>
+    <div className="field">
+      <label htmlFor={`${id}-${name}`}>{label}</label>
       <textarea
         id={`${id}-${name}`}
-        className={
-          name === "text" ? "tree-field tree-field-text" : "tree-field"
-        }
+        className={name === "text" ? "tree-field-text" : undefined}
         value={edit[name]}
         // biome-ignore lint/a11y/noAutofocus: the writer pressed Edit to write here
         autoFocus={focus}
@@ -888,10 +898,11 @@ function NodeEditor({ node }: { node: string }) {
           trees.changeEdit(node, { [name]: event.target.value })
         }
       />
-    </>
+    </div>
   );
   return (
     <form
+      className="tree-form"
       onSubmit={(event) => {
         event.preventDefault();
         void trees.saveEdit(node);
@@ -910,7 +921,7 @@ function NodeEditor({ node }: { node: string }) {
           {edit.problem}
         </p>
       )}
-      <div className="tree-buttons" style={{ marginBottom: 20 }}>
+      <div className="tree-buttons">
         <button
           type="submit"
           className="button button-primary"
@@ -920,7 +931,7 @@ function NodeEditor({ node }: { node: string }) {
         </button>
         <button
           type="button"
-          className="text-action"
+          className="button button-ghost"
           disabled={edit.saving}
           onClick={() => trees.discardEdit(node)}
         >
@@ -945,10 +956,10 @@ function Onward({
   const names = namesApart(nodes);
   return (
     <>
-      <p className="tree-label" id={id}>
+      <h2 className="section-title" id={id}>
         {label}
-      </p>
-      <ul className="tree-onward-list" aria-labelledby={id}>
+      </h2>
+      <ul className="rows tree-onward-list" aria-labelledby={id}>
         {nodes.map((node, index) => (
           <li key={node.id}>
             <button
@@ -1149,14 +1160,14 @@ function TreeNoticeBar({
           <Link
             to="/settings"
             search={{ section: "writing" }}
-            className="text-action"
+            className="button button-ghost"
           >
             Open Settings
           </Link>
         )}
         <button
           type="button"
-          className="text-action"
+          className="button button-ghost"
           onClick={() => trees.dismissNotice(tree.id)}
         >
           Dismiss
@@ -1184,7 +1195,7 @@ function Composer({
   const draft = useStore(trees.drafts).get(tree.id) ?? EMPTY_DRAFT;
   const prompt = useStore(trees.prompt);
   const [panel, setPanel] = useState<"prompt" | "request" | null>(null);
-  const textId = useId();
+  const headingId = useId();
   const promptId = useId();
   // The request follows the typing without holding it up on a long path.
   const direction = useDeferredValue(draft.direction);
@@ -1221,61 +1232,64 @@ function Composer({
         }
       }}
     >
-      <label className="tree-label" htmlFor={fieldId}>
-        {own
-          ? "What is this? (optional)"
-          : empty
-            ? "What do you want to write?"
-            : "What comes next?"}
-      </label>
-      <textarea
-        id={fieldId}
-        className="tree-field"
-        value={draft.direction}
-        // biome-ignore lint/a11y/noAutofocus: an empty tree is this box
-        autoFocus={tree.nodes.length === 0}
-        placeholder={
-          empty
-            ? "A scene, a place, the rules of a magic, a person, ten premises…"
-            : undefined
-        }
-        onChange={(event) =>
-          trees.setDraft(tree.id, { ...draft, direction: event.target.value })
-        }
-      />
+      {tree.nodes.length === 0 && (
+        <h2 className="page-title" id={headingId}>
+          What do you want to write?
+        </h2>
+      )}
       {own && (
-        <>
-          <label className="tree-label" htmlFor={textId}>
-            Your text
-          </label>
+        <div className="field tree-own">
+          <label htmlFor={fieldId}>What it is, if you like</label>
           <textarea
-            id={textId}
-            className="tree-field tree-field-text"
-            value={draft.text ?? ""}
-            // biome-ignore lint/a11y/noAutofocus: the writer chose to write here
-            autoFocus
+            id={fieldId}
+            className="tree-own-direction"
+            rows={1}
+            value={draft.direction}
             onChange={(event) =>
-              trees.setDraft(tree.id, { ...draft, text: event.target.value })
+              trees.setDraft(tree.id, {
+                ...draft,
+                direction: event.target.value,
+              })
             }
           />
-        </>
+        </div>
       )}
-      {!own && preview.isOk() && (
-        <LeftOut tree={tree} request={preview.value} />
-      )}
-      <div className="tree-buttons">
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={!ready}
-          aria-keyshortcuts={ARIA_SHORTCUTS.generate}
-          title={shortcutLabel("generate")}
-        >
-          {own ? "Add" : "Write"}
-        </button>
+      <ComposerBox
+        // A new box for each kind, so the one just opened takes the focus.
+        key={own ? "own" : "ask"}
+        {...(own ? {} : { fieldId })}
+        label={
+          own
+            ? "Your text"
+            : empty
+              ? "What do you want to write?"
+              : "What comes next?"
+        }
+        placeholder={
+          own
+            ? "Write it here"
+            : empty
+              ? "A scene, a place, the rules of a magic, a person, ten premises…"
+              : "What comes next?"
+        }
+        labelledBy={tree.nodes.length === 0 && !own ? headingId : undefined}
+        value={own ? (draft.text ?? "") : draft.direction}
+        // An empty tree is this box, and "Write it yourself" asks for one.
+        autoFocus={own || tree.nodes.length === 0}
+        onChange={(value) =>
+          trees.setDraft(
+            tree.id,
+            own ? { ...draft, text: value } : { ...draft, direction: value },
+          )
+        }
+        send={own ? "Add" : "Write"}
+        blocked={ready ? null : "Write something first."}
+        shortcut={keys("⌘↩", "Ctrl+Enter")}
+        ariaShortcut={ARIA_SHORTCUTS.generate}
+      >
         <button
           type="button"
-          className="text-action"
+          className="button button-ghost button-small"
           onClick={() =>
             trees.setDraft(tree.id, { ...draft, text: own ? null : "" })
           }
@@ -1286,48 +1300,50 @@ function Composer({
               ? "Discard your text"
               : "Let the model write it"}
         </button>
-        <button
-          type="button"
-          className="text-action"
-          aria-expanded={panel === "prompt"}
-          onClick={() => toggle("prompt")}
-        >
-          Instructions
-        </button>
         {!own && (
-          <button
-            type="button"
-            className="text-action"
-            aria-expanded={panel === "request"}
-            onClick={() => toggle("request")}
-          >
-            Next request
-          </button>
+          <>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              aria-expanded={panel === "prompt"}
+              onClick={() => toggle("prompt")}
+            >
+              Instructions
+            </button>
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              aria-expanded={panel === "request"}
+              onClick={() => toggle("request")}
+            >
+              Request
+            </button>
+          </>
         )}
         {!profile && !own && (
           <Link
             to="/settings"
             search={{ section: "writing" }}
-            className="text-action"
+            className="button button-ghost button-small"
           >
             Choose a Writing model
           </Link>
         )}
-      </div>
-      {panel === "prompt" && (
-        <div className="tree-panel">
-          <label className="tree-label" htmlFor={promptId}>
-            Instructions sent with every request
-          </label>
+      </ComposerBox>
+      {!own && preview.isOk() && (
+        <LeftOut tree={tree} request={preview.value} />
+      )}
+      {panel === "prompt" && !own && (
+        <div className="tree-panel field">
+          <label htmlFor={promptId}>Instructions sent with every request</label>
           <textarea
             id={promptId}
-            className="tree-field"
             value={prompt}
             onChange={(event) => trees.setPrompt(event.target.value)}
           />
-          <p className="tree-hint">
-            Used by every story tree of this world in this browser, and saved as
-            you type. The Writing model’s own guidance from Settings follows it.
+          <p className="field-hint">
+            For every story tree in this world, in this browser. The Writing
+            model’s guidance from Settings follows it.
           </p>
           {prompt !== DEFAULT_TREE_PROMPT && (
             <button

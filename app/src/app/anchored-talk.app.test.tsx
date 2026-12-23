@@ -303,7 +303,10 @@ test("selected words talk about their passage, quoted, and the note sits on them
   );
   await click(control("Talk about selection", ".talk-selection"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(text(".topic-scope")).toBe("Passage · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(query<HTMLTextAreaElement>(".composer textarea")?.placeholder).toBe(
+    "Start a discussion about this passage",
+  );
   expect(text(".topic-head .excerpt")).toBe("took the shutters");
 
   await startTopic("Which shutters?", "Name them.");
@@ -514,13 +517,13 @@ test("a topic the model raised about a record shows on it and in the World inbox
     })
   )._unsafeUnwrap();
   await render("/inbox");
-  await until(() => query(".ledger-sheet") !== null, "the inbox");
-  const row = queryAll(".ledger-row")[0];
-  expect(row?.querySelector(".ledger-lead")?.textContent).toBe(
+  await until(() => query(".topic-row") !== null, "the inbox");
+  const row = queryAll(".topic-row")[0];
+  expect(row?.querySelector(".topic-row-title")?.textContent).toBe(
     "Does she still want this?",
   );
-  expect(row?.querySelector(".ledger-line")?.textContent).toBe(
-    "Drive · Keep the lamp lit · raised by model",
+  expect(row?.querySelector(".topic-row-about")?.textContent).toBe(
+    "Drive · Keep the lamp lit · raised by Planner",
   );
 
   act(() => root?.unmount());
@@ -593,15 +596,14 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
   });
   expect(router.state.location.pathname).toBe("/talk");
   expect(router.state.location.search).toEqual({ about: "scene:storm-night" });
-  expect(text(".talk-page .sheet-title")).toBe(
-    "Talk · Scene 2 The night the light failed",
-  );
-  expect(text(".talk-page .ledger-lead")).toBe("Too early for the storm?");
-  expect(text(".talk-page .ledger-line")).toBe(
-    "Scene · 2 The night the light failed · raised by model",
+  expect(text(".talk-page .page-title")).toBe("Discussions");
+  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".talk-page .topic-row-title")).toBe("Too early for the storm?");
+  expect(text(".talk-page .topic-row-about")).toStartWith(
+    "Scene · 2 The night the light failed · raised by ",
   );
   expect(text(".tab[data-current] .tab-title")).toBe(
-    "Talk: 2 The night the light failed",
+    "Discussions: 2 The night the light failed",
   );
 
   // From the rightmost pane, Talk opens in the pane to its left; a pane
@@ -610,9 +612,8 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
   expect(panes().panes).toHaveLength(2);
   expect(panes().focused).toBe(1);
 
-  // "New topic" starts one about the scene, in the Talk page's pane.
-  await click(control("New topic", ".talk-page"));
-  await until(() => query(".topic-sheet") !== null, "the new topic");
+  // Its composer is there already, about the scene, in the page's pane.
+  await until(() => query(".composer") !== null, "the composer");
   expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
   expect(panes().focused).toBe(1);
 });
@@ -684,7 +685,7 @@ test("an article's prose in a document tab has the article's Talk", async () => 
   await until(() => text(".talk-action") === "Talk1", "the article's Talk");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the article's Talk page");
-  expect(text(".talk-page .ledger-lead")).toBe("Whose lamp?");
+  expect(text(".talk-page .topic-row-title")).toBe("Whose lamp?");
 });
 
 test("⌘-click on a reference opens it beside", async () => {
@@ -693,8 +694,8 @@ test("⌘-click on a reference opens it beside", async () => {
     scene: "storm-night",
   });
   await render("/topics");
-  await until(() => query(".ledger-lead a") !== null, "the index");
-  const link = query(".ledger-lead a");
+  await until(() => query(".topic-row-title") !== null, "the index");
+  const link = query(".topic-row-title");
   await act(async () =>
     link?.dispatchEvent(
       new MouseEvent("click", {
@@ -718,9 +719,8 @@ test("old discussion destinations keep their URLs and offer the same composer an
     await act(() => router.navigate({ to }));
     await until(() => query(".composer textarea") !== null);
     expect(router.state.location.pathname).toBe(to);
-    expect(text(".talk-page .sheet-title")).toBe("Discussions");
-    expect(text(".topic-scope")).toBe("World");
-    expect(text(".ledger-empty")).toBe("No discussion is open.");
+    expect(text(".talk-page .page-title")).toBe("Discussions");
+    expect(query(".topic-row")).toBeNull();
     expect(text(".tab[data-current] .tab-title")).toBe("Discussions");
   }
 });
@@ -730,18 +730,18 @@ test("the open-topics index groups open topics by what they are about", async ()
   await raised("Why keep it?", { kind: "record", ref: "drive:keep-light" });
   await raised("The pump", { kind: "world" });
   await render("/topics");
-  await until(() => query(".ledger-group") !== null, "the index");
-  const groups = queryAll(".ledger-group").map((group) => [
+  await until(() => query(".topic-group") !== null, "the index");
+  const groups = queryAll(".topic-group").map((group) => [
     group.querySelector("h2")?.textContent,
-    [...group.querySelectorAll(".ledger-lead")].map((lead) => lead.textContent),
+    [...group.querySelectorAll(".topic-row-title")].map(
+      (lead) => lead.textContent,
+    ),
   ]);
   expect(groups).toEqual([
     ["World", ["The pump"]],
     ["Articles", ["Who is Mara?"]],
     ["Records", ["Why keep it?"]],
   ]);
-  expect(text(".discussion-lists")).toContain("Continuity · Contradictions");
-  expect(control("Open questions", ".ledger-sheet")).not.toBeNull();
 });
 
 test("Talk about selection follows its block when the sheet resizes", async () => {
@@ -823,12 +823,12 @@ test("a second passage choice preserves the first draft and explains explicit di
     "Keep my first question",
   );
   expect(text(".topic-error")).toContain("still uses the first selection");
-  expect(text(".topic-error")).toContain("Discard discussion draft");
+  expect(text(".topic-error")).toContain("Discard draft");
   expect(JSON.stringify(workspace.tabs.get())).not.toContain(id);
   expect(JSON.stringify(workspace.tabs.get())).not.toContain(
     "Keep my first question",
   );
-  await click(control("Discard discussion draft"));
+  await click(control("Discard draft"));
   expect(services.talk.drafts.get().has(id)).toBe(false);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
 });
@@ -837,7 +837,6 @@ test("a read-only subject page never creates a draft composer", async () => {
   await render("/talk?about=scene:storm-night", true);
   await until(() => query(".talk-page") !== null);
   expect(query(".composer")).toBeNull();
-  expect(control("New topic")).toBeNull();
   expect(services.talk.drafts.get().size).toBe(0);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
 });
@@ -944,7 +943,7 @@ test("a changed passage refuses the first question and keeps it available for di
   );
   expect(stub.received).toHaveLength(0);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
-  await click(control("Discard discussion draft"));
+  await click(control("Discard draft"));
   expect(query(".excerpt")).toBeNull();
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe("");
 });
@@ -989,7 +988,7 @@ test("removing a passage's subject hides the quote but keeps the unsent question
   expect(query(".excerpt")).toBeNull();
   expect(query(".composer")).toBeNull();
   expect(text(".topic-sheet")).toContain("Can I keep this?");
-  expect(control("Discard discussion draft")).not.toBeNull();
+  expect(control("Discard draft")).not.toBeNull();
   await act(async () => {
     (
       await services.bible.execute({ type: "restoreScene", id: "storm-night" })

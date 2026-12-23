@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Database, Download, SlidersHorizontal, Upload } from "lucide-react";
 import { useId, useState } from "react";
 import { useServices, useStore } from "./hooks";
+import { ManuscriptDownload } from "./manuscript-download";
 import { ProviderSettings, RoleSettings } from "./model-settings";
 import {
   ROLE_SECTIONS,
@@ -20,28 +21,29 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
     void navigate({ to: "/settings", search: { section } });
   };
   return (
-    <div className="settings-sheet">
-      <header className="settings-head">
-        <h1 className="settings-title">Settings</h1>
-        <nav className="settings-index" aria-label="Settings sections">
-          {SETTINGS_SECTIONS.map(({ id: which, label }) => {
-            const Icon = icons[which];
-            return (
-              <button
-                key={which}
-                type="button"
-                className="settings-index-link"
-                id={id + which}
-                aria-current={active === which ? "true" : undefined}
-                onClick={() => show(which)}
-              >
-                <Icon size={17} aria-hidden="true" />
-                {label}
-              </button>
-            );
-          })}
-        </nav>
-      </header>
+    <div className="page-sheet page-sheet-wide settings-sheet">
+      <h1 className="page-title settings-title">Settings</h1>
+      <nav className="settings-index" aria-label="Settings sections">
+        {SETTINGS_SECTIONS.map(({ id: which, label, about }) => {
+          const Icon = icons[which];
+          return (
+            <button
+              key={which}
+              type="button"
+              className="settings-index-link"
+              aria-labelledby={id + which}
+              aria-current={active === which ? "true" : undefined}
+              onClick={() => show(which)}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span>
+                <strong id={id + which}>{label}</strong>
+                <small>{about}</small>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
       {SETTINGS_SECTIONS.map(({ id: which }) => (
         <section
           key={which}
@@ -52,10 +54,9 @@ export function SettingsPage({ inView }: { inView: SettingsSection }) {
         >
           {which === "models" ? (
             <>
-              <h2>Models</h2>
               <ProviderSettings visible={active === "models"} />
-              <h3>Model roles</h3>
-              <div className="model-roles">
+              <h2 className="section-title">Roles</h2>
+              <div className="settings-card model-roles">
                 {Object.entries(ROLE_SECTIONS).map(([section, role]) => (
                   <RoleSettings
                     key={role}
@@ -97,7 +98,7 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Export as JSON and Import JSON…, with what an import replaces. */
+/** Every way out of this world, and the way in for a backup. */
 function WorldFileSettings() {
   const { worldFile, appUpdate } = useServices();
   const navigation = useStore(appUpdate.state);
@@ -123,47 +124,51 @@ function WorldFileSettings() {
   };
 
   return (
-    <div className="settings">
-      <h2>World File</h2>
-      <p className="settings-lede">
-        Export your writing, world records and document snapshots as one JSON
-        backup. Import lets you review the file and name a copy, then creates a
-        new world. Existing worlds stay intact.
-      </p>
-      <p className="settings-lede">
-        JSON does not include Git checkpoints or versions. An imported copy
-        starts its own Git history. Provider connections and credentials are
-        excluded.
-      </p>
-      <p className="settings-lede">
-        For a readable Markdown copy of scene prose, use Download manuscript on
-        World home.
-      </p>
-      <div className="settings-actions settings-file-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={() => void exportWorld()}
-        >
-          <Download size={16} aria-hidden="true" />
-          Export as JSON
-        </button>
-        <button
-          type="button"
-          className="button"
-          disabled={busy || worldFile.importBlocked !== null}
-          onClick={() => worldFile.openImport()}
-        >
-          <Upload size={16} aria-hidden="true" />
-          Import JSON…
-        </button>
+    <>
+      <h2 className="section-title">Manuscript</h2>
+      <div className="settings-card settings-download">
+        <ManuscriptDownload />
       </div>
-      {worldFile.importBlocked === "demo" && (
-        <p className="settings-outcome">
-          Import is available in your saved worlds.
-        </p>
-      )}
+      <h2 className="section-title">Backup</h2>
+      <div className="settings-card">
+        <div className="settings-line">
+          <div>
+            <strong>Full backup</strong>
+            <p className="field-hint">
+              One JSON file with all your writing, records and snapshots.
+              Versions and provider keys are not in it.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() => void exportWorld()}
+          >
+            <Download size={16} aria-hidden="true" />
+            Export as JSON
+          </button>
+        </div>
+        <div className="settings-line">
+          <div>
+            <strong>Import a backup</strong>
+            <p className="field-hint">
+              {worldFile.importBlocked === "demo"
+                ? "Import is available in your saved worlds."
+                : "Opens as a new world. This one stays as it is."}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || worldFile.importBlocked !== null}
+            onClick={() => worldFile.openImport()}
+          >
+            <Upload size={16} aria-hidden="true" />
+            Import JSON…
+          </button>
+        </div>
+      </div>
       {navigation.blockedReason && (
         <p className="settings-outcome settings-problem" role="alert">
           {navigation.blockedReason}
@@ -177,6 +182,6 @@ function WorldFileSettings() {
           {outcome.text}
         </p>
       )}
-    </div>
+    </>
   );
 }

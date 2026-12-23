@@ -1,7 +1,7 @@
-import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 /**
- * Discussions and scoped Talk pages share saved topics and the first-message
- * composer. Each topic keeps its scope, attributed turns and request history.
+ * Discussions: the list of them, for the World or one subject, and each one's
+ * page. Both end in the same composer. Each keeps its scope, attributed turns
+ * and request history.
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -9,7 +9,6 @@ import { type ReactNode, use, useEffect, useId, useRef, useState } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
 import { nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
-import { storyContradictions } from "~/story/contradictions";
 import { parseRef } from "~/story/refs";
 import type { Story } from "~/story/story";
 import { refLabel } from "~/story/touches";
@@ -39,30 +38,35 @@ import { activeTab, type PanesState } from "~/workspace/tabs";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
 import { PaneIdContext, useOpenBeside } from "./beside";
+import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
-import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
+import { InlineRename } from "./inline-rename";
+import { keys, MenuButton, useMenu } from "./menu";
+import { useObjectMenu } from "./object-menus";
+import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
+import { when } from "./when";
 
 // ------------------------------------------------------------------ shared
 
-const DATE = new Intl.DateTimeFormat("en-GB", {
+const DATE = new Intl.DateTimeFormat("en", {
   day: "numeric",
   month: "short",
   year: "numeric",
 });
-const TIME = new Intl.DateTimeFormat("en-GB", {
+const TIME = new Intl.DateTimeFormat("en", {
   day: "numeric",
   month: "short",
-  hour: "2-digit",
+  hour: "numeric",
   minute: "2-digit",
 });
 const formatDate = (ms: number) => DATE.format(ms);
 const formatTime = (ms: number) => TIME.format(ms);
 
-/** `You`, or `Model · Planner`. */
-export const authorLabel = (author: TalkAuthor) =>
-  author.kind === "human" ? "You" : `Model · ${author.profile}`;
+/** Who said it: the writer, or a model by its profile's name. */
+const authorLabel = (author: TalkAuthor) =>
+  author.kind === "human" ? "You" : author.profile;
 
 /** The scope a topic's about line and head name. */
 const aboutLine = (story: Story | null, scope: TopicScope) =>
@@ -79,77 +83,156 @@ export function useNewTopic() {
   return () => show(talk.anchor({ kind: "world" }));
 }
 
-// ----------------------------------------------------------------- ledgers
-
-const startedLine = (topic: Topic) =>
-  `${topic.startedBy.kind === "model" ? `Model · ${topic.startedBy.profile}` : "You"}, ${formatDate(topic.createdAt)}`;
+// ------------------------------------------------------------------- list
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** A topic's title as a reference to its topic tab. */
-function TopicRef({ topic }: { topic: Topic }) {
-  return (
-    <Link to="/topic/$topicId" params={{ topicId: topic.id }} className="ref">
-      {topic.title}
-    </Link>
-  );
-}
-
-/** A topic's about line: its scope, and who raised it if the model did. */
-const aboutTopic = (story: Story | null, topic: Topic) =>
-  `${aboutLine(story, topic.scope)}${
-    topic.startedBy.kind === "model" ? " · raised by model" : ""
-  }`;
-
-/** An open topic as a ledger row: its title, then its about line. */
-function OpenTopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
-  return (
-    <LedgerRow
-      lead={<TopicRef topic={topic} />}
-      lines={[aboutTopic(story, topic)]}
-      meta={startedLine(topic)}
-    />
-  );
-}
-
-/** A ledger group whose Label row carries an action at its right. */
-function ActionGroup({
-  label,
-  action,
-  children,
-}: {
-  label: string;
-  action: ReactNode;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section className="ledger-group" aria-labelledby={id}>
-      <div className="ledger-label">
-        <h2 id={id}>{label}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 /** A discussion page's tab title, retaining its subject identity. */
 export function talkPageTitle(story: Story | null, subject: string): string {
   const target = parseTarget(subject);
-  if (target === null) return "Talk";
-  if (target.kind === "world") return "Discussions";
+  if (target === null || target.kind === "world") return "Discussions";
   if (target.kind === "scratchpad") return "Scratchpad discussions";
-  if (story === null) return "Talk";
-  return `Talk: ${scopeName(story, target).name}`;
+  if (story === null) return "Discussions";
+  return `Discussions: ${scopeName(story, target).name}`;
+}
+
+/** What a discussion is about, then who raised it or how long it is. */
+const aboutTopic = (story: Story | null, topic: Topic) =>
+  `${aboutLine(story, topic.scope)} · ${
+    topic.startedBy.kind === "model"
+      ? `raised by ${topic.startedBy.profile}`
+      : plural(topic.messages, "message")
+  }`;
+
+function TopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
+  const { talk } = useServices();
+  const itemsFor = useObjectMenu();
+  const menu = useMenu();
+  const [renaming, setRenaming] = useState(false);
+  const items = () =>
+    itemsFor(
+      { kind: "topic", id: topic.id },
+      {
+        at: "row",
+        ...(talk.readOnly || topic.status !== "open"
+          ? {}
+          : { rename: () => setRenaming(true) }),
+      },
+    );
+  const at = topic.closedAt ?? topic.updatedAt;
+  return (
+    <li className="row topic-row" {...menu.context(topic.title, items)}>
+      {isRaised(topic) && (
+        <span className="topic-dot" title="Raised by the model" />
+      )}
+      <div className="topic-row-body">
+        {renaming ? (
+          <InlineRename
+            name={topic.title}
+            label={`Name of ${topic.title}`}
+            onSave={async (name) => {
+              await talk.rename(topic.id, name);
+              return talk.errors.get().get(topic.id) ?? null;
+            }}
+            onClose={() => setRenaming(false)}
+          />
+        ) : (
+          <Link
+            to="/topic/$topicId"
+            params={{ topicId: topic.id }}
+            className="topic-row-title"
+          >
+            {topic.title}
+          </Link>
+        )}
+        <p className="topic-row-about">{aboutTopic(story, topic)}</p>
+      </div>
+      <div className="topic-row-end">
+        <time dateTime={new Date(at).toISOString()} title={formatTime(at)}>
+          {when(at)}
+        </time>
+        <MenuButton label={`Actions for ${topic.title}`} items={items} />
+      </div>
+      {menu.node}
+    </li>
+  );
+}
+
+/** The groups of a list of discussions, in order. */
+const GROUPS = [
+  "World",
+  "Scenes",
+  "Chapters",
+  "Passages",
+  "Scratchpad",
+  "Articles",
+  "Records",
+] as const;
+
+function groupOf({ scope }: Topic): (typeof GROUPS)[number] {
+  switch (scope.kind) {
+    case "scratchpad":
+      return "Scratchpad";
+    case "chapter":
+      return "Chapters";
+    case "world":
+      return "World";
+    case "scene":
+      return "Scenes";
+    case "passage":
+      return "Passages";
+    case "record": {
+      const ref = parseRef(scope.ref);
+      return ref.isOk() && isArticleSubject(ref.value) ? "Articles" : "Records";
+    }
+  }
+}
+
+/** Discussions as rows, under headings only when they are of several kinds. */
+function TopicList({
+  topics,
+  story,
+}: {
+  topics: readonly Topic[];
+  story: Story | null;
+}) {
+  const id = useId();
+  const groups = GROUPS.flatMap((name) => {
+    const listed = topics.filter((topic) => groupOf(topic) === name);
+    return listed.length === 0 ? [] : [{ name, listed }];
+  });
+  const rows = (listed: readonly Topic[]) => (
+    <ol className="rows">
+      {listed.map((topic) => (
+        <TopicRow key={topic.id} topic={topic} story={story} />
+      ))}
+    </ol>
+  );
+  return (
+    <div className="topic-list">
+      {groups.length < 2
+        ? rows(topics)
+        : groups.map(({ name, listed }) => (
+            <section
+              key={name}
+              className="topic-group"
+              aria-labelledby={id + name}
+            >
+              <h2 className="section-title" id={id + name}>
+                {name}
+              </h2>
+              {rows(listed)}
+            </section>
+          ))}
+    </div>
+  );
 }
 
 /**
- * A subject's Talk page (DESIGN.md, Talk pages): the subject as a reference
- * in the head, its open topics under a Label whose action is "New topic",
- * then its resolved and archived ones. World scope hosts Discussions,
- * with a composer and every conversation, across all subjects.
+ * The discussions about one subject, or with the World as the subject all of
+ * them, and the composer that starts another. Resolved and archived ones
+ * wait behind a filter.
  */
 export function TalkPage({ subject }: { subject: string }) {
   const { talk, bible } = useServices();
@@ -158,93 +241,62 @@ export function TalkPage({ subject }: { subject: string }) {
   // discussion. Use the same active story as the page that opened it.
   const current = useStore(bible.state);
   const story = current.kind === "ready" ? current.story : null;
-  const page = useRef<HTMLElement>(null);
-  const show = useShowTopic();
   const composer = useStore(talk.composers).get(subject);
   const readProblem = useStore(bible.error);
   const problem = useStore(talk.problem) ?? readProblem;
+  const [filter, setFilter] = useState<"open" | "closed">("open");
   const target = parseTarget(subject);
   const scope = target === null ? null : targetScope(target);
   const world = target?.kind === "world";
   const invalid = story && scope ? topicScopeProblem(story, scope) : undefined;
-  const on =
-    target === null ? [] : topicsOn(topics, target, story ?? undefined);
   useEffect(() => {
-    if (
-      !composer &&
-      (world || on.length === 0) &&
-      scope &&
-      story &&
-      !invalid &&
-      !problem &&
-      !talk.readOnly
-    )
+    if (!composer && scope && story && !invalid && !problem && !talk.readOnly)
       talk.anchor(scope);
-  }, [composer, world, on.length, scope, story, invalid, problem, talk]);
+  }, [composer, scope, story, invalid, problem, talk]);
   if (target === null) {
     return (
       <div className="page-empty" role="alert">
-        <p>“{subject}” names nothing that has a Talk page.</p>
+        <p>“{subject}” names nothing that can be discussed.</p>
       </div>
     );
   }
 
+  const on = world ? topics : topicsOn(topics, target, story ?? undefined);
   const open = on.filter((topic) => topic.status === "open");
   const closed = on.filter((topic) => topic.status !== "open");
-  const name =
-    story === null || scope === null ? null : scopeName(story, scope);
-  const title = world ? "Discussions" : "Talk";
-  return (
-    <article
-      ref={page}
-      className="sheet ledger-sheet talk-page"
-      aria-label={title}
+  const shown = filter === "closed" && closed.length > 0 ? closed : open;
+  const choice = (
+    which: "open" | "closed",
+    name: string,
+    listed: readonly Topic[],
+  ) => (
+    <button
+      type="button"
+      className="topic-filter"
+      aria-pressed={(shown === closed) === (which === "closed")}
+      onClick={() => setFilter(which)}
     >
-      <header className="sheet-head inspector-head">
-        <h1 className="sheet-title">
-          {world ? (
-            "Discussions"
-          ) : (
-            <>
-              {"Talk · "}
-              {name?.kind ?? (scope ? SCOPE_GROUPS[scope.kind] : "Scratchpad")}
-              {story !== null &&
-                scope !== null &&
-                name !== null &&
-                name.name !== "" && (
-                  <>
-                    {" "}
-                    <ScopeRef story={story} scope={scope} />
-                  </>
-                )}
-            </>
-          )}
-        </h1>
-        <p className="inspector-lede">
-          {world
-            ? `${plural(topics.filter((topic) => topic.status === "open").length, "open discussion")}, ${topics.filter(isRaised).length} raised by model. Start a discussion about the World below, or open a saved conversation in its own scope.`
-            : `${plural(open.length, "open topic")}, ${closed.length} resolved or archived.`}
-        </p>
-        {world && composer && !talk.readOnly && (
-          <button
-            type="button"
-            className="text-action ledger-action"
-            onClick={() =>
-              page.current
-                ?.querySelector<HTMLTextAreaElement>(".composer textarea")
-                ?.focus()
-            }
-          >
-            New discussion
-          </button>
+      {name} <span className="count">{listed.length}</span>
+    </button>
+  );
+  return (
+    <article className="page-sheet talk-page" aria-label="Discussions">
+      <header className="page-head">
+        <h1 className="page-title">Discussions</h1>
+        {closed.length > 0 && (
+          <div className="topic-filters">
+            {choice("open", "Open", open)}
+            {choice("closed", "Closed", closed)}
+          </div>
         )}
+        {scope && !world && <ScopeLine scope={scope} />}
       </header>
       {problem ? (
         <p className="notice notice-error" role="alert">
           {problem}{" "}
           <button
             type="button"
-            className="text-action"
+            className="notice-action"
             onClick={() => void Promise.all([talk.refresh(), bible.refresh()])}
           >
             Try again
@@ -255,14 +307,20 @@ export function TalkPage({ subject }: { subject: string }) {
           {invalid}
         </p>
       ) : null}
+      {shown.length > 0 ? (
+        <TopicList topics={shown} story={story} />
+      ) : (
+        (on.length > 0 || talk.readOnly) && (
+          <p className="empty">Nothing open.</p>
+        )
+      )}
       {target.kind === "scratchpad" && !composer && (
-        <p className="inspector-lede">
-          A link grants no access to the pad.{" "}
+        <p className="empty">
+          A link grants no access to the pad. Choose what to discuss in{" "}
           <Link to="/scratchpad" className="ref">
-            Open Scratchpad
-          </Link>{" "}
-          and choose Discuss selection or Discuss whole page to preview a fresh
-          discussion.
+            Scratchpad
+          </Link>
+          .
         </p>
       )}
       {composer && !talk.readOnly ? (
@@ -271,59 +329,6 @@ export function TalkPage({ subject }: { subject: string }) {
           unavailable={Boolean(problem || invalid || !story)}
         />
       ) : null}
-      {world ? (
-        <DiscussionLists topics={topics} story={story} />
-      ) : (
-        <div className="ledger">
-          <ActionGroup
-            label="Open"
-            action={
-              talk.readOnly || problem || invalid || !story || !scope ? null : (
-                <button
-                  type="button"
-                  className="text-action ledger-action"
-                  onClick={() => {
-                    const id = talk.anchor(scope);
-                    if (id === composer) {
-                      page.current
-                        ?.querySelector<HTMLTextAreaElement>(
-                          ".composer textarea",
-                        )
-                        ?.focus();
-                    } else void show(id);
-                  }}
-                >
-                  New topic
-                </button>
-              )
-            }
-          >
-            {on.length === 0 ? (
-              <Empty>No one has started a topic about this yet.</Empty>
-            ) : open.length === 0 ? (
-              <Empty>No topic here is open.</Empty>
-            ) : (
-              <ol className="ledger-rows">
-                {open.map((topic) => (
-                  <OpenTopicRow key={topic.id} topic={topic} story={story} />
-                ))}
-              </ol>
-            )}
-          </ActionGroup>
-          {closed.length > 0 && (
-            <LedgerGroup label="Resolved and archived" count={closed.length}>
-              {closed.map((topic) => (
-                <LedgerRow
-                  key={topic.id}
-                  lead={<TopicRef topic={topic} />}
-                  lines={[aboutTopic(story, topic)]}
-                  meta={`${topic.status === "resolved" ? "Resolved" : "Archived"} ${formatDate(topic.closedAt ?? topic.updatedAt)}`}
-                />
-              ))}
-            </LedgerGroup>
-          )}
-        </div>
-      )}
     </article>
   );
 }
@@ -357,124 +362,33 @@ function SubjectComposer({
   if (draft && unavailable) {
     return (
       <div className="topic-sheet">
-        <p>
-          This draft is waiting for its subject. Your question stays in this tab
-          until you discard it or reload.
+        <p className="empty">
+          What this draft is about can’t be read. Your words stay in this tab.
         </p>
         {message && <p className="turn-body">{message}</p>}
-        <button
-          type="button"
-          className="text-action discussion-discard"
-          onClick={() => talk.discardDraft(id)}
-        >
-          Discard discussion draft
-        </button>
+        <DiscardDraft id={id} />
       </div>
     );
   }
   return draft ? <DraftSheet key={id} id={id} scope={draft} /> : null;
 }
 
-/** The groups of the open-topics index, in order (DESIGN.md, Talk pages). */
-const OPEN_GROUPS = [
-  "World",
-  "Scenes",
-  "Chapters",
-  "Passages",
-  "Scratchpad",
-  "Articles",
-  "Records",
-] as const;
-
-/** The open-topics index group a topic is listed under. */
-function openGroupOf(topic: Topic): (typeof OPEN_GROUPS)[number] {
-  const { scope } = topic;
-  switch (scope.kind) {
-    case "scratchpad":
-      return "Scratchpad";
-    case "chapter":
-      return "Chapters";
-    case "world":
-      return "World";
-    case "scene":
-      return "Scenes";
-    case "passage":
-      return "Passages";
-    case "record": {
-      const ref = parseRef(scope.ref);
-      return ref.isOk() && isArticleSubject(ref.value) ? "Articles" : "Records";
-    }
-  }
-}
-
-/** All saved conversations, with scope and attribution on every row. */
-function DiscussionLists({
-  topics,
-  story,
-}: {
-  topics: readonly Topic[];
-  story: Story | null;
-}) {
-  const open = topics.filter((topic) => topic.status === "open");
-  const kept = story === null ? null : storyContradictions(story).length;
+function DiscardDraft({ id }: { id: string }) {
+  const { talk } = useServices();
   return (
-    <div className="ledger discussion-lists">
-      <p className="ledger-more">
-        <ViewLink view="contradictions">
-          Continuity · Contradictions{kept === null ? "" : ` · ${kept} kept`}
-        </ViewLink>
-        {". Resolving a discussion keeps these conflicts. "}
-        <ViewLink view="questions">Open questions</ViewLink>
-        {
-          " holds story decisions and candidate answers, separate from discussions."
-        }
-      </p>
-      {open.length === 0 ? (
-        <Empty>No discussion is open.</Empty>
-      ) : (
-        OPEN_GROUPS.map((group) => {
-          const listed = open.filter((topic) => openGroupOf(topic) === group);
-          return listed.length === 0 ? null : (
-            <LedgerGroup key={group} label={group} count={listed.length}>
-              {listed.map((topic) => (
-                <OpenTopicRow key={topic.id} topic={topic} story={story} />
-              ))}
-            </LedgerGroup>
-          );
-        })
-      )}
-      {(["resolved", "archived"] as const).map((status) => {
-        const listed = topics.filter((topic) => topic.status === status);
-        return listed.length === 0 ? null : (
-          <LedgerGroup
-            key={status}
-            label={status === "resolved" ? "Resolved" : "Archived"}
-            count={listed.length}
-          >
-            {listed.map((topic) => (
-              <LedgerRow
-                key={topic.id}
-                lead={<TopicRef topic={topic} />}
-                lines={[aboutTopic(story, topic)]}
-                meta={formatDate(topic.closedAt ?? topic.updatedAt)}
-              />
-            ))}
-          </LedgerGroup>
-        );
-      })}
-      {topics.length === 0 && (
-        <Empty>
-          Saved discussions will appear here, including resolved and archived
-          conversations.
-        </Empty>
-      )}
-    </div>
+    <button
+      type="button"
+      className="button button-ghost button-small"
+      onClick={() => talk.discardDraft(id)}
+    >
+      Discard draft
+    </button>
   );
 }
 
 // ------------------------------------------------------------- topic sheet
 
-/** A talk page: a stored topic, or one drafted with "New topic". */
+/** A discussion's page: a stored one, or one still being drafted. */
 export function TopicPage({ topicId }: { topicId: string }) {
   const { talk } = useServices();
   const views = useStore(talk.views);
@@ -489,14 +403,22 @@ export function TopicPage({ topicId }: { topicId: string }) {
   }, [talk, topicId, draft]);
 
   if (draft !== undefined && view === undefined) {
-    return <DraftSheet key={topicId} id={topicId} scope={draft} />;
+    return (
+      <article className="page-sheet topic-page">
+        <header className="page-head">
+          <h1 className="page-title">New discussion</h1>
+          <ScopeLine scope={draft} />
+        </header>
+        <DraftSheet key={topicId} id={topicId} scope={draft} />
+      </article>
+    );
   }
   if (view === undefined) {
     return missing ? (
       <div className="page-empty" role="alert">
         <p>
-          This discussion was not saved or is no longer available. Unsent drafts
-          from an earlier session are not restored.
+          This discussion was not saved or is no longer here. Unsent drafts end
+          with their session.
         </p>
         <Link to="/talk" className="ref">
           Start a discussion
@@ -507,7 +429,7 @@ export function TopicPage({ topicId }: { topicId: string }) {
         <p>{error}</p>
         <button
           type="button"
-          className="text-action"
+          className="button"
           onClick={() => void talk.open(topicId)}
         >
           Try again
@@ -519,23 +441,38 @@ export function TopicPage({ topicId }: { topicId: string }) {
 }
 
 /** The scope line at a topic's head, the scope itself a reference. */
-function ScopeLine({ scope }: { scope: TopicScope }) {
+function ScopeLine({
+  scope,
+  children,
+}: {
+  scope: TopicScope;
+  /** What else the line says, after what it is about. */
+  children?: ReactNode;
+}) {
   const { bible } = useServices();
   const current = useStore(bible.state);
   const story = current.kind === "ready" ? current.story : null;
   if (story === null) {
-    return <p className="topic-scope">{aboutLine(null, scope)}</p>;
+    return (
+      <p className="page-meta">
+        <span className="topic-scope">{aboutLine(null, scope)}</span>
+        {children}
+      </p>
+    );
   }
   const { kind, name } = scopeName(story, scope);
   return (
-    <p className="topic-scope">
-      {kind}
-      {name !== "" && (
-        <>
-          {" · "}
-          <ScopeRef story={story} scope={scope} />
-        </>
-      )}
+    <p className="page-meta">
+      <span className="topic-scope">
+        {kind}
+        {name !== "" && (
+          <>
+            {" · "}
+            <ScopeRef story={story} scope={scope} />
+          </>
+        )}
+      </span>
+      {children}
     </p>
   );
 }
@@ -615,29 +552,44 @@ function PassageQuote({ scope }: { scope: TopicScope }) {
       <blockquote className="excerpt">{scope.quote}</blockquote>
       {stale && (
         <p className="topic-stale">
-          The passage changed. This note stays with the scene. Restore the
-          passage or start a new discussion to send another message.
+          The passage has changed. Restore it or start a new discussion to go
+          on.
         </p>
       )}
     </>
   );
 }
 
-/** What the model is given for a scope, said before the composer. */
-function seesLine(scope: TopicScope): string {
+/** What the model is given for a scope, said in the composer. */
+function seesLine(scope: TopicScope, story: Story | null): string {
   switch (scope.kind) {
     case "scratchpad":
-      return "The model sees the immutable chosen excerpt above and this discussion’s saved history, including model replies and tool results. Additional automatic context: none. Edits to the pad are never reread. Choose another excerpt to start a separate thread. Ordinary discussion tools remain available.";
+      return "Sees only this excerpt and what is said here";
     case "chapter":
-      return "The model sees this chapter and its active planned and written scenes in telling order, including their prose, and this topic. Scratchpad and Trash are excluded.";
+      return "Sees this chapter with its planned and written scenes";
     case "world":
-      return "The model sees the premise, the scenes, the open questions and the contradictions, and this topic.";
+      return `Sees the premise, ${story?.scenes.length ? `${plural(story.scenes.length, "scene")}, ` : ""}questions and contradictions`;
     case "scene":
-      return "The model sees this scene, what the reader knows before it, its events and people, what it touches, and this topic.";
+      return "Sees this scene and what it touches";
     case "passage":
-      return "The model sees this passage, its scene, what the reader knows before it, what the scene touches, and this topic.";
+      return "Sees this passage, its scene and what it touches";
     case "record":
-      return "The model sees this record, its linked article prose when available, what it touches, the scenes that touch it, and this topic. Scratchpad and Trash are excluded.";
+      return "Sees this record, its article and what it touches";
+  }
+}
+
+/** What the empty composer asks for. */
+function promptFor(scope: TopicScope, started: boolean): string {
+  if (started) return "Reply";
+  switch (scope.kind) {
+    case "scratchpad":
+      return "Discuss this excerpt";
+    case "world":
+      return "Start a discussion about the world";
+    case "record":
+      return "Start a discussion about this";
+    default:
+      return `Start a discussion about this ${scope.kind}`;
   }
 }
 
@@ -646,27 +598,27 @@ function TopicTitleField({
   onChange,
   onCommit,
   readOnly,
-  autoFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
-  onCommit?: () => void;
+  onCommit: () => void;
   readOnly: boolean;
-  autoFocus?: boolean;
 }) {
   return (
-    <input
-      className="topic-title-field"
-      aria-label="Topic title"
-      placeholder="Name this topic"
+    // A textarea, so a long title wraps instead of running out of its field.
+    <textarea
+      className="page-title bare-field topic-title-field"
+      aria-label="Title"
+      placeholder="Untitled discussion"
+      rows={1}
       value={value}
       readOnly={readOnly}
-      // biome-ignore lint/a11y/noAutofocus: optional explicit title focus
-      autoFocus={autoFocus}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => onChange(event.target.value.replace(/\n+/g, " "))}
       onBlur={onCommit}
       onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.currentTarget.blur();
       }}
     />
   );
@@ -699,26 +651,17 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
   };
   const running = useStore(talk.running).get(id);
   const label = useModelLabel();
+  const sheet = useNewTurnInView(running !== undefined);
   return (
-    <div className="topic-sheet">
-      <header className="topic-head">
-        <ScopeLine scope={scope} />
+    <div className="topic-sheet" ref={sheet}>
+      <div className="topic-head">
         <PassageQuote scope={scope} />
-        <div className="topic-title-row">
-          <h2 className="sheet-title">New discussion</h2>
-          <span className="topic-status">Open</span>
-        </div>
-      </header>
-      {running ? (
+      </div>
+      {running && (
         <ol className="turns">
           <RunningTurnView id={id} turn={running} label={label} shown={0} />
         </ol>
-      ) : (
-        <p className="turns-empty">
-          No turns yet. Say what this topic should settle.
-        </p>
       )}
-      <TopicError id={id} />
       <Composer
         id={id}
         scope={scope}
@@ -727,32 +670,35 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
         }
         send={(text) => talk.start(id, firstMessageTitle(text), text, stored)}
       />
-      {!running && (
-        <button
-          type="button"
-          className="text-action discussion-discard"
-          onClick={() => talk.discardDraft(id)}
-        >
-          Discard discussion draft
-        </button>
-      )}
     </div>
   );
 }
 
-/** `Model · <profile label>` for the model set up now, if one is. */
+/** The name of the model set up now, if one is. */
 function useModelLabel(): string | null {
   const { models } = useServices();
   const profile = useStore(models.agent);
-  return profile ? `Model · ${profile.label ?? profile.name}` : null;
+  return profile ? (profile.label ?? profile.name) : null;
+}
+
+/** The composer is always in sight, so what was just sent has to come to it. */
+function useNewTurnInView(running: boolean) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const page = sheet.current?.closest(".page");
+    if (running && page) page.scrollTop = page.scrollHeight;
+  }, [running]);
+  return sheet;
 }
 
 function TopicSheet({ view }: { view: TopicView }) {
   const { talk } = useServices();
   const { topic, messages, stop } = view;
   const label = useModelLabel();
+  const itemsFor = useObjectMenu();
   const running = useStore(talk.running).get(topic.id);
   const unsent = useStore(talk.unsent).get(topic.id);
+  const sheet = useNewTurnInView(running !== undefined);
   const title = unsent?.renaming ? unsent.title : topic.title;
   const setTitle = (value: string) =>
     talk.setUnsent(topic.id, { title: value, renaming: true });
@@ -763,112 +709,89 @@ function TopicSheet({ view }: { view: TopicView }) {
       talk.setUnsent(topic.id, { title: "", renaming: false });
   };
   return (
-    <div className="topic-sheet">
-      <header className="topic-head">
-        <ScopeLine scope={topic.scope} />
-        <PassageQuote scope={topic.scope} />
-        <div className="topic-title-row">
-          {open ? (
-            <TopicTitleField
-              value={title}
-              onChange={setTitle}
-              onCommit={commit}
-              readOnly={talk.readOnly}
+    <article className="page-sheet topic-page" aria-label={topic.title}>
+      <div className="topic-sheet" ref={sheet}>
+        <header className="topic-head">
+          <div className="page-head">
+            <div className="topic-title-row">
+              {open ? (
+                <TopicTitleField
+                  value={title}
+                  onChange={setTitle}
+                  onCommit={commit}
+                  readOnly={talk.readOnly}
+                />
+              ) : (
+                <h1 className="page-title">{topic.title}</h1>
+              )}
+              {open && (
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  disabled={talk.readOnly || running !== undefined}
+                  onClick={() => void talk.setStatus(topic.id, "resolved")}
+                >
+                  Resolve
+                </button>
+              )}
+              <MenuButton
+                label="Discussion actions"
+                items={() =>
+                  itemsFor({ kind: "topic", id: topic.id }, { at: "page" })
+                }
+                disabled={talk.readOnly || running !== undefined}
+              />
+            </div>
+            <ScopeLine scope={topic.scope}>
+              <span className="topic-started">
+                {topic.startedBy.kind === "model"
+                  ? ` · Raised by ${topic.startedBy.profile}`
+                  : ""}
+                {` · ${formatDate(topic.createdAt)}`}
+              </span>
+            </ScopeLine>
+          </div>
+          <PassageQuote scope={topic.scope} />
+        </header>
+        <ol className="turns">
+          {messages.map((message) => (
+            <Turn key={message.id} topicId={topic.id} message={message} />
+          ))}
+          {running && (
+            <RunningTurnView
+              id={topic.id}
+              turn={running}
+              label={label}
+              shown={messages.length}
             />
-          ) : (
-            <h1 className="sheet-title">{topic.title}</h1>
           )}
-          <span className="topic-status">
-            {open
-              ? "Open"
-              : topic.status === "resolved"
-                ? "Resolved"
-                : "Archived"}
-          </span>
-          <StatusActions topic={topic} running={running !== undefined} />
-        </div>
-        <p className="topic-started">
-          {topic.startedBy.kind === "model"
-            ? `Raised by the model (${topic.startedBy.profile})`
-            : "Started by you"}{" "}
-          on {formatDate(topic.createdAt)}.
-        </p>
-      </header>
-      <ol className="turns">
-        {messages.map((message) => (
-          <Turn key={message.id} topicId={topic.id} message={message} />
-        ))}
-        {running && (
-          <RunningTurnView
+          {!running && stop && <StoppedTurn id={topic.id} stop={stop} />}
+        </ol>
+        {open ? (
+          <Composer
             id={topic.id}
-            turn={running}
-            label={label}
-            shown={messages.length}
+            scope={topic.scope}
+            send={(text) => talk.send(topic.id, text)}
           />
+        ) : (
+          <div className="topic-closed">
+            <TopicError id={topic.id} />
+            <p>
+              {topic.status === "resolved" ? "Resolved" : "Archived"}{" "}
+              {formatDate(topic.closedAt ?? topic.updatedAt)}
+              <button
+                type="button"
+                className="button"
+                disabled={talk.readOnly}
+                onClick={() => void talk.setStatus(topic.id, "open")}
+              >
+                Reopen
+              </button>
+            </p>
+          </div>
         )}
-        {!running && stop && <StoppedTurn id={topic.id} stop={stop} />}
-      </ol>
-      <TopicError id={topic.id} />
-      {open ? (
-        <Composer
-          id={topic.id}
-          scope={topic.scope}
-          send={(text) => talk.send(topic.id, text)}
-        />
-      ) : (
-        <p className="topic-closed">
-          {topic.status === "resolved" ? "Resolved" : "Archived"} on{" "}
-          {formatDate(topic.closedAt ?? topic.updatedAt)}.{" "}
-          <button
-            type="button"
-            className="text-action"
-            disabled={talk.readOnly}
-            onClick={() => void talk.setStatus(topic.id, "open")}
-          >
-            Reopen
-          </button>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function StatusActions({ topic, running }: { topic: Topic; running: boolean }) {
-  const { talk } = useServices();
-  const disabled = talk.readOnly || running;
-  if (topic.status !== "open") {
-    return (
-      <span className="topic-actions">
-        <button
-          type="button"
-          className="text-action"
-          disabled={disabled}
-          onClick={() => void talk.setStatus(topic.id, "open")}
-        >
-          Reopen
-        </button>
-      </span>
-    );
-  }
-  return (
-    <span className="topic-actions">
-      <button
-        type="button"
-        className="text-action"
-        disabled={disabled}
-        onClick={() => void talk.setStatus(topic.id, "resolved")}
-      >
-        Resolve
-      </button>
-      <button
-        type="button"
-        className="text-action"
-        disabled={disabled}
-        onClick={() => void talk.setStatus(topic.id, "archived")}
-      >
-        Archive
-      </button>
-    </span>
+      </div>
+    </article>
   );
 }
 
@@ -934,7 +857,7 @@ function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
           {requested && (
             <button
               type="button"
-              className="text-action"
+              className="text-action turn-request"
               aria-expanded={open}
               onClick={() =>
                 talk.showSlip(
@@ -950,8 +873,8 @@ function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
         <TalkBody text={message.body} />
         {message.endedByRemoval && (
           <p className="notice">
-            The edit removed material from this discussion. The turn ended here.
-            Check the tool results below before continuing.
+            The edit removed material from this discussion, so the turn ended
+            here. Check the tool results below.
           </p>
         )}
         <ToolCalls calls={message.calls} />
@@ -971,8 +894,7 @@ function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
 /**
  * The gloss column's one note on a topic sheet: the agent slip, beside the
  * turn it explains on a leader, or beside the composer for the next turn.
- * At 860px and below it follows its turn (or comes before the composer)
- * under a hairline instead (DESIGN.md, Topics).
+ * In a narrower pane it follows its turn, or comes before the composer.
  */
 function SlipHost({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1177,7 +1099,7 @@ export function NextTurnAction({
       className={className}
       aria-expanded={shown && !closed}
       disabled={closed}
-      title={closed ? "Reopen this topic to talk in it." : undefined}
+      title={closed ? "Reopen this discussion first." : "What the model sees"}
       onClick={() => talk.showSlip(id, shown ? null : { kind: "next" })}
     >
       {edited ? "Context · edited" : "Context"}
@@ -1216,7 +1138,7 @@ function RunningTurnView({
             <span className="turn-author">{label ?? "Model"}</span>
             <button
               type="button"
-              className="text-action"
+              className="button button-small"
               onClick={() => talk.stop(id)}
             >
               Stop
@@ -1300,7 +1222,10 @@ function Composer({
   autoFocus?: boolean;
   send: (text: string) => Promise<boolean>;
 }) {
-  const { talk, models, workspace } = useServices();
+  const { talk, models, bible, workspace } = useServices();
+  const current = useStore(bible.state);
+  const story = current.kind === "ready" ? current.story : null;
+  const failed = useStore(talk.errors).has(id);
   const paneId = use(PaneIdContext);
   const profile = useStore(models.agent);
   const needsModel = profile === null;
@@ -1324,7 +1249,6 @@ function Composer({
         paneId,
       );
   };
-  const field = useId();
   const edits =
     next?.kind === "ready" ? nextTurnEdits(next.base, next.draft) : null;
   const blocked = talk.readOnly
@@ -1334,16 +1258,25 @@ function Composer({
       : pending
         ? "Try the saved turn again before sending a new message."
         : text.trim() === ""
-          ? "Write something to send."
+          ? "Write something first."
           : edits?.isErr()
             ? "Fix the next turn's request first."
             : null;
+  // Only once there is something to lose: words, a chosen excerpt, or edits.
+  const discards =
+    view === undefined &&
+    (text !== "" ||
+      failed ||
+      scope.kind === "passage" ||
+      scope.kind === "scratchpad" ||
+      nextEdited(next));
   // The talk service clears what is sent, and keeps what wasn't taken.
   const submit = async () => {
     if (!blocked) await send(text);
   };
   return (
     <div className="composer-entry">
+      <TopicError id={id} />
       {scope.kind === "scratchpad" && (
         <div className="process-preview scratchpad-history">
           <p>
@@ -1355,11 +1288,7 @@ function Composer({
                 : "Not set up"}{" "}
             · {profile?.label ?? profile?.name ?? "Agent & Talk"}
           </p>
-          <p>
-            {view
-              ? "Replies keep the original excerpt. The saved conversation below accompanies subsequent sends."
-              : "This fresh discussion has no earlier conversation. Review the chosen text above before Send."}
-          </p>
+          {!view && <p>There is no earlier conversation.</p>}
           <details>
             <summary>History accompanying sends</summary>
             <pre>
@@ -1370,54 +1299,45 @@ function Composer({
       )}
       {slipShown && <NextSlip id={id} next={next} />}
       <form
-        className="composer"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            void submit();
+          }
+        }}
       >
-        <p className="composer-sees">
-          {seesLine(scope)}{" "}
+        <ComposerBox
+          label={promptFor(scope, view !== undefined)}
+          value={text}
+          autoFocus={autoFocus}
+          readOnly={talk.readOnly}
+          onChange={setText}
+          send="Send"
+          blocked={blocked}
+          shortcut={keys("⌘↩", "Ctrl+Enter")}
+          ariaShortcut="Control+Enter Meta+Enter"
+          actions={discards && !running && <DiscardDraft id={id} />}
+        >
+          <span className="composer-sees">{seesLine(scope, story)}</span>
           {needsModel && !talk.readOnly ? (
             <Link
-              className="text-action"
+              className="button button-ghost button-small"
               to="/settings"
               search={{ section: "defaults" }}
             >
               Set up Agent &amp; Talk
             </Link>
           ) : (
-            <NextTurnAction id={id} className="text-action" />
+            <NextTurnAction
+              id={id}
+              className="button button-ghost button-small"
+            />
           )}
-        </p>
-        <label htmlFor={field} className="visually-hidden">
-          Your message
-        </label>
-        <textarea
-          id={field}
-          value={text}
-          // biome-ignore lint/a11y/noAutofocus: first-message action focuses its composer
-          autoFocus={autoFocus}
-          readOnly={talk.readOnly}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <div className="composer-actions">
-          <button
-            type="submit"
-            className="button button-primary"
-            disabled={blocked !== null}
-            title={blocked ?? "Send (Ctrl+Enter)"}
-            aria-keyshortcuts="Control+Enter Meta+Enter"
-          >
-            Send
-          </button>
-        </div>
+        </ComposerBox>
       </form>
     </div>
   );

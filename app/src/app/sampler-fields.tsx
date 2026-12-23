@@ -71,36 +71,53 @@ export function SamplerFields({
 }) {
   const id = useId();
   const values = split(base);
+  const temperature = draft.temperature ?? values.temperature;
+  const warmth = Number(temperature);
   return (
     <>
-      <div className="settings-field">
-        <label className="settings-label" htmlFor={`${id}temp`}>
-          Temperature
-        </label>
-        <input
-          id={`${id}temp`}
-          inputMode="decimal"
-          value={draft.temperature ?? values.temperature}
-          placeholder="Server default"
-          onChange={(e) => change({ temperature: e.target.value })}
-        />
+      <div className="settings-line">
+        <label htmlFor={`${id}temp`}>Temperature</label>
+        <div className="settings-slider">
+          <input
+            type="range"
+            aria-label="Temperature, from 0 to 2"
+            min="0"
+            max="2"
+            step="0.05"
+            // The middle, dimmed, while the server decides.
+            value={
+              temperature.trim() === "" || !Number.isFinite(warmth)
+                ? 1
+                : Math.min(2, Math.max(0, warmth))
+            }
+            data-unset={temperature.trim() === "" ? "" : undefined}
+            onChange={(e) => change({ temperature: e.target.value })}
+          />
+          <input
+            id={`${id}temp`}
+            inputMode="decimal"
+            value={temperature}
+            placeholder="Default"
+            onChange={(e) => change({ temperature: e.target.value })}
+          />
+        </div>
       </div>
-      <details className="settings-wide settings-parameters">
+      <details className="settings-parameters">
         <summary>Additional parameters</summary>
-        <label className="settings-label" htmlFor={`${id}extra`}>
-          Sampler JSON
-        </label>
-        <textarea
-          id={`${id}extra`}
-          className="settings-code"
-          rows={5}
-          spellCheck={false}
-          value={draft.extra ?? values.extra}
-          onChange={(e) => change({ extra: e.target.value })}
-        />
-        <span className="settings-hint">
-          Extra fields sent with each request, such as top_p or min_p.
-        </span>
+        <div className="field">
+          <label htmlFor={`${id}extra`}>Sampler JSON</label>
+          <textarea
+            id={`${id}extra`}
+            className="settings-code"
+            rows={5}
+            spellCheck={false}
+            value={draft.extra ?? values.extra}
+            onChange={(e) => change({ extra: e.target.value })}
+          />
+          <span className="field-hint">
+            Sent with each request, such as top_p or min_p.
+          </span>
+        </div>
       </details>
     </>
   );

@@ -77,7 +77,7 @@ function button(label: string) {
   return found;
 }
 async function confirm() {
-  await act(async () => button("Create separate world").click());
+  await act(async () => button("Create world").click());
 }
 async function rename(name: string) {
   const field =
@@ -224,22 +224,15 @@ test("validated inventory and editable name precede allocation; cancellation cha
     [...(container?.querySelectorAll("dt") ?? [])].map((e) => e.textContent),
   ).toEqual([
     "Documents",
-    "Legacy world entries",
-    "Annotations",
-    "Generation requests",
-    "Document snapshots",
     "Legacy outlines",
     "Legacy timelines",
     "Story records",
-    "Agent records",
-    "Discussion records",
-    "Story tree records",
   ]);
   expect(
     [...(container?.querySelectorAll("dd") ?? [])].map((e) =>
       Number(e.textContent),
     ),
-  ).toEqual([3, 0, 0, 0, 0, 1, 1, 50, 0, 0, 0]);
+  ).toEqual([3, 1, 1, 50]);
   const field =
     container?.querySelector<HTMLInputElement>("#import-world-name");
   expect(field?.value).toBe("Harbor");
@@ -264,7 +257,7 @@ test("form submission imports the exact preview with a trimmed name and refuses 
   await pick(JSON.stringify(lighthouse));
   await until(() => !!container?.querySelector("form"));
   await rename("   ");
-  expect(button("Create separate world").disabled).toBe(true);
+  expect(button("Create world").disabled).toBe(true);
   await act(async () =>
     container
       ?.querySelector("form")

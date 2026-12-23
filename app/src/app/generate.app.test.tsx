@@ -662,17 +662,17 @@ test("with no model set up, Generate next leads to the model settings, which sto
   await render(keyValue);
   await caretInP2();
   await click(query(".inline-generate-next"));
-  await until(() => query(".settings") !== null, "the model settings");
+  await until(() => query(".settings-sheet") !== null, "the model settings");
   expect(query(".notices")?.textContent).toContain(
     "Set up the model this world generates with first.",
   );
 
   const field = (label: string) =>
     [
-      ...(container?.querySelectorAll<HTMLLabelElement>(".settings-field") ??
+      ...(container?.querySelectorAll<HTMLElement>(".provider-dialog .field") ??
         []),
     ]
-      .find((f) => f.querySelector(".settings-label")?.textContent === label)
+      .find((f) => f.querySelector("label")?.textContent === label)
       ?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         "input, textarea",
       );
@@ -681,7 +681,9 @@ test("with no model set up, Generate next leads to the model settings, which sto
   expect(key.type).toBe("password");
   await type(field("Base URL") as HTMLInputElement, "not a url");
   await click(button("Save", ".provider-dialog"));
-  expect(query(".settings [role=alert]")?.textContent).toContain("isn't a URL");
+  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+    "isn't a URL",
+  );
 
   await type(field("Name") as HTMLInputElement, "Stub");
   await type(field("Base URL") as HTMLInputElement, `${PROFILE.baseUrl}/`);
@@ -716,14 +718,15 @@ test("with no model set up, Generate next leads to the model settings, which sto
   // Through the app's server, the key is the server's: none is kept here.
   await click(query(".provider-list button"));
   const through = [
-    ...(container?.querySelectorAll<HTMLLabelElement>(
-      ".settings-switch label",
-    ) ?? []),
+    ...(container?.querySelectorAll<HTMLLabelElement>(".segmented label") ??
+      []),
   ].find((label) => label.textContent === "Through this app's server");
   await click(through?.querySelector("input") ?? null);
   expect((field("API key") as HTMLInputElement).disabled).toBe(true);
   await click(button("Save", ".provider-dialog"));
-  expect(query(".settings [role=alert]")?.textContent).toContain("https://");
+  expect(query(".provider-dialog [role=alert]")?.textContent).toContain(
+    "https://",
+  );
   await type(field("Base URL") as HTMLInputElement, "https://llm.example/v1");
   await click(button("Save", ".provider-dialog"));
   expect(query(".settings-outcome")?.textContent).toBe("Saved for this world.");
@@ -792,7 +795,7 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
       ...(container?.querySelectorAll<HTMLAnchorElement>(".rail-foot a") ?? []),
     ].find((link) => link.textContent === "Settings") ?? null,
   );
-  await until(() => query(".settings") !== null, "the model settings");
+  await until(() => query(".settings-sheet") !== null, "the model settings");
   await click(query(".provider-list button"));
   // Each Settings sheet prefixes its own IDs.
   const input = (id: string) =>

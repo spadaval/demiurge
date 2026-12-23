@@ -50,6 +50,7 @@ export function StoryTreeLayout({
       className="story-tree"
       aria-label={label}
       data-view={map === null ? "text" : view}
+      data-alone={map === null ? "" : undefined}
     >
       {map !== null && (
         // biome-ignore lint/a11y/useSemanticElements: two views of one page, not a form's fieldset

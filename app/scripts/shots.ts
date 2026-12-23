@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
+import { seedTree } from "./story-tree-seed";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -26,6 +27,10 @@ if (!folder) {
   console.error("Name a folder: bun scripts/shots.ts <folder>");
   process.exit(2);
 }
+/** A backup for the import page to show. */
+const WORLD_FILE = await Bun.file(
+  new URL("../src/storage/fixtures/lighthouse-v3.json", import.meta.url),
+).text();
 const [width = 1440, height = 900] = values.size.split("x").map(Number);
 
 interface Shot {
@@ -35,6 +40,10 @@ interface Shot {
   readonly query?: string;
   /** Opens a new, empty world of this browser's own instead of the demo. */
   readonly empty?: true;
+  /** JavaScript that fills an empty world before its page is loaded again. */
+  readonly seed?: string;
+  /** Another page of the app, by its query: the import page. */
+  readonly bare?: string;
   /** JavaScript run in the page before the shot; may be async. */
   readonly act?: string;
 }
@@ -42,6 +51,23 @@ interface Shot {
 /** Clicks the first visible control whose text or label matches. */
 const press = (label: string, event = "click") =>
   `await press(${JSON.stringify(label)}, ${JSON.stringify(event)});`;
+
+/** Opens the menu of the last step of a story tree. */
+const NODE_MENU = `const more = [...document.querySelectorAll(".tree-node[data-last] [aria-haspopup=menu]")].at(-1); more.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 300)); more.click(); await new Promise((r) => setTimeout(r, 200));`;
+
+/** Types into the first field that matches. */
+const typeIn = (selector: string, text: string) =>
+  `await typeIn(${JSON.stringify(selector)}, ${JSON.stringify(text)});`;
+
+const TREE = seedTree("t", [
+  { id: "a", parent: null },
+  { id: "b", parent: "a" },
+  { id: "c", parent: "a" },
+  { id: "d", parent: "b" },
+  { id: "e", parent: "b" },
+  { id: "f", parent: "d" },
+  { id: "g", parent: "c" },
+]);
 
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
@@ -210,6 +236,99 @@ const SHOTS: readonly Shot[] = [
     empty: true,
     act: `const b = document.querySelector("#sidebar-trees button"); b?.click();`,
   },
+  {
+    name: "tree-own",
+    at: "/overview",
+    empty: true,
+    act: `const b = document.querySelector("#sidebar-trees button"); b?.click(); ${press("Write it yourself")}`,
+  },
+  { name: "tree-nodes", at: "/tree/t", empty: true, seed: TREE },
+  {
+    name: "tree-menu",
+    at: "/tree/t",
+    empty: true,
+    seed: TREE,
+    act: NODE_MENU,
+  },
+  {
+    name: "tree-edit",
+    at: "/tree/t",
+    empty: true,
+    seed: TREE,
+    act: `${NODE_MENU} ${press("Edit")}`,
+  },
+  {
+    name: "tree-again",
+    at: "/tree/t",
+    empty: true,
+    seed: TREE,
+    act: press("Regenerate"),
+  },
+  {
+    name: "tree-map",
+    at: "/tree/t",
+    empty: true,
+    seed: TREE,
+    act: `${press("Tree")} ${press("Show the whole tree")}`,
+  },
+  { name: "discussion", at: "/topic/demo-age" },
+  { name: "discussion-raised", at: "/topic/demo-undertow" },
+  {
+    name: "discussion-typed",
+    at: "/topic/demo-age",
+    act: typeIn(
+      ".composer textarea",
+      "Then the archive entry is wrong, and she was forty when the door closed. What else would have to change?",
+    ),
+  },
+  { name: "discussion-context", at: "/topic/demo-age", act: press("Context") },
+  {
+    name: "topics-typed",
+    at: "/topics",
+    act: typeIn(".composer textarea", "Who sealed the archive, and why?"),
+  },
+  {
+    name: "topics-menu",
+    at: "/topics",
+    act: `document.querySelector(".topic-row [aria-haspopup=menu]").click();`,
+  },
+  {
+    name: "tree-end",
+    at: "/tree/t",
+    empty: true,
+    seed: TREE,
+    act: `[...document.querySelectorAll(".composer")].at(-1).scrollIntoView({ block: "end" });`,
+  },
+  { name: "topics-empty", at: "/topics", empty: true },
+  {
+    name: "topics-scene",
+    at: "/talk?about=scene%3Ascene-4-2",
+  },
+  { name: "settings-file", at: "/settings?section=file" },
+  { name: "settings-role", at: "/settings?section=writing" },
+  {
+    name: "settings-role-changed",
+    at: "/settings?section=defaults",
+    act: typeIn("[data-section=defaults] input[inputmode=decimal]", "0.8"),
+  },
+  {
+    name: "settings-provider",
+    at: "/settings",
+    act: press("Edit Demo model"),
+  },
+  { name: "settings-add", at: "/settings", act: press("Add provider") },
+  {
+    name: "settings-picker",
+    at: "/settings",
+    act: `document.querySelector(".model-picker")?.click();`,
+  },
+  { name: "import", at: "", bare: "import" },
+  {
+    name: "import-preview",
+    at: "",
+    bare: "import",
+    act: `const input = document.querySelector("input[type=file]"); const files = new DataTransfer(); files.items.add(new File([${JSON.stringify(WORLD_FILE)}], "The Lighthouse.json")); input.files = files.files; input.dispatchEvent(new Event("change", { bubbles: true }));`,
+  },
   { name: "find", at: "/overview", act: press("Find") },
   {
     name: "find-results",
@@ -231,6 +350,13 @@ const type = (field, text) => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const visible = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+const typeIn = async (selector, text) => {
+  const field = document.querySelector(selector);
+  if (!field) throw new Error("No field: " + selector);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.focus();
+};
 const press = async (label, kind) => {
   for (let i = 0; i < 40; i++) {
     const all = [...document.querySelectorAll("button,a,summary,[role=button],[role=treeitem],[role^=menuitem]")].filter((el) => visible(el) && !el.disabled);
@@ -256,18 +382,36 @@ const server = serveApp();
 let failed = false;
 
 async function take({ page }: Chrome, shot: Shot) {
-  const url = `http://127.0.0.1:${server.port}/${shot.empty ? "" : `?demo${shot.query ?? ""}`}#${shot.at}`;
+  const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
+  const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
   await page.send("Page.navigate", { url: "about:blank" });
   await page.send("Page.navigate", { url });
-  await page.until(
-    `document.querySelector(".workspace .pane") !== null`,
-    `${shot.name} to open`,
-  );
+  const open = () =>
+    page.until(
+      `document.querySelector("${shot.bare ? "main h1" : ".workspace .pane"}") !== null`,
+      `${shot.name} to open`,
+    );
+  await open();
+  if (shot.seed) {
+    await page.until(
+      `new URLSearchParams(location.search).has("world")`,
+      "a world to fill",
+    );
+    await page.evaluate(shot.seed);
+    await page.evaluate("location.reload()");
+    await sleep(500);
+    await open();
+  }
   await page.evaluate("document.fonts.ready.then(() => true)");
   await sleep(shot.query?.includes("generate") ? 2500 : 500);
   if (shot.act)
     await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
   await sleep(250);
+  // Nothing should reach below the window: a focused field would drag the
+  // whole app up with it.
+  const lifted = await page.evaluate("document.documentElement.scrollTop");
+  if (typeof lifted === "number" && lifted > 0 && !shot.bare)
+    throw new Error(`the whole app scrolled up ${lifted}px`);
   const wide = await page.evaluate(
     "document.documentElement.scrollWidth - document.documentElement.clientWidth",
   );
