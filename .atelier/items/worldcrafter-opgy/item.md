@@ -7,7 +7,6 @@ status: in_review
 mission: null
 labels:
 - decision
-- needs-human
 priority: medium
 blocked_by: []
 implementers:
