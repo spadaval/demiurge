@@ -83,6 +83,11 @@ Considered: a separate ID for each device's undo. History would then show the ch
 1. **Which texts a conflict lists.** The plan said a new clash adds the server's text and takes out the agreed text if it is listed. That loses a text: A lands one, B lists it but its push is refused because C has landed its own, and on B's retry A's text leaves the list though neither B nor C replaced it with it in view. The rule now: for each part, the text in place and the listed texts are one set, and the two devices' sets are merged three ways.
 2. **Records kept after a deletion.** The plan compared three states. When a device keeps a record another deleted, the agreed state forgets the record. If a second device keeps it too, an old paragraph the first never touched goes on top of the second's edit, which is listed as a clash. Nothing is lost, but the writer sees stale text in place and a conflict for a paragraph nobody disputed. The rule now: a device remembers, for each record it kept, the last text it had in common with the server.
 
+The checks the reviewers asked for then found two more faults, fixed before the merge and reviewed by Grok 4.6:
+
+3. **One alternative kept for being in use.** A device that had only chosen an alternative another device deleted put its old text over a third device's edit of it. The memory of rule 2 now covers a single alternative as well as a whole record.
+4. **A dismissed conflict came back** when the listed text had been typed in place, or when it was about an alternative whose passage was then deleted. Whether a list has changed is now judged without the text in place.
+
 Both choices the planner made on purpose held: an open conflict is updated on a retry and never dropped and worked out again, and a restore is recorded as differences and merged like other changes.
 
 Still open, for worldcrafter-tpzx (review finding `1-lkfs.3` of worldcrafter-dpeh): a device that undoes a deletion it has already synced gets its old paragraphs in place, with the other device's edits listed. Remembering what this device itself deleted would avoid that.

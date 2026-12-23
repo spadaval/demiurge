@@ -1,6 +1,6 @@
 # What the code allows
 
-Read on 2026-12-23 at master `53726257`, worldcrafter-psh6 at `d643f869` and worldcrafter-cphx at `cec2af41`, before either merged. The lead checked the storage, sync and worker claims against master once worldcrafter-psh6 landed (no difference in those files), and keeps this current. worldcrafter-jy7w is on master at `b58d999c`: the protocol and tables it settled are in `docs/rebuild/sync.md`, which now wins over the sketch below.
+Read on 2026-12-23 at master `53726257`, worldcrafter-psh6 at `d643f869` and worldcrafter-cphx at `cec2af41`, before either merged. The lead checked the storage, sync and worker claims against master once worldcrafter-psh6 landed (no difference in those files), and keeps this current. The rule for combining is on master in `app/src/sync/combine/` since worldcrafter-dpeh (`c1369755`), tried on three simulated devices, and where it differs from this page the code and its tests win. worldcrafter-jy7w is on master at `b58d999c`: the protocol and tables it settled are in `docs/rebuild/sync.md`, which now wins over the sketch below.
 
 ## The shape
 
@@ -42,7 +42,7 @@ Each part has at most one open conflict, which lists the other texts. For each p
 
 **Agreed state.** Combining compares three states: the server's at the agreed revision, the server's now, and the local one. Sync keeps the first as its own copy of the records, written in the same transaction that moves the agreed revision. That costs the size of the current records, which is small beside the log. The records of a push need not be kept until its answer is known: if it landed, the agreed state is worked out from the entries sent.
 
-Three states are not enough once a deletion is outlived (decision 12). When this device keeps a record another device deleted, the agreed state no longer holds it. So the device also keeps, for each such record, the last text it had in common with the server (`outlived`), written in the same transaction. Without it, a paragraph this device never touched goes on top of another device's edit of it, and that edit is only listed.
+Three states are not enough once a deletion is outlived (decision 12). When this device keeps a record another device deleted, the agreed state no longer holds it. So the device also keeps, for each such record, the last text it had in common with the server (`outlived`), written in the same transaction. Without it, a paragraph this device never touched goes on top of another device's edit of it, and that edit is only listed. The same holds for one alternative of a passage that another device deleted and this device kept only because it was the one in use, so `outlived` can have entries for records the server still holds. An entry goes when this device no longer has the record or alternative, or the agreed state has it again (`stillHeld` in `app/src/sync/combine/merge.ts`).
 
 `rebase` takes the entries that arrived, in order, and not only the server's records at the end, because it needs what a record said when it was deleted. A pull that sent records without their entries would not do.
 
