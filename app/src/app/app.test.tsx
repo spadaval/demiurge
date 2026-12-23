@@ -306,7 +306,7 @@ for (const modifier of ["ctrlKey", "metaKey"]) {
     });
     expect(
       view.querySelector<HTMLElement>(
-        '.pane[data-focused="true"] [data-section="file"]',
+        '.settings-dialog[open] [data-section="file"]',
       )?.hidden,
     ).toBe(false);
   });

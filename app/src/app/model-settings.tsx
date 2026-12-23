@@ -38,7 +38,6 @@ import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import {
-  hasSamplerDraft,
   type SamplerDraft,
   SamplerFields,
   samplerText,
@@ -76,27 +75,29 @@ function useFeedback() {
 
 function Actions({
   feedback,
+  save = false,
   test,
-  warning,
   extra,
 }: {
   feedback: ReturnType<typeof useFeedback>;
+  /** For a form whose changes wait for Save. */
+  save?: boolean;
   test?: () => void;
-  warning?: string;
   extra?: React.ReactNode;
 }) {
   const { workspace } = useServices();
   const { message, testing } = feedback;
   return (
     <div className="settings-actions">
-      {warning && <p className="settings-hint">{warning}</p>}
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={workspace.readOnly}
-      >
-        Save
-      </button>
+      {save && (
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={workspace.readOnly}
+        >
+          Save
+        </button>
+      )}
       {test && (
         <button
           type="button"
@@ -375,6 +376,7 @@ function ProviderEditor({
           </p>
         )}
         <Actions
+          save
           feedback={feedback}
           test={() => {
             reset();
@@ -424,136 +426,124 @@ export function RoleSettings({
   const settings = catalog.roles[role];
   const id = useId();
   const agent = role === "agent";
-  const [selected, setSelected] = useState<{
-    provider: string;
-    model: string;
-  } | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, ModelDraft>>({});
+  // Every change is saved as it is made. What was typed is also kept here
+  // until its field is left, so a half-typed value can stand while it isn't
+  // valid, and saving never rewrites the text under the caret.
+  const [draft, setDraft] = useState<ModelDraft>({});
   const [instructions, setInstructions] = useState<string>();
   const [limit, setLimit] = useState<string>();
-  const [resetOverrides, setResetOverrides] = useState(false);
+  /** The writer has left what they typed, so what is wrong can be said. */
+  const [left, setLeft] = useState(false);
   const feedback = useFeedback();
   const active = activeModel(settings);
-  const provider = catalog.providers.find(
-    (p) => p.name === (selected?.provider ?? active?.provider),
-  );
-  const override = selected ? selected.model : (active?.model ?? "");
-  const selectedId = override || provider?.model || "";
-  const missing =
-    !!selected?.provider &&
-    (!provider || !modelIds(provider).includes(selectedId));
+  const provider = catalog.providers.find((p) => p.name === active?.provider);
+  const override = active?.model ?? "";
   const option = provider
     ? (settings.models.find((m) => m.provider === provider.name) ??
       initialModel(provider.name))
     : undefined;
   const profile = provider ? resolveProfile(catalog, role, option) : null;
-  const draft = provider ? (drafts[provider.name] ?? {}) : {};
   const base = formOf(profile);
-  const form = { ...base, model: selectedId, ...draft };
+  const form = {
+    ...base,
+    model: override || provider?.model || "",
+    ...draft,
+  };
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
-  const changedModels = Object.entries(drafts).filter(([name, modelDraft]) => {
-    const item = catalog.providers.find((p) => p.name === name);
-    if (!item) return false;
-    const itemOption =
-      settings.models.find((m) => m.provider === item.name) ??
-      initialModel(item.name);
-    const itemBase = formOf(resolveProfile(catalog, role, itemOption));
-    return (
-      (modelDraft.layout !== undefined &&
-        modelDraft.layout !== itemBase.layout) ||
-      (modelDraft.contextTokens !== undefined &&
-        modelDraft.contextTokens !== itemBase.contextTokens) ||
-      hasSamplerDraft(itemBase.sampler, modelDraft)
+  const validate = (next: ModelDraft) =>
+    samplerText(base.sampler, next).andThen((sampler) =>
+      profileFromForm({ ...form, ...next, sampler }, profile),
     );
-  });
-  const hasUnsaved =
-    !workspace.readOnly &&
-    (changedModels.length > 0 ||
-      (selected !== null &&
-        (missing ||
-          provider?.name !== active?.provider ||
-          override !== (active?.model ?? ""))) ||
-      (instructions !== undefined &&
-        instructions !== (defaults?.systemPrompt ?? settings.guidance)) ||
-      (agent &&
-        limit !== undefined &&
-        limit !== String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS)) ||
-      resetOverrides);
+  const checked = provider ? validate(draft) : null;
+  const problem =
+    agent && !isMaxSteps(Number(steps))
+      ? "The step limit must be a whole number from 1 to 100."
+      : checked?.isErr()
+        ? checked.error
+        : null;
   useReloadGuard(
-    hasUnsaved
-      ? "Save or discard your unsaved Settings changes before reloading this tab."
+    problem !== null && !workspace.readOnly
+      ? "Fix the Settings field that isn't saved before reloading this tab."
       : null,
   );
+  const [, redraw] = useState(0);
+  const saved = (result: Result<unknown, string>) => {
+    feedback.report(result.isErr() ? `Not saved. ${result.error}` : "", true);
+    // Talk's defaults are read as this renders, not subscribed to.
+    redraw((n) => n + 1);
+  };
+
   function change(patch: ModelDraft) {
-    if (provider)
-      setDrafts({ ...drafts, [provider.name]: { ...draft, ...patch } });
-    feedback.report();
-  }
-  function validate() {
-    return samplerText(base.sampler, draft).andThen((sampler) =>
-      profileFromForm({ ...form, sampler }, profile),
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    setLeft(false);
+    const result = validate(next);
+    if (!provider || result.isErr()) return feedback.report();
+    const model = assignment(provider.name, result.value);
+    if (!override) delete model.model;
+    saved(
+      models.providers.save(
+        selectModel(catalog, role, model, settings.guidance),
+      ),
     );
   }
-  function save() {
-    if (missing)
-      return feedback.report(
-        "This model was removed. Choose another model or discard changes.",
-        true,
+  function select(name: string, model: string) {
+    setDraft({});
+    const next = catalog.providers.find((p) => p.name === name);
+    if (!next)
+      return saved(
+        models.providers.save({
+          ...catalog,
+          roles: { ...catalog.roles, [role]: { ...settings, disabled: true } },
+        }),
       );
-    if (agent && !isMaxSteps(Number(steps))) {
-      if (!expanded) expand(true);
-      return feedback.report(
-        "The step limit must be a whole number from 1 to 100.",
-        true,
-      );
-    }
-    let next = catalog;
-    if (provider) {
-      const result = validate();
-      if (result.isErr()) {
-        if (!expanded) expand(true);
-        return feedback.report(result.error, true);
-      }
-      const model = assignment(provider.name, result.value);
-      if (!override) delete model.model;
-      next = selectModel(catalog, role, model, agent ? "" : prompt);
-    } else {
-      next = {
-        ...catalog,
-        roles: {
-          ...catalog.roles,
-          [role]: {
-            ...settings,
-            ...(agent ? {} : { guidance: prompt }),
-            ...(selected?.provider === "" ? { disabled: true } : {}),
-          },
-        },
-      };
-    }
-    const saved = models.providers.save(next);
-    if (saved.isErr()) return feedback.report(saved.error, true);
-    if (
-      agent &&
-      (instructions !== undefined || limit !== undefined || resetOverrides)
-    ) {
-      const stored = talk.defaults.save(settings.name, "plan", {
-        ...(resetOverrides ? { model: null, sampler: {} } : {}),
-        ...(instructions !== undefined ? { systemPrompt: prompt } : {}),
-        ...(limit !== undefined ? { maxSteps: Number(steps) } : {}),
-      });
-      if (stored.isErr())
-        return feedback.report(`Model saved. ${stored.error}`, true);
-    }
-    setSelected(null);
-    // Switching back before Save restores the draft. Saving commits only
-    // the selected provider (or Off) and finishes the whole role edit.
-    setDrafts({});
+    const known =
+      settings.models.find((m) => m.provider === name) ?? initialModel(name);
+    const { model: _, ...rest } = known;
+    saved(
+      models.providers.save(
+        selectModel(
+          catalog,
+          role,
+          model ? { ...rest, model } : rest,
+          settings.guidance,
+        ),
+      ),
+    );
+  }
+  /** Talk's defaults go by the role's name, which must be stored as well. */
+  const saveDefaults = (change: Parameters<typeof talk.defaults.save>[2]) =>
+    models.providers
+      .save(catalog)
+      .andThen(() => talk.defaults.save(settings.name, "plan", change));
+  function instruct(text: string) {
+    setInstructions(text);
+    saved(
+      agent
+        ? saveDefaults({ systemPrompt: text })
+        : models.providers.save({
+            ...catalog,
+            roles: {
+              ...catalog.roles,
+              [role]: { ...settings, guidance: text },
+            },
+          }),
+    );
+  }
+  function setSteps(text: string) {
+    setLimit(text);
+    setLeft(false);
+    if (!isMaxSteps(Number(text))) return feedback.report();
+    saved(saveDefaults({ maxSteps: Number(text) }));
+  }
+  function leave() {
+    setLeft(true);
+    if (problem !== null) return;
+    setDraft({});
     setInstructions(undefined);
-    setResetOverrides(false);
     setLimit(undefined);
-    feedback.report("Saved for this world.");
   }
   return (
     <form
@@ -561,10 +551,8 @@ export function RoleSettings({
       data-section={section}
       aria-label={labels[role]}
       noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
+      onBlur={leave}
+      onSubmit={(event) => event.preventDefault()}
     >
       <div className="role-row">
         <button
@@ -578,7 +566,9 @@ export function RoleSettings({
           <span>
             <strong>
               {labels[role]}
-              {hasUnsaved && <small className="unsaved"> Unsaved</small>}
+              {problem !== null && left && (
+                <small className="unsaved"> Not saved</small>
+              )}
             </strong>
             <small>{descriptions[role]}</small>
           </span>
@@ -591,22 +581,13 @@ export function RoleSettings({
             current={provider}
             override={override}
             disabled={workspace.readOnly}
-            select={(provider, model) => {
-              setSelected(
-                provider === (active?.provider ?? "") &&
-                  model === (active?.model ?? "")
-                  ? null
-                  : { provider, model },
-              );
-              feedback.report();
-            }}
+            select={select}
           />
         )}
       </div>
-      <div className="role-details" hidden={!expanded && !hasUnsaved}>
+      <div className="role-details" hidden={!expanded}>
         <fieldset
           id={id}
-          hidden={!expanded}
           className="settings-columns"
           disabled={workspace.readOnly}
         >
@@ -667,10 +648,7 @@ export function RoleSettings({
                 id={`${id}-prompt`}
                 value={prompt}
                 rows={agent ? 8 : 6}
-                onChange={(e) => {
-                  setInstructions(e.target.value);
-                  feedback.report();
-                }}
+                onChange={(e) => instruct(e.target.value)}
                 placeholder={
                   role === "ideas"
                     ? "What kinds of ideas should the model suggest?"
@@ -694,10 +672,7 @@ export function RoleSettings({
                   min="1"
                   max="100"
                   value={steps}
-                  onChange={(e) => {
-                    setLimit(e.target.value);
-                    feedback.report();
-                  }}
+                  onChange={(e) => setSteps(e.target.value)}
                 />
                 <span className="settings-hint">
                   Maximum model calls per turn, from 1 to 100.
@@ -715,47 +690,24 @@ export function RoleSettings({
                   <button
                     className="text-action"
                     type="button"
-                    onClick={() => {
-                      setResetOverrides(!resetOverrides);
-                      feedback.report();
-                    }}
+                    onClick={() =>
+                      saved(saveDefaults({ model: null, sampler: {} }))
+                    }
                   >
-                    {resetOverrides
-                      ? "Clear on save · Undo"
-                      : "Clear Talk overrides"}
+                    Clear Talk overrides
                   </button>
                 </p>
               )}
           </div>
         </fieldset>
+        {problem !== null && left && (
+          <p role="alert" className="settings-outcome settings-problem">
+            Not saved. {problem}
+          </p>
+        )}
         <Actions
           feedback={feedback}
-          warning={
-            changedModels.some(([name]) => name !== provider?.name)
-              ? "Saving discards unsaved model edits for other providers in this role."
-              : ""
-          }
-          {...(provider && !missing
-            ? { test: () => void feedback.test(validate()) }
-            : {})}
-          extra={
-            hasUnsaved && (
-              <button
-                type="button"
-                className="text-action"
-                onClick={() => {
-                  setSelected(null);
-                  setDrafts({});
-                  setInstructions(undefined);
-                  setResetOverrides(false);
-                  setLimit(undefined);
-                  feedback.report();
-                }}
-              >
-                Discard changes
-              </button>
-            )
-          }
+          {...(checked ? { test: () => void feedback.test(checked) } : {})}
         />
       </div>
     </form>
