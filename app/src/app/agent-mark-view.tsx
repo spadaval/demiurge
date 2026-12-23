@@ -18,17 +18,24 @@ import type { DocumentEditor } from "~/editor/document-editor";
 import { textBlocks } from "~/editor/layer-plugin";
 import { type AgentMark, markKey, marksOn } from "~/undo/agent-marks";
 import type { MarkRequest } from "./agent-marks";
-import { useShowTopic } from "./anchored-talk";
+import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
+import { topicTab } from "./tab-routes";
 import "./agent-marks.css";
 
 interface Place {
   readonly top: number;
   readonly left: number;
   readonly height: number;
+  readonly width: number;
   /** The speaker's cue, where it shares the gap above the paragraph. */
   readonly cue: number;
+  /** No room above for the words that open it: first, or after a heading. */
+  readonly tight: boolean;
 }
+
+/** The least room above a paragraph, in pixels, that takes a line of words. */
+const LINE_ABOVE = 16;
 
 function elementOf(editor: DocumentEditor, id: string): HTMLElement | null {
   for (const top of editor.children) {
@@ -83,12 +90,15 @@ export function AgentMarks({ documentId }: { documentId: string }) {
       const element = elementOf(editor, block);
       if (!element) continue;
       const rect = element.getBoundingClientRect();
+      const above = element.previousElementSibling?.getBoundingClientRect();
       const cue = element.querySelector<HTMLElement>(".cue");
       next.set(block, {
         top: Math.round(rect.top - base.top),
         left: Math.round(rect.left - base.left),
         height: Math.round(rect.height),
+        width: Math.round(rect.width),
         cue: cue ? cue.offsetWidth + 12 : 0,
+        tight: above === undefined || rect.top - above.bottom < LINE_ABOVE,
       });
     }
     setPlaces((before) =>
@@ -186,12 +196,14 @@ export function AgentMarks({ documentId }: { documentId: string }) {
               key={block}
               className="agent-mark"
               data-open={expanded}
+              data-tight={place.tight}
               style={
                 {
                   top: place.top,
                   left: place.left,
                   height: place.height,
                   "--cue": `${place.cue}px`,
+                  "--measure": `${place.width}px`,
                 } as React.CSSProperties
               }
             >
@@ -251,7 +263,7 @@ function MarkCard({
   onClose: (refocus: boolean) => void;
 }) {
   const { agentMarks, talk } = useServices();
-  const showTopic = useShowTopic();
+  const openBeside = useOpenBeside();
   const [request, setRequest] = useState<MarkRequest | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -311,14 +323,14 @@ function MarkCard({
           <button
             type="button"
             className="text-action"
-            onClick={() => {
+            onClick={(event) => {
               if (topic.message !== null)
                 talk.showSlip(topic.id, {
                   kind: "turn",
                   message: topic.message,
                 });
               onClose(false);
-              void showTopic(topic.id);
+              openBeside(topicTab(topic.id), event.metaKey || event.ctrlKey);
             }}
           >
             Open the request

@@ -149,6 +149,19 @@
     left: var(--cue);
   }
 
+  /* First, or after a heading, there is no gap: they stand below, at the far end, clear
+     of the next paragraph's own words and cue. */
+  .agent-mark[data-tight="true"] .agent-mark-button {
+    top: calc(100% + 2px);
+    right: calc(-1 * var(--measure));
+    left: auto;
+    text-align: right;
+  }
+
+  .agent-mark[data-tight="true"] .agent-mark-card {
+    top: calc(100% + 22px);
+  }
+
   .agent-mark-button::after {
     content: "";
     position: absolute;

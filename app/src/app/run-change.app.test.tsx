@@ -1,6 +1,7 @@
 /**
  * The line under an agent's turn that says what it changed, against a stub
- * model: Show, Undo, Redo, what stayed, a reload and a read-only tab.
+ * model: Show, Undo, Redo, what stayed, a reload and a read-only tab. And the
+ * marks on the prose it wrote.
  */
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -443,4 +444,113 @@ test("won't take away an article with unsaved words about it", async () => {
     "“Tam” has unsaved changes. Save or discard them first.",
   );
   expect((await story()).actors.some(({ id }) => id === "tam")).toBe(true);
+});
+
+const PROSE_ASKED = "Please make the arrival colder.";
+const COLDER = "Ivo rowed in at dusk, past the ice.";
+const LAST = "Nobody spoke.";
+const readScene = { name: "readProse", args: { of: "scene:arrival" } };
+const editScene = {
+  name: "editProse",
+  args: {
+    of: "scene:arrival",
+    request: "make the arrival colder",
+    replace: [{ block: "b_arr1", text: COLDER }],
+    insert: [{ after: "b_arr2", text: LAST }],
+    delete: [],
+  },
+};
+const marks = () => [
+  ...container.querySelectorAll<HTMLButtonElement>(".agent-mark-button"),
+];
+const markNames = () => marks().map((mark) => mark.getAttribute("aria-label"));
+const inCard = (label: string) =>
+  [
+    ...container.querySelectorAll<HTMLButtonElement>(".agent-mark-card button"),
+  ].find((b) => b.textContent === label);
+const click = (element: HTMLElement | undefined) =>
+  act(async () => {
+    if (!element) throw new Error(`nothing to press: ${container.innerHTML}`);
+    element.click();
+  });
+
+/** Has the agent edit the arrival scene while it is open. */
+async function askForProse() {
+  await open("/doc/doc-arrival");
+  await until(() => texts(".prose").join().includes("barrel"), "the scene");
+  stub.script(streamedToolCalls(readScene));
+  stub.script(streamedToolCalls(editScene));
+  stub.script(streamed(["Done."]));
+  await act(async () => {
+    const id = services.talk.draft({ kind: "world" });
+    await services.talk.start(id, "Colder", PROSE_ASKED);
+  });
+  await until(() => marks().length === 2, "the marks");
+  const [topic] = (await listTopics(storage))._unsafeUnwrap();
+  return `/topic/${topic?.id}`;
+}
+const prose = () => texts(".prose").join("\n");
+
+test("prose a turn wrote shows in the open scene, marked, and Undo takes both back", async () => {
+  const before = (await storage.documents.load("doc-arrival"))._unsafeUnwrap()
+    .content;
+  const topic = await askForProse();
+  expect(prose()).toContain(COLDER);
+  expect(prose()).toContain(LAST);
+  expect(container.querySelector("[data-ai-segment]")).toBeNull();
+  expect(markNames()).toEqual([
+    "Agent’s edit: Ivo rowed in at dusk, past…",
+    "Agent’s edit: Nobody spoke.",
+  ]);
+
+  await open(topic);
+  await until(() => line() !== "", "the line");
+  expect(line()).toBe("Changed 1 scene.");
+  await press("Show");
+  expect(texts(".run-change-records").join()).toContain(LAST);
+  await press("Undo");
+  await until(() => buttons().includes("Redo"), "the undo");
+  expect(
+    (await storage.documents.load("doc-arrival"))._unsafeUnwrap().content,
+  ).toEqual(before);
+
+  await open("/doc/doc-arrival");
+  await until(() => prose().includes("barrel"), "the scene");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+  expect(marks()).toEqual([]);
+});
+
+test("a mark says what was asked and opens it, and stays dismissed", async () => {
+  await askForProse();
+  await click(marks()[0]);
+  await until(() => texts(".agent-mark-said").length === 1, "the request");
+  expect(texts(".agent-mark-said")).toEqual([PROSE_ASKED]);
+  expect(texts(".agent-mark-card")[0]).toContain("“Colder”");
+  await click(inCard("Dismiss"));
+  await until(() => marks().length === 1, "the first to go");
+  expect(texts(".agent-mark-card")).toEqual([]);
+  expect(document.activeElement).toBe(marks()[0] as Element);
+
+  await open("/doc/doc-arrival");
+  await until(() => marks().length > 0, "the other");
+  expect(markNames()).toEqual(["Agent’s edit: Nobody spoke."]);
+
+  // A reader sees why, and can't dismiss it.
+  await open("/doc/doc-arrival", true);
+  await until(() => marks().length > 0, "the reader's");
+  await click(marks()[0]);
+  await until(() => inCard("Open the request") !== undefined, "the card");
+  expect(inCard("Dismiss")).toBeUndefined();
+  await click(inCard("Open the request"));
+  await until(() => texts(".turn-model").length > 0, "the turn");
+  expect(container.textContent).toContain(PROSE_ASKED);
+});
+
+test("the marks of one request can go together", async () => {
+  await askForProse();
+  await click(marks()[1]);
+  await until(() => inCard("Dismiss all 2 here") !== undefined, "the card");
+  await click(inCard("Dismiss all 2 here"));
+  await until(() => marks().length === 0, "both to go");
+  expect(prose()).toContain(COLDER);
 });

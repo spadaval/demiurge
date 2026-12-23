@@ -1,45 +1,51 @@
 /**
- * The part of `undo-trial.ts` that runs in the page: it writes prose as an
- * agent's run would, through the app's own storage code, so the change log is
- * a real one.
+ * The part of `undo-trial.ts` that runs in the page: it fills the world and
+ * reads what is stored, through the app's own storage code.
  */
-import { runOrigin } from "../src/agent/runner";
-import { recordedAs } from "../src/storage/origin";
-import type { StoredDocument } from "../src/storage/types";
-import { loadStory } from "../src/story/store";
+import { addArticleDocument, loadStory } from "../src/story/store";
 import { listTopics } from "../src/talk/records";
 import { seed, withStorage } from "./trial-world";
 
 const SCENE = "doc-arrival";
 
+const p = (id: string, text: string) => ({
+  type: "p",
+  id,
+  children: [{ text }],
+});
+
 const trial = {
-  seed,
-  /** Rewrites the scene's first paragraph as part of the topic's first turn. */
-  prose: (text: string) =>
-    withStorage(async (storage) => {
-      const [topic] = (await listTopics(storage))._unsafeUnwrap();
-      const scene = (await storage.documents.load(SCENE))._unsafeUnwrap();
-      if (!topic?.session || !scene) throw new Error("no turn or no scene");
-      const content = (scene.content as object[]).map((block, i) =>
-        i === 1 ? { ...block, children: [{ text }] } : block,
-      );
-      const agent = recordedAs(storage, runOrigin(topic.session, 1));
+  /** The lighthouse story, with prose in Mara's article too. */
+  seed: async () => {
+    await seed();
+    return withStorage(async (storage) => {
       (
-        await agent.documents.save({
-          ...scene,
-          content: content as StoredDocument["content"],
-          updatedAt: Date.now(),
-        })
+        await addArticleDocument(
+          storage,
+          { kind: "actor", id: "mara" },
+          {
+            id: "doc-mara",
+            title: "Mara",
+            content: [
+              p("m1", "She keeps the light."),
+              p("m2", "She has kept it for nine years."),
+            ],
+            updatedAt: 1000,
+          },
+        )
       )._unsafeUnwrap();
-      return topic.id;
-    }),
+      return true;
+    });
+  },
   /** What is stored: the scene's text, and what the turn's calls changed. */
   stored: () =>
     withStorage(async (storage) => {
       const scene = (await storage.documents.load(SCENE))._unsafeUnwrap();
       const story = (await loadStory(storage))._unsafeUnwrap();
+      const [topic] = (await listTopics(storage))._unsafeUnwrap();
       return {
         scene: JSON.stringify(scene?.content),
+        topic: topic?.id,
         mara: story.actors.find(({ id }) => id === "mara")?.name,
         title: story.scenes.find(({ id }) => id === "arrival")?.title,
       };
