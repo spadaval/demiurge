@@ -50,23 +50,25 @@ The conflict record's final format and collection belong to worldcrafter-tpzx. H
 
 ## Report
 
-The rule holds, after changes to it. The wording in `architecture.md` loses writing in two cases, both found by the random test, so worldcrafter-jy7w and worldcrafter-tpzx need the changes below before they build on it.
+The rule holds, after changes to it. As first planned it loses writing in one case and puts the wrong text in place in another, both found by the random test. Decision 12 of the mission and `architecture.md` now have both changes.
 
-### Where the test and the prose disagree
+### Where the test and the plan disagreed
 
-1. **"Takes out the agreed text if it is listed" loses a text.** A lands a text. B combines and lists it, but its push is refused, because C has landed a text of its own, also listing A's. On B's retry the prose drops A's text from the list, though neither B nor C had replaced it with it in view.
+1. **"Takes out the agreed text if it is listed" loses a text.** A lands a text. B combines and lists it, but its push is refused, because C has landed a text of its own, also listing A's. On B's retry the planned rule drops A's text from the list, though neither B nor C had replaced it with it in view.
    - Failing sequence (seed 334, 80 steps): B editBlock 0 3 3, A editBlock 10 3 4, C editBlock 8 9 1, C sync 3 1 5, B pull 10 8 9.
    - Rule that passes: the text in place and the listed texts are one set for each part, and the two devices' sets are merged three ways (`combineTexts` in `conflicts.ts`).
    - Named test: "a third device wrote over a text it never saw: that text stays listed".
-2. **The three states are not enough once a deletion is outlived.** When a device keeps a record another deleted, the agreed state forgets the record. If a second device keeps it too, or the deletion is undone, untouched old paragraphs pass for new writing, or a returning text is overwritten unlisted.
-   - Failing sequence: seed 101173, 80 steps. Named test: "two devices each keep a deleted document for an edit of their own".
-   - Rule that passes: the device also keeps `outlived`, the last text it had in common with the server for each record it kept (`stillHeld` and `inCommon` in `merge.ts`).
+2. **Three states are not enough once a deletion is outlived.** When a device keeps something another deleted, the agreed state forgets it. An old paragraph the device never touched then goes on top of another device's edit of it, and that edit is only listed. Nothing is gone: it is misplaced writing, shown as a clash nobody made.
+   - Rule that passes: the device also keeps `outlived`, the last text it had in common with the server for what it kept (`stillHeld` and `inCommon` in `merge.ts`). That covers whole records, passages, and single alternatives of a passage.
+   - Failing seeds without it, all at 80 steps: 679, 837, 1616 and 3765 of the first 5,000, and 101173. The first version of the random test passed all of them without the memory, 101173 included, because it took a listed text as not lost. It now fails when a text stands that the device never put there.
+   - Named tests: "two devices each keep a deleted document for an edit of their own" and "an alternative kept for being in use gives way to an edit of it".
+   - The memory must hold a text in common, not just the last one the server had. With the last one, a deletion that is undone brings a text back that is then replaced without being listed. Named tests: "a deletion is undone after another device kept the document: both texts are there" and "a listed text is listed again when the deletion that took it away is undone".
 
 Both deliberate choices stand: an open conflict is updated on a retry, and a restore is recorded as differences. The test found no loss from either.
 
 ### What worldcrafter-jy7w and worldcrafter-tpzx need to know
 
-- `outlived` must be stored, and written in the transaction that moves the agreed revision.
+- `outlived` must be stored, and written in the transaction that moves the agreed revision. It has entries for records the server still holds, too: those that lost a passage or an alternative this device kept.
 - `rebase` takes the entries that arrived, in order, not only the server's records at the end. It needs what a record said when it was deleted. A pull that sent records without their entries would not do.
 - A push's records need not be kept until its answer is known. The agreed state can be worked out from the entries sent.
 - A restore should leave conflict records alone.
@@ -84,13 +86,38 @@ Both deliberate choices stand: an open conflict is updated on a retry, and a res
 - A paragraph nobody changed on the device that kept the document gives way to another device's edit without being listed, because the deletion was made with it in view. An edit that was undone counts as no change.
 - A push that fails while the server takes it is modelled as having no effect, since the push is one transaction. Lost, late and reordered requests and answers are modelled.
 
+### What changed after review round 1
+
+The two checks the review asked for are in `trial.ts`, and they found two faults in the rule. **Both fixes change the rule after it was approved, so they have had no review.**
+
+- **Lost fields (`checkFields`, finding 1).** After every combination, each value either device made of a part, be it a text, a number or a choice, must be in place or listed for that part. A listed text must stay listed unless the other device had it in view and did away with it. Left out: agent record marks, the frame of an AI segment, the parts a merge composes (lists, times, the turns of a discussion) and messages, which are numbered again and whose texts are followed as before.
+- **Stale text in place (`checkPlaces`, finding 2).** When a clash is found, the text in place must be one this device put there, by typing, undoing, restoring or taking it.
+- **Fault 1: a dismissed conflict came back.** A passage is deleted, a leftover conflict about one of its alternatives is dismissed, and another device lists it again. No writing was lost. Fixed in `unmoved` (`conflicts.ts`) and `placeOf` (`merge.ts`). Seeds 310046 (2000 steps) and 766 (80 steps). Named tests: "dismissed after its passage was deleted, it doesn't come back" and "dismissed when the listed text had been typed in place, it ends everywhere".
+- **Fault 2: an alternative's old text went over an edit of it.** B chose an alternative that C deleted, so it stayed. A's edit of it was then listed under the old text, which B never wrote. `outlived` did not cover single alternatives. Fixed in `lostParts` (`merge.ts`). Seed 710267 (2000 steps).
+
+**Breaks used to prove the checks.** Each was made in a copy of the folder, which was then deleted. Seeds are the first from 1 that fail, at 80 steps.
+
+| Line changed | Caught by the run in `bun run check` | Named test |
+| --- | --- | --- |
+| `mergeBranch`, first `mergeUnit`: `clash` to `() => {}` | seed 15 | yes, new |
+| `mergeUnit`: no `clash` for units with a total, start, book or status | seed 8 | yes |
+| the same for the total only | seed 69 | yes |
+| the same for the start only | seed 8 | yes, new |
+| the same for the book only | seed 13 | yes, extended |
+| the same for the status only | seed 13 | yes, new |
+| `mergeCluster`: `memory.outlived.size === 0` to `true` (`remembering` off) | seed 679 | yes |
+| `combineTexts`: `unmoved(server)` returns `[]`, not `local.listed` | seed 6 | yes |
+| `placeOf`: the line for an alternative without its passage removed | seed 766 | only with the next one |
+| `unmoved`: compares the sets with the text in place, as before | no | yes, new |
+| `lostParts`: single alternatives left out | no (seed 710267 of the long run) | yes, new |
+| `rebase`: `inCommon(...)` to `deleted.server` | no | yes |
+
 ### What was run
 
-- Longest run, on the submitted code: 46,400 seeds, 11.8 million steps and 4.65 million log entries, with nothing lost. It took about 11 minutes with six processes.
+- Longest run, with both checks in and on the rule as submitted: 46,400 seeds, 11.8 million steps and 4.65 million log entries, with nothing lost and no stale text in place. It took 7 minutes with six processes. Only planning records on master were merged after it.
   - 80 steps: seeds 100000 to 113999 and 500000 to 513999.
   - 400 steps: seeds 200000 to 202999, 400000 to 402999, 410000 to 412999, 800000 to 802999, 810000 to 811999 and 900000 to 902999.
   - 2000 steps: seeds 300000 to 300399, 600000 to 600399, 700000 to 700299 and 710000 to 710299.
-- Earlier long runs found bugs at a rate of about one in several thousand seeds, always around deleted records. Each was a bug that is now fixed, or a false alarm in the check. The short run in `bun run check` would have missed most of them, so run `bun scripts/combine-trial.ts <first seed> <seeds> <steps>` after any change to the rule.
-- The run in `bun run check` is 150 seeds of 80 steps and takes about 2 seconds.
-- Twenty deliberate breaks of the rule were each caught by a named test.
-- `cd app && bun run check` passes: 4,772 tests, 0 failures. The run just before it, on the same code with the machine loaded, had one failure: "generate (memory storage) > streaming 50 KB of markup on many lines in 4-character deltas stays fast" in `app/src/generate/generate.test.ts` took 33 s. It passes alone, and this change does not touch it.
+- The run in `bun run check` is now seeds 1 to 1000 at 80 steps, and takes about 5 seconds. It still misses rare faults that the long run finds, so run `bun scripts/combine-trial.ts <first seed> <seeds> <steps>` after any change to the rule.
+- The twenty earlier breaks of the rule are still each caught by a named test.
+- With master at `66e212cc` merged in, `cd app && TMPDIR=/var/tmp bun run check` passes: 5,182 tests, 0 failures.
