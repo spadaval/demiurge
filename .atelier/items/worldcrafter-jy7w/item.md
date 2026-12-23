@@ -116,3 +116,7 @@ The new stores and writes are in `sync-store.ts` and `indexeddb-sync.ts`.
 `cd app && bun run check` passes on the round 2 code: 4,691 tests in 182 files, none failing. I ran it with `TMPDIR=/var/tmp`, because `/tmp` on this machine is a memory disk that other threads had filled in round 1.
 
 I also broke the client on purpose in six places to see whether its tests notice. Two breaks went unnoticed at first, and both now have a test: records that change while they download, and a server that keeps refusing the first upload.
+
+### Responses
+
+- 1-cxvd.1: fixed in 53ccf78aee4acd3a2f1da00f0483c7a2efaa88d2
