@@ -70,7 +70,7 @@ Matching means:
 - **Each entry in the Recovery list** becomes a line in the world's history with its text and time. Restoring a whole version list goes away. Undoing the change that switched, archived or replaced a version takes its place.
 - **Each archived regeneration** is in its document's history with its text and request, for closed and removed documents too.
 
- If anything differs, or the writer chooses Later, the old data stays, the app says so, and writing carries on with the log recording as before.
+If anything differs, or the writer chooses Later, the old data stays, the app says so, and writing carries on with the log recording as before.
 
 A world that isn't opened for months still has to convert, so a small reader for old Git objects stays. It needs no Git library.
 
