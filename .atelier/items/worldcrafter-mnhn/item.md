@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-mnhn
 title: Remove Git, document snapshots and the old checkpoint machinery
-status: building
+status: in_review
 mission: worldcrafter-cele
 labels: []
 priority: high
