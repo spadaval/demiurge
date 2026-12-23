@@ -1,69 +1,36 @@
 /**
- * What the model is told, in one dialog (DESIGN.md, Story trees): the
- * instructions every request carries, what the next one would send, and what
- * was sent for the open piece.
+ * What was sent to the model for one page, in a dialog (DESIGN.md, Story
+ * trees).
  */
 
 import { X } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { draftOf } from "~/generate/draft";
-import { labelOf } from "~/generate/profile";
 import { SentPart } from "~/generate/slip-parts";
-import { nodeName } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
-import {
-  DEFAULT_TREE_PROMPT,
-  type StoredTreeRequest,
-  type TreeRequest,
-} from "~/trees/request";
+import type { StoredTreeRequest, TreeRequest } from "~/trees/request";
 import { useServices, useStore } from "./hooks";
-import { EMPTY_DRAFT, type NodeRun, nodeNames } from "./story-trees";
+import { type NodeRun, nodeNames } from "./story-trees";
 
-export type PromptTab = "instructions" | "next" | "sent";
-
-export function StoryTreePrompt({
+export function StoryTreeSent({
   tree,
   node,
-  tab,
-  onTab,
   onClose,
 }: {
   tree: StoryTree;
-  /** The open piece; none at the start. */
-  node: TreeNode | undefined;
-  tab: PromptTab;
-  onTab: (tab: PromptTab) => void;
+  node: TreeNode;
   onClose: () => void;
 }) {
   const { trees } = useServices();
   const dialog = useRef<HTMLDialogElement>(null);
-  const run = useStore(trees.runs).get(node?.id ?? "");
+  const run = useStore(trees.runs).get(node.id);
   const id = useId();
-  const writable = !trees.readOnly && !tree.removed;
   // Closed before it leaves the page, so the focus goes back to its opener.
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
-    // Not on Close, where a dialog would put it.
-    element?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
     return () => element?.close();
   }, []);
-  const tabs: readonly { readonly tab: PromptTab; readonly name: string }[] = [
-    ...(writable
-      ? ([
-          { tab: "instructions", name: "Instructions" },
-          { tab: "next", name: "Next request" },
-        ] as const)
-      : []),
-    ...(node ? ([{ tab: "sent", name: "Sent for this piece" }] as const) : []),
-  ];
   return (
     <dialog
       ref={dialog}
@@ -80,7 +47,7 @@ export function StoryTreePrompt({
     >
       <div className="tree-dialog-body">
         <header>
-          <h2 id={id}>What the model is told</h2>
+          <h2 id={id}>What was sent for this page</h2>
           <button
             type="button"
             className="tree-icon"
@@ -91,96 +58,9 @@ export function StoryTreePrompt({
             <X size={18} aria-hidden="true" />
           </button>
         </header>
-        {/* biome-ignore lint/a11y/useSemanticElements: a switch of views, not a form's fieldset */}
-        <div className="tree-dialog-tabs" role="group" aria-label="Show">
-          {tabs.map((each) => (
-            <button
-              key={each.tab}
-              type="button"
-              aria-pressed={tab === each.tab}
-              onClick={() => onTab(each.tab)}
-            >
-              {each.name}
-            </button>
-          ))}
-        </div>
-        {tab === "instructions" && <Instructions />}
-        {tab === "next" && <NextRequest tree={tree} node={node} />}
-        {tab === "sent" && node && (
-          <SentRequest key={node.id} tree={tree} node={node} run={run} />
-        )}
+        <SentRequest key={node.id} tree={tree} node={node} run={run} />
       </div>
     </dialog>
-  );
-}
-
-function Instructions() {
-  const { trees } = useServices();
-  const prompt = useStore(trees.prompt);
-  const id = useId();
-  return (
-    <section>
-      <p className="tree-hint" id={id}>
-        Sent first with everything you ask for, in every story tree of this
-        world. Saved as you type, in this browser.
-      </p>
-      <textarea
-        className="tree-field"
-        aria-label="Instructions"
-        aria-describedby={id}
-        value={prompt}
-        onChange={(event) => trees.setPrompt(event.target.value)}
-      />
-      {prompt !== DEFAULT_TREE_PROMPT && (
-        <button
-          type="button"
-          className="button"
-          onClick={() => trees.setPrompt(DEFAULT_TREE_PROMPT)}
-        >
-          Restore the original
-        </button>
-      )}
-    </section>
-  );
-}
-
-function NextRequest({
-  tree,
-  node,
-}: {
-  tree: StoryTree;
-  node: TreeNode | undefined;
-}) {
-  const { trees, generation } = useServices();
-  const profile = useStore(generation.profile);
-  const draft = useStore(trees.drafts).get(tree.id) ?? EMPTY_DRAFT;
-  const asked = draft.own ? "" : draft.text;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the service reads the place and model itself
-  const preview = useMemo(
-    () => trees.preview(tree, asked),
-    [trees, tree, asked, node, profile],
-  );
-  return (
-    <section>
-      <p className="tree-hint">
-        {node
-          ? `What would be sent now, to go on from “${nodeName(node)}”.`
-          : "What would be sent now."}
-      </p>
-      {preview.match(
-        (request) => (
-          <RequestParts
-            tree={tree}
-            request={request}
-            target={profile ? labelOf(profile) : ""}
-            state="to send"
-          />
-        ),
-        (problem) => (
-          <p className="tree-hint">{problem}</p>
-        ),
-      )}
-    </section>
   );
 }
 
@@ -202,7 +82,7 @@ function LeftOut({
     <p className="tree-hint" data-left-out="">
       This story is longer than the model can read.{" "}
       {leftOut.length > 0 &&
-        `The first piece and the nearest ones are sent. Left out: ${quoted(leftOut)}. `}
+        `The first page and the nearest ones are sent. Left out: ${quoted(leftOut)}. `}
       {shortened.length > 0 && `Sent only in part: ${quoted(shortened)}.`}
     </p>
   );
@@ -261,7 +141,7 @@ function RequestParts({
   );
 }
 
-/** The stored request that wrote a piece. */
+/** The stored request that wrote a page. */
 function SentRequest({
   tree,
   node,
@@ -278,7 +158,7 @@ function SentRequest({
     | { readonly kind: "problem"; readonly text: string }
     | { readonly kind: "sent"; readonly sent: StoredTreeRequest }
   >({ kind: "loading" });
-  // A piece asked for again has a new request as soon as that is stored, and
+  // A page asked for again has a new request as soon as that is stored, and
   // not another with each word that arrives.
   const requested = run?.requested ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above

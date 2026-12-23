@@ -96,10 +96,10 @@ async function derived(storage: StorageAdapter, write?: string) {
     },
   });
   if (write !== undefined) {
-    services.trees.setDraft(write, { text: `${MARK}: go on`, own: false });
-    await services.trees.send(write);
+    services.trees.setDraft(write, `${MARK}: go on`);
+    await services.trees.writeDraft(write);
     await until(() => !services.trees.isBusy(), "the node");
-    services.trees.setDraft(write, { text: `${MARK} typed`, own: false });
+    services.trees.setDraft(write, `${MARK} typed`);
   }
   const view = document.createElement("div");
   document.body.append(view);

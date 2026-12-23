@@ -33,47 +33,66 @@ export function pathTo(tree: StoryTree, node: string | null): TreeNode[] {
 export const branchesFrom = (tree: StoryTree, node: string | null) =>
   shownNodes(tree).filter(({ parent }) => parent === node);
 
+/** An idea for a page: what could happen, with nothing written for it yet. */
+export const isIdea = (node: TreeNode): boolean =>
+  node.text === "" && node.direction !== "";
+
 /**
- * Where to go for the branch that starts at `node`: its newest node, so
- * moving between branches lands at the end of each.
+ * The pages written for the same idea as `node`, itself included, oldest
+ * first. Other ideas that follow the same page are not versions of it, and
+ * neither is writing that nobody asked for.
  */
-export function newestIn(tree: StoryTree, node: string): string {
-  const inside = new Set([node]);
-  let newest: TreeNode | undefined;
-  // Every node comes after its parent.
-  for (const each of shownNodes(tree)) {
-    if (each.parent !== null && inside.has(each.parent)) inside.add(each.id);
-    if (
-      inside.has(each.id) &&
-      (newest === undefined || each.createdAt >= newest.createdAt)
-    ) {
-      newest = each;
-    }
-  }
-  return newest?.id ?? node;
+export const versionsOf = (tree: StoryTree, node: TreeNode) =>
+  node.direction === ""
+    ? [node]
+    : branchesFrom(tree, node.parent).filter(
+        ({ direction }) => direction === node.direction,
+      );
+
+/** One thing that could follow a page, however often it was written. */
+export interface Way {
+  /** Its newest writing, or the idea itself when it has none. */
+  readonly node: TreeNode;
+  readonly versions: number;
 }
 
-/** Where a tree opens when the writer hasn't been in it: its newest node. */
+/** What could follow `node` (null: how the tree could start), oldest first. */
+export function waysFrom(tree: StoryTree, node: string | null): Way[] {
+  const ways = new Map<string, Way>();
+  for (const each of branchesFrom(tree, node)) {
+    const key = each.direction === "" ? `own ${each.id}` : each.direction;
+    const before = ways.get(key);
+    ways.set(key, {
+      node: before && isIdea(each) ? before.node : each,
+      versions: (before?.versions ?? 0) + 1,
+    });
+  }
+  return [...ways.values()];
+}
+
+/** Where a tree opens when the writer hasn't been in it: its newest page. */
 export function newestNode(tree: StoryTree): string | null {
   const newest = shownNodes(tree).reduce<TreeNode | null>(
     (best, node) =>
-      best === null || node.createdAt >= best.createdAt ? node : best,
+      isIdea(node) || (best !== null && node.createdAt < best.createdAt)
+        ? best
+        : node,
     null,
   );
   return newest?.id ?? null;
 }
 
 /**
- * Where to go when `node` and what follows it are deleted: the branch before
- * it, or else after it, or else the node it continued from.
+ * Where to go when `node` and what follows it are deleted: the version before
+ * it, or else after it, or else the page it followed.
  */
 export function nextTo(tree: StoryTree, node: TreeNode): string | null {
-  const beside = branchesFrom(tree, node.parent);
+  const beside = versionsOf(tree, node);
   const at = beside.findIndex(({ id }) => id === node.id);
   return (beside[at - 1] ?? beside[at + 1])?.id ?? node.parent;
 }
 
-/** What the model is asked for when the writer types nothing. */
+/** What pages the model simply went on with were asked for, until 2026-12. */
 export const GO_ON = "Continue.";
 
 const NAME_LENGTH = 60;
@@ -104,7 +123,7 @@ export const nodeName = (node: {
   (node.direction === GO_ON ? firstLine(node.text) : "") ||
   snippet(node.direction) ||
   firstLine(node.text) ||
-  "Empty piece";
+  "Empty page";
 
 /**
  * Names for nodes listed together. Results of one direction share a name, so
@@ -125,7 +144,7 @@ export function namesApart(nodes: readonly TreeNode[]): string[] {
 
 /** `count` nodes, in the writer's words. */
 export const nodeCount = (count: number): string =>
-  count === 1 ? "1 piece" : `${count.toLocaleString("en")} pieces`;
+  count === 1 ? "1 page" : `${count.toLocaleString("en")} pages`;
 
 /** How many nodes the writer sees in each branch, its first node included. */
 export function branchSizes(tree: StoryTree): ReadonlyMap<string, number> {

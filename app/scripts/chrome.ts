@@ -112,7 +112,18 @@ function devtools(socket: WebSocket) {
 
 export type Chrome = Awaited<ReturnType<typeof openChrome>>;
 
-/** Opens `url` in its own Chrome with an empty profile. */
+/** How to end each Chrome that is open, when the script ends without it. */
+const open = new Set<() => void>();
+process.on("exit", () => {
+  for (const end of open) end();
+});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.once(signal, () => process.exit(1));
+
+/**
+ * Opens `url` in its own Chrome with an empty profile. A profile is 170 MB of
+ * the machine's temporary space, so it goes however the script ends.
+ */
 export async function openChrome(url: string, window: string) {
   const profile = mkdtempSync(join(tmpdir(), "demiurge-chrome-"));
   const chrome = spawn(
@@ -125,28 +136,27 @@ export async function openChrome(url: string, window: string) {
       `--user-data-dir=${profile}`,
       url,
     ],
-    { stdio: "ignore" },
+    // A group of its own, so that Chrome's helpers end with it. One left
+    // behind writes its files again after the profile is removed.
+    { stdio: "ignore", detached: true },
   );
-  // A script that fails or is stopped would otherwise leave Chrome running,
-  // and its profile in what may be a small in-memory /tmp.
-  const abandon = () => {
-    chrome.kill("SIGKILL");
+  const end = () => {
+    try {
+      if (chrome.pid) process.kill(-chrome.pid, "SIGKILL");
+    } catch {
+      // It has ended already.
+    }
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    open.delete(end);
   };
-  const stop = () => process.exit(1);
-  process.once("exit", abandon);
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.once(signal, stop);
+  open.add(end);
   const close = async () => {
-    process.off("exit", abandon);
-    for (const signal of ["SIGINT", "SIGTERM"] as const)
-      process.off(signal, stop);
     if (chrome.exitCode === null && chrome.signalCode === null) {
       const exited = new Promise((resolve) => chrome.once("exit", resolve));
       chrome.kill();
       await exited;
     }
-    rmSync(profile, { recursive: true, force: true });
+    end();
   };
   try {
     const socket = await pageSocket(profile);
