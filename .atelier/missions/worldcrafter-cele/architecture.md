@@ -12,9 +12,10 @@ Storage doesn't know who is writing. Callers have to pass that in: the story sto
 
 ## Seams to agree early
 
-- **What a change is:** its ID, time, version of the world, who, why (request, session or topic), a label, and its parts before and after. worldcrafter-psh6 owns this. Every other item reads it.
-- **Undo through an open editor.** A `DocumentSession` is the only writer of its document and would save over a change made underneath it. Undo and agent prose edits must go through the live session when there is one. worldcrafter-cphx builds that path and worldcrafter-yx9v uses it.
-- **Versions during the changeover.** Until worldcrafter-0e3x lands, the old Versions screen still switches versions by replacing the whole world. Record each change against the version that was active (`catalog.active`), and record a switch as a switch, not as thousands of edits.
+- **Entries and changes.** An entry is one storage transaction: permanent, ordered, with its parts before and after. A change is every entry that shares a change ID, with who, why (request, session or topic), a label and the version of the world. The agent runner commits each tool call separately and recovers by that (`docs/rebuild/story-agent.md`), so a run is many entries and one change. worldcrafter-psh6 owns both formats. Every other item reads it.
+- **Undo through an open editor.** A `DocumentSession` is the only writer of its document and would save over a change made underneath it. Undo and agent prose edits must go through the live session when there is one. worldcrafter-cphx builds that path: save open sessions, write one batch across every record the undo touches, then patch the open editors without another save. `BatchWrite` lacks several kinds this needs, such as deleting a document or annotation. worldcrafter-2zwj and worldcrafter-yx9v use the path, one after the other.
+- **Versions during the changeover.** Until worldcrafter-0e3x lands, the old Versions screen still switches versions by replacing the whole world. Record each change against the version that was active (`catalog.active`), and record a switch as a switch, not as thousands of edits. The first time the log meets a version, it records that version's whole state as a starting point, or replay has nothing to stand on.
+- **Where old and new history meet.** At each starting point the log notes the Git head and newest snapshot it matches. Git and snapshots keep running until worldcrafter-0e3x, so the same edits exist twice from then on. worldcrafter-x81a uses the note to take from Git only what came before, plus named checkpoints and version actions made since.
 
 ## Known traps
 
@@ -30,7 +31,7 @@ Storage doesn't know who is writing. Callers have to pass that in: the story sto
 
 Git objects are stored loose, one per key, in the `gitObjects` store. Bundle import rewrites packs into loose objects. So reading old history needs inflate and a parser for blobs, trees and commits, and no Git library. `Assumption: the browser's DecompressionStream can inflate them; verified by: worldcrafter-x81a on a fixture made by today's build.`
 
-Checkpoints contain document snapshots too, so the same snapshot can appear in many of them.
+Checkpoints contain document snapshots too, so the same snapshot can appear in many of them. The `op:<id>` records in `revisions` are the Recovery list, and can point at commits no version reaches any more.
 
 ## Hot files
 

@@ -27,13 +27,14 @@ This was first planned as suggestions to accept or reject. Sumeet settled on 202
 
 ## Done when
 
+- [ ] The agent can read a scene, or an article that has prose, as blocks with IDs, including typing not saved yet in an open editor. Today it gets prose without IDs and only for what it was first sent.
 - [ ] The agent can replace, insert and delete blocks in scenes and in articles that have prose, naming blocks by ID. Unchanged text inside a replaced block keeps its marks and links.
 - [ ] Edits apply without an accept step. One request is one change, and one Undo reverses it across every document it touched (worldcrafter-cphx).
-- [ ] Edited text is marked as AI-written in a way the writer can see and clear, and leads to the request behind it.
+- [ ] Edited paragraphs carry the mark in decision 11, which leads to the request and can be dismissed. They are not wrapped in an AI segment.
 - [ ] If the text changed since the agent read it, including unsaved typing in an open editor, that edit isn't applied. The agent is told, and can read again and retry.
 - [ ] An open document updates in place without losing typing, the cursor or a running generation.
-- [ ] Block IDs stay unique and passage alternatives, beats, citations and comments on untouched text stay attached.
-- [ ] Removed scenes, inactive alternatives and documents the writer excluded can't be read or edited.
+- [ ] Block IDs stay unique and passage alternatives, beats, citations and Talk passages on untouched text stay attached. Writer notes (`[[ ]]`) are never sent, and an edit doesn't lose them.
+- [ ] The Scratchpad, anything in Trash and inactive alternatives can't be read or edited this way.
 - [ ] The agent edits prose only when the writer asked for a change to the text. A scripted test shows that questions and planning requests leave prose alone.
 - [ ] A test asks for a change across three scenes with a simulated model, then undoes it after the writer has edited one of them.
 - [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md, DESIGN.md and `docs/rebuild/story-agent.md` describe it.
@@ -41,7 +42,7 @@ This was first planned as suggestions to accept or reject. Sumeet settled on 202
 
 ## Scope
 
-In: edits to prose that exists. Out: drafting a whole scene from its plan, and creating an article's document, which is worldcrafter-h0zg. The quality of a model's edits is for Sumeet to judge.
+In: edits to prose that exists. Out: drafting a whole scene from its plan, and creating an article's document or tracing mentions through article prose, which are worldcrafter-h0zg. The quality of a model's edits is for Sumeet to judge.
 
 `docs/rebuild/data-model-boundaries.md` (Boundary 3, entry point 2) describes naming blocks by ID.
 

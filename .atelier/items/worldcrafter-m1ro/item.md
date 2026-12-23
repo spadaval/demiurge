@@ -25,7 +25,7 @@ A writer can answer "what did this say before, and where did it come from?" for 
 - [ ] Every scene, article and Scratchpad document has a **History** that lists its changes, newest first, with who made each and when. Typing appears as sessions of work, not one line per save.
 - [ ] Choosing a change shows the document as it was then, with what changed marked. Nothing is altered by looking.
 - [ ] The writer can restore the whole document to that moment or put back one paragraph. Both are ordinary changes that can be undone, and both work with the document open.
-- [ ] From a paragraph, the writer can see its earlier wordings, including ones from before it was split, joined or moved where its ID survived, and the request behind any wording a model wrote.
+- [ ] From a paragraph, the writer can see its earlier wordings, including ones from before it was split, joined, moved or accepted from an AI segment where its ID survived, and the request behind any wording a model wrote.
 - [ ] A document that has been deleted or put in Trash still shows its history from Trash.
 - [ ] A document with 5,000 changes opens its history in under a second on this machine, measured in the Chromium trial.
 - [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe it.

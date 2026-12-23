@@ -30,11 +30,11 @@ Git, document snapshots and the regeneration archive are gone, and nothing they 
 
 ## Success criteria
 
-1. **Nothing escapes the log.** A test over every storage write path, on memory and IndexedDB, shows that each write to the world lands in the log in the same transaction, or neither lands. Replaying a long random run of edits reproduces the world exactly at every recorded point.
+1. **Nothing escapes the log.** A test over every storage write path, on memory and IndexedDB, shows that each write to the world lands in the log in the same transaction, or neither lands. Replaying a long random run of edits, with the writer and the agent taking turns, reproduces the world exactly after every save. Stored requests and agent sessions are kept as they are and not replayed (decision 4).
 2. **Undo keeps newer work.** Tests undo an agent run over several scenes and story records after later edits to other paragraphs, to the same paragraph, to a record it created and to one it deleted. Later work is byte-for-byte unchanged, and whatever couldn't be undone is listed with its older text. Undoing the undo brings the change back.
 3. **It works in an open editor.** Undoing a change to an open scene keeps typing that wasn't saved yet and needs no reload.
 4. **Any paragraph explains itself.** For text a model wrote or changed, the writer can reach the request that produced it from the paragraph.
-5. **Old history survives.** Every checkpoint, version and snapshot in a fixture world made by today's build, with several versions, an adoption and a restore, reads back identical after conversion. A failed or interrupted conversion leaves the old data in place and the world usable.
+5. **Old history survives.** Everything in a fixture world made by today's build, with several versions, an adoption and a restore, can be read back after conversion and matches the original, by the rule in decision 7. A failed or interrupted conversion leaves the old data in place and the world usable.
 6. **Backups carry history.** A world file with its history restores into a fresh browser with every version and change. World files from earlier formats still open.
 7. **It stays small and quick.** On a simulated year of heavy writing, the log takes less space than the snapshots and Git objects today's build keeps for the same writing, and saving a scene takes no more than 20 ms longer at the median. The figures are recorded in `docs/rebuild/history.md`.
 8. **Git is gone.** `app/package.json` has no Git library. The code that remains can only read old data in order to convert it.
@@ -49,8 +49,8 @@ Git, document snapshots and the regeneration archive are gone, and nothing they 
 
 - **Walking skeleton.** worldcrafter-psh6 records every change. worldcrafter-cphx undoes one and shows it after an agent run. Both are useful before anything old is touched.
 - **History the writer can read.** worldcrafter-m1ro shows the history of a document and a paragraph.
-- **Agent edits.** worldcrafter-yx9v lets the agent change prose directly.
 - **Regenerating.** worldcrafter-2zwj keeps the earlier text as an alternative.
+- **Agent edits.** worldcrafter-yx9v lets the agent change prose directly. It follows worldcrafter-2zwj because both change the open editor and how AI text is traced.
 - **Replacing Git.** worldcrafter-x81a converts old history. worldcrafter-0e3x moves Versions and backups onto the log and runs the conversion. worldcrafter-mnhn then removes Git, snapshots and what only they needed.
 
 Out of scope:
@@ -63,10 +63,12 @@ Out of scope:
 
 Story trees (worldcrafter-n5hu) can carry on beside this. Its criterion 2 asks for a Git bundle round trip. Once worldcrafter-mnhn lands, a world file with its history takes that place.
 
+Snapshot thinning in worldcrafter-3z9j (its item worldcrafter-ey04 and the retention part of its Outcome) stops mattering once snapshots go. That mission's lead decides what to do with it.
+
 The choices behind this are in [decisions.md](decisions.md), and what was checked in the code is in [architecture.md](architecture.md).
 
 ## Authority
 
 Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives kept apart from it, and Git removed. The lead makes reversible engineering and layout decisions within `DESIGN.md`.
 
-Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
+Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Sumeet also settles the open question in decision 6 before worldcrafter-0e3x starts. Tests use simulated providers. No dev servers, watches or skipped checks.

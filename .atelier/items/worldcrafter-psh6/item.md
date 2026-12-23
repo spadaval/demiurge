@@ -25,16 +25,17 @@ It runs beside Git and snapshots, which keep working exactly as they do now.
 
 - [ ] Every write to a world's records on memory and IndexedDB is recorded in the same transaction. If either fails, neither lands. A contract test goes through every write path the adapter has, including batches, deletes, restoring a file and switching versions.
 - [ ] A change names who made it: the writer, the agent, a generation, another device or the app. Agent runs, generations, proposals, bookkeeping and Talk link to their request or session. A write that names nobody is recorded as the app's.
-- [ ] Changes are grouped as decision 3 says. An agent run is one change however many records it touches. Typing in one document groups into bursts.
+- [ ] Each transaction adds one permanent entry with its own parts. Entries group into changes as decision 3 says, so an agent run is one change however many steps and records it takes, including one that fails, is stopped or resumes. Entries from the writer that land in the middle of a run stay in their true order.
+- [ ] Stored requests and agent sessions are linked and never copied into the log (decision 4). A paragraph inside an AI segment has its own part, and its history continues after the segment is accepted.
 - [ ] Only the parts that changed are stored. Editing one paragraph of a long scene stores that paragraph, not the scene.
-- [ ] A property test makes a long random run of edits, deletes, reordered blocks and version switches, then rebuilds the world at every recorded point and compares it with a copy taken then.
-- [ ] An existing world upgrades with every record intact and starts its log from what it holds. An older tab can't write to it afterwards.
+- [ ] A property test makes a long random run of edits, deletes, reordered blocks and version switches, with interleaved agent runs, then rebuilds the world after every entry and compares it with a copy taken then.
+- [ ] An existing world upgrades with every record intact and starts its log from what it holds. So does each version the first time the log meets it, including by switching in the old Versions screen. Each starting point notes the Git head and newest snapshot it matches. An older tab can't write to it afterwards.
 - [ ] `docs/rebuild/history.md` records the log's size for a simulated year of heavy writing beside what snapshots and Git keep for the same writing, and the time added to saving. Mission criterion 7 holds, or the figures go to Sumeet.
-- [ ] A reading interface lists changes by world, document and paragraph, newest first, without loading the whole log.
+- [ ] Queries for later items to call list changes by world, document and paragraph, newest first, without loading the whole log.
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
 
 In: storage, the change format, and passing who and why from every place that writes. Out: any screen, undo, converting old history, and sending the log between devices.
 
-`architecture.md` in the mission says where recording goes and what to watch for. This item owns the format of a change.
+`architecture.md` in the mission says where recording goes and what to watch for. This item owns the format of entries and changes.

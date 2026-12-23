@@ -22,9 +22,10 @@ Everything Git checkpoints and document snapshots hold today can be moved into t
 
 ## Done when
 
-- [ ] A fixture made by today's build has several versions, an archived one, a proposal, an adoption, a restore, named checkpoints, story trees and Trash, documents with many snapshots, and a deleted document that has snapshots. It is kept as test data.
-- [ ] After conversion, every checkpoint of every version and every snapshot reads back identical to the original, and names, times, archive states and proposal notes are kept.
-- [ ] Old changes join up with the ones recorded since worldcrafter-psh6 landed, in one order, with nothing repeated.
+- [ ] A fixture made by today's build has several versions, an archived one, a proposal, an adoption, a restore, named checkpoints, story trees and Trash, documents with many snapshots, a deleted document that has snapshots, and archived regenerations in open, closed and removed documents. It also has writing, a named checkpoint, a new version and a switch made after worldcrafter-psh6 landed. It is kept as test data.
+- [ ] After conversion, everything matches the original by each line of the rule in decision 7, including checkpoints only the Recovery list reaches, `sync_conflict` snapshots and archived regenerations. Names, times, archive states and proposal notes are kept.
+- [ ] Old changes join up with the ones recorded since worldcrafter-psh6 landed, in one order, with nothing repeated, using the starting points worldcrafter-psh6 noted.
+- [ ] The result is built apart from the live log and joined to it in one step, only after it has been checked. Until then nothing else can see it.
 - [ ] Conversion checks its own result against the originals, as decision 7 says, and records that it passed. It never deletes anything.
 - [ ] Stopping it at any point, running out of space, or damaging one object leaves the old data and the world as they were. Running it again finishes the job. One unreadable checkpoint doesn't cost the writer the others, and the app says which one it was.
 - [ ] It uses no Git library.
