@@ -167,7 +167,7 @@ export async function inference(
     return failed("Invalid tool arguments.");
   }
   const maxTokens =
-    typeof body.max_tokens === "number" ? body.max_tokens : 1024;
+    typeof body.max_tokens === "number" ? body.max_tokens : model.maxTokens;
   if (
     !Number.isInteger(maxTokens) ||
     maxTokens < 1 ||

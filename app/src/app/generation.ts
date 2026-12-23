@@ -23,7 +23,7 @@ import {
   type Generator,
 } from "~/generate/generator";
 import type { ProfileStore } from "~/generate/profile";
-import { estimateTokens, framingReserve, send } from "~/llm/client";
+import { estimateTokens, framingReserve, replyRoom, send } from "~/llm/client";
 import { type ConnectionResult, testConnection } from "~/llm/connection";
 import type { BackendProfile, Fetch, LlmRequest } from "~/llm/types";
 import type { StorageAdapter } from "~/storage/types";
@@ -173,16 +173,14 @@ export interface GenerationOptions {
 export const REQUEST_BUDGET = { limit: 16_000 };
 
 // Most backends expose no tokenizer. Count UTF-8 bytes with a conservative
-// ratio for prose, leave room for chat framing and reserve the full output.
+// ratio for prose, and leave room for chat framing and the reply.
 export function writingBudget(profile: BackendProfile) {
   if (!profile.contextTokens) return REQUEST_BUDGET;
 
   return {
     limit: Math.max(
       0,
-      profile.contextTokens -
-        (profile.sampler.max_tokens ?? 400) -
-        framingReserve,
+      profile.contextTokens - replyRoom(profile.contextTokens) - framingReserve,
     ),
     measure: {
       unit: "estimated tokens",

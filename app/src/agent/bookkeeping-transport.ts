@@ -52,13 +52,9 @@ export interface PiAiTransportHelpers {
 
 export interface LlmStreamFnOptions {
   readonly fetch?: Fetch;
-  /** Cap completion output tokens for bounded bookkeeping runs. */
-  readonly maxOutputTokens?: number;
   /** Whether to request SSE streaming. Defaults to `true`. */
   readonly stream?: boolean;
 }
-
-const DEFAULT_MAX_OUTPUT_TOKENS = 1_200;
 
 const ZERO_USAGE: Usage = {
   input: 0,
@@ -82,13 +78,8 @@ const ZERO_USAGE: Usage = {
  */
 export function modelForProfile(
   profile: BackendProfile,
-  maxOutputTokens: number = DEFAULT_MAX_OUTPUT_TOKENS,
 ): Model<"openai-completions"> {
-  const configuredMax =
-    typeof profile.sampler.max_tokens === "number" &&
-    profile.sampler.max_tokens > 0
-      ? Math.min(profile.sampler.max_tokens, maxOutputTokens)
-      : maxOutputTokens;
+  const contextWindow = profile.contextTokens ?? 32_000;
   return {
     id: profile.model?.trim() || profile.name || "default",
     name: profile.label ?? profile.model ?? profile.name,
@@ -98,8 +89,9 @@ export function modelForProfile(
     reasoning: false,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: profile.contextTokens ?? 32_000,
-    maxTokens: configuredMax,
+    contextWindow,
+    // Pi needs a number here. It is never sent.
+    maxTokens: contextWindow,
   };
 }
 
@@ -195,26 +187,15 @@ function convertMessage(message: Message, out: ChatMessage[]): void {
   }
 }
 
-function boundedSampler(
+function samplerFor(
   profile: BackendProfile,
-  maxOutputTokens: number,
   options?: SimpleStreamOptions,
 ): Sampler {
-  const cap =
-    options?.maxTokens !== undefined && options.maxTokens > 0
-      ? Math.min(options.maxTokens, maxOutputTokens)
-      : maxOutputTokens;
-  const profileMax =
-    typeof profile.sampler.max_tokens === "number" &&
-    profile.sampler.max_tokens > 0
-      ? Math.min(profile.sampler.max_tokens, cap)
-      : cap;
   return {
     ...(profile.sampler.temperature === undefined ? { temperature: 0.2 } : {}),
     ...(options?.temperature !== undefined
       ? { temperature: options.temperature }
       : {}),
-    max_tokens: profileMax,
   };
 }
 
@@ -249,7 +230,6 @@ export function createLlmStreamFn(
   helpers: PiAiTransportHelpers,
   options: LlmStreamFnOptions = {},
 ): StreamFn {
-  const maxOutputTokens = options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
   const shouldStream = options.stream ?? true;
 
   return (
@@ -295,7 +275,7 @@ export function createLlmStreamFn(
         },
         {
           stream: shouldStream,
-          sampler: boundedSampler(profile, maxOutputTokens, streamOptions),
+          sampler: samplerFor(profile, streamOptions),
         },
       );
 

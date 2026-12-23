@@ -697,7 +697,7 @@ test("with no model set up, Generate next leads to the model settings, which sto
     baseUrl: PROFILE.baseUrl,
     apiKey: KEY,
     model: "stub-model",
-    sampler: { temperature: 0.8, max_tokens: 400 },
+    sampler: { temperature: 0.8 },
   });
   expect(services.generation.profile.get()?.label).toBe("Stub");
 

@@ -78,7 +78,6 @@ export const BOOKKEEPING_LIMITS = {
   maxSuggestions: 8,
   maxProseChars: 8_000,
   maxToolResultChars: 5_000,
-  maxOutputTokens: 1_200,
 } as const;
 
 export interface BookkeepingBounds {
@@ -87,7 +86,6 @@ export interface BookkeepingBounds {
   readonly maxSuggestions?: number;
   readonly maxProseChars?: number;
   readonly maxToolResultChars?: number;
-  readonly maxOutputTokens?: number;
 }
 
 /** Snapshot of the active prose in an open editor, fingerprinted for stale detection. */
@@ -1194,8 +1192,6 @@ export async function runBookkeeping(
     const maxToolResultChars =
       options.bounds?.maxToolResultChars ??
       BOOKKEEPING_LIMITS.maxToolResultChars;
-    const maxOutputTokens =
-      options.bounds?.maxOutputTokens ?? BOOKKEEPING_LIMITS.maxOutputTokens;
 
     const suggestions: BookkeepingSuggestion[] = [];
     const toolTrace: BookkeepingToolTrace[] = [];
@@ -1220,14 +1216,13 @@ export async function runBookkeeping(
       options.streamFn ??
       createLlmStreamFn(profile, runtime.ai, {
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        maxOutputTokens,
         ...(options.stream !== undefined ? { stream: options.stream } : {}),
       });
 
     const agent = new runtime.Agent({
       initialState: {
         systemPrompt: buildSystemPrompt(subject),
-        model: modelForProfile(profile, maxOutputTokens),
+        model: modelForProfile(profile),
         thinkingLevel: "off",
         tools: [...queryTools, ...proposalTools],
       },

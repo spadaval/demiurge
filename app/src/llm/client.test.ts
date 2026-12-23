@@ -845,7 +845,6 @@ test("a configured context window counts tools, earlier turns and reply space be
     { kind: "chat", messages: [{ role: "user", content: "A short excerpt" }] },
     { stream: true },
   );
-  expect(request.body.max_tokens).toBe(400);
   expect(checkRequest(small, request).isOk()).toBe(true);
   request.body.tools = [
     {
@@ -856,4 +855,32 @@ test("a configured context window counts tools, earlier turns and reply space be
   expect(checkRequest(small, request)._unsafeUnwrapErr().message).toContain(
     "1024",
   );
+});
+
+test("no request limits the model's output, wherever a limit was saved", () => {
+  const input = {
+    kind: "chat" as const,
+    messages: [{ role: "user" as const, content: "Go on" }],
+  };
+  for (const contextTokens of [undefined, 8192]) {
+    const limited = {
+      ...profile,
+      ...(contextTokens ? { contextTokens } : {}),
+      sampler: { temperature: 0.8, max_tokens: 400 },
+    };
+    const request = buildRequest(limited, input, {
+      stream: true,
+      sampler: { max_tokens: 2000 },
+    });
+    expect(request.body.temperature).toBe(0.8);
+    expect(request.body).not.toHaveProperty("max_tokens");
+
+    // A request stored by an older build is sent again without its limit.
+    const stored = { ...request, body: { ...request.body, max_tokens: 400 } };
+    const madeFor = targetOf(limited);
+    expect(addressedTo(limited, stored, madeFor)).toBe(false);
+    const again = retarget(limited, stored, madeFor);
+    expect(again.body).toEqual(request.body);
+    expect(addressedTo(limited, again, madeFor)).toBe(true);
+  }
 });

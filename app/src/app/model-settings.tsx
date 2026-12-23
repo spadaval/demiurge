@@ -444,7 +444,7 @@ export function RoleSettings({
     (!provider || !modelIds(provider).includes(selectedId));
   const option = provider
     ? (settings.models.find((m) => m.provider === provider.name) ??
-      initialModel(provider.name, role))
+      initialModel(provider.name))
     : undefined;
   const profile = provider ? resolveProfile(catalog, role, option) : null;
   const draft = provider ? (drafts[provider.name] ?? {}) : {};
@@ -458,7 +458,7 @@ export function RoleSettings({
     if (!item) return false;
     const itemOption =
       settings.models.find((m) => m.provider === item.name) ??
-      initialModel(item.name, role);
+      initialModel(item.name);
     const itemBase = formOf(resolveProfile(catalog, role, itemOption));
     return (
       (modelDraft.layout !== undefined &&

@@ -31,6 +31,7 @@ import {
   turnTrace,
 } from "~/agent/inspect";
 import type { EditScope, NextTurnEdits } from "~/agent/next-turn";
+import { outputLimitProblem } from "~/llm/client";
 import type { ChatMessage, JsonObject, LlmRequest, Sampler } from "~/llm/types";
 import { count, Part, ScopeChoice, SentPart, scopeState } from "./slip-parts";
 
@@ -509,6 +510,8 @@ export function nextTurnEdits(
         `The sampler can't set "${built}": the app sets it for every request.`,
       );
     }
+    const limit = outputLimitProblem(parsed);
+    if (limit) return err(limit);
     // JSON.parse only produces JSON values.
     edits.sampler = { value: parsed as Sampler, scope: draft.modelScope };
   }
