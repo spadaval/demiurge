@@ -44,7 +44,7 @@ Each part has at most one open conflict, which lists the other texts. For each p
 
 Three states are not enough once a deletion is outlived (decision 12). When this device keeps a record another device deleted, the agreed state no longer holds it. So the device also keeps, for each such record, the last text it had in common with the server (`outlived`), written in the same transaction. Without it, a paragraph this device never touched goes on top of another device's edit of it, and that edit is only listed. The same holds for one alternative of a passage that another device deleted and this device kept only because it was the one in use, so `outlived` can have entries for records the server still holds. An entry goes when this device no longer has the record or alternative, or the agreed state has it again (`stillHeld` in `app/src/sync/combine/merge.ts`).
 
-`rebase` takes the entries that arrived, in order, and not only the server's records at the end, because it needs what a record said when it was deleted. A pull that sent records without their entries would not do.
+A deletion says nothing about the texts in the record (decision 14). So combining also needs what each side said last of a record it has deleted, and the last text in common becomes what the server said last. That is why `rebase` takes the entries that arrived, in order, and not only the server's records at the end. A pull that sent records without their entries would not do.
 
 Combining can't read the agreed state with `worldAt` or `recordAt`. On worldcrafter-psh6 both see only this device's own entries, and worldcrafter-m2op, which changes that, comes later.
 

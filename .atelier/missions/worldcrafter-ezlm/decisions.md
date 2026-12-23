@@ -94,10 +94,20 @@ The case this left open, a device that undoes a deletion it has already synced, 
 
 ## 13. Whose text is in place when a synced deletion is undone?
 
-**Decision (worldcrafter-tpzx, 2026-12-23):** the other device's. If this device deletes a document, syncs, and then undoes that while another device has edited the document, the edits stay in place, as they do when the deletion was never sent. The note that the document was deleted goes. A device finds what the document said before its own deletion in its log, so nothing new is stored.
+**Decision (worldcrafter-tpzx, 2026-12-23, after its first review):** this device's own, and the other device's texts are listed. Say this device deletes a document and syncs, another device edits the document and so keeps it, and this device undoes its deletion before it hears of that. The document is there as this device had it, with one conflict for each part the other device changed. The note that the document was deleted goes. Undoing the deletion of a single paragraph and restoring an earlier state do the same.
 
-It covers whole records brought back by undo. Undoing the deletion of a single paragraph, and restoring an earlier state, still put this device's text in place and list the other's. Neither loses anything.
+The first version put the other device's edits in place and listed nothing, as when the deletion was never sent. It took what the document said before the deletion for a text both devices had in common. That isn't always so: the other device may only have had one of its texts listed as a clash, and then that text was dropped with nothing said. Telling the two cases apart needs to know what the other device had listed, and this device doesn't. A conflict too many can be dismissed, and a lost text can't be brought back, so the shortcut is gone.
 
-## 14. What did the test on real storage change in the rule?
+## 14. What does a deletion say about the texts in the record?
 
-**Decision (worldcrafter-tpzx, 2026-12-23):** a text that only ever stood in a record its own device then deleted is listed as a clash. Say one device types a paragraph and deletes the document, and sends both together, while another device edits the same paragraph. The document stays for the edit. Until now the typed text was dropped without a word, on the ground that its writer deleted it in full view. Undoing the deletion then couldn't bring it back, and it was lost. The random run found it (`DELETIONS`, seed 8 at 80 steps). The rule is `onto` in `app/src/sync/combine/merge.ts`.
+**Decision (worldcrafter-tpzx, 2026-12-23, after its first review):** nothing. A deletion says that the record goes. If another device's edit keeps the record, or a passage in it, what each side said last is combined as if nothing had been deleted: a part only one of them changed stays as changed, and a part both changed keeps the text of the edit and lists the other. It is the same whichever device deleted and whichever combines.
+
+From this follows, each with a named test in `app/src/sync/combine/stored.test.ts`:
+
+- **A text typed and deleted together with its document is listed** if another device edited the same paragraph. The first version did this only when the deletion came from the other device.
+- **What the server said last of a deleted record is what both have in common from then on.** This device has all of it in view once it has combined, in place or listed. So a text that is then dismissed stays dismissed. This doesn't hold for one alternative of a passage that stays: its last text isn't combined, so what was agreed on before still counts.
+- **What a device said last leaves out what it had undone.** An undo that takes a record away takes back the texts it was made with. A text typed over with the old one again counts as never typed, and undoing a deletion brings back what was known before it.
+- **If both deleted the record, it is gone, and what is listed about it stays listed.** If both had also written in it, that is a conflict too, although the record is gone. A third device may still keep the record for an edit of its own, and the log only has what one of the two said last.
+- **A deletion on one device and a dismissal on another don't add up to a loss.** One device may delete a document because a text of it is listed, while another dismisses that conflict because the text stands in the document. The conflict stays. A text dismissed after its document was already deleted is gone for good: it wasn't dismissed because it stood there. That holds too if a third device then keeps the document for an edit of its own.
+
+A paragraph, beat or alternative that its writer deletes by itself is different: that is an edit to a record they had in view, and the text is replaced, as decision 3 says.

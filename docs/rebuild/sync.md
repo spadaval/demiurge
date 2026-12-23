@@ -47,21 +47,26 @@ The device that syncs second combines, once, and every other device takes the re
 | Changed different parts, or made the same change | Everything stays, and nothing is listed |
 | Changed the same part | The combining device's text stays in place, and the other is listed |
 | Added, removed or moved items in one list | All of it applies. If both moved the same item, the combining device's place wins, and that isn't listed |
-| One edited what the other deleted | It stays, with the edit, and the deletion is listed |
+| One edited what the other deleted | It stays, with the edit, and the deletion is listed. What the other had written in it before deleting it is combined too |
 | Both replied in one discussion | Every message stays, the combining device's after the other's |
 
 **The unsent entries are rewritten.** They become the changes that lead from the server's state to the combined one, as Git's rebase does, and keep their names, times and authors. So each `before` is what stood there, undoing the later of two clashing edits brings back the other device's text, and every state in the log is one the app can load. An entry with nothing left to say stays, empty. If the push is refused again, the same entries are rewritten again.
 
 **A record kept after a deletion is remembered.** When this device keeps a record another one deleted, the agreed records no longer hold it. The device stores the text both last had in common (`storage.sync.outlived()`). Without it, an old paragraph this device never touched would go over another device's edit of it.
 
-**Undoing a deletion that was already sent** leaves the other device's edits in place, as if the deletion had never been sent. It is still listed if it brings back a text the other device never saw. Undoing the deletion of a single paragraph, or restoring an earlier state, lists the other device's text instead.
+**A deletion takes the record, and says nothing about its texts.** If another device's edit keeps a document, a paragraph that was typed and then deleted with it is listed when both devices changed it, and stays in place when only one did. If both deleted the document, what is listed about it stays listed, in case a third device keeps it. Such a conflict can only be dismissed until the document is back.
+
+**Undoing a deletion that was already sent** puts this device's text back in place and lists what the other device wrote meanwhile. Restoring an earlier state does the same.
 
 **If the combined world wouldn't load**, `syncWorld` answers `cannot_combine` with the records that clashed, and neither side changes.
 
 The three-device test runs random edits, syncs and failures over the real storage and the Worker's code, and compares what is left with what was written. `bun run check` makes a short run. After a change to the rule, make long ones:
 
-- `bun scripts/combine-trial.ts <first seed> <seeds> <steps>` tests the rule alone.
+- `bun scripts/combine-trial.ts <first seed> <seeds> <steps> [deletions]` tests the rule alone.
 - `bun scripts/sync-trial.ts <memory|IndexedDB> <first seed> <seeds> <steps> [deletions]` tests it on storage.
+- `bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]` tests either, goes on past a failure and lists every seed that failed. The two above stop at the first and cut it down to the steps it needs.
+
+With `deletions`, devices do little else than delete what others write in, which is where the rare faults have been. Seeds 1 to 20,000 of the rule take a few minutes, and a fault that loses a text can need all of them to show.
 
 ## Conflicts
 
