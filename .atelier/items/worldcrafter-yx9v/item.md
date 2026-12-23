@@ -11,7 +11,7 @@ labels:
 - feature
 priority: high
 blocked_by:
-- worldcrafter-cphx
+- worldcrafter-2zwj
 implementers: []
 ready: null
 trivial: null
