@@ -101,3 +101,7 @@ Before review, with `master` merged at `bdbd8b38`:
 - `cd app && bun run check` passes: 4,894 tests.
 - `bun run check:history` passes at 320, 860 and 1,400 px with touch, mouse and keyboard. I read the screenshots at each width. The first run passed a page whose text column was one letter wide at 1,400 px, so the trial now also checks width and overlap.
 - `bun run check:undo` passes after its seeding moved to a shared file. `check:first-prose` passed before the last merge of `master`, which only brought story tree work; the article page has the new tools. `check:story-trees` and `check:settings` were not run, since their pages didn't change.
+
+### Responses
+
+- 1-4969.1: fixed in fcd2362d0c94caf4d19b1b9f8d70713e82af056f
