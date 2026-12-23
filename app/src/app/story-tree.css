@@ -3,9 +3,9 @@
  */
 
 /* ── Arrangement ──────────────────────────────────────────────────────── */
-/* Where the parts sit. `story-tree-layout.tsx` is the markup for this block
-   and nothing below it depends on it. The text and the tree fill the pane
-   and scroll on their own, so neither moves the other. */
+/* The outline, and beside it the open piece between its toolbar and the box
+   for what comes next. Only the outline's rows and the piece scroll, so the
+   toolbar and the box are always where they were. */
 
 .page:has(> .story-tree-sheet) {
   overflow: hidden;
@@ -18,182 +18,357 @@
 
 .story-tree {
   display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-areas: "text map" "notice notice";
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   height: 100%;
 }
 
-/* On a very wide pane the text keeps its measure and the tree has the rest. */
-@container pane (min-width: 1400px) {
-  .story-tree {
-    grid-template-columns: 700px minmax(0, 1fr);
-  }
+.story-tree[data-outlined] {
+  grid-template-columns: clamp(264px, 27cqi, 340px) minmax(0, 1fr);
 }
 
-.story-tree-views {
-  display: none;
-}
-
-.story-tree-text {
-  grid-area: text;
+.tree-outline {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
   min-width: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 44px 32px 160px;
+  min-height: 0;
+  border-right: 1px solid var(--rule);
+  background: var(--rail);
 }
 
-.story-tree-text > * {
+.tree-main {
+  --inset: 32px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tree-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: 24px var(--inset) 48px;
+}
+
+.tree-page > * {
   max-width: var(--prose-width);
   margin-inline: auto;
 }
 
-.story-tree-map {
-  grid-area: map;
-  min-width: 0;
-  min-height: 0;
-  border-left: 1px solid var(--rule);
+.tree-foot {
+  position: relative;
+  flex: none;
+  padding-top: 10px;
 }
 
-.story-tree-notice {
-  grid-area: notice;
-  min-width: 0;
+.tree-composer,
+.tree-starters {
+  margin-inline: auto;
+  width: min(var(--prose-width), 100% - 2 * var(--inset));
 }
 
-/* No room for both: one at a time, and a switch between them. */
-@container pane (max-width: 959px) {
-  .story-tree {
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-    grid-template-areas: "views" "shown" "notice";
+.tree-composer {
+  padding-bottom: 20px;
+}
+
+/* With nothing open, the box is the page: centred, with ways to begin. */
+.story-tree[data-start] .tree-main {
+  justify-content: safe center;
+  overflow-y: auto;
+}
+
+.story-tree[data-start] .tree-toolbar {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.story-tree[data-start] .tree-page {
+  flex: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+  padding-block: 56px 20px;
+}
+
+.tree-starters {
+  flex: none;
+  padding-bottom: 72px;
+}
+
+.tree-toast {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.tree-toolbar .tree-outline-toggle {
+  display: none;
+}
+
+/* No room for both: the outline and the piece take turns. */
+@container pane (max-width: 759px) {
+  .story-tree[data-outlined] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .story-tree-views {
-    grid-area: views;
-    display: flex;
-    justify-content: center;
-    padding: 6px 20px;
-    border-bottom: 1px solid var(--rule);
+  .tree-main {
+    --inset: 16px;
+    grid-area: 1 / 1 / 3 / 2;
   }
 
-  .story-tree-text,
-  .story-tree-map {
-    grid-area: shown;
+  .tree-outline {
+    grid-area: 2 / 1 / 3 / 2;
+    z-index: 1;
+    border-right: 0;
   }
 
-  .story-tree-text {
-    padding: 28px 20px 96px;
-  }
-
-  .story-tree-map {
-    border-left: 0;
-  }
-
-  .story-tree[data-view="text"] .story-tree-map,
-  .story-tree[data-view="map"] .story-tree-text {
+  .story-tree[data-view="piece"] .tree-outline {
     display: none;
   }
-}
 
-/* The text is already beside the tree, so there is nothing to open. */
-@container pane (min-width: 960px) {
-  .tree-overview-open {
-    display: none;
+  /* The toolbar stays, with the way back to the piece. */
+  .story-tree[data-view="outline"] .tree-main > :not(.tree-toolbar) {
+    visibility: hidden;
+  }
+
+  .story-tree .tree-toast {
+    z-index: 2;
+    visibility: visible;
+  }
+
+  .story-tree[data-view="outline"] .tree-piece-tools {
+    visibility: hidden;
+  }
+
+  .story-tree[data-view="outline"] {
+    grid-template-rows: var(--toolbar) minmax(0, 1fr);
+  }
+
+  .tree-toolbar .tree-outline-toggle {
+    display: inline-flex;
   }
 }
 
-/* ── Parts ────────────────────────────────────────────────────────────── */
+/* ── Controls ─────────────────────────────────────────────────────────── */
 
-.story-tree-head > * {
-  margin: 0 0 14px;
+.story-tree {
+  --toolbar: 45px;
 }
 
-.story-tree-title {
-  font: 500 21px / 1.25 var(--font-apparatus);
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.story-tree-note {
-  margin: 0 0 14px;
-  padding: 0 0 0 12px;
-  border-left: 1px solid var(--rule-strong);
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-
-.story-tree-note > p {
-  margin: 0 0 6px;
-}
-
-.story-tree-note.story-tree-problem {
-  border-left-color: #ffce88;
-  color: #f4d9b2;
-}
-
-/* The two views, as a segmented switch. */
-.story-tree-views button {
-  min-width: 96px;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--rule);
+.tree-icon,
+.tree-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
   background: none;
-  font-size: 13px;
-  font-weight: 500;
+  font: 500 13px / 1 var(--font-apparatus);
+  white-space: nowrap;
   color: var(--ink-2);
   cursor: pointer;
 }
 
-.story-tree-views button:first-child {
-  border-right: 0;
-  border-radius: 5px 0 0 5px;
+.tree-icon {
+  padding: 0;
 }
 
-.story-tree-views button:last-child {
-  border-radius: 0 5px 5px 0;
+:is(.tree-icon, .tree-tool):hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--raised);
+  color: var(--ink);
 }
 
-.story-tree-views button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--ground);
+.tree-tool[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--accent);
 }
 
-.tree-notice {
+:is(.tree-icon, .tree-tool):is(:disabled, [aria-disabled="true"]) {
+  color: var(--ink-3);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tree-buttons {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 20px;
-  padding: 8px 20px;
-  border-top: 1px solid var(--rule);
-  font-size: 14px;
-  line-height: 1.4;
-  color: var(--ink-2);
+  gap: 8px;
+}
+
+.tree-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tree-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-3);
   overflow-wrap: anywhere;
 }
 
-.tree-notice > p {
-  margin: 0;
+/* ── Toolbar ──────────────────────────────────────────────────────────── */
+
+.tree-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: var(--toolbar);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
 }
 
-.tree-notice.story-tree-problem {
-  border-top-color: #5b4732;
-  background: #33291f;
-  color: #f4d9b2;
+.tree-piece-tools {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tree-toolbar-gap {
+  flex: 1;
+}
+
+.tree-switch {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+/* ── The open piece ───────────────────────────────────────────────────── */
+
+.tree-from {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0 0 14px -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.tree-from > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-from > svg {
+  flex: none;
+}
+
+.tree-from:hover {
+  color: var(--ink);
 }
 
 /* What was asked is apparatus; what was written is the page. */
-.tree-direction {
-  margin: 0 0 14px;
-  padding-left: 12px;
-  border-left: 1px solid var(--rule);
-  font: 400 13.5px / 1.45 var(--font-apparatus);
-  color: var(--ink-3);
+.tree-asked {
+  margin: 0 0 20px;
+  font: 500 15px / 1.45 var(--font-apparatus);
+  color: var(--ink-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.tree-text {
+button.tree-asked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% + 20px);
+  margin: -6px -10px 14px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+  cursor: text;
+}
+
+.tree-asked-words {
+  min-width: 0;
+}
+
+.tree-asked > svg {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+button.tree-asked:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+button.tree-asked:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+
+.tree-asking {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin: -7px -11px 13px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--rail);
+}
+
+.tree-asking textarea {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  max-height: 40vh;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 500 15px / 1.45 var(--font-apparatus);
+  color: var(--ink);
+  field-sizing: content;
+  resize: none;
+}
+
+.tree-asking:focus-within,
+.tree-composer-box:focus-within {
+  border-color: var(--accent);
+}
+
+.tree-asking .button {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.tree-text,
+.tree-editor textarea {
   font: 400 19px / 1.62 var(--font-prose);
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -209,6 +384,10 @@
   line-height: 1.25;
 }
 
+.tree-text .tree-text-heading:first-child {
+  margin-top: 0;
+}
+
 .tree-text .tree-text-item {
   margin-bottom: 8px;
   padding-left: 1.4em;
@@ -219,95 +398,44 @@
   margin-top: 20px;
 }
 
-/* The row keeps its height, so showing the actions never moves the text. */
-.tree-node-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  min-height: 24px;
-  margin: -8px 0 16px;
+/* The text stays exactly where it was; only the wash says it is open. */
+.tree-editor textarea {
+  display: block;
+  width: calc(100% + 24px);
+  min-height: 6lh;
+  margin: 0 -12px 20px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--rail);
+  outline: 1px solid var(--rule-strong);
+  outline-offset: 6px;
+  caret-color: var(--accent);
+  field-sizing: content;
+  resize: none;
 }
 
-.tree-node-actions > .tree-quiet {
-  opacity: 0;
-  transition: opacity var(--fade) var(--ease-out);
-}
-
-.tree-node:is(:hover, :focus-within) .tree-quiet,
-.tree-node[data-last] .tree-quiet {
-  opacity: 1;
-}
-
-@media (any-pointer: coarse) {
-  .tree-node-actions > .tree-quiet {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tree-node-actions > .tree-quiet {
-    transition: none;
-  }
-}
-
-.tree-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 8px;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
+.tree-waiting {
+  margin: 0;
+  font-size: 14px;
   color: var(--ink-3);
 }
 
-.tree-switch button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.tree-switch button:hover:not([aria-disabled="true"]) {
-  color: var(--ink);
-}
-
-.tree-switch button[aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.tree-kept .tree-text {
-  font-size: 17px;
-}
-
-.tree-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-
-.tree-onward-list {
-  list-style: none;
-  margin: 0 0 24px;
-  padding: 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.tree-onward-list button {
-  display: block;
-  width: 100%;
-  min-height: 32px;
-  padding: 7px 0;
-  border: 0;
+.tree-next {
+  margin-top: 32px;
   border-top: 1px solid var(--rule);
+}
+
+.tree-next button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
   background: none;
   font-size: 14px;
   text-align: left;
@@ -316,158 +444,558 @@
   cursor: pointer;
 }
 
-.tree-onward-list button:hover {
-  border-top-color: var(--rule-strong);
+.tree-next button > svg {
+  flex: none;
+}
+
+.tree-next button:hover {
+  color: var(--ink);
+  background: var(--raised);
+}
+
+/* ── Notes ────────────────────────────────────────────────────────────── */
+
+.story-tree-note {
+  margin: 0 0 20px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--rule-strong);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.story-tree-note > p {
+  margin: 0 0 8px;
+}
+
+.story-tree-note.story-tree-problem {
+  border-left-color: #ffce88;
+  color: #f4d9b2;
+}
+
+.tree-kept .tree-text {
+  font-size: 17px;
+}
+
+/* ── The box ──────────────────────────────────────────────────────────── */
+
+.tree-composer-box {
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--rail);
+}
+
+.tree-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(1lh + 20px);
+  max-height: 38vh;
+  padding: 12px 14px 8px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: 400 16px / 1.5 var(--font-apparatus);
+  color: var(--ink);
+  caret-color: var(--accent);
+  field-sizing: content;
+  resize: none;
+}
+
+.tree-composer textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.tree-composer[data-own] textarea {
+  min-height: calc(5lh + 20px);
+  font: 400 19px / 1.62 var(--font-prose);
+}
+
+.tree-composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px 6px;
+}
+
+.tree-model {
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  text-decoration: none;
+  color: var(--ink-3);
+}
+
+.tree-model:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tree-send {
+  flex: none;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 12px;
+}
+
+.tree-send:disabled {
+  border-color: var(--rule);
+  background: none;
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+.tree-start h2 {
+  margin: 0 0 8px;
+  font: 400 32px / 1.25 var(--font-prose);
   color: var(--ink);
 }
 
-.tree-label {
-  display: block;
-  margin: 0 0 6px;
+.tree-start p {
+  max-width: 54ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.tree-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tree-starters[data-typed] {
+  visibility: hidden;
+}
+
+.tree-starters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: none;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-starters button:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+/* ── Toast ────────────────────────────────────────────────────────────── */
+
+.tree-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(560px, 100% - 24px);
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tree-toast > p {
+  min-width: 0;
+  margin: 0;
+}
+
+.tree-toast .button {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tree-toast[data-kind="error"] {
+  border-color: #5b4732;
+  background: #33291f;
+  color: #f4d9b2;
+}
+
+/* ── The outline ──────────────────────────────────────────────────────── */
+
+.tree-outline-head {
+  display: flex;
+  align-items: center;
+  height: var(--toolbar);
+  padding: 0 8px 0 6px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tree-outline-head h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 14px / 1.3 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.tree-outline-head h1 button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+}
+
+.tree-outline-head h1 button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-outline-head h1 button > svg {
+  flex: none;
+  color: var(--ink-3);
+  opacity: 0;
+}
+
+.tree-outline-head h1 button:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+
+.tree-outline-rows {
+  overflow-y: auto;
+  padding: 6px 0 24px;
+  outline: 0;
+}
+
+.tree-row {
+  --step: 13px;
+  --row: var(--raised);
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 8px 0 calc(4px + min(var(--indent), 9) * var(--step));
+  font-size: 13.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.tree-row:hover {
+  background: var(--raised);
+}
+
+.tree-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.tree-row[data-above] {
+  color: var(--ink);
+}
+
+.tree-row[data-above] > .tree-row-icon {
+  color: var(--accent);
+}
+
+.tree-row[aria-selected="true"] {
+  --row: var(--wash);
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.tree-row-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+}
+
+button.tree-row-fold {
+  cursor: pointer;
+}
+
+button.tree-row-fold:hover {
+  color: var(--ink);
+}
+
+.tree-row[aria-expanded="false"] .sidebar-chevron {
+  transform: none;
+}
+
+.tree-row-icon {
+  flex: none;
+  margin-right: 7px;
+  color: var(--ink-3);
+}
+
+/* It goes on from the row right above. */
+.tree-row[data-continues]::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: calc(30.5px + min(var(--indent), 9) * var(--step));
+  height: 14px;
+  border-left: 1px solid var(--rule-strong);
+}
+
+.tree-row:is(
+    [data-state="failed"],
+    [data-state="unsaved"],
+    [data-state="empty"],
+    [data-state="twice"]
+  )
+  > .tree-row-icon {
+  color: #ffce88;
+}
+
+.tree-row[data-state="writing"] > .tree-row-icon {
+  color: var(--accent);
+  animation: tree-writing 1.2s linear infinite;
+}
+
+@keyframes tree-writing {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-row[data-state="writing"] > .tree-row-icon {
+    animation: none;
+  }
+}
+
+.tree-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-row-count {
+  margin-left: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+/* Over the end of the name, so the rest of it doesn't move. */
+.tree-row-actions {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: none;
+  align-items: center;
+  padding: 0 4px 0 24px;
+  background: linear-gradient(90deg, transparent, var(--row) 20px);
+}
+
+.tree-row:is(:hover, :focus-visible) .tree-row-actions {
+  display: flex;
+}
+
+.tree-row-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-row-actions button:hover {
+  background: var(--rule-strong);
+  color: var(--ink);
+}
+
+.tree-rename {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: #f4d9b2;
+}
+
+.tree-rename input {
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: 0;
+  background: var(--ground);
+  font: 400 13.5px / 1 var(--font-apparatus);
+  color: var(--ink);
+}
+
+.tree-deleted {
+  max-height: 40vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.tree-deleted summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 12px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.tree-deleted summary:hover {
+  color: var(--ink);
+}
+
+.tree-deleted ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px 12px;
+}
+
+.tree-deleted li > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tree-deleted li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-deleted small {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.tree-deleted p {
+  margin: 0 12px 8px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+
+/* ── What the model is told ───────────────────────────────────────────── */
+
+.tree-dialog {
+  width: min(720px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  background: var(--ground);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tree-dialog::backdrop {
+  background: rgb(4 10 14 / 72%);
+}
+
+.tree-dialog-body {
+  padding: 18px 24px 24px;
+}
+
+.tree-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.tree-dialog h2 {
+  margin: 0;
+  font: 500 21px / 1.25 var(--font-apparatus);
+}
+
+.tree-dialog-tabs {
+  display: flex;
+  margin-bottom: 18px;
+}
+
+.tree-dialog-tabs button {
+  flex: 1;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--rule);
+  border-left-width: 0;
+  background: none;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tree-dialog-tabs button:first-child {
+  border-left-width: 1px;
+  border-radius: 5px 0 0 5px;
+}
+
+.tree-dialog-tabs button:last-child {
+  border-radius: 0 5px 5px 0;
+}
+
+.tree-dialog-tabs button:only-child {
+  border-radius: 5px;
+}
+
+.tree-dialog-tabs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--ground);
 }
 
 .tree-field {
   display: block;
   width: 100%;
-  min-height: 3lh;
-  max-height: 60vh;
+  min-height: 8lh;
+  max-height: 50vh;
   margin: 0 0 12px;
-  padding: 7px 10px;
-  border: 1px solid var(--rule);
+  padding: 10px 12px;
+  border: 1px solid var(--rule-strong);
   border-radius: 5px;
   background: var(--rail);
   font: 400 15px / 1.55 var(--font-apparatus);
   color: var(--ink);
-  caret-color: var(--ink);
+  caret-color: var(--accent);
   field-sizing: content;
   resize: vertical;
-}
-
-.tree-field-text {
-  min-height: 6lh;
-  font: 400 19px / 1.62 var(--font-prose);
-}
-
-.tree-field:is(:hover, :focus-visible) {
-  border-color: var(--rule-strong);
-}
-
-.tree-composer .button-primary:disabled,
-.tree-node .button-primary:disabled {
-  border-color: var(--rule-strong);
-  background: none;
-  color: var(--ink-3);
-  cursor: default;
-}
-
-.tree-composer[data-open] {
-  padding-top: 18px;
-  border-top: 1px solid var(--rule);
-}
-
-.tree-hint {
-  margin: 0 0 12px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink-3);
-  overflow-wrap: anywhere;
-}
-
-.tree-panel {
-  margin: 14px 0 20px;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-
-.tree-again {
-  margin: 0 0 20px;
-}
-
-.tree-again .tree-hint {
-  margin-top: 10px;
-}
-
-/* ── The whole tree ───────────────────────────────────────────────────── */
-
-.tree-overview {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
-  min-height: 0;
-}
-
-.tree-overview-empty {
-  margin: 0;
-  padding: 44px 20px;
-  font-size: 14px;
-  color: var(--ink-3);
-}
-
-.tree-overview-foot {
-  max-height: 40vh;
-  overflow-y: auto;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-
-.tree-overview-node,
-.tree-pruned {
-  padding: 10px 20px;
-  border-top: 1px solid var(--rule);
-}
-
-.tree-overview-node > p {
-  margin: 0 0 4px;
-  font-weight: 500;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.tree-overview-node .tree-buttons {
-  min-height: 32px;
-}
-
-.tree-overview-node input.tree-field {
-  min-height: 0;
-}
-
-.tree-pruned summary {
-  padding: 4px 0;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-
-.tree-pruned ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.tree-pruned li > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  overflow-wrap: anywhere;
-}
-
-.tree-pruned li > div > span {
-  min-width: 0;
-}
-
-.tree-pruned li .text-action {
-  flex: none;
-}
-
-.tree-pruned p {
-  margin: 0 0 6px;
-  color: var(--ink-3);
 }
 
 /* ── Sidebar ──────────────────────────────────────────────────────────── */
@@ -516,43 +1044,133 @@
 
 /* ── Touch and narrow panes ───────────────────────────────────────────── */
 
-@container pane (max-width: 860px) {
+@container pane (max-width: 1000px) {
+  .tree-piece-tools .tree-tool > span {
+    display: none;
+  }
+}
+
+@container pane (max-width: 759px) {
   .tree-text,
-  .tree-field-text {
+  .tree-editor textarea,
+  .tree-composer[data-own] textarea {
     font-size: 18px;
   }
 
-  .story-tree :is(.button, .text-action, .tree-onward-list button) {
-    min-height: 44px;
+  .tree-composer {
+    padding-bottom: 12px;
   }
 
-  .tree-switch button {
-    width: 44px;
-    height: 44px;
+  .tree-start h2 {
+    font-size: 27px;
+  }
+
+  .tree-composer-bar .tree-tool > span {
+    display: none;
   }
 }
 
 @media (max-width: 860px), (any-pointer: coarse) {
-  .story-tree :is(.button, .text-action, .tree-onward-list button),
-  .tree-removed :is(summary, .text-action) {
+  .story-tree {
+    --toolbar: 53px;
+  }
+
+  :is(.tree-icon, .tree-tool) {
+    height: 44px;
+    min-width: 44px;
+  }
+
+  .story-tree .button,
+  .tree-dialog :is(.button, .tree-dialog-tabs button),
+  .tree-send,
+  .tree-toast .button,
+  .tree-asking .button,
+  .tree-starters button,
+  .tree-next button,
+  .tree-from,
+  button.tree-asked,
+  .tree-outline-head h1 button,
+  .tree-removed .text-action {
+    height: auto;
     min-height: 44px;
   }
 
-  .story-tree-views button,
-  .tree-overview-node input.tree-field {
+  .tree-row {
+    min-height: 44px;
+  }
+
+  .tree-row[data-continues]::before {
+    top: -14px;
+    height: 28px;
+  }
+
+  .tree-row-fold {
+    width: 32px;
     height: 44px;
   }
 
-  .tree-pruned summary {
-    padding: 13px 0;
+  .tree-row[data-continues]::before {
+    left: calc(42.5px + min(var(--indent), 9) * var(--step));
   }
 
-  .tree-switch button {
+  .tree-row-actions button {
     width: 44px;
     height: 44px;
   }
 
+  /* Nothing hovers here, so the open piece's row shows its own. */
+  .tree-row[aria-selected="true"] .tree-row-actions {
+    display: flex;
+  }
+
+  .tree-rename input {
+    height: 40px;
+  }
+
+  .tree-deleted summary {
+    min-height: 44px;
+  }
+
   .tree-removed summary {
     padding: 13px 0;
+  }
+}
+
+/* Every tool stays in reach on the narrowest phone. */
+@container pane (max-width: 479px) {
+  .tree-toolbar {
+    padding: 0 4px;
+  }
+
+  .tree-toolbar,
+  .tree-piece-tools {
+    gap: 0;
+  }
+
+  .tree-toolbar :is(.tree-icon, .tree-tool) {
+    min-width: 38px;
+    padding: 0;
+  }
+
+  .tree-toolbar .tree-tool > span,
+  .tree-switch-word {
+    display: none;
+  }
+}
+
+@container pane (max-width: 479px) {
+  .story-tree[data-view="outline"] .tree-outline-toggle {
+    padding: 0 10px;
+  }
+
+  .story-tree[data-view="outline"] .tree-outline-toggle > span {
+    display: inline;
+  }
+}
+
+/* The Instructions dialog shows it too. */
+@container pane (max-width: 359px) {
+  .tree-toolbar [data-tool="sent"] {
+    display: none;
   }
 }
