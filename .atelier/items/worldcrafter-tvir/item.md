@@ -4,8 +4,9 @@ schema_version: 3
 id: worldcrafter-tvir
 title: Give tests that start a child process 30 seconds, so a busy machine doesn't fail the check
 status: building
-mission: null
-labels: []
+mission: worldcrafter-ezlm
+labels:
+- enabler
 priority: medium
 blocked_by: []
 implementers:
