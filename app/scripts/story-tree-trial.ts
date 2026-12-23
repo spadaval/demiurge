@@ -1,10 +1,10 @@
 /**
  * Tries a story tree's page in headless Chrome, against the built app and a
- * stub model on this machine, at 320, 860 and 1,400 pixels (worldcrafter-l8bu).
- * happy-dom has no layout, so this is what guards what the tests can't see:
- * the page never scrolls sideways, targets are large enough to touch, the
- * tree pans, zooms and folds under a mouse, a finger and the keyboard, and
- * both views stay on one node. Then it times a 300-node tree at 1,400 pixels
+ * stub model on this machine, at 320, 860 and 1,400 pixels. happy-dom has no
+ * layout, so this is what guards what the tests can't see: nothing scrolls
+ * sideways or is cut off, targets are large enough to touch, the toolbar and
+ * the box stay in view on a long piece, and the outline works under a mouse,
+ * a finger and the keyboard. Then it times a 300-piece tree at 1,400 pixels
  * and fails when opening takes over a second or any other step over 100 ms,
  * the point where a delay starts to be felt.
  *
@@ -79,32 +79,24 @@ const seeding = (tree: string, nodes: readonly Seed[]) => `(async () => {
 // ----------------------------------------------------------- the browser
 
 const quoted = JSON.stringify;
-const box = (id: string) => `[role="treeitem"][data-id="${id}"]`;
+const row = (id: string) => `[role="treeitem"][data-id="${id}"]`;
 /** A visible button by its label or words. */
 const button = (name: string) =>
-  `[...document.querySelectorAll(".story-tree button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
+  `[...document.querySelectorAll(".story-tree-sheet button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
+const SUBMIT = `document.querySelector(".tree-composer [type=submit]")`;
 const middle = (element: string) => `(() => {
   const at = (${element})?.getBoundingClientRect();
   return at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 } : null;
 })()`;
-const NOW = `(() => {
-  const nodes = [...document.querySelectorAll(".tree-node")];
-  const view = document.querySelector(".tree-map-view");
-  return {
-    current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
-    path: nodes.at(-1)?.dataset.node ?? null,
-    boxes: document.querySelectorAll('[role="treeitem"]').length,
-    zoom: document.querySelector(".tree-map-scale")?.textContent,
-    left: view?.scrollLeft, top: view?.scrollTop,
-  };
-})()`;
+const NOW = `(() => ({
+  current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
+  piece: document.querySelector(".tree-piece")?.dataset.node ?? null,
+  rows: document.querySelectorAll('[role="treeitem"]').length,
+}))()`;
 interface Now {
   current: string | null;
-  path: string | null;
-  boxes: number;
-  zoom: string;
-  left: number;
-  top: number;
+  piece: string | null;
+  rows: number;
 }
 
 async function start(
@@ -134,7 +126,7 @@ async function start(
   await page.evaluate(seeding(tree, nodes));
   await page.evaluate(`location.hash = "#/tree/${tree}"; location.reload()`);
   await page.until(
-    `document.querySelectorAll(".tree-node").length > 0 && document.fonts.status === "loaded"`,
+    `document.querySelectorAll(".tree-piece").length > 0 && document.fonts.status === "loaded"`,
     "the tree's page",
   );
   return chrome;
@@ -193,6 +185,7 @@ const KEYS: { readonly [key: string]: number } = {
   Enter: 13,
   Delete: 46,
   F2: 113,
+  Escape: 27,
   " ": 32,
 };
 async function key(page: Page, name: string) {
@@ -224,15 +217,23 @@ const SMALL: readonly Seed[] = [
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
   if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
-  for (const part of document.querySelectorAll(".story-tree, .story-tree-text, .tree-overview-foot, .story-tree-notice"))
+  for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-page, .tree-outline, .tree-outline-rows, .tree-foot, .tree-toast, .tree-dialog"))
     if (part.scrollWidth > part.clientWidth + 1) wrong.push(part.className + " scrolls sideways");
-  for (const b of document.querySelectorAll(".story-tree button, .story-tree summary")) {
+  const seen = (b) => b.checkVisibility({ visibilityProperty: true });
+  for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem])")) {
+    if (!seen(b)) continue;
     const at = b.getBoundingClientRect();
-    if (at.width === 0) continue;
-    const name = (b.getAttribute("aria-label") ?? b.textContent).trim();
+    const name = (b.getAttribute("aria-label") ?? b.title ?? b.textContent).trim() || b.textContent.trim() || b.className;
     if (at.left < -1 || at.right > innerWidth + 1) wrong.push(name + " is cut off");
     if (${touch} && at.height < 43.5) wrong.push(name + " is " + at.height + "px high");
   }
+  if (document.querySelector(".story-tree").dataset.view === "piece")
+    for (const kept of [".tree-toolbar", ".tree-composer-box"]) {
+      const part = document.querySelector(kept);
+      if (!part) continue;
+      const at = part.getBoundingClientRect();
+      if (at.top < 0 || at.bottom > innerHeight) wrong.push(kept + " is out of view");
+    }
   return wrong;
 })()`;
 
@@ -254,198 +255,150 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await shot(page, `${width}-${where.replaceAll(" ", "-")}`);
   };
   const tap = (element: string) => press(page, element, touch);
-  /** Presses a node, panning to it first where the pane doesn't show it. */
-  const choose = async (id: string) => {
-    const element = `document.querySelector(${quoted(box(id))})`;
-    await page.evaluate(
-      `${element}.scrollIntoView({ block: "nearest", inline: "nearest" })`,
-    );
-    await tap(element);
+  const seen = async (element: string) =>
+    (await page.evaluate(
+      `(${element})?.checkVisibility({ visibilityProperty: true }) ?? false`,
+    )) === true;
+  /** Where the outline and the piece take turns, shows the outline. */
+  const toOutline = async () => {
+    if (!(await seen(`document.querySelector(".tree-outline")`)))
+      await tap(button("Pieces"));
   };
-  const toMap = async () => {
-    if (touch) await tap(button("Tree"));
+  const toPiece = async () => {
+    if (!(await seen(`document.querySelector(".tree-composer")`)))
+      await tap(button("Pieces"));
   };
   const agree = async (id: string, how: string) => {
-    const { current, path } = await now();
-    expect(
-      `${how} should put both views on ${id}`,
-      current === id && path === id,
-      { current, path },
-    );
+    const { current, piece } = await now();
+    expect(`${how} should open ${id} in both`, current === id && piece === id, {
+      current,
+      piece,
+    });
   };
+  const until = (what: string, told: string) => page.until(what, told);
+  const wrote = (count: number) =>
+    until(
+      `document.querySelectorAll('[role="treeitem"]').length === ${count} && !document.querySelector("[aria-busy]") && document.querySelector(".tree-text")?.textContent.includes("Another telling") === true`,
+      `${count} pieces, the last one written`,
+    );
   try {
-    await laidOut("text");
-    await toMap();
     await agree("z", "opening the tree");
-    await laidOut("tree");
-
-    await tap(button("Show the whole tree"));
-    const inside = await page.evaluate(`(() => {
-      const view = document.querySelector(".tree-map-view").getBoundingClientRect();
-      return [...document.querySelectorAll('[role="treeitem"]')].every((b) => {
-        const at = b.getBoundingClientRect();
-        return at.left >= view.left - 1 && at.right <= view.right + 1 && at.top >= view.top - 1 && at.bottom <= view.bottom + 1;
-      });
-    })()`);
-    expect("the whole tree should fit", inside === true);
-    await laidOut("whole tree");
-    await choose("b");
-    await agree("b", "pressing a node");
-    await tap(`document.querySelector(".tree-map-scale")`);
-
-    // Panning, by finger or by mouse, chooses nothing.
-    await tap(button("Zoom in"));
-    await tap(button("Zoom in"));
-    await tap(button("Zoom in"));
-    await tap(button("Where I am"));
-    const before = await now();
-    const centre = (await page.evaluate(
-      middle(`document.querySelector(".tree-map-view")`),
-    )) as { x: number; y: number };
-    const steps = [10, 20, 30, 40, 50, 60];
-    if (touch) {
-      await fingers(page, "touchStart", [centre]);
-      for (const by of steps)
-        await fingers(page, "touchMove", [
-          { x: centre.x - by, y: centre.y - by },
-        ]);
-      await fingers(page, "touchEnd", []);
-    } else {
-      await mouse(page, "mousePressed", centre.x, centre.y);
-      for (const by of steps)
-        await mouse(page, "mouseMoved", centre.x - by, centre.y - by);
-      await mouse(page, "mouseReleased", centre.x - 60, centre.y - 60);
-    }
-    await sleep(400);
-    const panned = await now();
-    // The small tree may fit in the pane one way, but never both.
+    await laidOut("piece");
+    await toOutline();
+    await laidOut("outline");
+    await tap(`document.querySelector(${quoted(row("b"))})`);
+    await agree("b", "pressing a row");
     expect(
-      "dragging should pan",
-      panned.top > before.top + 20 || panned.left > before.left + 20,
-      { before, panned },
-    );
-    await agree("b", "panning");
-
-    // Two fingers, or the wheel with Control, zoom.
-    if (touch) {
-      const pair = (apart: number) => [
-        { x: centre.x - apart, y: centre.y },
-        { x: centre.x + apart, y: centre.y },
-      ];
-      await fingers(page, "touchStart", pair(80));
-      for (const apart of [70, 60, 50, 40])
-        await fingers(page, "touchMove", pair(apart));
-      await fingers(page, "touchEnd", []);
-    } else
-      await mouse(page, "mouseWheel", centre.x, centre.y, {
-        button: "none",
-        deltaX: 0,
-        deltaY: 100,
-        modifiers: 2,
-      });
-    await sleep(100);
-    const zoomed = await now();
-    expect(
-      "pinching should zoom out",
-      Number.parseFloat(zoomed.zoom) < Number.parseFloat(panned.zoom),
-      [panned.zoom, zoomed.zoom],
-    );
-    await tap(`document.querySelector(".tree-map-scale")`);
-    await tap(button("Where I am"));
-
-    // Folding, by its own mark and by the action.
-    await tap(`document.querySelector(${quoted(`${box("b")} [data-fold]`)})`);
-    expect(
-      "folding should hide 3 nodes",
-      (await now()).boxes === 5,
-      await now(),
-    );
-    await tap(button("Unfold 3 below"));
-    expect(
-      "unfolding should show them",
-      (await now()).boxes === 8,
-      await now(),
+      "pressing a row should show the piece",
+      await seen(`document.querySelector(".tree-piece")`),
     );
 
-    // The keyboard walks, prunes and undoes.
-    await page.evaluate(`document.querySelector(${quoted(box("b"))}).focus()`);
-    await key(page, "ArrowDown");
-    await agree("d", "Down");
-    await key(page, "ArrowRight");
-    await agree("e", "Right");
-    await key(page, "ArrowLeft");
-    await key(page, "ArrowUp");
-    await agree("b", "Up");
-    await key(page, "Delete");
-    await agree("a", "pruning");
+    // One press writes another version, and the old one stays.
+    await tap(button("Regenerate"));
+    await wrote(9);
+    await laidOut("regenerated");
+    await tap(button("Previous version"));
+    await tap(button("Previous version"));
+    await agree("b", "going back a version");
+
+    // The prompt, changed where it stands.
+    await tap(button("Change what you asked"));
+    await laidOut("changing the prompt");
+    await key(page, "Escape");
+
+    // Editing, and leaving it, which saves.
+    await tap(button("Edit"));
+    await page.send("Input.insertText", { text: "Mine. " });
+    await laidOut("editing");
+    await tap(button("Done"));
+    await until(
+      `document.querySelector(".tree-text")?.textContent.startsWith("Mine. ") === true`,
+      "the edit",
+    );
+
+    // Deleting, and the way back.
+    await tap(button("Delete"));
+    await until(`!!document.querySelector(".tree-toast")`, "the toast");
+    await laidOut("deleted");
     expect(
-      "pruning should say how many nodes it hid",
+      "the toast should say what went",
       (await page.evaluate(
-        `document.querySelector(".tree-notice")?.textContent.includes("Pruned 4 nodes")`,
+        `document.querySelector(".tree-toast").textContent.includes("and 3 pieces after it")`,
       )) === true,
     );
-    await laidOut("pruned");
     await tap(button("Undo"));
+    await until(`!document.querySelector(".tree-toast")`, "the undo");
     await agree("b", "undoing");
-    await tap(button("Prune 4 nodes"));
+
+    // Going on, typed and not.
+    await toPiece();
+    await tap(`document.querySelector(".tree-composer textarea")`);
+    await page.send("Input.insertText", { text: "And then?" });
+    await tap(SUBMIT);
+    await wrote(10);
+    await tap(SUBMIT);
+    await wrote(11);
+
+    // The dialog.
+    await tap(
+      `document.querySelector(".tree-composer-bar .tree-tool:nth-child(2)")`,
+    );
+    await laidOut("instructions");
+    await tap(button("Next request"));
+    await laidOut("next request");
+    await key(page, "Escape");
     await sleep(100);
-    await page.evaluate("location.reload()");
-    await page.until(
-      `document.querySelectorAll(".tree-node").length > 0`,
+    expect(
+      "Escape should close the dialog",
+      (await page.evaluate(`!document.querySelector(".tree-dialog")`)) === true,
+    );
+
+    // The outline by keyboard, its folds, and renaming in place.
+    await toOutline();
+    await page.evaluate(`document.querySelector(${quoted(row("a"))}).click()`);
+    await toOutline();
+    await page.evaluate(`document.querySelector(${quoted(row("a"))}).focus()`);
+    await key(page, "ArrowDown");
+    await agree("b", "Down");
+    const open = (await now()).rows;
+    await key(page, "ArrowLeft");
+    expect("Left should fold", (await now()).rows < open, await now());
+    await laidOut("folded");
+    await key(page, "ArrowRight");
+    expect("Right should unfold", (await now()).rows === open, await now());
+    await key(page, "F2");
+    await page.send("Input.insertText", { text: "Bells" });
+    await laidOut("renaming");
+    await key(page, "Enter");
+    await until(
+      `document.querySelector(${quoted(`${row("b")} .tree-row-name`)})?.textContent === "Bells"`,
+      "the new name",
+    );
+    await key(page, "Delete");
+    await until(`!!document.querySelector(".tree-toast")`, "the toast");
+    // The old page still answers for a moment, so it is marked.
+    await page.evaluate("window.left = true; location.reload()");
+    await until(
+      `!window.left && !!document.querySelector(".tree-piece")`,
       "the page again",
     );
-    await toMap();
-    await tap(`document.querySelector(".tree-pruned summary")`);
-    await laidOut("pruned branches");
+    await toOutline();
+    await tap(`document.querySelector(".tree-deleted summary")`);
+    await laidOut("deleted ones");
     await tap(button("Restore"));
     await agree("b", "restoring after a reload");
 
-    // Renaming, and writing another beside the old one.
-    await tap(button("Rename"));
-    await page.send("Input.insertText", { text: "Bells" });
-    await laidOut("rename");
-    await key(page, "Enter").catch(() => {});
-    if (
-      (await page.evaluate(
-        `!!document.querySelector(".tree-overview-node input")`,
-      )) === true
-    )
-      await tap(button("Save name"));
-    await page.until(
-      `document.querySelector(${quoted(`${box("b")} .tree-map-name`)})?.textContent === "Bells"`,
-      "the new name",
-    );
-    await tap(
-      `document.querySelector(".tree-overview-node .tree-buttons button:nth-child(2)")`,
-    );
-    await page.until(
-      `document.activeElement?.dataset.again === "b"`,
-      "the direction to change",
-    );
-    await laidOut("regenerate");
-    await tap(button("Write another"));
-    await page.until(
-      `document.querySelectorAll(".tree-node").length === 2 && document.querySelector(".tree-node:last-of-type .tree-text")?.textContent.includes("Another telling")`,
-      "the new branch",
-    );
-    await laidOut("regenerated");
+    // And from nothing.
+    await toOutline();
+    await tap(button("New start"));
+    await sleep(100);
+    await laidOut("new start");
     expect(
-      "regenerating should keep the old branch",
-      (await now()).boxes === 9,
-      await now(),
+      "a new start should focus the box",
+      (await page.evaluate(
+        `document.activeElement?.matches(".tree-composer textarea") === true`,
+      )) === true,
     );
-    if (touch) {
-      await toMap();
-      await choose("a");
-      await tap(button("Read and write"));
-      expect(
-        "Read and write should show the path",
-        (await page.evaluate(
-          `document.querySelector(".story-tree-text").offsetWidth > 0`,
-        )) === true,
-      );
-      await agree("a", "reading a node");
-    }
     return problems;
   } finally {
     await chrome.close();
@@ -488,61 +441,27 @@ async function time(origin: string): Promise<string[]> {
         open.push(performance.now() - from);
       }
       await wait(300);
-      const view = document.querySelector(".tree-map-view");
-      const button = (name) => [...document.querySelectorAll(".story-tree button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(name));
-      const pan = async () => {
-        view.scrollLeft = view.scrollTop = 0;
-        const gaps = [];
-        let last = await new Promise(requestAnimationFrame);
-        for (let i = 0; i < 90; i++) {
-          view.scrollLeft += 40; view.scrollTop += 25;
-          const at = await new Promise(requestAnimationFrame);
-          gaps.push(at - last); last = at;
-        }
-        return both(gaps);
-      };
-      const near = await pan();
-      button("Show the whole tree").click();
-      await wait(200);
-      const whole = document.querySelector(".tree-map-scale").textContent;
-      const zoom = [];
-      for (let i = 0; i < 12; i++) { zoom.push(await timed(() => button("Zoom in").click())); await wait(30); }
-      document.querySelector(".tree-map-scale").click();
-      await wait(100);
-      const far = [];
-      for (let i = 0; i < 4; i++) button("Zoom out").click();
-      const farPan = await pan();
-      document.querySelector(".tree-map-scale").click();
       const fold = [], unfold = [];
-      const first = document.querySelector('[role="treeitem"][data-id="n0"]');
+      const first = () => document.querySelector('[role="treeitem"][data-id="n0"] .tree-row-fold');
       for (let i = 0; i < 9; i++) {
-        fold.push(await timed(() => first.querySelector("[data-fold]").click())); await wait(50);
-        unfold.push(await timed(() => first.querySelector("[data-fold]").click())); await wait(50);
+        fold.push(await timed(() => first().click())); await wait(50);
+        unfold.push(await timed(() => first().click())); await wait(50);
       }
-      const level = (b) => Number(b.getAttribute("aria-level"));
-      [...document.querySelectorAll('[role="treeitem"]')].reduce((a, b) => level(b) > level(a) ? b : a).click();
+      const rows = [...document.querySelectorAll('[role="treeitem"]')];
+      rows[0].click(); rows[0].focus();
       await wait(200);
-      const depth = document.querySelectorAll(".tree-node").length;
       const walk = [];
-      for (let i = 1; i < depth; i++) {
-        walk.push(await timed(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }))));
+      for (let i = 0; i < 60; i++) {
+        walk.push(await timed(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))));
       }
-      return { whole, depth, steps: { open: both(open), "pan, per frame": near, "pan further out, per frame": farPan, zoom: both(zoom), fold: both(fold), unfold: both(unfold), "go to the node above": both(walk) } };
-    })()`)) as {
-      whole: string;
-      depth: number;
-      steps: { [step: string]: { median: number; worst: number } };
-    };
+      return { open: both(open), fold: both(fold), unfold: both(unfold), "go to the next row": both(walk) };
+    })()`)) as { [step: string]: { median: number; worst: number } };
     await shot(page, "300-nodes-walked");
-    await press(page, button("Show the whole tree"), false);
-    await shot(page, "300-nodes-whole");
-    console.log(
-      `\n300 nodes, ${times.depth} deep, whole at ${times.whole} (ms, from the action to the drawn frame):`,
-    );
-    console.table(times.steps);
-    return Object.entries(times.steps).flatMap(([step, { worst }]) =>
+    console.log("\n300 pieces (ms, from the action to the drawn frame):");
+    console.table(times);
+    return Object.entries(times).flatMap(([step, { worst }]) =>
       worst > (step === "open" ? 1000 : 100)
-        ? [`300 nodes: ${step} took ${worst} ms`]
+        ? [`300 pieces: ${step} took ${worst} ms`]
         : [],
     );
   } finally {

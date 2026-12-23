@@ -1,8 +1,8 @@
 # Story trees
 
-A story tree is a place to try ideas before any of them is canon. The writer says what they want, gets text back, and can go on from any earlier point. This page describes how trees are kept (`worldcrafter-zni2`) and how a request is made from one (`worldcrafter-6ntl`), and how the whole of it is drawn (`worldcrafter-l8bu`). DESIGN.md, Story trees, describes the page.
+A story tree is a place to try ideas before any of them is canon. The writer says what they want, gets text back, and can go on from any earlier point. This page describes how trees are kept (`worldcrafter-zni2`), how a request is made from one (`worldcrafter-6ntl`), and how fast its page is (`worldcrafter-75dy`). DESIGN.md, Story trees, describes the page. The page calls a node a piece, a sibling a version, and pruning Delete; the records and commands keep their first names.
 
-The code is in `app/src/trees/`. `records.ts` owns the shape of the records and reads them. `store.ts` owns the commands that change them. `path.ts` finds the way around a tree, and `request.ts` turns a path into a request. In `app/src/app/`, `story-trees.ts` holds the state behind the page and runs the model, `story-tree-page.tsx` draws the parts, `story-tree-map.tsx` says what the whole tree shows, and `story-tree-layout.tsx` places them all. `trees/layout.ts` decides where each node is drawn, and `tree-map.tsx` draws any tree of boxes it is given. Everything else in the app treats the records as opaque.
+The code is in `app/src/trees/`. `records.ts` owns the shape of the records and reads them. `store.ts` owns the commands that change them. `path.ts` finds the way around a tree, and `request.ts` turns a path into a request. In `app/src/app/`, `story-trees.ts` holds the state behind the page and runs the model, `story-tree-page.tsx` draws the open piece and its toolbar, `story-tree-outline.tsx` the outline, `story-tree-composer.tsx` the box for what comes next, and `story-tree-prompt.tsx` the dialog of what the model is told. `trees/outline.ts` decides the outline's rows. Everything else in the app treats the records as opaque.
 
 ## Nothing in a tree is canon
 
@@ -53,7 +53,7 @@ Restoring a branch undoes only that prune. The branch stays hidden if a node abo
 | `edited_twice` | The first device to sync wins. The other device's writing is kept in a `copy` record that syncs too, so both devices show both. |
 | `tree_record_missing` | Nodes arrived before the tree's own record. The title is null, and renaming the tree makes a record. |
 
-The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned; the list of pruned branches says that one is waiting there.
+The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned; the outline's Deleted list says that one is waiting there.
 
 ## Requests
 
@@ -69,20 +69,24 @@ Each node's request is kept in the `requests` collection as `tree/<tree>/<node>`
 
 Regenerating builds the request for the same place in the tree, so it holds the ancestors and the direction, and nothing of the result it stands beside.
 
-## Drawing the whole tree
+Continue, with an empty box, sends the direction "Continue." and is saved with it, so the request can be built again.
 
-`layoutTree` puts first nodes in a row and everything else below its parent, and packs branches as close as their outlines allow. Its work grows with the number of nodes, however deep the tree is. It runs again only when the shape of what shows changes, not as text arrives.
+## Undo
+
+`story-trees.ts` keeps what it would take to reverse each delete, edit and rename since the page loaded, latest last. Undo runs the ordinary command that reverses it, so it syncs like any change. If the record has changed since, that undo is refused and dropped rather than overwriting the newer writing. A deleted branch can also be restored after a reload, because the marker is a record.
+
+## The outline
+
+`outlineOf` turns a tree and its folds into rows. Its work grows with the number of nodes, however deep the tree is, and a row redraws only when it changes.
 
 happy-dom has no layout, so `bun run check:story-trees`, after a build, tries the page in headless Chrome at 320, 860 and 1,400px with a mouse, simulated touch and the keyboard, against a stub model. It also times a tree of 300 nodes, 39 deep. On 2026-12-22, on the machine Demiurge is developed on, at 1,400px, in ms from the action to the drawn frame:
 
 | Step | Median | Worst |
 |---|---|---|
-| Open the page from the sidebar | 94 | 107 |
-| Pan, per frame, at 100% and zoomed out | 17 | 17 |
-| Zoom | 16 | 41 |
-| Fold | 7 | 17 |
-| Unfold all 299 | 42 | 43 |
-| Go to the node above | 17 | 18 |
+| Open the page from the sidebar | 81 | 94 |
+| Fold | 18 | 18 |
+| Unfold all 299 | 65 | 79 |
+| Go to the next row | 17 | 24 |
 
 A frame at 60Hz is 17 ms. The script fails when opening takes over a second or anything else over 100 ms.
 

@@ -37,11 +37,11 @@ Open `http://localhost:4173`. Your worlds belong to that exact address, so keep 
 **Try this.**
 
 1. Press New story tree in the sidebar and ask for something: a scene, a place, ten premises.
-2. Go on from the answer a few times. Then go back to an earlier part and take it another way.
-3. In the tree, press nodes to move between branches. Zoom out to see all of it. On a phone or in a narrow pane, use the Writing and Tree switch.
-4. Regenerate something, once as it is and once with the direction changed.
-5. Prune a branch you don't want, press Undo, prune it again, reload, and restore it from the pruned branches under the tree.
-6. Rename a node whose name doesn't help.
+2. Press Continue a few times, or say what happens next. Then open an earlier piece in the outline and take it another way.
+3. Move between pieces in the outline with the mouse and the arrow keys. On a phone or in a narrow pane, use the Pieces button.
+4. Press Regenerate, and move between the versions. Then press what you asked for, above the text, change it and press Enter.
+5. Delete a piece, press Undo, delete it again, reload, and restore it from Deleted at the foot of the outline.
+6. Rename a piece whose name doesn't help.
 
 **Compare with Vibe Tavern and LM Studio.**
 
@@ -52,7 +52,7 @@ Open `http://localhost:4173`. Your worlds belong to that exact address, so keep 
 
 **Decide.**
 
-- **The arrangement.** The text and the tree sit side by side, half each, and the tree grows downward. Is that the canvas you had in mind? The arrangement, the drawing and the placing of nodes are separate, so any one can change cheaply.
+- **The arrangement.** Rebuilt on 2026-12-22 after your first look (`worldcrafter-75dy`): an outline like a file tree, and one piece open at a time. The drawn map and the page that ran a whole path together are gone. Do you miss reading a branch from start to end in one go?
 - **Edited instructions.** They stay in this browser, apply to every tree of the world, and don't travel with backups or sync. Should they?
 - **What the tree is missing.** World access, suggested directions, starting without naming a world, and bringing ideas into the world are all still to come, and wait for your answer.
 
