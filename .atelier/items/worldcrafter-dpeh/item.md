@@ -125,3 +125,4 @@ The two checks the review asked for are in `trial.ts`, and they found two faults
 ### Responses
 
 - 1-lkfs.1: fixed in efe55f3c3c29e4a9928c18414c8e40350aeaf84f
+- 1-lkfs.2: fixed in fef67fd79d2a3f9cacb00f9f01b20dce79d03142
