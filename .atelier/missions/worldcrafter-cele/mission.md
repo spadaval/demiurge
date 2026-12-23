@@ -56,7 +56,7 @@ Git, document snapshots and the regeneration archive are gone. A world keeps eve
 Out of scope:
 
 - Merging simultaneous edits to one paragraph, and several people writing at once (decision 5).
-- Sending history between devices. Sync isn't switched on yet (worldcrafter-zvj0).
+- Sending history between devices. That is mission worldcrafter-ezlm.
 - Merging two versions of a world automatically.
 - Outside agents reaching a world through MCP. That is backlog item worldcrafter-76it.
 - Replacing the accept step in Scratchpad Process and Bookkeeping. Undo makes that possible, and it is a separate choice for Sumeet. Story trees drop theirs in their own mission (worldcrafter-n5hu), once worldcrafter-cphx lands.
