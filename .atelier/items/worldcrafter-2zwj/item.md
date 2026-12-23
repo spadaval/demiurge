@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2zwj
 title: Keep the earlier text as an alternative when regenerating in a document
-status: in_review
+status: approved
 mission: worldcrafter-cele
 labels: []
 priority: high
