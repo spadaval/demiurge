@@ -993,7 +993,8 @@ test("native input after established and rapid focus preserves directional selec
     stderr: "",
     stdout: "Find preserves native selection and immediate typing\n\n",
   });
-});
+  // It starts a process, which alone takes 2 to 5 s on a busy machine.
+}, 30_000);
 
 test("a search invoked from a drawer control returns to its visible opener", async () => {
   const f = await fixture({ width: 320 });

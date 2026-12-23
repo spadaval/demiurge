@@ -46,7 +46,8 @@ test("native Slate typing reconciles a browser selection without taking over rep
   ]);
   expect(compositionCode).toBe(1);
   expect(compositionError).toContain("composition start keeps browser caret");
-});
+  // It starts three processes, which takes over 5 s on a busy machine.
+}, 30_000);
 
 test("Android input and composition selection stay with its input manager", async () => {
   const child = Bun.spawn(
