@@ -36,6 +36,14 @@ test("the repetition penalty goes by the name each kind of server reads", () => 
   expect(saved({ repetition_penalty: 1.3 }, {}, "llamacpp")).toEqual({
     repeat_penalty: 1.3,
   });
+  // Both saved by hand: one is kept, and neither stops another field.
+  expect(
+    saved(
+      { repeat_penalty: 1.1, repetition_penalty: 1.3 },
+      { "sampler.top_p": "0.9" },
+      "llamacpp",
+    ),
+  ).toEqual({ repeat_penalty: 1.1, top_p: 0.9 });
 });
 
 test("an untouched value outside a field's range is kept and blocks nothing", () => {

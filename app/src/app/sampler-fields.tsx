@@ -67,11 +67,12 @@ function split(base: string, kind: BackendKind) {
   >;
   const saved: Record<string, JsonValue> = {};
   for (const { key, alias } of fieldsFor(kind)) {
-    const name = key in extra || alias === undefined ? key : alias;
-    const value = extra[name];
-    if (value === undefined) continue;
-    saved[key] = value;
-    delete extra[name];
+    // With both names saved, the server's own one stands and the other goes.
+    const value =
+      extra[key] ?? (alias === undefined ? undefined : extra[alias]);
+    delete extra[key];
+    if (alias !== undefined) delete extra[alias];
+    if (value !== undefined) saved[key] = value;
   }
   return { saved, extra: JSON.stringify(extra, null, 2) };
 }
@@ -146,14 +147,15 @@ function NumberFields({
 }: SamplerProps & { fields: readonly SamplerField[] }) {
   const id = useId();
   const { saved } = split(base, kind);
-  return fields.map(({ key, label }) => (
+  return fields.map(({ key, label, min }) => (
     <div className="settings-field" key={key}>
       <label className="settings-label" htmlFor={id + key}>
         {label}
       </label>
       <input
         id={id + key}
-        inputMode="decimal"
+        // A phone's number keys may have no minus sign.
+        inputMode={min < 0 ? "text" : "decimal"}
         value={draft[typedIn(key)] ?? String(saved[key] ?? "")}
         placeholder="Server default"
         onChange={(e) => change({ [typedIn(key)]: e.target.value })}
