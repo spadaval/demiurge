@@ -1,5 +1,6 @@
 import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { recordedAs } from "~/storage/origin";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import {
@@ -140,7 +141,10 @@ export function createAppManuscript(
   bible: Bible,
 ): Manuscript {
   const storage = bible.storage;
-  const timeline = createTimelineStore(storage, world);
+  const timeline = createTimelineStore(
+    recordedAs(storage, { who: "writer", label: "editTimeline" }),
+    world,
+  );
   const state = createStore<ManuscriptState>({ kind: "loading" });
   let chronology: Chronology | null = null;
   let timelineError: string | null = null;
@@ -236,9 +240,11 @@ export function createAppManuscript(
     };
     const saved = identity.stored
       ? ResultAsync.fromSafePromise(Promise.resolve(identity.id))
-      : startSceneDocument(storage, sceneId, document).mapErr(
-          describeSceneError,
-        );
+      : startSceneDocument(
+          recordedAs(storage, { who: "writer", label: "startScene" }),
+          sceneId,
+          document,
+        ).mapErr(describeSceneError);
     const pending = bible.edits.track(
       saved.andThen((id) => {
         identity.id = id;

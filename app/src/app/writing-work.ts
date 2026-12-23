@@ -8,6 +8,7 @@ import {
   provenanceRecord,
   samplerOf,
 } from "~/generate/provenance";
+import type { ChangeOrigin } from "~/storage/change-log";
 import {
   loadStory,
   loadStoryIdentities,
@@ -549,6 +550,13 @@ export async function applyWriting(
   }
   draft.applying = true;
   updateWriting(slot, { problem: "", note: "" });
+  // The text is the model's, wherever the writer puts it.
+  const origin: ChangeOrigin = {
+    who: "generation",
+    change: `generation:${draft.insertionId}`,
+    why: { request: draft.record.id },
+    label: kind === "insert" ? "insertDraft" : "offerDraft",
+  };
   try {
     await slot.operate(async (session) => {
       if (!(await validDraft(session, draft, slot))) {
@@ -577,6 +585,7 @@ export async function applyWriting(
         // this attempt once, so a failed save can only flush those sidecars.
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
+          origin: { ...origin, change: `${origin.change}/alternative` },
           onMutation: (state) => {
             draft.alternative = true;
             // Only our exact synchronous mutation can advance the expected
@@ -634,6 +643,7 @@ export async function applyWriting(
         children: blocks.map((p) => ({ ...p, id: nanoid() })),
       };
       draft.inserted = true;
+      session.mark();
       session.editor.tf.withNewBatch(() =>
         session.editor.tf.insertNodes(segment, { at: [index] }),
       );
@@ -660,11 +670,15 @@ export async function applyWriting(
         },
         Date.now(),
       );
-      const saved = await session.saveWith({ annotations: [provenance] });
+      const saved = await session.saveWith(
+        { annotations: [provenance] },
+        origin,
+      );
       const linked = draft.beatId
         ? await getPassagesController(session).anchorBlocks(
             [draft.insertionId],
             draft.beatId,
+            origin,
           )
         : null;
       updateWriting(slot, {

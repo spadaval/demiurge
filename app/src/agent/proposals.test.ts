@@ -25,6 +25,7 @@ import {
   updateStory,
 } from "../story/store";
 import { MAX_KEY_LENGTH, MAX_RECORD_BYTES } from "../sync/protocol";
+import { brokenLinks, changesOf } from "../test/change-log";
 import {
   createProposalService,
   loadProposal,
@@ -1552,7 +1553,7 @@ test("proposal readers fail closed on unknown schemas, modes, identities, change
   storage.close();
 });
 
-test("real Git checkout restores pending and applied proposal state on reopen", async () => {
+test("a Git checkout restores the story and leaves the proposal as it was last, on reopen too", async () => {
   const factory = new TestDatabase();
   const storage = await value(
     openIndexedDbStorage({ name: "history", factory }),
@@ -1574,7 +1575,8 @@ test("real Git checkout restores pending and applied proposal state on reopen", 
       action: { kind: "restore", oid: draft(pending.catalog).head },
     }),
   );
-  expect((await value(loadProposal(storage, "staged"))).state).toBe("pending");
+  // What a stored session records happened, so switching never takes it back.
+  expect((await value(loadProposal(storage, "staged"))).state).toBe("applied");
   expect((await value(loadStory(storage))).actors).toHaveLength(0);
   await value(
     repo.checkout({
@@ -1754,3 +1756,19 @@ for (const adapter of ["memory", "indexeddb"]) {
     storage.close();
   });
 }
+
+test("an accepted proposal is one change of the agent's, linked to its session", async () => {
+  const storage = createMemoryStorage();
+  await value(service(storage).stage(spec));
+  // Drafting changes nothing in the world.
+  expect(await changesOf(storage)).toEqual([]);
+  await value(service(storage).accept("staged"));
+  const changes = await changesOf(storage);
+  expect(changes).toHaveLength(1);
+  expect(changes[0]).toMatchObject({
+    who: "agent",
+    id: "proposal/staged",
+    why: { session: "staged" },
+  });
+  expect(await brokenLinks(storage)).toEqual([]);
+});

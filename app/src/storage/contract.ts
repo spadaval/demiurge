@@ -2,9 +2,19 @@
  * The behaviour every StorageAdapter must have. Each implementation's test
  * file calls `describeStorageContract` with a factory for a fresh, empty store.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { ResultAsync } from "neverthrow";
+import { type ChangeOrigin, stateOf } from "./change-log";
+import { recordedAs } from "./origin";
 import type {
+  BatchWrite,
   Collection,
   JsonValue,
   RestoreError,
@@ -1186,6 +1196,582 @@ export function describeStorageContract(
         operation: "save",
         collection: "documents",
         id: "d",
+      });
+    });
+
+    describe("change log", () => {
+      const origin: ChangeOrigin = { who: "writer", label: "test" };
+      const text = (id: string, words: string): JsonValue => ({
+        type: "p",
+        id,
+        children: [{ text: words }],
+      });
+      const doc = (content: JsonValue, updatedAt = 1, title = "One") => ({
+        id: "d1",
+        title,
+        content,
+        updatedAt,
+      });
+      const last = async () => {
+        const entries = await value(storage.history.log());
+        return entries.at(-1);
+      };
+      /** The log and the records must always tell the same story. */
+      const expectReplayed = async () =>
+        expect(await value(storage.history.worldAt())).toEqual(
+          stateOf(await value(storage.dump())),
+        );
+
+      const row = (id: string, more: Record<string, JsonValue> = {}) => ({
+        id,
+        kind: "k",
+        data: { id },
+        updatedAt: 1,
+        ...more,
+      });
+      /** Every way to write one record, with the collection it writes. */
+      const paths: [
+        string,
+        (as?: ChangeOrigin) => ResultAsync<unknown, StorageError>,
+        (as?: ChangeOrigin) => ResultAsync<unknown, StorageError>,
+      ][] = [
+        [
+          "documents",
+          (as) => storage.documents.save(doc([text("a", "x")]), as),
+          (as) => storage.documents.delete("d1", as),
+        ],
+        [
+          "worldEntries",
+          (as) =>
+            storage.worldEntries.save(
+              { documentId: "d1", facts: { a: 1 }, updatedAt: 1 },
+              as,
+            ),
+          (as) => storage.worldEntries.delete("d1", as),
+        ],
+        [
+          "annotations",
+          (as) =>
+            storage.annotations.save({ ...row("n1"), documentId: "d1" }, as),
+          (as) => storage.annotations.delete("n1", as),
+        ],
+        [
+          "outlines",
+          (as) =>
+            storage.outlines.save({ id: "o", books: [], updatedAt: 1 }, as),
+          (as) => storage.outlines.delete("o", as),
+        ],
+        [
+          "timelines",
+          (as) =>
+            storage.timelines.save(
+              { id: "t", timeline: { events: [] }, updatedAt: 1 },
+              as,
+            ),
+          (as) => storage.timelines.delete("t", as),
+        ],
+        [
+          "storyRecords",
+          (as) => storage.storyRecords.save(row("k/1"), as),
+          (as) => storage.storyRecords.delete("k/1", as),
+        ],
+        [
+          "talkRecords",
+          (as) => storage.talkRecords.save({ ...row("t/1"), topicId: "t" }, as),
+          (as) => storage.talkRecords.delete("t/1", as),
+        ],
+        [
+          "treeRecords",
+          (as) => storage.treeRecords.save({ ...row("r/1"), treeId: "r" }, as),
+          (as) => storage.treeRecords.delete("r/1", as),
+        ],
+        [
+          "agentRecords",
+          (as) =>
+            storage.agentRecords.save(
+              { ...row("story-identities/x"), sessionId: "story-identities" },
+              as,
+            ),
+          (as) => storage.agentRecords.delete("story-identities/x", as),
+        ],
+      ];
+
+      test.each(
+        paths,
+      )("records a save and a delete in %s", async (name, save, remove) => {
+        await value(save(origin));
+        const saved = await last();
+        expect(saved?.records).toHaveLength(1);
+        expect(saved?.records[0]).toMatchObject({
+          collection: name,
+          before: null,
+          after: 1,
+        });
+        expect(saved?.records[0]?.parts.length).toBeGreaterThan(0);
+        await expectReplayed();
+        await value(remove());
+        const deleted = await last();
+        expect(deleted?.seq).toBe((saved?.seq ?? 0) + 1);
+        expect(deleted?.records[0]).toMatchObject({
+          collection: name,
+          before: 1,
+          after: null,
+        });
+        await expectReplayed();
+        const page = await value(storage.history.changes());
+        // A write that names nobody is the app's.
+        expect(page.changes.map(({ who, label }) => [who, label])).toEqual([
+          ["app", null],
+          ["writer", "test"],
+        ]);
+      });
+
+      test("links requests and agent sessions, and never copies them", async () => {
+        await value(
+          storage.requests.save({
+            id: "q1",
+            documentId: null,
+            request: { prompt: "SECRET PROMPT" },
+            createdAt: 1,
+          }),
+        );
+        expect(await last()).toMatchObject({
+          records: [],
+          links: [{ collection: "requests", key: "q1" }],
+        });
+        await value(
+          storage.agentRecords.save({
+            ...row("s1/step", { data: "SECRET STEP" }),
+            sessionId: "s1",
+          }),
+        );
+        expect(await last()).toMatchObject({
+          records: [],
+          links: [{ collection: "agentRecords", key: "s1/step" }],
+        });
+        await value(storage.agentRecords.delete("s1/step"));
+        expect((await last())?.links).toEqual([
+          { collection: "agentRecords", key: "s1/step", deleted: true },
+        ]);
+        const log = await value(storage.history.log());
+        expect(log).toHaveLength(4);
+        expect(JSON.stringify(log)).not.toContain("SECRET");
+        // They changed nothing in the world, so nothing is listed.
+        expect((await value(storage.history.changes())).changes).toEqual([]);
+      });
+
+      const everyBatchWrite: BatchWrite[] = [
+        { kind: "saveDocument", record: doc([text("a", "x")]) },
+        {
+          kind: "saveAnnotation",
+          record: { ...row("n1"), documentId: "d1" },
+        },
+        {
+          kind: "saveSnapshot",
+          snapshot: { documentId: "d1", reason: "periodic", content: [] },
+        },
+        { kind: "saveStoryRecord", record: row("k/new") },
+        { kind: "deleteStoryRecord", id: "k/old" },
+        {
+          kind: "saveAgentRecord",
+          record: { ...row("s1/step"), sessionId: "s1" },
+        },
+        {
+          kind: "saveTalkRecord",
+          record: { ...row("t/1"), topicId: "t" },
+        },
+        {
+          kind: "saveTreeRecord",
+          record: { ...row("r/1"), treeId: "r" },
+        },
+        { kind: "deleteTreeRecord", id: "r/old" },
+      ];
+
+      test("records a batch of every kind of write as one entry", async () => {
+        await value(storage.storyRecords.save(row("k/old")));
+        await value(storage.treeRecords.save({ ...row("r/old"), treeId: "r" }));
+        const before = await last();
+        await value(storage.batch(everyBatchWrite, origin));
+        const entry = await last();
+        expect(entry?.seq).toBe((before?.seq ?? 0) + 1);
+        expect(
+          entry?.records.map(({ collection, key }) => `${collection}:${key}`),
+        ).toEqual([
+          "documents:d1",
+          "annotations:n1",
+          "storyRecords:k/new",
+          "storyRecords:k/old",
+          "talkRecords:t/1",
+          "treeRecords:r/1",
+          "treeRecords:r/old",
+        ]);
+        expect(entry?.links).toEqual([
+          { collection: "agentRecords", key: "s1/step" },
+        ]);
+        await expectReplayed();
+      });
+
+      test("records nothing when a write fails", async () => {
+        await value(storage.documents.save(doc([text("a", "x")])));
+        const log = await value(storage.history.log());
+        const unstorable = (() => undefined) as unknown as JsonValue;
+        await error(storage.documents.save(doc(unstorable)));
+        for (let at = 1; at <= everyBatchWrite.length; at++)
+          await error(
+            storage.batch([
+              ...everyBatchWrite.slice(0, at),
+              {
+                kind: "saveStoryRecord",
+                record: row("bad", { data: unstorable }),
+              },
+            ]),
+          );
+        await error(
+          storage.restore({
+            ...emptyWorld,
+            documents: [doc(unstorable)],
+          }),
+        );
+        expect(await value(storage.history.log())).toEqual(log);
+        await expectReplayed();
+      });
+
+      test("records a restored file as a new start", async () => {
+        await value(
+          storage.restore(
+            {
+              ...emptyWorld,
+              documents: [doc([text("a", "x")])],
+              storyRecords: [row("k/1")],
+              snapshots: [
+                {
+                  id: 7,
+                  documentId: "d1",
+                  reason: "periodic",
+                  createdAt: 1,
+                  content: [],
+                },
+              ],
+            },
+            undefined,
+            { who: "writer", label: "importWorld" },
+          ),
+        );
+        expect(await last()).toMatchObject({
+          kind: "start",
+          reason: "file",
+          records: [],
+          mark: { head: null, exact: false, snapshot: 7 },
+        });
+        expect(await value(storage.history.starts())).toHaveLength(2);
+        await expectReplayed();
+        await value(storage.documents.save(doc([text("a", "y")], 2)));
+        await expectReplayed();
+      });
+
+      test("a write that changes nothing adds no entry", async () => {
+        await value(storage.documents.save(doc([text("a", "x")])));
+        const log = await value(storage.history.log());
+        await value(storage.documents.save(doc([text("a", "x")])));
+        await value(storage.storyRecords.delete("k/none"));
+        await value(storage.batch([]));
+        expect(await value(storage.history.log())).toEqual(log);
+        // Saved again later with the same words: kept, but not listed.
+        const listed = await value(storage.history.changes());
+        await value(storage.documents.save(doc([text("a", "x")], 5)));
+        await expectReplayed();
+        expect(await value(storage.history.changes())).toEqual(listed);
+      });
+
+      test("stores the edited paragraph of a long scene, not the scene", async () => {
+        const blocks = Array.from({ length: 200 }, (_, i) =>
+          i === 90
+            ? text("b90", "Old.")
+            : text(`b${i}`, `Paragraph ${i}. ${"word ".repeat(80)}`),
+        );
+        await value(storage.documents.save(doc(blocks)));
+        const before = text("b90", "Old.");
+        const after = text("b90", "Rewritten.");
+        const edited = blocks.map((block, i) => (i === 90 ? after : block));
+        await value(storage.documents.save(doc(edited, 2)));
+        const entry = await last();
+        expect(entry?.records[0]?.parts).toEqual([
+          { part: "block:b90", before, after },
+        ]);
+        expect(JSON.stringify(entry).length).toBeLessThan(1_500);
+      });
+
+      test("a paragraph keeps its history through an accepted AI segment", async () => {
+        const segment = (words: string, updatedAt: number) =>
+          doc(
+            [
+              text("a", "Before."),
+              {
+                type: "ai_segment",
+                id: "seg",
+                status: "pending",
+                children: [text("p1", words), text("p2", "Two.")],
+              },
+            ],
+            updatedAt,
+          );
+        await value(storage.documents.save(doc([text("a", "Before.")])));
+        await value(storage.documents.save(segment("One.", 2)));
+        await value(storage.documents.save(segment("One and more.", 3)));
+        expect(
+          (await last())?.records[0]?.parts.map(({ part }) => part),
+        ).toEqual(["block:p1"]);
+        // Accepting takes the paragraphs out of the segment, unchanged.
+        await value(
+          storage.documents.save(
+            doc(
+              [
+                text("a", "Before."),
+                text("p1", "One and more."),
+                text("p2", "Two."),
+              ],
+              4,
+            ),
+          ),
+        );
+        const parts = (await last())?.records[0]?.parts.map(({ part }) => part);
+        expect(parts?.sort()).toEqual(["block:seg", "children:seg", "order"]);
+        await value(
+          storage.documents.save(
+            doc(
+              [text("a", "Before."), text("p1", "Edited."), text("p2", "Two.")],
+              5,
+            ),
+          ),
+        );
+        const { changes } = await value(
+          storage.history.changes({ document: "d1", block: "p1" }),
+        );
+        const said = [];
+        for (const { id } of changes)
+          for (const { records } of await value(storage.history.entries(id)))
+            for (const { part, before } of records.flatMap((r) => r.parts))
+              if (part === "block:p1") said.push(before ?? null);
+        expect(said).toEqual([
+          text("p1", "One and more."),
+          text("p1", "One."),
+          null,
+        ]);
+        await expectReplayed();
+      });
+
+      test("groups writes that name one change, in their true order", async () => {
+        const run: ChangeOrigin = {
+          who: "agent",
+          change: "agent-run:s1/0",
+          why: { session: "s1" },
+        };
+        const agent = recordedAs(storage, run);
+        await value(agent.storyRecords.save(row("k/1")));
+        await value(storage.documents.save(doc([text("a", "x")]), origin));
+        await value(agent.batch([{ kind: "deleteStoryRecord", id: "k/1" }]));
+        const { changes } = await value(storage.history.changes());
+        expect(changes).toHaveLength(2);
+        expect(changes[0]).toMatchObject({
+          id: "agent-run:s1/0",
+          who: "agent",
+          why: { session: "s1" },
+          entries: 2,
+          firstSeq: 2,
+          lastSeq: 4,
+        });
+        expect(changes[1]).toMatchObject({ who: "writer", firstSeq: 3 });
+        expect(
+          (await value(storage.history.entries("agent-run:s1/0"))).map(
+            ({ seq }) => seq,
+          ),
+        ).toEqual([2, 4]);
+      });
+
+      test("the origin nearest the write wins, in guarded writes too", async () => {
+        const outer = recordedAs(storage, { who: "agent" });
+        const inner = recordedAs(outer, { who: "generation" });
+        await value(inner.storyRecords.save(row("k/1")));
+        await value(inner.storyRecords.delete("k/1", { who: "device" }));
+        await value(outer.storyRecords.save(row("k/1")));
+        const { changes } = await value(storage.history.changes());
+        expect(changes.map(({ who }) => who)).toEqual([
+          "agent",
+          "device",
+          "generation",
+        ]);
+      });
+
+      describe("typing", () => {
+        const start = new Date("2026-01-01T00:00:00Z").getTime();
+        beforeEach(() => {
+          setSystemTime(start);
+        });
+        afterEach(() => {
+          setSystemTime();
+        });
+        let words = 0;
+        const type = (burst: string, as = storage) => {
+          words += 1;
+          return value(
+            as.documents.save(doc([text("a", `${words}`)], words), {
+              who: "writer",
+              burst: { id: burst, document: "d1" },
+            }),
+          );
+        };
+        const at = (ms: number) => setSystemTime(start + ms);
+        const sizes = async () =>
+          (await value(storage.history.changes())).changes
+            .map(({ who, entries }) => [who, entries])
+            .reverse();
+
+        test("is one change until a minute passes without a save", async () => {
+          for (const ms of [0, 40_000, 99_999, 159_999]) {
+            at(ms);
+            await type("s1");
+          }
+          expect(await sizes()).toEqual([
+            ["writer", 3],
+            ["writer", 1],
+          ]);
+        });
+
+        test("is one change for at most five minutes", async () => {
+          for (let ms = 0; ms <= 330_000; ms += 30_000) {
+            at(ms);
+            await type("s1");
+          }
+          expect(await sizes()).toEqual([
+            ["writer", 10],
+            ["writer", 2],
+          ]);
+        });
+
+        test("ends when the document closes", async () => {
+          await type("s1");
+          await type("s2");
+          expect(await sizes()).toEqual([
+            ["writer", 1],
+            ["writer", 1],
+          ]);
+        });
+
+        test("ends when anyone else changes the document, and only then", async () => {
+          await type("s1");
+          await value(storage.storyRecords.save(row("k/1"), { who: "agent" }));
+          await type("s1");
+          await value(
+            storage.documents.save(doc([text("a", "theirs")], 90), {
+              who: "device",
+            }),
+          );
+          await type("s1");
+          expect(await sizes()).toEqual([
+            ["agent", 1],
+            ["writer", 2],
+            ["device", 1],
+            ["writer", 1],
+          ]);
+        });
+
+        test("ends when the clock is set back", async () => {
+          at(600_000);
+          await type("s1");
+          at(0);
+          await type("s1");
+          expect(await sizes()).toHaveLength(2);
+        });
+      });
+
+      test("lists changes by document and paragraph, newest first, in pages", async () => {
+        const save = (id: string, blocks: JsonValue[], updatedAt: number) =>
+          value(
+            storage.documents.save(
+              { id, title: id, content: blocks, updatedAt },
+              { who: "writer", change: `c${updatedAt}` },
+            ),
+          );
+        await save("d1", [text("a", "1"), text("b", "1")], 1);
+        await save("d2", [text("a", "2")], 2);
+        await save("d1", [text("a", "3"), text("b", "1")], 3);
+        await save("d1", [text("a", "3"), text("b", "4")], 4);
+        // An older change goes on: it is the newest again.
+        await save("d1", [text("a", "5"), text("b", "4")], 1);
+        const ids = async (
+          query: Parameters<typeof storage.history.changes>[0],
+        ) =>
+          (await value(storage.history.changes(query))).changes.map(
+            ({ id }) => id,
+          );
+        expect(await ids({})).toEqual(["c1", "c4", "c3", "c2"]);
+        expect(await ids({ document: "d1" })).toEqual(["c1", "c4", "c3"]);
+        expect(await ids({ document: "d1", block: "a" })).toEqual(["c1", "c3"]);
+        expect(await ids({ document: "d1", block: "b" })).toEqual(["c4", "c1"]);
+        expect(await ids({ document: "d2", block: "a" })).toEqual(["c2"]);
+        expect(await ids({ version: "unknown" })).toEqual([]);
+
+        const seen = [];
+        let before: number | null | undefined;
+        do {
+          const page = await value(
+            storage.history.changes({
+              limit: 1,
+              ...(before ? { before } : {}),
+            }),
+          );
+          seen.push(...page.changes.map(({ id }) => id));
+          before = page.next;
+        } while (before !== null);
+        expect(seen).toEqual(["c1", "c4", "c3", "c2"]);
+      });
+
+      test("rebuilds one record as of any entry", async () => {
+        const at = [];
+        for (const words of ["1", "2", "3"]) {
+          await value(
+            storage.documents.save(doc([text("a", words)], Number(words))),
+          );
+          await value(storage.storyRecords.save(row("k/1", { data: words })));
+          at.push(await last());
+        }
+        await value(storage.documents.delete("d1"));
+        const gone = await last();
+        for (const [index, entry] of at.entries()) {
+          if (!entry) throw new Error("expected an entry");
+          const words = String(index + 1);
+          expect(
+            await value(storage.history.recordAt(entry, "documents", "d1")),
+          ).toEqual(doc([text("a", words)], Number(words)));
+          expect(
+            await value(storage.history.recordAt(entry, "documents", "none")),
+          ).toBeNull();
+        }
+        if (!gone) throw new Error("expected an entry");
+        expect(
+          await value(storage.history.recordAt(gone, "documents", "d1")),
+        ).toBeNull();
+        expect(
+          await value(
+            storage.history.recordAt(
+              { device: "another", seq: 1 },
+              "documents",
+              "d1",
+            ),
+          ),
+        ).toBeNull();
+        // Nor does an entry the log doesn't have.
+        await value(storage.documents.save(doc([text("a", "4")], 4)));
+        for (const seq of [0, gone.seq + 2])
+          expect(
+            await value(
+              storage.history.recordAt(
+                { device: gone.device, seq },
+                "documents",
+                "d1",
+              ),
+            ),
+          ).toBeNull();
       });
     });
   });

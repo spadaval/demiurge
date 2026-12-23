@@ -1,4 +1,11 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import type { ResultAsync } from "neverthrow";
 import { checkRequest } from "../llm/client";
 import type {
@@ -9,9 +16,11 @@ import type {
   ToolCallMessage,
 } from "../llm/types";
 import { createMemoryStorage } from "../storage/memory";
+import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
-import { loadStory, saveStory } from "../story/store";
+import { executeStoryCommand, loadStory, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
+import { brokenLinks, changesOf } from "../test/change-log";
 import { buildContextPacket, packetText } from "./context";
 import { sessionTurns, turnTrace } from "./inspect";
 import type { ProfileBindings } from "./profiles";
@@ -77,6 +86,11 @@ beforeEach(async () => {
   clock = 5000;
   storage = createMemoryStorage();
   await value(saveStory(storage, fixture, 1000));
+});
+
+afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
 });
 
 const world = { kind: "world" } as const;
@@ -681,5 +695,88 @@ describe("timing", () => {
     const [turn] = sessionTurns(await value(loadSessionLog(storage, "s")));
     if (turn === undefined) throw new Error("no turn");
     expect(ms(turnTrace(turn))).toEqual([1, 1]);
+  });
+});
+
+describe("the change log", () => {
+  const runs = async () =>
+    (await changesOf(storage)).filter(({ who }) => who === "agent");
+  const writes = (id: string) =>
+    executeStoryCommand(
+      recordedAs(storage, { who: "writer", label: "addActor" }),
+      { type: "addActor", id, name: id, kind: "person", notes: "" },
+      now(),
+    );
+
+  test("a run that fails, is resumed, is paused and goes on is one change, with the writer's own in between", async () => {
+    const r = await started({ id: "s", role: "plan", scope: world });
+    stub.script(
+      toolCalls(addActor("a")),
+      failure(503, "overloaded"),
+      toolCalls(addActor("b"), addActor("c")),
+      reply("Done."),
+    );
+    let pause = false;
+    const failed = await value(r.send("s", "Add three."));
+    expect(failed.session.stopped).toBe("model_error");
+    await value(writes("mine"));
+    const paused = await value(
+      r.resume("s", {
+        shouldPause: () => pause,
+        onEvent: (event) => {
+          if (event.kind === "call") pause = true;
+        },
+      }),
+    );
+    expect(paused.session.stopped).toBe("paused");
+    await value(writes("mine-too"));
+    expect((await value(r.resume("s"))).status).toBe("done");
+
+    const [run, ...others] = await runs();
+    expect(others).toEqual([]);
+    expect(run).toMatchObject({
+      id: "agent-run:s/1",
+      why: { session: "s" },
+      label: null,
+    });
+    // What each entry added, in the order it was saved.
+    const added = (await value(storage.history.log())).flatMap((entry) =>
+      entry.records
+        .filter(
+          ({ key, before }) => key.startsWith("actor/") && before === null,
+        )
+        .map(({ key }) => [entry.change === run?.id ? "agent" : "writer", key]),
+    );
+    expect(added.slice(-5)).toEqual([
+      ["agent", "actor/a"],
+      ["writer", "actor/mine"],
+      ["agent", "actor/b"],
+      ["writer", "actor/mine-too"],
+      ["agent", "actor/c"],
+    ]);
+    // The session is linked, and what it said stays out of the log.
+    const entries = await value(storage.history.entries("agent-run:s/1"));
+    expect(
+      entries.some(({ links }) =>
+        links.some(({ collection }) => collection === "agentRecords"),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(entries)).not.toContain("Add three.");
+  });
+
+  test("the writer's next message is another change", async () => {
+    const r = await started({ id: "s", role: "plan", scope: world });
+    stub.script(
+      toolCalls(addActor("a")),
+      reply("One."),
+      toolCalls(addActor("b")),
+      reply("Two."),
+    );
+    await value(r.send("s", "One"));
+    await value(r.send("s", "Two"));
+    expect((await runs()).map(({ id }) => id)).toEqual([
+      "agent-run:s/1",
+      "agent-run:s/2",
+    ]);
   });
 });

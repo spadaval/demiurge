@@ -54,15 +54,15 @@ export function createConnectedStorage(
     select: (storage: StorageAdapter) => Collection<T>,
     keyOf: (record: T) => string,
   ): Collection<T> => ({
-    save: (record) =>
+    save: (record, origin) =>
       write(refused("save", name, keyOf(record)), (storage) =>
-        select(storage).save(record),
+        select(storage).save(record, origin),
       ),
     load: (key) => run((storage) => select(storage).load(key)),
     list: () => run((storage) => select(storage).list()),
-    delete: (key) =>
+    delete: (key, origin) =>
       write(refused("delete", name, key), (storage) =>
-        select(storage).delete(key),
+        select(storage).delete(key, origin),
       ),
     listTombstones: () => run((storage) => select(storage).listTombstones()),
   });
@@ -161,7 +161,7 @@ export function createConnectedStorage(
     treeRecords,
     guardedWrite: (attempt, collection = "storyRecords") =>
       write({ kind: "read_only", operation: "save", collection }, attempt),
-    batch: (writes) => {
+    batch: (writes, origin) => {
       const { collection = "documents", id, operation } = batchContext(writes);
       return write(
         {
@@ -170,17 +170,27 @@ export function createConnectedStorage(
           collection,
           ...(id === undefined ? {} : { id: String(id) }),
         },
-        (storage) => storage.batch(writes),
+        (storage) => storage.batch(writes, origin),
       );
     },
     dump: () => run((storage) => storage.dump()),
     readWriting: () => run((storage) => storage.readWriting()),
-    restore: (records, options) => {
+    restore: (records, options, origin) => {
       const { collection = "documents" } = restoreContext(records);
       return write(
         { kind: "read_only", operation: "save", collection },
-        (storage) => storage.restore(records, options),
+        (storage) => storage.restore(records, options, origin),
       );
+    },
+    history: {
+      changes: (query) => run((storage) => storage.history.changes(query)),
+      entries: (change, version) =>
+        run((storage) => storage.history.entries(change, version)),
+      log: (options) => run((storage) => storage.history.log(options)),
+      starts: () => run((storage) => storage.history.starts()),
+      worldAt: (options) => run((storage) => storage.history.worldAt(options)),
+      recordAt: (entry, collection, key) =>
+        run((storage) => storage.history.recordAt(entry, collection, key)),
     },
     close: () => connection.close(),
   };

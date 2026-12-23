@@ -44,6 +44,14 @@ export interface RevisionState {
   catalog: Catalog;
 }
 
+/** What the writer did in Versions to replace the working copy. */
+export type CheckoutKind =
+  | "switch"
+  | "adopt"
+  | "restore"
+  /** Restoring an Activity entry: every version as it was then. */
+  | "operation";
+
 export interface RevisionStorage {
   state(): ResultAsync<RevisionState, StorageError>;
   operation(id: string): ResultAsync<Operation | undefined, StorageError>;
@@ -55,7 +63,7 @@ export interface RevisionStorage {
     next: Catalog,
     files: ReadonlyMap<string, Uint8Array>,
     label: string | null,
-    checkout?: WorldRecords,
+    checkout?: { readonly kind: CheckoutKind; readonly records: WorldRecords },
   ): ResultAsync<RevisionState, StorageError>;
   close(): void;
 }

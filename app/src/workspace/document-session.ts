@@ -1,13 +1,26 @@
-import { errAsync, okAsync, type Result, type ResultAsync } from "neverthrow";
+import {
+  err,
+  errAsync,
+  ok,
+  okAsync,
+  type Result,
+  type ResultAsync,
+} from "neverthrow";
 import type { Value } from "platejs";
 import { getPassagesController } from "~/app/passages-controller";
 import { canonicalize } from "~/content/canonicalize";
-import { type ContentError, validateDocument } from "~/content/schema";
+import {
+  type ContentDocument,
+  type ContentError,
+  validateDocument,
+} from "~/content/schema";
 import {
   ChangePlugin,
   createDocumentEditor,
   type DocumentEditor,
 } from "~/editor/document-editor";
+import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
+import { recordedAs } from "~/storage/origin";
 import type {
   AnnotationRecord,
   BatchWrite,
@@ -24,6 +37,11 @@ import {
   saveScratchpadWrites,
 } from "~/story/store";
 import type { StorageConnection } from "./connection";
+import {
+  type LiveGeneration,
+  type SaveStep,
+  withoutGeneration,
+} from "./save-steps";
 import { createStore, type Store } from "./store";
 
 export type SaveStatus =
@@ -125,8 +143,23 @@ export interface DocumentSession {
    * refused (`invalid`), the writes wait and go out with the next save that
    * succeeds, retried like any failed save. Resolves with the status after
    * this attempt. Does nothing in a read-only session.
+   *
+   * `origin` says who made the writes and whatever changed in the document
+   * since the last `mark` or save, for the change log; without one, the
+   * writer, typing.
    */
-  saveWith(writes: SidecarWrites): Promise<SaveStatus>;
+  saveWith(writes: SidecarWrites, origin?: ChangeOrigin): Promise<SaveStatus>;
+  /**
+   * Call before changing the document for a `saveWith` with an origin: what
+   * is unsaved so far is typing, and is saved as that, first.
+   */
+  mark(): void;
+  /**
+   * Says a generation is writing into the document, so that saves made
+   * meanwhile record its segment as its own and the rest as typing. Call the
+   * result once, when nothing more will come.
+   */
+  generating(live: LiveGeneration): () => void;
   /** Capture editor metadata in the same batch as the exact content it describes.
    * Called even if flush runs before Slate's deferred change notification. */
   onSaving(collect: () => AnnotationRecord | null): () => void;
@@ -284,19 +317,58 @@ function createSession(
   let inFlight: Promise<SaveStatus> | null = null;
   let disposed = false;
 
-  /** Sidecar writes waiting for the next successful save. */
   const collectors = new Set<() => AnnotationRecord | null>();
   const preparations = new Set<() => Promise<Result<void, StorageError>>>();
   const cleanups = new Set<() => void>();
-  const pendingAnnotations = new Map<string, AnnotationRecord>();
-  /** Compared by identity, so a request made during a save isn't lost. */
-  let pendingSnapshot: { reason: SnapshotReason } | null = null;
+
+  /** One for as long as the document is open: closing it ends the burst. */
+  const typing: ChangeOrigin = {
+    who: "writer",
+    burst: { id: newChangeId(), document: stored.id },
+  };
+  let live: LiveGeneration | null = null;
+  /** What the next saves write, oldest first; a failed save leaves it here. */
+  const steps: SaveStep[] = [];
+  /** The first step while it is being written: it can take in no more. */
+  let writingStep: SaveStep | null = null;
+  /** The document as the newest step has it. */
+  let taken = {
+    children: editor.children as readonly unknown[],
+    title: stored.title,
+  };
+  /** The document as storage has it. */
+  let saved = { content: original, title: stored.title };
+
+  /** Adds what changed since the last step as `origin`'s. */
+  const take = (origin: ChangeOrigin, writes: SidecarWrites = {}) => {
+    taken = { children: editor.children, title: title.get() };
+    const added = (writes.annotations ?? []).map(
+      (record) => [record.id, record] as const,
+    );
+    const last = steps.at(-1);
+    const joins =
+      last !== undefined &&
+      last !== writingStep &&
+      last.origin === origin &&
+      last.live === live;
+    if (joins) steps.pop();
+    steps.push({
+      ...taken,
+      origin,
+      live,
+      annotations: new Map([...(joins ? last.annotations : []), ...added]),
+      snapshot: writes.snapshot ?? (joins ? last.snapshot : null),
+    });
+  };
+  const mark = () => {
+    if (readOnly || disposed) return;
+    noticeChanges();
+    if (taken.children !== editor.children || taken.title !== title.get())
+      take(typing);
+  };
 
   const hasUnsavedChanges = () =>
-    !readOnly &&
-    (version !== savedVersion ||
-      pendingAnnotations.size > 0 ||
-      pendingSnapshot !== null);
+    !readOnly && (version !== savedVersion || steps.length > 0);
 
   const schedule = (delay: number) => {
     cancelTimer();
@@ -341,72 +413,161 @@ function createSession(
       status.set(result);
       return result;
     }
+    mark();
+    // Only a change taken back can leave nothing: save the document anyway.
+    if (steps.length === 0) take(typing);
+    const collected = [...collectors].flatMap((collect) => collect() ?? []);
+    // They describe the newest content, so they go out with the last step.
+    const newest = steps.pop() as SaveStep;
+    steps.push({
+      ...newest,
+      annotations: new Map([
+        ...newest.annotations,
+        ...collected.map((record) => [record.id, record] as const),
+      ]),
+    });
     status.set({ kind: "saving" });
+    for (let left = steps.length; left > 0; left--) {
+      const step = steps[0] as SaveStep;
+      writingStep = step;
+      const wrote = await writeStep(step, left === 1 ? content.value : null);
+      writingStep = null;
+      if (wrote.isErr()) {
+        const result: SaveStatus = { kind: "failed", error: wrote.error };
+        status.set(result);
+        schedule(options.retryDelayMs);
+        return result;
+      }
+      steps.shift();
+      if (left > 1) continue;
+      savedVersion = writing;
+      if (wrote.value) await snapshotIfDue(wrote.value);
+    }
+    const settled = version === writing && steps.length === 0;
+    const result: SaveStatus = settled
+      ? { kind: "saved" }
+      : { kind: "unsaved" };
+    status.set(result);
+    if (!settled) schedule(options.saveDelayMs);
+    return result;
+  };
+
+  /**
+   * Writes one step, in one transaction for each of those who made it.
+   * Resolves with the document written, or null when the step was no document
+   * that can be stored: then its records go out with the next step.
+   */
+  const writeStep = async (
+    step: SaveStep,
+    checked: ContentDocument | null,
+  ): Promise<Result<StoredDocument | null, StorageError>> => {
+    let content = checked as JsonValue;
+    if (checked === null) {
+      const valid = validateDocument(canonicalize(step.children));
+      if (valid.isErr()) {
+        const next = steps[1] as SaveStep;
+        steps[1] = {
+          ...next,
+          annotations: new Map([...step.annotations, ...next.annotations]),
+        };
+        return ok(null);
+      }
+      content = valid.value as JsonValue;
+    }
+    const all = {
+      content,
+      title: step.title,
+      annotations: [...step.annotations.values()],
+      snapshot: step.snapshot,
+    };
+    const { live: generation } = step;
+    const theirs =
+      generation &&
+      withoutGeneration(
+        content as JsonValue[],
+        Array.isArray(saved.content) ? saved.content : [],
+        generation,
+      );
+    if (!generation || !theirs || validateDocument(theirs).isErr())
+      return write({ ...all, origin: step.origin });
+    // Both the writer and the generation may have written since the last
+    // save. The writer's part goes first, with the records of their command.
+    const command =
+      step.origin === typing || step.origin === generation.origin
+        ? null
+        : step.origin;
+    if (command) {
+      const wrote = await write({ ...all, content: theirs, origin: command });
+      if (wrote.isErr() || same(all, saved)) return wrote;
+      return write({ ...all, annotations: [], origin: generation.origin });
+    }
+    if (!same({ ...all, content: theirs }, saved)) {
+      const wrote = await write({
+        content: theirs,
+        title: step.title,
+        origin: typing,
+      });
+      if (wrote.isErr()) return wrote;
+      // The generation added nothing since, and has nothing to go with it.
+      if (same(all, saved) && !all.annotations.length && !all.snapshot)
+        return wrote;
+    }
+    return write({
+      ...all,
+      origin: same(all, saved) ? step.origin : generation.origin,
+    });
+  };
+
+  const write = async (next: {
+    readonly content: JsonValue;
+    readonly title: string;
+    readonly origin: ChangeOrigin;
+    readonly annotations?: readonly AnnotationRecord[];
+    readonly snapshot?: SnapshotReason | null;
+  }): Promise<Result<StoredDocument, StorageError>> => {
     const record: StoredDocument = {
       ...stored,
       id: stored.id,
-      title: title.get(),
-      content: content.value as JsonValue,
+      title: next.title,
+      content: next.content,
       updatedAt: options.now(),
     };
-    for (const collect of collectors) {
-      const record = collect();
-      if (record) pendingAnnotations.set(record.id, record);
-    }
-    const annotations = [...pendingAnnotations.values()];
-    const snapshot = pendingSnapshot;
     const writes: BatchWrite[] = [
       { kind: "saveDocument", record },
-      ...annotations.map(
+      ...(next.annotations ?? []).map(
         (annotation): BatchWrite => ({
           kind: "saveAnnotation",
           record: annotation,
         }),
       ),
-      ...(snapshot
+      ...(next.snapshot
         ? [
             {
               kind: "saveSnapshot" as const,
               snapshot: {
                 documentId: record.id,
-                reason: snapshot.reason,
+                reason: next.snapshot,
                 content: record.content,
               },
             },
           ]
         : []),
     ];
-    const saved = await connection.run((storage) =>
-      isScratchpadId(stored.id)
-        ? saveScratchpadWrites(storage, writes)
-        : saveActiveDocumentWrites(storage, stored.id, writes),
-    );
-    if (saved.isErr()) {
-      const result: SaveStatus = { kind: "failed", error: saved.error };
-      status.set(result);
-      schedule(options.retryDelayMs);
-      return result;
-    }
-    savedVersion = writing;
-    for (const annotation of annotations) {
-      if (pendingAnnotations.get(annotation.id) === annotation) {
-        pendingAnnotations.delete(annotation.id);
-      }
-    }
-    if (snapshot) {
-      if (pendingSnapshot === snapshot) pendingSnapshot = null;
+    const done = await connection.run((storage) => {
+      const recorded = recordedAs(storage, next.origin);
+      return isScratchpadId(stored.id)
+        ? saveScratchpadWrites(recorded, writes)
+        : saveActiveDocumentWrites(recorded, stored.id, writes);
+    });
+    if (done.isErr()) return err(done.error);
+    saved = { content: record.content, title: record.title };
+    if (next.snapshot)
       lastSnapshot = {
         content: JSON.stringify(record.content),
         at: record.updatedAt,
       };
-    }
     options.onSaved?.(record);
-    await snapshotIfDue(record);
-    const result: SaveStatus =
-      version === writing ? { kind: "saved" } : { kind: "unsaved" };
-    status.set(result);
-    if (version !== writing) schedule(options.saveDelayMs);
-    return result;
+    return ok(record);
   };
 
   const snapshotIfDue = async (record: StoredDocument) => {
@@ -446,6 +607,9 @@ function createSession(
     JSON.stringify(canonicalize(editor.children)) !== JSON.stringify(original)
   ) {
     changed();
+    // What the editor repaired is nobody's writing.
+    if (options.editor === undefined)
+      take({ who: "app", label: "repairDocument" });
   }
 
   const session: DocumentSession = {
@@ -475,14 +639,20 @@ function createSession(
       cleanups.add(cleanup);
       return () => cleanups.delete(cleanup);
     },
-    saveWith(writes) {
+    saveWith(writes, origin = typing) {
       if (readOnly || disposed) return Promise.resolve(status.get());
-      for (const annotation of writes.annotations ?? []) {
-        pendingAnnotations.set(annotation.id, annotation);
-      }
-      if (writes.snapshot) pendingSnapshot = { reason: writes.snapshot };
+      noticeChanges();
+      take(origin, writes);
       if (status.get().kind !== "invalid") status.set({ kind: "unsaved" });
       return flush();
+    },
+    mark,
+    generating(generation) {
+      mark();
+      live = generation;
+      return () => {
+        if (live === generation) live = null;
+      };
     },
     hasUnsavedChanges,
     dispose() {
@@ -501,6 +671,13 @@ function createSession(
   if (!readOnly && !isScratchpadId(stored.id)) getPassagesController(session);
   return session;
 }
+
+const same = (
+  a: { readonly content: JsonValue; readonly title: string },
+  b: { readonly content: JsonValue; readonly title: string },
+) =>
+  a.title === b.title &&
+  JSON.stringify(a.content) === JSON.stringify(b.content);
 
 /** Reports `editor`'s changes to the session taking it over, and no one else. */
 function adoptEditor(

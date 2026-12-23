@@ -252,6 +252,7 @@ for (const populated of [false, true]) {
         name: worldDatabaseName(imported.id),
         create: true,
         initialization: { token: expect.any(String), recovery: false },
+        device: expect.any(Function),
       },
     ]);
     expect(f.lock.names).toEqual([`worldcrafter:${imported.id}:writer`]);
@@ -318,6 +319,7 @@ test("a failed ready write leaves imported records discoverable and recovery nev
       name: worldDatabaseName(row.id),
       create: false,
       initialization: { token: expect.any(String), recovery: true },
+      device: expect.any(Function),
     },
   ]);
   const storage = (

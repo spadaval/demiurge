@@ -22,6 +22,7 @@ import {
   createDocumentEditor,
   type DocumentEditor,
 } from "~/editor/document-editor";
+import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StoredDocument } from "~/storage/types";
 import type { ArticleRef } from "~/story/commands";
 import {
@@ -229,7 +230,7 @@ export function createArticleDrafts(
       // The bible reads itself again after the write (`Bible.storage`), and
       // a sheet showing the article then holds the document's session.
       const added = await addArticleDocument(
-        bible.storage,
+        recordedAs(bible.storage, { who: "writer", label: "addArticle" }),
         draft.subject,
         document,
         document.updatedAt,

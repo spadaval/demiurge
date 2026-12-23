@@ -1,5 +1,6 @@
 import { nanoid } from "platejs";
 import { useState } from "react";
+import { recordedAs } from "~/storage/origin";
 import type { StoryCommand } from "~/story/commands";
 import { containerPosition, containersInOrder } from "~/story/containers";
 import { executeStoryCommands } from "~/story/store";
@@ -187,7 +188,10 @@ export function ManuscriptPlan({
       });
     }
     const saved = await bible.edits.track(
-      executeStoryCommands(bible.storage, commands),
+      executeStoryCommands(
+        recordedAs(bible.storage, { who: "writer", label: "planScene" }),
+        commands,
+      ),
     );
     if (saved.isErr()) {
       draft.settle(

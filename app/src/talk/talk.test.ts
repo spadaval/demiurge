@@ -5,7 +5,14 @@
  * tried again, and the World inbox.
  */
 
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { errAsync, type ResultAsync } from "neverthrow";
 import { createAgentDefaultsStore } from "../agent/defaults";
 import { readStep, sessionRecordId, stepRecordId } from "../agent/records";
@@ -23,6 +30,7 @@ import { storyContradictions } from "../story/contradictions";
 import documentsFile from "../story/fixtures/lighthouse.documents.json";
 import { executeStoryCommand, saveStory } from "../story/store";
 import { parseStory, type Story } from "../story/story";
+import { brokenLinks, changesOf } from "../test/change-log";
 import { worldInbox } from "./inbox";
 import {
   listTopics,
@@ -112,6 +120,11 @@ beforeEach(async () => {
       documents.map((record) => ({ kind: "saveDocument" as const, record })),
     ),
   );
+});
+
+afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
 });
 
 const messages = (body: JsonObject) => body.messages as ChatMessage[];
@@ -969,5 +982,79 @@ describe("a topic prompt saved as the profile default", () => {
 
   test("saves a prompt whose session had no topic part whole", () => {
     expect(saved("Be terse.", "Be careful.")._unsafeUnwrap()).toBe("Be terse.");
+  });
+});
+
+describe("the change log", () => {
+  test("a question is the writer's and its turn is the agent's, both linked to the topic and session", async () => {
+    stub.script(
+      toolCalls({
+        name: "addActor",
+        args: { id: "sel", name: "Sel", kind: "person", notes: "" },
+      }),
+      reply("Added Sel."),
+    );
+    await value(
+      talk().start({
+        title: "Who else?",
+        scope: { kind: "scene", scene: "storm-night" },
+        message: "Add someone.",
+      }),
+    );
+    const session = topicSessionId("t1");
+    const changes = (await changesOf(storage)).filter(
+      ({ who }) => who !== "app",
+    );
+    const question = changes.filter(({ who }) => who === "writer");
+    expect(question).not.toHaveLength(0);
+    for (const change of question)
+      expect(change.why).toEqual({ topic: "t1", session });
+    const turns = changes.filter(({ who }) => who === "agent");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({
+      id: `agent-run:${session}/1`,
+      why: { session },
+    });
+    // The answer and the character it added are the same change.
+    const entries = await value(
+      storage.history.entries(`agent-run:${session}/1`),
+    );
+    const written = entries.flatMap(({ records }) =>
+      records.map(({ key }) => key),
+    );
+    expect(written).toContain("actor/sel");
+    expect(written).toContain(messageRecordId("t1", 2));
+  });
+
+  test("a topic the agent raises is the agent's", async () => {
+    // The session it was raised from.
+    await value(
+      storage.agentRecords.save({
+        id: sessionRecordId("s1"),
+        sessionId: "s1",
+        kind: "session",
+        data: {},
+        updatedAt: 1,
+      }),
+    );
+    await value(
+      talk().raise({
+        title: "A gap",
+        scope: { kind: "scene", scene: "storm-night" },
+        body: "Nobody lit it.",
+        author: {
+          kind: "model",
+          profile: "Planner",
+          model: "reasoner",
+          session: "s1",
+          requestId: null,
+          trace: [],
+        },
+      }),
+    );
+    expect((await changesOf(storage)).at(-1)).toMatchObject({
+      who: "agent",
+      why: { session: "s1", topic: "t1" },
+    });
   });
 });
