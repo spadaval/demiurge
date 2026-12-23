@@ -5,9 +5,11 @@
  * functions of a `Story`; `./inspector.tsx` sets them.
  */
 
+import type { StoryCommand } from "~/story/commands";
 import type { Contradiction } from "~/story/contradictions";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
+import { describePosition } from "~/story/render";
 import {
   type OpenQuestion,
   questionState,
@@ -19,6 +21,7 @@ import {
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
 import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
+import { dropIndex } from "./drag";
 
 export const INSPECTOR_VIEWS = [
   { id: "cast", title: "Cast & motivations" },
@@ -85,6 +88,26 @@ export function scenePosition(
 /** The whole unit a position starts in: the year, in a year-based story. */
 export const positionYear = (position: Position): number =>
   Math.floor(position.start);
+
+/**
+ * A position with the year left out, for a row whose margin already gives the
+ * year: "12 November, 23:00", "autumn". Null when the year is all there is.
+ */
+export function momentInYear(story: Story, position: Position): string | null {
+  const { precision } = position;
+  const when = describePosition(story, { ...position, precision: null });
+  const year = positionYear(position);
+  // A span that ends as the next year begins lies in one year.
+  const oneYear =
+    story.timeline.worldUnit === "year" &&
+    Math.ceil(Math.max(position.end, year + 1)) === year + 1;
+  const moment = !oneYear
+    ? when
+    : when === `year ${year}`
+      ? ""
+      : when.replace(new RegExp(` ${year}(?!\\d)`), "");
+  return [moment, precision ?? ""].filter((t) => t !== "").join(", ") || null;
+}
 
 // ── Rail ─────────────────────────────────────────────────────────────────
 
@@ -200,6 +223,140 @@ export function sceneRows(story: Story): SceneRowData[] {
     if (time !== undefined) previous = time;
     return { scene, position: index + 1, time, flashback };
   });
+}
+
+export type Chronology = {
+  /** How far along world time each row's scene falls, from 0 to 1. */
+  readonly at: readonly (number | null)[];
+  readonly ticks: readonly { readonly at: number; readonly label: string }[];
+};
+
+/** Labels closer than this share of the axis would run into each other. */
+const TICK_GAP = 0.12;
+
+/**
+ * Where each scene falls on one time axis. Long gaps are compressed, by the
+ * logarithm of their length: on a plain scale one flashback of three centuries
+ * would press every other scene into a single line. Order is kept, equal
+ * times share a point, and the labelled years say what the distances mean.
+ */
+export function chronology(
+  story: Story,
+  rows: readonly SceneRowData[],
+): Chronology | null {
+  const times = rows
+    .flatMap((r) => (r.time ? [r.time] : []))
+    .sort((a, b) => a.start - b.start)
+    .filter((t, i, all) => t.start !== all[i - 1]?.start);
+  const [first] = times;
+  if (first === undefined) return null;
+  const gaps = times.slice(1).map((t, i) => t.start - (times[i]?.start ?? 0));
+  const least = Math.min(...gaps);
+  const along = [0];
+  for (const gap of gaps)
+    along.push((along.at(-1) ?? 0) + Math.log2(1 + gap / least));
+  const total = along.at(-1) ?? 0;
+  const place = new Map(
+    times.map((t, i) => [t.start, total === 0 ? 0.5 : (along[i] ?? 0) / total]),
+  );
+  const { worldUnit } = story.timeline;
+  const inOneYear =
+    times.length > 1 &&
+    times.every((t) => positionYear(t) === positionYear(first));
+  const marks = inOneYear
+    ? [first, times.at(-1) ?? first].map((t) => ({
+        at: place.get(t.start) ?? 0,
+        label: describePosition(story, { ...t, precision: null }),
+      }))
+    : times
+        .filter(
+          (t, i) =>
+            i === 0 || positionYear(t) !== positionYear(times[i - 1] ?? t),
+        )
+        .map((t) => ({
+          at: place.get(t.start) ?? 0,
+          label:
+            worldUnit === "year"
+              ? `${positionYear(t)}`
+              : `${worldUnit} ${positionYear(t)}`,
+        }));
+  // Both ends keep their labels; between them, only those with room.
+  const last = marks.at(-1);
+  const ticks: { at: number; label: string }[] = [];
+  for (const mark of marks) {
+    const before = ticks.at(-1);
+    const roomBefore = !before || mark.at - before.at >= TICK_GAP;
+    const roomAfter =
+      !last || mark === last || !before || last.at - mark.at >= TICK_GAP;
+    if (mark === last || (roomBefore && roomAfter)) ticks.push(mark);
+  }
+  return {
+    at: rows.map((r) => (r.time ? (place.get(r.time.start) ?? null) : null)),
+    ticks,
+  };
+}
+
+export type SceneMove = {
+  readonly command: Extract<StoryCommand, { type: "moveScene" }>;
+  /** What it does, in the past tense. */
+  readonly done: string;
+};
+
+const sceneName = (scene: Scene) => `“${scene.title.trim() || "Untitled"}”`;
+
+const samePlace = (a: Scene, b: Scene) =>
+  a.bookId === b.bookId && a.chapterId === b.chapterId;
+
+/**
+ * Moves a scene right before or after another, into that scene's book and
+ * chapter. The membership is always said, so a move never carries a chapter
+ * along with its only scene. Null when it is there already.
+ */
+export function moveSceneBeside(
+  story: Story,
+  id: string,
+  target: string,
+  after: boolean,
+): SceneMove | null {
+  const from = story.scenes.findIndex((s) => s.id === id);
+  const to = story.scenes.findIndex((s) => s.id === target);
+  const scene = story.scenes[from];
+  const beside = story.scenes[to];
+  if (!scene || !beside || from === to) return null;
+  const index = dropIndex(from, to, after);
+  if (index === from && samePlace(scene, beside)) return null;
+  return {
+    command: {
+      type: "moveScene",
+      id,
+      index,
+      bookId: beside.bookId ?? null,
+      chapterId: beside.chapterId ?? null,
+    },
+    done: `Moved ${sceneName(scene)} ${after ? "after" : "before"} ${sceneName(beside)}.`,
+  };
+}
+
+/**
+ * One step earlier or later. At the edge of its chapter a scene first joins
+ * the next chapter over, where it stands, and only then passes its scenes.
+ */
+export function stepScene(
+  story: Story,
+  id: string,
+  step: -1 | 1,
+): SceneMove | null {
+  const from = story.scenes.findIndex((s) => s.id === id);
+  const scene = story.scenes[from];
+  const beside = story.scenes[from + step];
+  if (!scene || !beside) return null;
+  // Joining across the edge lands on this side of the neighbour.
+  return moveSceneBeside(
+    story,
+    id,
+    beside.id,
+    samePlace(scene, beside) ? step === 1 : step === -1,
+  );
 }
 
 export type ReaderQuestionRow = {

@@ -1132,14 +1132,6 @@
   padding-block-end: 0.5rem;
 }
 
-@container pane (max-width: 1139px) {
-  .page {
-    --margin-width: 80px;
-    --gutter-width: 32px;
-    --gloss-width: minmax(220px, 300px);
-  }
-}
-
 @container pane (max-width: 959px) {
   .sheet {
     grid-template-columns: minmax(0, 1fr);
