@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test";
+import { failureOf, reduce, type Step, stepsFrom } from "./trial";
+import { trials } from "./trials";
+
+// `bun scripts/combine-trial.ts` makes longer runs.
+test("three devices agree after any run, and nothing written is lost", () => {
+  // Seed 679 is the first to need `outlived` (`stillHeld`), and 766 the first
+  // to dismiss a conflict about an alternative whose passage is gone.
+  const stats = trials({ from: 1, count: 1000, length: 80 });
+  // A change to the steps could leave the hard cases out unnoticed.
+  expect(stats.rebases).toBeGreaterThan(4000);
+  expect(stats.retries).toBeGreaterThan(350);
+  expect(stats.conflicts).toBeGreaterThan(1000);
+  expect(stats.refused).toBeGreaterThan(900);
+  expect(stats.found).toBeGreaterThan(1300);
+}, 60_000);
+
+test("a seed always gives the same steps", () => {
+  expect(stepsFrom(7, 40)).toEqual(stepsFrom(7, 40));
+  expect(stepsFrom(7, 40)).not.toEqual(stepsFrom(8, 40));
+});
+
+test("a failing run is cut down to the steps it needs", () => {
+  // No such act: any run that still has this step throws.
+  const broken = { id: 1, device: 0, act: "none", pick: [0, 0, 0] };
+  const steps = [
+    ...stepsFrom(3, 20),
+    broken as unknown as Step,
+    ...stepsFrom(4, 20).map((step) => ({ ...step, id: step.id + 100 })),
+  ];
+  expect(failureOf(steps)).not.toBeNull();
+  expect(reduce(steps)).toEqual([broken as unknown as Step]);
+});
