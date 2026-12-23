@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-m1ro
 title: See how a scene, an article or a paragraph got here, and take any of it back
-status: open
+status: building
 mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by:
 - worldcrafter-cphx
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A31e28896-dc37-4481-b49c-86397fd85774%3Adelegate-task%3A724b3b7f-b307-49f1-9541-594d05b0f1c2
 ready: null
 trivial: null
 caused_by: null
