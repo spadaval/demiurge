@@ -4,7 +4,7 @@
  * article's sheet shows its prose (its document made on the first write),
  * its Infobox, and the scenes that name it; the scene's gloss leads back.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -38,21 +38,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | undefined;
 let container: HTMLElement | undefined;
-const realRect = HTMLElement.prototype.getBoundingClientRect;
-
-beforeEach(() => {
-  // Room for two panes side by side.
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const rect = realRect.call(this);
-    if (!this.classList.contains("panes")) return rect;
-    return { ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect;
-  };
-});
-
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = realRect;
 });
 
 const settle = () =>
@@ -309,44 +297,6 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
   expect(again.router.state.location.search).toEqual({
     at: "entity:saltcombe",
   });
-});
-
-test("an article open in two panes has one editor; the other pane mirrors it", async () => {
-  const storage = createMemoryStorage();
-  const { view, services, router } = await renderWorld(storage);
-  await run(services, {
-    type: "addEntity",
-    id: "saltcombe",
-    name: "Saltcombe",
-    kind: "place",
-    notes: "",
-  });
-  await openArticle(view, router);
-  // Before it has a document, only the focused pane offers to write it.
-  await act(async () =>
-    view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => view.querySelectorAll(".pane").length === 2, "two panes");
-  await until(
-    () => view.querySelectorAll(".article-title").length === 2,
-    "the article in both",
-  );
-  expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
-
-  const draft = services.articleDrafts.editor(PLACE);
-  await act(async () =>
-    draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
-  );
-  await until(
-    () => view.querySelector(".article-prose .mirror-prose") !== null,
-    "the mirror",
-  );
-  const [left, right] = [...view.querySelectorAll<HTMLElement>(".pane")];
-  expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
-  expect(right?.querySelector(".article-prose .prose")?.textContent).toBe(
-    "Grey stone.",
-  );
-  expect(left?.querySelector(".mirror-prose")?.textContent).toBe("Grey stone.");
 });
 
 test("a link to a folded record opens the article it was folded into", async () => {
@@ -672,7 +622,7 @@ test("first-write failure and retry keep the article controls, editor and every 
   }
 });
 
-test("moving an article to another pane during its first save loses nothing", async () => {
+test("leaving an article during its first save and coming back loses nothing", async () => {
   const memory = createMemoryStorage();
   const slow = slowStorage(memory);
   const { view, services, router, workspace } = await renderWorld(slow.storage);
@@ -688,22 +638,20 @@ test("moving an article to another pane during its first save loses nothing", as
   await act(async () =>
     draft.tf.insertText("Grey stone.", { at: { path: [0, 0], offset: 0 } }),
   );
-  // Split while the first write is held: the right pane edits the prose.
-  await act(async () =>
-    view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => view.querySelectorAll(".pane").length === 2, "two panes");
-  const right = () => [...view.querySelectorAll<HTMLElement>(".pane")][1];
+  // Away and back while the first write is held.
+  await act(() => router.navigate({ to: "/overview" }));
+  expect(view.querySelector(".article-prose")).toBeNull();
+  await openArticle(view, router);
   await until(
-    () => right()?.querySelector(".article-prose .prose") !== null,
-    "the prose in the right pane",
+    () => view.querySelector(".article-prose .prose") !== null,
+    "the prose again",
   );
   await act(async () =>
     draft.tf.insertText(" Gulls.", {
       at: { path: [0, 0], offset: "Grey stone.".length },
     }),
   );
-  expect(right()?.querySelector(".article-prose .prose")?.textContent).toBe(
+  expect(view.querySelector(".article-prose .prose")?.textContent).toBe(
     "Grey stone. Gulls.",
   );
   await act(async () => {
@@ -712,7 +660,7 @@ test("moving an article to another pane during its first save loses nothing", as
   });
   expect(workspace.hasUnsavedChanges()).toBe(false);
   expect(view.querySelectorAll(".article-prose .prose")).toHaveLength(1);
-  expect(right()?.querySelector(".article-prose .prose")?.textContent).toBe(
+  expect(view.querySelector(".article-prose .prose")?.textContent).toBe(
     "Grey stone. Gulls.",
   );
 
@@ -1338,114 +1286,71 @@ test("the first article document stays out of Drafts while its link refresh is h
   expect(workspace.hasUnsavedChanges()).toBe(false);
 });
 
-for (const splitAt of ["before", "after"] as const) {
-  test(`splitting ${splitAt} the first write mirrors the pending article and its document through focus and refresh`, async () => {
-    const slow = firstLinkRefresh();
-    const { view, services, router, workspace } = await renderWorld(
-      slow.storage,
-    );
-    await createPlace(services);
-    await openArticle(view, router);
-    const split = () =>
-      act(async () =>
-        view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-      );
-    if (splitAt === "before") await split();
-    const draft = services.articleDrafts.editor(PLACE);
-    await act(async () =>
-      draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
-    );
-    await act(() => slow.started);
-    await until(
-      () => workspace.loaded.get().size === 1,
-      "the first document session",
-    );
-    if (splitAt === "after") await split();
-    const panes = [...view.querySelectorAll<HTMLElement>(".pane")];
-    const [left, right] = panes;
-    if (!left || !right) throw new Error("expected two panes");
-    const id = [...workspace.loaded.get().keys()][0] ?? "";
-    let expected = "Original.";
-    const assertPanes = () => {
-      expect(
-        view.querySelectorAll('.prose[contenteditable="true"]'),
-      ).toHaveLength(1);
-      expect(view.querySelectorAll(".mirror-prose")).toHaveLength(1);
-      expect(view.querySelector(".mirror-prose")?.textContent).toBe(expected);
-      expect(view.textContent).not.toContain("No article written yet.");
-      expect(
-        [...view.querySelectorAll<HTMLAnchorElement>(".document-list a")].some(
-          (a) => a.getAttribute("href")?.endsWith(`/doc/${id}`),
-        ),
-      ).toBe(false);
-    };
-    const focusAndType = async (pane: HTMLElement, text: string) => {
-      await act(async () =>
-        pane.dispatchEvent(
-          new PointerEvent("pointerdown", {
-            bubbles: true,
-            pointerType: "mouse",
-          }),
-        ),
-      );
-      await until(
-        () => pane.querySelector('.prose[contenteditable="true"]') !== null,
-        "the focused editor",
-      );
-      const field = pane.querySelector<HTMLElement>(
-        '.prose[contenteditable="true"]',
-      );
-      await act(async () => {
-        field?.focus();
-        draft.tf.select({ path: [0, 0], offset: expected.length });
-        for (const char of text) draft.tf.insertText(char);
-      });
-      expected += text;
-      expect(document.activeElement).toBe(field);
-      expect(field?.textContent).toBe(expected);
-      expect(workspace.session(id)?.editor).toBe(draft);
-      expect(workspace.hasUnsavedChanges()).toBe(true);
-      assertPanes();
-    };
-    try {
-      await until(
-        () => view.querySelector(".mirror-prose") !== null,
-        "the article mirror while refresh is held",
-      );
-      assertPanes();
-      await focusAndType(left, " Left.");
-      await focusAndType(right, " Right.");
-      // Deep links and restored document tabs still share the Article sheet's identity.
-      await act(() =>
-        router.navigate({ to: "/doc/$documentId", params: { documentId: id } }),
-      );
-      await until(
-        () =>
-          right.querySelector(".sheet-content .prose, .document-head") !== null,
-        "the document sheet",
-      );
-      assertPanes();
-      await focusAndType(left, " Sheet.");
-      await focusAndType(right, " Document.");
-    } finally {
-      slow.release();
-    }
-    await act(() => services.bible.refresh());
-    assertPanes();
-    await focusAndType(left, " Refreshed sheet.");
-    await focusAndType(right, " Refreshed document.");
-    await act(() => workspace.flushAll());
-    expect(workspace.hasUnsavedChanges()).toBe(false);
-    expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
-    await expectOneStoredArticle(slow.memory, id, expected);
-    const again = await renderWorld(slow.memory);
-    await openArticle(again.view, again.router);
-    await until(
-      () => prose(again.view) === expected,
-      "all split-pane writing after reload",
-    );
-  });
-}
+test("a pending article and its document tab share one editor through every switch and refresh", async () => {
+  const slow = firstLinkRefresh();
+  const { view, services, router, workspace } = await renderWorld(slow.storage);
+  await createPlace(services);
+  await openArticle(view, router);
+  await act(async () =>
+    workspace.commands.keepTab(worldTab("entity:saltcombe")),
+  );
+  const draft = services.articleDrafts.editor(PLACE);
+  await act(async () =>
+    draft.tf.insertText("Original.", { at: { path: [0, 0], offset: 0 } }),
+  );
+  await act(() => slow.started);
+  await until(
+    () => workspace.loaded.get().size === 1,
+    "the first document session",
+  );
+  const id = [...workspace.loaded.get().keys()][0] ?? "";
+  let expected = "Original.";
+  const field = () =>
+    view.querySelector<HTMLElement>('.prose[contenteditable="true"]');
+  const showAndType = async (tab: string, text: string) => {
+    await act(async () => workspace.commands.showTab(tab));
+    await until(() => field()?.textContent === expected, "the shared prose");
+    expect(view.querySelectorAll(".prose")).toHaveLength(1);
+    const shown = field();
+    await act(async () => {
+      shown?.focus();
+      draft.tf.select({ path: [0, 0], offset: expected.length });
+      for (const char of text) draft.tf.insertText(char);
+    });
+    expected += text;
+    expect(document.activeElement).toBe(shown);
+    expect(shown?.textContent).toBe(expected);
+    expect(workspace.session(id)?.editor).toBe(draft);
+    expect(workspace.hasUnsavedChanges()).toBe(true);
+    expect(
+      [...view.querySelectorAll<HTMLAnchorElement>(".document-list a")].some(
+        (a) => a.getAttribute("href")?.endsWith(`/doc/${id}`),
+      ),
+    ).toBe(false);
+  };
+  const article = worldTab("entity:saltcombe");
+  try {
+    await showAndType(article, " Article.");
+    // Deep links and restored document tabs still share the Article sheet's identity.
+    await showAndType(id, " Document.");
+    await showAndType(article, " Again.");
+  } finally {
+    slow.release();
+  }
+  await act(() => services.bible.refresh());
+  await showAndType(id, " Refreshed document.");
+  await showAndType(article, " Refreshed article.");
+  await act(() => workspace.flushAll());
+  expect(workspace.hasUnsavedChanges()).toBe(false);
+  expect(services.articleDrafts.problem(PLACE).get()).toBeNull();
+  await expectOneStoredArticle(slow.memory, id, expected);
+  const again = await renderWorld(slow.memory);
+  await openArticle(again.view, again.router);
+  await until(
+    () => prose(again.view) === expected,
+    "all the writing after reload",
+  );
+});
 
 test("the pending document title shares the article draft and renames its owner", async () => {
   const slow = firstLinkRefresh();
@@ -1464,9 +1369,7 @@ test("the pending document title shares the article draft and renames its owner"
   );
   const id = [...workspace.loaded.get().keys()][0] ?? "";
   try {
-    await act(async () =>
-      view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-    );
+    await type(titleField(view), "Article-side draft");
     await act(() =>
       router.navigate({ to: "/doc/$documentId", params: { documentId: id } }),
     );
@@ -1478,11 +1381,9 @@ test("the pending document title shares the article draft and renames its owner"
     const field = view.querySelector<HTMLInputElement>(
       ".document-head input[aria-label=Title]",
     );
-    await type(titleField(view), "Article-side draft");
     expect(field?.value).toBe("Article-side draft");
     await act(async () => field?.focus());
     await type(field, "Saltcombe renamed");
-    expect(titleField(view)?.value).toBe("Saltcombe renamed");
     await act(async () =>
       field?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
@@ -1633,14 +1534,9 @@ test("every article kind creates directly, keeps explicit root distinct from def
     expect(record.folderId).toBe(
       index % 2 === 0 ? undefined : (defaultFolder(story, kind) ?? undefined),
     );
-    expect(
-      workspace.tabs
-        .get()
-        .panes.some(
-          (p) =>
-            p.preview === worldTab(String(router.state.location.search.at)),
-        ),
-    ).toBe(false);
+    expect(workspace.tabs.get().preview).not.toBe(
+      worldTab(String(router.state.location.search.at)),
+    );
     expected.push({ id: record.id, kind, folderId: record.folderId });
   }
   expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
@@ -1658,7 +1554,7 @@ test("every article kind creates directly, keeps explicit root distinct from def
   expect(services.titleDrafts.hasPending()).toBe(false);
 });
 
-test("new article titles focus once, keep an untitled record on departure, and use the initiating split pane", async () => {
+test("new article titles focus once, and keep an untitled record on departure", async () => {
   const { view, router, workspace, services } = await renderWorld(
     createMemoryStorage(),
   );
@@ -1672,34 +1568,23 @@ test("new article titles focus once, keep an untitled record on departure, and u
   await act(() => router.navigate({ to: "/world", search: { at } }));
   expect(document.activeElement).not.toBe(titleField(view));
   expect(titleField(view)?.value).toBe("Untitled place");
-  const origin = workspace.tabs.get().activePaneId;
   await act(async () => {
-    workspace.commands.splitRight(origin);
+    await services.articles.create({ kind: "object" });
   });
-  const other = workspace.tabs.get().activePaneId;
-  expect(other).not.toBe(origin);
-  await act(async () => {
-    await services.articles.create({ kind: "object", paneId: other });
-  });
-  const focused = view.querySelector<HTMLInputElement>(
-    '.pane[data-focused="true"] .article-title',
-  );
+  expect(workspace.tabs.get().open).toContain(worldTab(at));
+  const focused = view.querySelector<HTMLInputElement>(".article-title");
   expect(focused?.value).toBe("Untitled object");
   expect(document.activeElement).toBe(focused);
-  await type(focused ?? null, "First keys");
-  expect(view.querySelectorAll(".article-title")).toHaveLength(2);
-  expect(
-    [...view.querySelectorAll<HTMLInputElement>(".article-title")]
-      .map((t) => t.value)
-      .sort(),
-  ).toEqual(["First keys", "Untitled place"]);
+  await type(focused, "First keys");
+  await act(() => router.navigate({ to: "/world", search: { at } }));
+  expect(titleField(view)?.value).toBe("Untitled place");
   await act(async () => focused?.blur());
 });
 
-test("summary failure survives tab and pane changes, saves and clears folder cards without rewriting authored data", async () => {
+test("summary failure survives tab changes, saves and clears folder cards without rewriting authored data", async () => {
   const memory = createMemoryStorage();
   memory.close = () => {};
-  const { view, services, router, workspace } = await renderWorld(memory);
+  const { view, services, router } = await renderWorld(memory);
   await createPlace(services);
   await run(services, {
     type: "updateEntity",
@@ -1773,16 +1658,6 @@ test("summary failure survives tab and pane changes, saves and clears folder car
   ).toContain("SaltcombeUnsaved edits");
   await openArticle(view, router);
   expect(summaryField(view).value).toBe("Keep this summary");
-  await act(async () =>
-    workspace.commands.splitRight(workspace.tabs.get().activePaneId),
-  );
-  expect(
-    [
-      ...view.querySelectorAll<HTMLTextAreaElement>(
-        ".article-summary textarea",
-      ),
-    ].map((t) => t.value),
-  ).toEqual(["Keep this summary", "Keep this summary"]);
   memory.batch = batch;
   await act(async () => button(view, "Save summary").click());
   await until(() => !services.articles.hasPending(), "summary retry");
@@ -1951,7 +1826,7 @@ test("a held creation never navigates or focuses after departure and offers its 
   await act(() => services.articles.reopen());
   expect(document.activeElement).toBe(titleField(view));
   expect((await loadStory(memory))._unsafeUnwrap().actors).toHaveLength(1);
-  expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+  expect(workspace.tabs.get().preview).toBeUndefined();
 });
 
 async function failedCreationRefresh() {
@@ -2253,7 +2128,6 @@ for (const looseId of [
     await act(async () =>
       workspace.commands.keepTab(worldTab("entity:saltcombe")),
     );
-    await act(async () => workspace.commands.splitRight());
     await act(() =>
       router.navigate({
         to: "/doc/$documentId",
@@ -2266,68 +2140,72 @@ for (const looseId of [
       );
     await until(
       () => looseField()?.value === "Loose original",
-      "the loose title beside the article",
+      "the loose title",
     );
-    // An unlinked article and a loose document never share a prose editor.
-    const editors = () =>
-      view.querySelectorAll('.prose[contenteditable="true"]');
-    expect(editors()).toHaveLength(2);
-    await act(async () => titleField(view)?.focus());
-    expect(editors()).toHaveLength(2);
-    expect(view.querySelector(".mirror-prose")).toBeNull();
-    await type(titleField(view), "Article unsaved");
-    expect(looseField()?.value).toBe("Loose original");
-    expect(services.find.search("Article unsaved")).toMatchObject({
+    await act(async () => workspace.commands.keepTab(looseId));
+    const showArticle = async () => {
+      await act(async () =>
+        workspace.commands.showTab(worldTab("entity:saltcombe")),
+      );
+      await until(() => titleField(view) !== null, "the article");
+    };
+    const showLoose = async () => {
+      await act(async () => workspace.commands.showTab(looseId));
+      await until(() => looseField() !== null, "the loose document");
+    };
+    const names = async () => [
+      (await loadStory(storage))._unsafeUnwrap().entities[0]?.name,
+      (await storage.documents.load(looseId))._unsafeUnwrap().title,
+    ];
+    const settled = () =>
+      until(() => !services.titleDrafts.hasPending(), "the rename");
+    // Typed in one, then left for the other, which saves only the first.
+    await showArticle();
+    await type(titleField(view), "Article renamed");
+    expect(
+      services.titleDrafts.of(documentDraftKey(looseId)).hasPending(),
+    ).toBe(false);
+    expect(services.find.search("Article renamed")).toMatchObject({
       kind: "ready",
       total: 1,
       hits: [{ target: PLACE }],
     });
-    await type(looseField(), "Loose unsaved");
-    expect(titleField(view)?.value).toBe("Article unsaved");
-    expect(services.find.search("Loose unsaved")).toMatchObject({
+    await showLoose();
+    await settled();
+    expect(looseField()?.value).toBe("Loose original");
+    expect(await names()).toEqual(["Article renamed", "Loose original"]);
+
+    await type(looseField(), "Loose renamed");
+    expect(services.titleDrafts.of(articleDraftKey(PLACE)).hasPending()).toBe(
+      false,
+    );
+    expect(services.find.search("Loose renamed")).toMatchObject({
       kind: "ready",
       total: 1,
       hits: [{ target: { kind: "draft", id: looseId } }],
     });
+    await showArticle();
+    await settled();
+    expect(titleField(view)?.value).toBe("Article renamed");
+    expect(await names()).toEqual(["Article renamed", "Loose renamed"]);
+
+    // Discarding one leaves what is typed in the other.
+    await type(titleField(view), "Article kept");
+    await act(async () =>
+      services.titleDrafts.of(documentDraftKey(looseId)).discard(),
+    );
+    expect(titleField(view)?.value).toBe("Article kept");
+    await showLoose();
+    await settled();
+    await type(looseField(), "Not wanted");
     await act(async () =>
       services.titleDrafts.of(articleDraftKey(PLACE)).discard(),
     );
-    expect(titleField(view)?.value).toBe("Saltcombe");
-    expect(looseField()?.value).toBe("Loose unsaved");
-    await act(async () => {
-      services.titleDrafts
-        .of(documentDraftKey(looseId))
-        .commit((text) => services.manuscript.rename(looseId, text));
-    });
-    await until(
-      () => !services.titleDrafts.hasPending(),
-      "only the loose rename",
+    expect(looseField()?.value).toBe("Not wanted");
+    await act(async () =>
+      services.titleDrafts.of(documentDraftKey(looseId)).discard(),
     );
-    expect((await storage.documents.load(looseId))._unsafeUnwrap().title).toBe(
-      "Loose unsaved",
-    );
-    expect((await loadStory(storage))._unsafeUnwrap().entities[0]?.name).toBe(
-      "Saltcombe",
-    );
-    await type(looseField(), "Discard loose");
-    await type(titleField(view), "Article saved");
-    await act(async () => {
-      services.titleDrafts.of(documentDraftKey(looseId)).discard();
-      services.titleDrafts
-        .of(articleDraftKey(PLACE))
-        .commit((text) => services.manuscript.renameArticle(PLACE, text));
-    });
-    await until(
-      () => !services.titleDrafts.hasPending(),
-      "only the article rename",
-    );
-    expect(titleField(view)?.value).toBe("Article saved");
-    expect(looseField()?.value).toBe("Loose unsaved");
-    expect((await loadStory(storage))._unsafeUnwrap().entities[0]?.name).toBe(
-      "Article saved",
-    );
-    expect((await storage.documents.load(looseId))._unsafeUnwrap().title).toBe(
-      "Loose unsaved",
-    );
+    expect(looseField()?.value).toBe("Loose renamed");
+    expect(await names()).toEqual(["Article kept", "Loose renamed"]);
   });
 }

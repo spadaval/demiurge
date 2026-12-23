@@ -5,7 +5,7 @@
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, use, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { AgentTurn, Reference } from "~/agent/inspect";
 import { nextTurnEdits } from "~/generate/agent-slip";
 import { ContextViewer } from "~/generate/context-viewer";
@@ -34,10 +34,9 @@ import {
   topicsOn,
 } from "~/talk/scope";
 import type { TopicView, TurnStop } from "~/talk/talk";
-import { activeTab, type PanesState } from "~/workspace/tabs";
+import { activeTab, type TabsState } from "~/workspace/tabs";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
-import { PaneIdContext } from "./beside";
 import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
 import { useRowRename } from "./inline-rename";
@@ -343,15 +342,8 @@ export function TalkPage({ subject }: { subject: string }) {
 }
 
 /** Keep the actual legacy tab hosting a World composer, including preview tabs. */
-function composerTab(
-  state: PanesState,
-  scope: TopicScope,
-  paneId: string | undefined,
-) {
-  const tab =
-    paneId === undefined
-      ? activeTab(state)
-      : state.panes.find((pane) => pane.id === paneId)?.active;
+function composerTab(state: TabsState, scope: TopicScope) {
+  const tab = activeTab(state);
   return scope.kind === "world" && tab && isDiscussionsTab(tab)
     ? tab
     : talkTab(discussionSubject(scope));
@@ -656,7 +648,6 @@ function TopicTitleField({
 /** A first question, held only in memory on its subject's discussion sheet. */
 function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
   const { talk, workspace } = useServices();
-  const paneId = use(PaneIdContext);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -665,19 +656,14 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
     };
   }, []);
   const stored = () => {
-    if (
-      !mounted.current ||
-      (paneId !== undefined && workspace.tabs.get().activePaneId !== paneId)
-    )
-      return;
+    if (!mounted.current) return;
     const active = document.activeElement;
     if (!active || active === document.body || sheet.current?.contains(active))
       talk.replyFocus.set(id);
     // The draft is the discussion now, so its tab is too.
     workspace.commands.replaceTab(
-      composerTab(workspace.tabs.get(), scope, paneId),
+      composerTab(workspace.tabs.get(), scope),
       topicTab(id),
-      paneId,
     );
   };
   const running = useStore(talk.running).get(id);
@@ -696,9 +682,7 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
       <Composer
         id={id}
         scope={scope}
-        autoFocus={
-          paneId === undefined || workspace.tabs.get().activePaneId === paneId
-        }
+        autoFocus
         send={(text) => talk.start(id, firstMessageTitle(text), text, stored)}
       />
     </div>
@@ -1285,7 +1269,6 @@ function Composer({
   const current = useStore(bible.state);
   const story = current.kind === "ready" ? current.story : null;
   const failed = useStore(talk.errors).has(id);
-  const paneId = use(PaneIdContext);
   const profile = useStore(models.agent);
   const needsModel = profile === null;
   const running = useStore(talk.running).has(id);
@@ -1303,10 +1286,7 @@ function Composer({
     talk.setUnsent(id, { text: value });
     const draft = talk.drafts.get().get(id);
     if (draft)
-      workspace.commands.keepTab(
-        composerTab(workspace.tabs.get(), draft, paneId),
-        paneId,
-      );
+      workspace.commands.keepTab(composerTab(workspace.tabs.get(), draft));
   };
   const edits =
     next?.kind === "ready" ? nextTurnEdits(next.base, next.draft) : null;

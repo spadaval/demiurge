@@ -18,7 +18,6 @@ import type { Bible } from "./bible";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { HistoryLinks } from "./history-links";
 import { useServices, useStore } from "./hooks";
-import { mirrorBlocks } from "./pages";
 import { SaveProblem, SaveStatusLine } from "./save-status";
 import { ScratchpadDiscussion } from "./scratchpad-discussion";
 import { ScratchpadProcess } from "./scratchpad-process-ui";
@@ -215,17 +214,14 @@ function useScratchpadSelection(editor: DocumentEditor | null) {
   return field;
 }
 
-export function ScratchpadPage({ live }: { live: boolean }) {
+export function ScratchpadPage() {
   const { scratchpad, workspace } = useServices();
   const { editor, session, problem } = useStore(scratchpad.state);
-  const field = useScratchpadSelection(
-    live && !workspace.readOnly ? editor : null,
-  );
+  const field = useScratchpadSelection(workspace.readOnly ? null : editor);
   useEffect(() => {
     void scratchpad.open();
   }, [scratchpad]);
-  const tools =
-    editor && live && !workspace.readOnly && !session?.readOnly && !problem;
+  const tools = editor && !workspace.readOnly && !session?.readOnly && !problem;
   return (
     <section className="page-sheet scratchpad">
       <header className="page-head">
@@ -244,26 +240,19 @@ export function ScratchpadPage({ live }: { live: boolean }) {
       </header>
       <div className="article-prose">
         {session && !problem && <SaveProblem session={session} />}
-        {editor &&
-          (live ? (
-            <Plate
-              editor={editor}
-              readOnly={workspace.readOnly || (session?.readOnly ?? false)}
-            >
-              <PlateContent
-                className="prose"
-                ref={field}
-                aria-label="Scratchpad text"
-                placeholder="Write an idea…"
-              />
-            </Plate>
-          ) : (
-            <section className="mirror-prose" aria-label="Scratchpad mirror">
-              {mirrorBlocks(editor.children).map((block) => (
-                <p key={block.id}>{block.text || " "}</p>
-              ))}
-            </section>
-          ))}
+        {editor && (
+          <Plate
+            editor={editor}
+            readOnly={workspace.readOnly || (session?.readOnly ?? false)}
+          >
+            <PlateContent
+              className="prose"
+              ref={field}
+              aria-label="Scratchpad text"
+              placeholder="Write an idea…"
+            />
+          </Plate>
+        )}
         {problem && (
           <p className="save-problem" role="alert">
             {problem}{" "}

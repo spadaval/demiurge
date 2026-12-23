@@ -25,7 +25,7 @@ const icons = { models: SlidersHorizontal, file: Database };
 
 /**
  * Settings, over whatever page is open while the URL is `/settings`
- * (DESIGN.md, Settings). The panes keep their tabs underneath.
+ * (DESIGN.md, Settings). The page keeps its tabs underneath.
  */
 export function SettingsControl() {
   const { appUpdate } = useServices();

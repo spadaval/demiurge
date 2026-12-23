@@ -105,7 +105,7 @@ export function createStoryReviews(input: {
       release();
       handles.delete(close);
     };
-    // A split pane may be showing the very same decision. Retire only
+    // Another list may be showing the very same decision. Retire only
     // controls that displayed this copy, never a replacement with the same ID.
     handles.set(close, (original, version, outcome) => {
       if (

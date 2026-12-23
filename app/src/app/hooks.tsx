@@ -93,11 +93,11 @@ export interface AppServices {
   readonly trees: AppTrees;
   /** Talk pages: topics, the World inbox, and their turns. */
   readonly talk: AppTalk;
-  /** What each title field has typed, per document, across panes. */
+  /** What each title field has typed, per document, across pages. */
   readonly titleDrafts: TitleDrafts;
   /** Settings' World File: export and import of the whole world. */
   readonly worldFile: WorldFile;
-  /** The prose of articles not written yet, per article, across panes. */
+  /** The prose of articles not written yet, per article, across pages. */
   readonly articleDrafts: ArticleDrafts;
   readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Moving writing to Trash and restoring it, one identity at a time. */

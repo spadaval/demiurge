@@ -79,7 +79,7 @@ function mediaRule(
   return undefined;
 }
 
-test("a collapsed sidebar gives the panes its width on a wide screen, and leaves the drawer alone", () => {
+test("a collapsed sidebar gives the page its width on a wide screen, and leaves the drawer alone", () => {
   const wide = "min-width: 1181px";
   expect(
     mediaRule(wide, ".workspace[data-rail-collapsed]")?.getPropertyValue(
@@ -174,27 +174,6 @@ test("nothing in a topic's slip is set in vermilion", () => {
     .filter((block) => /\.(topic-slip|agent-slip|slip-)/.test(block));
   expect(slipRules.length).toBeGreaterThan(0);
   for (const block of slipRules) expect(block).not.toContain("--ai");
-});
-
-test("in a pane below 960px a document mirror shares the sheet's one column", () => {
-  // The wide grid's prose column.
-  expect(rule(".prose, .mirror-prose")?.getPropertyValue("grid-column")).toBe(
-    "2",
-  );
-  const narrow = [...(style.sheet?.cssRules ?? [])]
-    .filter(
-      (r): r is CSSContainerRule =>
-        r instanceof CSSContainerRule &&
-        r.conditionText.includes("max-width: 959px"),
-    )
-    .flatMap((r) => [...r.cssRules])
-    .find(
-      (r): r is CSSStyleRule =>
-        r instanceof CSSStyleRule &&
-        r.selectorText.split(",").some((s) => s.trim() === ".mirror-prose"),
-    );
-  expect(narrow?.style.getPropertyValue("grid-column")).toBe("1");
-  expect(narrow?.selectorText).toContain(".prose");
 });
 
 test("discussions keep phone targets and wrap long names", () => {

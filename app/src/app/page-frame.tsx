@@ -2,8 +2,8 @@ import { createContext, type ReactNode, use } from "react";
 import { createPortal } from "react-dom";
 
 /**
- * The box around a pane's scrolling page, which doesn't scroll itself: null
- * until it is in the document, undefined outside a pane.
+ * The box around the scrolling page, which doesn't scroll itself: null
+ * until it is in the document, undefined outside the page area.
  */
 export const PageFrameContext = createContext<HTMLElement | null | undefined>(
   undefined,

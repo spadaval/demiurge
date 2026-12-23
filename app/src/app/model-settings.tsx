@@ -239,7 +239,7 @@ function ProviderEditor({
   const existing = provider ? { ...provider, sampler: {} } : null;
   const base = formOf(existing);
   const form = { ...base, ...draft };
-  // A different pane can change the saved destination under a draft key.
+  // The saved destination can change under a draft key.
   if (draft.keyFor !== undefined && draft.keyFor !== form.baseUrl)
     form.apiKey = form.baseUrl === base.baseUrl ? base.apiKey : "";
   const hasUnsaved =

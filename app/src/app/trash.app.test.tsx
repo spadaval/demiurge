@@ -5,7 +5,7 @@
  * other views do meanwhile: held or failed refreshes, failed writes,
  * competing work, stale lists and reloads.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -48,21 +48,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | undefined;
 let container: HTMLElement | undefined;
-const realRect = HTMLElement.prototype.getBoundingClientRect;
-
-beforeEach(() => {
-  // Room for two panes side by side.
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const rect = realRect.call(this);
-    if (!this.classList.contains("panes")) return rect;
-    return { ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect;
-  };
-});
-
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = realRect;
 });
 
 const settle = () =>
@@ -252,9 +240,7 @@ async function _confirmRemoval(view: HTMLElement, name: string) {
 }
 
 const titleOf = (view: HTMLElement) =>
-  view.querySelector<HTMLInputElement>(
-    '.pane[data-focused="true"] input[aria-label="Title"]',
-  );
+  view.querySelector<HTMLInputElement>('.pane input[aria-label="Title"]');
 
 const failure = (message: string) =>
   errAsync({
@@ -354,8 +340,7 @@ test("Undo from the toast brings the thing and its tab back, and one restored el
   );
   await until(() => titleOf(view)?.value === "Harbour", "the scene");
   const target = { kind: "scene", id: "harbour" } as const;
-  const open = () =>
-    services.workspace.tabs.get().panes[0]?.open.includes("harbour");
+  const open = () => services.workspace.tabs.get().open.includes("harbour");
   const toast = () => document.querySelector<HTMLElement>(".toast");
   const remove = async () => {
     await act(async () => {
@@ -404,7 +389,7 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
     await services.trash.remove({ kind: "scene", id: "harbour" }, "Harbour");
   });
   await until(
-    () => !services.workspace.tabs.get().panes[0]?.open.includes("harbour"),
+    () => !services.workspace.tabs.get().open.includes("harbour"),
     "the scene's tab to close",
   );
   expect(document.querySelector(".toasts")?.textContent).toContain(
@@ -424,18 +409,13 @@ test("Trash is a permanent workspace control: remove a scene, close Trash, reloa
   );
   await click(labelled(view, "Close Trash"));
   await until(
-    () =>
-      !services.workspace.tabs
-        .get()
-        .panes.some((p) => p.open.includes(TRASH_TAB)),
+    () => !services.workspace.tabs.get().open.includes(TRASH_TAB),
     "Trash to close",
   );
 
   // Reload: the Trash tab stays closed; the link is still there.
   ({ view, services, router } = await renderWorld(storage, { tabs }));
-  expect(
-    services.workspace.tabs.get().panes.some((p) => p.open.includes(TRASH_TAB)),
-  ).toBe(false);
+  expect(services.workspace.tabs.get().open.includes(TRASH_TAB)).toBe(false);
   await openTrash(view);
   expect(router.state.location.pathname).toBe("/trash");
   await click(labelled(view, "Restore Harbour"));
@@ -575,7 +555,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
   // The tab is saved: a reload shows Trash again, still listing.
   ({ view, services } = await renderWorld(storage, { tabs }));
   await until(() => rows(view).length === 5, "Trash after reload");
-  expect(services.workspace.tabs.get().panes[0]?.active).toBe(TRASH_TAB);
+  expect(services.workspace.tabs.get().active).toBe(TRASH_TAB);
   expect(view.querySelector(".tab[data-active=true]")?.textContent).toContain(
     "Trash",
   );
@@ -827,7 +807,7 @@ for (const resolution of ["save", "discard"] as const)
   });
 
 for (const mode of ["held", "failed"] as const)
-  test(`with the refresh after a removal ${mode}, no editor of the article accepts writing in any pane, and nothing blocks departure`, async () => {
+  test(`with the refresh after a removal ${mode}, its editor accepts no writing, and nothing blocks departure`, async () => {
     const memory = createMemoryStorage();
     await seed(memory);
     const held = heldAfterMarker(memory, mode);
@@ -841,10 +821,9 @@ for (const mode of ["held", "failed"] as const)
       "the article's prose",
     );
     await act(async () => workspace.commands.keepTab(worldTab("actor:mara")));
-    // The same prose in a second pane, as its own document tab.
-    await act(async () => workspace.commands.splitRight());
+    // The same prose in a second tab, as its own document.
     await act(async () => {
-      await workspace.commands.openDocument("doc-mara");
+      await workspace.commands.openDocument("doc-mara", { background: true });
     });
     await until(
       () => workspace.session("doc-mara") !== undefined,
@@ -861,9 +840,7 @@ for (const mode of ["held", "failed"] as const)
     expect(inTrash(await stored(memory), MARA)).toBe(true);
     if (mode === "failed") await act(() => services.bible.refresh());
     expect(services.bible.state.get().kind).toBe("ready");
-    expect(
-      workspace.tabs.get().panes.some((p) => p.open.includes("doc-mara")),
-    ).toBe(false);
+    expect(workspace.tabs.get().open.includes("doc-mara")).toBe(false);
     // The sheet still shows the article, and nothing there takes writing.
     const prose = view.querySelector<HTMLElement>(
       '[aria-label="Article text"]',
@@ -966,7 +943,7 @@ test("a failed removal rolls back with the kept article tab, its selected docume
     "the article",
   );
   await act(async () => workspace.commands.keepTab(worldTab("actor:mara")));
-  // Its document opens as a preview, selected in the same pane.
+  // Its document opens as a preview, selected in its place.
   await act(() =>
     router.navigate({
       to: "/doc/$documentId",
@@ -975,8 +952,8 @@ test("a failed removal rolls back with the kept article tab, its selected docume
   );
   await until(() => titleOf(view)?.value === "Mara", "the document preview");
   const before = workspace.tabs.get();
-  expect(before.panes[0]?.active).toBe("doc-mara");
-  expect(before.panes[0]?.preview).toBe("doc-mara");
+  expect(before.active).toBe("doc-mara");
+  expect(before.preview).toBe("doc-mara");
 
   // Both ways a marker can be written fail.
   const batch = memory.batch;
@@ -1016,11 +993,11 @@ test("a failed removal rolls back with the kept article tab, its selected docume
   memory.storyRecords.save = save;
   await rowMenu(view, "Mara", "Move to Trash");
   await until(
-    () => !workspace.tabs.get().panes[0]?.open.includes("doc-mara"),
+    () => !workspace.tabs.get().open.includes("doc-mara"),
     "the removal",
   );
   expect(inTrash(await stored(memory), MARA)).toBe(true);
-  expect(workspace.tabs.get().panes[0]?.open).toContain(worldTab("actor:mara"));
+  expect(workspace.tabs.get().open).toContain(worldTab("actor:mara"));
 });
 
 test("competing work refuses a removal without counting the removal itself, then an ordinary removal succeeds", async () => {

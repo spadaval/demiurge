@@ -233,8 +233,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await reload();
     const before = await stored();
 
-    // A turn from the scene's own discussions, which opens beside it if it can,
-    // right after typing in the scene.
+    // A turn from the scene's own discussions, right after typing in the scene.
     await hash("#/doc/doc-arrival", `!!document.querySelector("${PROSE}")`);
     const paragraph = `[...document.querySelectorAll(${quoted(`${PROSE} > *`)})].find((b) => b.textContent.startsWith("One barrel left."))`;
     const toItsEnd = async () => {
@@ -250,7 +249,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     };
     await toItsEnd();
     await page.send("Input.insertText", { text: EARLIER });
-    // A narrow pane keeps it in the menu at its head.
+    // A narrow page keeps it in the menu at its head.
     const discuss = `[...document.querySelectorAll("button, a, [role=menuitem]")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Discuss")`;
     if (!(await page.evaluate(`!!(${discuss})`)))
       await tap(
@@ -269,7 +268,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     // What it wrote in the scene, beside what was typed, with its marks.
     const { topic } = await stored();
     const toTopic = () => hash(`#/topic/${topic}`, `!!(${button("Show")})`);
-    if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
+    await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     await page.until(`(${SHOWN}).includes(${quoted(AGENTS)})`, "the prose");
     const written = (await page.evaluate(SHOWN)) as string;
     expect(
@@ -311,7 +310,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await page.until(`!!(${inCard("Open the request")})`, "the card again");
     await tap(inCard("Open the request"));
     await page.until(`!!(${button("Show")})`, "the request");
-    if (touch) await toTopic();
+    await toTopic();
     await enter("Show");
     await page.until(
       `document.querySelector(".run-change-records")?.textContent.includes(${quoted(AGENTS)}) === true`,
@@ -322,11 +321,11 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await enter("Hide");
 
     // Typing in the open scene, then Undo before it could save itself.
-    if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
+    await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     await page.until(`(${SHOWN}).includes(${quoted(AGENTS)})`, "the prose");
     await toItsEnd();
     await page.send("Input.insertText", { text: WRITERS });
-    if (touch) await toTopic();
+    await toTopic();
     await tap(button("Undo"));
     await page.until(`!!(${button("Redo")})`, "the undo");
     await laidOut("undone");
@@ -338,7 +337,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     expect("undo should put the prose back", !now.scene.includes(AGENTS));
     expect("undo should keep the typing", now.scene.includes(WRITERS));
-    if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
+    await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     const seen = (await page.evaluate(SHOWN)) as string;
     expect(
       "the open scene should show both",
@@ -346,12 +345,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         seen.includes(`One barrel left.${EARLIER}${WRITERS}`),
       seen,
     );
-    // Beside the topic the scene stayed open, so its caret is where the typing
-    // left it. In one pane, changing tabs drops the caret, undo or not.
-    if (touch) await toItsEnd();
-    else
-      await page.evaluate(`document.querySelector(${quoted(PROSE)}).focus()`);
-    await sleep(100);
+    // Changing tabs drops the caret, undo or not.
+    await toItsEnd();
     await page.send("Input.insertText", { text: " And after." });
     await page.until(
       `(${SHOWN}).includes(${quoted(`One barrel left.${EARLIER}${WRITERS} And after.`)})`,
@@ -368,7 +363,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
 
     // Redo by keyboard, and it is all there after a reload.
-    if (touch) await toTopic();
+    await toTopic();
     await enter("Redo");
     await page.until(`!!(${button("Undo")})`, "the redo");
     now = await stored();
@@ -379,12 +374,12 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
 
     // A part written over since stays, and its older text can go back.
-    if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
+    await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     await tap(
       `[...document.querySelectorAll(${quoted(`${PROSE} > *`)})].find((b) => b.textContent.includes(${quoted(AGENTS)}))`,
     );
     await page.send("Input.insertText", { text: " Mine now. " });
-    if (touch) await toTopic();
+    await toTopic();
     await enter("Undo");
     await page.until(
       `document.querySelectorAll(".run-change-stays > li").length === 1`,

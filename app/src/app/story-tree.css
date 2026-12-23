@@ -859,7 +859,7 @@ button.tree-row-fold:hover {
   overflow-wrap: anywhere;
 }
 
-/* ── Touch and narrow panes ───────────────────────────────────────────── */
+/* ── Touch and narrow pages ───────────────────────────────────────────── */
 
 /* Tools are their icons once the words don't fit beside the versions. */
 @container pane (max-width: 860px) {

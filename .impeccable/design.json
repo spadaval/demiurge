@@ -492,7 +492,7 @@
       },
       "title": {
         "displayName": "Page title",
-        "purpose": "Every page title, in the prose face. 26px on the writing page in panes of 540px and below."
+        "purpose": "Every page title, in the prose face. 26px on the writing page on pages of 540px and below."
       },
       "body": {
         "displayName": "Prose",
@@ -570,37 +570,32 @@
       {
         "name": "notes-narrow",
         "value": "1139px",
-        "purpose": "Pane, at and below: margin 72px, notes column 220 to 300px."
+        "purpose": "Page, at and below: margin 72px, notes column 220 to 300px."
       },
       {
         "name": "tools-bar",
         "value": "1059px",
-        "purpose": "Pane, at and below: the document tools are a bar along the bottom."
+        "purpose": "Page, at and below: the document tools are a bar along the bottom."
       },
       {
         "name": "single-column",
         "value": "959px",
-        "purpose": "Pane, at and below: one column, cues above their paragraph, notes after the prose."
+        "purpose": "Page, at and below: one column, cues above their paragraph, notes after the prose."
       },
       {
         "name": "controls-fold",
         "value": "720px",
-        "purpose": "Pane, at and below: the tab strip’s controls fold into one menu."
+        "purpose": "Page, at and below: the tab strip’s controls fold into one menu."
       },
       {
         "name": "one-tab",
         "value": "540px",
-        "purpose": "Pane, at and below: margin 16px, one tab and a list of the others."
+        "purpose": "Page, at and below: margin 16px, one tab and a list of the others."
       },
       {
         "name": "rail-drawer",
         "value": "1180px",
         "purpose": "Window, at and below: the sidebar is a drawer."
-      },
-      {
-        "name": "one-pane",
-        "value": "860px",
-        "purpose": "Window, at and below: one pane."
       }
     ]
   },
@@ -721,7 +716,7 @@
       "name": "Notices",
       "kind": "alert",
       "refersTo": "notice-error",
-      "description": "A row at the foot of its pane. Failures use the warning colours and offer the way out.",
+      "description": "A row at the foot of the page. Failures use the warning colours and offer the way out.",
       "html": "<div class=\"x\"><p role=\"status\">Stopped. The text so far is kept.</p><p class=\"e\" role=\"alert\">Not saved. This browser is out of space. <button>Try again</button></p></div>",
       "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#212327;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .x{background:var(--ground);font:400 13px/1.5 var(--font-apparatus)}.x p{margin:0;padding:8px 16px;border-top:1px solid var(--rule);background:var(--raised);color:var(--ink-2)}.x .e{border-color:var(--warn-rule);background:var(--warn-fill);color:var(--warn)}.x button{padding:0;border:0;background:none;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;color:inherit;cursor:pointer}"
     }
@@ -758,8 +753,8 @@
         "section": "layout"
       },
       {
-        "name": "The Pane Rule",
-        "body": "A second thing beside the manuscript is a pane. Tasks that end, such as Find, Versions and Settings, are dialogs.",
+        "name": "The One Page Rule",
+        "body": "The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. Tasks that end, such as Find, Versions and Settings, are dialogs.",
         "section": "layout"
       }
     ],
@@ -768,7 +763,7 @@
       "Do keep one `.button-primary` on a screen at most.",
       "Do put a new action in the thing's menu first, and give it a button only if it is the page's main one.",
       "Do call things by one name: New, Move, Discussion, Move to Trash.",
-      "Do check a page in a narrow pane and at phone width. Nothing may scroll sideways."
+      "Do check a page at narrow and phone widths. Nothing may scroll sideways."
     ],
     "donts": [
       "Don't let anything move the prose.",

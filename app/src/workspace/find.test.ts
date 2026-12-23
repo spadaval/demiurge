@@ -380,7 +380,6 @@ for (const adapter of ["memory", "IndexedDB"] as const) {
     const session = (
       await f.workspace.commands.openDocument("doc")
     )._unsafeUnwrap();
-    f.workspace.commands.splitRight();
     expect(
       (await f.workspace.commands.openDocument("doc"))._unsafeUnwrap(),
     ).toBe(session);

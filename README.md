@@ -8,7 +8,7 @@ Start a scene from **Home** without setting up a model. In the sidebar, **Manusc
 
 **Planning** lets you compare scene order with the timeline, record what motivates each character, and track open questions and contradictions. These pages and World records stay open in separate tabs.
 
-Drag scenes and chapters around the manuscript, drag articles into folders, or drag tabs between panes. Drop a tab on the right edge to split the workspace when there’s room. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position and adding Shift moves it to another pane. Right-click a row, or press its **⋯**, for everything else you can do with it.
+Drag scenes and chapters around the manuscript, drag articles into folders, or drag tabs into order. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position. Ctrl-click, ⌘-click or middle-click a link to open it in a tab behind the page. Right-click a row, or press its **⋯**, for everything else you can do with it.
 
 A scene or an article has a bar along the bottom: whether it is saved, how long it is, what the page shows (**Beats**, **Both** or **Text**) and what can be opened beside it.
 

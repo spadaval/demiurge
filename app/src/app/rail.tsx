@@ -33,7 +33,7 @@ import { ManuscriptTree } from "./manuscript-tree";
 import { keys, type MenuItem } from "./menu";
 import { InSidebar, useNewItems } from "./object-menus";
 import { ObjectsHost } from "./objects-host";
-import { AddButton, useSideClick } from "./rail-tree";
+import { AddButton } from "./rail-tree";
 import type { SidebarSectionId } from "./sidebar";
 import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
 import {
@@ -116,7 +116,6 @@ function PlaceRow({
   count?: number;
   countLabel?: string;
 }) {
-  const sideClick = useSideClick();
   const state = { "aria-current": current ? ("page" as const) : undefined };
   return (
     <li>
@@ -127,7 +126,6 @@ function PlaceRow({
         activeOptions={{ exact: true }}
         activeProps={state}
         inactiveProps={state}
-        onClick={sideClick(tab)}
       >
         {icon}
         <span className="rail-title">{label}</span>
@@ -160,7 +158,7 @@ function Places() {
           className="rail-place"
           aria-haspopup="dialog"
           aria-keyshortcuts="Meta+K Control+K"
-          onClick={(event) => openFind(undefined, event.currentTarget)}
+          onClick={(event) => openFind(event.currentTarget)}
         >
           <Search size={16} aria-hidden="true" />
           <span className="rail-title">Find</span>
@@ -393,7 +391,6 @@ function Planning() {
 /** Versions, or in the demo what becomes of the writing; Trash, Settings. */
 function Foot() {
   const { environment, history, workspace } = useServices();
-  const sideClick = useSideClick();
   const tab = activeTab(useStore(workspace.tabs));
   return (
     <footer className="rail-foot">
@@ -407,7 +404,6 @@ function Foot() {
         aria-label="Trash"
         title="Trash"
         aria-current={tab === TRASH_TAB ? "page" : undefined}
-        onClick={sideClick(TRASH_TAB)}
       >
         <Trash2 size={16} aria-hidden="true" />
       </Link>

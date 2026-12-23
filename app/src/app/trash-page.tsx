@@ -391,7 +391,7 @@ function TrashRow({
   );
 }
 
-/** Drafts can be edited from another pane or outlive the originating tab.
+/** Drafts can outlive the originating tab.
  * Keep the refusal and its actions tied to the live draft. */
 function SummaryBlocker({
   subject,

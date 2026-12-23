@@ -9,12 +9,10 @@ import {
   activeTab,
   closeTab,
   type KeyValueStore,
+  keepTab,
   loadTabs,
-  mergePanes,
-  NO_PANES,
   NO_TABS,
   openTab,
-  openTabs,
   sheetName,
   sheetTab,
 } from "./tabs";
@@ -63,10 +61,14 @@ function workspace(
 describe("tabs", () => {
   test("open inserts after the active tab; reopening only activates", () => {
     let state = openTab(NO_TABS, "a");
-    state = openTab(state, "b");
-    state = openTab({ ...state, active: "a" }, "c");
-    expect(state).toEqual({ open: ["a", "c", "b"], active: "c" });
-    expect(openTab(state, "a")).toEqual({ open: ["a", "c", "b"], active: "a" });
+    state = openTab(keepTab(state, "a"), "b");
+    state = openTab({ ...keepTab(state, "b"), active: "a" }, "c");
+    expect(state).toEqual({
+      open: ["a", "c", "b"],
+      active: "c",
+      preview: "c",
+    });
+    expect(openTab(state, "a")).toEqual({ ...state, active: "a" });
   });
 
   test("closing the active tab activates its right neighbour, else its left", () => {
@@ -83,12 +85,12 @@ describe("tabs", () => {
   test("unreadable persisted state loads as no tabs", () => {
     const store = memoryKeyValue();
     store.setItem("worldcrafter:w1:tabs", "{not json");
-    expect(loadTabs(store, "w1")).toEqual(NO_PANES);
+    expect(loadTabs(store, "w1")).toEqual(NO_TABS);
     store.setItem(
       "worldcrafter:w1:tabs",
       JSON.stringify({ open: ["a", 3, "a"], active: "z" }),
     );
-    expect(mergePanes(loadTabs(store, "w1"))).toEqual({
+    expect(loadTabs(store, "w1")).toEqual({
       open: ["a"],
       active: null,
     });
@@ -96,22 +98,15 @@ describe("tabs", () => {
 });
 
 describe("workspace commands", () => {
-  test("a document open in two panes has one session, kept until its last tab closes", async () => {
+  test("a document opened again keeps its one session until its tab closes", async () => {
     const ws = workspace();
     const created = (await ws.commands.createDocument())._unsafeUnwrap();
     const id = created.documentId;
-    ws.commands.splitRight();
-    const right = ws.tabs.get().activePaneId;
     const again = (
-      await ws.commands.openDocument(id, { paneId: right, background: true })
+      await ws.commands.openDocument(id, { background: true })
     )._unsafeUnwrap();
     expect(again).toBe(created);
     expect(ws.loaded.get().has(id)).toBe(true);
-
-    // Closing it in one pane only removes that pane's tab.
-    (await ws.commands.closeTab(id, { paneId: right }))._unsafeUnwrap();
-    expect(ws.tabs.get().panes).toHaveLength(1);
-    expect(ws.session(id)).toBe(created);
 
     (await ws.commands.closeTab(id))._unsafeUnwrap();
     expect(ws.session(id)).toBeUndefined();
@@ -140,7 +135,7 @@ describe("workspace commands", () => {
     // A hold opens no tab.
     const again = ws.hold(id);
     (await again.session)._unsafeUnwrap();
-    expect(ws.tabs.get().panes.flatMap((p) => p.open)).toEqual([]);
+    expect(ws.tabs.get().open).toEqual([]);
     again.release();
   });
 
@@ -203,7 +198,7 @@ describe("workspace commands", () => {
     const second = (
       await ws.commands.createDocument({ title: "Old Mill" })
     )._unsafeUnwrap();
-    expect(mergePanes(ws.tabs.get())).toEqual({
+    expect(ws.tabs.get()).toMatchObject({
       open: [first.documentId, second.documentId],
       active: second.documentId,
     });
@@ -213,7 +208,7 @@ describe("workspace commands", () => {
     ]);
 
     // Another world keeps its own tabs; a new workspace restores these.
-    expect(loadTabs(tabStore, "w2")).toEqual(NO_PANES);
+    expect(loadTabs(tabStore, "w2")).toEqual(NO_TABS);
     const restored = workspace({ storage, tabStore });
     expect(restored.tabs.get()).toEqual(ws.tabs.get());
 
@@ -222,7 +217,7 @@ describe("workspace commands", () => {
     const after = (
       await ws.commands.closeTab(first.documentId)
     )._unsafeUnwrap();
-    expect(mergePanes(after)).toEqual({
+    expect(after).toMatchObject({
       open: [second.documentId],
       active: second.documentId,
     });
@@ -240,7 +235,7 @@ describe("workspace commands", () => {
     ws.commands.openSheet(topic);
     ws.commands.keepTab(topic);
     ws.commands.openSheet(sheetTab("inbox"));
-    expect(mergePanes(ws.tabs.get())).toEqual({
+    expect(ws.tabs.get()).toMatchObject({
       open: [doc.documentId, topic, sheetTab("inbox")],
       active: sheetTab("inbox"),
     });
@@ -249,7 +244,7 @@ describe("workspace commands", () => {
     expect(() => ws.commands.openSheet(doc.documentId)).toThrow();
 
     const after = (await ws.commands.closeTab(topic))._unsafeUnwrap();
-    expect(mergePanes(after)).toEqual({
+    expect(after).toMatchObject({
       open: [doc.documentId, sheetTab("inbox")],
       active: sheetTab("inbox"),
     });
@@ -266,7 +261,7 @@ describe("workspace commands", () => {
     const pending = ws.commands.openDocument(documentId, { background: true });
     ws.commands.showTab(sheetTab("inbox"));
     expect((await pending)._unsafeUnwrapErr().kind).toBe("closed");
-    expect(openTabs(ws.tabs.get())).toEqual([sheetTab("inbox")]);
+    expect(ws.tabs.get().open).toEqual([sheetTab("inbox")]);
     expect(ws.session(documentId)).toBeUndefined();
   });
 
@@ -276,10 +271,7 @@ describe("workspace commands", () => {
     session.editor.tf.insertText("Edited", { at: { path: [0, 0], offset: 0 } });
     await session.flush();
     ws.commands.showTab(sheetTab("inbox"));
-    expect(openTabs(ws.tabs.get())).toEqual([
-      session.documentId,
-      sheetTab("inbox"),
-    ]);
+    expect(ws.tabs.get().open).toEqual([session.documentId, sheetTab("inbox")]);
     expect(ws.session(session.documentId) === session).toBe(true);
   });
 
@@ -317,7 +309,7 @@ describe("workspace commands", () => {
       kind: "unsaved",
       status: { kind: "invalid" },
     });
-    expect(openTabs(ws.tabs.get())).toContain(session.documentId);
+    expect(ws.tabs.get().open).toContain(session.documentId);
     expect(ws.hasUnsavedChanges()).toBe(true);
   });
 
@@ -349,7 +341,7 @@ describe("workspace commands", () => {
       await ws.commands.renameDocument(session.documentId, "Later")
     )._unsafeUnwrap();
     expect(ws.session(session.documentId)).toBeUndefined();
-    expect(openTabs(ws.tabs.get())).toEqual([]);
+    expect(ws.tabs.get().open).toEqual([]);
     expect(
       (await storage.documents.load(session.documentId))._unsafeUnwrap().title,
     ).toBe("Later");
@@ -399,7 +391,7 @@ describe("workspace commands", () => {
       kind: "still_open",
       documentId: id,
     });
-    expect(openTabs(ws.tabs.get())).toEqual([id]);
+    expect(ws.tabs.get().open).toEqual([id]);
     expect(opened._unsafeUnwrap()).toBe(session);
     expect(ws.session(id)).toBe(session);
 
@@ -413,7 +405,7 @@ describe("workspace commands", () => {
     // The tab still holds exactly one reference: one close disposes it.
     (await ws.commands.closeTab(id))._unsafeUnwrap();
     expect(ws.session(id)).toBeUndefined();
-    expect(openTabs(ws.tabs.get())).toEqual([]);
+    expect(ws.tabs.get().open).toEqual([]);
   });
 
   test("closing a tab while it is loading leaves no tab and no session", async () => {
@@ -430,7 +422,7 @@ describe("workspace commands", () => {
       kind: "closed",
       documentId: created.documentId,
     });
-    expect(mergePanes(closed._unsafeUnwrap())).toEqual(NO_TABS);
+    expect(closed._unsafeUnwrap()).toEqual(NO_TABS);
     expect(ws.session(created.documentId)).toBeUndefined();
 
     // Opening again works, and one close releases it.
@@ -596,7 +588,7 @@ describe("workspace commands", () => {
           k,
           held: false,
         });
-        expect(openTabs(ws.tabs.get())).toEqual([]);
+        expect(ws.tabs.get().open).toEqual([]);
         expect((await storage.documents.load(id))._unsafeUnwrap().title).toBe(
           "Later",
         );
@@ -643,7 +635,7 @@ describe("workspace commands", () => {
       kind: "still_open",
       documentId: id,
     });
-    expect(openTabs(ws.tabs.get())).toEqual([id]);
+    expect(ws.tabs.get().open).toEqual([id]);
     expect(ws.session(id)).toBe(session);
     // The tab still holds exactly one lease.
     (await ws.commands.closeTab(id))._unsafeUnwrap();
@@ -663,7 +655,7 @@ describe("workspace commands", () => {
     const reader = workspace({ storage, tabStore, readOnly: true });
     (await reader.commands.closeTab(a.documentId))._unsafeUnwrap();
     (await reader.commands.openDocument(b.documentId))._unsafeUnwrap();
-    expect(mergePanes(reader.tabs.get())).toEqual({
+    expect(reader.tabs.get()).toMatchObject({
       open: [b.documentId],
       active: b.documentId,
     });
@@ -679,7 +671,7 @@ describe("workspace commands", () => {
     const ws = workspace({ tabStore });
     const error = (await ws.commands.openDocument("gone"))._unsafeUnwrapErr();
     expect(error).toMatchObject({ kind: "not_found", id: "gone" });
-    expect(mergePanes(ws.tabs.get())).toEqual(NO_TABS);
+    expect(ws.tabs.get()).toEqual(NO_TABS);
   });
 
   test("a read-only workspace can open documents but not create or rename them", async () => {

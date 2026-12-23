@@ -43,13 +43,7 @@ import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { AddMotivation } from "./planning-cast";
 import { SCENE_ROLES } from "./story-words";
 
-export function ArticlePage({
-  subject,
-  live,
-}: {
-  subject: ArticleSubject;
-  live: boolean;
-}) {
+export function ArticlePage({ subject }: { subject: ArticleSubject }) {
   const { story } = useInspector();
   const { writable } = useBibleEdits();
   const menu = useRecordMenu();
@@ -74,7 +68,7 @@ export function ArticlePage({
         </div>
         <ArticleSummary subject={subject} />
       </header>
-      <ArticleProse subject={subject} live={live} meta={meta} />
+      <ArticleProse subject={subject} meta={meta} />
       {/* Keyed, so a form half written doesn't carry to the next article. */}
       <Infobox key={formatRef(subject)} subject={subject} />
       <div className="article-foot">

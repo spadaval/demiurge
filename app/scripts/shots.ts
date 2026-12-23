@@ -105,7 +105,7 @@ const PIECE_MENU = press("Actions for this page");
 /** Opens a document tool from its bar. */
 const tool = (name: string) => press(name);
 
-/** Presses a pane control, through the head's "⋯" where that holds it. */
+/** Presses a page control, through the head's "⋯" where that holds it. */
 const open = (label: string) =>
   `if ([...document.querySelectorAll(".masthead-controls button")].some((b) => visible(b) && b.textContent.trim().startsWith(${JSON.stringify(label)}))) await press(${JSON.stringify(label)}); else { await press("Page actions"); await press(${JSON.stringify(label)}); }`;
 

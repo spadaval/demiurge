@@ -1,6 +1,6 @@
 /*
  * The design system's ground floor: tokens, the reset, and the frame that
- * holds the sidebar beside the panes (DESIGN.md). Controls everything shares
+ * holds the sidebar beside the page (DESIGN.md). Controls everything shares
  * are in controls.css; each area keeps its own file.
  *
  * Neutrals are true graphite in visible steps. Hue is kept for meaning: brass
@@ -192,7 +192,7 @@ body > .visually-hidden {
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  grid-template-areas: "rail panes";
+  grid-template-areas: "rail page";
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
@@ -207,16 +207,10 @@ body > .visually-hidden {
   background: var(--rail);
 }
 
-.panes {
-  grid-area: panes;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* A tab group: its head, its page, its notices. Its own width decides its
-   sheet's columns, through container queries on `pane`. */
+/* The page's head, its sheet, its notices. Its own width decides the sheet's
+   columns, through container queries on `pane`. */
 .pane {
+  grid-area: page;
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -236,12 +230,12 @@ body > .visually-hidden {
   scrollbar-gutter: stable;
 }
 
-/* Collapsed with ⌘B or the toggle at its head: the panes take its width. At
+/* Collapsed with ⌘B or the toggle at its head: the page takes its width. At
    1180px and below the sidebar is a drawer, opened and closed on its own. */
 @media (min-width: 1181px) {
   .workspace[data-rail-collapsed] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "panes";
+    grid-template-areas: "page";
   }
 
   .workspace[data-rail-collapsed] .rail {
@@ -252,7 +246,7 @@ body > .visually-hidden {
 @media (max-width: 1180px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "panes";
+    grid-template-areas: "page";
   }
 
   .rail {

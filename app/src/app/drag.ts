@@ -2,7 +2,7 @@ import { type DragEvent, useRef } from "react";
 
 /** Only accept a drag that started in this list. No document IDs, prose or
  * links are put on the OS clipboard or interpreted from other windows. */
-export function useRowDrag<T>(onChange?: (source: T | null) => void) {
+export function useRowDrag<T>() {
   const source = useRef<T | null>(null);
   const hint = useRef<HTMLElement | null>(null);
   const clear = () => {
@@ -12,7 +12,6 @@ export function useRowDrag<T>(onChange?: (source: T | null) => void) {
   const finish = () => {
     clear();
     source.current = null;
-    onChange?.(null);
   };
   const drag = (item: T) => ({
     draggable: true,
@@ -22,7 +21,6 @@ export function useRowDrag<T>(onChange?: (source: T | null) => void) {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("application/x-demiurge-row", "move");
       source.current = item;
-      onChange?.(item);
     },
     onDragEnd: finish,
   });

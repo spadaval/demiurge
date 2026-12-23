@@ -35,7 +35,7 @@ make a fresh explicit attempt. For a sidebar edit, reopen Manuscript if hidden,
 press Enter to save the name or Escape to put it back, and wait for a submitted save to settle or retry
 its failure. Download never commits a title field.
 
-Drafts survive pane changes and tab closure in their existing owner stores.
+Drafts survive tab changes and closure in their existing owner stores.
 Sidebar rename text, pending saves and errors survive form unmounts. A delayed
 save updates that owner even while no form is mounted; reopening recovers a
 refused title for retry. Sidebar and page drafts remain independent, so saving
@@ -87,9 +87,9 @@ fake IndexedDB, including repeated split groups, independent chapters,
 unassigned prose, direct book scenes, special titles, nested body headings,
 quotes, marks, links, private note cuts and unmatched brackets. They exercise
 failed reads/saves, interrupted recovery and failed confirmation, reader
-refresh, split sessions, alternative switches, owner/order/label/version
+refresh, reopened sessions, alternative switches, owner/order/label/version
 changes, edits during an in-flight save and the final version check, cancellation,
-retry and browser resource cleanup. Mounted split-pane tests use real app
+retry and browser resource cleanup. Mounted tests put the download beside the page and use real app
 services, title stores and memory/fake-IndexedDB adapters to exercise dirty,
 failed, held, queued and closed-tab titles, failed scene blur saves, drafts
 begun during the last version check, discard during preparation, fresh whole-file
@@ -103,7 +103,7 @@ the exact private source and reproduce the complete readable manuscript.
 DOM tests check the native focusable button, preparation and error feedback,
 repeated activation, changed world names and unmount cancellation. Wrapping
 and 44px targets reuse the existing World home rules. The mission lead owns
-independent Chromium keyboard, touch, 320/860/1400px and split-pane trials.
+independent Chromium keyboard, touch, and 320/860/1400px trials.
 These local tests do not establish physical phone, Safari, live sync, deployed
 worker behavior or actual browser disk-save completion. Concurrent writes from
 outside the application still follow the existing storage and world-lock

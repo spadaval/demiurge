@@ -1244,8 +1244,6 @@ test("a read-only tab reads a tree and offers no change", async () => {
     ...app.view.querySelectorAll(".story-tree button, #sidebar-trees button"),
   ].map((b) => b.getAttribute("aria-label") ?? b.textContent);
   expect(names).toEqual([
-    // Its row's menu, which only opens it to the side.
-    "Actions for Salt",
     // Each page's, which copies it or shows its request.
     "Actions for Ask a",
     "Actions for Ask b",
@@ -1256,9 +1254,6 @@ test("a read-only tab reads a tree and offers no change", async () => {
   ]);
   await openMenu(page(app), "Actions for this page");
   expect(menuLabels()).toEqual(["Copy text", "What was sent"]);
-  await key("Escape");
-  await openMenu(app.view, "Actions for Salt");
-  expect(menuLabels()).toEqual(["Open to the side"]);
   await key("Escape");
   expect(page(app).querySelector("textarea")).toBeNull();
   await act(async () => rowOf(app, "a").focus());

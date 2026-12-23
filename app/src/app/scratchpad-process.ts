@@ -22,7 +22,7 @@ export const PROCESS_TOOLS = [
 export const PROCESS_PROMPT =
   "Turn the chosen Scratchpad ideas into a connected set of new story records and links for review. Preserve the source. Use only the offered creation and linking tools. Do not invent information from outside the chosen text. Supply your own canonical IDs for new records. No changes will be applied until the writer accepts the entire set.";
 
-/** One producer per workspace, shared by the live editor and all mirrors.
+/** One producer per workspace, which outlives the Scratchpad page.
  * Durable exclusivity is also checked inside the shared story queue. */
 export function createScratchpadProcess(input: {
   reviews: StoryReviews;

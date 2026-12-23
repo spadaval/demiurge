@@ -97,8 +97,7 @@ spacing:
   control-small: "28px"
   touch-target: "44px" # only with a coarse pointer
   rail-width: "272px"
-  header-height: "44px" # a pane's tab strip; 52px with a coarse pointer
-  pane-min-width: "420px"
+  header-height: "44px" # the tab strip; 52px with a coarse pointer
   margin-width: "96px"
   prose-width: "640px"
   wide-width: "960px"
@@ -269,16 +268,16 @@ There are two voices. **Literata** (`--font-prose`) sets what the writer wrote: 
 
 Space comes from 2, 4, 8, 12, 16, 24, 32, 48 and 64. A gap from this list always looks deliberate next to another one.
 
-The window is the sidebar (272px) and one or more panes. A pane has a tab strip (44px), its page, and a foot for notices.
+The window is the sidebar (272px) and one page. Over the page is a tab strip (44px), and under it a foot for notices.
 
 - **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Lists, records and planning pages start 96px into the page and may use 960px. Every page starts 56px down.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
 - **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
 
-**A pane's own width decides its columns**, through container queries on `pane`. The window's width can't, because two panes share it.
+**The page's own width decides its columns**, through container queries on `pane`. The window's width can't, because the sidebar takes a share that changes.
 
-| Pane width | What changes |
+| Page width | What changes |
 | --- | --- |
 | 1080px and more | The three columns |
 | Below 1080px | One column. Each beat stands above its text, notes follow the prose, and what the bar opens is a sheet above it |
@@ -286,25 +285,23 @@ The window is the sidebar (272px) and one or more panes. A pane has a tab strip 
 | 720px and below | The tab strip's controls fold into one "⋯" |
 | 540px and below | A 16px margin, one tab, and a list of the others |
 
-The window's width changes two things. At 1180px and below the sidebar is a drawer. At 860px and below there is one pane.
+The window's width changes one thing: at 1180px and below the sidebar is a drawer.
 
-### Panes
+### Tabs
 
-Any page opens in any pane: a scene beside an article, Timeline beside Scene order, or a scene beside its discussions. Nothing gets a special drawer of its own.
+One page shows at a time, and the tabs hold the others.
 
-- **Preview tabs.** A pane has one tab in italics, which the next page opened replaces. Double-clicking its title, pressing Enter on it, or working in the page keeps it.
-- **Tabs move** by dragging, or with Alt+← and Alt+→. Shift moves the tab to the next pane. Dropping one at the right edge splits. A tab's menu has Keep open, Open to the side, Move to the other pane, and three ways to close.
-- **Open to the side** needs 420px for each pane and is not offered when there isn't room. ⌘\ or Ctrl+\ splits. The divider can be dragged, or moved with the arrow keys.
-- **The focused pane** receives what the sidebar opens. Its active tab is in full ink and the others' are in `ink-3`.
-- **When the saved panes don't fit,** they merge into one tab group, left pane first, with the focused pane's tab still active. The saved arrangement is kept and comes back when there is room. Tabs opened or closed meanwhile are folded back into it.
-- **Following references.** A click opens the page or selects its tab, and Back returns. ⌘-click or Ctrl-click opens it to the side.
-- **One editor for each document.** If two panes show the same document, the focused one has the editor and the other a copy of the text. Clicking the copy moves the editor there.
+- **Preview tab.** One tab is in italics, and the next page opened replaces it. Double-clicking its title, pressing Enter on it, or working in the page keeps it.
+- **Tabs move** by dragging, or with Alt+← and Alt+→. A tab's menu has Keep open and three ways to close.
+- **Following references.** A click opens the page or selects its tab, and Back returns. ⌘-click, Ctrl-click or a middle click opens it in a tab behind the page, as a browser does.
+- **One editor for each document.** Leaving a page puts its editor away. What was typed, a title on its way and work in the tools are kept, and coming back finds them.
+- **Saved panes.** A layout saved when the app could split keeps all its tabs in one strip, left pane first, with the focused pane's tab active.
 
 ### Named rules
 
 **The Still Prose Rule.** A layer may change only colour, background size and opacity. Anything that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed. `bun run shots` measures this for the states marked `still`, so mark new ones.
 
-**The Pane Rule.** A second thing beside the manuscript is a pane. Tasks that end, such as Find, Versions and Settings, are dialogs.
+**The One Page Rule.** The app shows one page at a time, so the writer has one place to look; reference material opens in a column beside it. Tasks that end, such as Find, Versions and Settings, are dialogs.
 
 ## Elevation & Depth
 
@@ -364,7 +361,7 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 
 ### Notices and toasts
 
-- A `.notice` stands at the foot of the pane it concerns, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
+- A `.notice` stands at the foot of the page, so it doesn't push the page down. Failures and storage warnings use the `warn` colours and offer the way out.
 - A toast answers a move or a removal with one Undo. Only the newest shows. A move's leaves after 8 seconds unless the pointer or focus is on it, and a removal's stays until it is dismissed or replaced.
 - An error says what happened and what to do, next to what failed. It never clears what the writer typed.
 
@@ -425,7 +422,7 @@ The sidebar has a head, one scroll and a foot. ⌘B or its button hides it. As a
 - **Moving** works by dragging, by the menu, and with Alt+↑ or Alt+↓, which crosses into the next chapter at an edge.
 - **Undo** has one stack for moves, filing and removals. Ctrl or ⌘+Z in the sidebar reaches the older ones.
 - **Removing:** scenes, articles, drafts and trees go to Trash at once. Deleting a book, chapter or folder moves what it holds up one level, and asks first only when it holds something.
-- **Keyboard:** each tree is one tab stop. ↑ and ↓ walk it, ← and → fold and unfold, Enter opens, ⌘Enter opens to the side, and typing jumps to a name.
+- **Keyboard:** each tree is one tab stop. ↑ and ↓ walk it, ← and → fold and unfold, Enter opens, ⌘Enter opens in a tab behind the page, and typing jumps to a name.
 - **Foot:** Versions, Trash and Settings.
 
 Scene numbers are the same in the sidebar, tabs, pages and Scene order, and count planned scenes and empty chapters. See [manuscript containers](docs/rebuild/manuscript-containers.md).
@@ -456,21 +453,21 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 
 A discussion is always about one thing: the world, a scene, a chapter, a passage, a record, or part of the Scratchpad. What it is about decides what the model reads, so the page says it. There is no general chat, no chat button and no composer over other pages. See [talk pages](docs/rebuild/talk-pages.md). The interface calls them discussions.
 
-- **Discuss** is in the tab strip, in rows' menus and on selected text. A page's own menu leaves it out, because the tab strip above has it. It opens beside the page when there is room, so the writer can look at both. ⌘-click or Ctrl-click opens it in the same pane.
+- **Discuss** is in the tab strip, in rows' menus and on selected text. A page's own menu leaves it out, because the tab strip above has it. It opens in a tab.
 - **Discussions** lists them all. A dot in the margin marks one a model raised. A subject's own page has its discussions and a composer.
 - **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
 - **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
 - **Composer** (`ComposerBox`): one box with its send button in the corner, at the foot of the page. A line says what the model will read, and Context opens it. Ctrl or ⌘+Enter sends. A resolved discussion shows Reopen in its place.
 - **While it runs,** Stop is on the turn. A failed or stopped turn keeps the question and offers Try again.
 - **What a turn changed** (`run-change.tsx`) is one quiet line under it: "Changed 4 articles and 2 scenes." with Show and Undo. The agent acts without asking first, and this line is where the writer takes it back. A turn that changed nothing has no line.
-  - Show puts before and after side by side, or stacked in a narrow pane. Undo becomes Redo, and neither asks first.
+  - Show puts before and after side by side, or stacked on a narrow page. Undo becomes Redo, and neither asks first.
   - What the writer has changed since stays. It is listed with the reason and its older text, with Copy and Put back. A refusal is one line saying what to do, and nothing was changed.
 
 ### Agent Slip
 
 A slip shows exactly what a request to a model holds, before or after it is sent. The writer can see and change what the model is told, which is the reason to use Demiurge over a chat. The request slip belongs to a passage and the agent slip to a discussion's turn. They share one panel (`slip.css`, `context-viewer.tsx`).
 
-- It stands beside what it explains: in the notes column, or beside a turn when the pane is at least 1100px wide. In narrower panes the request slip is a sheet at the bottom and the agent slip opens in the page.
+- It stands beside what it explains: in the notes column, or beside a turn when the page is at least 1100px wide. On narrower pages the request slip is a sheet at the bottom and the agent slip opens in the page.
 - Every part folds to one line with its size. A section of the story bible has a switch that leaves it out, and says why it was included.
 - Send stays at the foot however long the request is. A discussion's next turn has no Send of its own, because the composer sends it with the edits.
 - What was sent is read-only. Changing the system prompt asks whether it is for this session or every new one.
@@ -486,7 +483,7 @@ Settings is a dialog, so the writer returns to the same sentence. ⌘, or Ctrl+,
 
 ### Find
 
-⌘K or Ctrl+K opens one palette from anywhere, as does the icon in each pane. Results are grouped by kind. Arrows choose, Enter opens and Ctrl+Enter opens to the side. Closing it puts the caret or selection back exactly. It says when some writing could not be searched, so that "no matches" can be believed. See [Find](docs/rebuild/find.md).
+⌘K or Ctrl+K opens one palette from anywhere, as does the icon in the tab strip. Results are grouped by kind. Arrows choose, Enter opens and ⌘Enter or Ctrl+Enter opens in a tab behind the page. Closing it puts the caret or selection back exactly. It says when some writing could not be searched, so that "no matches" can be believed. See [Find](docs/rebuild/find.md).
 
 ### Scratchpad
 
@@ -509,7 +506,7 @@ A document's history (`/history/<id>`, `document-history-page.tsx`) is a tab, so
 - **The list** says under each day what was done, who did it and what it came to. A command nobody has worded says only "Edited", because the list never guesses.
 - **The text then** marks each paragraph the change touched with a word such as Changed or Moved. Removals are struck through and additions double-underlined.
 - **Restore this text** is the one button. A paragraph's own Put back and Earlier wordings are in its "⋯". Nothing asks first, because everything can be undone. In Trash and read-only tabs, Copy takes the place of what can't be done.
-- **After an action** the new change is the one shown, with Undo, and its heading takes focus. In a narrow pane the text takes the list's place, and going back returns focus to the row.
+- **After an action** the new change is the one shown, with Undo, and its heading takes focus. On a narrow page the text takes the list's place, and going back returns focus to the row.
 
 ### Story trees
 
@@ -535,7 +532,7 @@ A story tree is for trying ideas that are not canon. It is an outline of every p
 - When something closes or disappears, put focus back on what opened it, or on the nearest thing left. `focus-keeper.ts` does the second when nothing else has.
 - An action that opens somewhere to type puts the caret there, so the next words can't land in the prose.
 - A button that is busy is `aria-disabled`, because `disabled` drops its focus.
-- A field that opens focused uses `focusOnOpen` (`focus-keeper.ts`), not `autoFocus`, which would take the caret from the pane in use when another pane comes back.
+- A field that opens focused uses `focusOnOpen` (`focus-keeper.ts`), so every field takes focus the same way as it mounts.
 - A form on a page keeps its words through `useFormDraft` (`form-drafts.tsx`), so leaving the page never loses them.
 - State is never colour alone. Give it a word, an icon or a shape as well.
 - Leave keys alone while an input method is composing.
@@ -554,7 +551,7 @@ Use the tokens for transitions, because they become zero when the reader asks fo
 - **Do** keep one `.button-primary` on a screen at most.
 - **Do** put a new action in the thing's menu first, and give it a button only if it is the page's main one.
 - **Do** call things by one name: New, Move, Discussion, Move to Trash.
-- **Do** check a page in a narrow pane and at phone width. Nothing may scroll sideways.
+- **Do** check a page at narrow and phone widths. Nothing may scroll sideways.
 
 ### Don't
 

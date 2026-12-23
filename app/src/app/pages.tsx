@@ -20,7 +20,6 @@ import { useArticleOwner, useSessionName } from "./names";
 import { useObjectMenu } from "./object-menus";
 import { SaveProblem } from "./save-status";
 import { InTrash, useSuspended } from "./trash-page";
-import { SceneWritingCount } from "./writing-count";
 
 export { HomePage } from "./world-home-page";
 
@@ -29,22 +28,8 @@ type Loaded =
   | { readonly kind: "open"; readonly session: DocumentSession }
   | { readonly kind: "error"; readonly error: CommandError };
 
-/**
- * A document tab's sheet in a pane: loads the document (its tab already in
- * the pane) and shows it. A document open in two panes has one session and
- * one editor, which only one pane may mount (Slate keeps one DOM per
- * editor): the `live` pane edits it, and the others show a mirror that
- * follows its saves and edits here once clicked.
- */
-export function DocumentPage({
-  documentId,
-  paneId,
-  live = true,
-}: {
-  documentId: string;
-  paneId?: string;
-  live?: boolean;
-}) {
+/** A document tab's sheet: loads the document and shows it. */
+export function DocumentPage({ documentId }: { documentId: string }) {
   const workspace = useWorkspace();
   const { bible } = useServices();
   const reading = useStore(bible.state);
@@ -58,10 +43,7 @@ export function DocumentPage({
     let current = true;
     setLoaded({ kind: "loading" });
     void workspace.commands
-      .openDocument(documentId, {
-        ...(paneId !== undefined ? { paneId } : {}),
-        background: true,
-      })
+      .openDocument(documentId, { background: true })
       .then((result) => {
         if (!current) return;
         setLoaded(
@@ -73,7 +55,7 @@ export function DocumentPage({
     return () => {
       current = false;
     };
-  }, [workspace, documentId, paneId, trashed]);
+  }, [workspace, documentId, trashed]);
 
   if (trashed) return <InTrash what="writing" />;
   if (loaded.kind === "loading") return null;
@@ -84,72 +66,7 @@ export function DocumentPage({
       </div>
     );
   }
-  if (!live) return <DocumentMirror session={loaded.session} />;
   return <DocumentView key={documentId} session={loaded.session} />;
-}
-
-/** One paragraph of a mirror: a block's text, by its ID. */
-export interface MirrorBlock {
-  readonly id: string;
-  readonly text: string;
-}
-
-export function mirrorBlocks(children: readonly unknown[]): MirrorBlock[] {
-  const blocks: MirrorBlock[] = [];
-  const textOf = (node: unknown): string => {
-    if (typeof node !== "object" || node === null) return "";
-    const record = node as { text?: unknown; children?: unknown };
-    if (typeof record.text === "string") return record.text;
-    return Array.isArray(record.children)
-      ? record.children.map(textOf).join("")
-      : "";
-  };
-  children.forEach((node, i) => {
-    const id =
-      typeof node === "object" && node !== null && "id" in node
-        ? String((node as { id: unknown }).id)
-        : `block-${i}`;
-    blocks.push({ id, text: textOf(node) });
-  });
-  return blocks;
-}
-
-/**
- * A second view of a document being edited in another pane: its title and
- * prose as of its last save, read-only. Clicking the pane focuses it, which
- * moves the editor here.
- */
-function DocumentMirror({ session }: { session: DocumentSession }) {
-  // A scene's prose shows by the scene's name, as its tab and title field do.
-  const title = useSessionName(session);
-  // Each save (and each change of status) is a moment to read it again.
-  const status = useStore(session.status);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the status marks a change in the editor's content
-  const blocks = useMemo(
-    () => mirrorBlocks(session.editor.children),
-    [session, status],
-  );
-  return (
-    <article className="sheet document-mirror" aria-label={`${title}, mirror`}>
-      <div className="sheet-head">
-        <div className="document-head">
-          <p className="title-field mirror-title">{title}</p>
-          <div className="page-meta document-meta">
-            <StoryTimeStamp active={session.documentId} />
-            <SceneWritingCount documentId={session.documentId} />
-          </div>
-          <p className="mirror-note">
-            Open in another pane too. Click here to edit it in this pane.
-          </p>
-        </div>
-      </div>
-      <div className="mirror-prose">
-        {blocks.map((block) => (
-          <p key={block.id}>{block.text || "\u00a0"}</p>
-        ))}
-      </div>
-    </article>
-  );
 }
 
 function DocumentView({ session }: { session: DocumentSession }) {
@@ -304,25 +221,15 @@ function TitleField({
   session: DocumentSession;
   readOnly: boolean;
 }) {
-  const { manuscript, titleDrafts, workspace } = useServices();
+  const { manuscript, titleDrafts } = useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(manuscript.titleFocus);
-  const panes = useStore(workspace.tabs);
   useEffect(() => {
-    const ownPane =
-      title.current?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ??
-      panes.activePaneId;
-    if (
-      focus?.tab !== session.documentId ||
-      focus.paneId !== ownPane ||
-      panes.activePaneId !== ownPane ||
-      !title.current
-    )
-      return;
+    if (focus !== session.documentId || !title.current) return;
     title.current.focus();
     title.current.select();
     manuscript.titleFocus.set(null);
-  }, [manuscript, focus, panes, session.documentId]);
+  }, [manuscript, focus, session.documentId]);
   const name = useSessionName(session);
   // An article's document shares its Article sheet's draft.
   const article = useArticleOwner(session.documentId);

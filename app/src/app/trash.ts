@@ -13,7 +13,7 @@
  * A removal goes through the store's removal guard (`prepareRemoval`),
  * whoever asks for it: a Move to Trash action or a story agent's tool. The
  * guard refuses while the writer still has unsaved work on what is being
- * removed, suspends every editor of it across panes and held sessions,
+ * removed, suspends its open editor and held sessions,
  * saves, and only then lets the marker be written. A failed write releases
  * the editors exactly as they were: tabs, selection and focus never moved.
  * After a write the editors stay suspended until the bible has read the
@@ -557,7 +557,7 @@ export function createTrash(input: TrashInput) {
           afterCommit: async () => {
             input.documentWork.removed(removedDocuments(after.value, target));
             held.committed();
-            // Its tabs close in every pane; a sheet holding the prose shows
+            // Its tab closes; a sheet holding the prose shows
             // it in Trash once the bible reads the removal.
             for (const id of removedDocuments(after.value, target))
               await workspace.commands.closeTab(id);
@@ -709,7 +709,7 @@ export function createTrash(input: TrashInput) {
         mark(removing, target, false);
       }
     },
-    /** Both panes receive the same outcome, including a failed write. */
+    /** Every caller receives the same outcome, including a failed write. */
     restore(target: TrashIdentity): Promise<RestoreResult> {
       const key = trashKey(target);
       const current = restores.get(key);

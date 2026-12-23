@@ -8,7 +8,7 @@ import type {
 } from "~/storage/types";
 import { createStorageConnection } from "./connection";
 import type { DocumentSession, Scheduler } from "./document-session";
-import { type KeyValueStore, openTabs } from "./tabs";
+import type { KeyValueStore } from "./tabs";
 import { createWorkspace, type Workspace } from "./workspace";
 
 /*
@@ -246,7 +246,7 @@ async function run(seed: number): Promise<string> {
       }
       case "edit": {
         const session = ws.session(documentId);
-        if (!session || !openTabs(ws.tabs.get()).includes(documentId)) break;
+        if (!session || !ws.tabs.get().open.includes(documentId)) break;
         const marker = `[${seed}.${step}]`;
         session.editor.tf.insertText(marker, {
           at: { path: [0, 0], offset: 0 },
@@ -273,7 +273,7 @@ async function run(seed: number): Promise<string> {
     expect({
       seed,
       marker: edit.marker,
-      open: openTabs(ws.tabs.get()).includes(edit.documentId),
+      open: ws.tabs.get().open.includes(edit.documentId),
       live: live === edit.session,
       unsaved: live?.hasUnsavedChanges(),
       visible: live ? text(live).includes(edit.marker) : false,
@@ -317,14 +317,14 @@ async function run(seed: number): Promise<string> {
   }
 
   // (5) after closing all tabs no session or tab remains.
-  for (const documentId of [...openTabs(ws.tabs.get())]) {
+  for (const documentId of [...ws.tabs.get().open]) {
     const closed = await ws.commands.closeTab(documentId);
     expect({ seed, closed: closed.isOk() }).toEqual({ seed, closed: true });
   }
   for (let i = 0; i < 3; i++) await macrotask();
   expect({
     seed,
-    tabs: openTabs(ws.tabs.get()),
+    tabs: ws.tabs.get().open,
     sessions: DOCUMENTS.filter((id) => ws.session(id) !== undefined),
   }).toEqual({ seed, tabs: [], sessions: [] });
 

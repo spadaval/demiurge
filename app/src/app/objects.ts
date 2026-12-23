@@ -640,10 +640,10 @@ export function createObjects(input: ObjectsInput) {
       MOVE_LABELS[unit.kind],
     );
 
-  /** Closes a removed thing's page wherever it is open. */
-  const closeTabs = async (tab: string) => {
-    for (const pane of workspace.tabs.get().panes)
-      if (pane.open.includes(tab)) await workspace.commands.closeTab(tab);
+  /** Closes a removed thing's page. */
+  const closePage = async (tab: string) => {
+    if (workspace.tabs.get().open.includes(tab))
+      await workspace.commands.closeTab(tab);
   };
 
   const removeWith = <T>(
@@ -665,7 +665,7 @@ export function createObjects(input: ObjectsInput) {
         return fail(`Not deleted. ${describe(removed.error)}`);
       const was = remember(removed.value.before);
       const tabs = workspace.tabs.get();
-      await closeTabs(tab);
+      await closePage(tab);
       const closed = closedSince(tabs, workspace.tabs.get(), [tab]);
       await bible.refresh();
       if (was === undefined) notice.set({ text });
@@ -1077,8 +1077,9 @@ export function createObjects(input: ObjectsInput) {
     async addContainer(
       kind: "book" | "chapter",
       where: { readonly bookId?: string; readonly after?: string } = {},
-      inPane?: string,
+      onPage = false,
     ) {
+      const origin = workspace.tabs.get().active;
       const id = nanoid();
       const saved = await change((now) => {
         const bookId =
@@ -1099,22 +1100,21 @@ export function createObjects(input: ObjectsInput) {
       });
       if (!saved) return;
       const key = `${kind}:${id}`;
-      if (inPane === undefined && sidebar.shown()) {
+      if (!onPage && sidebar.shown()) {
         sidebar.reveal(key);
         renaming.set(key);
         return;
       }
       const tab = containerTab(kind, id);
-      const paneId = inPane ?? workspace.tabs.get().activePaneId;
-      if (!workspace.tabs.get().panes.some((p) => p.id === paneId)) return;
-      workspace.commands.openSheet(tab, { paneId });
-      workspace.commands.keepTab(tab, paneId);
+      // A writer who has gone on to another page stays there.
+      const background = workspace.tabs.get().active !== origin;
+      workspace.commands.showTab(tab, { background });
+      workspace.commands.keepTab(tab);
     },
 
     /** A new folder, named the same way. */
-    async addFolder(parentId: string | null, inPane?: string) {
-      if (inPane !== undefined || !sidebar.shown())
-        return input.folders.create(parentId, inPane);
+    async addFolder(parentId: string | null, onPage = false) {
+      if (onPage || !sidebar.shown()) return input.folders.create(parentId);
       const id = nanoid(10);
       const saved = await change(() => [
         { type: "addFolder", id, name: untitled("folder"), parentId },
@@ -1125,7 +1125,7 @@ export function createObjects(input: ObjectsInput) {
     },
 
     /**
-     * A new scene opens in the focused pane. Its problem shows there too, so
+     * A new scene opens on the page. Its problem shows there too, so
      * the drawer gets out of the way of it.
      */
     async addScene(destination?: SceneDestination) {

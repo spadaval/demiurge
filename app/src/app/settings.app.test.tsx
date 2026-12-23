@@ -1004,7 +1004,7 @@ test("a Settings tab saved by an older build is dropped", async () => {
   });
   const { services } = await render("/settings", { settings });
   expect(services.workspace.tabs.get()).toMatchObject({
-    panes: [{ id: "p1", open: ["sheet:trash"], active: "sheet:trash" }],
-    activePaneId: "p1",
+    open: ["sheet:trash"],
+    active: "sheet:trash",
   });
 });

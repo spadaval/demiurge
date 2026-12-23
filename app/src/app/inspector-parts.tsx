@@ -4,7 +4,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Columns2, MessageSquare, PenLine } from "lucide-react";
+import { MessageSquare, PenLine } from "lucide-react";
 import {
   createContext,
   type HTMLAttributes,
@@ -26,9 +26,7 @@ import {
 import { refLabel } from "~/story/touches";
 import { refTarget, targetText } from "~/talk/scope";
 import type { Position } from "~/time/timeline";
-import { worldTab } from "~/workspace/tabs";
 import { isArticleSubject } from "./article-drafts";
-import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import {
   type InspectorView,
@@ -302,22 +300,18 @@ export function useRecordMenu(): (
   options: ObjectMenuOptions,
 ) => readonly MenuItem[] {
   const objectMenu = useObjectMenu();
-  const openBeside = useOpenBeside();
+  const { workspace } = useServices();
   return (ref, options) => {
     if (ref.kind === "scene")
       return objectMenu({ kind: "scene", id: ref.id }, options);
     if (isArticleSubject(ref))
       return objectMenu({ kind: "article", ref }, options);
     return menuItems(
-      options.at === "row" && {
-        label: "Open to the side",
-        icon: Columns2,
-        run: () => openBeside(worldTab(formatRef(ref))),
-      },
       {
         label: "Discuss",
         icon: MessageSquare,
-        run: () => openBeside(talkTab(targetText(refTarget(ref)))),
+        run: () =>
+          workspace.commands.showTab(talkTab(targetText(refTarget(ref)))),
       },
       SEPARATOR,
       options.rename && {

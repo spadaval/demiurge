@@ -490,9 +490,7 @@ test("a read-only world keeps the tree but offers no change and drags nothing", 
   expect(treeLines(view)).toEqual(STARTER);
   expect(view.querySelector('.rail [draggable="true"]')).toBeNull();
   expect(view.querySelector('.rail [aria-label^="New in"]')).toBeNull();
-  await openMenu(railRow(view, "Places"), "Actions for");
-  expect(menuLabels()).toEqual(["Open to the side"]);
-  await press(document.querySelector(".menu") as Element, "Escape");
+  expect(view.querySelector('[aria-label="Actions for Places"]')).toBeNull();
   await press(railRow(view, "Places"), "F2");
   await press(railRow(view, "Places"), "Delete");
   expect(view.querySelector(".inline-rename")).toBeNull();

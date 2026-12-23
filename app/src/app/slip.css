@@ -484,7 +484,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Narrower panes ───────────────────────────────────────────────────── */
+/* ── Narrower pages ───────────────────────────────────────────────────── */
 
 /* A sheet along the bottom: over the prose, never in its way in the flow. */
 @container pane (max-width: 1059px) {

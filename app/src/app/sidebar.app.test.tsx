@@ -35,7 +35,6 @@ import {
   rowMenu,
 } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
-import { openTabs } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import type { HistorySession } from "./history-session";
 import { AppProviders } from "./hooks";
@@ -355,7 +354,7 @@ test("Discussions counts model-raised topics and opens its composer and lists", 
   }
 });
 
-test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the panes take its width", async () => {
+test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the page takes its width", async () => {
   viewport(1400);
   const { view, services } = await renderWorld();
   const workspace = () => view.querySelector(".workspace");
@@ -551,7 +550,7 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
   await click(
     view.querySelector<HTMLButtonElement>(".tab-close") as HTMLElement,
   );
-  await until(() => openTabs(workspace.tabs.get()).length === 0, "no tabs");
+  await until(() => workspace.tabs.get().open.length === 0, "no tabs");
   await until(() => view.querySelector(".home") !== null, "Home");
   expect(homeState(view)).toMatchObject({
     line: "Scene 1 · just now",
@@ -586,7 +585,7 @@ test("Home's text actions work in a fresh world", async () => {
   await click(control(view, "New scene", ".home"));
   await until(() => router.state.location.pathname.startsWith("/doc/"));
   expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
-  expect(openTabs(workspace.tabs.get())).toHaveLength(2);
+  expect(workspace.tabs.get().open).toHaveLength(2);
 });
 
 function findElement(parent: HTMLElement, selector: string) {
@@ -612,17 +611,17 @@ test("a scene drop changes reading order while a tab drop only changes the strip
       return s.documentId;
     });
   const original = await ids();
-  const active = workspace.tabs.get().panes[0]?.active;
+  const active = workspace.tabs.get().active;
   await dragOnto(required(scenes(view).at(-1)), required(scenes(view)[0]), 0.1);
   await settle();
   expect(await ids()).toEqual([...original].reverse());
-  expect(workspace.tabs.get().panes[0]?.open).toEqual(original);
+  expect(workspace.tabs.get().open).toEqual(original);
   await dragOnto(
     findElement(view, ".tab:last-child a"),
     findElement(view, ".tab:first-child"),
   );
-  expect(workspace.tabs.get().panes[0]?.open).toEqual([...original].reverse());
-  expect(workspace.tabs.get().panes[0]?.active).toBe(active ?? null);
+  expect(workspace.tabs.get().open).toEqual([...original].reverse());
+  expect(workspace.tabs.get().active).toBe(active ?? null);
   const tab = findElement(view, ".tab:first-child a");
   await act(async () => {
     tab.dispatchEvent(
@@ -633,7 +632,7 @@ test("a scene drop changes reading order while a tab drop only changes the strip
       }),
     );
   });
-  expect(workspace.tabs.get().panes[0]?.open).toEqual(original);
+  expect(workspace.tabs.get().open).toEqual(original);
   expect(await ids()).toEqual([...original].reverse());
 });
 
@@ -1030,7 +1029,7 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
   await until(() => !manuscript(view).includes("  I"));
   expect(manuscript(view)).toEqual(["Book", "  1 Storm, planned", "  II"]);
   // Its page is gone from the tabs too.
-  expect(openTabs(services.workspace.tabs.get()).join()).not.toContain("one");
+  expect(services.workspace.tabs.get().open.join()).not.toContain("one");
   const toast = required(
     document.querySelector<HTMLElement>(".toast") ?? undefined,
   );
@@ -1281,7 +1280,7 @@ test("⌘-click and Open to the side show a row beside what is open", async () =
   });
   await until(() => manuscript(view).length === 1);
   await clickRow(view, "Book");
-  const before = workspace.tabs.get().panes[0]?.active;
+  const before = workspace.tabs.get().active;
   await act(async () =>
     railRow(view, "Places")
       .querySelector("a")
@@ -1293,9 +1292,8 @@ test("⌘-click and Open to the side show a row beside what is open", async () =
         }),
       ),
   );
-  expect(openTabs(workspace.tabs.get()).join()).toContain("starter-places");
-  // happy-dom gives the panes no width, so there is no room for a second.
-  expect(workspace.tabs.get().panes[0]?.open).toContain(before ?? "");
+  expect(workspace.tabs.get().open.join()).toContain("starter-places");
+  expect(workspace.tabs.get().open).toContain(before ?? "");
 });
 
 test("same-titled books and chapters fold independently after old keys, rename, insertion and reload", async () => {
@@ -1592,9 +1590,7 @@ for (const width of [320, 860, 1180, 1400])
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(false);
-      expect(document.activeElement).toBe(
-        view.querySelector('.pane[data-focused="true"]'),
-      );
+      expect(document.activeElement).toBe(view.querySelector(".pane"));
       // Trash, empty, is in the drawer too, and following it closes the drawer.
       await click(findElement(view, ".rail-toggle"));
       const trash = findElement(view, '.rail-foot a[href="/trash"]');
@@ -1636,7 +1632,7 @@ test("Versions and the drawer return focus to a visible control across a resize"
 test("Versions says what stopped a switch, and gives focus back at every width", async () => {
   viewport(1400);
   const fixture = await versionStorage();
-  const { view, workspace, services } = await renderWorld(fixture);
+  const { view, services } = await renderWorld(fixture);
   expect(view.querySelector(".versions-alert")?.textContent).toContain(
     "wasn't switched",
   );
@@ -1658,10 +1654,7 @@ test("Versions says what stopped a switch, and gives focus back at every width",
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(true);
-    await act(async () => {
-      services.sidebar.setCollapsed(true);
-      workspace.commands.splitRight(workspace.tabs.get().activePaneId);
-    });
+    await act(async () => services.sidebar.setCollapsed(true));
   }
 });
 

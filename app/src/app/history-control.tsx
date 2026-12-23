@@ -21,7 +21,7 @@ export function preventSwitch(services: AppServices) {
   return preventDeparture(services, "switching versions");
 }
 
-/** One controller for the workspace lifetime, independent of rail and panes. */
+/** One controller for the workspace lifetime, independent of the rail and the page. */
 export function HistoryControl({ children }: { children: ReactNode }) {
   const services = useServices();
   const history = services.history;

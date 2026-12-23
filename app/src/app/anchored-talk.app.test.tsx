@@ -568,16 +568,13 @@ async function raised(title: string, scope: TopicScope) {
   )._unsafeUnwrap();
 }
 
-/** Each pane's open tabs and active tab, left to right, and the focused pane. */
-const panes = () => {
-  const state = workspace.tabs.get();
-  return {
-    panes: state.panes.map((pane) => [pane.open, pane.active]),
-    focused: state.panes.findIndex((pane) => pane.id === state.activePaneId),
-  };
+/** The open tabs, and the one shown. */
+const tabs = () => {
+  const { open, active } = workspace.tabs.get();
+  return { open, active };
 };
 
-test("Talk (N) on a scene opens its Talk page beside it, listing its topics", async () => {
+test("Talk (N) on a scene opens its Talk page in a tab, listing its topics", async () => {
   await raised("Too early for the storm?", {
     kind: "scene",
     scene: "storm-night",
@@ -586,13 +583,9 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
   await until(() => text(".talk-action") === "Discuss1", "the count");
   await click(query(".talk-action"));
   await until(() => query(".talk-page") !== null, "the Talk page");
-  // Beside the scene: one pane split in two, the Talk page focused.
-  expect(panes()).toEqual({
-    panes: [
-      [["doc-storm-night"], "doc-storm-night"],
-      [["sheet:talk/scene:storm-night"], "sheet:talk/scene:storm-night"],
-    ],
-    focused: 1,
+  expect(tabs()).toEqual({
+    open: ["doc-storm-night", "sheet:talk/scene:storm-night"],
+    active: "sheet:talk/scene:storm-night",
   });
   expect(router.state.location.pathname).toBe("/talk");
   expect(router.state.location.search).toEqual({ about: "scene:storm-night" });
@@ -602,73 +595,39 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
   expect(text(".talk-page .topic-row-about")).toStartWith(
     "Scene · 1.2 The night the light failed · raised by ",
   );
-  expect(text(".tab[data-current] .tab-title")).toBe(
+  expect(text(".tab[data-active=true] .tab-title")).toBe(
     "Discussions: 1.2 The night the light failed",
   );
 
-  // From the rightmost pane, Talk opens in the pane to its left; a pane
-  // already showing the page brings it forward.
-  await click(query(".talk-action"));
-  expect(panes().panes).toHaveLength(2);
-  expect(panes().focused).toBe(1);
-
-  // Its composer is there already, about the scene, in the page's pane.
+  // Its composer is there already, about the scene.
   await until(() => query(".composer") !== null, "the composer");
   expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
-  expect(panes().focused).toBe(1);
 });
 
-test("⌘-click on Talk opens the Talk page in the same pane", async () => {
-  await raised("Too early for the storm?", {
-    kind: "scene",
-    scene: "storm-night",
-  });
-  await openScene();
-  await until(() => text(".talk-action") === "Discuss1", "the count");
-  const talk = query(".talk-action");
-  await act(async () =>
-    talk?.dispatchEvent(
-      new MouseEvent("click", { bubbles: true, metaKey: true }),
-    ),
-  );
-  await until(() => query(".talk-page") !== null, "the Talk page");
-  expect(panes()).toEqual({
-    panes: [
-      [
-        ["doc-storm-night", "sheet:talk/scene:storm-night"],
-        "sheet:talk/scene:storm-night",
-      ],
-    ],
-    focused: 0,
-  });
-});
-
-test("Discuss opens its passage topic beside the scene", async () => {
+test("Discuss opens its passage topic and keeps the scene open", async () => {
   await openScene();
   await select({ path: [0, 0], offset: 9 }, { path: [0, 0], offset: 26 });
   await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  const { panes: shown, focused } = panes();
-  expect(shown).toHaveLength(2);
-  expect(shown[0]).toEqual([["doc-storm-night"], "doc-storm-night"]);
-  expect(focused).toBe(1);
+  expect(tabs().open).toEqual([
+    "doc-storm-night",
+    "sheet:talk/scene:storm-night",
+  ]);
   expect(text(".topic-head .excerpt")).toBe("took the shutters");
 });
 
-test("a Wiki article's Talk starts its first topic beside it", async () => {
+test("a Wiki article's Talk starts its first topic", async () => {
   await render("/world?at=actor:mara");
   await until(() => query(".talk-action") !== null, "the article's Talk");
   expect(text(".talk-action")).toBe("Discuss");
   await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "a new topic");
   expect(text(".topic-scope")).toStartWith("Actor · ");
-  expect(panes().panes).toHaveLength(2);
-  expect(panes().focused).toBe(1);
+  expect(tabs().open).toHaveLength(2);
   // A lens that is not an article has no Talk in its head row.
-  await act(async () => workspace.commands.focusPane("p1"));
   await act(async () => workspace.commands.showTab("sheet:world/cast"));
   await settle();
-  expect(query('.pane[data-pane-id="p1"] .talk-action')).toBeNull();
+  expect(query(".talk-action")).toBeNull();
 });
 
 test("an article's prose in a document tab has the article's Talk", async () => {
@@ -706,11 +665,11 @@ test("⌘-click on a reference opens it beside", async () => {
     ),
   );
   await settle();
-  const { panes: shown, focused } = panes();
-  expect(shown).toHaveLength(2);
-  expect(shown[0]).toEqual([["sheet:topics"], "sheet:topics"]);
-  expect(shown[1]?.[1]).toStartWith("sheet:topic/");
-  expect(focused).toBe(1);
+  const { open, active } = workspace.tabs.get();
+  expect(active).toBe("sheet:topics");
+  expect(open[0]).toBe("sheet:topics");
+  expect(open[1]).toStartWith("sheet:topic/");
+  expect(open).toHaveLength(2);
 });
 
 test("old discussion destinations keep their URLs and offer the same composer and lists", async () => {
@@ -721,7 +680,7 @@ test("old discussion destinations keep their URLs and offer the same composer an
     expect(router.state.location.pathname).toBe(to);
     expect(text(".talk-page .page-title")).toBe("Discussions");
     expect(query(".topic-row")).toBeNull();
-    expect(text(".tab[data-current] .tab-title")).toBe("Discussions");
+    expect(text(".tab[data-active=true] .tab-title")).toBe("Discussions");
   }
 });
 
@@ -803,10 +762,7 @@ test("a second passage choice preserves the first draft and explains explicit di
   expect(router.state.location.search).toMatchObject({
     about: "scene:storm-night",
   });
-  const state = workspace.tabs.get();
-  expect(
-    state.panes.find((pane) => pane.id === state.activePaneId)?.preview,
-  ).toBeUndefined();
+  expect(workspace.tabs.get().preview).toBeUndefined();
   await act(() =>
     router.navigate({
       to: "/doc/$documentId",
@@ -841,16 +797,13 @@ test("a read-only subject page never creates a draft composer", async () => {
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
 });
 
-test("a held first save keeps the sending subject and never pulls focus back from another pane", async () => {
+test("a held first save keeps the sending subject and never pulls the writer back to it", async () => {
   await openScene();
   await click(query(".talk-action"));
   await until(() => query(".composer textarea") !== null);
-  const left = workspace.tabs.get().panes[0];
-  const right = workspace.tabs.get().panes[1];
-  if (!left || !right) throw Error("Expected split discussion panes");
   await type(
     query<HTMLTextAreaElement>(".composer textarea"),
-    "Question from the right pane",
+    "Question asked and left",
   );
   const batch = storage.batch;
   let entered = false;
@@ -869,22 +822,19 @@ test("a held first save keeps the sending subject and never pulls focus back fro
   try {
     await click(control("Send", ".composer"));
     await until(() => entered);
-    expect(workspace.tabs.get().panes[1]?.active).toBe(
-      "sheet:talk/scene:storm-night",
-    );
+    expect(workspace.tabs.get().active).toBe("sheet:talk/scene:storm-night");
     expect(JSON.stringify(workspace.tabs.get())).not.toContain("sheet:topic/");
-    await act(() => workspace.commands.focusPane(left.id));
+    await act(() => workspace.commands.showTab("doc-storm-night"));
     release();
     await until(() => services.talk.running.get().size === 0);
     // Long enough for a focus that was lost to be put somewhere.
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
-    expect(workspace.tabs.get().activePaneId).toBe(left.id);
-    expect(workspace.tabs.get().panes[0]?.active).toBe("doc-storm-night");
-    expect(workspace.tabs.get().panes[1]?.active).toBe(
-      "sheet:talk/scene:storm-night",
-    );
+    expect(tabs()).toEqual({
+      open: ["doc-storm-night", "sheet:talk/scene:storm-night"],
+      active: "doc-storm-night",
+    });
     expect((await listTopics(storage))._unsafeUnwrap()[0]?.title).toBe(
-      "Question from the right pane",
+      "Question asked and left",
     );
   } finally {
     release();

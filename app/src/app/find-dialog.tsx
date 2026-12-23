@@ -13,7 +13,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { FindHit, FindTarget } from "~/workspace/find";
-import { BesideContext, PaneIdContext } from "./beside";
 import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { keys } from "./menu";
@@ -21,14 +20,13 @@ import { containerTab, folderTab, tabRoute, worldTab } from "./tab-routes";
 import { TabIcon } from "./view-icons";
 import "./find.css";
 
-/** Opens Find over the page: the pane's button and the sidebar's row. */
-export const OpenFind = createContext<
-  (paneId?: string, control?: HTMLElement) => void
->(() => {});
+/** Opens Find over the page: the page's button and the sidebar's row. */
+export const OpenFind = createContext<(control?: HTMLElement) => void>(
+  () => {},
+);
 
 export function FindButton() {
   const open = useContext(OpenFind);
-  const paneId = useContext(PaneIdContext);
   return (
     <button
       type="button"
@@ -37,7 +35,7 @@ export function FindButton() {
       title={`Find in this world (${keys("⌘K", "Ctrl+K")})`}
       aria-haspopup="dialog"
       aria-keyshortcuts="Meta+K Control+K"
-      onClick={(event) => open(paneId, event.currentTarget)}
+      onClick={(event) => open(event.currentTarget)}
     >
       <Search size={16} aria-hidden="true" />
     </button>
@@ -52,24 +50,17 @@ export function FindControl({
   children: ReactNode;
   closeDrawer: () => void;
 }) {
-  const { appUpdate, workspace } = useServices();
+  const { appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
   const [invocation, setInvocation] = useState<{
     focus: ReturnType<typeof findReturnFocus>;
-    paneId: string;
   } | null>(null);
   const current = useRef(invocation);
   current.current = invocation;
-  const open = (paneId?: string, control?: HTMLElement) => {
+  const open = (control?: HTMLElement) => {
     if (current.current || departing || document.querySelector("dialog[open]"))
       return;
-    // Virtual clicks can skip the pane's pointer and focus handlers. Give
-    // the router the invoking page now so Back can return to it.
-    if (paneId !== undefined) workspace.commands.focusPane(paneId);
-    const next = {
-      focus: findReturnFocus(control),
-      paneId: paneId ?? workspace.tabs.get().activePaneId,
-    };
+    const next = { focus: findReturnFocus(control) };
     current.current = next;
     closeDrawer();
     setInvocation(next);
@@ -126,9 +117,7 @@ export function FindControl({
   return (
     <OpenFind value={open}>
       {children}
-      {invocation && !departing && (
-        <FindDialog close={close} paneId={invocation.paneId} />
-      )}
+      {invocation && !departing && <FindDialog close={close} />}
     </OpenFind>
   );
 }
@@ -149,18 +138,9 @@ export function findTab(target: FindTarget) {
   }
 }
 
-function FindDialog({
-  close,
-  paneId,
-}: {
-  close: (restore: boolean) => void;
-  paneId: string;
-}) {
+function FindDialog({ close }: { close: (restore: boolean) => void }) {
   const { find, workspace } = useServices();
   const source = useStore(find.state);
-  const beside = useContext(BesideContext);
-  const latestBeside = useRef(beside);
-  latestBeside.current = beside;
   const navigate = useNavigate();
   const modal = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -218,7 +198,7 @@ function FindDialog({
     setBusy(false);
     setMessage("");
   };
-  const activate = async (hit: FindHit, side = false) => {
+  const activate = async (hit: FindHit, background = false) => {
     if (pending.current) return;
     pending.current = true;
     const token = ++attempt.current;
@@ -233,20 +213,21 @@ function FindDialog({
     const opened = await find.activate(hit, (target) => {
       if (!valid()) return;
       const tab = findTab(target);
-      // The pane may be merged now. The existing Beside command decides fit.
+      if (background) {
+        // As a link's: the page stays, and so does where the writer was.
+        close(true);
+        workspace.commands.showTab(tab, { background });
+        workspace.commands.keepTab(tab);
+        return;
+      }
       close(false);
-      // Close before publishing either destination. URL synchronization must
-      // see navigation and the pane handoff together, or it opens the result
-      // in the source pane first. Starting navigation before the tab command
-      // also keeps the outgoing URL as the previous history entry.
+      // Navigation starts before the tab command, which keeps the outgoing
+      // URL as the previous history entry.
       flushSync(() => {
-        workspace.commands.focusPane(paneId);
         void navigate(tabRoute(tab));
-        latestBeside.current?.open(tab, { paneId, same: !side });
+        workspace.commands.showTab(tab);
       });
-      document
-        .querySelector<HTMLElement>('.pane[data-focused="true"]')
-        ?.focus();
+      document.querySelector<HTMLElement>(".pane")?.focus();
     });
     if (!valid()) return;
     pending.current = false;
@@ -471,7 +452,7 @@ function FindDialog({
       {hits.length > 0 && (
         <footer>
           <span className="find-keys" aria-hidden="true">
-            ↑↓ to choose, ↵ to open
+            ↑↓ to choose, ↵ to open, {keys("⌘↵", "Ctrl+↵")} in a new tab
           </span>
           {results.kind === "ready" &&
             (offset > 0 || results.next !== null) && (
@@ -499,22 +480,6 @@ function FindDialog({
                 </button>
               </nav>
             )}
-          {beside?.side && (
-            <button
-              type="button"
-              className="button button-ghost button-small"
-              aria-label="Open to the side"
-              disabled={busy}
-              onClick={() => {
-                if (active) void activate(active, true);
-              }}
-            >
-              Open to the side
-              <span className="find-keys" aria-hidden="true">
-                {keys("⌘↵", "Ctrl+↵")}
-              </span>
-            </button>
-          )}
         </footer>
       )}
     </dialog>

@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync, okAsync } from "neverthrow";
 import { act } from "react";
@@ -236,75 +235,6 @@ for (const readOnly of [false, true]) {
     expect(requests()).toBe(0);
   });
 }
-
-for (const beside of ["alone", "the same scene", "World home"] as const) {
-  test(`a mirror's pane opens the scene's details in itself, and Back returns to its prose (${beside})`, async () => {
-    const storage = await seed();
-    const { view, workspace, router, requests } = await render(
-      storage,
-      "/doc/prose",
-    );
-    const panes = () => view.querySelectorAll(".pane");
-    for (const count of beside === "alone" ? [2] : [2, 3]) {
-      await act(async () => workspace.commands.splitRight());
-      await until(() => panes().length === count);
-    }
-    if (beside !== "alone")
-      await act(async () => {
-        if (beside === "the same scene")
-          await router.navigate({
-            to: "/world",
-            search: { at: "scene:written" },
-          });
-        else await router.navigate({ to: "/overview" });
-      });
-    const third = view.querySelector('.pane[data-focused="true"]');
-    const other = beside === "the same scene" ? ".scene-check" : ".home-next";
-    assert(third);
-    if (beside !== "alone")
-      await until(() => third.querySelector(other) !== null);
-    const mirror = view.querySelector(".document-mirror .mirror-prose");
-    const origin = mirror?.closest(".pane");
-    assert(mirror && origin && origin !== third);
-    // Its menu comes with the editor.
-    expect(origin.querySelector(SCENE_MENU)).toBeNull();
-    const before = (await storage.dump())._unsafeUnwrap();
-    await act(async () =>
-      mirror.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })),
-    );
-    await openDetails(origin);
-    expect(origin.getAttribute("data-focused")).toBe("true");
-    await openCheck(view);
-    await checkHistory(router, origin);
-    if (beside !== "alone") expect(third.querySelector(other)).not.toBeNull();
-    expect((await storage.dump())._unsafeUnwrap()).toEqual(before);
-    expect(requests()).toBe(0);
-  });
-}
-
-test("ordinary mirror prose still transfers the single live editor", async () => {
-  const { view, workspace } = await render(await seed(), "/doc/prose");
-  await act(async () =>
-    view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => view.querySelector(".document-mirror") !== null);
-  const prose = view.querySelector<HTMLElement>(".mirror-prose");
-  assert(prose);
-  const pane = prose.closest<HTMLElement>(".pane");
-  assert(pane);
-  await act(async () =>
-    prose.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
-    ),
-  );
-  const paneId = pane.dataset.paneId;
-  assert(paneId);
-  expect(workspace.tabs.get().activePaneId).toBe(paneId);
-  expect(view.querySelectorAll(".prose")).toHaveLength(1);
-  expect(pane.querySelector(".prose")).not.toBeNull();
-  expect(view.querySelectorAll(".document-mirror")).toHaveLength(1);
-  expect(view.querySelectorAll(".document-toolbar button")).toHaveLength(6);
-});
 
 test("absent notes are distinct from unreadable notes and explicit retry reads a later save", async () => {
   const storage = await seed();
