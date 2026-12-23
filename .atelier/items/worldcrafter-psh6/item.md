@@ -27,7 +27,7 @@ It runs beside Git and snapshots, which keep working exactly as they do now.
 - [ ] A change names who made it: the writer, the agent, a generation, another device or the app. Agent runs, generations, proposals, bookkeeping and Talk link to their request or session. A write that names nobody is recorded as the app's.
 - [ ] Changes are grouped as decision 3 says. An agent run is one change however many records it touches. Typing in one document groups into bursts.
 - [ ] Only the parts that changed are stored. Editing one paragraph of a long scene stores that paragraph, not the scene.
-- [ ] A property test makes a long random run of edits, deletes, undos of block order and version switches, then rebuilds the world at every recorded point and compares it with a copy taken then.
+- [ ] A property test makes a long random run of edits, deletes, reordered blocks and version switches, then rebuilds the world at every recorded point and compares it with a copy taken then.
 - [ ] An existing world upgrades with every record intact and starts its log from what it holds. An older tab can't write to it afterwards.
 - [ ] `docs/rebuild/history.md` records the log's size for a simulated year of heavy writing beside what snapshots and Git keep for the same writing, and the time added to saving. Mission criterion 7 holds, or the figures go to Sumeet.
 - [ ] A reading interface lists changes by world, document and paragraph, newest first, without loading the whole log.
