@@ -352,6 +352,16 @@ export function createGenerator(options: GeneratorOptions): Generator {
    * not have saved it yet (it retries), so it is read before storage.
    */
   const written = new Map<string, AnnotationRecord>();
+  // Everything was saved before that, so storage has the newest.
+  session.onOutsideWrite(({ annotations, removed }) => {
+    for (const { id } of annotations) written.delete(id);
+    for (const id of removed) written.delete(id);
+  });
+
+  /** `work`, once nothing holds the document for a write from outside it. */
+  const whenFree = <T>(
+    work: () => ResultAsync<T, GenerateError>,
+  ): ResultAsync<T, GenerateError> => new ResultAsync(session.whenFree(work));
 
   const content = (): Result<ContentDocument, ContentError> =>
     validateDocument(canonicalize(editor.children));
@@ -554,56 +564,58 @@ export function createGenerator(options: GeneratorOptions): Generator {
         ).map(() => found),
       )
       .orElse((error) => refuseWith<Sendable>(error))
-      .andThen(({ record, retargeted }) => {
-        const requestId = record.id;
-        if (abort.signal.aborted) {
-          release();
-          return okAsync<GenerationResult, GenerateError>({
-            outcome: "cancelled",
-            segmentId: null,
+      .andThen(({ record, retargeted }) =>
+        whenFree(() => {
+          const requestId = record.id;
+          if (abort.signal.aborted) {
+            release();
+            return okAsync<GenerationResult, GenerateError>({
+              outcome: "cancelled",
+              segmentId: null,
+              requestId,
+              save: session.status.get(),
+              retargeted,
+            });
+          }
+          active.set({ segmentId: null, requestId, text: "" });
+          const { request } = record;
+          const profile = options.profile(request.profile);
+          if (!profile) {
+            return refuseWith({
+              kind: "unknown_profile",
+              profile: request.profile,
+            });
+          }
+          const checked = checkRequest(profile, request);
+          if (checked.isErr()) return refuseWith(checked.error);
+          const placed = place(
+            target ?? { kind: "after", blockId: record.after },
             requestId,
-            save: session.status.get(),
-            retargeted,
-          });
-        }
-        active.set({ segmentId: null, requestId, text: "" });
-        const { request } = record;
-        const profile = options.profile(request.profile);
-        if (!profile) {
-          return refuseWith({
-            kind: "unknown_profile",
-            profile: request.profile,
-          });
-        }
-        const checked = checkRequest(profile, request);
-        if (checked.isErr()) return refuseWith(checked.error);
-        const placed = place(
-          target ?? { kind: "after", blockId: record.after },
-          requestId,
-        );
-        if (placed.isErr()) return refuseWith(placed.error);
-        const placement = placed.value;
-        return ResultAsync.fromPromise(
-          stream(profile, requestId, request, placement, abort, retargeted),
-          (cause): GenerateError => {
-            // A bug, not an LLM failure: still end the generation, so neither
-            // the segment nor this generator stays locked.
-            abort.abort();
-            try {
-              placement.generation.abandon();
-            } finally {
-              placement.ended();
-              release();
-            }
-            return {
-              kind: "generation_failed",
-              documentId,
-              segmentId: placement.segmentId,
-              message: cause instanceof Error ? cause.message : String(cause),
-            };
-          },
-        );
-      });
+          );
+          if (placed.isErr()) return refuseWith(placed.error);
+          const placement = placed.value;
+          return ResultAsync.fromPromise(
+            stream(profile, requestId, request, placement, abort, retargeted),
+            (cause): GenerateError => {
+              // A bug, not an LLM failure: still end the generation, so neither
+              // the segment nor this generator stays locked.
+              abort.abort();
+              try {
+                placement.generation.abandon();
+              } finally {
+                placement.ended();
+                release();
+              }
+              return {
+                kind: "generation_failed",
+                documentId,
+                segmentId: placement.segmentId,
+                message: cause instanceof Error ? cause.message : String(cause),
+              };
+            },
+          );
+        }),
+      );
   }
 
   type Placement = {
@@ -937,32 +949,34 @@ export function createGenerator(options: GeneratorOptions): Generator {
       }
       const ready = readySegment(segmentId);
       if (ready.isErr()) return errAsync(ready.error);
-      return loadProvenance(segmentId).andThen((stored) => {
-        // Checked again: the segment may have changed while loading.
-        const still = readySegment(segmentId);
-        if (still.isErr())
-          return errAsync<AcceptResult, GenerateError>(still.error);
-        session.mark();
-        const blocks = unwrapSegment(editor, segmentId) ?? [];
-        const at = now();
-        const annotations =
-          stored && !stored.archived
-            ? [archiveRecord(stored, { reason: "accepted", at, blocks })]
-            : [];
-        for (const record of annotations) written.set(record.id, record);
-        return ResultAsync.fromSafePromise(
-          session.saveWith(
-            { annotations, snapshot: "accepted_ai_change" },
-            {
-              who: "writer",
-              label: "acceptGeneration",
-              ...(stored?.requestId
-                ? { why: { request: stored.requestId } }
-                : {}),
-            },
-          ),
-        ).map((save) => ({ blocks, save }));
-      });
+      return loadProvenance(segmentId).andThen((stored) =>
+        whenFree(() => {
+          // Checked again: the segment may have changed while loading.
+          const still = readySegment(segmentId);
+          if (still.isErr())
+            return errAsync<AcceptResult, GenerateError>(still.error);
+          session.mark();
+          const blocks = unwrapSegment(editor, segmentId) ?? [];
+          const at = now();
+          const annotations =
+            stored && !stored.archived
+              ? [archiveRecord(stored, { reason: "accepted", at, blocks })]
+              : [];
+          for (const record of annotations) written.set(record.id, record);
+          return ResultAsync.fromSafePromise(
+            session.saveWith(
+              { annotations, snapshot: "accepted_ai_change" },
+              {
+                who: "writer",
+                label: "acceptGeneration",
+                ...(stored?.requestId
+                  ? { why: { request: stored.requestId } }
+                  : {}),
+              },
+            ),
+          ).map((save) => ({ blocks, save }));
+        }),
+      );
     },
   };
 }

@@ -734,6 +734,24 @@ export function transactStory<T, E extends { readonly kind: string }>(
 }
 
 /**
+ * Runs `attempt` as one step against every story command and document save on
+ * this adapter, for a write that isn't a story edit alone (`undo/undo.ts`).
+ * `transactStory`'s rules hold: read through the adapter given, never queue
+ * story work inside, and expect to run twice when a commit's answer was lost.
+ */
+export function inStoryQueue<T, E extends { readonly kind: string }>(
+  storage: StorageAdapter,
+  attempt: (current: StorageAdapter) => ResultAsync<T, E | StorageError>,
+): ResultAsync<T, E | StorageError> {
+  return serialised(
+    storage,
+    () =>
+      storage.guardedWrite ? storage.guardedWrite(attempt) : attempt(storage),
+    onThrow,
+  );
+}
+
+/**
  * A command's change, with the bible as it was before it and the records the
  * save changed.
  */

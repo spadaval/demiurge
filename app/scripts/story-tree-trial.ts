@@ -11,11 +11,19 @@
  * Run `bun run build` first, then `bun run check:story-trees`. With a folder
  * as its argument it saves a screenshot of each view there.
  */
-import { join } from "node:path";
-import { type Chrome, openChrome, serveApp, sleep } from "./chrome";
+import {
+  key,
+  openChrome,
+  type Page,
+  press,
+  saveShot,
+  serveApp,
+  setWidth,
+  sleep,
+} from "./chrome";
 
-const shots = process.argv[2];
-type Page = Chrome["page"];
+const shot = (page: Page, name: string) =>
+  saveShot(page, process.argv[2], name);
 
 const stub = async (request: Request) => {
   if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
@@ -84,10 +92,6 @@ const row = (id: string) => `[role="treeitem"][data-id="${id}"]`;
 const button = (name: string) =>
   `[...document.querySelectorAll(".story-tree-sheet button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
 const SUBMIT = `document.querySelector(".tree-composer [type=submit]")`;
-const middle = (element: string) => `(() => {
-  const at = (${element})?.getBoundingClientRect();
-  return at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 } : null;
-})()`;
 const NOW = `(() => ({
   current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
   piece: document.querySelector(".tree-piece")?.dataset.node ?? null,
@@ -107,18 +111,7 @@ async function start(
 ) {
   const chrome = await openChrome(`${origin}/#/`, "1400,900");
   const { page } = chrome;
-  const touch = width <= 860;
-  await page.send("Emulation.setDeviceMetricsOverride", {
-    width,
-    height: width === 320 ? 640 : 900,
-    deviceScaleFactor: 1,
-    mobile: false,
-  });
-  if (touch)
-    await page.send("Emulation.setTouchEmulationEnabled", {
-      enabled: true,
-      maxTouchPoints: 2,
-    });
+  await setWidth(page, width);
   await page.until(
     `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`,
     "the app",
@@ -130,73 +123,6 @@ async function start(
     "the tree's page",
   );
   return chrome;
-}
-
-const shot = async (page: Page, name: string) => {
-  if (!shots) return;
-  const { result } = (await page.send("Page.captureScreenshot", {})) as {
-    result: { data: string };
-  };
-  await Bun.write(
-    join(shots, `${name}.png`),
-    Buffer.from(result.data, "base64"),
-  );
-};
-
-const fingers = (
-  page: Page,
-  type: string,
-  points: { x: number; y: number }[],
-) =>
-  page.send("Input.dispatchTouchEvent", {
-    type,
-    touchPoints: points.map((point, id) => ({ ...point, id })),
-  });
-const mouse = (page: Page, type: string, x: number, y: number, more = {}) =>
-  page.send("Input.dispatchMouseEvent", {
-    type,
-    x,
-    y,
-    button: "left",
-    clickCount: 1,
-    ...more,
-  });
-
-async function press(page: Page, element: string, touch: boolean) {
-  const at = (await page.evaluate(middle(element))) as {
-    x: number;
-    y: number;
-  } | null;
-  if (!at) throw new Error(`nothing to press: ${element}`);
-  if (touch) {
-    await fingers(page, "touchStart", [at]);
-    await fingers(page, "touchEnd", []);
-  } else {
-    await mouse(page, "mousePressed", at.x, at.y);
-    await mouse(page, "mouseReleased", at.x, at.y);
-  }
-  await sleep(80);
-}
-const KEYS: { readonly [key: string]: number } = {
-  ArrowUp: 38,
-  ArrowDown: 40,
-  ArrowLeft: 37,
-  ArrowRight: 39,
-  Enter: 13,
-  Delete: 46,
-  F2: 113,
-  Escape: 27,
-  " ": 32,
-};
-async function key(page: Page, name: string) {
-  const parts = {
-    key: name,
-    code: name === " " ? "Space" : name,
-    windowsVirtualKeyCode: KEYS[name],
-  };
-  await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...parts });
-  await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...parts });
-  await sleep(80);
 }
 
 // ------------------------------------------------------------- the trial

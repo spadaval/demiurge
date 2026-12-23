@@ -19,6 +19,7 @@ import {
   createDocumentEditor,
   type DocumentEditor,
 } from "~/editor/document-editor";
+import { type EditorHold, holdEditor } from "~/editor/outside-write";
 import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
 import { recordedAs } from "~/storage/origin";
 import type {
@@ -117,6 +118,38 @@ export interface SidecarWrites {
   readonly snapshot?: SnapshotReason;
 }
 
+/** What something other than this session wrote about its document. */
+export interface OutsideWrite {
+  /** The document as stored now; null when only its records changed. */
+  readonly document: StoredDocument | null;
+  readonly annotations: readonly AnnotationRecord[];
+  /** The IDs of annotation records that are gone. */
+  readonly removed: readonly string[];
+}
+
+/** Why a document can't be written from outside its editor now. */
+export type HoldRefusal =
+  /** What it holds couldn't be saved first. */
+  | { readonly kind: "unsaved"; readonly status: SaveStatus }
+  | { readonly kind: "read_only"; readonly reason: ReadOnlyReason }
+  | { readonly kind: "generating" }
+  | { readonly kind: "closed" };
+
+/**
+ * A document that is saved and takes no input, so that it can be written in
+ * storage. Typing waits, and goes in on `release`.
+ */
+export interface SessionHold {
+  /** Makes the editor, the title and the records in memory what was written. */
+  show(write: OutsideWrite): void;
+  release(): void;
+  /**
+   * Ends a session whose document is gone or in Trash, saving nothing. Its
+   * editor stays shut, for as long as a view still shows it.
+   */
+  discard(): void;
+}
+
 /**
  * One open document: its editor and the loop that saves it. The session is
  * the only writer of its document record. Every save canonicalises and
@@ -167,6 +200,19 @@ export interface DocumentSession {
    * edits whose anchor transitions have not been resolved yet. */
   beforeSaving(prepare: () => Promise<Result<void, StorageError>>): () => void;
   onDispose(cleanup: () => void): () => void;
+  /**
+   * Saves the document and holds it for a write from outside its editor
+   * (docs/rebuild/history.md, "Writing under an open editor"). Until the hold
+   * is released, typing waits and nothing here is saved.
+   */
+  hold(): Promise<Result<SessionHold, HoldRefusal>>;
+  /**
+   * Runs `work` at once, or as soon as the hold on the document ends: for a
+   * command that changes the document or the records about it.
+   */
+  whenFree<T>(work: () => T | PromiseLike<T>): Promise<T>;
+  /** Tells whoever keeps this document's records in memory what replaced them. */
+  onOutsideWrite(listener: (write: OutsideWrite) => void): () => void;
   hasUnsavedChanges(): boolean;
   /** Stops saving. Call `flush` first. */
   dispose(): void;
@@ -320,6 +366,14 @@ function createSession(
   const collectors = new Set<() => AnnotationRecord | null>();
   const preparations = new Set<() => Promise<Result<void, StorageError>>>();
   const cleanups = new Set<() => void>();
+  const outsideListeners = new Set<(write: OutsideWrite) => void>();
+  /** Set while the document is held: `saved` once everything has been. */
+  let held: {
+    readonly over: Promise<void>;
+    saved: boolean;
+    /** Whether the writer changed the title since then. */
+    titled: boolean;
+  } | null = null;
 
   /** One for as long as the document is open: closing it ends the burst. */
   const typing: ChangeOrigin = {
@@ -361,7 +415,7 @@ function createSession(
     });
   };
   const mark = () => {
-    if (readOnly || disposed) return;
+    if (readOnly || disposed || held?.saved) return;
     noticeChanges();
     if (taken.children !== editor.children || taken.title !== title.get())
       take(typing);
@@ -589,6 +643,8 @@ function createSession(
   };
 
   const flush = async (): Promise<SaveStatus> => {
+    // What is unsaved then is what was typed meanwhile.
+    while (held?.saved) await held.over;
     noticeChanges();
     cancelTimer();
     while (inFlight) await inFlight;
@@ -601,15 +657,129 @@ function createSession(
     }
   };
 
+  const whenFree = async <T>(work: () => T | PromiseLike<T>): Promise<T> => {
+    while (held) await held.over;
+    return work();
+  };
+
+  const repaired: ChangeOrigin = { who: "app", label: "repairDocument" };
+  const differs = (content: JsonValue) =>
+    JSON.stringify(canonicalize(editor.children)) !== JSON.stringify(content);
+
+  const show = (write: OutsideWrite, editorHold: EditorHold) => {
+    const { document } = write;
+    if (document) {
+      editorHold.replace(
+        Array.isArray(document.content) ? document.content : [],
+      );
+      seen = editor.children;
+      if (!held?.titled) title.set(document.title);
+      saved = { content: document.content, title: document.title };
+      taken = { children: editor.children, title: document.title };
+      steps.length = 0;
+      savedVersion = version;
+      // The editor holds only what its schema allows, as when it opens one.
+      if (differs(document.content)) {
+        version++;
+        taken = { children: editor.children, title: document.title };
+        steps.push({
+          ...taken,
+          origin: repaired,
+          live: null,
+          annotations: new Map(),
+          snapshot: null,
+        });
+      }
+      status.set({ kind: "saved" });
+      options.onSaved?.(document);
+    }
+    for (const listener of outsideListeners) listener(write);
+  };
+
+  const hold = async (): Promise<Result<SessionHold, HoldRefusal>> => {
+    while (held) await held.over;
+    if (disposed) return err({ kind: "closed" });
+    if (readOnlyReason)
+      return err({ kind: "read_only", reason: readOnlyReason });
+    if (live) return err({ kind: "generating" });
+    let end = () => {};
+    const current = {
+      over: new Promise<void>((resolve) => {
+        end = resolve;
+      }),
+      saved: false,
+      titled: false,
+    };
+    held = current;
+    const editorHold = holdEditor(editor);
+    const release = () => {
+      if (held !== current) return;
+      held = null;
+      editorHold.release();
+      end();
+      if (disposed) return;
+      if (current.titled && title.get() !== saved.title) changed();
+      noticeChanges();
+      if (hasUnsavedChanges()) {
+        status.set({ kind: "unsaved" });
+        schedule(options.saveDelayMs);
+      }
+    };
+    const refuse = (refusal: HoldRefusal) => {
+      release();
+      return err(refusal);
+    };
+    // Records still being read would otherwise arrive as they were before.
+    for (const prepare of preparations) {
+      const prepared = await prepare();
+      if (prepared.isErr())
+        return refuse({
+          kind: "unsaved",
+          status: { kind: "failed", error: prepared.error },
+        });
+    }
+    for (;;) {
+      const result = await flush();
+      if (disposed) return refuse({ kind: "closed" });
+      if (!hasUnsavedChanges()) break;
+      if (result.kind === "failed" || result.kind === "invalid")
+        return refuse({ kind: "unsaved", status: result });
+    }
+    current.saved = true;
+    return ok({
+      show: (write) => {
+        if (held === current && !disposed) show(write, editorHold);
+      },
+      release,
+      discard() {
+        if (held !== current) return;
+        steps.length = 0;
+        savedVersion = version;
+        dispose();
+        held = null;
+        end();
+      },
+    });
+  };
+
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    cancelTimer();
+    for (const cleanup of cleanups) cleanup();
+    cleanups.clear();
+    preparations.clear();
+    collectors.clear();
+    outsideListeners.clear();
+    editor.setOption(ChangePlugin, "onChange", () => {});
+  };
+
   // Loading repaired or normalised the stored tree, or the editor taken over
   // holds more than was stored: save the result.
-  if (
-    JSON.stringify(canonicalize(editor.children)) !== JSON.stringify(original)
-  ) {
+  if (differs(original)) {
     changed();
     // What the editor repaired is nobody's writing.
-    if (options.editor === undefined)
-      take({ who: "app", label: "repairDocument" });
+    if (options.editor === undefined) take(repaired);
   }
 
   const session: DocumentSession = {
@@ -624,9 +794,16 @@ function createSession(
     setTitle(next) {
       if (readOnly || next === title.get()) return;
       title.set(next);
-      changed();
+      if (held?.saved) held.titled = true;
+      else changed();
     },
     flush,
+    hold,
+    whenFree,
+    onOutsideWrite(listener) {
+      outsideListeners.add(listener);
+      return () => outsideListeners.delete(listener);
+    },
     onSaving(collect) {
       collectors.add(collect);
       return () => collectors.delete(collect);
@@ -640,6 +817,7 @@ function createSession(
       return () => cleanups.delete(cleanup);
     },
     saveWith(writes, origin = typing) {
+      if (held?.saved) return whenFree(() => session.saveWith(writes, origin));
       if (readOnly || disposed) return Promise.resolve(status.get());
       noticeChanges();
       take(origin, writes);
@@ -655,16 +833,7 @@ function createSession(
       };
     },
     hasUnsavedChanges,
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      cancelTimer();
-      for (const cleanup of cleanups) cleanup();
-      cleanups.clear();
-      preparations.clear();
-      collectors.clear();
-      editor.setOption(ChangePlugin, "onChange", () => {});
-    },
+    dispose,
   };
   // Tracking belongs to the writer's lifetime, including a first article's
   // adopted editor. Scratchpad has its own tools and never owns passages.

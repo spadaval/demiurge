@@ -15,3 +15,10 @@ The planner asked for the three-device property test early, because the rebase r
 ## 2026-12-23: the check fails under load
 
 `bun run check` failed three times on unchanged or test-only trees while other threads' checks held the load average between 12 and 26 on 12 cores. worldcrafter-tvir gives tests that start a child process 30 seconds. `src/agent/runner.test.ts` "drops the model call in flight" also failed once: it sleeps 5 ms and expects a stream to have delivered a delta by then.
+
+## 2026-12-23: worldcrafter-jy7w, round 1
+
+- Ruled that the three findings marked defer (`1-cxvd.3` to `.5`) be fixed in round 2 with the two marked fix now. Each loses received writing or history without a word, and the code was new. `atelier respond` doesn't take answers to deferred findings, so their answers are in the item's Report.
+- The second reviewer found that a revision a device's build refuses stops that world syncing for good. It can't happen before sync is live, so it is a line of worldcrafter-zcsu.
+- worldcrafter-cphx merged at `82a7066b` while round 2 was in review. `DB_VERSION` is still 11.
+

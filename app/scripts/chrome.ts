@@ -156,3 +156,108 @@ export async function openChrome(url: string, window: string) {
     throw cause;
   }
 }
+
+export type Page = Chrome["page"];
+
+/** Lays the page out `width` pixels wide, with touch where a phone or tablet has it. */
+export async function setWidth(page: Page, width: number) {
+  await page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height: width === 320 ? 640 : 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  if (width <= 860)
+    await page.send("Emulation.setTouchEmulationEnabled", {
+      enabled: true,
+      maxTouchPoints: 2,
+    });
+}
+
+/** Saves a screenshot in `folder`, when there is one. */
+export async function saveShot(
+  page: Page,
+  folder: string | undefined,
+  name: string,
+) {
+  if (!folder) return;
+  const { result } = (await page.send("Page.captureScreenshot", {})) as {
+    result: { data: string };
+  };
+  await Bun.write(
+    join(folder, `${name}.png`),
+    Buffer.from(result.data, "base64"),
+  );
+}
+
+/** The middle of what an expression finds, evaluated in the page. */
+const middle = (element: string) => `(() => {
+  const at = (${element})?.getBoundingClientRect();
+  return at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 } : null;
+})()`;
+
+const fingers = (
+  page: Page,
+  type: string,
+  points: { x: number; y: number }[],
+) =>
+  page.send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: points.map((point, id) => ({ ...point, id })),
+  });
+
+const mouse = (page: Page, type: string, x: number, y: number, more = {}) =>
+  page.send("Input.dispatchMouseEvent", {
+    type,
+    x,
+    y,
+    button: "left",
+    clickCount: 1,
+    ...more,
+  });
+
+/** Presses the middle of what `element` finds, with a finger or the mouse. */
+export async function press(page: Page, element: string, touch: boolean) {
+  const at = (await page.evaluate(middle(element))) as {
+    x: number;
+    y: number;
+  } | null;
+  if (!at) throw new Error(`nothing to press: ${element}`);
+  if (touch) {
+    await fingers(page, "touchStart", [at]);
+    await fingers(page, "touchEnd", []);
+  } else {
+    await mouse(page, "mousePressed", at.x, at.y);
+    await mouse(page, "mouseReleased", at.x, at.y);
+  }
+  await sleep(80);
+}
+
+const KEYS: { readonly [key: string]: number } = {
+  ArrowUp: 38,
+  ArrowDown: 40,
+  ArrowLeft: 37,
+  ArrowRight: 39,
+  Enter: 13,
+  Delete: 46,
+  F2: 113,
+  Escape: 27,
+  " ": 32,
+  z: 90,
+};
+
+/** Presses one key. `more` adds to the key's going down, as `modifiers` does. */
+export async function key(page: Page, name: string, more = {}) {
+  const parts = {
+    key: name,
+    code: name === " " ? "Space" : name === "z" ? "KeyZ" : name,
+    windowsVirtualKeyCode: KEYS[name],
+  };
+  await page.send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    ...parts,
+    ...more,
+  });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...parts });
+  await sleep(80);
+}

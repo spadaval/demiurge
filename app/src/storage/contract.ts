@@ -1385,11 +1385,49 @@ export function describeStorageContract(
           record: { ...row("r/1"), treeId: "r" },
         },
         { kind: "deleteTreeRecord", id: "r/old" },
+        { kind: "deleteDocument", id: "d-old" },
+        { kind: "deleteAnnotation", id: "n-old" },
+        {
+          kind: "saveWorldEntry",
+          record: { documentId: "d1", facts: {}, updatedAt: 1 },
+        },
+        { kind: "deleteWorldEntry", id: "d-old" },
+        {
+          kind: "saveOutline",
+          record: { id: "o1", books: [], updatedAt: 1 },
+        },
+        { kind: "deleteOutline", id: "o-old" },
+        {
+          kind: "saveTimeline",
+          record: { id: "l1", timeline: {}, updatedAt: 1 },
+        },
+        { kind: "deleteTimeline", id: "l-old" },
       ];
-
-      test("records a batch of every kind of write as one entry", async () => {
+      /** What the deletes above delete. */
+      const saveOld = async () => {
         await value(storage.storyRecords.save(row("k/old")));
         await value(storage.treeRecords.save({ ...row("r/old"), treeId: "r" }));
+        await value(storage.documents.save({ ...doc([]), id: "d-old" }));
+        await value(
+          storage.annotations.save({ ...row("n-old"), documentId: "d-old" }),
+        );
+        await value(
+          storage.worldEntries.save({
+            documentId: "d-old",
+            facts: {},
+            updatedAt: 1,
+          }),
+        );
+        await value(
+          storage.outlines.save({ id: "o-old", books: [], updatedAt: 1 }),
+        );
+        await value(
+          storage.timelines.save({ id: "l-old", timeline: {}, updatedAt: 1 }),
+        );
+      };
+
+      test("records a batch of every kind of write as one entry", async () => {
+        await saveOld();
         const before = await last();
         await value(storage.batch(everyBatchWrite, origin));
         const entry = await last();
@@ -1398,13 +1436,38 @@ export function describeStorageContract(
           entry?.records.map(({ collection, key }) => `${collection}:${key}`),
         ).toEqual([
           "documents:d1",
+          "documents:d-old",
           "annotations:n1",
+          "annotations:n-old",
           "storyRecords:k/new",
           "storyRecords:k/old",
           "talkRecords:t/1",
           "treeRecords:r/1",
           "treeRecords:r/old",
+          "worldEntries:d1",
+          "worldEntries:d-old",
+          "outlines:o1",
+          "outlines:o-old",
+          "timelines:l1",
+          "timelines:l-old",
         ]);
+        for (const [collection, live] of [
+          [storage.documents, ["d1"]],
+          [storage.worldEntries, ["d1"]],
+          [storage.outlines, ["o1"]],
+          [storage.timelines, ["l1"]],
+        ] as const) {
+          const records: readonly object[] = await value(
+            collection.list() as ResultAsync<object[], StorageError>,
+          );
+          expect(
+            records.map(
+              (record) =>
+                Reflect.get(record, "id") ?? Reflect.get(record, "documentId"),
+            ),
+          ).toEqual([...live]);
+          expect(await value(collection.listTombstones())).toHaveLength(1);
+        }
         expect(entry?.links).toEqual([
           { collection: "agentRecords", key: "s1/step" },
         ]);
