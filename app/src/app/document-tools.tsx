@@ -136,7 +136,7 @@ export function DocumentTools({
     editor.tf.collapse({ edge: "end" });
     editor.tf.focus();
   };
-  // Escape closes them from anywhere in the pane, once nothing nearer has
+  // Escape closes them from anywhere in the page, once nothing nearer has
   // taken it: a menu, a name being typed, a request, a generation.
   const onEscape = useRef((_: KeyboardEvent) => {});
   onEscape.current = (event) => {
@@ -145,9 +145,8 @@ export function DocumentTools({
     const pane = bar.current?.closest(".pane");
     const at = event.target;
     const here =
-      at === document.body
-        ? pane?.getAttribute("data-focused") !== "false"
-        : at instanceof Node && pane?.contains(at) !== false;
+      at === document.body ||
+      (at instanceof Node && pane?.contains(at) !== false);
     if (
       !here ||
       session === null ||

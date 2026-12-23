@@ -68,9 +68,9 @@ old synthetic `article:kind:id` string directly. An imported document ID may
 itself look like either encoded key; it still denotes a separate document.
 These keys are memory-only and change no world-file or stored IDs. The article
 sheet and a raw view of its linked or pending document use the same article
-draft. For prose, the two panes share the document key once a link exists.
+draft. For prose, the two share the document key once a link exists.
 Before then, an article without a document uses its article key. This keeps
-an unrelated loose document editable beside it. Document tools check the
+an unrelated loose document editable meanwhile. Document tools check the
 document key against Trash holds. A pending removal blocks work only on
 the affected prose. Title blockers and manuscript download checks also
 use the typed keys.
@@ -130,7 +130,7 @@ writing changed or could not be checked.
 
 `target.kind` is scene, book, chapter, folder, draft, actor, object or entity.
 `target.id` is the durable record ID; `documentId` is present only for a
-currently safe linked body. Use ordinary workspace pane/preview/Back/beside
+currently safe linked body. Use ordinary workspace tab, preview and Back
 commands. Scene plans and missing-body results can open their record by ID;
 article results open their article identity, including before first adoption.
 The service deliberately does not own tabs, focus, keyboard or editor selection.
@@ -167,8 +167,8 @@ Safari behavior, live sync nor deployed-worker behavior.
 
 ## Dialog and keyboard
 
-`FindControl` mounts once inside the shell's Beside provider, keyed by world ID.
-Each pane header has a labelled `.find-trigger` button, outside preview keep
+`FindControl` mounts once inside the shell, keyed by world ID.
+The tab strip has a labelled `.find-trigger` button, outside preview keep
 controls. Readers and closed drawers keep that entry point. Opening closes the
 narrow drawer. Document capture owns Command+K and Control+K without Alt/Shift,
 unless composition or a prior modal owns the key. Plate's unused floating-link
@@ -181,18 +181,14 @@ results stay in memory. Refresh, query changes, cancellation and unmount
 invalidate activation tokens synchronously. Repeated activation during a read
 starts no second attempt. A callback checks that no other modal has taken over.
 The callback closes the modal before publishing navigation. It then starts
-navigation and hands off the pane together in one synchronous React flush.
-URL synchronization sees the destination in its intended pane; it cannot first
-replace the source preview. Starting navigation before the tab command retains
-the outgoing history entry for Back. Beside uses the invoking pane and latest
-layout; narrow or merged panes open in their single strip. With room beside,
-the source keeps its current active tab, preview, pinned tabs and content.
-Destination previews and pinned tabs follow the existing workspace rules.
-Each Find button focuses its pane when the dialog opens. This gives Back the
-correct starting page even when a virtual click skips pointer and focus events
-and the chosen result already has the other pane’s URL. The keyboard shortcut
-uses the focused pane. Opening a result focuses the destination pane without
-exposing a raw source range.
+navigation and changes the tab together in one synchronous React flush, so
+URL synchronization cannot first replace the source preview. Starting
+navigation before the tab command retains the outgoing history entry for Back.
+Opening a result focuses the page without exposing a raw source range.
+
+Command/Control+Enter or a modified click opens the result in a kept tab behind
+the page. The page, its tab, the URL and history stay as they were, and focus
+returns to where the writer was.
 
 `find-focus.ts` uses Slate's DOM-to-node map, converts the browser Selection
 rather than its ordered Range, and holds a transforming Slate range reference.
@@ -220,7 +216,7 @@ For the mission lead's independent Chromium trials:
 - Up/down in the field or rows selects and scrolls. Enter in the field opens.
   Focused result buttons use native Enter/Space. Tab reaches every result and
   action. Command/Control+Enter in the field or a focused result, or a modified
-  row click, opens beside; Open to the side provides a touch action. Modified Enter
+  row click, opens a tab behind the page. Modified Enter
   suppresses a second native click; composition cannot activate a row.
 - Previous/Next in `nav[aria-label="Result pages"]` reaches later pages and
   returns focus to the query. Query or shared-state changes reset pagination.
@@ -234,7 +230,7 @@ For the mission lead's independent Chromium trials:
 The mounted suite covers all target routes, plans, repeated names, valid legacy
 aliases, escaped and JSON-like IDs, private sentinel exclusion, literal markup,
 pagination, readers, saved/incomplete states, failed saves/reads, delayed and
-repeated activation, edits/moves/Trash, drawer focus, split and merged panes,
+repeated activation, edits/moves/Trash, drawer focus, tabs opened behind the page,
 world replacement and Back/Forward. Existing service suites cover version and
 ownership on both adapters. Query tests verify no extra storage reads or writes.
 Local tests do not establish touch geometry, focus trapping, assistive technology

@@ -11,7 +11,7 @@ interface FieldState {
 
 type Write = (text: string) => Promise<Result<boolean, string>>;
 
-/** A field belongs to its record, never to a mounted pane or preview tab. */
+/** A field belongs to its record, never to a mounted page or preview tab. */
 export function createPageField(storedText = (text: string) => text) {
   const state = createStore<FieldState>({
     text: null,

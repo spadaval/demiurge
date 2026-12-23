@@ -5,8 +5,8 @@ and document, not the mounted toolbar. `createDocumentWork` lives in `AppService
 owns a separate typed slot. The registry stores data and operation counts. A
 request or mutation holds the workspace's existing session. Idle directions,
 previews and errors release that hold, so closing every view disposes the editor
-and reopening loads one session without sending again. The existing shell still
-chooses one live editor and mirrors any second view. First-article editor adoption
+and reopening loads one session without sending again. The shell
+shows one page, so a document has one live editor. First-article editor adoption
 and the reserved toolbar/save-status space are unchanged.
 
 A slot declares pending work and active operations independently. World home lists
@@ -96,7 +96,7 @@ removal, restoration and orphan discard. The earlier synthetic pending-review
 fixture remains as a registry test; actual Bookkeeping reviews now exercise the
 independent slots too.
 
-Rendered shell cases cover World home recovery, both split focus orders for each
+Rendered shell cases cover World home recovery, leaving and coming back for each
 source kind, one live editor, retained directions/actions/drafts, held responses,
 partial streaming, errors, Stop, and recovery guidance without revealing removed
 work. Guard cases cover world/version departure, and browser unload. Reader requests cannot send or mutate storage; equal

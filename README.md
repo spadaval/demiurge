@@ -8,9 +8,9 @@ Start a scene from **Home** without setting up a model. In the sidebar, **Manusc
 
 **Planning** lets you compare scene order with the timeline, record what motivates each character, and track open questions and contradictions. These pages and World records stay open in separate tabs.
 
-Drag scenes and chapters around the manuscript, drag articles into folders, or drag tabs between panes. Drop a tab on the right edge to split the workspace when there’s room. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position and adding Shift moves it to another pane. Right-click a row, or press its **⋯**, for everything else you can do with it.
+Drag scenes and chapters around the manuscript, drag articles into folders, or drag tabs into order. On a focused scene, Alt + Up or Down changes its position. On a tab, Alt + Left or Right changes its position. Ctrl-click, ⌘-click or middle-click a link to open it in a tab behind the page. Right-click a row, or press its **⋯**, for everything else you can do with it.
 
-Four tools stand beside the title of a scene or an article, or along the bottom of a narrow pane.
+Four tools stand beside the title of a scene or an article, or along the bottom of a narrow page.
 
 - **Outline** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
 - **Write** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Regenerating a marked AI passage keeps every version, and the arrows in its caption go between them. Use **Prompt** beside the caret to inspect or edit a continuation before sending.

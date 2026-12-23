@@ -709,7 +709,7 @@ test("unsaved writing blocks removal, and a failed removal write leaves the docu
     (await services.bible.execute({ type: "removeActor", id: "mara" })).isErr(),
   ).toBe(true);
   expect((await loadStory(storage))._unsafeUnwrap().trash).toBeUndefined();
-  expect(workspace.tabs.get().panes[0]?.open).toContain("article");
+  expect(workspace.tabs.get().open).toContain("article");
   session.editor.tf.insertText("still ");
   expect(session.editor.api.string([])).toStartWith("Unsaved still ");
   refuseProse = false;
@@ -720,7 +720,7 @@ test("unsaved writing blocks removal, and a failed removal write leaves the docu
     (await services.bible.execute({ type: "removeActor", id: "mara" })).isErr(),
   ).toBe(true);
   expect(workspace.session("article")).toBeDefined();
-  expect(workspace.tabs.get().panes[0]?.open).toContain("article");
+  expect(workspace.tabs.get().open).toContain("article");
   expect((await loadStory(storage))._unsafeUnwrap().trash).toBeUndefined();
   expect(
     JSON.stringify(

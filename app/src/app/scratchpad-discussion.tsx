@@ -1,7 +1,6 @@
 import { MessagesSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
-import { useOpenBeside } from "./beside";
 import { useServices } from "./hooks";
 import { MenuButton, menuItems, SEPARATOR } from "./menu";
 import { scratchpadSelection } from "./scratchpad-selection";
@@ -9,8 +8,7 @@ import { talkTab } from "./tab-routes";
 
 /** Only an explicit editor capture can start a Scratchpad draft. */
 export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
-  const { talk } = useServices();
-  const openBeside = useOpenBeside();
+  const { talk, workspace } = useServices();
   const boundary = useRef<ReturnType<typeof scratchpadSelection> | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
@@ -37,7 +35,7 @@ export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
       choice: whole ? "whole-page" : "selection",
       excerpt: choice.text,
     });
-    openBeside(talkTab("scratchpad"));
+    workspace.commands.showTab(talkTab("scratchpad"));
   }
   return (
     <section className="scratchpad-tool" aria-label="Discuss Scratchpad text">
@@ -55,7 +53,7 @@ export function ScratchpadDiscussion({ editor }: { editor: DocumentEditor }) {
             SEPARATOR,
             {
               label: "Earlier discussions",
-              run: () => openBeside(talkTab("scratchpad")),
+              run: () => workspace.commands.showTab(talkTab("scratchpad")),
             },
           )
         }

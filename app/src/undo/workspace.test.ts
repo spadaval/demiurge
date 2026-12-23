@@ -450,7 +450,7 @@ describe("undoing under an open editor", () => {
     const sheet = w.workspace.hold("d");
     (await w.undo())._unsafeUnwrap();
     expect(w.workspace.session("d")).toBeUndefined();
-    expect(w.workspace.tabs.get().panes[0]?.open).toEqual(["other"]);
+    expect(w.workspace.tabs.get().open).toEqual(["other"]);
     // An editor still on screen for a moment takes nothing, and nothing in it
     // is saved.
     const before = shown(session);

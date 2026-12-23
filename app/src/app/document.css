@@ -247,8 +247,7 @@ input.title-field:focus-visible {
 
 /* ── Prose ────────────────────────────────────────────────────────────── */
 
-.prose,
-.mirror-prose {
+.prose {
   grid-column: 2;
   grid-row: 2;
   font: 400 var(--text-prose) / 1.7 var(--font-prose);
@@ -262,19 +261,7 @@ input.title-field:focus-visible {
   outline: none;
 }
 
-.mirror-prose {
-  color: var(--ink-2);
-  cursor: text;
-}
-
-.mirror-note {
-  margin: 8px 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.prose :is(p, blockquote, ul, ol),
-.mirror-prose p {
+.prose :is(p, blockquote, ul, ol) {
   position: relative;
   margin: 0 0 20px;
 }
@@ -1294,7 +1281,7 @@ div.writing-quote {
   white-space: pre-wrap;
 }
 
-/* ── Narrower panes ───────────────────────────────────────────────────── */
+/* ── Narrower pages ───────────────────────────────────────────────────── */
 
 /* Clear of the plate behind AI-made text, which reaches 16px past the prose. */
 @container pane (max-width: 1139px) {
@@ -1436,7 +1423,6 @@ div.writing-quote {
   .sheet-head,
   .prose,
   .inline-generate-anchor,
-  .mirror-prose,
   .gloss-column {
     grid-column: 1;
   }

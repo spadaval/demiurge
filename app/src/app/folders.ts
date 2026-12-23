@@ -3,7 +3,6 @@ import { nanoid } from "platejs";
 import type { StoryCommand } from "~/story/commands";
 import { ARTICLE_KINDS } from "~/story/metadata";
 import { createStore } from "~/workspace/store";
-import { paneOf } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import { describeRefusal } from "./environment";
@@ -12,7 +11,7 @@ import { folderTab } from "./tab-routes";
 
 export type FolderField = "name" | "description" | "defaultKind";
 
-/** Per-record drafts shared by panes, including a draft whose folder was deleted. */
+/** Per-record drafts that outlive the page, including a draft whose folder was deleted. */
 export function createFolders(bible: Bible, workspace: Workspace) {
   const drafts = new Map<
     string,
@@ -61,7 +60,7 @@ export function createFolders(bible: Bible, workspace: Workspace) {
     pending: false,
     problem: null as string | null,
   });
-  const titleFocus = createStore<{ id: string; paneId: string } | null>(null);
+  const titleFocus = createStore<string | null>(null);
   bible.state.subscribe(() => {
     const state = bible.state.get();
     if (state.kind !== "ready") return;
@@ -105,9 +104,9 @@ export function createFolders(bible: Bible, workspace: Workspace) {
         await bible.refresh();
         return ok(bible.error.get() === null);
       }),
-    async create(parentId: string | null, paneId?: string) {
+    async create(parentId: string | null) {
       if (workspace.readOnly || creation.get().pending) return;
-      const origin = paneOf(workspace.tabs.get(), paneId).id;
+      const origin = workspace.tabs.get().active;
       creation.set({ pending: true, problem: null });
       const id = nanoid(10);
       const result = await bible.execute({
@@ -125,11 +124,12 @@ export function createFolders(bible: Bible, workspace: Workspace) {
       }
       await bible.refresh();
       creation.set({ pending: false, problem: null });
-      // A held write belongs to the initiating pane even if focus has moved.
-      if (!workspace.tabs.get().panes.some((p) => p.id === origin)) return;
-      titleFocus.set({ id, paneId: origin });
-      workspace.commands.openSheet(folderTab(id), { paneId: origin });
-      workspace.commands.keepTab(folderTab(id), origin);
+      const tab = folderTab(id);
+      // A writer who has gone on to another page stays there.
+      const background = workspace.tabs.get().active !== origin;
+      if (!background) titleFocus.set(id);
+      workspace.commands.showTab(tab, { background });
+      workspace.commands.keepTab(tab);
     },
   };
 }

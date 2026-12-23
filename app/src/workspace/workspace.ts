@@ -27,39 +27,24 @@ import {
 } from "./document-session";
 import { createStore, type Store } from "./store";
 import {
-  closeTabInPanes,
-  dragDivider,
-  focusPane,
+  closeTab,
   isSheetTab,
   type KeyValueStore,
   keepTab,
   loadTabs,
   moveTab,
-  openElsewhere,
-  openTabInPane,
-  openToSide,
-  type PanesState,
-  paneOf,
+  openTab,
   quarantineTabs,
   replaceTab,
-  resizePanes,
   restoreTab,
   saveTabs,
-  selectTab,
-  splitRight,
   type TabPlace,
-  type TabTransfer,
-  transferTab,
+  type TabsState,
 } from "./tabs";
 
-/** Where a command opens or closes a tab. */
-export interface PaneOptions {
-  /** The pane; the focused pane when omitted. */
-  readonly paneId?: string;
-  /**
-   * Open without making it the pane's active tab if the pane has an active
-   * tab already (a pane loading what it shows passes this).
-   */
+/** How a command opens a tab. */
+export interface OpenOptions {
+  /** Leave the page as it is, and add the tab if it isn't open yet. */
   readonly background?: boolean;
 }
 
@@ -97,73 +82,42 @@ export interface WorkspaceCommands {
     readonly title?: string;
   }): ResultAsync<DocumentSession, CommandError>;
   /**
-   * Opens a document as the active tab of a pane (the focused one by
-   * default), loading it if needed. A document open in two panes has one
-   * session.
+   * Opens a document as the active tab, loading it if needed. With
+   * `background`, the page showing it loads it and changes no tab.
    */
   openDocument(
     documentId: string,
-    options?: PaneOptions,
+    options?: OpenOptions,
   ): ResultAsync<DocumentSession, CommandError>;
   /**
-   * Opens a sheet (`sheetTab`) as the active tab of a pane. A sheet has no
-   * session: what it shows is its own service's.
+   * Opens a sheet (`sheetTab`) as the active tab. A sheet has no session:
+   * what it shows is its own service's.
    */
-  openSheet(tab: string, options?: PaneOptions): void;
+  openSheet(tab: string): void;
   /**
-   * Shows any tab in the focused pane at once, before a document loads:
-   * what following the URL does. The pane showing a document loads it.
+   * Shows any tab at once, before a document loads: what following the URL
+   * does. The page showing a document loads it. With `background`, the tab
+   * waits in the strip and the page stays.
    */
-  showTab(tab: string): void;
-  /**
-   * Makes a tab active in the pane that holds it and focuses that pane
-   * (`selectTab`).
-   */
-  selectTab(tab: string): void;
+  showTab(tab: string, options?: OpenOptions): void;
   /** Keep a preview open after the writer interacts with it. */
-  keepTab(tab: string, paneId?: string): void;
-  transferTab(transfer: TabTransfer): void;
-  moveTab(paneId: string, id: string, index: number): void;
+  keepTab(tab: string): void;
+  moveTab(id: string, index: number): void;
   /**
-   * Closes a tab in one pane, or with no pane given, in every pane. While
-   * another pane still has a document open, closing it here just removes
-   * the tab. Otherwise the document is saved first: the close refuses with
+   * Closes a tab. A document is saved first: the close refuses with
    * `unsaved` if the save fails, so closing never discards writing, and
    * reports `still_open` if the tab was reopened (or kept by an earlier
-   * failed close) meanwhile. A sheet's tab just closes. Returns the panes
+   * failed close) meanwhile. A sheet's tab just closes. Returns the tabs
    * after closing.
    */
-  closeTab(
-    documentId: string,
-    options?: { readonly paneId?: string },
-  ): ResultAsync<PanesState, CommandError>;
-  /** Gives a pane focus. */
-  focusPane(paneId: string): void;
-  /** Opens a pane's active tab again in a new pane to its right. */
-  splitRight(paneId?: string): void;
+  closeTab(documentId: string): ResultAsync<TabsState, CommandError>;
   /** Puts back tabs something else closed (`restoreTab`). */
   restoreTabs(
     places: readonly TabPlace[],
     options?: { readonly background?: boolean },
   ): void;
   /** Turns a tab into another sheet where it stands (`replaceTab`). */
-  replaceTab(from: string, to: string, paneId?: string): void;
-  /**
-   * Opens any tab beside a pane and focuses it there (`openToSide`): the
-   * pane to the right, else the left, else a new pane when `canSplit`,
-   * else the same pane. The pane showing a document loads it.
-   */
-  openToSide(
-    tab: string,
-    options: { readonly paneId?: string; readonly canSplit: boolean },
-  ): void;
-  /** Sets every pane's width weight, left to right (`resizePanes`). */
-  resizePanes(sizes: readonly number[]): void;
-  /**
-   * Drags the divider right of pane `index` by `deltaPx` in a main area
-   * `width` wide (`dragDivider`).
-   */
-  dragDivider(index: number, deltaPx: number, width: number): void;
+  replaceTab(from: string, to: string): void;
   renameDocument(
     documentId: string,
     title: string,
@@ -220,8 +174,8 @@ export interface Workspace {
   readonly worldId: string;
   readonly readOnly: boolean;
   readonly connection: StorageConnection;
-  /** The panes and their tabs (`workspace/tabs.ts`). */
-  readonly tabs: Store<PanesState>;
+  /** The open tabs (`workspace/tabs.ts`). */
+  readonly tabs: Store<TabsState>;
   /** Every document in the world, most recently changed first. */
   readonly documents: Store<readonly DocumentSummary[]>;
   /** Durable local saves are distinct from an authoritative document-list read. */
@@ -344,17 +298,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   /** Editors offered to a document's next session (`provideEditor`). */
   const provided = new Map<string, DocumentEditor>();
 
-  const setTabs = (next: PanesState) => {
-    if (next.panes.some((p) => p.open.some(isScratchpadId)))
-      next = quarantineTabs(next);
+  const setTabs = (next: TabsState) => {
+    if (next.open.some(isScratchpadId)) next = quarantineTabs(next);
     if (next === tabs.get()) return;
     // A preview can disappear before its editor finishes loading. Detach
     // its hold now so the stale load cannot put it back. An explicit close
     // already took the hold and handles its own save and release.
-    for (const { preview } of tabs.get().panes) {
-      if (preview === undefined) continue;
-      const held = tabHolds.get(preview);
-      if (!held || next.panes.some((p) => p.open.includes(preview))) continue;
+    const { preview } = tabs.get();
+    const held = preview === undefined ? undefined : tabHolds.get(preview);
+    if (preview !== undefined && held && !next.open.includes(preview)) {
       tabHolds.delete(preview);
       held.release();
     }
@@ -600,7 +552,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         sessions.delete(documentId);
         tabHolds.get(documentId)?.lease.release();
         tabHolds.delete(documentId);
-        setTabs(closeTabInPanes(tabs.get(), documentId));
+        setTabs(closeTab(tabs.get(), documentId));
       }
       syncLoaded();
       const shown = new Set<string>();
@@ -674,10 +626,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         });
     },
 
-    openDocument(documentId, paneOptions = {}) {
-      const target = paneOf(tabs.get(), paneOptions.paneId);
-      const loadingTab =
-        paneOptions.background && target.open.includes(documentId);
+    openDocument(documentId, { background = false } = {}) {
+      const loadingTab = background && tabs.get().open.includes(documentId);
       const held = tabHolds.get(documentId) ?? hold(documentId);
       tabHolds.set(documentId, held);
       const current = () => tabHolds.get(documentId) === held;
@@ -686,7 +636,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (current()) tabHolds.delete(documentId);
           // A tab whose document is gone is dropped rather than kept broken.
           if (error.kind === "not_found") {
-            setTabs(closeTabInPanes(tabs.get(), documentId));
+            setTabs(closeTab(tabs.get(), documentId));
           }
           return error;
         })
@@ -695,43 +645,28 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (!current()) {
             return errAsync({ kind: "closed" as const, documentId });
           }
-          // An existing tab may have moved or been replaced in just one pane.
+          // A tab being loaded may have been replaced meanwhile.
           if (!loadingTab)
-            setTabs(openTabInPane(tabs.get(), documentId, paneOptions));
+            setTabs(openTab(tabs.get(), documentId, { background }));
           return okAsync(session);
         });
     },
 
-    openSheet(tab, paneOptions = {}) {
+    openSheet(tab) {
       if (!isSheetTab(tab)) throw new Error(`${tab} is not a sheet tab`);
-      setTabs(openTabInPane(tabs.get(), tab, paneOptions));
+      setTabs(openTab(tabs.get(), tab));
     },
 
-    showTab(tab) {
-      setTabs(openTabInPane(tabs.get(), tab));
+    showTab(tab, options) {
+      setTabs(openTab(tabs.get(), tab, options));
     },
 
-    transferTab(transfer) {
-      setTabs(transferTab(tabs.get(), transfer));
-    },
-    selectTab(tab) {
-      setTabs(selectTab(tabs.get(), tab));
+    keepTab(tab) {
+      setTabs(keepTab(tabs.get(), tab));
     },
 
-    keepTab(tab, paneId) {
-      setTabs(keepTab(tabs.get(), tab, paneId));
-    },
-
-    moveTab(paneId, id, index) {
-      setTabs(moveTab(tabs.get(), paneId, id, index));
-    },
-
-    focusPane(paneId) {
-      setTabs(focusPane(tabs.get(), paneId));
-    },
-
-    splitRight(paneId) {
-      setTabs(splitRight(tabs.get(), paneId));
+    moveTab(id, index) {
+      setTabs(moveTab(tabs.get(), id, index));
     },
 
     restoreTabs(places, { background = false } = {}) {
@@ -743,31 +678,13 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       );
     },
 
-    replaceTab(from, to, paneId) {
-      setTabs(replaceTab(tabs.get(), from, to, paneId));
+    replaceTab(from, to) {
+      setTabs(replaceTab(tabs.get(), from, to));
     },
 
-    openToSide(tab, options) {
-      setTabs(openToSide(tabs.get(), tab, options));
-    },
-
-    resizePanes(sizes) {
-      setTabs(resizePanes(tabs.get(), sizes));
-    },
-
-    dragDivider(index, deltaPx, width) {
-      const state = tabs.get();
-      const sizes = state.panes.map((pane) => pane.size);
-      setTabs(resizePanes(state, dragDivider(sizes, index, deltaPx, width)));
-    },
-
-    closeTab(documentId, closeOptions = {}) {
-      const { paneId } = closeOptions;
-      if (
-        isSheetTab(documentId) ||
-        (paneId !== undefined && openElsewhere(tabs.get(), documentId, paneId))
-      ) {
-        setTabs(closeTabInPanes(tabs.get(), documentId, paneId));
+    closeTab(documentId) {
+      if (isSheetTab(documentId)) {
+        setTabs(closeTab(tabs.get(), documentId));
         return okAsync(tabs.get());
       }
       const held = tabHolds.get(documentId);
@@ -786,7 +703,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           if (tabHolds.has(documentId)) {
             return errAsync({ kind: "still_open" as const, documentId });
           }
-          setTabs(closeTabInPanes(tabs.get(), documentId));
+          setTabs(closeTab(tabs.get(), documentId));
           return okAsync(tabs.get());
         })
         .mapErr((error) => {

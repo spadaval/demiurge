@@ -266,9 +266,7 @@ test("book pages use active manuscript order and numbering, including direct and
   );
   expect(control<HTMLInputElement>(page(), "Chapter title").value).toBe("Same");
   expect(view.querySelector(".tab .lucide-bookmark")).not.toBeNull();
-  expect(f.workspace.tabs.get().panes[0]?.preview).toBe(
-    containerTab("chapter", CHAPTER),
-  );
+  expect(f.workspace.tabs.get().preview).toBe(containerTab("chapter", CHAPTER));
   await act(async () => f.router.history.back());
   await settle();
   expect(f.router.state.location.search).toEqual({ id: ID });
@@ -309,13 +307,13 @@ test("container fields save and clear independently and survive splits and reloa
   expect(stored.scenes).toEqual(before.scenes);
   expect(stored.knowledge).toEqual(before.knowledge);
   await type(control(page(), "Synopsis"), "Shared draft");
-  await act(async () => f.workspace.commands.splitRight());
-  expect(
-    [...view.querySelectorAll<HTMLInputElement>("textarea")].filter(
-      (i) => i.value === "Shared draft",
-    ),
-  ).toHaveLength(2);
+  await act(async () => f.router.navigate({ to: "/overview" }));
+  expect(view.querySelector(".manuscript-page")).toBeNull();
   expect(preventSwitch(f.services)).toContain("manuscript fields");
+  await act(async () => f.router.history.back());
+  expect(control<HTMLTextAreaElement>(page(), "Synopsis").value).toBe(
+    "Shared draft",
+  );
   await save("Synopsis");
   await until(() => pendingPageFields(f.services) === null);
   const restored = await render({
@@ -324,8 +322,9 @@ test("container fields save and clear independently and survive splits and reloa
     path: "/",
     seed: false,
   });
-  expect(restored.workspace.tabs.get().panes).toHaveLength(2);
-  expect(view.querySelectorAll(".manuscript-page")).toHaveLength(2);
+  expect(restored.workspace.tabs.get().active).toBe(
+    f.workspace.tabs.get().active,
+  );
   expect(control<HTMLTextAreaElement>(page(), "Synopsis").value).toBe(
     "Shared draft",
   );

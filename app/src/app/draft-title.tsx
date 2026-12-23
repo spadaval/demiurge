@@ -1,7 +1,7 @@
 /**
  * The name of a scene, a draft or an article, over its prose. What is typed,
  * a rename on its way and a refused one are kept in its `TitleDraft`, so the
- * field that mounts in another pane carries on with them.
+ * field that mounts on coming back carries on with them.
  */
 import type { ResultAsync } from "neverthrow";
 import { type RefObject, useEffect, useId, useRef } from "react";
@@ -50,8 +50,7 @@ export function DraftTitle({
       return false;
     },
   });
-  // Focusing another pane moves the editor there, which takes this field
-  // away before the browser blurs it.
+  // Back or a closed tab takes this field away before the browser blurs it.
   const leave = useRef(keys.onBlur);
   leave.current = keys.onBlur;
   useEffect(() => () => leave.current(), []);

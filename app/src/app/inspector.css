@@ -983,7 +983,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   margin: 4px 0 8px;
 }
 
-/* ── Narrow panes ─────────────────────────────────────────────────────── */
+/* ── Narrow pages ─────────────────────────────────────────────────────── */
 
 /* The tools are a bar along the bottom here. */
 @container pane (max-width: 1059px) {
@@ -1171,7 +1171,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
   color: var(--ink-3);
 }
 
-/* Keep composer, notices and lists in reading order, including in split panes. */
+/* Keep composer, notices and lists in reading order. */
 .talk-page > .ledger {
   grid-row: auto;
   min-width: 0;

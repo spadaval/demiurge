@@ -548,79 +548,68 @@ async function until(check: () => boolean) {
   expect(check()).toBe(true);
 }
 for (const kind of ["loose", "scene", "article"] as const) {
-  for (const reverse of [false, true])
-    test(`${kind}: World home recovery and both split focus orders (${reverse})`, async () => {
-      const f = await fixture(kind);
-      await draft(f);
-      const rect = HTMLElement.prototype.getBoundingClientRect;
-      HTMLElement.prototype.getBoundingClientRect = function () {
-        const r = rect.call(this);
-        return this.classList.contains("panes")
-          ? ({ ...r.toJSON(), width: 1600, right: 1600 } as DOMRect)
-          : r;
-      };
-      cleanups.push(() => {
-        HTMLElement.prototype.getBoundingClientRect = rect;
-      });
-      const host = document.createElement("div");
-      document.body.append(host);
-      const root = createRoot(host);
-      cleanups.push(() => {
-        act(() => root.unmount());
-        host.remove();
-      });
-      const router = createAppRouter(
-        f.workspace,
-        createMemoryHistory({ initialEntries: ["/doc/doc"] }),
-      );
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
-      await act(() =>
-        root.render(
-          <AppProviders services={f.services}>
-            <RouterProvider router={router} />
-          </AppProviders>,
-        ),
-      );
-      await until(() => !!host.querySelector(".writing-body"));
-      await act(() => router.navigate({ to: "/overview" }));
-      await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
-      const recovery = host.querySelector('[aria-label="Unfinished"] button');
-      expect(recovery?.getAttribute("aria-label")).toBe("Return to Write");
-      expect(recovery?.closest("li")?.textContent).toContain(
-        kind === "article" ? "Ada" : "Rain",
-      );
-      await act(() => (recovery as HTMLButtonElement).click());
-      await until(() => !!host.querySelector(".writing-body"));
-      if (kind === "article") {
-        expect(router.state.location.pathname).toBe("/world");
-        expect(router.state.location.search).toEqual({ at: "actor:person" });
-      }
-      expect(
-        host
-          .querySelector(".writing-body textarea")
-          ?.getAttribute("placeholder"),
-      ).toBe("Optional details or constraints");
-      expect(host.textContent).toContain("The rain drummed.");
-      const recovered = f.workspace.session("doc");
-      const original = f.workspace.tabs.get().activePaneId;
-      await act(() => f.workspace.commands.splitRight(original));
-      const side = f.workspace.tabs.get().activePaneId;
-      for (const pane of reverse
-        ? [side, original, side]
-        : [original, side, original]) {
-        await act(() => f.workspace.commands.focusPane(pane));
-        await until(
-          () =>
-            host.querySelectorAll(
-              '[data-slate-editor="true"][contenteditable="true"]',
-            ).length === 1,
-        );
-        expect(host.querySelectorAll(".writing-body").length).toBe(1);
-        expect(f.workspace.session("doc") === recovered).toBe(true);
-        expect(f.slot.state.get().direction).toBe("Listen closely");
-      }
-      expect(f.calls()).toBe(1);
+  test(`${kind}: World home recovery, then leaving and coming back`, async () => {
+    const f = await fixture(kind);
+    await draft(f);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    cleanups.push(() => {
+      act(() => root.unmount());
+      host.remove();
     });
+    const router = createAppRouter(
+      f.workspace,
+      createMemoryHistory({ initialEntries: ["/doc/doc"] }),
+    );
+    f.services.documentWork.panels.set(new Map([["doc", 1]]));
+    await act(() =>
+      root.render(
+        <AppProviders services={f.services}>
+          <RouterProvider router={router} />
+        </AppProviders>,
+      ),
+    );
+    await until(() => !!host.querySelector(".writing-body"));
+    await act(() => router.navigate({ to: "/overview" }));
+    await until(() => !!host.querySelector('[aria-label="Unfinished"]'));
+    const recovery = host.querySelector('[aria-label="Unfinished"] button');
+    expect(recovery?.getAttribute("aria-label")).toBe("Return to Write");
+    expect(recovery?.closest("li")?.textContent).toContain(
+      kind === "article" ? "Ada" : "Rain",
+    );
+    await act(() => (recovery as HTMLButtonElement).click());
+    await until(() => !!host.querySelector(".writing-body"));
+    if (kind === "article") {
+      expect(router.state.location.pathname).toBe("/world");
+      expect(router.state.location.search).toEqual({ at: "actor:person" });
+    }
+    expect(
+      host.querySelector(".writing-body textarea")?.getAttribute("placeholder"),
+    ).toBe("Optional details or constraints");
+    expect(host.textContent).toContain("The rain drummed.");
+    await act(async () =>
+      f.workspace.commands.keepTab(f.workspace.tabs.get().active ?? ""),
+    );
+    const recovered = f.workspace.session("doc");
+    for (let i = 0; i < 2; i++) {
+      await act(() => router.navigate({ to: "/overview" }));
+      await until(() => !host.querySelector(".writing-body"));
+      await act(() => router.history.back());
+      await until(
+        () =>
+          host.querySelectorAll(
+            '[data-slate-editor="true"][contenteditable="true"]',
+          ).length === 1,
+      );
+      expect(host.querySelectorAll(".writing-body").length).toBe(1);
+      // A scene's tab keeps its session; an article's goes with its page.
+      if (kind !== "article")
+        expect(f.workspace.session("doc") === recovered).toBe(true);
+      expect(f.slot.state.get().direction).toBe("Listen closely");
+    }
+    expect(f.calls()).toBe(1);
+  });
 }
 
 test("errors and partial streaming stay reachable through a toolbar remount", async () => {

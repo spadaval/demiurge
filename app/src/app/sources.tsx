@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Columns2, Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
+import { Pencil, Plus, Trash2, Unlink, X } from "lucide-react";
 import {
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -24,17 +23,10 @@ import {
 } from "~/talk/passage";
 import type { DocumentSession } from "~/workspace/document-session";
 import { selectedPassage } from "./anchored-talk";
-import { useOpenBeside } from "./beside";
 import type { DocumentWork } from "./document-work";
 import { describeRefusal, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
-import {
-  MenuButton,
-  type MenuItem,
-  menuItems,
-  SEPARATOR,
-  useMenu,
-} from "./menu";
+import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
 import { Segmented } from "./segmented";
 import {
   ARTICLE_LINK_LABELS,
@@ -63,7 +55,6 @@ import {
   subscribeEditor,
   unlinkArticleCommands,
 } from "./sources-model";
-import { worldTab } from "./tab-routes";
 import { ToolTitle } from "./tool-panel";
 import "./sources.css";
 
@@ -152,7 +143,6 @@ export function Sources({ session }: { session: DocumentSession }) {
   const { bible, workspace, legacyAliases } = useServices();
   const bibleState = useStore(bible.state);
   const documents = useStore(workspace.documents);
-  const openBeside = useOpenBeside();
 
   const story = bibleState.kind === "ready" ? bibleState.story : null;
   const writable = !session.readOnly && !workspace.readOnly;
@@ -547,46 +537,34 @@ export function Sources({ session }: { session: DocumentSession }) {
   };
 
   const menu = useMenu();
-  const follow =
-    (tab: string) => (event: ReactMouseEvent<HTMLAnchorElement>) => {
-      if (!event.metaKey && !event.ctrlKey) return;
-      event.preventDefault();
-      openBeside(tab);
-    };
   /** What a linked thing's row offers, from its "⋯" or a right-click. */
-  const linkMenu = (tab: string, unlink?: () => void): MenuItem[] =>
-    menuItems(
-      {
-        label: "Open to the side",
-        icon: Columns2,
-        run: () => openBeside(tab),
-      },
-      SEPARATOR,
-      !!unlink &&
-        writable && {
-          label: "Unlink",
-          icon: Unlink,
-          disabled: busy,
-          run: unlink,
-        },
-    );
+  const linkMenu = (unlink: () => void) => (): MenuItem[] => [
+    { label: "Unlink", icon: Unlink, disabled: busy, run: unlink },
+  ];
   const row = (
     key: string,
     name: string,
     link: ReactNode,
     meta: ReactNode,
-    items: () => MenuItem[],
+    unlink?: () => void,
     action?: ReactNode,
-  ) => (
-    <li key={key} className="tool-row" {...menu.context(name, items)}>
-      <span className="tool-row-main sources-row-main">
-        {link}
-        <small>{meta}</small>
-      </span>
-      {action}
-      <MenuButton label={`Actions for ${name}`} items={items} />
-    </li>
-  );
+  ) => {
+    const items = unlink && writable ? linkMenu(unlink) : null;
+    return (
+      <li
+        key={key}
+        className="tool-row"
+        {...(items ? menu.context(name, items) : {})}
+      >
+        <span className="tool-row-main sources-row-main">
+          {link}
+          <small>{meta}</small>
+        </span>
+        {action}
+        {items && <MenuButton label={`Actions for ${name}`} items={items} />}
+      </li>
+    );
+  };
   const suggested = proseSuggestions.length > 0 && (
     <section aria-label="Mentioned in the text">
       <h4 className="tool-subhead">Mentioned in the text</h4>
@@ -595,18 +573,14 @@ export function Sources({ session }: { session: DocumentSession }) {
           row(
             item.key,
             item.name,
-            <Link
-              to="/world"
-              search={{ at: item.key }}
-              onClick={follow(worldTab(item.key))}
-            >
+            <Link to="/world" search={{ at: item.key }}>
               {item.name}
             </Link>,
             <>
               {item.kindLabel}
               {item.viaAlias ? ` · as “${item.matchedName}”` : ""}
             </>,
-            () => linkMenu(worldTab(item.key)),
+            undefined,
             writable && scene !== undefined && (
               <button
                 type="button"
@@ -738,11 +712,7 @@ export function Sources({ session }: { session: DocumentSession }) {
                 row(
                   link.key,
                   link.name,
-                  <Link
-                    to="/world"
-                    search={{ at: link.key }}
-                    onClick={follow(worldTab(link.key))}
-                  >
+                  <Link to="/world" search={{ at: link.key }}>
                     {link.name}
                   </Link>,
                   <>
@@ -750,11 +720,7 @@ export function Sources({ session }: { session: DocumentSession }) {
                     {link.kinds.map((k) => ARTICLE_LINK_LABELS[k]).join(", ")}
                     {link.sceneCount > 1 && ` · ${link.sceneCount} scenes`}
                   </>,
-                  () =>
-                    linkMenu(
-                      worldTab(link.key),
-                      () => void handleUnlinkArticle(link.ref),
-                    ),
+                  () => void handleUnlinkArticle(link.ref),
                 ),
               )}
             </ul>
@@ -853,7 +819,6 @@ export function Sources({ session }: { session: DocumentSession }) {
                 )
                   ? item.documentId
                   : undefined;
-                const tab = documentId ?? worldTab(refKey);
                 const title = (
                   <>
                     <span className="count">{numbers?.get(item.id)}</span>{" "}
@@ -864,25 +829,16 @@ export function Sources({ session }: { session: DocumentSession }) {
                   item.id,
                   item.title,
                   documentId !== undefined ? (
-                    <Link
-                      to="/doc/$documentId"
-                      params={{ documentId }}
-                      onClick={follow(tab)}
-                    >
+                    <Link to="/doc/$documentId" params={{ documentId }}>
                       {title}
                     </Link>
                   ) : (
-                    <Link
-                      to="/world"
-                      search={{ at: refKey }}
-                      onClick={follow(tab)}
-                    >
+                    <Link to="/world" search={{ at: refKey }}>
                       {title}
                     </Link>
                   ),
                   item.links.map((k) => BACKLINK_LABELS[k]).join(", "),
-                  () =>
-                    linkMenu(tab, () => void handleUnlinkFromScene(item.id)),
+                  () => void handleUnlinkFromScene(item.id),
                 );
               })}
             </ul>
@@ -1114,7 +1070,6 @@ export function Sources({ session }: { session: DocumentSession }) {
                         citation={citation}
                         story={story}
                         documents={documents}
-                        onOpenBeside={openBeside}
                       />
                       <small>
                         {CITATION_STANCE_LABELS[citation.stance]}
@@ -1181,12 +1136,10 @@ function CitationSourceLink({
   citation,
   story,
   documents,
-  onOpenBeside,
 }: {
   citation: Citation;
   story: Story | null;
   documents: readonly { readonly id: string }[];
-  onOpenBeside: (tab: string, same?: boolean) => void;
 }) {
   const { source, title } = citation;
   if (source === null) {
@@ -1236,27 +1189,11 @@ function CitationSourceLink({
           to="/doc/$documentId"
           params={{ documentId: resolved.documentId }}
           className="ref"
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey) {
-              event.preventDefault();
-              onOpenBeside(resolved.documentId as string);
-            }
-          }}
         >
           {title}
         </Link>
       ) : (
-        <Link
-          to="/world"
-          search={{ at: refKey }}
-          className="ref"
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey) {
-              event.preventDefault();
-              onOpenBeside(worldTab(refKey));
-            }
-          }}
-        >
+        <Link to="/world" search={{ at: refKey }} className="ref">
           {title}
         </Link>
       )}

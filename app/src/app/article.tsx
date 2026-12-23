@@ -17,12 +17,11 @@ import { activeStory, inTrash } from "~/story/trash";
  */
 
 import { Plate, PlateContent } from "platejs/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { SegmentActionsContext } from "~/editor/elements";
 import { formatRef } from "~/story/refs";
 import { articleDocument } from "~/story/store";
-import type { Ref, Story } from "~/story/story";
 import { refExists } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
@@ -37,39 +36,17 @@ import {
 } from "./article-drafts";
 import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
-import { type DraftKey, documentDraftKey } from "./draft-key";
+import { documentDraftKey } from "./draft-key";
 import { DraftTitle } from "./draft-title";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { OnPageFrame } from "./page-frame";
-import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { SaveProblem, SaveStatusLine } from "./pages";
 import { useSuspended } from "./trash-page";
 
 export { type ArticleSubject, articleDraftKey, isArticleSubject };
-
-/**
- * What edits a pane's sheet in place, for the one-editor rule: the document
- * a document's tab shows, or an article's document, or, for an article with
- * none yet, the article itself (whose first write makes one). Null for a
- * sheet that edits no prose.
- */
-export function editorKeyOf(
-  story: Story | null,
-  tab: { readonly documentId: string } | { readonly record: Ref } | null,
-  links: ReadonlyMap<string, ArticleSubject>,
-): DraftKey | null {
-  if (tab === null) return null;
-  if ("documentId" in tab) return documentDraftKey(tab.documentId);
-  if (!isArticleSubject(tab.record)) return null;
-  const documentId =
-    (story === null ? undefined : articleDocument(story, tab.record)) ??
-    pendingArticleDocument(links, tab.record);
-  return documentId === undefined
-    ? articleDraftKey(tab.record)
-    : documentDraftKey(documentId);
-}
 
 /** The article's name, as its title field; it renames the record. */
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
@@ -77,22 +54,12 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
     useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(articles.titleFocus);
-  const panes = useStore(workspace.tabs);
   useEffect(() => {
-    const ownPane =
-      title.current?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ??
-      panes.activePaneId;
-    if (
-      focus?.tab !== worldTab(formatRef(subject)) ||
-      focus.paneId !== ownPane ||
-      panes.activePaneId !== ownPane ||
-      !title.current
-    )
-      return;
+    if (focus !== worldTab(formatRef(subject)) || !title.current) return;
     title.current.focus();
     title.current.select();
     articles.titleFocus.set(null);
-  }, [articles, focus, panes, subject]);
+  }, [articles, focus, subject]);
   const state = useStore(bible.state);
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
@@ -164,18 +131,12 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
   );
 }
 
-/**
- * The article's prose. `live` is false in a pane that shows the same prose
- * as a pane being edited (the split shell's one-editor rule): it then reads
- * as a mirror until clicked.
- */
+/** The article's prose. */
 export function ArticleProse({
   subject,
-  live,
   meta,
 }: {
   subject: ArticleSubject;
-  live: boolean;
   /** The page's meta line, which says whether the prose is saved. */
   meta: HTMLElement | null;
 }) {
@@ -188,7 +149,7 @@ export function ArticleProse({
   const documentId =
     articleDocument(activeStory(state.story), subject) ??
     pendingArticleDocument(links, subject);
-  if (live && !workspace.readOnly) {
+  if (!workspace.readOnly) {
     // Keyed by the article, not its document, so the editor stays mounted
     // as the first writing becomes a document.
     return (
@@ -203,12 +164,7 @@ export function ArticleProse({
   if (documentId !== undefined) {
     return (
       <div className="article-prose">
-        <HeldProse
-          key={documentId}
-          documentId={documentId}
-          live={live}
-          meta={meta}
-        />
+        <HeldProse key={documentId} documentId={documentId} meta={meta} />
       </div>
     );
   }
@@ -254,21 +210,19 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
   return held;
 }
 
-/** An article document's prose in a read-only tab, or in a pane that isn't live. */
+/** An article document's prose in a read-only tab. */
 function HeldProse({
   documentId,
-  live,
   meta,
 }: {
   documentId: string;
-  live: boolean;
   meta: HTMLElement | null;
 }) {
   const { workspace } = useServices();
   const held = useHeld(workspace, documentId);
   if (held.kind === "none" || held.kind === "loading") return null;
   if (held.kind === "error") return <HoldProblem error={held.error} />;
-  return live ? (
+  return (
     <>
       <ArticleStatus session={held.session} meta={meta} />
       <ProseEditor
@@ -277,8 +231,6 @@ function HeldProse({
         readOnly
       />
     </>
-  ) : (
-    <ProseMirror session={held.session} />
   );
 }
 
@@ -437,28 +389,6 @@ function ProseEditor({
         />
       </SegmentActionsContext>
     </Plate>
-  );
-}
-
-/** The prose as of its last save, while another pane edits it. */
-function ProseMirror({ session }: { session: DocumentSession }) {
-  const status = useStore(session.status);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the status marks a change in the editor's content
-  const blocks = useMemo(
-    () => mirrorBlocks(session.editor.children),
-    [session, status],
-  );
-  return (
-    <section className="document-mirror" aria-label="Article mirror">
-      <p className="mirror-note">
-        Open in another pane too. Click here to edit it in this pane.
-      </p>
-      <div className="mirror-prose">
-        {blocks.map((block) => (
-          <p key={block.id}>{block.text || " "}</p>
-        ))}
-      </div>
-    </section>
   );
 }
 

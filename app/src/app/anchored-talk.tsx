@@ -1,6 +1,6 @@
 /**
  * Talk as the backstage of a page (DESIGN.md, Talk pages): "Discuss" in a
- * document sheet's head row, opening the subject's Talk page beside it;
+ * document sheet's head row, opening the subject's Talk page;
  * the toolbar over words selected in the prose; and a
  * record's open topics with "Discuss" on its detail in the
  * World inspector. A topic started from any of them takes its target's
@@ -35,9 +35,7 @@ import {
 } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { isSheetTab } from "~/workspace/tabs";
-import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
-import { keys } from "./menu";
 import { containerOfTab, talkTab, topicTab, worldTabAt } from "./tab-routes";
 import { updateWriting, writingSlot } from "./writing-work";
 
@@ -98,24 +96,23 @@ const samePassage = (a: PassageAnchor | null, b: PassageAnchor | null) =>
 
 /** What a sheet's Talk action opens, and the open topics it counts. */
 function useTalkOpener(target: TopicTarget | null) {
-  const { talk, bible } = useServices();
+  const { talk, bible, workspace } = useServices();
   const topics = useStore(talk.topics);
   const bibleState = useStore(bible.state);
-  const openBeside = useOpenBeside();
   const story = bibleState.kind === "ready" ? bibleState.story : undefined;
   const on = target === null ? [] : topicsOn(topics, target, story);
   return {
     open: on.filter((topic) => topic.status === "open").length,
     /**
-     * Opens the target's Talk page beside the page, or with `same` in its
-     * pane. A subject with no topics yet opens straight onto a new topic in
-     * its scope (a read-only tab still opens the page, to read).
+     * Opens the target's Talk page. A subject with no topics yet opens
+     * straight onto a new topic in its scope (a read-only tab still opens
+     * the page, to read).
      */
-    show(same: boolean) {
+    show() {
       if (target === null) return;
       // TalkPage creates a composer only after a successful read. A passage
       // may already own this scene route, even before its first keystroke.
-      openBeside(talkTab(targetText(target)), same);
+      workspace.commands.showTab(talkTab(targetText(target)));
     },
   };
 }
@@ -152,8 +149,7 @@ export function useTalkTarget(tab: string | null): TopicTarget | null {
 
 /**
  * A document sheet's "Discuss" in its head row (DESIGN.md, Talk pages), with
- * the number of open topics, opening the subject's Talk page beside
- * the page. `⌘`-click or `Ctrl`-click opens it in the same pane.
+ * the number of open topics, opening the subject's Talk page.
  */
 export function TalkAction({ tab }: { tab: string | null }) {
   const target = useTalkTarget(tab);
@@ -163,8 +159,7 @@ export function TalkAction({ tab }: { tab: string | null }) {
     <button
       type="button"
       className="button button-ghost button-small talk-action"
-      title={`Discuss to the side (${keys("⌘", "Ctrl")}-click: in this pane)`}
-      onClick={(event) => show(event.metaKey || event.ctrlKey)}
+      onClick={show}
     >
       <MessageSquare size={16} aria-hidden="true" />
       Discuss
@@ -194,13 +189,12 @@ export function SelectionToolbar({
   readOnly: boolean;
 }) {
   const { documentId } = session;
-  const { talk, bible, documentWork } = useServices();
+  const { talk, bible, documentWork, workspace } = useServices();
   const state = useStore(bible.state);
   const scene =
     state.kind === "ready"
       ? bibleScene(state.story, documentId)?.sceneId
       : undefined;
-  const openBeside = useOpenBeside();
   const editor = useEditorRef() as DocumentEditor;
   const passage = useEditorSelector(
     (current) => selectedPassage(current as DocumentEditor),
@@ -298,16 +292,12 @@ export function SelectionToolbar({
     setTaken(passage);
     documentWork.open(documentId, tool, act);
   };
-  const action = (
-    label: string,
-    Icon: LucideIcon,
-    run: (same: boolean) => void,
-  ) => (
+  const action = (label: string, Icon: LucideIcon, run: () => void) => (
     <button
       type="button"
       // Keep the selection the action is about where it is.
       onMouseDown={(event) => event.preventDefault()}
-      onClick={(event) => run(event.metaKey || event.ctrlKey)}
+      onClick={run}
     >
       <Icon size={14} aria-hidden="true" />
       {label}
@@ -324,10 +314,10 @@ export function SelectionToolbar({
         >
           {scene !== undefined &&
             !talk.readOnly &&
-            action("Discuss", MessageSquare, (same) => {
+            action("Discuss", MessageSquare, () => {
               setTaken(passage);
               talk.anchor({ kind: "passage", scene, documentId, ...passage });
-              openBeside(talkTab(`scene:${scene}`), same);
+              workspace.commands.showTab(talkTab(`scene:${scene}`));
             })}
           {action("Rewrite", PenLine, () => {
             const slot = writingSlot(documentWork, documentId);

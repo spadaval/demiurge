@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { focusOnOpen, keepFocus } from "./focus-keeper";
+import { keepFocus } from "./focus-keeper";
 
 let stop: () => void;
 beforeEach(() => {
@@ -57,17 +57,4 @@ test("focus the writer let go of is not taken back", async () => {
   document.querySelector("form")?.remove();
   await settle();
   expect(focused()).toBeFalsy();
-});
-
-test("a field opening in another pane leaves the caret where the writer is", () => {
-  const field = get("field");
-  get("outside").focus();
-  const pane = field.closest(".page");
-  pane?.classList.add("pane");
-  pane?.setAttribute("data-focused", "false");
-  focusOnOpen(field);
-  expect(focused()).toBe("outside");
-  pane?.setAttribute("data-focused", "true");
-  focusOnOpen(field);
-  expect(focused()).toBe("field");
 });

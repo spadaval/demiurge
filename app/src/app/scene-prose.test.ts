@@ -216,7 +216,7 @@ test("competing storage starts return one owner, and refused multi-command forms
   expect((await loadStory(storage))._unsafeUnwrap()).toEqual(before);
 });
 
-test("new-scene requests coalesce through a held commit and split departure suppresses opening", async () => {
+test("new-scene requests coalesce through a held commit and leaving the page suppresses opening", async () => {
   const base = createMemoryStorage();
   let release = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -239,22 +239,18 @@ test("new-scene requests coalesce through a held commit and split departure supp
   const first = f.manuscript.createScene();
   const duplicate = f.manuscript.createScene();
   expect(first).toBe(duplicate);
-  // The command queue has reached the batch before we change panes.
+  // The command queue has reached the batch before we leave the page.
   for (let i = 0; i < 100 && !committed; i++) await Promise.resolve();
   expect(committed).toBe(true);
-  f.workspace.commands.splitRight();
-  const destination = f.workspace.tabs.get().activePaneId;
+  f.workspace.commands.openSheet("sheet:trash");
   release();
   const id = (await first)._unsafeUnwrap().documentId;
-  expect(f.workspace.tabs.get().activePaneId).toBe(destination);
+  expect(f.workspace.tabs.get().active).toBe("sheet:trash");
   expect(f.manuscript.titleFocus.get()).toBeNull();
   expect(f.manuscript.creation.get().saved).toBe(id);
   expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
   (await f.manuscript.reopenScene())._unsafeUnwrap();
-  expect(f.workspace.tabs.get().activePaneId).toBe(destination);
-  expect(
-    f.workspace.tabs.get().panes.find((p) => p.id === destination)?.active,
-  ).toBe(id);
+  expect(f.workspace.tabs.get().active).toBe(id);
 });
 
 test("failed creations write no pair; read-only creation and missing current parents refuse", async () => {

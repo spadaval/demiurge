@@ -3,7 +3,6 @@ import { Plus } from "lucide-react";
 import { Fragment, useEffect, useRef } from "react";
 import type { WikiTreeFolder } from "~/story/wiki";
 import { wikiTree } from "~/story/wiki";
-import { paneOf } from "~/workspace/tabs";
 import { ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
 import { MenuButton, type MenuItem, SEPARATOR } from "./menu";
@@ -25,13 +24,7 @@ function findFolder(
   }
 }
 
-export function FolderPage({
-  id,
-  paneId,
-}: {
-  id: string;
-  paneId: string | undefined;
-}) {
+export function FolderPage({ id }: { id: string }) {
   const { bible, folders, workspace } = useServices();
   const state = useStore(bible.state);
   const problem = useStore(bible.error);
@@ -44,25 +37,17 @@ export function FolderPage({
   const menuOf = useObjectMenu();
   const newItems = useNewItems();
   const focus = useStore(folders.titleFocus);
-  const panes = useStore(workspace.tabs);
   const title = useRef<HTMLTextAreaElement>(null);
   const story = state.kind === "ready" ? state.story : null;
   const tree = story ? wikiTree(story) : null;
   const node = tree ? findFolder(tree.folders, id) : undefined;
   useEffect(() => {
-    const ownPane = paneId ?? paneOf(panes).id;
-    if (
-      node &&
-      focus?.id === id &&
-      focus.paneId === ownPane &&
-      panes.activePaneId === ownPane &&
-      title.current
-    ) {
+    if (node && focus === id && title.current) {
       title.current.focus();
       title.current.select();
       folders.titleFocus.set(null);
     }
-  }, [node, focus, paneId, panes, folders, id]);
+  }, [node, focus, folders, id]);
   const kindEdit = edits[2][1];
   const retry = problem && (
     <p role="alert" className="save-problem">
@@ -218,7 +203,7 @@ export function FolderPage({
           <button
             type="button"
             className="text-action"
-            onClick={() => void folders.create(id, paneId)}
+            onClick={() => void folders.create(id)}
           >
             Try again
           </button>

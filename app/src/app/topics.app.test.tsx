@@ -32,7 +32,7 @@ import { listTopics, loadTopic, saveTalk } from "~/talk/records";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
 import { createStore } from "~/workspace/store";
-import { activeTab, type KeyValueStore, openTabs } from "~/workspace/tabs";
+import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace, type Workspace } from "~/workspace/workspace";
 import { AppProviders, type AppServices } from "./hooks";
 import { createLayerSource } from "./layers";
@@ -83,7 +83,6 @@ beforeEach(async () => {
   )._unsafeUnwrap();
 });
 
-const originalRect = HTMLElement.prototype.getBoundingClientRect;
 const viewport = (width: number) =>
   (
     window as unknown as {
@@ -94,7 +93,7 @@ const viewport = (width: number) =>
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = originalRect;
+
   viewport(1024);
 });
 
@@ -118,12 +117,6 @@ async function render(
 ) {
   const width = options.width ?? 1024;
   viewport(width);
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const rect = originalRect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...rect.toJSON(), width, right: width } as DOMRect)
-      : rect;
-  };
   workspace = createWorkspace({
     worldId: "w1",
     connection: createStorageConnection(storage, () =>
@@ -378,7 +371,7 @@ test("closing a subject tab keeps its draft in memory without saving a topic lin
   await render("/talk");
   await startWorldTopic();
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Never sent");
-  expect(openTabs(workspace.tabs.get())).toEqual(["sheet:talk/world"]);
+  expect(workspace.tabs.get().open).toEqual(["sheet:talk/world"]);
   await click(query(".tab[data-active='true'] .tab-close"));
   expect(services.talk.drafts.get().size).toBe(1);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
@@ -1419,7 +1412,7 @@ test("a first question can be renamed while waiting and after its answer without
   const originalRoute = router.state.location.pathname;
   expect(originalRoute).toBe(`/topic/${topic.id}`);
   // The tab it was written in is the discussion now.
-  expect(openTabs(workspace.tabs.get())).toEqual([`sheet:topic/${topic.id}`]);
+  expect(workspace.tabs.get().open).toEqual([`sheet:topic/${topic.id}`]);
   const rename = async (value: string) => {
     const title = query<HTMLInputElement>(".topic-title-field");
     await type(title, value);
@@ -1469,7 +1462,7 @@ test("whitespace cannot send; Unicode first-message titles and browser reload ke
   expect(preventDeparture(services, "switching versions")).toContain(
     "unsent discussion",
   );
-  expect(openTabs(workspace.tabs.get())).toEqual(["sheet:talk/world"]);
+  expect(workspace.tabs.get().open).toEqual(["sheet:talk/world"]);
   remove();
   act(() => root?.unmount());
   container?.remove();
@@ -1936,9 +1929,9 @@ for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
     const tab = tabOfPath(path);
     if (!tab) throw new Error("missing discussion tab identity");
     expect(activeTab(workspace.tabs.get())).toBe(tab);
-    expect(workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+    expect(workspace.tabs.get().preview).toBeUndefined();
     await act(() => router.navigate({ to: "/overview" }));
-    expect(openTabs(workspace.tabs.get())).toContain(tab);
+    expect(workspace.tabs.get().open).toContain(tab);
     await act(async () => router.history.back());
     await until(() => query(".composer textarea") !== null);
     expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
@@ -1961,7 +1954,7 @@ for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
     await until(() => turns().length === 2 && !query("[aria-busy]"));
     // The tab it was written in is the discussion now, and it isn't a draft.
     const [topic] = (await listTopics(storage))._unsafeUnwrap();
-    expect([...openTabs(workspace.tabs.get())].sort()).toEqual(
+    expect([...workspace.tabs.get().open].sort()).toEqual(
       ["sheet:overview", `sheet:topic/${topic?.id}`].sort(),
     );
     await until(() => document.activeElement?.closest(".composer") !== null);
@@ -1970,7 +1963,7 @@ for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
 }
 
 for (const width of [320, 860, 1400]) {
-  test(`Discussions keeps mixed lists, scope, labels and drafts across split panes at ${width}px`, async () => {
+  test(`Discussions keeps mixed lists, scope, labels and drafts at ${width}px`, async () => {
     const { topic: raised } = await raise("Raised scene discussion");
     const { topic: resolved } = await raise("Resolved scene discussion");
     const { topic: archived } = await raise("Archived scene discussion");
@@ -1981,43 +1974,33 @@ for (const width of [320, 860, 1400]) {
     (
       await saveTalk(storage, { ...human, startedBy: { kind: "human" } })
     )._unsafeUnwrap();
-    await render("/inbox", withProfile(), { width });
+    const router = await render("/inbox", withProfile(), { width });
     await until(() => query(".composer textarea") !== null);
-    await act(() => workspace.commands.splitRight());
-    const panes = queryAll(".pane");
-    expect(panes).toHaveLength(width <= 860 ? 1 : 2);
-    for (const pane of panes) {
-      expect(pane.querySelector(".page-title")?.textContent).toBe(
-        "Discussions",
-      );
-      const titles = () =>
-        [...pane.querySelectorAll(".topic-row-title")]
-          .map((node) => node.textContent)
-          .sort();
-      expect(titles()).toEqual([raised.title, human.title].sort());
-      // The mark is for the one the model raised, not the writer's own.
-      expect(pane.querySelectorAll(".topic-dot")).toHaveLength(1);
-      const [open, closed] = pane.querySelectorAll(".topic-filter");
-      expect(open?.textContent).toBe("Open 2");
-      expect(closed?.textContent).toBe("Closed 2");
-      await click(closed ?? null);
-      expect(titles()).toEqual([resolved.title, archived.title].sort());
-      await click(open ?? null);
-    }
-    const focused = query('.pane[data-focused="true"]') ?? panes[0];
-    const field =
-      focused?.querySelector<HTMLTextAreaElement>(".composer textarea");
-    await type(field ?? null, "Shared unsent question");
-    for (const pane of panes)
-      expect(
-        pane.querySelector<HTMLTextAreaElement>(".composer textarea")?.value,
-      ).toBe("Shared unsent question");
+    const pane = query(".pane");
+    if (!pane) throw new Error("no page");
+    expect(pane.querySelector(".page-title")?.textContent).toBe("Discussions");
+    const titles = () =>
+      [...pane.querySelectorAll(".topic-row-title")]
+        .map((node) => node.textContent)
+        .sort();
+    expect(titles()).toEqual([raised.title, human.title].sort());
+    // The mark is for the one the model raised, not the writer's own.
+    expect(pane.querySelectorAll(".topic-dot")).toHaveLength(1);
+    const [open, closed] = pane.querySelectorAll(".topic-filter");
+    expect(open?.textContent).toBe("Open 2");
+    expect(closed?.textContent).toBe("Closed 2");
+    await click(closed ?? null);
+    expect(titles()).toEqual([resolved.title, archived.title].sort());
+    await click(open ?? null);
+    const field = () => query<HTMLTextAreaElement>(".pane .composer textarea");
+    await type(field(), "Unsent question");
+    await act(() => router.navigate({ to: "/overview" }));
+    expect(field()).toBeNull();
+    await act(() => router.navigate({ to: "/inbox" }));
+    expect(field()?.value).toBe("Unsent question");
     expect((await listTopics(storage))._unsafeUnwrap()).toHaveLength(4);
-    const sendingPane = workspace.tabs.get().activePaneId;
-    stub.script(streamed(["Answer in the sending pane."]));
-    await click(
-      focused?.querySelector('.composer button[type="submit"]') ?? null,
-    );
+    stub.script(streamed(["An answer."]));
+    await click(query('.pane .composer button[type="submit"]'));
     await until(
       () =>
         services.talk.topics.get().length === 5 &&
@@ -2025,9 +2008,8 @@ for (const width of [320, 860, 1400]) {
     );
     const saved = services.talk.topics
       .get()
-      .find((topic) => topic.title === "Shared unsent question");
+      .find((topic) => topic.title === "Unsent question");
     if (!saved) throw new Error("missing sent discussion");
-    expect(workspace.tabs.get().activePaneId).toBe(sendingPane);
     expect(activeTab(workspace.tabs.get())).toBe(`sheet:topic/${saved.id}`);
   });
 }

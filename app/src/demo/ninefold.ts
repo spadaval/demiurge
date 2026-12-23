@@ -216,7 +216,7 @@ const ARTICLES: readonly {
   },
 ];
 
-/** The demo opens on 4.2, with Ardelia's article beside it. */
+/** The demo opens on 4.2, with Ardelia's article in the next tab. */
 const ARDELIA_TAB = worldTab(formatRef({ kind: "actor", id: "ardelia" }));
 
 /** The fixture layers of 4.2 The Sealed Door. */

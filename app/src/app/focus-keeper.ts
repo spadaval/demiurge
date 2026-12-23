@@ -8,22 +8,13 @@
  * stands. A page the writer left takes its focus with it.
  */
 
-/**
- * A field's `ref`: puts focus in it as it opens, as `autoFocus` does, but never from
- * another pane. A page is mounted again when its pane comes back, as when the
- * window widens, and a form kept open in it would take the next words typed
- * from the prose being written.
- */
-export const focusOnOpen = (field: HTMLElement | null) => {
-  if (!field?.closest(OTHER_PANE)) field?.focus();
-};
+/** A field's `ref`: puts focus in it as it opens, as `autoFocus` does. */
+export const focusOnOpen = (field: HTMLElement | null) => field?.focus();
 
 /** What focus may be kept in. Outside it, whatever took its place decides. */
 const REGIONS = ".page > *, .document-tools, dialog";
 const CONTROLS =
   "a[href], button:not(:disabled), summary, [tabindex='0']:not([contenteditable])";
-
-const OTHER_PANE = '.pane[data-focused="false"]';
 
 interface Place {
   readonly element: Element;
@@ -59,8 +50,6 @@ const visible = (element: Element) =>
 export function nearest({ around }: Place): HTMLElement | null {
   for (const { parent, next } of around) {
     if (!parent.isConnected) continue;
-    // The writer has gone on to another pane; focus here would bring them back.
-    if (parent.closest(OTHER_PANE)) return null;
     const controls = [...parent.querySelectorAll<HTMLElement>(CONTROLS)].filter(
       visible,
     );

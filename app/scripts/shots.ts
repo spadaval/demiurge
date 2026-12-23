@@ -105,7 +105,7 @@ const PIECE_MENU = press("Actions for this page");
 /** Opens a document tool from its bar. */
 const tool = (name: string) => press(name);
 
-/** Presses a pane control, through the head's "⋯" where that holds it. */
+/** Presses a page control, through the head's "⋯" where that holds it. */
 const open = (label: string) =>
   `if ([...document.querySelectorAll(".masthead-controls button")].some((b) => visible(b) && b.textContent.trim().startsWith(${JSON.stringify(label)}))) await press(${JSON.stringify(label)}); else { await press("Page actions"); await press(${JSON.stringify(label)}); }`;
 
@@ -171,7 +171,6 @@ const SHOTS: readonly Shot[] = [
     act: `document.querySelector(".writing-count summary").click();`,
     still: true,
   },
-  { name: "split", at: "/", query: "&split" },
   { name: "outline-tool", at: "/", act: tool("Outline"), still: true },
   {
     name: "outline-beat",
@@ -279,11 +278,6 @@ const SHOTS: readonly Shot[] = [
     name: "article-row-menu",
     at: "/world?at=actor:ardelia",
     act: press("More actions for Ardelia is Aldric's sister."),
-  },
-  {
-    name: "article-split",
-    at: "/world?at=actor:ardelia",
-    query: "&split",
   },
   { name: "event", at: "/world?at=event:sealing" },
   { name: "drive", at: "/world?at=drive:keep-shut" },

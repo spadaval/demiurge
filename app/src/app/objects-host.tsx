@@ -98,14 +98,14 @@ function useLanding(toast: string | undefined) {
       )
         last.current = {
           element: target,
-          region: target.closest("#sidebar, [data-pane-id]"),
+          region: target.closest("#sidebar, .pane"),
         };
     };
     document.addEventListener("focusin", onFocus);
     return () => document.removeEventListener("focusin", onFocus);
   }, []);
   const back = useRef((target: ObjectTarget | null) => {
-    const pane = document.querySelector('.pane[data-focused="true"]');
+    const pane = document.querySelector(".pane");
     const was = last.current;
     const region = was?.region?.isConnected ? was.region : pane;
     if (target && region && takesFocus(rowIn(region, target))) return;

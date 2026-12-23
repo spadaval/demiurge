@@ -17,6 +17,7 @@ import { articleDraftKey } from "./article-drafts";
 import { documentDraftKey } from "./draft-key";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
+import { ManuscriptDownload } from "./manuscript-download";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { containerTab } from "./tab-routes";
@@ -246,28 +247,14 @@ async function fixture(
   const view = document.createElement("div");
   document.body.append(view);
   let root = createRoot(view);
-  await act(async () =>
-    root.render(
-      <AppProviders services={services}>
-        <RouterProvider router={router} />
-      </AppProviders>,
-    ),
+  // The download beside the page, so a title can change while it runs.
+  const app = (
+    <AppProviders services={services}>
+      <RouterProvider router={router} />
+      <ManuscriptDownload />
+    </AppProviders>
   );
-  /** Home's "⋯" holds the download, in a dialog this suite leaves open. */
-  const openDownload = async () => {
-    const more = view.querySelector<HTMLButtonElement>(
-      '[aria-label="World actions"]',
-    );
-    assert(more);
-    await act(async () => more.click());
-    const item = [
-      ...document.querySelectorAll<HTMLButtonElement>(".menu .menu-item"),
-    ].find((i) => i.textContent === "Download manuscript…");
-    assert(item);
-    await act(async () => item.click());
-  };
-  await openDownload();
-  await act(async () => workspace.commands.splitRight());
+  await act(async () => root.render(app));
   const open = async () => {
     await act(async () => {
       if (kind === "scene")
@@ -369,15 +356,8 @@ async function fixture(
     },
     remount: async () => {
       root = createRoot(view);
-      await act(async () =>
-        root.render(
-          <AppProviders services={services}>
-            <RouterProvider router={router} />
-          </AppProviders>,
-        ),
-      );
+      await act(async () => root.render(app));
       await settle();
-      await openDownload();
     },
     view,
     storage,
@@ -820,7 +800,7 @@ for (const adapter of ["memory", "indexeddb"] as const) {
         await f.remount();
         expect(f.urls).toHaveLength(0);
         if (refused) {
-          await until(() => renameField(f) !== null);
+          await until(() => f.view.querySelector(".rename-problem") !== null);
           const recovered = renameField(f);
           assert(recovered);
           expect(recovered.value).toBe("Settles while away");

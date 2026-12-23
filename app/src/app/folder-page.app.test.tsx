@@ -234,20 +234,20 @@ test("a folder's direct contents use tree order, authored summaries and complete
   expect(f.router.state.location.search).toEqual({ at: "entity:harbor" });
 });
 
-test("folder fields keep first input, share panes and save through tab replacement and reload", async () => {
+test("folder fields keep first input, outlast the page and save through tab replacement and reload", async () => {
   const f = await render();
   const input = control<HTMLInputElement>(page(), "Folder name");
   let previewAtTarget: string | undefined;
   input.addEventListener(
     "input",
     () => {
-      previewAtTarget = f.workspace.tabs.get().panes[0]?.preview;
+      previewAtTarget = f.workspace.tabs.get().preview;
     },
     { once: true },
   );
   await type(input, "Pasted maps");
   expect(previewAtTarget).toBe(folderTab(ID));
-  expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+  expect(f.workspace.tabs.get().preview).toBeUndefined();
   expect(input.value).toBe("Pasted maps");
   await save("Folder name");
   expect(
@@ -255,16 +255,10 @@ test("folder fields keep first input, share panes and save through tab replaceme
       (t) => t.textContent === "Pasted maps",
     ),
   ).toBe(true);
-  await act(async () => f.workspace.commands.splitRight());
-  const pages = view.querySelectorAll('[aria-label="Wiki folder"]');
-  expect(pages).toHaveLength(2);
-  const descriptions = [...pages].map((p) =>
-    control<HTMLTextAreaElement>(p, "Description"),
+  await type(
+    control<HTMLTextAreaElement>(page(), "Description"),
+    "Shared description",
   );
-  await type(descriptions[0] as HTMLTextAreaElement, "Shared description");
-  expect(descriptions[1]?.value).toBe("Shared description");
-  const second = f.workspace.tabs.get().panes[1]?.id;
-  await act(async () => f.workspace.commands.focusPane(second ?? ""));
   await act(async () =>
     f.router.navigate({ to: "/world", search: { at: "cast" } }),
   );
@@ -274,15 +268,12 @@ test("folder fields keep first input, share panes and save through tab replaceme
   await act(async () => f.router.navigate(tabRoute(folderTab(ID))));
   await save("Description");
   expect(f.services.folders.hasPending()).toBe(false);
-  const again = await render({
+  await render({
     storage: f.storage,
     tabs: f.tabs,
     seed: false,
     path: "/",
   });
-  expect(
-    again.view.querySelectorAll('[aria-label="Wiki folder"]'),
-  ).toHaveLength(2);
   expect(control<HTMLInputElement>(page(), "Folder name").value).toBe(
     "Pasted maps",
   );
@@ -506,13 +497,13 @@ for (const width of [320, 860])
       true,
     );
     expect(page().querySelector(".section-title button")).toBeNull();
-    // The rows still open to the side, but the folder has nothing to offer.
+    // The folder has nothing to offer a reader.
     expect(page().querySelector(".page-head button")).toBeNull();
     expect(reader.view.querySelector('.wiki [draggable="true"]')).toBeNull();
     happy.happyDOM.setViewport({ width: 1024, height: 900 });
   });
 
-test("folder creation retries a failed write once and a held create stays in its initiating pane", async () => {
+test("folder creation retries a failed write once and a held create opens behind the page the writer has gone to", async () => {
   const base = createMemoryStorage();
   const release = deferred();
   let fail = false;
@@ -535,23 +526,20 @@ test("folder creation retries a failed write once and a held create stays in its
           : base.batch(writes),
   };
   const f = await render({ storage });
-  const first = f.workspace.tabs.get().panes[0]?.id;
-  await act(async () => f.workspace.commands.splitRight());
-  const second = f.workspace.tabs.get().panes[1]?.id;
-  await act(async () => f.router.navigate(tabRoute(folderTab("other"))));
+  await act(async () => f.workspace.commands.keepTab(folderTab(ID)));
   fail = true;
-  await act(async () => f.services.folders.create(ID, first));
+  await act(async () => f.services.folders.create(ID));
   expect(f.services.folders.creation.get().problem).toContain("out of space");
   expect((await loadStory(base))._unsafeUnwrap().folders).toHaveLength(3);
   fail = false;
   hold = true;
   let saving: Promise<void> | undefined;
   await act(async () => {
-    saving = f.services.folders.create(ID, first);
+    saving = f.services.folders.create(ID);
   });
   await until(() => f.services.folders.creation.get().pending);
-  await act(async () => f.services.folders.create(ID, first));
-  await act(async () => f.workspace.commands.focusPane(second ?? ""));
+  await act(async () => f.services.folders.create(ID));
+  await act(async () => f.router.navigate(tabRoute(folderTab("other"))));
   hold = false;
   await act(async () => {
     release.resolve();
@@ -562,12 +550,11 @@ test("folder creation retries a failed write once and a held create stays in its
     .folders.filter((f) => f.name === "Untitled folder");
   expect(saved).toHaveLength(1);
   expect(saved[0]?.parentId).toBe(ID);
-  expect(f.workspace.tabs.get().panes.find((p) => p.id === first)?.active).toBe(
-    folderTab(saved[0]?.id ?? ""),
-  );
-  expect(
-    f.workspace.tabs.get().panes.find((p) => p.id === second)?.active,
-  ).toBe(folderTab("other"));
+  expect(f.workspace.tabs.get()).toMatchObject({
+    open: [folderTab(ID), folderTab("other"), folderTab(saved[0]?.id ?? "")],
+    active: folderTab("other"),
+  });
+  expect(f.services.folders.titleFocus.get()).toBeNull();
   expect(f.services.folders.creation.get().pending).toBe(false);
 });
 
@@ -680,7 +667,7 @@ test("an unreadable refresh keeps a saved field pending until the stored value c
   expect(f.services.folders.hasPending()).toBe(true);
 });
 
-test("modifier-click opens a complete legacy folder ID beside the current folder", async () => {
+test("modifier-click opens a complete legacy folder ID in a tab behind the current folder", async () => {
   const f = await render({ path: "/folder?id=lost%3Amaps" });
   const ancestor = [
     ...page().querySelectorAll<HTMLAnchorElement>(
@@ -697,13 +684,15 @@ test("modifier-click opens a complete legacy folder ID beside the current folder
       }),
     );
   });
-  expect(f.workspace.tabs.get().panes.map((p) => p.active)).toEqual([
+  expect(f.workspace.tabs.get().open).toEqual([
     folderTab("lost:maps"),
     folderTab(ID),
   ]);
+  expect(f.router.state.location.search).toEqual({ id: "lost:maps" });
+  await act(async () => f.workspace.commands.showTab(folderTab(ID)));
   expect(f.router.state.location.search).toEqual({ id: ID });
   expect(
-    view.querySelector(".tab[data-current] > a")?.getAttribute("title"),
+    view.querySelector('.tab[data-active="true"] > a')?.getAttribute("title"),
   ).toStartWith("World › Maps");
 });
 
@@ -766,7 +755,12 @@ test("a modifier-click preserves a folder ID that looks like a JSON value", asyn
       }),
     );
   });
-  expect(f.workspace.tabs.get().panes.at(-1)?.active).toBe(folderTab("true"));
+  expect(f.workspace.tabs.get().open).toEqual([
+    folderTab(ID),
+    folderTab("true"),
+  ]);
+  expect(f.router.state.location.search).toEqual({ id: ID });
+  await act(async () => f.workspace.commands.showTab(folderTab("true")));
   expect(f.router.state.location.search).toEqual({ id: "true" });
 });
 

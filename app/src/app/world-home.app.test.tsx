@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
@@ -26,19 +26,9 @@ import { createWorldManagement } from "./world-management";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
 let container: HTMLElement | undefined;
-const realRect = HTMLElement.prototype.getBoundingClientRect;
-beforeEach(() => {
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const rect = realRect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...rect.toJSON(), width: 1600, right: 1600 } as DOMRect)
-      : rect;
-  };
-});
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = realRect;
 });
 function keyValue(): KeyValueStore {
   const data = new Map<string, string>();
@@ -258,13 +248,13 @@ test("the first edit reaches its input before keeping a World home preview", asy
   input.addEventListener(
     "input",
     () => {
-      previewAtTarget = f.workspace.tabs.get().panes[0]?.preview;
+      previewAtTarget = f.workspace.tabs.get().preview;
     },
     { once: true },
   );
   await type(input, "Pasted name");
   expect(previewAtTarget).toBe("sheet:overview");
-  expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+  expect(f.workspace.tabs.get().preview).toBeUndefined();
   expect(f.services.home.field("name").state.get().text).toBe("Pasted name");
 });
 
@@ -382,10 +372,10 @@ async function checkFirstLink(timelineFails: boolean) {
 
 test("every authored field saves, clears and reloads independently", async () => {
   const f = await render();
-  expect(f.workspace.tabs.get().panes[0]?.preview).toBe("sheet:overview");
+  expect(f.workspace.tabs.get().preview).toBe("sheet:overview");
   for (const [key, label] of HOME_FIELDS) {
     await type(field(f.view, label), `My ${label}`);
-    expect(f.workspace.tabs.get().panes[0]?.preview).toBeUndefined();
+    expect(f.workspace.tabs.get().preview).toBeUndefined();
     await save(f.view, label);
     await until(() => !f.services.home.field(key).state.get().dirty);
   }
@@ -477,7 +467,7 @@ test("a refused registry rename retains its name and recoverable input; readers 
   expect(reader.view.querySelector(".home-first")).toBeNull();
 });
 
-test("shared fields keep newer typing through a held write, pane focus, replacement and reload", async () => {
+test("shared fields keep newer typing through a held write, leaving the page and reload", async () => {
   const base = createMemoryStorage();
   const arrived = deferred(),
     release = deferred();
@@ -497,36 +487,22 @@ test("shared fields keep newer typing through a held write, pane focus, replacem
   };
   const tabs = keyValue();
   const f = await render({ storage, tabs });
-  await act(async () =>
-    f.view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => f.view.querySelectorAll(".home").length === 2);
-  const [firstHome, secondHome] = [
-    ...f.view.querySelectorAll<HTMLElement>(".home"),
-  ];
-  if (!firstHome || !secondHome) throw Error("Expected both home sheets");
-  await type(field(firstHome, "Summary"), "First save");
-  expect(field(secondHome, "Summary").value).toBe("First save");
-  expect(f.workspace.tabs.get().panes.every((p) => !p.preview)).toBe(true);
+  await type(field(f.view, "Summary"), "First save");
+  expect(f.workspace.tabs.get().preview).toBeUndefined();
   hold = true;
-  await save(firstHome, "Summary");
+  await save(f.view, "Summary");
   await arrived.promise;
-  await type(field(secondHome, "Summary"), "Newer typing");
-  await type(field(secondHome, "Genre"), "Keep this separately");
+  await type(field(f.view, "Summary"), "Newer typing");
+  await type(field(f.view, "Genre"), "Keep this separately");
   expect(preventSwitch(f.services)).toContain("World home");
   expect(await depart(f.services, () => true)).toBe(false);
   expect(f.services.appUpdate.state.get().blockedReason).toContain("saving");
   release.resolve();
   await until(() => !f.services.home.field("summary").state.get().saving);
-  expect(field(firstHome, "Summary").value).toBe("Newer typing");
+  expect(field(f.view, "Summary").value).toBe("Newer typing");
   expect((await loadStory(base))._unsafeUnwrap().summary).toBe("First save");
-  // Both home sheets can unmount without surrendering the draft.
-  await act(async () => {
-    for (const p of f.workspace.tabs.get().panes) {
-      f.workspace.commands.focusPane(p.id);
-      f.workspace.commands.showTab("sheet:trash");
-    }
-  });
+  // Home can unmount without surrendering the draft.
+  await act(async () => f.workspace.commands.showTab("sheet:trash"));
   expect(f.view.querySelector(".home")).toBeNull();
   await act(() => f.router.navigate({ to: "/overview" }));
   await until(() => f.view.querySelector(".home") !== null);
@@ -656,19 +632,13 @@ for (const width of [320, 860]) {
   });
 }
 
-test("focused-pane home marking follows restored panes, Back and legacy inspector routes", async () => {
+test("home marking follows the restored tab, Back and legacy inspector routes", async () => {
   const tabs = keyValue();
   const f = await render({ tabs });
-  await act(async () =>
-    f.view.querySelector<HTMLButtonElement>(".split-right")?.click(),
-  );
-  await until(() => f.workspace.tabs.get().panes.length === 2);
   await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
   expect(homeLink(f.view)?.hasAttribute("aria-current")).toBe(false);
   await act(async () => f.router.history.back());
-  await until(
-    () => f.view.querySelector('.pane[data-focused="true"] .home') !== null,
-  );
+  await until(() => f.view.querySelector(".pane .home") !== null);
   expect(homeLink(f.view)?.getAttribute("aria-current")).toBe("page");
   const restored = await render({ storage: f.storage, tabs, path: "/" });
   expect(activeTab(restored.workspace.tabs.get())).toBe("sheet:overview");
@@ -804,8 +774,6 @@ test("World home shows live manuscript words, unsaved and failed saves with retr
   const session = f.workspace.session(id);
   if (!session) throw Error("Missing session");
   await act(async () => {
-    f.workspace.commands.splitRight();
-    (await f.workspace.commands.openDocument(id))._unsafeUnwrap();
     session.editor.tf.select({ path: [0, 0], offset: 0 });
     session.editor.tf.insertText("Visible [[private reminder]] words");
   });
@@ -1175,11 +1143,15 @@ for (const moveFocus of [false, true]) {
   });
 }
 
-for (const recovery of ["automatic", "pane", "confirmation"] as const) {
+for (const recovery of [
+  "automatic",
+  "another document",
+  "confirmation",
+] as const) {
   for (const moveFocus of [false, true]) {
     test(`${recovery} recovery retires a failed Retry saves attempt and ${moveFocus ? "respects focus elsewhere" : "hands focus to the count"}`, async () => {
       const base = createMemoryStorage();
-      if (recovery === "pane")
+      if (recovery === "another document")
         (
           await base.documents.save({
             id: "other-draft",
@@ -1249,9 +1221,9 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
         fail = true;
         await session.flush();
       });
-      if (recovery === "pane")
+      if (recovery === "another document")
         await act(async () => {
-          f.workspace.commands.splitRight();
+          f.workspace.commands.keepTab(session.documentId);
           (
             await f.workspace.commands.openDocument("other-draft")
           )._unsafeUnwrap();
@@ -1275,7 +1247,7 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
       if (recovery === "confirmation")
         expect(total.textContent).toContain("could not be counted");
       else expect(session.status.get().kind).toBe("failed");
-      if (recovery === "pane")
+      if (recovery === "another document")
         await act(async () => {
           const other = f.workspace.session("other-draft");
           if (!other) throw Error("No other draft session");
@@ -1316,9 +1288,9 @@ for (const recovery of ["automatic", "pane", "confirmation"] as const) {
       expect(document.activeElement).toBe(moveFocus ? other : total);
       expect(f.services.writing.state.get()).toMatchObject({
         kind: "ready",
-        status: recovery === "pane" ? "unsaved" : "saved",
+        status: recovery === "another document" ? "unsaved" : "saved",
       });
-      if (recovery === "pane")
+      if (recovery === "another document")
         expect(f.workspace.session("other-draft")?.hasUnsavedChanges()).toBe(
           true,
         );

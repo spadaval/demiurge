@@ -69,8 +69,8 @@ export interface TitleDrafts {
 
 /**
  * Title drafts, kept per document rather than in a mounted field, so a draft,
- * its pending rename and a refusal survive the field going away: moving the
- * editor to another pane mounts a new field for the same document.
+ * its pending rename and a refusal survive the field going away:
+ * coming back to the page mounts a new field for the same document.
  */
 export function createTitleDrafts(): TitleDrafts {
   const drafts = new Map<DraftKey, TitleDraft>();

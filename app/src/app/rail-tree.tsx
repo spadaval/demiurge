@@ -10,8 +10,6 @@ import {
   type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,7 +17,6 @@ import {
   useState,
 } from "react";
 import { activeTab } from "~/workspace/tabs";
-import { BesideContext } from "./beside";
 import { Chevron } from "./chevron";
 import { useServices, useStore } from "./hooks";
 import { InlineRename } from "./inline-rename";
@@ -52,18 +49,6 @@ export type RowDrag = (
   row: TreeRow,
   index: number,
 ) => HTMLAttributes<HTMLElement>;
-
-/** ⌘-click and Ctrl-click open to the side, as links do in a page. */
-export function useSideClick() {
-  const { workspace } = useServices();
-  const beside = use(BesideContext);
-  return (tab: string) => (event: ReactMouseEvent<HTMLElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || !beside) return;
-    event.preventDefault();
-    event.stopPropagation();
-    beside.open(tab, { paneId: workspace.tabs.get().activePaneId });
-  };
-}
 
 /** A "+": straight to the one thing it makes, or a menu of several. */
 export function AddButton({
@@ -126,7 +111,6 @@ export function RailTree({
   const { objects, sidebar, workspace } = useServices();
   const menuOf = useObjectMenu();
   const newItems = useNewItems();
-  const sideClick = useSideClick();
   const menu = useMenu();
   const renaming = useStore(objects.renaming);
   const revealed = useStore(sidebar.revealed);
@@ -317,14 +301,14 @@ export function RailTree({
           const { target, fold } = row;
           const tab = row.tabs[0];
           const edited = renaming === row.key && target !== undefined;
-          const context = target
-            ? menu.context(row.label, () =>
-                menuOf(target, {
+          const actions = () =>
+            target
+              ? menuOf(target, {
                   at: "row",
                   rename: () => objects.renaming.set(row.key),
-                }),
-              )
-            : null;
+                })
+              : [];
+          const context = target ? menu.context(row.label, actions) : null;
           const buttons = row.key === stop ? 0 : -1;
           return (
             // The tree's rows are its options, and hold the link they open.
@@ -400,7 +384,6 @@ export function RailTree({
                   draggable={false}
                   className="rail-link"
                   title={row.label}
-                  onClick={sideClick(tab)}
                 >
                   {row.position && (
                     <span className="rail-position">{row.position}</span>
@@ -424,16 +407,13 @@ export function RailTree({
                       className="icon-button rail-row-add"
                     />
                   )}
-                  <MenuButton
-                    label={`Actions for ${row.label}`}
-                    items={() =>
-                      menuOf(target, {
-                        at: "row",
-                        rename: () => objects.renaming.set(row.key),
-                      })
-                    }
-                    tabIndex={buttons}
-                  />
+                  {(!workspace.readOnly || actions().length > 0) && (
+                    <MenuButton
+                      label={`Actions for ${row.label}`}
+                      items={actions}
+                      tabIndex={buttons}
+                    />
+                  )}
                 </span>
               )}
             </div>

@@ -100,19 +100,11 @@ async function render({
   const view = document.createElement("div");
   document.body.append(view);
   const root = createRoot(view);
-  const rect = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function () {
-    const r = rect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...r.toJSON(), width: 1600, right: 1600 } as DOMRect)
-      : r;
-  };
   cleanups.push(() => {
     act(() => root.unmount());
     services.writing.dispose();
     for (const id of workspace.loaded.get()) workspace.session(id)?.dispose();
     view.remove();
-    HTMLElement.prototype.getBoundingClientRect = rect;
   });
   await act(async () =>
     root.render(
@@ -251,7 +243,7 @@ test("conflicting and split assignments use the exact listed IDs with the placem
   expect(local(f, "manuscript").textContent).toContain("28 words");
 });
 
-test("scene count follows rapid typing, selection, Undo, alternatives and both panes while tools and title keep their DOM", async () => {
+test("scene count follows rapid typing, selection, Undo, and alternatives while tools and title keep their DOM", async () => {
   const base = createMemoryStorage();
   let reads = 0;
   const f = await render({
@@ -314,77 +306,12 @@ test("scene count follows rapid typing, selection, Undo, alternatives and both p
   await until(() => local(f, "scene").textContent?.includes("1 word") === true);
   expect(local(f, "scene").textContent).not.toContain("private");
   expect(reads).toBe(readBefore);
-  await act(async () => f.workspace.commands.splitRight());
-  await until(
-    () =>
-      f.view.querySelectorAll(
-        '.writing-count[aria-label="Current scene word count"]',
-      ).length === 2,
+  expect(local(f, "scene").querySelector("summary")?.textContent).toBe(
+    "Current scene · 1 word",
   );
-  expect(
-    [...f.view.querySelectorAll(".writing-count summary")].map(
-      (s) => s.textContent,
-    ),
-  ).toEqual(["Current scene · 1 word", "Current scene · 1 word"]);
   expect(f.view.querySelectorAll(".document-toolbar button")).toHaveLength(6);
   expect(f.requests()).toBe(0);
 });
-
-for (const reader of [false, true])
-  for (const activation of ["pointer", "focus"])
-    test(`${reader ? "reader" : "writer"}: mirror count survives ${activation}, Refresh and a later prose transfer`, async () => {
-      const base = createMemoryStorage();
-      const f = await render({ storage: base, reader, path: "/doc/four" });
-      await act(async () => f.workspace.commands.splitRight());
-      await until(() => f.view.querySelector(".document-mirror") !== null);
-      const mirror = f.view.querySelector<HTMLElement>(".document-mirror");
-      const pane = mirror?.closest<HTMLElement>(".pane");
-      const details =
-        mirror?.querySelector<HTMLDetailsElement>(".writing-count");
-      const summary = details?.querySelector("summary");
-      assert(mirror && pane && details && summary);
-      const tabs = structuredClone(f.workspace.tabs.get());
-      const location = f.router.state.location.href;
-      const session = f.workspace.session("four");
-      const selection = structuredClone(session?.editor.selection);
-      await act(async () => {
-        if (activation === "pointer")
-          summary.dispatchEvent(
-            new MouseEvent("pointerdown", { bubbles: true }),
-          );
-        summary.focus();
-      });
-      expect(summary.isConnected).toBe(true);
-      expect(document.activeElement).toBe(summary);
-      await act(async () => summary.click());
-      expect(details.open).toBe(true);
-      const refresh = button(details, "Refresh");
-      const before = (await base.dump())._unsafeUnwrap();
-      await act(async () => {
-        refresh.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-        refresh.focus();
-        refresh.click();
-      });
-      await until(() => refresh.getAttribute("aria-disabled") === "false");
-      expect(details.isConnected).toBe(true);
-      expect(details.open).toBe(true);
-      expect(document.activeElement).toBe(refresh);
-      expect(f.workspace.tabs.get()).toEqual(tabs);
-      expect(f.router.state.location.href).toBe(location);
-      expect(session?.editor.selection).toEqual(selection);
-      expect((await base.dump())._unsafeUnwrap()).toEqual(before);
-      expect(f.requests()).toBe(0);
-      if (reader) expect(details.textContent).not.toContain("Retry saves");
-      const prose = mirror.querySelector(".mirror-prose");
-      assert(prose);
-      await act(async () =>
-        prose.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })),
-      );
-      await until(() => pane.querySelector(".prose") !== null);
-      expect(f.workspace.session("four")).toBe(session);
-      expect(f.view.querySelectorAll(".prose")).toHaveLength(1);
-      expect(pane.dataset.focused).toBe("true");
-    });
 
 test("scene records reset disclosure and Retry saves while another document is saving", async () => {
   const base = createMemoryStorage();

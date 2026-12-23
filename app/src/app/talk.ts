@@ -132,7 +132,7 @@ export interface AppTalk {
   readonly readErrors: Store<ReadonlyMap<string, string>>;
   /**
    * Unsent messages and inline renames, kept for this world session across
-   * tabs and panes. Closing a subject tab preserves its draft; explicit
+   * tabs. Closing a subject tab preserves its draft; explicit
    * discard clears it. Never stored.
    */
   readonly unsent: Store<ReadonlyMap<string, Unsent>>;

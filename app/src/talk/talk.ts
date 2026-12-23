@@ -398,7 +398,7 @@ function runText(steps: readonly AgentStep[]): string {
     .join("\n\n");
 }
 
-// Shared by every Talk instance on an adapter, including both panes.
+// Shared by every Talk instance on an adapter.
 const adapterRuns = new WeakMap<StorageAdapter, Set<string>>();
 const adapterQueues = new WeakMap<
   StorageAdapter,

@@ -64,7 +64,7 @@ export function ManuscriptCount({
         (id) => workspace.session(id)?.status.get().kind === "saving",
       )
     ) {
-      // Recovery can come from autosave or another pane. The button stays
+      // Recovery can come from autosave. The button stays
       // until focus can be handed on.
       if (document.activeElement === retry.current) whole.current?.focus();
       setRetryOffered(false);

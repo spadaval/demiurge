@@ -1,8 +1,7 @@
 /**
  * Times the signature interaction in a real browser: toggling a layer draws
  * its marks and notes in place, under 200 ms, with no reflow of the prose.
- * Loaded only with `?demo&measure` (`&split` to measure the scene's pane
- * beside a second pane); `scripts/measure-layers.ts` drives it in headless
+ * Loaded only with `?demo&measure`; `scripts/measure-layers.ts` drives it in headless
  * Chrome and reads `window.__layerMeasure`.
  *
  * It drives what lies over the prose as the writer would: opens `Layers ▾`,
@@ -36,15 +35,13 @@ export interface StepMeasure {
   readonly blocks: number;
   readonly lineBoxes: number;
   readonly notesShown: number;
-  /** How many panes the main area shows side by side. */
-  readonly panes: number;
-  /** The width of the pane holding the measured prose, in pixels. */
+  /** The width of the page area, in pixels. */
   readonly paneWidth: number;
-  /** The width of that pane's gloss column (0 when it has none). */
+  /** The width of its gloss column (0 when it has none). */
   readonly glossWidth: number;
   /**
    * With the Layers popover open, whether it and every row label lie inside
-   * the pane, where the writer can see them; null while it is closed.
+   * the page area, where the writer can see them; null while it is closed.
    */
   readonly popoverInPane: boolean | null;
 }
@@ -104,10 +101,7 @@ export async function measureLayerToggles(
     await frame();
     const prose = doc.querySelector<HTMLElement>(".prose");
     if (!prose) throw new Error("no prose");
-    // Controls and notes are the measured pane's own: with two panes, the
-    // other pane's are not the ones under test.
     const pane = prose.closest(".pane") ?? doc;
-    const panes = doc.querySelectorAll(".pane").length;
     const paneWidth =
       pane instanceof Element
         ? Math.round(pane.getBoundingClientRect().width)
@@ -164,7 +158,6 @@ export async function measureLayerToggles(
         lineBoxes: after.length / 4,
         notesShown: pane.querySelectorAll('.gloss-note[data-visible="true"]')
           .length,
-        panes,
         paneWidth,
         glossWidth,
         popoverInPane: popoverInPane(),

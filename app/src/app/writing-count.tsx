@@ -50,7 +50,7 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
         (id) => workspace.session(id)?.status.get().kind === "saving",
       )
     ) {
-      // Recovery can come from autosave, another pane or a later refresh.
+      // Recovery can come from autosave or a later refresh.
       // Keep the button mounted until focus can be handed to its local action.
       if (document.activeElement === retryButton.current)
         refreshButton.current?.focus();

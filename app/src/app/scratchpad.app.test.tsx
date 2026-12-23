@@ -10,7 +10,6 @@ import { SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "~/story/store";
 import { createTalk } from "~/talk/talk";
 import { createStorageConnection } from "~/workspace/connection";
-import { SCRATCHPAD_TAB } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
 import { preventSwitch } from "./history-control";
 import { AppProviders } from "./hooks";
@@ -32,11 +31,10 @@ const viewport = (width: number) =>
   ).happyDOM.setViewport({ width, height: 900 });
 let root: Root | undefined;
 let container: HTMLElement | undefined;
-const originalRect = HTMLElement.prototype.getBoundingClientRect;
+
 afterEach(() => {
   act(() => root?.unmount());
   container?.remove();
-  HTMLElement.prototype.getBoundingClientRect = originalRect;
   viewport(1024);
 });
 
@@ -46,12 +44,6 @@ async function render(
   width = 1600,
   options: { fetch?: Fetch; reader?: boolean; storage?: StorageAdapter } = {},
 ) {
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const rect = originalRect.call(this);
-    return this.classList.contains("panes")
-      ? ({ ...rect.toJSON(), width, right: width } as DOMRect)
-      : rect;
-  };
   viewport(width);
   const storage = options.storage ?? createMemoryStorage();
   const doc = {
@@ -171,27 +163,8 @@ test("an orphan reserved document is quarantined from Drafts and the direct rout
   ).toBeUndefined();
 });
 
-for (const width of [400, 860, 1600]) {
-  test(`Scratchpad shares one editor across panes at ${width}px`, async () => {
-    const { workspace, view } = await render("/scratchpad", "owned", width);
-    await act(async () => {
-      workspace.commands.splitRight();
-    });
-    expect(
-      workspace.tabs.get().panes.every((p) => p.active === SCRATCHPAD_TAB),
-    ).toBe(true);
-    expect(view.querySelectorAll('[contenteditable="true"]')).toHaveLength(1);
-    const panes = view.querySelectorAll(".pane");
-    expect(panes.length).toBe(width <= 860 ? 1 : 2);
-    if (width > 860)
-      expect(
-        view.querySelector('[aria-label="Scratchpad mirror"]')?.textContent,
-      ).toContain("Private idea");
-  });
-}
-
 for (const destination of ["back", "direct"] as const) {
-  test(`${destination} navigation releases the split Scratchpad editor before it moves panes`, async () => {
+  test(`${destination} navigation keeps an edit made while the Scratchpad had focus`, async () => {
     const { storage, services, workspace, router, view } = await render(
       "/scratchpad",
       "owned",
@@ -213,30 +186,17 @@ for (const destination of ["back", "direct"] as const) {
       })
     )._unsafeUnwrap();
     await act(async () => {
-      workspace.commands.splitRight();
       await router.navigate({
         to: "/topic/$topicId",
         params: { topicId: topic.id },
       });
       await router.navigate({ to: "/scratchpad" });
     });
-    const focusedPane = workspace.tabs.get().activePaneId;
     const field = view.querySelector<HTMLElement>(
-      '[data-focused="true"] [contenteditable="true"]',
+      '.pane [contenteditable="true"]',
     );
     const editor = services.scratchpad.state.get().editor;
     if (!field || !editor) throw new Error("missing live Scratchpad");
-    let releasedBeforeHandoff = false;
-    field.addEventListener(
-      "blur",
-      () => {
-        releasedBeforeHandoff =
-          field.isConnected &&
-          workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
-            ?.active === SCRATCHPAD_TAB;
-      },
-      { once: true },
-    );
     await act(async () => {
       editor.tf.select({ path: [0, 0], offset: 0 });
       field.focus();
@@ -251,13 +211,9 @@ for (const destination of ["back", "direct"] as const) {
           params: { topicId: topic.id },
         });
     });
-    expect(releasedBeforeHandoff).toBe(true);
     expect(router.state.location.pathname).toBe(`/topic/${topic.id}`);
-    expect(workspace.tabs.get().activePaneId).toBe(focusedPane);
-    expect(
-      workspace.tabs.get().panes.find((pane) => pane.id === focusedPane)
-        ?.active,
-    ).toBe(topicTab(topic.id));
+    expect(workspace.tabs.get().active).toBe(topicTab(topic.id));
+    await act(() => router.navigate({ to: "/scratchpad" }));
     expect(
       view.querySelector('[aria-label="Scratchpad text"]')?.textContent,
     ).toContain("Kept edit. Private idea");
@@ -461,9 +417,8 @@ for (const width of [320, 860, 1600]) {
   });
 }
 
-test("readers and split mirrors expose no Process producer", async () => {
-  const { view, workspace } = await render("/scratchpad", "owned");
-  await act(() => workspace.commands.splitRight());
+test("readers see no Process producer", async () => {
+  const { view } = await render("/scratchpad", "owned");
   expect(
     [...view.querySelectorAll("button")].filter(
       (b) => b.textContent === "Process",
@@ -690,7 +645,7 @@ test("an arrow immediately after Home uses the current browser caret", async () 
 });
 
 for (const width of [320, 860, 1600]) {
-  test(`Scratchpad discussion previews a fresh selection after a whole-page thread and shares its draft across panes at ${width}px`, async () => {
+  test(`Scratchpad discussion previews a fresh selection after a whole-page thread and keeps its draft at ${width}px`, async () => {
     const packets: string[] = [];
     let hold: Promise<void> | undefined;
     const fetch: Fetch = async (_url, init) => {
@@ -810,12 +765,9 @@ for (const width of [320, 860, 1600]) {
     expect(f.services.talk.views.get().get(selected)?.topic.title).toBe(
       "Renamed after send",
     );
-    expect(
-      f.workspace.tabs
-        .get()
-        .panes.flatMap((p) => p.open)
-        .some((t) => t.includes(selected)),
-    ).toBe(true);
+    expect(f.workspace.tabs.get().open.some((t) => t.includes(selected))).toBe(
+      true,
+    );
     hold = undefined;
     await act(() => root?.unmount());
     container?.remove();

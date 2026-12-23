@@ -32,17 +32,7 @@ export { articleKindLabel, ViewLink } from "./inspector-parts";
 export { Empty, LedgerGroup, LedgerRow } from "./ledger";
 
 /** The World tab's sheet: the view or record its `at` names. */
-export function WorldPage({
-  at: text,
-  live = true,
-}: {
-  at: string;
-  /**
-   * False in a pane that shows prose another pane is editing (the split
-   * shell's one-editor rule): an article's prose then reads as a mirror.
-   */
-  live?: boolean;
-}) {
+export function WorldPage({ at: text }: { at: string }) {
   const { bible, articles } = useServices();
   const state = useStore(bible.state);
   const summaries = useStore(articles.pendingNames);
@@ -77,7 +67,7 @@ export function WorldPage({
           <ArticleSummary subject={formerSummary} />
         </section>
       )}
-      <Inspector story={activeStory(state.story)} at={at} live={live} />
+      <Inspector story={activeStory(state.story)} at={at} />
     </>
   );
 }
@@ -106,15 +96,7 @@ const planning = {
   contradictions: ContradictionsPage,
 } satisfies Record<InspectorView, () => ReactNode>;
 
-function Inspector({
-  story,
-  at,
-  live,
-}: {
-  story: Story;
-  at: InspectorAt;
-  live: boolean;
-}) {
+function Inspector({ story, at }: { story: Story; at: InspectorAt }) {
   const data = useMemo(
     () => ({
       story,
@@ -128,7 +110,7 @@ function Inspector({
     <InspectorContext value={data}>
       <BibleEditsProvider sheet={atText(at)}>
         <article className="inspector-sheet" aria-label="World">
-          <Page at={at} live={live} story={story} />
+          <Page at={at} story={story} />
           <EditReport />
         </article>
       </BibleEditsProvider>
@@ -136,15 +118,7 @@ function Inspector({
   );
 }
 
-function Page({
-  story,
-  at,
-  live,
-}: {
-  story: Story;
-  at: InspectorAt;
-  live: boolean;
-}) {
+function Page({ story, at }: { story: Story; at: InspectorAt }) {
   if (at.kind === "unknown")
     return (
       <NoticePage title="Nothing here">
@@ -160,7 +134,7 @@ function Page({
     );
   }
   return isArticleSubject(at.ref) && refExists(story, at.ref) ? (
-    <ArticlePage subject={at.ref} live={live} />
+    <ArticlePage subject={at.ref} />
   ) : (
     // Keyed, so nothing half written carries to the next record.
     <RecordPage key={formatRef(at.ref)} subject={at.ref} />

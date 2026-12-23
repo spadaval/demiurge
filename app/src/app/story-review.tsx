@@ -409,7 +409,7 @@ function ReviewControls({
     };
   }, [review]);
   // Focus only once the outcome exists in the committed DOM. A response
-  // must never pull focus back from another pane.
+  // must never pull focus back from wherever the writer has gone.
   useEffect(() => {
     if (!state.message) return;
     const active = document.activeElement;

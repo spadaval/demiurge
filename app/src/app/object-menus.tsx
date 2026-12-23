@@ -9,7 +9,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  Columns2,
   FolderInput,
   Info,
   MessageSquare,
@@ -24,8 +23,8 @@ import type { Ref, Story } from "~/story/story";
 import { activeStory } from "~/story/trash";
 import { wikiTree } from "~/story/wiki";
 import { targetText } from "~/talk/scope";
+import { activeTab } from "~/workspace/tabs";
 import { articleRecord } from "./articles";
-import { BesideContext, PaneIdContext } from "./beside";
 import { useServices } from "./hooks";
 import { step } from "./manuscript-moves";
 import { keys, type MenuItem, menuItems, SEPARATOR } from "./menu";
@@ -105,40 +104,24 @@ export function useObjectMenu(): (
   options: ObjectMenuOptions,
 ) => readonly MenuItem[] {
   const { bible, talk, workspace, objects } = useServices();
-  const beside = use(BesideContext);
-  const paneId = use(PaneIdContext);
   const newItems = useNewItems();
   const navigate = useNavigate();
   return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;
-    const side = beside?.side ?? false;
-    const paneTab = () => {
-      const { panes, activePaneId } = workspace.tabs.get();
-      return panes.find((p) => p.id === (paneId ?? activePaneId))?.active;
-    };
-    const openBeside = (tab: string) =>
-      beside
-        ? beside.open(tab, {
-            paneId: paneId ?? workspace.tabs.get().activePaneId,
-          })
-        : workspace.commands.showTab(tab);
     const about = discussion(target);
     const tab = objectTab(target, story);
     // A page's menu leaves the keys to the rows, where they work.
     const shortcut = (shown: string) =>
       at === "row" ? { shortcut: shown } : {};
     const open = [
-      at === "row" &&
-        side && {
-          label: "Open to the side",
-          icon: Columns2,
-          run: () => openBeside(tab),
-        },
       // A scene with no prose is its details already.
       target.kind === "scene" &&
         tab !== details(target.id) &&
-        !(at === "page" && paneTab() === details(target.id)) && {
+        !(
+          at === "page" &&
+          activeTab(workspace.tabs.get()) === details(target.id)
+        ) && {
           label: "Scene details",
           icon: Info,
           run: () =>
@@ -202,7 +185,7 @@ export function useObjectMenu(): (
         at !== "page" && {
           label: "Discuss",
           icon: MessageSquare,
-          run: () => openBeside(talkTab(about)),
+          run: () => workspace.commands.showTab(talkTab(about)),
         },
       SEPARATOR,
       rename && {
@@ -387,28 +370,23 @@ export type NewItemPlace =
 /** What can be made inside a container, for its "+" and its own menu. */
 export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
   const { articles, bible, workspace, objects } = useServices();
-  const paneId = use(PaneIdContext);
-  const inSidebar = use(InSidebar);
+  const onPage = !use(InSidebar);
   return (inside) => {
     const state = bible.state.get();
     if (workspace.readOnly || state.kind !== "ready") return [];
     const story = activeStory(state.story);
-    const pane = () =>
-      inSidebar ? undefined : (paneId ?? workspace.tabs.get().activePaneId);
-    const where = paneId === undefined ? {} : { paneId };
     const article = (
       kind: (typeof ARTICLE_KINDS)[number],
       folder?: string,
     ) => ({
       label: `New ${kind.label.toLowerCase()}`,
       icon: thingIcons.article,
-      run: () =>
-        void articles.create({ inside: folder, kind: kind.kind, ...where }),
+      run: () => void articles.create({ inside: folder, kind: kind.kind }),
     });
     const folder = (parentId: string | null): MenuItem => ({
       label: "New folder",
       icon: thingIcons.folder,
-      run: () => void objects.addFolder(parentId, pane()),
+      run: () => void objects.addFolder(parentId, onPage),
     });
     switch (inside.kind) {
       case "manuscript":
@@ -421,12 +399,12 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
           {
             label: "New chapter",
             icon: thingIcons.chapter,
-            run: () => void objects.addContainer("chapter", {}, pane()),
+            run: () => void objects.addContainer("chapter", {}, onPage),
           },
           {
             label: "New book",
             icon: thingIcons.book,
-            run: () => void objects.addContainer("book", {}, pane()),
+            run: () => void objects.addContainer("book", {}, onPage),
           },
         ];
       case "book":
@@ -438,7 +416,7 @@ export function useNewItems(): (inside: NewItemPlace) => readonly MenuItem[] {
               void objects.addContainer(
                 "chapter",
                 { bookId: inside.id },
-                pane(),
+                onPage,
               ),
           },
           {

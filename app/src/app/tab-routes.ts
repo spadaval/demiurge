@@ -1,7 +1,7 @@
 /**
  * Where each kind of tab lives in the URL, both ways: a document's tab is
  * `/doc/<id>`, and a sheet's tab (`workspace/tabs.ts`) is its own route.
- * The URL names the focused pane's active tab.
+ * The URL names the active tab.
  */
 
 import { useRouterState } from "@tanstack/react-router";
