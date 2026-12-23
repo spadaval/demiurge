@@ -62,11 +62,14 @@ export function DocumentTools({
         return stop();
       const place = bar.current
         ?.closest(".document-tools")
-        ?.querySelector(`[data-work="${work}"]`);
-      const field = place?.matches("[data-resume]")
-        ? (place as HTMLElement)
-        : (place?.querySelector<HTMLElement>("[data-resume]:not(:disabled)") ??
-          place?.querySelector<HTMLElement>("textarea, input"));
+        ?.querySelector<HTMLElement>(`[data-work="${work}"]`);
+      // With nothing to type in, the panel itself: a button there may stop
+      // a request, and the next space would press it.
+      const field =
+        place?.querySelector<HTMLElement>("[data-resume]:not(:disabled)") ??
+        (place?.matches("[tabindex]")
+          ? place
+          : place?.querySelector<HTMLElement>("textarea, input"));
       field?.focus();
       // One still hidden takes no focus.
       if (field && document.activeElement === field) return stop();

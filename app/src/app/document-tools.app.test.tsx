@@ -23,6 +23,7 @@ import { getPassagesController } from "./passages-controller";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { OVERVIEW_TAB } from "./tab-routes";
+import { updateWriting, writingSlot } from "./writing-work";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -717,28 +718,36 @@ test("editing a citation is refused while another is half typed", async () => {
   await typeIn(title, "Second, half typed");
   await pickMenu(container, "Actions for Tide tables", "Edit");
   expect(query<HTMLInputElement>(title)?.value).toBe("Second, half typed");
-  expect(query(".sources .tool-problem")?.textContent).toContain(
-    "Save or cancel the citation",
-  );
+  const problem = () => query(".sources .tool-problem")?.textContent ?? "";
+  expect(problem()).toContain("Save or cancel this citation");
+  await click("Cancel", '[data-work="links"]');
+  await pickMenu(container, "Actions for Tide tables", "Edit");
+  expect(query<HTMLInputElement>(title)?.value).toBe("Tide tables");
+  expect(problem()).toBe("");
 });
 
 test("a beat the storage refused is made once by the next try", async () => {
+  await selectWord();
   await click("Outline", ".document-toolbar");
   await click("Add beat");
   await typeIn("#beat-name-create", "The bells ring");
+  const anchor = query<HTMLInputElement>(
+    '[data-work="beat"] input[type="checkbox"]',
+  );
+  expect(anchor?.checked).toBe(true);
   const held = holdSaves();
   held.refuse(true);
   await click("Add beat", '[data-work="beat"]');
   await until(() => query(".passages > .tool-problem") !== null, "the refusal");
   await typeIn("#beat-name-create", "The bells stop");
+  await act(async () => anchor?.click());
   held.refuse(false);
   await click("Add beat", '[data-work="beat"]');
   await until(() => query("#beat-name-create") === null, "the save");
-  expect(
-    getPassagesController(session())
-      .state.get()
-      .beats.map((beat) => beat.name),
-  ).toEqual(["The bells stop"]);
+  const { beats, anchors } = getPassagesController(session()).state.get();
+  expect(beats.map((beat) => beat.name)).toEqual(["The bells stop"]);
+  // Unticked for the second try, it is anchored to nothing.
+  expect(Object.values(anchors).filter(Boolean)).toEqual([]);
 });
 
 test("Return gives up the caret once the writer presses or types in the prose", async () => {
@@ -783,4 +792,23 @@ test("Return to a review puts focus on its panel, not on a button", async () => 
     () => document.activeElement === query(".bookkeeping"),
     "focus on the review",
   );
+});
+
+test("while a request runs, Return and Rewrite go to the panel, not to Stop", async () => {
+  await click("Write", ".document-toolbar");
+  const slot = writingSlot(services.documentWork, "doc1");
+  await act(async () => updateWriting(slot, { pending: "" }));
+  const panel = query('[data-work="writing"]');
+  await act(async () =>
+    services.documentWork.requested.set({
+      documentId: "doc1",
+      tool: "writing",
+      resume: "writing",
+    }),
+  );
+  await until(() => document.activeElement === panel, "Return's focus");
+  await selectWord();
+  await act(async () => button("Stop").focus());
+  await click("Rewrite", ".selection-toolbar");
+  await until(() => document.activeElement === panel, "Rewrite's focus");
 });

@@ -243,10 +243,8 @@ export function Bookkeeping(props: BookkeepingProps) {
     <section
       className="bookkeeping tool"
       aria-label="Bookkeeping"
-      // Return on Home comes here, not to a button: a review may be running.
       tabIndex={-1}
       data-work="bookkeeping"
-      data-resume=""
       data-stale={isStale ? "true" : undefined}
     >
       <ToolTitle>Bookkeeping</ToolTitle>

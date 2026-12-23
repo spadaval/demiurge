@@ -390,7 +390,7 @@ export function Sources({ session }: { session: DocumentSession }) {
   const openEditCitation = (citation: Citation) => {
     if (draft?.id === citation.id) return;
     if (slot.pending()) {
-      setProblem("Save or cancel the citation you’re writing first.");
+      setDraftError("Save or cancel this citation first.");
       return;
     }
     startCitation({

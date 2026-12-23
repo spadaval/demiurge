@@ -1360,6 +1360,10 @@ function createPassagesController(
       for (const id of liveSet) {
         if (!(id in nextAnchors)) nextAnchors[id] = null;
       }
+      // This try says what it is anchored to, not the refused one.
+      if (made)
+        for (const [id, beatId] of Object.entries(nextAnchors))
+          if (beatId === made.id) nextAnchors[id] = null;
       for (const id of anchorBlockIds ?? []) {
         if (liveSet.has(id)) nextAnchors[id] = beat.id;
       }

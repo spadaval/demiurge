@@ -105,14 +105,16 @@ export function WritingTools({
     requested.tool === "writing" &&
     requested.action === "direct";
   const directionField = useRef<HTMLTextAreaElement>(null);
-  const stopButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!directed) return;
     documentWork.requested.set(null);
-    // The field is off while a request runs, and then takes no focus.
-    requestAnimationFrame(() =>
-      (stopButton.current ?? directionField.current)?.focus(),
-    );
+    // The field is off while a request runs. Not Stop then: the next space
+    // typed would press it.
+    requestAnimationFrame(() => {
+      const field = directionField.current;
+      (field?.disabled ? panel.current : field)?.focus();
+    });
   }, [directed, documentWork]);
   const observed = useRef({ active: false, key: selectionKey });
   useEffect(() => {
@@ -187,7 +189,13 @@ export function WritingTools({
       </p>
     );
   return (
-    <div className="writing-body tool tool-form" data-work="writing">
+    <section
+      className="writing-body tool tool-form"
+      aria-label="Write"
+      data-work="writing"
+      ref={panel}
+      tabIndex={-1}
+    >
       <ToolTitle
         actions={
           <MenuButton
@@ -320,8 +328,6 @@ export function WritingTools({
           <button
             type="button"
             className="button button-small"
-            ref={stopButton}
-            data-resume=""
             onClick={() => slot.state.get().stop?.()}
           >
             Stop
@@ -515,6 +521,6 @@ export function WritingTools({
           </button>
         </article>
       ))}
-    </div>
+    </section>
   );
 }
