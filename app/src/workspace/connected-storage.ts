@@ -1,5 +1,6 @@
 import { errAsync, type ResultAsync } from "neverthrow";
 import { batchContext, restoreContext } from "~/storage/internal";
+import type { SyncMovedError } from "~/storage/sync-store";
 import type {
   AgentRecordCollection,
   AnnotationCollection,
@@ -42,6 +43,16 @@ export function createConnectedStorage(
     operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
   ): ResultAsync<T, E | StorageError> =>
     readOnly ? errAsync(refusal) : run(operation);
+
+  const syncWrite = <T>(
+    operation: (
+      storage: StorageAdapter,
+    ) => ResultAsync<T, StorageError | SyncMovedError>,
+  ) =>
+    write<T, StorageError | SyncMovedError>(
+      { kind: "read_only", operation: "save", collection: "documents" },
+      operation,
+    );
 
   const refused = (
     operation: ReadOnlyError["operation"],
@@ -191,6 +202,19 @@ export function createConnectedStorage(
       worldAt: (options) => run((storage) => storage.history.worldAt(options)),
       recordAt: (entry, collection, key) =>
         run((storage) => storage.history.recordAt(entry, collection, key)),
+    },
+    sync: {
+      state: () => run((storage) => storage.sync.state()),
+      place: () => run((storage) => storage.sync.place()),
+      begin: (token, name) =>
+        syncWrite((storage) => storage.sync.begin(token, name)),
+      open: (options) => syncWrite((storage) => storage.sync.open(options)),
+      write: (write) => syncWrite((storage) => storage.sync.write(write)),
+      rename: (options) => syncWrite((storage) => storage.sync.rename(options)),
+      agreed: (keys) => run((storage) => storage.sync.agreed(keys)),
+      details: (entries) => run((storage) => storage.sync.details(entries)),
+      revisions: () => run((storage) => storage.sync.revisions()),
+      entries: (range) => run((storage) => storage.sync.entries(range)),
     },
     close: () => connection.close(),
   };

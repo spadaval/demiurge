@@ -1,69 +1,65 @@
 /**
- * The sync Worker run in-process for tests: each world's Durable Object gets
- * its own in-memory `bun:sqlite` database, which stands in for a Durable
- * Object's SQLite storage (same SQL dialect, synchronous calls).
+ * The Worker run in-process for tests, with `bun:sqlite` standing in for D1:
+ * the same SQL and the real migrations, one transaction for each batch, and
+ * the limits D1 has that this code could meet.
  */
 
 import { Database } from "bun:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
 import type { AccessVerifier } from "./access";
-import {
-  type DurableObjectNamespace,
-  type DurableObjectState,
-  type Env,
-  type Fetcher,
-  handleRequest,
-  SyncWorld,
-} from "./index";
-import type { SqlRunner, SqlValue } from "./ledger";
+import { type Env, handleRequest } from "./index";
 import type { UpstreamFetch } from "./proxy";
+import type { D1Database, D1Statement } from "./worlds";
 
-export function sqliteState(db = new Database(":memory:")): DurableObjectState {
-  const sql: SqlRunner = {
-    exec: (query: string, ...bindings: SqlValue[]) =>
-      db.query<Record<string, unknown>, SqlValue[]>(query).iterate(...bindings),
-  };
-  return {
-    storage: {
-      sql,
-      transactionSync: <T>(work: () => T): T => db.transaction(work)(),
-    },
-  };
+const MIGRATIONS = new URL("../../migrations/", import.meta.url);
+/** The schema as Wrangler would apply it. */
+export const migrations = (): string[] =>
+  readdirSync(MIGRATIONS)
+    .sort()
+    .map((file) => readFileSync(new URL(file, MIGRATIONS), "utf8"));
+
+const MAX_VALUES = 100;
+const MAX_ROW_BYTES = 2_000_000;
+
+type Value = string | number | null;
+interface Bound extends D1Statement {
+  readonly sql: string;
+  readonly values: readonly Value[];
 }
 
-/** A Durable Object namespace that makes a `SyncWorld` per name. */
-export function fakeNamespace(): DurableObjectNamespace & {
-  readonly worlds: Map<string, SyncWorld>;
-} {
-  const worlds = new Map<string, SyncWorld>();
+/** A D1 database in memory. `sqlite` is what it holds, for tests to read. */
+export function sqliteD1(): D1Database & { readonly sqlite: Database } {
+  const sqlite = new Database(":memory:");
+  for (const sql of migrations()) sqlite.exec(sql);
+  const statement = (sql: string, values: readonly Value[]): Bound => ({
+    sql,
+    values,
+    bind: (...next) => statement(sql, next),
+  });
   return {
-    worlds,
-    idFromName: (name) => name,
-    get: (id): Fetcher => {
-      const name = String(id);
-      let world = worlds.get(name);
-      if (world === undefined) {
-        world = new SyncWorld(sqliteState(), fakeEnv());
-        worlds.set(name, world);
-      }
-      const found = world;
-      return { fetch: (request) => found.fetch(request) };
-    },
-  };
-}
-
-function fakeEnv(namespace?: DurableObjectNamespace): Env {
-  return {
-    ASSETS: { fetch: async () => new Response("asset") },
-    SYNC_WORLDS: namespace ?? {
-      idFromName: (name) => name,
-      get: () => ({ fetch: async () => new Response(null, { status: 500 }) }),
+    sqlite,
+    prepare: (sql) => statement(sql, []),
+    async batch(statements) {
+      // A real database is a round trip away: other requests run meanwhile.
+      await Bun.sleep(0);
+      return sqlite.transaction(() =>
+        (statements as Bound[]).map(({ sql, values }) => {
+          const bytes = values.reduce<number>(
+            (sum, value) => sum + Buffer.byteLength(String(value)),
+            0,
+          );
+          if (values.length > MAX_VALUES || bytes > MAX_ROW_BYTES)
+            throw new Error("D1_ERROR: string or blob too big: SQLITE_TOOBIG");
+          return { results: sqlite.query(sql).all(...values) };
+        }),
+      )();
     },
   };
 }
 
 export const allowAll: AccessVerifier = async () => ({
   ok: true,
-  subject: "writer@example.com",
+  owner: "writer@example.com",
 });
 
 /**
@@ -76,15 +72,22 @@ export function inProcessWorker(
   {
     vars = {},
     fetchUpstream = async () => new Response(null, { status: 599 }),
+    db = sqliteD1(),
   }: {
     vars?: Record<string, unknown>;
     fetchUpstream?: UpstreamFetch;
+    /** Null for a Worker with no database bound. */
+    db?: D1Database | null;
   } = {},
 ): {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   readonly env: Env;
 } {
-  const env: Env = { ...vars, ...fakeEnv(fakeNamespace()) };
+  const env: Env = {
+    ...vars,
+    ASSETS: { fetch: async () => new Response("asset") },
+    ...(db ? { DB: db } : {}),
+  };
   return {
     env,
     fetch: async (url, init) =>

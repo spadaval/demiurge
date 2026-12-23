@@ -28,6 +28,7 @@ import {
 import { canonicalize } from "../content/canonicalize";
 import { validateDocument } from "../content/schema";
 import { outlineQueue } from "../outline/store";
+import { hashRecord } from "../storage/canonical";
 import {
   type HistoryEntry,
   joinRecord,
@@ -57,7 +58,6 @@ import {
   storyWrites,
 } from "../story/store";
 import { type TrashTarget, trashedDocuments } from "../story/trash";
-import { hashRecord } from "../sync/state";
 import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";

@@ -1655,12 +1655,12 @@ export function describeStorageContract(
         const outer = recordedAs(storage, { who: "agent" });
         const inner = recordedAs(outer, { who: "generation" });
         await value(inner.storyRecords.save(row("k/1")));
-        await value(inner.storyRecords.delete("k/1", { who: "device" }));
+        await value(inner.storyRecords.delete("k/1", { who: "app" }));
         await value(outer.storyRecords.save(row("k/1")));
         const { changes } = await value(storage.history.changes());
         expect(changes.map(({ who }) => who)).toEqual([
           "agent",
-          "device",
+          "app",
           "generation",
         ]);
       });
@@ -1726,14 +1726,14 @@ export function describeStorageContract(
           await type("s1");
           await value(
             storage.documents.save(doc([text("a", "theirs")], 90), {
-              who: "device",
+              who: "agent",
             }),
           );
           await type("s1");
           expect(await sizes()).toEqual([
             ["agent", 1],
             ["writer", 2],
-            ["device", 1],
+            ["agent", 1],
             ["writer", 1],
           ]);
         });

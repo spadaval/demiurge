@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-w1q0
 title: Sync docs call the Durable Object SQLite row limit 2 MB; Cloudflare's is 8 MB
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -27,3 +27,7 @@ Taken from deferred finding worldcrafter-ji5d/2-gmrn.3, in .atelier/items/worldc
 ## Done when
 
 ## Scope
+
+## Report
+
+Dropped: worldcrafter-jy7w rewrote docs/rebuild/sync.md and removed the Durable Object text this corrected
