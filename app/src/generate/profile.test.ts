@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { samplerText } from "~/app/sampler-fields";
 import type { KeyValueStore } from "~/workspace/tabs";
 import { formOf, parseProfile, profileFromForm } from "./profile";
 import {
@@ -122,7 +123,7 @@ describe("backend profile", () => {
       label: form.name,
       kind: form.kind,
       baseUrl: "http://h:1/v1",
-      sampler: { temperature: 0.8, max_tokens: 400 },
+      sampler: { temperature: 0.8 },
     });
   });
 
@@ -141,7 +142,7 @@ describe("backend profile", () => {
       label: form.name,
       kind: form.kind,
       baseUrl: "https://llm.example.net/v1",
-      sampler: { temperature: 0.8, max_tokens: 400 },
+      sampler: { temperature: 0.8 },
       proxied: true,
     });
     expect(parseProfile(JSON.parse(JSON.stringify(profile)))).toEqual(profile);
@@ -232,7 +233,7 @@ test("legacy roles retain identity, credentials and effective defaults across mi
   expect(store.profiles.prose.get()).toEqual(writing);
   expect(store.profiles.agent.get()).toMatchObject({
     name: writing.name,
-    sampler: { max_tokens: 2000 },
+    sampler: { temperature: 0.8 },
   });
   expect(store.profiles.agent.get()?.layout).toBeUndefined();
   expect(store.profiles.ideas.get()).toEqual(ideas);
@@ -277,4 +278,27 @@ test("a catalog from before model lists keeps role overrides as reusable choices
   expect(again.profiles.agent.get()?.model).toBeUndefined();
   expect(again.profiles.ideas.get()).toBeNull();
   expect(again.get().providers[0]?.extraModels).toEqual(["tools", "creative"]);
+});
+
+test("an output limit saved by an older build is dropped, and none can be set", () => {
+  const key = "worldcrafter:w:backend-profile";
+  const role = (max_tokens: number) => ({
+    name: "p",
+    guidance: "",
+    models: [{ provider: "p", sampler: { top_p: 0.9, max_tokens } }],
+  });
+  const kv = memory({
+    [key]: JSON.stringify({
+      providers: [
+        { name: "p", label: "P", kind: "generic", baseUrl: "http://h/v1" },
+      ],
+      roles: { prose: role(400), agent: role(2000), ideas: role(400) },
+    }),
+  });
+  const { profiles } = createProviderStore(kv, "w");
+  for (const profile of [profiles.prose, profiles.agent, profiles.ideas])
+    expect(profile.get()?.sampler).toEqual({ top_p: 0.9 });
+  expect(
+    samplerText("{}", { extra: '{ "max_tokens": 50 }' })._unsafeUnwrapErr(),
+  ).toContain("doesn’t limit");
 });

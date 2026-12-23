@@ -731,7 +731,7 @@ const chat = (index: number) =>
   (stub.received[index]?.messages ?? []) as { role: string; content: string }[];
 const lastRequest = () => stub.received.length - 1;
 
-test("Talk uses a dedicated agent’s output limit and reserves room when sharing Writing", async () => {
+test("Talk sends no output limit, with one saved for its own agent or for Writing", async () => {
   await render(
     "/inbox",
     keyValueStore({
@@ -748,17 +748,15 @@ test("Talk uses a dedicated agent’s output limit and reserves room when sharin
   );
   stub.script(streamed(["Mara did."]), streamed(["At dusk."]));
   await newTopic("The lamp", "Who lit the lamp?");
-  expect(stub.received[0]?.max_tokens).toBe(840);
+  expect(stub.received[0]).not.toHaveProperty("max_tokens");
   await act(async () => {
     const store = services.models.providers;
     store
-      .save(
-        selectModel(store.get(), "agent", initialModel("prose", "agent"), ""),
-      )
+      .save(selectModel(store.get(), "agent", initialModel("prose"), ""))
       ._unsafeUnwrap();
   });
   await say("When?");
-  expect(stub.received[1]?.max_tokens).toBe(2000);
+  expect(stub.received[1]).not.toHaveProperty("max_tokens");
 });
 
 test("a model turn's Request opens its agent slip beside the turn", async () => {
@@ -795,7 +793,6 @@ test("a model turn's Request opens its agent slip beside the turn", async () => 
   expect(model0).toMatchObject({
     model: "reasoner",
     temperature: 0.3,
-    max_tokens: 2000,
     stream: true,
   });
   const writerMessage = chat(0).at(-1)?.content ?? "";

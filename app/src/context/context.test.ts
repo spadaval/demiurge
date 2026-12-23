@@ -529,10 +529,10 @@ for (const [name, open] of [
       expect(request.url).toBe("http://localhost:8080/v1/completions");
       expect(request.body).toMatchObject({
         temperature: 0.8,
-        max_tokens: 200,
         model: "test-model",
         stream: false,
       });
+      expect(request.body).not.toHaveProperty("max_tokens");
       const prompt = request.body.prompt as string;
       expect(prompt.endsWith(`]\n\n${expectedWindow}`)).toBe(true);
       expect(prompt).toContain(aldricAtS3);

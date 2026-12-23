@@ -64,14 +64,8 @@ export function assignment(
   };
 }
 
-export function initialModel(provider: string, role: ModelRole): Assignment {
-  return {
-    provider,
-    sampler:
-      role === "agent"
-        ? { ...DEFAULT_SAMPLER, max_tokens: 2000 }
-        : DEFAULT_SAMPLER,
-  };
+export function initialModel(provider: string): Assignment {
+  return { provider, sampler: DEFAULT_SAMPLER };
 }
 
 export function activeModel(role: RoleSettings) {
@@ -152,7 +146,7 @@ export function updateProvider(
       ...(catalog.providers.length === 0 ? { disabled: false } : {}),
       models: has
         ? current.models.filter((m) => m.provider !== provider.name)
-        : [...current.models, initialModel(provider.name, role)],
+        : [...current.models, initialModel(provider.name)],
     };
   }
   return { providers, roles: next };
@@ -276,7 +270,6 @@ function legacyCatalog(
       const model = assignment(provider, profile);
       if (role === "agent") {
         delete model.layout;
-        if (!own) model.sampler = { ...model.sampler, max_tokens: 2000 };
       }
       delete model.model;
       settings.models = [model];

@@ -14,7 +14,7 @@ export const DEMO_PROFILE: BackendProfile = {
   // Never fetched: .invalid can't resolve.
   baseUrl: "https://demo-model.invalid/v1",
   model: "demo-canned",
-  sampler: { temperature: 0.8, max_tokens: 400 },
+  sampler: { temperature: 0.8 },
 };
 
 const CONTINUATION = [

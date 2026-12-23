@@ -41,9 +41,11 @@ export async function testConnection(
     profile.layout === "completion"
       ? { kind: "completion", prompt: PROBE }
       : { kind: "chat", messages: [{ role: "user", content: PROBE }] },
-    // Enough for "OK" on servers that refuse a very small limit.
-    { stream: false, sampler: { max_tokens: 16 } },
+    { stream: false },
   );
+  // The answer is thrown away. Enough for "OK" on servers that refuse a very
+  // small limit.
+  request.body.max_tokens = 16;
   const sent = await send(profile, request, {
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.signal ? { signal: options.signal } : {}),

@@ -13,6 +13,7 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { withoutOutputLimit } from "~/llm/client";
 import type {
   BackendKind,
   BackendProfile,
@@ -64,8 +65,9 @@ export function parseProfile(value: unknown): BackendProfile | null {
     baseUrl,
     ...(apiKey ? { apiKey } : {}),
     ...(model ? { model } : {}),
-    // Read back from JSON, so every value is a JSON value.
-    sampler: sampler as Sampler,
+    // Read back from JSON, so every value is a JSON value. Profiles saved
+    // before Demiurge stopped limiting output still hold a limit.
+    sampler: withoutOutputLimit(sampler as Sampler),
     ...(proxied ? { proxied } : {}),
   };
 }
@@ -91,7 +93,7 @@ export interface ProfileForm {
   readonly guidance?: string;
 }
 
-export const DEFAULT_SAMPLER: Sampler = { temperature: 0.8, max_tokens: 400 };
+export const DEFAULT_SAMPLER: Sampler = { temperature: 0.8 };
 
 export function formOf(profile: BackendProfile | null): ProfileForm {
   return {
@@ -163,21 +165,8 @@ export function profileFromForm(
   const tokens = form.contextTokens?.trim()
     ? Number(form.contextTokens)
     : undefined;
-  if (
-    tokens !== undefined &&
-    sampler.max_tokens !== undefined &&
-    (typeof sampler.max_tokens !== "number" ||
-      !Number.isInteger(sampler.max_tokens) ||
-      sampler.max_tokens < 1)
-  )
-    return err("Use a positive whole number for max_tokens.");
-  if (
-    tokens !== undefined &&
-    (!validLimit(tokens) || tokens <= Number(sampler.max_tokens ?? 400) + 256)
-  ) {
-    return err(
-      "Enter a context size of at least 1,024 tokens with room for the output and prompt.",
-    );
+  if (tokens !== undefined && !validLimit(tokens)) {
+    return err("Enter a context size of at least 1,024 tokens.");
   }
   return ok({
     name: existing?.name ?? newId(),
@@ -189,7 +178,7 @@ export function profileFromForm(
     baseUrl,
     ...(apiKey ? { apiKey } : {}),
     ...(model ? { model } : {}),
-    sampler: sampler as Sampler,
+    sampler: withoutOutputLimit(sampler as Sampler),
     ...(form.proxied ? { proxied: true } : {}),
   });
 }

@@ -63,7 +63,7 @@ bun run subscriptions openai xai
 
 Omit either provider to sign in to just one. Follow Pi's prompts and open `http://127.0.0.1:4732`. Choose **ChatGPT subscription** or **Grok subscription** for the desired role. Leave the key empty. Select a model available on your plan from the catalog printed in the terminal. The catalog can include models your plan cannot use.
 
-The local process serves the same build and handles chat, streamed text and tool calls. It translates output limits and temperature where supported. Provider-specific samplers require a direct endpoint. OAuth credentials stay in process memory. Closing the process signs this instance out and stops inference. The process binds to loopback, checks the host and browser origin and has no API key fallback. The hosted page cannot use this session.
+The local process serves the same build and handles chat, streamed text and tool calls. It passes on temperature where supported. Provider-specific samplers require a direct endpoint. OAuth credentials stay in process memory. Closing the process signs this instance out and stops inference. The process binds to loopback, checks the host and browser origin and has no API key fallback. The hosted page cannot use this session.
 
 ### Cloudflare
 

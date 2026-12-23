@@ -14,6 +14,7 @@
  */
 
 import { err, ok, type Result, type ResultAsync } from "neverthrow";
+import { withoutOutputLimit } from "../llm/client";
 import type {
   ChatMessage,
   Completion,
@@ -282,7 +283,12 @@ export function readSession(
     return invalid("a model that isn't a string");
   }
   // The runner wrote it, and the fields it reads were checked above.
-  return ok(data as unknown as AgentSession);
+  const session = data as unknown as AgentSession;
+  return ok(
+    session.sampler
+      ? { ...session, sampler: withoutOutputLimit(session.sampler) }
+      : session,
+  );
 }
 
 /** A stored step can be resumed or declined. Neither may write a different step. */
