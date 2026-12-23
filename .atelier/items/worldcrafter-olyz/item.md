@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-olyz
 title: "Stop cutting AI writing off: remove the output token limit"
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
