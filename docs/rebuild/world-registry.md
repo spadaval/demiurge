@@ -1,13 +1,13 @@
 # World identities and existing storage
 
-A world keeps its identity when its display name changes or an old checkpoint
+A world keeps its identity when its display name changes or an old version
 opens. Startup resolves the identity before taking the writer lock. The registry
 lives in the separate `demiurge:world-registry` database. Its `worlds` store holds
 immutable IDs, optional display names, creation source and lifecycle state. Its
 `preferences` store holds the last successful selection. IndexedDB transactions
 serialize concurrent registration and name changes without a localStorage list.
-The registry is device-local and is excluded from Story, JSON world files, Git
-checkpoints and sync records.
+The registry is device-local and is excluded from Story, JSON world files, the
+change log and sync records.
 
 The original world uses ID `default` and the existing `worldcrafter-default`
 database in place. Registration records an `initializing` intent first, opens or
@@ -21,7 +21,8 @@ accepted by `WORLD_ID_PATTERN` and records a separate creation token. Under the
 destination's writer lock, initialization requires a new database. It refuses
 even an empty database with a matching name and never upgrades a colliding
 older database. The first schema transaction stores the intent's token in the
-local `revisions` store, outside checkout, export and sync. Explicit recovery
+local `revisions` store, outside versions, export and sync. Clearing the Git
+data that store used to hold leaves the token. Explicit recovery
 checks that token before using any existing storage. A missing registry row
 alone cannot make an existing database available for a new world.
 
@@ -32,7 +33,7 @@ the original operation stopped before creating storage. Explicit recovery
 can finish an empty creation or open only the stored contents of an interrupted
 import. It never repeats a file. A missing imported database is not recreated.
 Removal changes only registry state, retaining its previous lifecycle state for
-restore. No database, revision object, snapshot, setting or tab is deleted.
+restore. No database, record, history, setting or tab is deleted.
 Restoring an active world requires its original database; unfinished intents
 return to recovery. Lifecycle mutations require an exclusive writer lease.
 Temporary leases wait for release before reporting completion. The current
@@ -89,10 +90,10 @@ world.
 ## Compatibility and import boundary
 
 `app/src/storage/fixtures/` pins synthetic pre-change world JSON versions 1, 2
-and 3 and a complete Git bundle. Its README records provenance. Tests verify
+and 3, and whole worlds as older builds left them. Its README records provenance. Tests verify
 both adapters, an original schema-v5 database, legacy outline and timeline,
-planned scenes, prose, links, CLI and agent commands, demo isolation and old
-checkpoint restoration. Inputs are fixed files, independently of today's
+planned scenes, prose, links, CLI and agent commands, demo isolation and
+worlds that kept their versions in Git. Inputs are fixed files, independently of today's
 serializer.
 
 Every JSON import allocates a fresh identity after file validation and explicit
@@ -108,12 +109,11 @@ takes only the new destination's writer lease. Old `?import` links and removed
 source identities follow the same path. Cancelling or invalid input allocates
 nothing. The source address is only a return address; it cannot select an import
 destination. The empty-store restore transaction remains a collision defense.
-There is no in-place import or merge. JSON includes document snapshots but no
-Git objects, checkpoints, branches, registry metadata, tabs or provider settings.
-The copy starts independent Git history when opened; it cannot attach the source's
-history. Structural validation does not interpret content trees or story data;
-their owning modules still check them on load. Git bundle import continues to
-add drafts without replacing Main.
+There is no in-place import or merge. A JSON file never has registry metadata,
+tabs or provider settings. One exported with history brings every version of the
+world (`history.md`); any other starts a history of its own.
+Structural validation does not interpret content trees or story data;
+their owning modules still check them on load.
 
 World departures use the app update controller's live guards before and after
 flushing the workspace, including tracked article drafts. Any failed save or

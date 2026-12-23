@@ -79,8 +79,8 @@ export function ManuscriptDownload() {
       </p>
       <p>
         A Markdown manuscript cannot restore your world. The JSON backup in
-        Settings preserves exact writing, alternatives, records and snapshots.
-        Git versions have their own backup.
+        Settings can: it holds exact writing, alternatives, records and the
+        history of every version.
       </p>
       <div className="home-manuscript-actions">
         <button

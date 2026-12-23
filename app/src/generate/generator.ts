@@ -25,16 +25,16 @@ import {
  *    where the caller says), streams text into it through
  *    the output grammar (`content/generated-text.ts`), then marks it ready
  *    and saves its provenance with it.
- * 4. `accept` unwraps the segment, archives its provenance and snapshots the
- *    document, in one write. `regenerate` sends again and replaces the
- *    segment.
+ * 4. `accept` unwraps the segment.
+ *    `regenerate` sends again; the text it replaces becomes an alternative in
+ *    the same place (`PassagesController.regeneration`), in the write that
+ *    takes it off the page.
  *
  * Decisions
  * ---------
  * - Regenerate mints a new segment ID, so a segment ID always names one
- *   output. The replaced segment's provenance is archived under its own ID,
- *   and the new provenance names it in `replaces`, with its blocks as they
- *   were (the writer may have edited them), so no text is lost. By default it resends the request
+ *   output, and its provenance is never rewritten once the output has ended,
+ *   whatever becomes of the text. By default it resends the request
  *   that made the segment, unchanged unless the profile has changed since:
  *   then a revision addressed to the profile as it is (`retarget`) is
  *   stored and sent. Pass another request ID (a revision the writer edited)
@@ -46,9 +46,9 @@ import {
  *   removed (for a regeneration, the replaced segment is put back as it
  *   was), since there is nothing to keep; the request stays stored.
  * - If the writer deletes or undoes the segment while it generates, the
- *   request is cancelled and nothing more is written, except that a
- *   regeneration whose replaced segment is gone too archives the replaced
- *   blocks in that segment's record.
+ *   request is cancelled, and its provenance is still written: undo and redo
+ *   can bring the text back. A regeneration whose text the writer deletes puts
+ *   the text it replaced back, as an undo step.
  * - A writer's edit that touches the segment while it generates stops the
  *   generation first: the segment keeps what it shows, the edit applies to
  *   it, and its provenance says `stopped`. Streamed text never overwrites
@@ -56,8 +56,8 @@ import {
  * - An unexpected throw while showing text ends the generation the same
  *   way, as `failed` with the error, rather than leaving it locked.
  * - "Generating" is session-only (`editor/ai-segment.ts`): a segment saved
- *   mid-stream reopens ready, with no provenance, so it can be accepted but
- *   not regenerated.
+ *   mid-stream reopens ready. The first save that holds it also holds its
+ *   provenance, as `interrupted`, so it can be accepted or regenerated.
  * - Streamed text is shown at most once per frame (`scheduleRender`), and
  *   only the line still arriving is parsed again, so a long output costs
  *   about as much as its length.
@@ -74,8 +74,13 @@ import {
   type Result,
   ResultAsync,
 } from "neverthrow";
-import { nanoid, type TElement } from "platejs";
+import { NodeApi, nanoid, type TElement } from "platejs";
 import type { ContextError, ContextPacket } from "~/agent/context";
+import {
+  getPassagesController,
+  type Regeneration,
+} from "~/app/passages-controller";
+import type { AlternativeSource, PassageError } from "~/app/passages-model";
 import { canonicalize } from "~/content/canonicalize";
 import { GeneratedTextStream } from "~/content/generated-text";
 import { blockText } from "~/content/projections";
@@ -100,9 +105,11 @@ import type {
   RevisionRecord,
 } from "~/context/requests";
 import {
+  putBackSegment,
   type SegmentGeneration,
   type SegmentPlacement,
   segmentIndex,
+  segmentPlace,
   startGeneration,
   unwrapSegment,
 } from "~/editor/ai-segment";
@@ -125,21 +132,14 @@ import type {
 import type { ChangeOrigin } from "~/storage/change-log";
 import type {
   AnnotationRecord,
-  JsonValue,
   StorageAdapter,
   StorageError,
 } from "~/storage/types";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import type { TimelineStoreError } from "~/time/store";
-import type {
-  DocumentSession,
-  ReadOnlyReason,
-  SaveStatus,
-} from "~/workspace/document-session";
+import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
 import {
-  type Archive,
-  archiveRecord,
   type GenerationOutcome,
   PROVENANCE_VERSION,
   type Provenance,
@@ -147,7 +147,6 @@ import {
   readProvenance,
   type StoredProvenance,
   samplerOf,
-  unrecordedArchive,
 } from "./provenance";
 
 export type GenerateError =
@@ -159,7 +158,7 @@ export type GenerateError =
   | { kind: "world_context_failed"; error: TimelineStoreError }
   /** The story bible's packet for the document's scene couldn't be built. */
   | { kind: "bible_context_failed"; error: ContextError }
-  | { kind: "read_only"; documentId: string; reason: ReadOnlyReason }
+  | { kind: "read_only"; documentId: string }
   /** A generation is already running in this document (its segment is null while it loads). */
   | { kind: "busy"; documentId: string; segmentId: string | null }
   | { kind: "unknown_profile"; profile: string }
@@ -169,6 +168,8 @@ export type GenerateError =
   /** Regenerate needs the request that made the segment. */
   | { kind: "no_provenance"; documentId: string; segmentId: string }
   | { kind: "invalid_provenance"; segmentId: string; reason: string }
+  /** The text there couldn't be kept as an alternative, so nothing was sent. */
+  | { kind: "alternatives_unavailable"; error: PassageError }
   /** Generation stopped on an unexpected error; the segment keeps what it shows. */
   | {
       kind: "generation_failed";
@@ -203,6 +204,8 @@ export type GenerationResult = {
   requestId: string;
   /** Present when the outcome is `failed`. */
   error?: LlmError;
+  /** No result of a regeneration was kept: the text it replaced is back. */
+  restored?: true;
   /**
    * The request was made for a profile that has since changed, so a
    * revision addressed to it as it is now was stored and sent (`retarget`).
@@ -266,8 +269,8 @@ export interface Generator {
     target?: GenerationTarget,
   ): ResultAsync<GenerationResult, GenerateError>;
   /**
-   * Replaces a ready segment with new output from `requestId`, sent as
-   * stored. By default it sends the request that made the segment, as
+   * Puts new output from `requestId`, sent as stored, in place of a ready
+   * segment, whose text stays one step away as an alternative. By default it sends the request that made the segment, as
    * `segmentRequest` shows it: retargeted, and the retargeted revision
    * stored first, if the profile has changed since.
    */
@@ -333,12 +336,6 @@ export const nextFrame = (render: () => void): (() => void) => {
   return () => clearTimeout(handle);
 };
 
-/** The blocks of a segment node, as stored content. */
-function blocksOf(node: TElement): JsonValue {
-  // Editor nodes are plain JSON.
-  return canonicalize(node.children) as JsonValue;
-}
-
 export function createGenerator(options: GeneratorOptions): Generator {
   const { session, storage, requests } = options;
   const { documentId, editor } = session;
@@ -352,6 +349,16 @@ export function createGenerator(options: GeneratorOptions): Generator {
    * not have saved it yet (it retries), so it is read before storage.
    */
   const written = new Map<string, AnnotationRecord>();
+  // Everything was saved before that, so storage has the newest.
+  session.onOutsideWrite(({ annotations, removed }) => {
+    for (const { id } of annotations) written.delete(id);
+    for (const id of removed) written.delete(id);
+  });
+
+  /** `work`, once nothing holds the document for a write from outside it. */
+  const whenFree = <T>(
+    work: () => ResultAsync<T, GenerateError>,
+  ): ResultAsync<T, GenerateError> => new ResultAsync(session.whenFree(work));
 
   const content = (): Result<ContentDocument, ContentError> =>
     validateDocument(canonicalize(editor.children));
@@ -359,9 +366,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
   const refuse = (): GenerateError | null => {
     if (isScratchpadId(documentId))
       return { kind: "private_document", documentId };
-    if (session.readOnlyReason) {
-      return { kind: "read_only", documentId, reason: session.readOnlyReason };
-    }
+    if (session.readOnly) return { kind: "read_only", documentId };
     const running = active.get();
     if (running) {
       return { kind: "busy", documentId, segmentId: running.segmentId };
@@ -553,80 +558,127 @@ export function createGenerator(options: GeneratorOptions): Generator {
           found.record.trashState,
         ).map(() => found),
       )
-      .orElse((error) => refuseWith<Sendable>(error))
-      .andThen(({ record, retargeted }) => {
-        const requestId = record.id;
-        if (abort.signal.aborted) {
-          release();
-          return okAsync<GenerationResult, GenerateError>({
-            outcome: "cancelled",
-            segmentId: null,
+      .andThen((found) =>
+        target?.kind === "replace"
+          ? alternativesOf(target.segmentId).map((earlier) => ({
+              ...found,
+              earlier,
+            }))
+          : okAsync({ ...found, earlier: null }),
+      )
+      .orElse((error) =>
+        refuseWith<Sendable & { earlier: AlternativeSource | null }>(error),
+      )
+      .andThen(({ record, retargeted, earlier }) =>
+        whenFree(() => {
+          const requestId = record.id;
+          if (abort.signal.aborted) {
+            release();
+            return okAsync<GenerationResult, GenerateError>({
+              outcome: "cancelled",
+              segmentId: null,
+              requestId,
+              save: session.status.get(),
+              retargeted,
+            });
+          }
+          active.set({ segmentId: null, requestId, text: "" });
+          const { request } = record;
+          const profile = options.profile(request.profile);
+          if (!profile) {
+            return refuseWith({
+              kind: "unknown_profile",
+              profile: request.profile,
+            });
+          }
+          const checked = checkRequest(profile, request);
+          if (checked.isErr()) return refuseWith(checked.error);
+          const placed = place(
+            target ?? { kind: "after", blockId: record.after },
             requestId,
-            save: session.status.get(),
-            retargeted,
-          });
-        }
-        active.set({ segmentId: null, requestId, text: "" });
-        const { request } = record;
-        const profile = options.profile(request.profile);
-        if (!profile) {
-          return refuseWith({
-            kind: "unknown_profile",
-            profile: request.profile,
-          });
-        }
-        const checked = checkRequest(profile, request);
-        if (checked.isErr()) return refuseWith(checked.error);
-        const placed = place(
-          target ?? { kind: "after", blockId: record.after },
-          requestId,
-        );
-        if (placed.isErr()) return refuseWith(placed.error);
-        const placement = placed.value;
-        return ResultAsync.fromPromise(
-          stream(profile, requestId, request, placement, abort, retargeted),
-          (cause): GenerateError => {
-            // A bug, not an LLM failure: still end the generation, so neither
-            // the segment nor this generator stays locked.
-            abort.abort();
-            try {
-              placement.generation.abandon();
-            } finally {
-              placement.ended();
-              release();
-            }
-            return {
-              kind: "generation_failed",
-              documentId,
-              segmentId: placement.segmentId,
-              message: cause instanceof Error ? cause.message : String(cause),
-            };
-          },
-        );
-      });
+            earlier,
+            typeof request.body.model === "string" ? request.body.model : null,
+          );
+          if (placed.isErr()) return refuseWith(placed.error);
+          const placement = placed.value;
+          return ResultAsync.fromPromise(
+            stream(profile, requestId, request, placement, abort, retargeted),
+            (cause): GenerateError => {
+              // A bug, not an LLM failure: still end the generation, so neither
+              // the segment nor this generator stays locked.
+              abort.abort();
+              try {
+                placement.generation.abandon();
+              } finally {
+                placement.ended();
+                release();
+              }
+              return {
+                kind: "generation_failed",
+                documentId,
+                segmentId: placement.segmentId,
+                message: cause instanceof Error ? cause.message : String(cause),
+              };
+            },
+          );
+        }),
+      );
   }
 
   type Placement = {
     segmentId: string;
     generation: SegmentGeneration;
     /** The segment this generation replaces, as it was. */
-    replaced: { segmentId: string; node: TElement } | null;
+    replaced: {
+      segmentId: string;
+      node: TElement;
+      /** The segment's versions, which its text and the new one are among. */
+      versions: Regeneration;
+    } | null;
     /** What the generation writes is recorded as this. */
     origin: ChangeOrigin;
     /** Nothing more will be written as the generation's. */
     ended: () => void;
   };
 
+  /**
+   * What wrote the text in a segment about to be replaced, once its document's
+   * alternatives are loaded.
+   */
+  const alternativesOf = (
+    segmentId: string,
+  ): ResultAsync<AlternativeSource, GenerateError> =>
+    ResultAsync.fromSafePromise(getPassagesController(session).ready())
+      // Without a readable record it is still kept, only without its request.
+      .andThen(() => loadProvenance(segmentId).orElse(() => okAsync(null)))
+      .map((stored) => ({
+        kind: "rewrite",
+        ...(typeof stored?.data.model === "string"
+          ? { model: stored.data.model }
+          : {}),
+        ...(stored?.requestId ? { request: stored.requestId } : {}),
+      }));
+
   /** Puts a generating segment where `target` says. */
   function place(
     target: GenerationTarget,
     requestId: string,
+    earlier: AlternativeSource | null,
+    model: string | null,
   ): Result<Placement, GenerateError> {
     const segmentId = newId();
     let placement: SegmentPlacement;
+    let versions: Regeneration | null = null;
     if (target.kind === "replace") {
       const ready = readySegment(target.segmentId);
       if (ready.isErr()) return err(ready.error);
+      const kept = getPassagesController(session).regeneration(
+        target.segmentId,
+        earlier ?? { kind: "rewrite" },
+      );
+      if (kept.isErr())
+        return err({ kind: "alternatives_unavailable", error: kept.error });
+      versions = kept.value;
       placement = { kind: "replace", segmentId: target.segmentId };
     } else if (target.blockId === null) {
       placement = { kind: "insert", index: editor.children.length };
@@ -657,15 +709,25 @@ export function createGenerator(options: GeneratorOptions): Generator {
         segmentId: target.kind === "replace" ? target.segmentId : segmentId,
       });
     }
+    const replaced =
+      target.kind === "replace" && started.replaced && versions
+        ? { segmentId: target.segmentId, node: started.replaced, versions }
+        : null;
+    if (replaced) {
+      // Saved at once, so the text that left the page is never only in memory.
+      const annotations = replaced.versions.begin(segmentId, {
+        kind: "rewrite",
+        ...(model === null ? {} : { model }),
+        request: requestId,
+      });
+      void session.saveWith({ annotations }, origin);
+    }
     return ok({
       segmentId,
       generation: started.generation,
       origin,
       ended,
-      replaced:
-        target.kind === "replace" && started.replaced
-          ? { segmentId: target.segmentId, node: started.replaced }
-          : null,
+      replaced,
     });
   }
 
@@ -689,7 +751,64 @@ export function createGenerator(options: GeneratorOptions): Generator {
     /** An unexpected throw while showing text; ends the generation as failed. */
     let failure: unknown = null;
     let cancelRender: (() => void) | null = null;
+    /** Where the segment stands, for putting back the text it replaced. */
+    let stood = segmentPlace(editor, segmentId) ?? {
+      index: editor.children.length,
+      previous: null,
+      next: null,
+    };
     active.set({ segmentId, requestId, text });
+
+    const record = (
+      outcome: Provenance["outcome"],
+      error: string | null,
+      completion: {
+        model: string | null;
+        finishReason: string | null;
+      } | null = null,
+      tokens: TokenLogprob[] | null = logprobs,
+    ) => {
+      const at = now();
+      const made = provenanceRecord(
+        documentId,
+        segmentId,
+        {
+          version: PROVENANCE_VERSION,
+          requestId,
+          profile: request.profile,
+          endpoint: request.endpoint,
+          model:
+            completion?.model ??
+            (typeof request.body.model === "string"
+              ? request.body.model
+              : null),
+          sampler: samplerOf(request.body),
+          outcome,
+          finishReason: completion?.finishReason ?? null,
+          error,
+          text: shownText,
+          received: text,
+          logprobs: tokens,
+          startedAt,
+          finishedAt: at,
+        },
+        at,
+      );
+      written.set(segmentId, made);
+      return made;
+    };
+    // Whatever save first holds the segment holds its request too, so text
+    // cut off by a closed tab can still be traced and regenerated.
+    let noted = false;
+    const stopNoting = session.onSaving(() => {
+      if (noted) return null;
+      noted = true;
+      return record("interrupted", null);
+    });
+    const save = (annotations: readonly AnnotationRecord[]) => {
+      stopNoting();
+      return session.saveWith({ annotations }, origin);
+    };
 
     const render = () => {
       cancelRender = null;
@@ -714,6 +833,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
     };
     // The writer edited the segment: it was finished as shown; stop sending.
     generation.onStop = () => {
+      stood = segmentPlace(editor, segmentId) ?? stood;
       // Called before the edit lands: what follows is the writer's.
       session.mark();
       ended();
@@ -740,7 +860,9 @@ export function createGenerator(options: GeneratorOptions): Generator {
       kept: string | null,
       save: SaveStatus,
       error?: LlmError,
+      restored = false,
     ): GenerationResult => {
+      stopNoting();
       active.set(null);
       return {
         outcome,
@@ -748,6 +870,7 @@ export function createGenerator(options: GeneratorOptions): Generator {
         requestId,
         save,
         retargeted,
+        ...(restored ? { restored } : {}),
         ...(error ? { error } : {}),
       };
     };
@@ -763,38 +886,16 @@ export function createGenerator(options: GeneratorOptions): Generator {
       } catch {
         generation.abandon();
       }
-      const at = now();
       const completion = result.isOk() ? result.value : null;
-      const provenance: Provenance = {
-        version: PROVENANCE_VERSION,
-        requestId,
-        profile: request.profile,
-        endpoint: request.endpoint,
-        model:
-          completion?.model ??
-          (typeof request.body.model === "string" ? request.body.model : null),
-        sampler: samplerOf(request.body),
+      const provenance = record(
         outcome,
-        finishReason: completion?.finishReason ?? null,
         error,
-        text: shownText,
-        received: text,
-        logprobs: completion ? completion.logprobs : logprobs,
-        startedAt,
-        finishedAt: at,
-        replaces: replaced
-          ? { segmentId: replaced.segmentId, content: blocksOf(replaced.node) }
-          : null,
-      };
-      const records = [provenanceRecord(documentId, segmentId, provenance, at)];
-      if (replaced) {
-        const archive = await replacedArchive(replaced, segmentId, at);
-        if (archive) records.push(archive);
-      }
-      for (const record of records) written.set(record.id, record);
+        completion,
+        completion ? completion.logprobs : logprobs,
+      );
       // Whatever changed since the writer stopped it is the writer's.
       if (outcome === "stopped") session.mark();
-      const saving = session.saveWith({ annotations: records }, origin);
+      const saving = save([provenance]);
       ended();
       return done(outcome, segmentId, await saving, llmError);
     };
@@ -806,31 +907,36 @@ export function createGenerator(options: GeneratorOptions): Generator {
       );
 
     /**
-     * The writer deleted or undid the new segment. If it replaced one that is
-     * gone too, keep the replaced blocks in the old record.
+     * The writer deleted or undid the new segment. Undo and redo can bring it
+     * back, so its request is recorded. If they deleted it, the text it
+     * replaced goes back where it was.
      */
-    const removedByWriter = async (): Promise<GenerationResult> => {
+    const removedByWriter = (): Promise<GenerationResult> => {
       generation.abandon();
+      // Taking it out was the writer's.
+      session.mark();
       ended();
-      if (replaced && segmentIndex(editor, replaced.segmentId) === -1) {
-        const archive = await replacedArchive(replaced, null, now());
-        if (archive) {
-          written.set(archive.id, archive);
-          return done(
-            "cancelled",
-            null,
-            await session.saveWith({ annotations: [archive] }),
-          );
+      // With nothing streaming, an undo elsewhere may be writing the document.
+      return session.whenFree(async () => {
+        const records = [record("cancelled", null)];
+        const back =
+          replaced !== null && segmentIndex(editor, replaced.segmentId) === -1;
+        if (back) {
+          putBackSegment(editor, replaced.node, segmentId, stood);
+          records.push(...replaced.versions.putBack());
         }
-      }
-      return done("cancelled", null, session.status.get());
+        return done("cancelled", null, await save(records), undefined, back);
+      });
     };
 
     try {
       if (failure !== null) return await failed(failure);
       if (generation.state === "stopped") {
-        // The stopping edit may have removed the segment too.
-        return segmentIndex(editor, segmentId) === -1
+        // The stopping edit may have removed the segment too. Emptying one
+        // that stands in for earlier text is the same: that text comes back.
+        const at = segmentIndex(editor, segmentId);
+        const node = editor.children[at];
+        return !node || (replaced && NodeApi.string(node) === "")
           ? await removedByWriter()
           : await keep("stopped", null);
       }
@@ -856,36 +962,20 @@ export function createGenerator(options: GeneratorOptions): Generator {
         ended();
         generation.discard();
         // Its segment may have been saved, and is taken out again.
-        return done(outcome, null, await session.saveWith({}, origin), error);
+        const records = replaced ? replaced.versions.withdraw() : [];
+        if (noted) records.push(record(outcome, error?.message ?? null));
+        return done(
+          outcome,
+          null,
+          await save(records),
+          error,
+          replaced !== null,
+        );
       }
       return await keep(outcome, error ? error.message : null, error);
     } catch (cause) {
       return await failed(cause);
     }
-  }
-
-  /**
-   * The archived record of a replaced segment. `by` is its replacement, or
-   * null when the replacement wasn't kept; then the replaced blocks go in
-   * the archive, since no other record has them. Undefined when its record
-   * can't be read: the record is left as it is rather than overwritten.
-   */
-  async function replacedArchive(
-    replaced: { segmentId: string; node: TElement },
-    by: string | null,
-    at: number,
-  ): Promise<AnnotationRecord | undefined> {
-    const old = await loadProvenance(replaced.segmentId);
-    if (old.isErr()) return undefined;
-    const archive: Archive = {
-      reason: "replaced",
-      at,
-      by,
-      ...(by === null ? { content: blocksOf(replaced.node) } : {}),
-    };
-    return old.value
-      ? archiveRecord(old.value, archive)
-      : unrecordedArchive(documentId, replaced.segmentId, archive);
   }
 
   return {
@@ -928,41 +1018,31 @@ export function createGenerator(options: GeneratorOptions): Generator {
       controller?.abort();
     },
     accept(segmentId) {
-      if (session.readOnlyReason) {
-        return errAsync({
-          kind: "read_only",
-          documentId,
-          reason: session.readOnlyReason,
-        });
-      }
+      if (session.readOnly) return errAsync({ kind: "read_only", documentId });
       const ready = readySegment(segmentId);
       if (ready.isErr()) return errAsync(ready.error);
-      return loadProvenance(segmentId).andThen((stored) => {
-        // Checked again: the segment may have changed while loading.
-        const still = readySegment(segmentId);
-        if (still.isErr())
-          return errAsync<AcceptResult, GenerateError>(still.error);
-        session.mark();
-        const blocks = unwrapSegment(editor, segmentId) ?? [];
-        const at = now();
-        const annotations =
-          stored && !stored.archived
-            ? [archiveRecord(stored, { reason: "accepted", at, blocks })]
-            : [];
-        for (const record of annotations) written.set(record.id, record);
-        return ResultAsync.fromSafePromise(
-          session.saveWith(
-            { annotations, snapshot: "accepted_ai_change" },
-            {
-              who: "writer",
-              label: "acceptGeneration",
-              ...(stored?.requestId
-                ? { why: { request: stored.requestId } }
-                : {}),
-            },
-          ),
-        ).map((save) => ({ blocks, save }));
-      });
+      return loadProvenance(segmentId).andThen((stored) =>
+        whenFree(() => {
+          // Checked again: the segment may have changed while loading.
+          const still = readySegment(segmentId);
+          if (still.isErr())
+            return errAsync<AcceptResult, GenerateError>(still.error);
+          session.mark();
+          const blocks = unwrapSegment(editor, segmentId) ?? [];
+          return ResultAsync.fromSafePromise(
+            session.saveWith(
+              {},
+              {
+                who: "writer",
+                label: "acceptGeneration",
+                ...(stored?.requestId
+                  ? { why: { request: stored.requestId } }
+                  : {}),
+              },
+            ),
+          ).map((save) => ({ blocks, save }));
+        }),
+      );
     },
   };
 }

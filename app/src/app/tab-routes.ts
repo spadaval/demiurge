@@ -17,8 +17,6 @@ import {
 export const OVERVIEW_TAB = sheetTab("overview");
 export const INBOX_TAB = sheetTab("inbox");
 export const CLOSED_TOPICS_TAB = sheetTab("topics/closed");
-/** The Settings sheet. */
-export const SETTINGS_TAB = sheetTab("settings");
 /** The Trash sheet: removed writing, and Restore for each. */
 export const TRASH_TAB = sheetTab("trash");
 /** Folder IDs stay whole, including legacy slashes and colons. */
@@ -44,6 +42,24 @@ export const treeTab = (id: string) => sheetTab(`tree/${id}`);
 export function treeOfTab(tab: string): string | null {
   const name = sheetName(tab);
   return name?.startsWith("tree/") ? name.slice("tree/".length) : null;
+}
+/** The history of a document, or of one paragraph of it. */
+export const historyTab = (documentId: string, block?: string) =>
+  sheetTab(
+    `history/${[documentId, ...(block === undefined ? [] : [block])]
+      .map(encodeURIComponent)
+      .join("/")}`,
+  );
+export function historyOfTab(
+  tab: string,
+): { readonly documentId: string; readonly block?: string } | null {
+  const name = sheetName(tab);
+  if (!name?.startsWith("history/")) return null;
+  const [documentId = "", block] = name
+    .slice("history/".length)
+    .split("/")
+    .map(decodeURIComponent);
+  return { documentId, ...(block === undefined ? {} : { block }) };
 }
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
 /** The cross-story index of open topics (DESIGN.md, Talk pages). */
@@ -95,6 +111,15 @@ export function tabRoute(tab: string) {
   const treeId = treeOfTab(tab);
   if (treeId !== null)
     return { to: "/tree/$treeId", params: { treeId } } as const;
+  const history = historyOfTab(tab);
+  if (history !== null) {
+    const { documentId, block } = history;
+    return {
+      to: "/history/$documentId",
+      params: { documentId },
+      search: block === undefined ? {} : { block },
+    } as const;
+  }
   const at = worldTabAt(tab);
   if (at !== null) return { to: "/world", search: { at } } as const;
   const about = talkSubjectOfTab(tab);
@@ -109,7 +134,6 @@ export function tabRoute(tab: string) {
   if (tab === OPEN_TOPICS_TAB) return { to: "/topics" } as const;
   if (tab === INBOX_TAB) return { to: "/inbox" } as const;
   if (tab === CLOSED_TOPICS_TAB) return { to: "/topics/closed" } as const;
-  if (tab === SETTINGS_TAB) return { to: "/settings" } as const;
   if (tab === TRASH_TAB) return { to: "/trash" } as const;
   return { to: "/doc/$documentId", params: { documentId: tab } } as const;
 }
@@ -127,6 +151,7 @@ export function tabOfPath(
     readonly at?: unknown;
     readonly about?: unknown;
     readonly id?: unknown;
+    readonly block?: unknown;
   } = {},
 ): string | null {
   const [, first, second] = path.split("/").map(decodeURIComponent);
@@ -140,14 +165,17 @@ export function tabOfPath(
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
   if (first === "tree" && second) return treeTab(second);
+  if (first === "history" && second)
+    return historyTab(
+      second,
+      typeof search.block === "string" ? search.block : undefined,
+    );
   if (first === "inbox") return INBOX_TAB;
   if (first === "topics" && second === "closed") return CLOSED_TOPICS_TAB;
   if (first === "topics" && !second) return OPEN_TOPICS_TAB;
   if (first === "talk") {
     return talkTab(typeof search.about === "string" ? search.about : "world");
   }
-  // `/model` redirects to Settings; it is its tab too while it does.
-  if (first === "settings" || first === "model") return SETTINGS_TAB;
   if (first === "trash" && !second) return TRASH_TAB;
   if (first === "world") {
     return worldTab(typeof search.at === "string" ? search.at : WORLD_DEFAULT);
@@ -165,6 +193,7 @@ export const useActiveTab = (): string | null =>
           readonly at?: unknown;
           readonly about?: unknown;
           readonly id?: unknown;
+          readonly block?: unknown;
         },
       ),
   });

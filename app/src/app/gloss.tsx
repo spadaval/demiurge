@@ -45,6 +45,7 @@ import {
 import { sameTalkLayers, talkLayers, talkNotes } from "~/layers/talk";
 import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
+import { AgentMarks } from "./agent-mark-view";
 import { TalkAboutSelection, useShowTopic } from "./anchored-talk";
 import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
@@ -233,6 +234,7 @@ export function Sheet({
       <SegmentActionsContext value={segmentActions}>
         <div className="sheet" ref={sheetRef} {...layerAttributes}>
           <div className="sheet-head">{head}</div>
+          <AgentMarks documentId={documentId} />
           <Prose readOnly={readOnly} />
           <InlineGenerate documentId={documentId} readOnly={readOnly} />
           <TalkAboutSelection documentId={documentId} readOnly={readOnly} />

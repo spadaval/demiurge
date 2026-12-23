@@ -1,7 +1,19 @@
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { AiSegmentStatus } from "~/content/schema";
 import { ARIA_SHORTCUTS, shortcutLabel } from "./shortcuts";
 
+/** The results kept in one place, of which the segment shows one. */
+export interface SegmentVersions {
+  /** Which it is, counting from 1. */
+  readonly at: number;
+  readonly count: number;
+  /** Shows the one before (-1) or after (1). */
+  readonly onStep: (by: -1 | 1) => void;
+}
+
 export interface SegmentControlsProps {
+  /** Left out when there is only this one. */
+  readonly versions?: SegmentVersions | undefined;
   /** The segment's status: Stop while generating, Accept and Regenerate once ready. */
   readonly status: AiSegmentStatus;
   readonly onAccept: () => void;
@@ -20,6 +32,7 @@ export interface SegmentControlsProps {
  * `cancel`), set in its caption; so phrasing content (spans), not blocks.
  */
 export function SegmentControls({
+  versions,
   status,
   onAccept,
   onRegenerate,
@@ -42,6 +55,9 @@ export function SegmentControls({
         </button>
       ) : (
         <>
+          {versions && (
+            <VersionSwitch {...versions} disabled={disabled} why={why} />
+          )}
           {onShowRequest && (
             <button
               type="button"
@@ -71,6 +87,47 @@ export function SegmentControls({
           </button>
         </>
       )}
+    </span>
+  );
+}
+
+/** The same switch as a story tree's, so going back works alike in both. */
+function VersionSwitch({
+  at,
+  count,
+  onStep,
+  disabled,
+  why,
+}: SegmentVersions & { disabled: boolean; why: string | undefined }) {
+  const step = (by: -1 | 1) => {
+    const end = at + by < 1 || at + by > count;
+    return {
+      type: "button" as const,
+      disabled,
+      title: why,
+      // Not disabled, so that focus stays on it at either end.
+      "aria-disabled": end || undefined,
+      onClick: () => {
+        if (!end) onStep(by);
+      },
+    };
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: two buttons and their count, not a form's fieldset
+    <span
+      className="ai-segment-versions"
+      role="group"
+      aria-label="Other versions"
+    >
+      <button {...step(-1)} aria-label="Previous version">
+        <ChevronLeft size={16} aria-hidden="true" />
+      </button>
+      <span>
+        Version {at} of {count}
+      </span>
+      <button {...step(1)} aria-label="Next version">
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
     </span>
   );
 }

@@ -239,6 +239,7 @@ function callSuspects(call: TraceCall): SuspectData[] {
     const stale = result.warnings.stale;
     return stale?.kind === "suspects" ? stale.suspects : [];
   }
+  if (result.kind !== "query") return [];
   if (result.tool !== "trace" || !Array.isArray(result.data)) return [];
   return result.data.flatMap((datum) => {
     const suspect = suspectOf(datum);
@@ -417,6 +418,25 @@ export function callNamed(call: TraceCall): Named[] {
     );
   }
   const { result } = call.state;
+  if (result.ok && result.kind === "prose") {
+    const { of, documentId, blocks } = result;
+    const target = parseRef(of);
+    const scene = target.isOk() && target.value.kind === "scene";
+    const references: Reference[] = scene
+      ? blocks.map(({ id, text }) => ({
+          kind: "prose",
+          scene: target.value.id,
+          documentId,
+          blockId: id,
+          text,
+        }))
+      : [{ kind: "record", ref: of }];
+    for (const reference of references)
+      add(
+        { kind: "reference", reference, removed: false },
+        referenceKey(reference),
+      );
+  }
   if (result.ok && result.kind === "query" && result.tool !== "trace") {
     for (const ref of dataRefs(result.data)) {
       add(

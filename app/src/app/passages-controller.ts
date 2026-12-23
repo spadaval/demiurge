@@ -33,6 +33,7 @@ import {
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
+import { copiedProvenance } from "~/generate/provenance";
 import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
 import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
@@ -49,18 +50,25 @@ import {
   type BranchesData,
   type BranchScope,
   beatsAnnotationId,
+  blockRun,
   branchesAnnotationId,
+  branchOfSegment,
   checkPassageOrder,
   cloneBlocksWithFreshIds,
   EMPTY_BEATS,
   EMPTY_BRANCHES,
+  editedReading,
+  hasOriginal,
   type InlineBranchScope,
   type InlineBranchVersion,
   inlineContext,
+  inlineRun,
   inlinesText,
   isBeatPermutation,
   isTextTopBlock,
+  makeVersionId,
   moveInlineScope,
+  nextAlternativeLabel,
   normalizeInlines,
   PASSAGE_BEATS_KIND,
   PASSAGE_BRANCHES_KIND,
@@ -126,6 +134,8 @@ export interface OfferRewriteOptions {
   readonly model?: string;
   /** Optional instruction/prompt summary that produced the rewrite. */
   readonly prompt?: string;
+  /** The stored request that produced the rewrite. */
+  readonly request?: string;
   /** Whether to immediately switch the live prose to the rewrite (default: `false`). */
   readonly activate?: boolean;
 }
@@ -198,6 +208,23 @@ export interface PassagesState {
   readonly revision: number;
 }
 
+/**
+ * One regeneration of an AI segment: the text on the page becomes one version
+ * and the new text another, in the same place. Every method answers with the
+ * records to save together with the document's change.
+ */
+export interface Regeneration {
+  /** Call once the new segment has taken the old one's place. */
+  begin(segmentId: string, source: AlternativeSource): AnnotationRecord[];
+  /** The editor is as it was before, and no result is kept. */
+  withdraw(): AnnotationRecord[];
+  /**
+   * The writer deleted the new text and the old one was put back, as the
+   * editor's last undo step. Undoing that step brings the result back.
+   */
+  putBack(): AnnotationRecord[];
+}
+
 export interface PassagesController {
   readonly session: DocumentSession;
   readonly state: Store<PassagesState>;
@@ -268,6 +295,15 @@ export interface PassagesController {
   offerRewrite(
     options: OfferRewriteOptions,
   ): ResultAsync<OfferRewriteResult, PassageError>;
+  /**
+   * Gets ready to regenerate AI segment `segmentId`, whose text `source`
+   * wrote. Call after `ready`, and `begin` in the same tick. An error means
+   * the text there couldn't be kept, so nothing may replace it.
+   */
+  regeneration(
+    segmentId: string,
+    source: AlternativeSource,
+  ): Result<Regeneration, PassageError>;
   focusBlock(blockId: string): void;
 }
 
@@ -307,7 +343,7 @@ const command = (label: string): ChangeOrigin => ({ who: "writer", label });
 const makeBlockId = () => nanoid(10);
 const makeBeatId = () => `beat_${nanoid(10)}`;
 const makeBranchId = () => `branch_${nanoid(10)}`;
-const makeVersionId = () => `ver_${nanoid(10)}`;
+
 const fail = (error: PassageError): ResultAsync<never, PassageError> =>
   errAsync(error);
 const done = (): ResultAsync<void, PassageError> =>
@@ -414,19 +450,12 @@ function readSelectionTarget(session: DocumentSession): SelectionTarget | null {
   return { kind: "blocks", blockIds: [start.blockId], collapsed: false };
 }
 
-function nextAlternativeLabel(
-  versions: readonly { readonly isOriginal: boolean }[],
-  requested?: string,
-  source?: AlternativeSource,
-): string {
-  if (requested !== undefined && requested.trim() !== "") {
-    return requested.trim();
-  }
-  if (source?.kind === "rewrite") {
-    return source.model ? `AI rewrite · ${source.model}` : "AI rewrite";
-  }
-  const nonOriginalCount = versions.filter((v) => !v.isOriginal).length;
-  return `Alternative ${nonOriginalCount + 1}`;
+/** One more than the highest "Version n", or than how many there are. */
+function nextVersionLabel(versions: readonly { readonly label: string }[]) {
+  const highest = versions.map(({ label }) =>
+    Number(/^Version (\d+)$/.exec(label)?.[1] ?? 0),
+  );
+  return `Version ${Math.max(versions.length, ...highest) + 1}`;
 }
 
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
@@ -439,14 +468,8 @@ function isBranchScope(value: unknown): value is BranchScope {
   return record.kind === "blocks" || record.kind === "inline";
 }
 
-/** The replaced run must be exactly the set of blocks the writer chose.
- * Reject missing or separated IDs even when both endpoints still exist. */
-function blockRun(blocks: readonly TopBlock[], ids: readonly string[]) {
-  const start = blocks.findIndex((b) => b.id === ids[0]);
-  if (start < 0 || ids.some((id, i) => blocks[start + i]?.id !== id))
-    return null;
-  return { start, blocks: blocks.slice(start, start + ids.length) };
-}
+const isGenerating = (block: TopBlock) =>
+  block.type === "ai_segment" && block.status === "generating";
 const separated: PassageError = {
   kind: "anchor_not_found",
   reason:
@@ -457,61 +480,6 @@ const spanMissing: PassageError = {
   reason:
     "Could not identify the original selection in its paragraph. No text was replaced.",
 };
-
-function inlineRun(
-  blocks: readonly TopBlock[],
-  branch: Extract<PassageBranch, { kind: "inline" }>,
-  expected?: string,
-) {
-  const block = blocks.find((b) => b.id === branch.scope.blockId);
-  const current = branch.versions.find((v) => v.id === branch.activeVersionId);
-  if (!block || !isTextTopBlock(block) || !current) return null;
-  const span = resolveInlineSpan(
-    inlinesText(block.children),
-    expected ?? inlinesText(current.inlines),
-    branch.scope,
-  );
-  return span
-    ? {
-        ...span,
-        block,
-        inlines: sliceInlines(block.children, span.start, span.end),
-      }
-    : null;
-}
-
-/** Preserve the frozen first reading. Typing into it starts an editable
- * revision. Subsequent edits follow that revision, even after reopening. */
-function editedReading<T extends BlockBranchVersion | InlineBranchVersion>(
-  versions: readonly T[],
-  active: T,
-  revised: T,
-  now: number,
-) {
-  if (!active.isOriginal)
-    return {
-      versions: versions.map((v) =>
-        v === active ? { ...revised, updatedAt: now } : v,
-      ),
-      activeVersionId: active.id,
-    };
-  const id = makeVersionId();
-  return {
-    versions: [
-      ...versions,
-      {
-        ...revised,
-        id,
-        label: nextAlternativeLabel(versions),
-        isOriginal: false,
-        source: { kind: "writer" as const },
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    activeVersionId: id,
-  };
-}
 
 /** When the two sides of a merge both belong to the branch, they
  * become one block. If only the left belongs, the missing right ID fences
@@ -528,6 +496,11 @@ function moveBlockBoundary(
       ? ids.filter((id) => id !== change.blockId)
       : ids;
   }
+  if (change.kind === "lift")
+    // Its emptied container goes next, as any blank does.
+    return ids.flatMap((id) =>
+      id === change.container ? [change.blockId, id] : [id],
+    );
   const { whole, left, right } = change;
   const index = ids.indexOf(change.kind === "split" ? whole.id : left.id);
   if (index === -1) return ids;
@@ -543,6 +516,26 @@ function moveBlockBoundary(
   return next;
 }
 
+/** `scope` with `next` where it covers all of `previous`, a run of blocks. */
+function replaceRun(
+  scope: BlockBranchScope,
+  previous: readonly string[],
+  next: readonly string[],
+): BlockBranchScope {
+  const { blockIds } = scope;
+  const at = blockIds.indexOf(previous[0] ?? "");
+  if (at === -1 || !previous.every((id, i) => blockIds[at + i] === id))
+    return scope;
+  return {
+    ...scope,
+    blockIds: [
+      ...blockIds.slice(0, at),
+      ...next,
+      ...blockIds.slice(at + previous.length),
+    ],
+  };
+}
+
 /** Move the range only if every selected character remains in one
  * paragraph. A split through a word must not retarget it to a fragment. */
 function moveInlineBoundary(
@@ -550,7 +543,7 @@ function moveInlineBoundary(
   text: string,
   change: BoundaryChange,
 ): InlineBranchScope {
-  if (change.kind === "remove_empty") return scope;
+  if (change.kind === "remove_empty" || change.kind === "lift") return scope;
   const { whole, left, right } = change;
   const source =
     change.kind === "split" ? whole : scope.blockId === left.id ? left : right;
@@ -582,11 +575,36 @@ function moveInlineBoundary(
   };
 }
 
+const stillGenerating: PassageError = {
+  kind: "generating",
+  reason: "Text is still being generated here. Stop it first.",
+};
+
 const mixedBeats: PassageError = {
   kind: "invalid_order",
   reason:
     "This selection spans different beat assignments. Keep the same paragraph count or branch one beat at a time.",
 };
+
+/** `branch` without a version, or null when that leaves nothing to choose. */
+function withoutVersion(
+  branch: PassageBranch,
+  versionId: string,
+): PassageBranch | null {
+  const keep = <T extends PassageBranch["versions"][number]>(
+    versions: readonly T[],
+  ) => versions.filter((v) => v.id !== versionId);
+  const next: PassageBranch =
+    branch.kind === "blocks"
+      ? { ...branch, versions: keep(branch.versions) }
+      : { ...branch, versions: keep(branch.versions) };
+  const first = next.versions[0];
+  if (!first || (!hasOriginal(branch) && next.versions.length === 1))
+    return null;
+  return branch.originalVersionId === versionId
+    ? { ...next, originalVersionId: first.id }
+    : next;
+}
 
 // ------------------------------------------------------------------ Controller
 
@@ -646,6 +664,8 @@ function createPassagesController(
         if (
           !current ||
           !run ||
+          // Read once it has ended: until then the page itself holds it.
+          run.blocks.some(isGenerating) ||
           JSON.stringify(current.blocks) === JSON.stringify(run.blocks)
         )
           return branch;
@@ -823,6 +843,7 @@ function createPassagesController(
     }
     if (annotations.length === 0) return ok(undefined);
     const saveStatus = await session.saveWith({ annotations }, origin);
+    if (copies.size > 0) await linkCopies(origin);
     if (saveStatus.kind === "failed") {
       return err({
         kind: "storage",
@@ -840,6 +861,43 @@ function createPassagesController(
     }
     return ok(undefined);
   };
+
+  /** Copies of AI text whose request isn't stored under their ID yet. */
+  const copies = new Map<string, string>();
+  const copyBlocks = (blocks: readonly TopBlock[]) =>
+    cloneBlocksWithFreshIds(blocks, makeBlockId, (old) => {
+      const id = makeBlockId();
+      copies.set(id, old);
+      return id;
+    });
+  /** A copy of AI text was written by the same request as the text itself. */
+  const linkCopies = async (origin?: ChangeOrigin) => {
+    const pending = [...copies];
+    copies.clear();
+    const annotations: AnnotationRecord[] = [];
+    for (const [id, old] of pending) {
+      const found = await session.connection.run((storage) =>
+        storage.annotations.load(old),
+      );
+      // Text with no record has no request to link.
+      const copy = found.isOk()
+        ? copiedProvenance(found.value, id, session.now())
+        : null;
+      if (copy) annotations.push(copy);
+      else if (found.isErr() && found.error.kind !== "not_found")
+        copies.set(id, old);
+    }
+    if (annotations.length > 0) await session.saveWith({ annotations }, origin);
+  };
+
+  const generatingIn = (branch: PassageBranch) =>
+    branch.kind === "blocks" &&
+    session.editor.children.some(
+      (node) =>
+        node.type === "ai_segment" &&
+        node.status === "generating" &&
+        branch.scope.blockIds.includes(String(node.id)),
+    );
 
   const scheduleAutoPersist = (flags: {
     readonly beats?: boolean;
@@ -947,6 +1005,56 @@ function createPassagesController(
   }[];
   const scopeSnapshots = new WeakMap<object, ScopeSnapshot>();
 
+  // A regeneration that came to nothing leaves no undo step, but steps taken
+  // while it ran saved scopes that name its segment. That segment never
+  // returns, so its ID stands for the one that took its place again.
+  const withdrawn = new Map<string, string>();
+  const replayable = <T extends BranchScope>(scope: T): T =>
+    scope.kind === "blocks" && scope.blockIds.some((id) => withdrawn.has(id))
+      ? {
+          ...scope,
+          blockIds: scope.blockIds.map((id) => withdrawn.get(id) ?? id),
+        }
+      : scope;
+
+  // A version deleted while it was on the page went by a switch, which is an
+  // undo step. Undoing it shows that text again, so its choice comes back too.
+  const discarded = new Map<string, PassageBranch>();
+  const bringBackDiscarded = (branchId: string, versionId: string) => {
+    const before = discarded.get(`${branchId}/${versionId}`);
+    if (!before) return;
+    const branch = branchesData.branches.find((b) => b.id === branchId);
+    let branches: readonly PassageBranch[];
+    if (!branch) branches = [...branchesData.branches, before];
+    else if (branch.versions.some((v) => v.id === versionId)) return;
+    else if (branch.kind === "blocks" && before.kind === "blocks")
+      branches = branchesData.branches.map((b) =>
+        b === branch
+          ? {
+              ...branch,
+              versions: [
+                ...branch.versions,
+                ...before.versions.filter((v) => v.id === versionId),
+              ],
+            }
+          : b,
+      );
+    else if (branch.kind === "inline" && before.kind === "inline")
+      branches = branchesData.branches.map((b) =>
+        b === branch
+          ? {
+              ...branch,
+              versions: [
+                ...branch.versions,
+                ...before.versions.filter((v) => v.id === versionId),
+              ],
+            }
+          : b,
+      );
+    else return;
+    branchesData = { ...branchesData, branches };
+  };
+
   // Register PassagePlugin hooks on this session's editor.
   const passageOptions: { hooks: PassageHooks } = {
     hooks: {
@@ -976,7 +1084,7 @@ function createPassagesController(
           const entry = saved.find((item) => item.id === branch.id);
           if (!entry) return branch;
           if (branch.kind === "blocks" && entry.scope.kind === "blocks")
-            return { ...branch, scope: entry.scope };
+            return { ...branch, scope: replayable(entry.scope) };
           if (branch.kind === "inline" && entry.scope.kind === "inline") {
             if (entry.text !== undefined) tracked.set(branch.id, entry.text);
             return { ...branch, scope: entry.scope };
@@ -1054,17 +1162,29 @@ function createPassagesController(
           return;
         }
 
+        if (transition.kind === "result") {
+          transition.replay(direction);
+          return;
+        }
+
         if (transition.kind === "branch_switch") {
           if (unreadableBranches !== undefined) return;
+          bringBackDiscarded(
+            transition.branchId,
+            direction === "undo"
+              ? transition.beforeVersionId
+              : transition.afterVersionId,
+          );
           const targetVersionId =
             direction === "undo"
               ? transition.beforeVersionId
               : transition.afterVersionId;
-          const targetScope =
+          const savedScope =
             direction === "undo"
               ? transition.beforeScope
               : transition.afterScope;
-          if (!isBranchScope(targetScope)) return;
+          if (!isBranchScope(savedScope)) return;
+          const targetScope = replayable(savedScope);
           const label =
             direction === "undo"
               ? transition.beforeLabel
@@ -1081,12 +1201,20 @@ function createPassagesController(
               const adjacent = transition.neighbours?.find(
                 (n) => n.id === branch.id,
               );
-              if (!adjacent || branch.kind !== "inline") return branch;
+              if (!adjacent) return branch;
               const scope =
                 direction === "undo" ? adjacent.before : adjacent.after;
-              if (!isBranchScope(scope) || scope.kind !== "inline")
-                return branch;
-              return { ...branch, scope };
+              if (!isBranchScope(scope)) return branch;
+              // Theirs moves even if the switched branch was closed since.
+              if (branch.kind === "blocks" && scope.kind === "blocks") {
+                updated = true;
+                return { ...branch, scope: replayable(scope) };
+              }
+              if (branch.kind === "inline" && scope.kind === "inline") {
+                updated = true;
+                return { ...branch, scope };
+              }
+              return branch;
             }
             if (!branch.versions.some((v) => v.id === targetVersionId)) {
               return branch;
@@ -1271,7 +1399,41 @@ function createPassagesController(
     stopReadings();
     stopAnchors();
     stopPreparing();
+    stopOutside();
   });
+
+  const stopOutside = session.onOutsideWrite(({ annotations, removed }) => {
+    const beats = annotations.find((r) => r.kind === PASSAGE_BEATS_KIND);
+    const branches = annotations.find((r) => r.kind === PASSAGE_BRANCHES_KIND);
+    tracked.clear();
+    if (beats || removed.includes(beatsAnnotationId(session.documentId))) {
+      const read = beats ? parseBeatsRecord(beats) : ok(EMPTY_BEATS);
+      hasBeatsRecord = beats !== undefined && read.isOk();
+      beatsData = read.unwrapOr(EMPTY_BEATS);
+      unreadableBeats = read.isErr() ? read.error : undefined;
+      pendingDirtyBeats = false;
+    }
+    if (
+      branches ||
+      removed.includes(branchesAnnotationId(session.documentId))
+    ) {
+      const read = branches
+        ? parseBranchesRecord(branches)
+        : ok(EMPTY_BRANCHES);
+      hasBranchesRecord = branches !== undefined && read.isOk();
+      branchesData = read.unwrapOr(EMPTY_BRANCHES);
+      unreadableBranches = read.isErr() ? read.error : undefined;
+      pendingDirtyBranches = false;
+      readingsDirty = false;
+      lastReadTree = undefined;
+    }
+    emit();
+  });
+  /** Runs a command once the records are read and nothing holds the document. */
+  const whenReady = <T>(
+    work: () => ResultAsync<T, PassageError>,
+  ): ResultAsync<T, PassageError> =>
+    new ResultAsync(initialLoad.then(() => session.whenFree(work)));
 
   const guardWritable = (
     check: "beats" | "branches" | "both",
@@ -1303,7 +1465,7 @@ function createPassagesController(
     input: BeatInput,
     anchorBlockIds?: readonly string[],
   ): ResultAsync<Beat, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       const name = input.name.trim();
@@ -1349,7 +1511,7 @@ function createPassagesController(
     beatId: string,
     patch: BeatPatch,
   ): ResultAsync<Beat, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       const existing = beatsData.beats.find((b) => b.id === beatId);
@@ -1389,7 +1551,7 @@ function createPassagesController(
     });
 
   const deleteBeat = (beatId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (!beatsData.beats.some((b) => b.id === beatId)) {
@@ -1415,7 +1577,7 @@ function createPassagesController(
     beatId: string | null,
     origin = command("anchorBlocks"),
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (beatId !== null && !beatsData.beats.some((b) => b.id === beatId)) {
@@ -1463,7 +1625,7 @@ function createPassagesController(
   const reorderBeats = (
     newOrder: readonly string[],
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("beats");
       if (blocked) return fail(blocked);
       if (!isBeatPermutation(beatsData.beats, newOrder)) {
@@ -1523,7 +1685,7 @@ function createPassagesController(
     beatId: string,
     direction: "up" | "down",
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const index = beatsData.beats.findIndex((b) => b.id === beatId);
       if (index === -1) {
         return fail({ kind: "not_found", entity: "beat", id: beatId });
@@ -1542,9 +1704,7 @@ function createPassagesController(
     });
 
   const repairOrder = (): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() =>
-      reorderBeats(beatsData.beats.map((b) => b.id)),
-    );
+    whenReady(() => reorderBeats(beatsData.beats.map((b) => b.id)));
 
   // ------------------------------------------------------------------ Branching internals
 
@@ -1616,6 +1776,20 @@ function createPassagesController(
         : {}),
     };
 
+    // Passages around this one go on holding what is there.
+    const neighbours = branchesData.branches.flatMap((b) => {
+      if (b.id === branch.id || b.kind !== "blocks") return [];
+      const after = replaceRun(b.scope, branch.scope.blockIds, insertedIds);
+      return after === b.scope ? [] : [{ id: b.id, before: b.scope, after }];
+    });
+    branchesData = {
+      ...branchesData,
+      branches: branchesData.branches.map((b) => {
+        const moved = neighbours.find(({ id }) => id === b.id);
+        return moved && b.kind === "blocks" ? { ...b, scope: moved.after } : b;
+      }),
+    };
+
     // Keep target version's stored blocks aligned with the live inserted IDs if
     // BlockIdPlugin minted fresh IDs due to a collision.
     const insertedLiveBlocks = readLiveBlocks(session).slice(
@@ -1630,6 +1804,7 @@ function createPassagesController(
     });
 
     tagLastUndoBatch(session.editor, {
+      neighbours,
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
@@ -1777,7 +1952,7 @@ function createPassagesController(
     versionId: string,
     origin: ChangeOrigin,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -1785,6 +1960,7 @@ function createPassagesController(
         return fail({ kind: "not_found", entity: "branch", id: branchId });
       }
       if (branch.activeVersionId === versionId) return done();
+      if (generatingIn(branch)) return fail(stillGenerating);
 
       let anchorsChanged = false;
       let updatedBranch: PassageBranch;
@@ -1844,7 +2020,7 @@ function createPassagesController(
     switchTo(branchId, versionId, command("switchAlternative"));
 
   const restoreOriginal = (branchId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const branch = branchesData.branches.find((b) => b.id === branchId);
       if (!branch) {
         return fail({ kind: "not_found", entity: "branch", id: branchId });
@@ -1856,7 +2032,7 @@ function createPassagesController(
     branchId: string,
     options: AddAlternativeOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -1868,6 +2044,7 @@ function createPassagesController(
       if (!branch) {
         return fail({ kind: "not_found", entity: "branch", id: branchId });
       }
+      if (generatingIn(branch)) return fail(stillGenerating);
       const now = session.now();
       const source: AlternativeSource = options.source ?? { kind: "writer" };
       const label = nextAlternativeLabel(
@@ -1882,10 +2059,10 @@ function createPassagesController(
         if (!run) return fail(separated);
         const blocks: TopBlock[] =
           options.blocks !== undefined && options.blocks.length > 0
-            ? cloneBlocksWithFreshIds(options.blocks, makeBlockId)
+            ? copyBlocks(options.blocks)
             : options.text !== undefined
               ? parseTextToBlocks(options.text, makeBlockId)
-              : cloneBlocksWithFreshIds(run.blocks, makeBlockId);
+              : copyBlocks(run.blocks);
 
         const assignments = mapDraft(
           liveAssignments(branch.scope.blockIds),
@@ -1985,7 +2162,7 @@ function createPassagesController(
     blockIds: readonly string[],
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -2009,6 +2186,7 @@ function createPassagesController(
         !blockRun(liveBlocks, orderedIds)
       )
         return fail(separated);
+      if (matched.some(isGenerating)) return fail(stillGenerating);
 
       // Reuse existing branch if one already covers these exact live blocks.
       const existing = branchesData.branches.find(
@@ -2045,10 +2223,10 @@ function createPassagesController(
       };
       const altBlocks: TopBlock[] =
         options.blocks !== undefined && options.blocks.length > 0
-          ? cloneBlocksWithFreshIds(options.blocks, makeBlockId)
+          ? copyBlocks(options.blocks)
           : options.text !== undefined
             ? parseTextToBlocks(options.text, makeBlockId)
-            : cloneBlocksWithFreshIds(matched, makeBlockId);
+            : copyBlocks(matched);
       const assignments = mapDraft(
         liveAssignments(orderedIds),
         altBlocks.length,
@@ -2123,7 +2301,7 @@ function createPassagesController(
     endOffset: number,
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (options.valid && !options.valid())
         return fail({
           kind: "empty_target",
@@ -2269,7 +2447,7 @@ function createPassagesController(
   const branchSelection = (
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const sel = readSelectionTarget(session) ?? lastSelection;
       if (!sel) {
         const firstId = liveTopBlockIds(session)[0];
@@ -2296,7 +2474,7 @@ function createPassagesController(
     beatId: string,
     options: CreateBranchOptions = {},
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const beat = beatsData.beats.find((b) => b.id === beatId);
       if (!beat) {
         return fail({ kind: "not_found", entity: "beat", id: beatId });
@@ -2318,7 +2496,7 @@ function createPassagesController(
     versionId: string,
     input: UpdateAlternativeInput,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -2329,6 +2507,7 @@ function createPassagesController(
       if (!version) {
         return fail({ kind: "not_found", entity: "version", id: versionId });
       }
+      if (generatingIn(branch)) return fail(stillGenerating);
       if (version.isOriginal) {
         return fail({
           kind: "original_protected",
@@ -2374,7 +2553,12 @@ function createPassagesController(
         ) {
           const applied = applyBlockSwitch(branch, {
             ...updatedVersion,
-            blocks: cloneBlocksWithFreshIds(nextBlocks, makeBlockId),
+            // AI text the writer edits here is still that request's.
+            blocks: cloneBlocksWithFreshIds(
+              nextBlocks,
+              makeBlockId,
+              (id) => id,
+            ),
           });
           if (applied.isErr()) return fail(applied.error);
           nextScope = applied.value.nextScope;
@@ -2456,7 +2640,7 @@ function createPassagesController(
     branchId: string,
     versionId: string,
   ): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const branch = branchesData.branches.find((b) => b.id === branchId);
@@ -2467,6 +2651,7 @@ function createPassagesController(
       if (!version) {
         return fail({ kind: "not_found", entity: "version", id: versionId });
       }
+      if (generatingIn(branch)) return fail(stillGenerating);
       if (version.isOriginal) {
         return fail({
           kind: "original_protected",
@@ -2479,31 +2664,25 @@ function createPassagesController(
         ...command("deleteAlternative"),
         change: newChangeId(),
       };
+      const at = branch.versions.indexOf(version as never);
+      const instead = hasOriginal(branch)
+        ? branch.originalVersionId
+        : (branch.versions[at - 1] ?? branch.versions[at + 1])?.id;
+      const shown = branch.activeVersionId === versionId;
       const restoreFirst =
-        branch.activeVersionId === versionId
-          ? switchTo(branchId, branch.originalVersionId, origin)
+        shown && instead !== undefined
+          ? switchTo(branchId, instead, origin)
           : okAsync<void, PassageError>(undefined);
 
       return restoreFirst.andThen(() => {
         const current = branchesData.branches.find((b) => b.id === branchId);
         if (!current) return done();
-        const now = session.now();
-        const updated: PassageBranch =
-          current.kind === "blocks"
-            ? {
-                ...current,
-                versions: current.versions.filter((v) => v.id !== versionId),
-                updatedAt: now,
-              }
-            : {
-                ...current,
-                versions: current.versions.filter((v) => v.id !== versionId),
-                updatedAt: now,
-              };
+        if (shown) discarded.set(`${branchId}/${versionId}`, current);
+        const updated = withoutVersion(current, versionId);
         branchesData = {
           ...branchesData,
-          branches: branchesData.branches.map((b) =>
-            b.id === branchId ? updated : b,
+          branches: branchesData.branches.flatMap((b) =>
+            b.id !== branchId ? [b] : updated ? [updated] : [],
           ),
         };
         emit();
@@ -2514,12 +2693,14 @@ function createPassagesController(
     });
 
   const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
-      if (!branchesData.branches.some((b) => b.id === branchId)) {
+      const branch = branchesData.branches.find((b) => b.id === branchId);
+      if (!branch) {
         return fail({ kind: "not_found", entity: "branch", id: branchId });
       }
+      if (generatingIn(branch)) return fail(stillGenerating);
       branchesData = {
         ...branchesData,
         branches: branchesData.branches.filter((b) => b.id !== branchId),
@@ -2533,13 +2714,14 @@ function createPassagesController(
   const offerRewrite = (
     options: OfferRewriteOptions,
   ): ResultAsync<OfferRewriteResult, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       const blocked = guardWritable("branches");
       if (blocked) return fail(blocked);
       const source: AlternativeSource = {
         kind: "rewrite",
         ...(options.model !== undefined ? { model: options.model } : {}),
         ...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
+        ...(options.request !== undefined ? { request: options.request } : {}),
       };
       const shared = {
         ...(options.valid ? { valid: options.valid } : {}),
@@ -2570,8 +2752,217 @@ function createPassagesController(
       }
     });
 
+  /** The records as they are now, to save with the document's next step. */
+  const takeRecords = (): AnnotationRecord[] => {
+    const now = session.now();
+    const records = [
+      serializeBranchesRecord(session.documentId, branchesData, now),
+      // The new segment took the old one's beat as it was put in.
+      ...(pendingDirtyBeats && unreadableBeats === undefined
+        ? [serializeBeatsRecord(session.documentId, beatsData, now)]
+        : []),
+    ];
+    hasBranchesRecord = true;
+    pendingDirtyBranches = false;
+    pendingDirtyBeats = false;
+    readingsDirty = false;
+    return records;
+  };
+
+  const regeneration = (
+    segmentId: string,
+    source: AlternativeSource,
+  ): Result<Regeneration, PassageError> => {
+    const blocked = guardWritable("branches");
+    if (blocked) return err(blocked);
+    const old = readLiveBlocks(session).find((b) => b.id === segmentId);
+    if (!old) return err({ kind: "not_found", entity: "block", id: segmentId });
+    const assignments = liveAssignments([segmentId]);
+    const known = branchOfSegment(branchesData.branches, segmentId);
+    const branchId = known?.id ?? makeBranchId();
+    const versionId = makeVersionId();
+    const now = session.now();
+    /** The text on the page, as the version it is or becomes. */
+    const earlier: BlockBranchVersion = {
+      ...(known?.versions.find((v) => v.id === known.activeVersionId) ?? {
+        id: makeVersionId(),
+        label: "Version 1",
+        isOriginal: false,
+        blocks: [old],
+        source,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      assignments,
+    };
+    /** The result while undo has it out, with its branch if that went too. */
+    let out: {
+      version: BlockBranchVersion;
+      branch: PassageBranch | null;
+    } | null = null;
+    let resultId = "";
+
+    /** Other passages that hold the segment go on holding what is there. */
+    const inOthers = (from: string, to: string) =>
+      branchesData.branches.map(
+        (b): PassageBranch =>
+          b.kind === "blocks" &&
+          b.id !== branchId &&
+          b.scope.blockIds.includes(from)
+            ? {
+                ...b,
+                scope: {
+                  ...b.scope,
+                  blockIds: b.scope.blockIds.map((id) =>
+                    id === from ? to : id,
+                  ),
+                },
+              }
+            : b,
+      );
+    const set = (branches: readonly PassageBranch[]) => {
+      branchesData = { ...branchesData, branches };
+      lastReadTree = undefined;
+      refreshReadings();
+      emit();
+    };
+    const mine = () =>
+      branchesData.branches.find(
+        (b): b is Extract<PassageBranch, { kind: "blocks" }> =>
+          b.id === branchId && b.kind === "blocks",
+      );
+    const takeOut = () => {
+      const branch = mine();
+      const version = branch?.versions.find((v) => v.id === versionId);
+      const others = inOthers(resultId, segmentId);
+      // The writer closed it or discarded the result: only the text goes.
+      if (!branch || !version) return set(others);
+      const rest = branch.versions.filter((v) => v.id !== versionId);
+      const versions = rest.some((v) => v.id === earlier.id)
+        ? rest
+        : [earlier, ...rest];
+      const closes = !hasOriginal(branch) && versions.length === 1;
+      out = { version, branch: closes ? branch : null };
+      set(
+        others.flatMap((b): PassageBranch[] =>
+          b !== branch
+            ? [b]
+            : closes
+              ? []
+              : [
+                  {
+                    ...branch,
+                    scope: { ...branch.scope, blockIds: [segmentId] },
+                    originalVersionId: versions.some(
+                      (v) => v.id === branch.originalVersionId,
+                    )
+                      ? branch.originalVersionId
+                      : earlier.id,
+                    activeVersionId: earlier.id,
+                    versions,
+                  },
+                ],
+        ),
+      );
+    };
+    const bringBack = () => {
+      const others = inOthers(segmentId, resultId);
+      const branch = mine();
+      if (!out) return set(others);
+      const { version, branch: closed } = out;
+      out = null;
+      if (!branch) return set(closed ? [...others, closed] : others);
+      set(
+        others.map((b) =>
+          b !== branch
+            ? b
+            : {
+                ...branch,
+                scope: { ...branch.scope, blockIds: [resultId] },
+                activeVersionId: version.id,
+                versions: [
+                  ...branch.versions.filter((v) => v.id !== version.id),
+                  version,
+                ],
+              },
+        ),
+      );
+    };
+    const step = (undo: () => void, redo: () => void): PassageTransition => ({
+      kind: "result",
+      replay: (direction) => {
+        if (unreadableBranches !== undefined) return;
+        if (direction === "undo") undo();
+        else redo();
+        scheduleAutoPersist({ branches: true });
+      },
+    });
+
+    return ok({
+      begin(id, resultSource) {
+        resultId = id;
+        const live = readLiveBlocks(session).find((b) => b.id === id);
+        const result: BlockBranchVersion = {
+          id: versionId,
+          label: nextVersionLabel(known?.versions ?? [earlier]),
+          isOriginal: false,
+          blocks: live
+            ? [live]
+            : [
+                {
+                  type: "ai_segment",
+                  id,
+                  status: "ready",
+                  children: [
+                    { type: "p", id: makeBlockId(), children: [{ text: "" }] },
+                  ],
+                },
+              ],
+          assignments,
+          source: resultSource,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const others = inOthers(segmentId, id);
+        const next: PassageBranch = {
+          id: branchId,
+          kind: "blocks",
+          originalVersionId: known?.originalVersionId ?? earlier.id,
+          createdAt: known?.createdAt ?? now,
+          scope: { ...known?.scope, kind: "blocks", blockIds: [id] },
+          activeVersionId: versionId,
+          versions: [
+            ...(known?.versions.map((v) =>
+              v.id === earlier.id ? earlier : v,
+            ) ?? [earlier]),
+            result,
+          ],
+          updatedAt: now,
+        };
+        hasBranchesRecord = true;
+        tagLastUndoBatch(session.editor, step(takeOut, bringBack));
+        set(
+          known
+            ? others.map((b) => (b.id === branchId ? next : b))
+            : [...others, next],
+        );
+        return takeRecords();
+      },
+      withdraw() {
+        withdrawn.set(resultId, segmentId);
+        takeOut();
+        return takeRecords();
+      },
+      putBack() {
+        tagLastUndoBatch(session.editor, step(bringBack, takeOut));
+        takeOut();
+        return takeRecords();
+      },
+    });
+  };
+
   const discardUnreadable = (): ResultAsync<void, PassageError> =>
-    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+    whenReady(() => {
       if (session.readOnly) return fail({ kind: "read_only" });
       const deletes: Array<ResultAsync<void, PassageError>> = [];
       if (unreadableBeats !== undefined) {
@@ -2675,6 +3066,7 @@ function createPassagesController(
     deleteAlternative,
     removeBranch,
     offerRewrite,
+    regeneration,
     focusBlock,
   };
 }

@@ -5,9 +5,10 @@ import {
   containerTab,
   folderOfTab,
   folderTab,
+  historyOfTab,
+  historyTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   tabOfPath,
   tabRoute,
@@ -30,7 +31,6 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   });
   expect(tabRoute(INBOX_TAB)).toEqual({ to: "/inbox" });
   expect(tabRoute(CLOSED_TOPICS_TAB)).toEqual({ to: "/topics/closed" });
-  expect(tabRoute(SETTINGS_TAB)).toEqual({ to: "/settings" });
   expect(tabRoute(TRASH_TAB)).toEqual({ to: "/trash" });
   expect(tabRoute(worldTab("drive:keep-light"))).toEqual({
     to: "/world",
@@ -43,8 +43,8 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabOfPath("/inbox")).toBe(INBOX_TAB);
   expect(tabOfPath("/topics/closed")).toBe(CLOSED_TOPICS_TAB);
   expect(tabOfPath("/")).toBeNull();
-  expect(tabOfPath("/settings")).toBe(SETTINGS_TAB);
-  expect(tabOfPath("/model")).toBe(SETTINGS_TAB);
+  // A dialog over the page, not a tab.
+  expect(tabOfPath("/settings")).toBeNull();
   expect(tabOfPath("/trash")).toBe(TRASH_TAB);
   // Nothing below Trash is a tab of its own.
   expect(tabOfPath("/trash/scene")).toBeNull();
@@ -104,3 +104,25 @@ for (const kind of ["book", "chapter"] as const) {
     });
   }
 }
+
+test("a history's tab keeps the document's and the paragraph's own IDs", () => {
+  const id = "demiurge:a/b %2F";
+  for (const block of [undefined, "p/1 %"]) {
+    const tab = historyTab(id, block);
+    expect(historyOfTab(tab)).toEqual(
+      block === undefined ? { documentId: id } : { documentId: id, block },
+    );
+    expect(tabRoute(tab)).toEqual({
+      to: "/history/$documentId",
+      params: { documentId: id },
+      search: block === undefined ? {} : { block },
+    } as never);
+    expect(
+      tabOfPath(
+        `/history/${encodeURIComponent(id)}`,
+        block === undefined ? {} : { block },
+      ),
+    ).toBe(tab);
+  }
+  expect(historyOfTab(TRASH_TAB)).toBeNull();
+});

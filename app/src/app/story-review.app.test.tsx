@@ -9,8 +9,7 @@ import {
   loadProposal,
   proposalRecord,
 } from "~/agent/proposals";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory, transactStory } from "~/story/store";
@@ -66,11 +65,6 @@ async function render(
     (options.idb
       ? (await openIndexedDbStorage({ name, factory }))._unsafeUnwrap()
       : createMemoryStorage());
-  const store = options.idb
-    ? (
-        await openRevisionStorage({ name, factory, create: false })
-      )._unsafeUnwrap()
-    : undefined;
   const data = new Map<string, string>();
   const workspace = createWorkspace({
     worldId: "review-world",
@@ -93,7 +87,7 @@ async function render(
       storage: "indexeddb",
       worldName: "Review world",
     },
-    ...(store ? { history: { store, active: "main", name: "Main" } } : {}),
+    history: { active: "main", name: "Main", tabs: "main" },
   });
   const view = document.createElement("div");
   document.body.append(view);
@@ -130,7 +124,7 @@ async function render(
     await router.load();
   });
   await until(() => !services.reviews.inventory.get().loading);
-  return { services, workspace, storage, view, root, router, store };
+  return { services, workspace, storage, view, root, router };
 }
 
 test("saved review opens offline, focuses the heading, shows exact relationships and clears, and reopens after reload", async () => {
@@ -547,25 +541,23 @@ for (const timing of ["before", "during"] as const)
     const f = await render({ idb: true });
     await seedReview(f.services.bible.storage);
     await act(async () => f.services.reviews.refresh());
-    if (!f.store) throw Error("missing history");
-    const repo = new Repository(f.store, f.services.bible.storage, f.workspace);
-    const first = (await repo.checkpoint())._unsafeUnwrap();
     (
-      await repo.change(first, {
-        kind: "fork",
+      await f.services.bible.storage.versions.create({
+        id: "other",
         name: "Other",
-        from: draft(first.catalog).head,
+        from: { version: "main" },
       })
     )._unsafeUnwrap();
     await click(f.view, "Versions Main");
     await until(() =>
-      Boolean(document.querySelector(".history-dialog .history-body")),
+      Boolean(document.querySelector(".versions-dialog .versions-body")),
     );
-    const dialog = document.querySelector<HTMLDialogElement>(".history-dialog");
+    const dialog =
+      document.querySelector<HTMLDialogElement>(".versions-dialog");
     if (!dialog) throw Error("missing dialog");
     await click(dialog, "Other");
     await until(() => !dialog.querySelector("progress"));
-    await click(dialog, "Switch version");
+    await click(dialog, "Switch to this version");
     const replace = spyOn(location, "replace").mockImplementation(() => {});
     cleanups.push(() => replace.mockRestore());
     const original = f.workspace.flushAll.bind(f.workspace);
@@ -577,7 +569,7 @@ for (const timing of ["before", "during"] as const)
     );
     cleanups.push(() => flush.mockRestore());
     if (timing === "before") await click(f.view, "Open review");
-    await click(dialog, "Continue");
+    await click(dialog, "Switch");
     await until(() => !dialog.querySelector("progress"));
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
       "Close the story review",
@@ -586,7 +578,7 @@ for (const timing of ["before", "during"] as const)
     expect(flush).toHaveBeenCalledTimes(timing === "before" ? 0 : 1);
     flush.mockRestore();
     await click(f.view, "Close review");
-    await click(dialog, "Continue");
+    await click(dialog, "Switch");
     await until(() => !dialog.querySelector("progress"));
     expect(replace).toHaveBeenCalledTimes(1);
   });

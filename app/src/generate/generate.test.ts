@@ -15,6 +15,10 @@ import {
 } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync } from "neverthrow";
+import {
+  branchesAnnotationId,
+  parseBranchesRecord,
+} from "~/app/passages-model";
 import { canonicalize } from "~/content/canonicalize";
 import { parseGeneratedText } from "~/content/generated-text";
 import {
@@ -31,6 +35,7 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { blockHistory, brokenLinks, changesOf } from "~/test/change-log";
 import { createTimelineStore } from "~/time/store";
+import { undoChange } from "~/undo/undo";
 import { createStorageConnection } from "~/workspace/connection";
 import {
   type DocumentSession,
@@ -267,6 +272,15 @@ for (const [name, open] of [
         })
       )._unsafeUnwrap();
 
+    const branches = async () => {
+      const record = await storage.annotations.load(
+        branchesAnnotationId("doc1"),
+      );
+      return record.isOk()
+        ? parseBranchesRecord(record.value)._unsafeUnwrap().branches
+        : [];
+    };
+
     const stored = async () =>
       (await storage.documents.load("doc1"))._unsafeUnwrap().content;
 
@@ -367,7 +381,6 @@ for (const [name, open] of [
           outcome: "complete",
           finishReason: "stop",
           text: FIRST_OUTPUT,
-          replaces: null,
         },
       });
       const logprobs = (provenance.data as { logprobs: unknown[] }).logprobs;
@@ -390,24 +403,24 @@ for (const [name, open] of [
       expect(segmentAt(document, 3).id).toBe(secondId);
       expect(textOf(segmentAt(document, 3))).toEqual(["A second try."]);
       expect(await stored()).toEqual(document);
-      // The replaced output is archived with its blocks, not lost.
-      expect(
-        (await storage.annotations.load(firstId))._unsafeUnwrap(),
-      ).toMatchObject({
-        kind: "ai_provenance_archived",
-        data: {
-          text: FIRST_OUTPUT,
-          archived: { reason: "replaced", by: secondId },
-        },
+      // The replaced output keeps its record, and its text is an alternative.
+      expect((await storage.annotations.load(firstId))._unsafeUnwrap()).toEqual(
+        provenance,
+      );
+      const secondRecord = (
+        await storage.annotations.load(secondId)
+      )._unsafeUnwrap();
+      expect(secondRecord).toMatchObject({
+        kind: "ai_provenance",
+        data: { requestId: revision.id },
       });
+      const [branch] = await branches();
       expect(
-        (await storage.annotations.load(secondId))._unsafeUnwrap().data,
-      ).toMatchObject({
-        requestId: revision.id,
-        replaces: { segmentId: firstId, content: segment.children },
-      });
+        branch?.versions.map((v) => ("blocks" in v ? v.blocks : [])),
+      ).toEqual([[segment], [segmentAt(document, 3)]]);
 
-      // Accept: plain blocks with IDs, provenance archived, a snapshot taken.
+      // Accept: plain blocks with IDs, provenance as it was.
+      const offered = structuredClone(document);
       const accepted = (await generator.accept(secondId))._unsafeUnwrap();
       expect(accepted.save).toEqual({ kind: "saved" });
       const [blockId] = accepted.blocks;
@@ -423,16 +436,16 @@ for (const [name, open] of [
       expect(await stored()).toEqual(document);
       expect(
         (await storage.annotations.load(secondId))._unsafeUnwrap(),
-      ).toMatchObject({
-        kind: "ai_provenance_archived",
-        data: { archived: { reason: "accepted", blocks: accepted.blocks } },
-      });
-      const snapshots = (await storage.snapshots.list("doc1"))._unsafeUnwrap();
-      const last = snapshots.at(-1);
-      expect(last?.reason).toBe("accepted_ai_change");
-      expect(
-        (await storage.snapshots.load(last?.id ?? -1))._unsafeUnwrap().content,
-      ).toEqual(document);
+      ).toEqual(secondRecord);
+
+      // The log has the text as it was before, and can bring it back.
+      const [change] = (
+        await storage.history.changes({ document: "doc1" })
+      )._unsafeUnwrap().changes;
+      expect(change).toMatchObject({ label: "acceptGeneration" });
+      session.dispose();
+      (await undoChange(storage, change?.id ?? ""))._unsafeUnwrap();
+      expect(await stored()).toEqual(offered);
     });
 
     test("cancel keeps the text that arrived, marked cancelled", async () => {
@@ -546,7 +559,7 @@ for (const [name, open] of [
       ).toBe("ai_provenance");
     });
 
-    test("deleting the segment while it generates stops the generation", async () => {
+    test("deleting the segment while it generates stops the generation, and undo brings it back with its request", async () => {
       const assembled = await prepare();
       scripts.push(
         stream(
@@ -563,10 +576,14 @@ for (const [name, open] of [
       const result = (await sending)._unsafeUnwrap();
       expect(result).toMatchObject({ outcome: "cancelled", segmentId: null });
       expect(content(session)).toEqual(ORIGINAL);
-      expect((await storage.annotations.list())._unsafeUnwrap()).toEqual([]);
+      session.editor.undo();
+      const back = segmentAt(content(session), 3);
+      scripts.push(streamText("Again."));
+      expect((await generator.regenerate(back.id)).isOk()).toBe(true);
+      expect(received[1]?.body).toEqual(received[0]?.body);
     });
 
-    test("a segment saved mid-stream reopens ready: accept works, regenerate has no request", async () => {
+    test("a segment an older build saved mid-stream reopens ready: accept works, regenerate has no request", async () => {
       const interrupted: JsonValue = [
         ...ORIGINAL,
         {
@@ -759,7 +776,7 @@ for (const [name, open] of [
       expect(await stored()).toEqual(content(session));
     });
 
-    test("select-all and type mid-stream stops it, and as the segment is gone records nothing", async () => {
+    test("select-all and type mid-stream stops it, and the text is the writer's", async () => {
       const assembled = await prepare();
       scripts.push(
         stream([...pieces("Some words arriving.", 3).map(chunk), finish], 15),
@@ -775,7 +792,6 @@ for (const [name, open] of [
       const result = (await sending)._unsafeUnwrap();
       expect(result).toMatchObject({ outcome: "cancelled", segmentId: null });
       expect(session.editor.api.string([])).toBe("MINE");
-      expect((await storage.annotations.list())._unsafeUnwrap()).toEqual([]);
     });
 
     test("send puts the output after the block the request continues from", async () => {
@@ -1028,6 +1044,38 @@ for (const [name, open] of [
       expect(generator.active.get()).toBeNull();
     });
 
+    test("provenance written from outside the editor replaces what it kept", async () => {
+      const record = await prepare();
+      scripts.push(streamText("The wind rose."));
+      const { segmentId } = (await generator.send(record.id))._unsafeUnwrap();
+      const id = segmentId as string;
+      expect(
+        (await generator.segmentRequest(id))._unsafeUnwrap().record.id,
+      ).toBe(record.id);
+      const other = await prepare();
+      const kept = (await storage.annotations.load(id))._unsafeUnwrap();
+      const annotation = {
+        ...kept,
+        data: { ...(kept.data as object), requestId: other.id } as JsonValue,
+      };
+      const hold = (await session.hold())._unsafeUnwrap();
+      (await storage.annotations.save(annotation))._unsafeUnwrap();
+      hold.show({ document: null, annotations: [annotation], removed: [] });
+      // Accepting waits for the hold, and archives what is there after it.
+      const accepting = generator.accept(id);
+      await Bun.sleep(5);
+      expect(segmentIndex(session.editor, id)).toBeGreaterThan(-1);
+      expect(
+        (await generator.segmentRequest(id))._unsafeUnwrap().record.id,
+      ).toBe(other.id);
+      hold.release();
+      (await accepting)._unsafeUnwrap();
+      expect(segmentIndex(session.editor, id)).toBe(-1);
+      expect(
+        (await storage.annotations.load(id))._unsafeUnwrap().data,
+      ).toMatchObject({ requestId: other.id });
+    });
+
     test("a request that can't be loaded leaves the generator free", async () => {
       expect(
         (await generator.send("missing"))._unsafeUnwrapErr(),
@@ -1086,34 +1134,6 @@ for (const [name, open] of [
       expect(content(session)).toEqual(ORIGINAL);
       session.editor.redo();
       expect(content(session)).toEqual(kept);
-    });
-
-    test("a replacement deleted mid-stream leaves the replaced blocks in the old record", async () => {
-      const assembled = await prepare();
-      scripts.push(streamText("Keep me."));
-      const kept = (
-        await generator.send(assembled.id, { kind: "after", blockId: "p2" })
-      )._unsafeUnwrap();
-      const oldId = kept.segmentId as string;
-      const oldBlocks = segmentAt(content(session), 3).children;
-      scripts.push(
-        stream([...pieces("Replacement text.", 3).map(chunk), finish], 20),
-      );
-      const sending = generator.regenerate(oldId);
-      await until(() => (generator.active.get()?.text.length ?? 0) > 0);
-      session.editor.tf.removeNodes({ at: [3] });
-      const result = (await sending)._unsafeUnwrap();
-      expect(result).toMatchObject({ outcome: "cancelled", segmentId: null });
-      expect(content(session)).toEqual(ORIGINAL);
-      expect(
-        (await storage.annotations.load(oldId))._unsafeUnwrap(),
-      ).toMatchObject({
-        kind: "ai_provenance_archived",
-        data: {
-          text: "Keep me.",
-          archived: { reason: "replaced", by: null, content: oldBlocks },
-        },
-      });
     });
 
     // CPU time, not elapsed time: on a busy host the elapsed time is mostly

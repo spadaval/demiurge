@@ -372,7 +372,7 @@ describe("manuscript body", () => {
       "He stopped. Rain fell.",
     );
     expect(projectAddressable(tree)._unsafeUnwrap().text).toBe(
-      "[a] He stopped. [[private reminder]] Rain fell.",
+      "[a] He stopped. Rain fell.",
     );
     const exact = exportMarkdown(tree)._unsafeUnwrap();
     project(tree);

@@ -10,8 +10,8 @@ whose projections and behavior remain unchanged.
 `StorageAdapter.readWriting()` reads `storyRecords`, `documents` and
 `worldEntries` together. IndexedDB uses one readonly transaction across
 those three stores; memory clones all three synchronously. Values are
-detached from storage. The read loads no snapshots, annotations, saved
-requests, agent records, discussion transcripts or Git history. It adds no
+detached from storage. The read loads no annotations, saved requests,
+agent records, discussion transcripts or history. It adds no
 store, schema version or durable index. It does read all current documents.
 
 The connected adapter retries this entire read after reconnect, including

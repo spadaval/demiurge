@@ -13,7 +13,7 @@ Drag scenes within a chapter, drag Wiki entries into folders, or drag tabs betwe
 Four tools appear above the prose in scenes and articles.
 
 - **Outline & versions** lets you attach a beat to paragraphs, record its purpose and what the reader learns, and move beats with their prose. Select a few words or whole paragraphs to branch. Each version is editable and you can restore the original. The active reading is what appears in the manuscript and its Markdown projection.
-- **Write & revise** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Earlier regenerations can be copied back into the manuscript. Use **Prompt** beside the caret to inspect or edit a continuation before sending.
+- **Write & revise** can draft a beat from the outline, rewrite a selection, suggest names or develop a piece of lore. Compare attempts, keep a rewrite as an alternative, or insert a marked AI passage. Uninserted previews last for the current visit. Regenerating a marked AI passage keeps every version, and the arrows in its caption go between them. Use **Prompt** beside the caret to inspect or edit a continuation before sending.
 - **Links & citations** connects scenes and articles. Follow backlinks or confirm a mention. Select the passage a source bears on, then cite a URL, a World record or a note. Record the page, timecode or quotation and mark the source as support, dispute or inspiration.
 - **Bookkeeping** asks Pi to check active prose against the story bible. It can inspect story records and propose a summary, an inferred fact or a discrepancy. Inspect its calls and apply or dismiss each proposal. Automatic checks after a pause are opt-in. Talk remains available for directed work with the story tools.
 
@@ -23,23 +23,23 @@ Demiurge checks for updates when you open it, return to it or reconnect. Once an
 
 ## Try a different ending
 
-Open **History** under Overview in your own world. **Name checkpoint** marks a point you want to find again. **New draft** creates a separate line of work. Choose **Switch draft** to start writing there. You can change the manuscript, Wiki, citations and passage alternatives together.
+Open **Versions** in the sidebar to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
 
-Use **Propose to Main** to explain the change. Switch to Main, select the draft and choose **Compare with current**. If Main still matches the starting point, you can adopt the proposal as a whole. If both have changed, copy the parts you want by hand. **Activity** can undo an adoption or recover the draft list after a mistake.
+To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
 
-**History → Export Git bundle** saves the drafts and their reachable history outside the browser. **Import drafts** brings them back alongside your current work. Bundles include archived drafts, prompts and discussions. Keep them private. [See the Git workflow and recovery limits](docs/rebuild/history.md).
+**Settings → World File → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
 
 ## Choose models
 
-Open **Settings → Models** and choose **Add provider**. Enter the connection details and default model. Use **Add model** for each additional model ID, then **Save**. You can share one API key across all of them. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
+Open **Settings → Models** (`Ctrl+,` or `⌘,`) and choose **Add provider**. Enter the connection details and default model. Use **Add model** for each additional model ID, then **Save**. You can share one API key across all of them. Your first provider starts active for all three roles. Adding another leaves your current choices in place. Select a saved provider to edit its connection.
 
 For **NanoGPT**, choose the preset, paste your API key and choose **Save**. The preset uses OpenAI-compatible Chat Completions at `https://api.nano-gpt.com/api/v1` with Sable’s Flash 1214 (`deepseek/deepseek-v4.1-flash-1214-uncensored`). Routing stays on Auto. You can add other model IDs alongside the preset. Keep a tool-capable model for Agent & Talk.
 
-Under **Model roles**, click the model beside a role. Select a provider or **All providers**, search for a model, choose it and select **Save**. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
+Under **Model roles**, click the model beside a role. Select a provider or **All providers**, search for a model and choose it. It applies at once. Writing, Agent & Talk and Brainstorm can each use a different model from the same provider. Choose **Off** to disconnect a role.
 
 Roles marked **Default** follow changes to the provider’s default model. To change that default, edit the provider and choose **Make default** beside any added model. Switch a role away from a specific model before removing that model. Existing role overrides appear in the provider’s list automatically.
 
-Expand a role to change its sampling settings or instructions. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
+Expand a role to change its sampling settings or instructions. Temperature, Top P, Top K, Min P and Repetition penalty have their own fields, and llama.cpp providers add XTC and DRY. **Additional parameters** takes anything else the server reads, as JSON. Changes save as you make them. Each role remembers its settings for each provider. Instructions stay with the role when you switch.
 
 - **Writing** controls drafting, revision and continuations. Choose chat or raw completion.
 - **Agent & Talk** controls discussion and bookkeeping. Choose a chat model that supports tools. Set the system prompt and step limit for new Talk sessions here, even before connecting a provider. Existing sessions keep their instructions. Model and sampler defaults saved from a Talk request take precedence until you clear them.
@@ -89,7 +89,6 @@ The application is in [`app/`](app/). The repository root has no `package.json`.
 ### Prerequisites
 
 - [Bun](https://bun.sh/) (v1.1 or later)
-- Git for the bundle interoperability test
 
 ### Setup
 

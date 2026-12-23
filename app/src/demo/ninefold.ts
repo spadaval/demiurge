@@ -572,7 +572,6 @@ export async function seedDemoWorld(
           logprobs: null,
           startedAt: now,
           finishedAt: now,
-          replaces: null,
         },
         now,
       ),

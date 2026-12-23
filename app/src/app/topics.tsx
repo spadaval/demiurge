@@ -41,6 +41,7 @@ import { isArticleSubject } from "./article-drafts";
 import { PaneIdContext, useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
 import { Empty, LedgerGroup, LedgerRow, ViewLink } from "./inspector";
+import { RunChange, useTopicRuns } from "./run-change";
 import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
 
@@ -757,6 +758,8 @@ function TopicSheet({ view }: { view: TopicView }) {
   const setTitle = (value: string) =>
     talk.setUnsent(topic.id, { title: value, renaming: true });
   const open = topic.status === "open";
+  const runs = useTopicRuns(view);
+  const answered = new Set(messages.map((message) => runs.of(message)));
   const commit = () => {
     if (title.trim() !== topic.title) void talk.rename(topic.id, title);
     else if (unsent?.renaming)
@@ -796,7 +799,13 @@ function TopicSheet({ view }: { view: TopicView }) {
       </header>
       <ol className="turns">
         {messages.map((message) => (
-          <Turn key={message.id} topicId={topic.id} message={message} />
+          <Turn
+            key={message.id}
+            topicId={topic.id}
+            message={message}
+            change={runs.of(message)}
+            running={running !== undefined}
+          />
         ))}
         {running && (
           <RunningTurnView
@@ -806,7 +815,13 @@ function TopicSheet({ view }: { view: TopicView }) {
             shown={messages.length}
           />
         )}
-        {!running && stop && <StoppedTurn id={topic.id} stop={stop} />}
+        {!running && stop && (
+          <StoppedTurn
+            id={topic.id}
+            stop={stop}
+            change={answered.has(runs.last) ? null : runs.last}
+          />
+        )}
       </ol>
       <TopicError id={topic.id} />
       {open ? (
@@ -913,7 +928,18 @@ function ToolCalls({ calls }: { calls: readonly TurnCall[] }) {
   );
 }
 
-function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
+function Turn({
+  topicId,
+  message,
+  change,
+  running,
+}: {
+  topicId: string;
+  message: TalkMessage;
+  /** The agent run that wrote it, as the change log knows it. */
+  change: string | null;
+  running: boolean;
+}) {
   const { talk } = useServices();
   const slip = useStore(talk.slips).get(topicId);
   const { author } = message;
@@ -955,6 +981,7 @@ function Turn({ topicId, message }: { topicId: string; message: TalkMessage }) {
           </p>
         )}
         <ToolCalls calls={message.calls} />
+        {change !== null && <RunChange change={change} running={running} />}
       </div>
       {open && author.kind === "model" && (
         <TurnSlip
@@ -993,7 +1020,7 @@ function SlipHost({ children }: { children: ReactNode }) {
  * Following a reference from the slip: a record's detail in the World tab,
  * or a scene's document tab. The topic's tab and its slip stay as they are.
  */
-function useReferences() {
+export function useReferences() {
   const { talk, workspace } = useServices();
   const story = useStore(talk.story);
   const documents = useStore(workspace.documents);
@@ -1232,7 +1259,16 @@ function RunningTurnView({
 }
 
 /** A turn that stopped before the model answered. */
-function StoppedTurn({ id, stop }: { id: string; stop: TurnStop }) {
+function StoppedTurn({
+  id,
+  stop,
+  change,
+}: {
+  id: string;
+  stop: TurnStop;
+  /** What it did before it stopped, if no answer shows that. */
+  change: string | null;
+}) {
   const { talk } = useServices();
   const [text, action] =
     stop.reason === "unanswered"
@@ -1265,6 +1301,7 @@ function StoppedTurn({ id, stop }: { id: string; stop: TurnStop }) {
             {action}
           </button>
         </p>
+        {change !== null && <RunChange change={change} running={false} />}
       </div>
     </li>
   );

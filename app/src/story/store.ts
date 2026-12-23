@@ -42,7 +42,9 @@ import {
   type Result,
   ResultAsync,
 } from "neverthrow";
+import { hashRecord } from "../storage/canonical";
 import { failure } from "../storage/internal";
+import { MAX_KEY_LENGTH } from "../storage/limits";
 import { rootStorage } from "../storage/origin";
 import { createCommandQueue } from "../storage/queue";
 import type {
@@ -54,8 +56,6 @@ import type {
   StoredDocument,
   StoredStoryRecord,
 } from "../storage/types";
-import { MAX_KEY_LENGTH } from "../sync/protocol";
-import { hashRecord } from "../sync/state";
 import { emptyTimeline } from "../time/timeline";
 import {
   type ArticleRef,
@@ -647,6 +647,12 @@ function saveNow(
     });
 }
 
+/**
+ * `loadStory` for an `inStoryQueue` attempt, on the adapter it was given:
+ * `loadStory` there would wait for the attempt it is in, forever.
+ */
+export const loadStoryInQueue = (storage: StorageAdapter) => loadNow(storage);
+
 /** The world's story bible. An empty store holds an empty story. */
 export function loadStory(storage: StorageAdapter) {
   return serialised(storage, () => loadNow(storage), onThrow);
@@ -725,6 +731,24 @@ export function transactStory<T, E extends { readonly kind: string }>(
         ).map(() => value);
       });
     });
+  return serialised(
+    storage,
+    () =>
+      storage.guardedWrite ? storage.guardedWrite(attempt) : attempt(storage),
+    onThrow,
+  );
+}
+
+/**
+ * Runs `attempt` as one step against every story command and document save on
+ * this adapter, for a write that isn't a story edit alone (`undo/undo.ts`).
+ * `transactStory`'s rules hold: read through the adapter given, never queue
+ * story work inside, and expect to run twice when a commit's answer was lost.
+ */
+export function inStoryQueue<T, E extends { readonly kind: string }>(
+  storage: StorageAdapter,
+  attempt: (current: StorageAdapter) => ResultAsync<T, E | StorageError>,
+): ResultAsync<T, E | StorageError> {
   return serialised(
     storage,
     () =>

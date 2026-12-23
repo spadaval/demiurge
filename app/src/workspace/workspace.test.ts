@@ -144,27 +144,9 @@ describe("workspace commands", () => {
     again.release();
   });
 
-  test("a document's next session that can save takes the editor offered to it", async () => {
+  test("a document's next session takes the editor offered to it", async () => {
     const storage = createMemoryStorage();
-    let snapshots = false;
-    const sometimesFull: StorageAdapter = {
-      ...storage,
-      snapshots: {
-        ...storage.snapshots,
-        save: (snapshot) =>
-          snapshots
-            ? storage.snapshots.save(snapshot)
-            : errAsync({
-                kind: "failure",
-                operation: "save",
-                collection: "snapshots",
-                message: "disk full",
-                cause: null,
-              }),
-      },
-      close: () => undefined,
-    };
-    const ws = workspace({ storage: sometimesFull });
+    const ws = workspace({ storage });
     const offered = createDocumentEditor([
       { type: "p", id: "p1", children: [{ text: "Stored" }] },
     ]);
@@ -181,16 +163,6 @@ describe("workspace commands", () => {
       at: { path: [0, 0], offset: "Stored".length },
     });
 
-    // A read-only session can't save what the editor holds, so it leaves it.
-    const readOnly = ws.hold("doc1");
-    const first = (await readOnly.session)._unsafeUnwrap();
-    expect(first.readOnlyReason?.kind).toBe("no_snapshot");
-    expect(first.editor).not.toBe(offered);
-    readOnly.release();
-    for (let i = 0; i < 5; i++) await tick();
-    expect(ws.session("doc1")).toBeUndefined();
-
-    snapshots = true;
     const held = ws.hold("doc1");
     const session = (await held.session)._unsafeUnwrap();
     expect(session.editor).toBe(offered);
@@ -708,46 +680,6 @@ describe("workspace commands", () => {
     const error = (await ws.commands.openDocument("gone"))._unsafeUnwrapErr();
     expect(error).toMatchObject({ kind: "not_found", id: "gone" });
     expect(mergePanes(ws.tabs.get())).toEqual(NO_TABS);
-  });
-
-  test("a document that couldn't be snapshotted on open refuses a rename", async () => {
-    const storage = createMemoryStorage();
-    (
-      await storage.documents.save({
-        id: "doc1",
-        title: UNTITLED,
-        content: [{ type: "p", id: "p1", children: [{ text: "" }] }],
-        updatedAt: 1,
-      })
-    )._unsafeUnwrap();
-    const full: StorageAdapter = {
-      ...storage,
-      snapshots: {
-        ...storage.snapshots,
-        save: () =>
-          errAsync({
-            kind: "failure",
-            operation: "save",
-            collection: "snapshots",
-            message: "disk full",
-            cause: null,
-          }),
-      },
-      close: () => undefined,
-    };
-    const later = workspace({ storage: full });
-    const opened = (await later.commands.openDocument("doc1"))._unsafeUnwrap();
-    expect(opened.readOnlyReason?.kind).toBe("no_snapshot");
-    expect(
-      (await later.commands.renameDocument("doc1", "x"))._unsafeUnwrapErr(),
-    ).toMatchObject({
-      kind: "document_read_only",
-      documentId: "doc1",
-      reason: { kind: "no_snapshot" },
-    });
-    expect((await storage.documents.load("doc1"))._unsafeUnwrap().title).toBe(
-      UNTITLED,
-    );
   });
 
   test("a read-only workspace can open documents but not create or rename them", async () => {

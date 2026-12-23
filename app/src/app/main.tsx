@@ -8,7 +8,6 @@ import type { StorageAdapter } from "~/storage/types";
 import {
   openWorldRegistry,
   type WorldRegistry,
-  worldDatabaseName,
 } from "~/storage/world-registry";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
@@ -21,6 +20,7 @@ import { draftTabs, type HistorySession, openHistory } from "./history-session";
 import { AppProviders } from "./hooks";
 import { importUrl, startImport } from "./import-mode";
 import { createLayerSource, type LayerSource } from "./layers";
+import { clearOldHistory } from "./old-history";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
 import { INBOX_TAB } from "./tab-routes";
@@ -142,6 +142,9 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
     return null;
   }
   const { storage, reopen } = opened.value;
+  // First, because a version switch goes on from the place the writer saw.
+  const history = await openHistory(storage, role, world.id);
+  await clearOldHistory(storage, role);
   return {
     worldId: world.id,
     worlds: createWorldManagement({
@@ -149,12 +152,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
       current: { id: world.id, role },
       locks: navigator.locks,
     }),
-    history: await openHistory(
-      worldDatabaseName(world.id),
-      storage,
-      role,
-      world.id,
-    ),
+    history,
     storage,
     reopen,
     keyValue: window.localStorage,
@@ -238,7 +236,7 @@ async function start(root: HTMLElement) {
   const workspace = createWorkspace({
     worldId: opened.worldId,
     connection: createStorageConnection(opened.storage, opened.reopen),
-    tabStore: draftTabs(opened.keyValue, opened.history?.active),
+    tabStore: draftTabs(opened.keyValue, opened.history?.tabs),
     readOnly: environment.role === "reader",
   });
   await workspace.refreshDocuments();

@@ -4,7 +4,6 @@ import {
   useNavigate,
   useParams,
   useRouterState,
-  useSearch,
 } from "@tanstack/react-router";
 import {
   Columns2,
@@ -40,6 +39,7 @@ import {
   speakerTints,
 } from "~/layers/model";
 import { parseRef } from "~/story/refs";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
 import { resolveRef, type Story } from "~/story/story";
 import { treeName } from "~/trees/path";
@@ -62,6 +62,7 @@ import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { ContainerPage } from "./container-page";
+import { DocumentHistoryPage } from "./document-history-page";
 import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
@@ -79,17 +80,16 @@ import { DocumentPage, HomePage } from "./pages";
 import { Rail } from "./rail";
 import { SceneCreationProblem } from "./scene-create";
 import { ScratchpadPage } from "./scratchpad";
-import { SettingsPage } from "./settings";
-import { isSettingsSection, type SettingsSection } from "./settings-sections";
+import { SettingsControl } from "./settings";
 import { StoryTreePage } from "./story-tree-page";
 import {
   CLOSED_TOPICS_TAB,
   containerOfTab,
   folderOfTab,
+  historyOfTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   OVERVIEW_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   tabOfPath,
   tabRoute,
@@ -135,7 +135,7 @@ export function Shell() {
     if (!narrow) setRailOpen(false);
     else if (folderAction || planTarget) setRailOpen(true);
   }, [folderAction, planTarget, narrow]);
-  const { section, followSettingsLink } = useUrlSync();
+  useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggleSidebar = () => {
@@ -202,28 +202,26 @@ export function Shell() {
           onCollapse={toggleSidebar}
           onNavigate={narrow ? followRailLink : undefined}
         />
-        <SettingsSectionContext value={section}>
-          <Panes
-            followSettingsLink={followSettingsLink}
-            message={message}
-            setMessage={setMessage}
-            closeDrawer={() => setRailOpen(false)}
-            railToggle={
-              <button
-                type="button"
-                ref={railToggle}
-                className="rail-toggle"
-                aria-expanded={shown}
-                aria-controls="sidebar"
-                aria-label="Story and world"
-                title="Show the sidebar (⌘B)"
-                onClick={toggleSidebar}
-              >
-                <PanelLeftOpen size={18} aria-hidden="true" />
-              </button>
-            }
-          />
-        </SettingsSectionContext>
+        <Panes
+          message={message}
+          setMessage={setMessage}
+          closeDrawer={() => setRailOpen(false)}
+          railToggle={
+            <button
+              type="button"
+              ref={railToggle}
+              className="rail-toggle"
+              aria-expanded={shown}
+              aria-controls="sidebar"
+              aria-label="Story and world"
+              title="Show the sidebar (⌘B)"
+              onClick={toggleSidebar}
+            >
+              <PanelLeftOpen size={18} aria-hidden="true" />
+            </button>
+          }
+        />
+        <SettingsControl />
       </div>
     </HistoryControl>
   );
@@ -258,12 +256,6 @@ function useSidebarShortcut(toggle: () => void) {
 const useActiveDocumentId = () =>
   useParams({ strict: false }).documentId ?? null;
 
-function SettingsSheet() {
-  return <SettingsPage inView={useContext(SettingsSectionContext)} />;
-}
-
-const SettingsSectionContext = createContext<SettingsSection>("models");
-
 /**
  * Keeps the URL and the focused pane's active tab in step. A new URL (a
  * link, Back, a deep link) opens its tab in the focused pane; a change of
@@ -273,18 +265,6 @@ const SettingsSectionContext = createContext<SettingsSection>("models");
 function useUrlSync() {
   const workspace = useWorkspace();
   const urlTab = useActiveTab();
-  // Preserve the visible section while another pane owns the URL. Focusing
-  // Settings again should leave the action under the pointer in place.
-  // A link or Back to bare /settings still selects the default section.
-  const search: { section?: unknown } = useSearch({ strict: false });
-  const [lastSection, setLastSection] = useState<SettingsSection>("models");
-  const section =
-    urlTab === SETTINGS_TAB
-      ? isSettingsSection(search.section)
-        ? search.section
-        : "models"
-      : lastSection;
-  useEffect(() => setLastSection(section), [section]);
   const stateTab = activeTab(useStore(workspace.tabs));
   const navigate = useNavigate();
   // What each side said when they last agreed; undefined until the first.
@@ -308,20 +288,11 @@ function useUrlSync() {
     last.current.state = stateTab;
     if (stateTab === urlTab) return;
     void navigate(
-      stateTab === SETTINGS_TAB
-        ? { to: "/settings", search: { section }, replace: true }
-        : stateTab
-          ? { ...tabRoute(stateTab), replace: true }
-          : { to: "/", replace: true },
+      stateTab
+        ? { ...tabRoute(stateTab), replace: true }
+        : { to: "/", replace: true },
     );
-  }, [urlTab, stateTab, workspace, navigate, section]);
-  // A side-open already selected the tab. Mark that change as handled so
-  // the focus effect doesn't replace the link's section with the previous one.
-  const followSettingsLink = (target: SettingsSection) => {
-    last.current.state = SETTINGS_TAB;
-    void navigate({ to: "/settings", search: { section: target } });
-  };
-  return { section, followSettingsLink };
+  }, [urlTab, stateTab, workspace, navigate]);
 }
 
 /** `⌘\` or `Ctrl+\` splits the focused pane to the right. */
@@ -374,19 +345,18 @@ const TabDrags = createContext<ReturnType<typeof useRowDrag<MovingTab>> | null>(
 );
 
 function Panes({
-  followSettingsLink,
   message,
   setMessage,
   railToggle,
   closeDrawer,
 }: {
   closeDrawer: () => void;
-  followSettingsLink: (target: SettingsSection) => void;
   message: Message | null;
   setMessage: SetMessage;
   railToggle: ReactNode;
 }) {
   const workspace = useWorkspace();
+  const navigate = useNavigate();
   const state = useStore(workspace.tabs);
   const main = useRef<HTMLDivElement>(null);
   const [moving, setMoving] = useState<MovingTab | null>(null);
@@ -430,24 +400,26 @@ function Panes({
   };
   /**
    * `⌘`-click or `Ctrl`-click on a reference in a pane opens it beside
-   * (DESIGN.md, "Following references"). The tab strips' own links are
-   * left alone.
+   * (DESIGN.md, "Following references"). Settings has no beside, so its
+   * links open it as an ordinary click does, instead of a second copy of the
+   * app in a new browser tab. The tab strips' own links are left alone.
    */
   const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
     if (!(event.target instanceof Element)) return;
     const link = event.target.closest("a[href]");
     if (link === null || link.closest(".tab-strip") !== null) return;
-    const target = targetOfHref(link.getAttribute("href") ?? "");
-    if (!target) return;
+    const { path, search } = routeOfHref(link.getAttribute("href") ?? "");
+    const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
+    if (tab === null && path !== "/settings") return;
     event.preventDefault();
     event.stopPropagation();
+    if (tab === null) {
+      void navigate({ to: "/settings", search });
+      return;
+    }
     const pane = link.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
-    beside.open(
-      target.tab,
-      merged || pane === undefined ? {} : { paneId: pane },
-    );
-    if (target.section) followSettingsLink(target.section);
+    beside.open(tab, merged || pane === undefined ? {} : { paneId: pane });
   };
   return (
     <TabDrags value={tabDrags}>
@@ -506,11 +478,8 @@ function Panes({
   );
 }
 
-/**
- * The tab a link's `href` names: a hash route (`#/doc/a`, `/#/talk?about=…`)
- * or a plain path. Null for a link to anything that isn't a tab.
- */
-function targetOfHref(href: string) {
+/** The route a link's `href` names: a hash route (`#/doc/a`) or a plain path. */
+function routeOfHref(href: string) {
   const hash = href.indexOf("#");
   const route = hash === -1 ? href : href.slice(hash + 1);
   const query = route.indexOf("?");
@@ -518,14 +487,7 @@ function targetOfHref(href: string) {
   // Decode exactly as the router does on an ordinary click. It quotes
   // strings that would otherwise parse as JSON (for example, the ID "true").
   const search = defaultParseSearch(query === -1 ? "" : route.slice(query));
-  const tab = path.startsWith("/") ? tabOfPath(path, search) : null;
-  if (tab === null) return null;
-  const section = "section" in search ? search.section : undefined;
-  return {
-    tab,
-    section:
-      tab === SETTINGS_TAB && isSettingsSection(section) ? section : null,
-  };
+  return { path, search };
 }
 
 const paneOfState = (state: PanesState): PaneGroup =>
@@ -882,8 +844,9 @@ function SheetView({
     return <TalkPage subject="world" />;
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
-  if (tab === SETTINGS_TAB) return <SettingsSheet />;
   if (tab === TRASH_TAB) return <TrashPage />;
+  const history = historyOfTab(tab);
+  if (history !== null) return <DocumentHistoryPage key={tab} {...history} />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
     <DocumentPage
@@ -937,8 +900,15 @@ function TabStrip({
     if (about !== null) {
       return talkPageTitle(story.kind === "ready" ? story.story : null, about);
     }
-    if (id === SETTINGS_TAB) return "Settings";
     if (id === TRASH_TAB) return "Trash";
+    const history = historyOfTab(id);
+    if (history !== null) {
+      const name = isScratchpadId(history.documentId)
+        ? "World Scratchpad"
+        : nameOf(history.documentId);
+      const what = history.block === undefined ? "History" : "Paragraph";
+      return name === undefined ? what : `${what}: ${name || "Untitled"}`;
+    }
     const treeId = treeOfTab(id);
     if (treeId !== null) {
       const tree =
@@ -1091,8 +1061,8 @@ function TabStrip({
             ? "Story trees"
             : worldTabAt(id) !== null || folderOfTab(id) !== null
               ? "World"
-              : id === SETTINGS_TAB ||
-                  id === TRASH_TAB ||
+              : id === TRASH_TAB ||
+                  historyOfTab(id) !== null ||
                   id === OVERVIEW_TAB ||
                   talkSubjectOfTab(id) !== null
                 ? ""

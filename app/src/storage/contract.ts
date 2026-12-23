@@ -11,14 +11,13 @@ import {
   test,
 } from "bun:test";
 import type { ResultAsync } from "neverthrow";
-import { type ChangeOrigin, stateOf } from "./change-log";
+import { type ChangeOrigin, NO_MARK, stateOf } from "./change-log";
 import { recordedAs } from "./origin";
 import type {
   BatchWrite,
   Collection,
   JsonValue,
   RestoreError,
-  Snapshot,
   StorageAdapter,
   StorageError,
   WorldRecords,
@@ -117,7 +116,6 @@ export const emptyWorld: WorldRecords = {
   worldEntries: [],
   annotations: [],
   requests: [],
-  snapshots: [],
   outlines: [],
   timelines: [],
   storyRecords: [],
@@ -530,60 +528,6 @@ export function describeStorageContract(
       ).toEqual(["shared-key"]);
     });
 
-    describe("snapshots", () => {
-      test("are listed per document, oldest first", async () => {
-        const saved = [];
-        for (const [documentId, reason] of [
-          ["doc1", "periodic"],
-          ["doc2", "periodic"],
-          ["doc1", "accepted_ai_change"],
-          ["doc1", "periodic"],
-        ] as const) {
-          saved.push(
-            await value(
-              storage.snapshots.save({ documentId, reason, content: [] }),
-            ),
-          );
-        }
-        const listed = await value(storage.snapshots.list("doc1"));
-        expect(listed.map((info) => info.reason)).toEqual([
-          "periodic",
-          "accepted_ai_change",
-          "periodic",
-        ]);
-        expect(listed).toEqual(
-          saved.filter((info) => info.documentId === "doc1"),
-        );
-        const ids = listed.map((info) => info.id);
-        expect(ids).toEqual([...ids].sort((a, b) => a - b));
-        expect(new Set(ids).size).toBe(3);
-        expect(listed.every((info) => !("content" in info))).toBe(true);
-        expect(await value(storage.snapshots.list("none"))).toEqual([]);
-      });
-
-      test("load returns the saved content losslessly", async () => {
-        const info = await value(
-          storage.snapshots.save({
-            documentId: "doc1",
-            reason: "accepted_ai_change",
-            content: contentFixture,
-          }),
-        );
-        expect(await value(storage.snapshots.load(info.id))).toEqual({
-          ...info,
-          content: contentFixture,
-        });
-      });
-
-      test("loading a missing snapshot is a not_found error", async () => {
-        expect(await error(storage.snapshots.load(999))).toEqual({
-          kind: "not_found",
-          collection: "snapshots",
-          id: "999",
-        });
-      });
-    });
-
     describe("batch", () => {
       const document = (title: string) => ({
         id: "doc1",
@@ -599,19 +543,11 @@ export function describeStorageContract(
         updatedAt: 2,
       };
 
-      test("writes a document, an annotation and a snapshot together", async () => {
-        const infos = await value(
+      test("writes a document and an annotation together", async () => {
+        await value(
           storage.batch([
             { kind: "saveDocument", record: document("After") },
             { kind: "saveAnnotation", record: annotation },
-            {
-              kind: "saveSnapshot",
-              snapshot: {
-                documentId: "doc1",
-                reason: "accepted_ai_change",
-                content: contentFixture,
-              },
-            },
           ]),
         );
         expect(await value(storage.documents.load("doc1"))).toEqual(
@@ -620,37 +556,18 @@ export function describeStorageContract(
         expect(await value(storage.annotations.load("seg_01"))).toEqual(
           annotation,
         );
-        expect(infos).toHaveLength(1);
-        expect(await value(storage.snapshots.list("doc1"))).toEqual(infos);
-        const [info] = infos;
-        if (info === undefined) throw new Error("expected a snapshot");
-        expect(info.reason).toBe("accepted_ai_change");
-        expect(await value(storage.snapshots.load(info.id))).toEqual({
-          ...info,
-          content: contentFixture,
-        });
       });
 
-      // A function can't be stored, so each of these fails part-way: after
-      // the document is written, at the annotation or at the snapshot.
+      // A function can't be stored, so this fails part-way: after the document
+      // is written, at the annotation.
       const unstorable = [() => undefined] as unknown as JsonValue;
-      test.each([
-        ["an annotation", { ...annotation, data: unstorable }, contentFixture],
-        ["a snapshot", annotation, unstorable],
-      ])("writes nothing when %s fails", async (_, record, content) => {
+      test("writes nothing when an annotation fails", async () => {
+        const record = { ...annotation, data: unstorable };
         await value(storage.documents.save(document("Before")));
         const failure = await error(
           storage.batch([
             { kind: "saveDocument", record: document("After") },
             { kind: "saveAnnotation", record },
-            {
-              kind: "saveSnapshot",
-              snapshot: {
-                documentId: "doc1",
-                reason: "accepted_ai_change",
-                content,
-              },
-            },
           ]),
         );
         expect(failure).toMatchObject({
@@ -665,7 +582,6 @@ export function describeStorageContract(
         expect(await error(storage.annotations.load("seg_01"))).toMatchObject({
           kind: "not_found",
         });
-        expect(await value(storage.snapshots.list("doc1"))).toEqual([]);
       });
 
       const storyRecord = (id: string, want: JsonValue) => ({
@@ -690,7 +606,7 @@ export function describeStorageContract(
               { kind: "deleteStoryRecord", id: "drive/missing" },
             ]),
           ),
-        ).toEqual([]);
+        ).toBeUndefined();
         expect(await value(storage.storyRecords.list())).toEqual([
           storyRecord("drive/a", "new"),
           storyRecord("drive/c", "c"),
@@ -884,7 +800,7 @@ export function describeStorageContract(
       });
 
       test("an empty batch succeeds", async () => {
-        expect(await value(storage.batch([]))).toEqual([]);
+        expect(await value(storage.batch([]))).toBeUndefined();
       });
     });
 
@@ -913,23 +829,6 @@ export function describeStorageContract(
             documentId: null,
             request: { messages: [] },
             createdAt: 5,
-          },
-        ],
-        // IDs with a gap, and one for a document that no longer exists.
-        snapshots: [
-          {
-            id: 3,
-            documentId: "doc-a",
-            reason: "periodic",
-            createdAt: 6,
-            content: contentFixture,
-          },
-          {
-            id: 7,
-            documentId: "doc-gone",
-            reason: "repaired_on_load",
-            createdAt: 7,
-            content: { not: "a content tree" },
           },
         ],
         outlines: [
@@ -991,39 +890,13 @@ export function describeStorageContract(
       test("dump returns every record a restore wrote, unchanged", async () => {
         await value(storage.restore(world));
         expect(await value(storage.dump())).toEqual(world);
-        expect(await value(storage.snapshots.load(7))).toEqual(
-          world.snapshots[1] as Snapshot,
-        );
-        expect(await value(storage.snapshots.list("doc-a"))).toEqual([
-          { id: 3, documentId: "doc-a", reason: "periodic", createdAt: 6 },
-        ]);
       });
 
       test("dump lists what the collections saved", async () => {
         await value(storage.documents.save(documentB));
-        const info = await value(
-          storage.snapshots.save({
-            documentId: "doc-b",
-            reason: "periodic",
-            content: [],
-          }),
-        );
         expect(await value(storage.dump())).toMatchObject({
           documents: [documentB],
-          snapshots: [{ ...info, content: [] }],
         });
-      });
-
-      test("snapshots saved after a restore get higher IDs", async () => {
-        await value(storage.restore(world));
-        const info = await value(
-          storage.snapshots.save({
-            documentId: "doc-a",
-            reason: "periodic",
-            content: [],
-          }),
-        );
-        expect(info.id).toBeGreaterThan(7);
       });
 
       test("a restore that fails part-way writes nothing", async () => {
@@ -1042,7 +915,6 @@ export function describeStorageContract(
           collection: "documents",
         });
         expect(await value(storage.documents.list())).toEqual([]);
-        expect(await value(storage.snapshots.list("doc-a"))).toEqual([]);
       });
 
       const starter = {
@@ -1177,13 +1049,6 @@ export function describeStorageContract(
         await error(storage.restore({ ...emptyWorld, documents: [document] })),
         await error(
           storage.batch([{ kind: "saveDocument", record: document }]),
-        ),
-        await error(
-          storage.snapshots.save({
-            documentId: "d",
-            reason: "periodic",
-            content: [],
-          }),
         ),
       ];
       for (const failure of failures) {
@@ -1366,10 +1231,6 @@ export function describeStorageContract(
           kind: "saveAnnotation",
           record: { ...row("n1"), documentId: "d1" },
         },
-        {
-          kind: "saveSnapshot",
-          snapshot: { documentId: "d1", reason: "periodic", content: [] },
-        },
         { kind: "saveStoryRecord", record: row("k/new") },
         { kind: "deleteStoryRecord", id: "k/old" },
         {
@@ -1385,11 +1246,49 @@ export function describeStorageContract(
           record: { ...row("r/1"), treeId: "r" },
         },
         { kind: "deleteTreeRecord", id: "r/old" },
+        { kind: "deleteDocument", id: "d-old" },
+        { kind: "deleteAnnotation", id: "n-old" },
+        {
+          kind: "saveWorldEntry",
+          record: { documentId: "d1", facts: {}, updatedAt: 1 },
+        },
+        { kind: "deleteWorldEntry", id: "d-old" },
+        {
+          kind: "saveOutline",
+          record: { id: "o1", books: [], updatedAt: 1 },
+        },
+        { kind: "deleteOutline", id: "o-old" },
+        {
+          kind: "saveTimeline",
+          record: { id: "l1", timeline: {}, updatedAt: 1 },
+        },
+        { kind: "deleteTimeline", id: "l-old" },
       ];
-
-      test("records a batch of every kind of write as one entry", async () => {
+      /** What the deletes above delete. */
+      const saveOld = async () => {
         await value(storage.storyRecords.save(row("k/old")));
         await value(storage.treeRecords.save({ ...row("r/old"), treeId: "r" }));
+        await value(storage.documents.save({ ...doc([]), id: "d-old" }));
+        await value(
+          storage.annotations.save({ ...row("n-old"), documentId: "d-old" }),
+        );
+        await value(
+          storage.worldEntries.save({
+            documentId: "d-old",
+            facts: {},
+            updatedAt: 1,
+          }),
+        );
+        await value(
+          storage.outlines.save({ id: "o-old", books: [], updatedAt: 1 }),
+        );
+        await value(
+          storage.timelines.save({ id: "l-old", timeline: {}, updatedAt: 1 }),
+        );
+      };
+
+      test("records a batch of every kind of write as one entry", async () => {
+        await saveOld();
         const before = await last();
         await value(storage.batch(everyBatchWrite, origin));
         const entry = await last();
@@ -1398,13 +1297,38 @@ export function describeStorageContract(
           entry?.records.map(({ collection, key }) => `${collection}:${key}`),
         ).toEqual([
           "documents:d1",
+          "documents:d-old",
           "annotations:n1",
+          "annotations:n-old",
           "storyRecords:k/new",
           "storyRecords:k/old",
           "talkRecords:t/1",
           "treeRecords:r/1",
           "treeRecords:r/old",
+          "worldEntries:d1",
+          "worldEntries:d-old",
+          "outlines:o1",
+          "outlines:o-old",
+          "timelines:l1",
+          "timelines:l-old",
         ]);
+        for (const [collection, live] of [
+          [storage.documents, ["d1"]],
+          [storage.worldEntries, ["d1"]],
+          [storage.outlines, ["o1"]],
+          [storage.timelines, ["l1"]],
+        ] as const) {
+          const records: readonly object[] = await value(
+            collection.list() as ResultAsync<object[], StorageError>,
+          );
+          expect(
+            records.map(
+              (record) =>
+                Reflect.get(record, "id") ?? Reflect.get(record, "documentId"),
+            ),
+          ).toEqual([...live]);
+          expect(await value(collection.listTombstones())).toHaveLength(1);
+        }
         expect(entry?.links).toEqual([
           { collection: "agentRecords", key: "s1/step" },
         ]);
@@ -1443,15 +1367,6 @@ export function describeStorageContract(
               ...emptyWorld,
               documents: [doc([text("a", "x")])],
               storyRecords: [row("k/1")],
-              snapshots: [
-                {
-                  id: 7,
-                  documentId: "d1",
-                  reason: "periodic",
-                  createdAt: 1,
-                  content: [],
-                },
-              ],
             },
             undefined,
             { who: "writer", label: "importWorld" },
@@ -1461,7 +1376,7 @@ export function describeStorageContract(
           kind: "start",
           reason: "file",
           records: [],
-          mark: { head: null, exact: false, snapshot: 7 },
+          mark: NO_MARK,
         });
         expect(await value(storage.history.starts())).toHaveLength(2);
         await expectReplayed();
@@ -1592,12 +1507,12 @@ export function describeStorageContract(
         const outer = recordedAs(storage, { who: "agent" });
         const inner = recordedAs(outer, { who: "generation" });
         await value(inner.storyRecords.save(row("k/1")));
-        await value(inner.storyRecords.delete("k/1", { who: "device" }));
+        await value(inner.storyRecords.delete("k/1", { who: "app" }));
         await value(outer.storyRecords.save(row("k/1")));
         const { changes } = await value(storage.history.changes());
         expect(changes.map(({ who }) => who)).toEqual([
           "agent",
-          "device",
+          "app",
           "generation",
         ]);
       });
@@ -1663,14 +1578,14 @@ export function describeStorageContract(
           await type("s1");
           await value(
             storage.documents.save(doc([text("a", "theirs")], 90), {
-              who: "device",
+              who: "agent",
             }),
           );
           await type("s1");
           expect(await sizes()).toEqual([
             ["agent", 1],
             ["writer", 2],
-            ["device", 1],
+            ["agent", 1],
             ["writer", 1],
           ]);
         });

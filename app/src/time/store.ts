@@ -96,7 +96,8 @@ export interface TimelineStoreOptions {
   now?: () => number;
 }
 
-const serialised = createCommandQueue();
+/** Undo waits here too when it changes what these commands do (`undo/undo.ts`). */
+export const timelineQueue = createCommandQueue();
 
 export function createTimelineStore(
   storage: StorageAdapter,
@@ -160,7 +161,7 @@ export function createTimelineStore(
   function execute(
     command: TimelineCommand,
   ): ResultAsync<Timeline, TimelineStoreError> {
-    return serialised(
+    return timelineQueue(
       storage,
       () =>
         checkWorld(command)
@@ -189,7 +190,7 @@ export function createTimelineStore(
   function recordFactChange(
     change: RecordFactChange,
   ): ResultAsync<Entry, TimelineStoreError> {
-    return serialised(
+    return timelineQueue(
       storage,
       () =>
         load().andThen(({ chronology }) =>

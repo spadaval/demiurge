@@ -2,7 +2,8 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { COLLECTION_NAMES, type CollectionName } from "~/storage/types";
-import { parseWorldFile } from "~/storage/world-file";
+import type { WorldHistory } from "~/storage/versions";
+import { readWorldFile } from "~/storage/world-file";
 import { describeImportError } from "./world-file";
 import type { WorldManagement } from "./world-management";
 
@@ -54,6 +55,7 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
     fileName: string;
     text: string;
     inventory: readonly { collection: CollectionName; count: number }[];
+    history: string;
   } | null>(null);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
@@ -105,7 +107,7 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
         return;
       }
       if (!isCurrent()) return;
-      const parsed = parseWorldFile(text);
+      const parsed = readWorldFile(text);
       if (parsed.isErr()) {
         setProblem(describeImportError(parsed.error));
         return;
@@ -116,8 +118,9 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
         text,
         inventory: COLLECTION_NAMES.map((collection) => ({
           collection,
-          count: parsed.value[collection].length,
+          count: parsed.value.records[collection].length,
         })),
+        history: describeHistory(parsed.value.history),
       });
     } finally {
       if (isCurrent()) {
@@ -158,9 +161,9 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
           Your current world stays untouched, even if it is empty.
         </p>
         <p className="world-detail">
-          Writing, records and document snapshots come with the file. Git
-          checkpoints, versions and provider connections do not. The copy starts
-          its own Git history.
+          Everything in the file comes with it, including the history of every
+          version if it was exported with that. Provider connections and keys
+          are never in a file.
         </p>
         {preview && (
           <form
@@ -183,6 +186,7 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
                 </div>
               ))}
             </dl>
+            <p className="world-detail">{preview.history}</p>
             <label htmlFor="import-world-name">New world name</label>
             <input
               ref={nameInput}
@@ -261,12 +265,23 @@ export function ImportPage({ worlds, open, leave }: ImportModeOptions) {
   );
 }
 
+/** What the file says of the world's past. */
+function describeHistory(history: WorldHistory | null): string {
+  if (history === null)
+    return "This file has no history. The copy starts its own.";
+  const versions = history.versions.length;
+  const changes = [history.log, ...history.others].reduce(
+    (sum, log) => sum + log.changes.length,
+    0,
+  );
+  return `With the history of ${versions === 1 ? "its one version" : `all ${versions} versions`}: ${changes.toLocaleString("en-GB")} ${changes === 1 ? "change" : "changes"}.`;
+}
+
 const INVENTORY_LABELS: Record<CollectionName, string> = {
   documents: "Documents",
   worldEntries: "Legacy world entries",
   annotations: "Annotations",
   requests: "Generation requests",
-  snapshots: "Document snapshots",
   outlines: "Legacy outlines",
   timelines: "Legacy timelines",
   storyRecords: "Story records",

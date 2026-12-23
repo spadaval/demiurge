@@ -7,6 +7,7 @@ import {
   type Result,
   type ResultAsync,
 } from "neverthrow";
+import { MAX_RECORD_BYTES } from "../storage/limits";
 import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import { applyStoryCommands, type StoryCommand } from "../story/commands";
@@ -19,7 +20,6 @@ import {
   transactStory,
 } from "../story/store";
 import type { Story } from "../story/story";
-import { MAX_RECORD_BYTES } from "../sync/protocol";
 import {
   checkGuards,
   effectValues,

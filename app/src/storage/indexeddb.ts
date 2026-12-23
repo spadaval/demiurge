@@ -1,13 +1,17 @@
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import {
+  APP_ORIGIN,
   type ChangeOrigin,
+  LOGGED_COLLECTIONS,
   newChangeId,
   STORY_IDENTITY_PREFIX,
+  type WorldState,
 } from "./change-log";
 import {
   createHistory,
   HISTORY_STORES,
   type HistoryStoreName,
+  META,
   REVISIONS,
   readChanges,
   readEntries,
@@ -15,11 +19,40 @@ import {
   readRecordAt,
   readStarts,
   readWorldAt,
-  recordCheckout,
   recordFile,
   recordWrite,
   type Touched,
 } from "./indexeddb-history";
+import {
+  beginSync,
+  createSync,
+  openSynced,
+  readAgreed,
+  readDetails,
+  readPlace,
+  readRange,
+  readRevisions,
+  readSyncState,
+  renameDevice,
+  SYNC_STORES,
+  SYNC_WRITE_STORES,
+  type SyncStoreName,
+  type WriteRecord,
+  writeSync,
+} from "./indexeddb-sync";
+import {
+  changeVersion,
+  createVersion,
+  createVersions,
+  dismissDropped,
+  nameMoment,
+  openVersion,
+  readArchive,
+  readVersion,
+  readVersions,
+  restoreArchive,
+  unnameMoment,
+} from "./indexeddb-versions";
 import {
   batchContext,
   type FailureContext,
@@ -29,11 +62,7 @@ import {
   syncedKey,
   touchedBy,
 } from "./internal";
-import {
-  RevisionConflict,
-  type RevisionState,
-  type RevisionStorage,
-} from "./revisions";
+import { SyncMoved, type SyncMovedError } from "./sync-store";
 import {
   type AgentRecordCollection,
   type AnnotationCollection,
@@ -42,9 +71,6 @@ import {
   type Collection,
   type CollectionName,
   type RestoreError,
-  type Snapshot,
-  type SnapshotCollection,
-  type SnapshotInfo,
   type StorageAdapter,
   type StorageError,
   type StoredAgentRecord,
@@ -58,6 +84,7 @@ import {
   type WorldRecords,
   type WritingRecords,
 } from "./types";
+import { MAIN, type WorldHistory } from "./versions";
 
 /**
  * Bump when the stores or indexes change, and add a step to `upgrade` that
@@ -75,8 +102,18 @@ import {
  * 10: story trees (`treeRecords`).
  * 11: the change log (`indexeddb-history.ts`), which starts from what the
  * world holds. Earlier builds would write without recording it.
+ * 12: what sync keeps (`indexeddb-sync.ts`), empty until a world syncs.
+ *
+ * The stores of 1 and 6 that kept snapshots and Git are still made, empty: no
+ * code writes them, and the writer's tab empties them after it has opened an
+ * older world (`removeOldHistory`), never here. A deletion that failed in an
+ * upgrade would keep the world from opening.
+ *
+ * 13: same stores. The versions of the world move from Git's list to the
+ * change log (`indexeddb-versions.ts`). Earlier builds would look for the
+ * open version in the wrong place.
  */
-export const DB_VERSION = 11;
+export const DB_VERSION = 13;
 const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
@@ -86,11 +123,8 @@ const TOPIC_INDEX = "byTopic";
 const KIND_INDEX = "byKind";
 const TREE_INDEX = "byTree";
 
-/**
- * Snapshot content lives apart from snapshot metadata so listing history
- * never reads every revision's full tree. Both are keyed by snapshot ID and
- * written in one transaction.
- */
+/** What builds before the change log kept of a document's past. */
+const SNAPSHOTS = "snapshots";
 const SNAPSHOT_CONTENT = "snapshotContent";
 
 /**
@@ -104,16 +138,13 @@ const TOMBSTONES = "tombstones";
 
 type StoreName =
   | HistoryStoreName
+  | SyncStoreName
   | typeof REVISIONS
   | typeof OBJECTS
   | CollectionName
+  | typeof SNAPSHOTS
   | typeof SNAPSHOT_CONTENT
   | typeof TOMBSTONES;
-
-interface SnapshotContentRecord {
-  readonly id: number;
-  readonly content: Snapshot["content"];
-}
 
 interface TombstoneRecord extends Tombstone {
   readonly collection: SyncedCollectionName;
@@ -151,6 +182,14 @@ function putTombstone(
   } satisfies TombstoneRecord);
 }
 
+const writeRecord: WriteRecord = (
+  tx,
+  { collection, key, record, deletedAt },
+) =>
+  record === null
+    ? putTombstone(tx, collection, key, deletedAt)
+    : putLive(tx, collection, key, record);
+
 /**
  * Moves a database from `oldVersion` to `newVersion` by running each step in
  * between. `newVersion` is `DB_VERSION` except in tests that build a database
@@ -173,7 +212,7 @@ export function upgrade(
       "documentId",
     );
     db.createObjectStore("requests", { keyPath: "id" });
-    db.createObjectStore("snapshots", {
+    db.createObjectStore(SNAPSHOTS, {
       keyPath: "id",
       autoIncrement: true,
     }).createIndex(DOCUMENT_INDEX, "documentId");
@@ -219,11 +258,18 @@ export function upgrade(
       "treeId",
     );
   }
+  // The versions are read from what the log's own step leaves, which it is
+  // still writing when this function returns.
+  const versions = () => {
+    if (!step(13) || !transaction) return;
+    createVersions(transaction, () => transaction.abort());
+  };
   if (step(11)) {
     if (!transaction)
       throw Error("The change log requires the upgrade transaction");
-    createHistory(db, transaction, oldVersion === 0, device);
-  }
+    createHistory(db, transaction, oldVersion === 0, device, versions);
+  } else versions();
+  if (step(12)) createSync(db);
 }
 
 export interface IndexedDbStorageOptions {
@@ -237,7 +283,7 @@ export interface IndexedDbStorageOptions {
   /** New worlds require fresh storage. Recovery must match the original intent. */
   readonly initialization?: { token: string; recovery: boolean };
   /**
-   * This browser profile's ID (`sync/state.ts`), asked for once, when the
+   * This browser profile's ID (`sync/device.ts`), asked for once, when the
    * change log starts: the log keeps it and stamps every entry with it. A
    * random one by default.
    */
@@ -425,22 +471,8 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
     mode: IDBTransactionMode,
     issue: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
   ): ResultAsync<T, StorageError> {
-    const writing = mode === "readwrite";
-    return ResultAsync.fromPromise(
-      transact(
-        db,
-        writing ? [...stores, REVISIONS] : stores,
-        mode,
-        (tx, abort) => {
-          if (writing) {
-            // Ordinary saves also work on HTTP origins without randomUUID.
-            const token = crypto.getRandomValues(new Uint32Array(4)).join("-");
-            tx.objectStore(REVISIONS).put(token, "working");
-          }
-          return issue(tx, abort);
-        },
-      ),
-      (cause) => failure(context, cause),
+    return ResultAsync.fromPromise(transact(db, stores, mode, issue), (cause) =>
+      failure(context, cause),
     );
   }
 
@@ -470,11 +502,88 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
   function readHistory<T>(
     read: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
   ): ResultAsync<T, StorageError> {
+    return runIn({ operation: "list" }, HISTORY_STORES, "readonly", read);
+  }
+
+  /** Reads what sync keeps in one step. */
+  function readSync<T>(
+    read: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError> {
     return runIn(
       { operation: "list" },
-      [REVISIONS, ...HISTORY_STORES],
+      [...HISTORY_STORES, ...SYNC_STORES],
       "readonly",
       read,
+    );
+  }
+
+  /** One write of sync's, which the change log doesn't record. */
+  function writeForSync<T>(
+    write: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError | SyncMovedError> {
+    return ResultAsync.fromPromise(
+      transact(db, [...SYNC_WRITE_STORES, TOMBSTONES], "readwrite", write),
+      (cause) =>
+        cause instanceof SyncMoved
+          ? { kind: "sync_moved" }
+          : failure({ operation: "save" }, cause),
+    );
+  }
+
+  /** Every record of the world, and what `read` reads, in one step. */
+  function dumpWith<T>(
+    read: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<{ records: WorldRecords; also: T }, StorageError> {
+    return runIn(
+      { operation: "list" },
+      [...COLLECTION_NAMES, ...HISTORY_STORES],
+      "readonly",
+      (tx, abort) => {
+        const all = (store: StoreName) => tx.objectStore(store).getAll();
+        const requests = {
+          documents: all("documents"),
+          worldEntries: all("worldEntries"),
+          annotations: all("annotations"),
+          requests: all("requests"),
+          outlines: all("outlines"),
+          timelines: all("timelines"),
+          storyRecords: all("storyRecords"),
+          agentRecords: all("agentRecords"),
+          talkRecords: all("talkRecords"),
+          treeRecords: all("treeRecords"),
+        };
+        const also = read(tx, abort);
+        return () => {
+          const read = <T>(request: IDBRequest) => request.result as T[];
+          // Annotated, not asserted, so a collection left out fails the
+          // type check. The order is the order of keys in the world file.
+          const records: WorldRecords = {
+            documents: read(requests.documents),
+            worldEntries: read(requests.worldEntries),
+            annotations: read(requests.annotations),
+            requests: read(requests.requests),
+            outlines: read(requests.outlines),
+            timelines: read(requests.timelines),
+            storyRecords: read(requests.storyRecords),
+            agentRecords: read(requests.agentRecords),
+            talkRecords: read(requests.talkRecords),
+            treeRecords: read(requests.treeRecords),
+          };
+          return { records, also: also() };
+        };
+      },
+    );
+  }
+
+  /** One write of Versions', which adds to the log what it has to say. */
+  function writeVersions<T>(
+    write: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError> {
+    return runIn(
+      { operation: "save" },
+      [...LOGGED_COLLECTIONS, TOMBSTONES, ...HISTORY_STORES],
+      "readwrite",
+      write,
     );
   }
 
@@ -614,85 +723,11 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       ),
   };
 
-  const snapshots: SnapshotCollection = {
-    save: (input) => {
-      const info: Omit<SnapshotInfo, "id"> = {
-        documentId: input.documentId,
-        reason: input.reason,
-        createdAt: Date.now(),
-      };
-      return runIn(
-        { operation: "save", collection: "snapshots", id: input.documentId },
-        ["snapshots", SNAPSHOT_CONTENT],
-        "readwrite",
-        (tx, abort) => {
-          const add = tx.objectStore("snapshots").add(info);
-          add.onsuccess = () => {
-            const record: SnapshotContentRecord = {
-              id: Number(add.result),
-              content: input.content,
-            };
-            try {
-              tx.objectStore(SNAPSHOT_CONTENT).put(record);
-            } catch (cause) {
-              // E.g. uncloneable content: don't keep metadata without content.
-              abort(cause);
-            }
-          };
-          return () => add.result;
-        },
-      ).andThen((id) =>
-        typeof id === "number"
-          ? okAsync({ ...info, id })
-          : errAsync(
-              failure(
-                { operation: "save", collection: "snapshots" },
-                new Error(`expected a numeric key, got ${String(id)}`),
-              ),
-            ),
-      );
-    },
-    // The index orders equal documentIds by primary key, which is the
-    // auto-incremented snapshot ID, so this is oldest first.
-    list: (documentId) =>
-      run<SnapshotInfo[]>(
-        { operation: "list", collection: "snapshots", id: documentId },
-        "readonly",
-        (store) => store.index(DOCUMENT_INDEX).getAll(documentId),
-      ),
-    load: (id) =>
-      runIn(
-        { operation: "load", collection: "snapshots", id },
-        ["snapshots", SNAPSHOT_CONTENT],
-        "readonly",
-        (tx) => {
-          const info = tx.objectStore("snapshots").get(id);
-          const record = tx.objectStore(SNAPSHOT_CONTENT).get(id);
-          return () => ({
-            info: info.result as SnapshotInfo | undefined,
-            record: record.result as SnapshotContentRecord | undefined,
-          });
-        },
-      ).andThen(({ info, record }) => {
-        if (info === undefined) return errAsync(notFound("snapshots", id));
-        if (record === undefined) {
-          return errAsync(
-            failure(
-              { operation: "load", collection: "snapshots", id },
-              new Error("snapshot metadata exists but its content is missing"),
-            ),
-          );
-        }
-        return okAsync({ ...info, content: record.content });
-      }),
-  };
-
   return {
     documents: keyed("documents", (record) => record.id),
     worldEntries: keyed("worldEntries", (record) => record.documentId),
     annotations,
     requests: keyed("requests", (record) => record.id),
-    snapshots,
     outlines: keyed("outlines", (record) => record.id),
     timelines: keyed("timelines", (record) => record.id),
     storyRecords: {
@@ -724,19 +759,14 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         },
       ),
     batch: (writes, origin) => {
-      if (writes.length === 0) return okAsync([]);
+      if (writes.length === 0) return okAsync(undefined);
       const touched = touchedBy(writes);
-      const stores: StoreName[] = [...touched.keys()];
-      if (writes.some(({ kind }) => kind === "saveSnapshot"))
-        stores.push("snapshots", SNAPSHOT_CONTENT);
       return writeIn(
         batchContext(writes),
-        stores,
+        [...touched.keys()],
         touched,
         origin,
-        (tx, abort) => {
-          const added: { info: Omit<SnapshotInfo, "id">; add: IDBRequest }[] =
-            [];
+        (tx) => {
           const now = Date.now();
           for (const write of writes) {
             switch (write.kind) {
@@ -746,23 +776,6 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
               case "saveAnnotation":
                 putLive(tx, "annotations", write.record.id, write.record);
                 break;
-              case "saveSnapshot": {
-                const { content, ...rest } = write.snapshot;
-                const info = { ...rest, createdAt: Date.now() };
-                const add = tx.objectStore("snapshots").add(info);
-                add.onsuccess = () => {
-                  try {
-                    tx.objectStore(SNAPSHOT_CONTENT).put({
-                      id: Number(add.result),
-                      content,
-                    } satisfies SnapshotContentRecord);
-                  } catch (cause) {
-                    abort(cause);
-                  }
-                };
-                added.push({ info, add });
-                break;
-              }
               case "saveStoryRecord":
                 putLive(tx, "storyRecords", write.record.id, write.record);
                 break;
@@ -781,82 +794,48 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
               case "deleteTreeRecord":
                 putTombstone(tx, "treeRecords", write.id, now);
                 break;
+              case "deleteDocument":
+                putTombstone(tx, "documents", write.id, now);
+                break;
+              case "deleteAnnotation":
+                putTombstone(tx, "annotations", write.id, now);
+                break;
+              case "saveWorldEntry":
+                putLive(
+                  tx,
+                  "worldEntries",
+                  write.record.documentId,
+                  write.record,
+                );
+                break;
+              case "deleteWorldEntry":
+                putTombstone(tx, "worldEntries", write.id, now);
+                break;
+              case "saveOutline":
+                putLive(tx, "outlines", write.record.id, write.record);
+                break;
+              case "deleteOutline":
+                putTombstone(tx, "outlines", write.id, now);
+                break;
+              case "saveTimeline":
+                putLive(tx, "timelines", write.record.id, write.record);
+                break;
+              case "deleteTimeline":
+                putTombstone(tx, "timelines", write.id, now);
+                break;
             }
           }
-          return () =>
-            added.map(({ info, add }) => ({ ...info, id: Number(add.result) }));
+          return () => undefined;
         },
       );
     },
-    dump: () =>
-      runIn(
-        { operation: "list" },
-        [...COLLECTION_NAMES, SNAPSHOT_CONTENT],
-        "readonly",
-        (tx) => {
-          const all = (store: StoreName) => tx.objectStore(store).getAll();
-          const requests = {
-            documents: all("documents"),
-            worldEntries: all("worldEntries"),
-            annotations: all("annotations"),
-            requests: all("requests"),
-            snapshots: all("snapshots"),
-            snapshotContent: all(SNAPSHOT_CONTENT),
-            outlines: all("outlines"),
-            timelines: all("timelines"),
-            storyRecords: all("storyRecords"),
-            agentRecords: all("agentRecords"),
-            talkRecords: all("talkRecords"),
-            treeRecords: all("treeRecords"),
-          };
-          return () => {
-            const read = <T>(request: IDBRequest) => request.result as T[];
-            // Annotated, not asserted, so a collection left out fails the
-            // type check. The order is the order of keys in the world file.
-            const records: Omit<WorldRecords, "snapshots"> = {
-              documents: read(requests.documents),
-              worldEntries: read(requests.worldEntries),
-              annotations: read(requests.annotations),
-              requests: read(requests.requests),
-              outlines: read(requests.outlines),
-              timelines: read(requests.timelines),
-              storyRecords: read(requests.storyRecords),
-              agentRecords: read(requests.agentRecords),
-              talkRecords: read(requests.talkRecords),
-              treeRecords: read(requests.treeRecords),
-            };
-            return {
-              records,
-              infos: read<SnapshotInfo>(requests.snapshots),
-              contents: read<SnapshotContentRecord>(requests.snapshotContent),
-            };
-          };
-        },
-      ).andThen(({ records, infos, contents }) => {
-        const byId = new Map(contents.map((record) => [record.id, record]));
-        const snapshots: Snapshot[] = [];
-        for (const info of infos) {
-          const record = byId.get(info.id);
-          if (record === undefined) {
-            return errAsync(
-              failure(
-                { operation: "list", collection: "snapshots", id: info.id },
-                new Error(
-                  "snapshot metadata exists but its content is missing",
-                ),
-              ),
-            );
-          }
-          snapshots.push({ ...info, content: record.content });
-        }
-        return okAsync<WorldRecords>({ ...records, snapshots });
-      }),
+    dump: () => dumpWith(() => () => null).map(({ records }) => records),
     restore: (records, options = {}, origin) => {
       // Set when the check below finds the store holding records.
       let filled: CollectionName | undefined;
       return runIn(
         restoreContext(records),
-        [...COLLECTION_NAMES, SNAPSHOT_CONTENT, TOMBSTONES, ...HISTORY_STORES],
+        [...COLLECTION_NAMES, TOMBSTONES, ...HISTORY_STORES],
         "readwrite",
         (tx, abort) => {
           // The check reads in the same transaction as the writes, so no
@@ -882,7 +861,15 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
                 return;
               }
               writeAll(tx, records, existing);
-              recordFile(tx, abort, records, origin);
+              if (options.history)
+                restoreArchive(
+                  tx,
+                  abort,
+                  options.history,
+                  records,
+                  origin ?? APP_ORIGIN,
+                );
+              else recordFile(tx, abort, records, origin);
             } catch (cause) {
               abort(cause);
             }
@@ -906,7 +893,84 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       recordAt: (entry, collection, key) =>
         readHistory(readRecordAt(entry, collection, key)),
     },
+    versions: {
+      list: () => readHistory(readVersions),
+      state: (id) =>
+        runIn(
+          { operation: "list" },
+          [...LOGGED_COLLECTIONS, ...HISTORY_STORES],
+          "readonly",
+          readVersion(id),
+        ),
+      create: (options) => writeVersions(createVersion(options)),
+      edit: (id, change) => writeVersions(changeVersion(id, change)),
+      name: (moment) => writeVersions(nameMoment(moment)),
+      unname: (id) => writeVersions(unnameMoment(id)),
+      dismissDropped: () => writeVersions(dismissDropped),
+      open: (id, expected) =>
+        writeVersions(openVersion(id, expected, installState)),
+      archive: () =>
+        dumpWith<WorldHistory>(readArchive).map(({ records, also }) => ({
+          records,
+          history: also,
+        })),
+    },
+    sync: {
+      state: () => readSync(readSyncState),
+      place: () => readSync(readPlace),
+      begin: (token, name) => writeForSync(beginSync(token, name)),
+      open: (options) => writeForSync(openSynced(options, writeRecord)),
+      write: (write) => writeForSync(writeSync(write, writeRecord)),
+      rename: (options) => writeForSync(renameDevice(options)),
+      agreed: (keys) => readSync(readAgreed(keys)),
+      details: (entries) => readSync(readDetails(entries)),
+      revisions: () => readSync(readRevisions),
+      entries: (range) => readSync(readRange(range)),
+    },
+    removeOldHistory: () => {
+      const remove = (
+        stores: readonly StoreName[],
+        issue: (tx: IDBTransaction, abort: (cause: unknown) => void) => void,
+      ) =>
+        runIn({ operation: "delete" }, stores, "readwrite", (tx, abort) => {
+          issue(tx, abort);
+          return () => undefined;
+        });
+      const empty = (...stores: StoreName[]) =>
+        remove(stores, (tx) => {
+          for (const store of stores) tx.objectStore(store).clear();
+        });
+      return empty(OBJECTS)
+        .andThen(() => empty(SNAPSHOTS, SNAPSHOT_CONTENT))
+        .andThen(() =>
+          remove([REVISIONS, META], (tx, abort) => removeGitList(tx, abort)),
+        );
+    },
     close: () => db.close(),
+  };
+}
+
+/**
+ * Deletes Git's list of versions, the Recovery list and the token that told
+ * Git of unsaved work. `creationToken` stays: it says whose storage this is.
+ *
+ * The list was the only place with the versions' names, so it goes only once
+ * the log has them. Step 13 of `upgrade` sees to that before a world can open.
+ */
+function removeGitList(
+  tx: IDBTransaction,
+  abort: (cause: unknown) => void,
+): void {
+  const carried = tx.objectStore(META).getKey(["details", MAIN]);
+  carried.onsuccess = () => {
+    if (carried.result === undefined) {
+      abort(new Error("the versions haven't left Git's list"));
+      return;
+    }
+    const store = tx.objectStore(REVISIONS);
+    store.delete(IDBKeyRange.bound("op:", "op:\uffff"));
+    store.delete("refs");
+    store.delete("working");
   };
 }
 
@@ -926,19 +990,12 @@ function writeAll(
       putLive(tx, name, syncedKey(name, record), record);
     }
   };
-  for (const name of COLLECTION_NAMES) {
-    if (name !== "snapshots") putAll(name);
-  }
-  // An explicit key above the key generator's moves it past that
-  // key, so later snapshot saves get higher IDs.
-  for (const { content, ...info } of records.snapshots) {
-    tx.objectStore("snapshots").put(info);
-    tx.objectStore(SNAPSHOT_CONTENT).put({
-      id: info.id,
-      content,
-    } satisfies SnapshotContentRecord);
-  }
+  for (const name of COLLECTION_NAMES) putAll(name);
 }
+
+/** The story's identity markers: the agent records a version has its own of. */
+const identities = () =>
+  IDBKeyRange.bound(STORY_IDENTITY_PREFIX, `${STORY_IDENTITY_PREFIX}\uffff`);
 
 /** Every key of `collection`'s that begins with `prefix`, in the tombstones. */
 const tombstonesOf = (collection: SyncedCollectionName, prefix?: string) =>
@@ -947,184 +1004,21 @@ const tombstonesOf = (collection: SyncedCollectionName, prefix?: string) =>
     : IDBKeyRange.bound([collection, prefix], [collection, `${prefix}\uffff`]);
 
 /**
- * Replaces the working copy with the checkpoint `next`. Stored requests and
- * agent sessions belong to the world, not to a version, and the change log
- * links to them: the world keeps its own and takes in only those of `next`
- * whose key it lacks. The story's identity markers are the exception among
- * agent records: they say which record of an ID is here, so they switch.
+ * Replaces the world's records with `next`, another version's. Stored requests
+ * and agent sessions belong to the world and stay.
  */
-function installCheckout(
-  tx: IDBTransaction,
-  abort: (cause: unknown) => void,
-  next: WorldRecords,
-) {
+function installState(tx: IDBTransaction, next: WorldState): void {
   const tombstones = tx.objectStore(TOMBSTONES);
-  for (const name of COLLECTION_NAMES) {
-    if (name === "requests" || name === "agentRecords") continue;
+  for (const name of LOGGED_COLLECTIONS) {
+    if (name === "agentRecords") continue;
     tx.objectStore(name).clear();
-    if (name !== "snapshots") tombstones.delete(tombstonesOf(name));
+    tombstones.delete(tombstonesOf(name));
   }
-  tx.objectStore(SNAPSHOT_CONTENT).clear();
-  const agents = tx.objectStore("agentRecords");
-  agents.delete(
-    IDBKeyRange.bound(STORY_IDENTITY_PREFIX, `${STORY_IDENTITY_PREFIX}\uffff`),
-  );
+  tx.objectStore("agentRecords").delete(identities());
   tombstones.delete(tombstonesOf("agentRecords", STORY_IDENTITY_PREFIX));
-  writeAll(tx, { ...next, requests: [], agentRecords: [] }, []);
-  const addNew = (name: "requests" | "agentRecords") => {
-    const held = tx.objectStore(name).getAllKeys();
-    held.onsuccess = () => {
-      try {
-        const keys = new Set(held.result);
-        for (const record of next[name])
-          if (!keys.has(record.id)) putLive(tx, name, record.id, record);
-      } catch (cause) {
-        abort(cause);
-      }
-    };
+  const putAll = <Name extends keyof WorldState>(name: Name) => {
+    for (const record of next[name])
+      putLive(tx, name, syncedKey(name, record), record);
   };
-  addNew("requests");
-  addNew("agentRecords");
-}
-
-/** Only the startup path with an exclusive writer lock can install a checkout.
- * Keep the journal outside dump(), or every save would recursively copy it. */
-export function openRevisionStorage(
-  options: IndexedDbStorageOptions,
-): ResultAsync<RevisionStorage, StorageError> {
-  const failed = (cause: unknown) =>
-    failure({ operation: "open", id: options.name }, cause);
-  return ResultAsync.fromPromise(
-    // Opening history follows the primary open. Never upgrade an older
-    // writer's database merely to inspect its revision journal.
-    openDatabase({
-      ...options,
-      create: options.create ?? false,
-      allowUpgrade: options.allowUpgrade ?? options.create ?? false,
-    }),
-    failed,
-  ).map((db): RevisionStorage => {
-    function inspect(tx: IDBTransaction) {
-      const store = tx.objectStore(REVISIONS);
-      const token = store.get("working");
-      const ref = store.get("refs");
-      return {
-        ref,
-        read: (): RevisionState => ({
-          working: token.result ?? "initial",
-          version: ref.result?.version ?? "initial",
-          captured: ref.result?.captured ?? null,
-          catalog: ref.result?.catalog ?? {
-            active: "main",
-            drafts: [],
-          },
-        }),
-      };
-    }
-    return {
-      close: () => db.close(),
-      state: () =>
-        ResultAsync.fromPromise(
-          transact(db, [REVISIONS], "readonly", (tx) => inspect(tx).read),
-          failed,
-        ),
-      operation: (id) =>
-        ResultAsync.fromPromise(
-          transact(db, [REVISIONS], "readonly", (tx) => {
-            const op = tx.objectStore(REVISIONS).get(`op:${id}`);
-            return () => op.result;
-          }),
-          failed,
-        ),
-      object: (path) =>
-        ResultAsync.fromPromise(
-          transact(db, [OBJECTS], "readonly", (tx) => {
-            const req = tx.objectStore(OBJECTS).get(path);
-            return () => req.result;
-          }),
-          failed,
-        ),
-      objects: () =>
-        ResultAsync.fromPromise(
-          transact(db, [OBJECTS], "readonly", (tx) => {
-            const store = tx.objectStore(OBJECTS);
-            const keys = store.getAllKeys();
-            const values = store.getAll();
-            return () =>
-              new Map(
-                keys.result.map((key, index) => [
-                  String(key),
-                  values.result[index],
-                ]),
-              );
-          }),
-          failed,
-        ),
-      publish: (expected, catalog, files, label, checkout) =>
-        ResultAsync.fromPromise(
-          transact(
-            db,
-            checkout
-              ? [
-                  ...COLLECTION_NAMES,
-                  SNAPSHOT_CONTENT,
-                  TOMBSTONES,
-                  REVISIONS,
-                  OBJECTS,
-                  ...HISTORY_STORES,
-                ]
-              : [REVISIONS, OBJECTS],
-            "readwrite",
-            (tx, abort) => {
-              const { ref, read } = inspect(tx);
-              const version =
-                label === null ? expected.version : crypto.randomUUID();
-              const working = checkout ? version : expected.working;
-              const state = { version, working, captured: working, catalog };
-              ref.onsuccess = () => {
-                try {
-                  const actual = read();
-                  if (
-                    actual.version !== expected.version ||
-                    actual.working !== expected.working
-                  ) {
-                    abort(new RevisionConflict());
-                    return;
-                  }
-                  for (const [path, value] of files)
-                    tx.objectStore(OBJECTS).put(value, path);
-                  if (checkout) {
-                    recordCheckout(tx, abort, {
-                      from: actual.catalog.active,
-                      refs: state,
-                      kind: checkout.kind,
-                      next: checkout.records,
-                      install: () =>
-                        installCheckout(tx, abort, checkout.records),
-                    });
-                    tx.objectStore(REVISIONS).put(working, "working");
-                  }
-                  if (label !== null)
-                    tx.objectStore(REVISIONS).add(
-                      {
-                        id: version,
-                        parent: expected.version,
-                        at: Date.now(),
-                        text: label,
-                        catalog,
-                      },
-                      `op:${version}`,
-                    );
-                  tx.objectStore(REVISIONS).put(state, "refs");
-                } catch (error) {
-                  abort(error);
-                }
-              };
-              return () => state;
-            },
-          ),
-          (cause) => failure({ operation: "save" }, cause),
-        ),
-    };
-  });
+  for (const name of LOGGED_COLLECTIONS) putAll(name);
 }

@@ -1,12 +1,14 @@
 /**
  * A story tree as the rows of an outline, the way a file tree lists folders.
  *
- * A story is mostly one piece after another, and indenting each would walk a
+ * A story is mostly one page after another, and indenting each would walk a
  * long one off the side. So only the start of a branch and a fork indent what
- * follows them. The rest of a branch stays in one column, each piece joined
- * to the one above by a line (`continues`).
+ * follows them. The rest of a branch stays in one column, each page joined to
+ * the one above by a line (`continues`). Ideas nobody has written yet are not
+ * a fork: they sit right under their page, set in, and the branch goes on
+ * below them.
  */
-import { branchSizes, firstLine, nodeName, shownNodes } from "./path";
+import { branchSizes, firstLine, isIdea, nodeName, shownNodes } from "./path";
 import type { StoryTree, TreeNode } from "./records";
 
 export interface OutlineRow {
@@ -17,12 +19,15 @@ export interface OutlineRow {
   readonly indent: number;
   /** How deep it is in the tree, from 1. */
   readonly level: number;
-  /** It follows the row right above it, in the same column. */
-  readonly continues: boolean;
-  /** Its place among the pieces that follow the same one, and how many. */
+  /**
+   * How many rows up the page it goes on from is, in the same column; 0 when
+   * it starts a column of its own.
+   */
+  readonly continues: number;
+  /** Its place among what follows the same page, and how many there are. */
   readonly position: number;
   readonly siblings: number;
-  /** How many pieces are below it, folded away or not. */
+  /** How many rows are below it, folded away or not. */
   readonly below: number;
   /** What follows it is set in from it, so it can be folded. */
   readonly foldable: boolean;
@@ -42,6 +47,13 @@ export function outlineOf(
     else children.set(node.parent, [node]);
   }
 
+  const unwritten = (node: TreeNode) => isIdea(node) && !children.has(node.id);
+  for (const [of, all] of children)
+    children.set(of, [
+      ...all.filter(unwritten),
+      ...all.filter((node) => !unwritten(node)),
+    ]);
+
   const rows: OutlineRow[] = [];
   const waiting: {
     readonly of: string | null;
@@ -50,6 +62,7 @@ export function outlineOf(
     readonly level: number;
     readonly continues: boolean;
   }[] = [{ of: null, at: 0, indent: 0, level: 1, continues: false }];
+  const drawnAt = new Map<string, number>();
   // A stack of its own, so a very long story can't run out of the engine's.
   for (let next = waiting.pop(); next; next = waiting.pop()) {
     const { of, at, indent, level } = next;
@@ -58,16 +71,23 @@ export function outlineOf(
     if (!node) continue;
     waiting.push({ ...next, at: at + 1 });
     const after = children.get(node.id)?.length ?? 0;
-    // A first piece, or one of several ways on, starts a branch.
-    const starts = of === null || siblings.length > 1;
-    const foldable = after > 1 || (after > 0 && starts);
+    const pages = (of: string | null) =>
+      (children.get(of) ?? []).filter((each) => !unwritten(each)).length;
+    // A first page, or one of several ways on, starts a branch.
+    const starts = of === null || pages(of) > 1;
+    const foldable = pages(node.id) > 1 || (after > 0 && starts);
+    const idea = unwritten(node);
+    drawnAt.set(node.id, rows.length);
     const row: OutlineRow = {
       id: node.id,
       parent: of,
       name: nodeName(node),
-      indent,
+      indent: next.continues && idea ? indent + 1 : indent,
       level,
-      continues: next.continues,
+      continues:
+        next.continues && !idea && of !== null
+          ? rows.length - (drawnAt.get(of) ?? 0)
+          : 0,
       position: at + 1,
       siblings: siblings.length,
       below: (sizes.get(node.id) ?? 1) - 1,

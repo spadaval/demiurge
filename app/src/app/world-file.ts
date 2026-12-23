@@ -13,9 +13,12 @@ export interface WorldFile {
   readonly importBlocked: "demo" | null;
   /**
    * The world as world-file JSON, with the name to save it under, once
-   * every open document is saved.
+   * every open document is saved. `history` adds the changes of every
+   * version, which can hold text the writer has deleted.
    */
-  export(): ResultAsync<{ name: string; text: string }, WorldFileExportError>;
+  export(options: {
+    readonly history: boolean;
+  }): ResultAsync<{ name: string; text: string }, WorldFileExportError>;
   /** Opens the import page, leaving the live app. */
   openImport(): void;
 }
@@ -60,9 +63,9 @@ export function createWorldFile(options: WorldFileOptions): WorldFile {
   const importBlocked = options.demo ? "demo" : null;
   return {
     importBlocked,
-    export: () =>
+    export: ({ history }) =>
       saveAll()
-        .andThen(() => exportWorld(storage))
+        .andThen(() => exportWorld(storage, { history }))
         .map((text) => ({
           name: worldFileName(
             typeof worldName === "function" ? worldName() : worldName,

@@ -10,7 +10,7 @@ import { sameAgentScope, scopeVersion } from "./scope";
  * is logged in storage as it happens (`./records.ts`).
  *
  * A run starts with a writer message (`send`) or a `resume`, and calls the
- * model, runs the story tools it asks for, and calls it again, until the
+ * model, runs the tools it asks for, and calls it again, until the
  * model answers without calling a tool. It stops earlier, resumably, when:
  * - `shouldPause` returns true, checked before each model call and each tool
  *   call;
@@ -73,6 +73,14 @@ import {
 } from "./profiles";
 import { defaultSystemPrompt } from "./prompt";
 import {
+  PROSE_TOOLS,
+  type ProseHost,
+  proseTool,
+  proseToolDefinition,
+  runProseTool,
+  STORED_PROSE,
+} from "./prose-tools";
+import {
   AGENT_RECORD_VERSION,
   type AgentRecordError,
   type AgentSession,
@@ -110,6 +118,8 @@ export type AgentRunnerOptions = {
   now?: () => number;
   /** A new session's ID. */
   newId?: () => string;
+  /** The open editors prose is read from and written under, if there are any. */
+  prose?: ProseHost;
 };
 
 export type SessionSpec = {
@@ -123,7 +133,7 @@ export type SessionSpec = {
   sampler?: Sampler;
   /** Defaults to `DEFAULT_MAX_STEPS`. */
   maxSteps?: number;
-  /** Stop for the writer's approval before any call that edits the bible. */
+  /** Stop for the writer's approval before any call that edits the bible or prose. */
   approveMutations?: boolean;
   /** Defaults to one from `newId`. */
   id?: string;
@@ -247,15 +257,22 @@ function offeredTools(access: ToolAccess): {
   definitions: ToolDefinition[];
   names: ReadonlySet<string>;
 } {
-  const names = STORY_TOOLS.filter(
-    (tool) =>
-      access === "all" || (access === "queries" && tool.kind === "query"),
-  ).map((tool) => tool.name);
+  const offers = ({ kind }: { kind: string }) =>
+    access === "all" || (access === "queries" && kind === "query");
+  const names = STORY_TOOLS.filter(offers).map((tool) => tool.name);
+  const prose = PROSE_TOOLS.filter(offers);
   return {
-    definitions: storyToolDefinitions(names),
-    names: new Set(names),
+    definitions: [
+      ...(names.length === 0 ? [] : storyToolDefinitions(names)),
+      ...prose.map(proseToolDefinition),
+    ],
+    names: new Set([...names, ...prose.map(({ name }) => name)]),
   };
 }
+
+/** Whether a tool changes the story or its prose. */
+const edits = (name: string) =>
+  storyTool(name)?.kind === "mutation" || proseTool(name)?.kind === "edit";
 
 const refusedCall = (
   call: ToolCall,
@@ -344,9 +361,21 @@ function conversationCalls(
 /** What the change log records run `run` (counted from 1) of a session as. */
 export const runOrigin = (session: string, run: number): ChangeOrigin => ({
   who: "agent",
-  change: `agent-run:${session}/${run}`,
+  change: `${RUN}${session}/${run}`,
   why: { session },
 });
+const RUN = "agent-run:";
+
+/** The session and run a change ID of `runOrigin`'s names, if it is one. */
+export function runOfChange(
+  change: string,
+): { session: string; run: number } | null {
+  const at = change.lastIndexOf("/");
+  const run = Number(change.slice(at + 1));
+  return change.startsWith(RUN) && at > RUN.length && Number.isInteger(run)
+    ? { session: change.slice(RUN.length, at), run }
+    : null;
+}
 
 // A topic creates a new runner on each turn. Only the session is busy,
 // never the whole writer queue while waiting for the model.
@@ -424,6 +453,11 @@ function prepareAnswer(
   };
   if (session.toolSources !== undefined && run.sources)
     next.toolSources = [...new Set([...session.toolSources, ...run.sources])];
+  if (run.prose)
+    next.shownProse = {
+      ...session.shownProse,
+      [run.prose.documentId]: run.prose.shown,
+    };
   const updated: AgentStep = {
     ...step,
     calls: [...step.calls, answered],
@@ -886,12 +920,11 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         const saved = await save();
         if (saved.isErr()) return err(saved.error);
         onEvent?.({ kind: "step", step });
-        const edits = calls.some(
+        const editing = calls.some(
           (call) =>
-            offered.names.has(call.function.name) &&
-            storyTool(call.function.name)?.kind === "mutation",
+            offered.names.has(call.function.name) && edits(call.function.name),
         );
-        if (session.approveMutations && edits) return stop("approval");
+        if (session.approveMutations && editing) return stop("approval");
         continue;
       }
 
@@ -914,8 +947,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       if (
         waiting.some(
           (call) =>
-            offered.names.has(call.function.name) &&
-            storyTool(call.function.name)?.kind === "mutation",
+            offered.names.has(call.function.name) && edits(call.function.name),
         ) &&
         (!turn || !atomicStep(session, step, turn))
       ) {
@@ -946,7 +978,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
         // answer if the story transaction aborts.
         const currentStep = step;
         let prepared: ReturnType<typeof prepareAnswer> | undefined;
-        const log = (toolRun: StoryToolRun, after: Story) => {
+        const log = (toolRun: StoryToolRun, after?: Story) => {
           prepared = prepareAnswer(
             session,
             currentStep,
@@ -954,13 +986,24 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
             at,
             now(),
             toolRun,
-            run.endsTurnAfterEdit?.(after, toolRun),
+            // A prose edit leaves the story, and so the subject, as it was.
+            after && run.endsTurnAfterEdit?.(after, toolRun),
           );
           return [sessionRecord(prepared.session), stepRecord(prepared.step)];
         };
-        const ran = offered.names.has(call.function.name)
-          ? await executeStoryToolCall(recorded(session), actual, at, log)
-          : ok(notOffered(call, offered.names));
+        const { name } = call.function;
+        const ran = !offered.names.has(name)
+          ? ok(notOffered(call, offered.names))
+          : proseTool(name)
+            ? await runProseTool({
+                storage: recorded(session),
+                host: options.prose ?? STORED_PROSE,
+                session,
+                call: actual,
+                now,
+                log,
+              })
+            : await executeStoryToolCall(recorded(session), actual, at, log);
         if (ran.isErr()) return err(ran.error);
         const answer =
           prepared ?? prepareAnswer(session, step, call, at, now(), ran.value);

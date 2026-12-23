@@ -8,8 +8,8 @@ import { createScratchpad } from "~/app/scratchpad";
 import { tabOfPath, tabRoute } from "~/app/tab-routes";
 import { type BuildContextInput, buildContext } from "~/context/builder";
 import { gatherWorldContext } from "~/context/gather";
-import { draft, Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { freshWorld } from "~/storage/fresh-world";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type {
   StorageAdapter,
@@ -22,6 +22,7 @@ import {
   importWorld,
   parseWorldFile,
 } from "~/storage/world-file";
+import { fromBackup, versionsOf } from "~/test/versions";
 import { createTimelineStore } from "~/time/store";
 import { createStorageConnection } from "~/workspace/connection";
 import { loadTabs, SCRATCHPAD_TAB } from "~/workspace/tabs";
@@ -137,9 +138,6 @@ for (const adapter of ["memory", "IndexedDB"]) {
     expect(
       JSON.stringify((await loadScratchpad(base))._unsafeUnwrap()?.content),
     ).toContain("and autosaved");
-    expect(
-      (await base.snapshots.list(SCRATCHPAD_ID))._unsafeUnwrap().length,
-    ).toBeGreaterThan(0);
     session?.dispose();
     base.close();
   });
@@ -452,56 +450,36 @@ test("legacy and split saved tabs and document routes point only to the Scratchp
   expect(tabRoute(SCRATCHPAD_ID)).toEqual({ to: "/scratchpad" });
 });
 
-test("Git history restores the Scratchpad owner, purpose, content and conflict snapshots together", async () => {
-  const factory = new IDBFactory();
-  const storage = (
-    await openIndexedDbStorage({ name: "history-pad", factory })
-  )._unsafeUnwrap();
-  const revisions = (
-    await openRevisionStorage({ name: "history-pad", factory })
-  )._unsafeUnwrap();
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
-  (
-    await addScratchpadDocument(storage, prose("Checkpoint idea"))
-  )._unsafeUnwrap();
-  (
-    await storage.snapshots.save({
-      documentId: SCRATCHPAD_ID,
-      reason: "sync_conflict",
-      content: prose("Offline idea").content,
-    })
-  )._unsafeUnwrap();
-  const first = (await repo.checkpoint())._unsafeUnwrap();
-  const original = (await storage.dump())._unsafeUnwrap();
+test("history restores the Scratchpad owner, purpose and content together, here and in a backup", async () => {
+  const storage = await freshWorld();
+  const empty = await versionsOf(storage).now();
+  (await addScratchpadDocument(storage, prose("First idea")))._unsafeUnwrap();
+  const first = await versionsOf(storage).now();
   (await storage.documents.save(prose("Later idea")))._unsafeUnwrap();
-  const second = (await repo.checkpoint())._unsafeUnwrap();
-  (
-    await repo.checkout({
-      ...second,
-      action: { kind: "restore", oid: draft(first.catalog).head },
-    })
-  )._unsafeUnwrap();
-  expect((await storage.dump())._unsafeUnwrap()).toEqual(original);
-  expect((await loadScratchpad(storage))._unsafeUnwrap()).toEqual(
-    prose("Checkpoint idea"),
-  );
-  revisions.close();
-  storage.close();
+  for (const world of [storage, await fromBackup(storage)]) {
+    const versions = versionsOf(world);
+    const pad = async () => (await loadScratchpad(world))._unsafeUnwrap();
+    expect(await pad()).toEqual(prose("Later idea"));
+    await versions.restore(first);
+    expect((await pad())?.content).toEqual(prose("First idea").content);
+    expect((await pad())?.purpose).toBe("world-scratchpad");
+    // A version from before it has neither its owner nor its text.
+    await versions.open(await versions.start("Before", empty));
+    expect(await pad()).toBeNull();
+    expect((await world.documents.list())._unsafeUnwrap()).toEqual([]);
+    world.close();
+  }
 });
 
-test("a failed recovery snapshot preserves the first editor and can retry without reloading the world", async () => {
+test("a failed first load preserves the first editor and can retry without reloading the world", async () => {
   const base = createMemoryStorage();
-  let snapshotBlocked = true;
+  let blocked = false;
   const storage: StorageAdapter = {
     ...base,
     close: () => {},
-    snapshots: {
-      ...base.snapshots,
-      save: (snapshot) =>
-        snapshotBlocked ? errAsync(fail) : base.snapshots.save(snapshot),
+    documents: {
+      ...base.documents,
+      load: (id) => (blocked ? errAsync(fail) : base.documents.load(id)),
     },
   };
   const workspace = workspaceFor(storage);
@@ -510,12 +488,13 @@ test("a failed recovery snapshot preserves the first editor and can retry withou
   const editor = pad.state.get().editor;
   if (!editor) throw new Error("missing editor");
   editor.tf.select({ path: [0, 0], offset: 0 });
+  blocked = true;
   editor.tf.insertText("First idea");
   await workspace.flushAll();
   expect(pad.state.get().session).toBeNull();
   expect(workspace.hasUnsavedChanges()).toBe(true);
   editor.tf.insertText(" and more typing");
-  snapshotBlocked = false;
+  blocked = false;
   await workspace.flushAll();
   expect(pad.state.get().session?.editor === editor).toBe(true);
   expect(workspace.hasUnsavedChanges()).toBe(false);
@@ -633,42 +612,6 @@ test("a stale generation request cannot be prepared, resent or regenerated on a 
   hold.release();
 });
 
-test("retrying an existing read-only Scratchpad takes a fresh recovery copy and enables editing", async () => {
-  const base = createMemoryStorage();
-  (await addScratchpadDocument(base, prose("Old idea")))._unsafeUnwrap();
-  let blocked = true;
-  const storage: StorageAdapter = {
-    ...base,
-    close: () => {},
-    snapshots: {
-      ...base.snapshots,
-      save: (snapshot) =>
-        blocked ? errAsync(fail) : base.snapshots.save(snapshot),
-    },
-  };
-  const workspace = workspaceFor(storage);
-  const pad = createScratchpad(createBible(storage), workspace);
-  await pad.open();
-  expect(pad.state.get().session?.readOnlyReason?.kind).toBe("no_snapshot");
-  await pad.save();
-  expect(pad.state.get().session?.readOnlyReason?.kind).toBe("no_snapshot");
-  blocked = false;
-  await pad.save();
-  const session = pad.state.get().session;
-  if (!session) throw new Error("Missing session");
-  expect(session.readOnly).toBe(false);
-  expect(pad.state.get().problem).toBeNull();
-  expect(
-    (await base.snapshots.list(SCRATCHPAD_ID))._unsafeUnwrap(),
-  ).toHaveLength(1);
-  session.editor.tf.select({ path: [0, 0], offset: 8 });
-  session.editor.tf.insertText(" recovered");
-  await workspace.flushAll();
-  expect(
-    JSON.stringify((await loadScratchpad(base))._unsafeUnwrap()?.content),
-  ).toContain("Old idea recovered");
-});
-
 test("a Scratchpad purpose on an ordinary ID cannot enter a backup, sync record or new scene", async () => {
   const storage = createMemoryStorage();
   const document = { ...prose("Private writing"), id: "doc-arrival" };
@@ -677,7 +620,7 @@ test("a Scratchpad purpose on an ordinary ID cannot enter a backup, sync record 
   const file = {
     format: "demiurge-world",
     version: 4,
-    records: { ...older, documents: [document] },
+    records: { ...older, snapshots: [], documents: [document] },
   };
   expect(
     (await importWorld(storage, JSON.stringify(file)))._unsafeUnwrapErr(),
@@ -708,62 +651,31 @@ test("a second key cannot bypass the singleton owner checks on sync or restore",
   ).toBe(true);
 });
 
-test("one Git bundle preserves ordinary, Scratchpad and Trash checkpoints", async () => {
-  const { exportBundle, importBundle } = await import("~/history/bundle");
-  const factory = new IDBFactory();
-  async function open(name: string) {
-    const storage = (
-      await openIndexedDbStorage({ name, factory })
-    )._unsafeUnwrap();
-    const store = (
-      await openRevisionStorage({ name, factory })
-    )._unsafeUnwrap();
-    const repo = new Repository(store, storage, {
-      async flushAll() {},
-      hasUnsavedChanges: () => false,
-    });
-    return { storage, store, repo };
-  }
-  const source = await open("source"),
-    destination = await open("destination");
-  const before = (await source.repo.checkpoint())._unsafeUnwrap();
-  (
-    await addScratchpadDocument(source.storage, prose("First idea"))
-  )._unsafeUnwrap();
-  const after = (await source.repo.checkpoint())._unsafeUnwrap();
+test("one backup preserves ordinary, Scratchpad and Trash moments", async () => {
+  const source = await freshWorld();
   const { executeStoryCommand: execute } = await import("./store");
-  (
-    await execute(source.storage, {
-      type: "addActor",
-      id: "mara",
-      kind: "person",
-      name: "Mara",
-      notes: "",
-    })
-  )._unsafeUnwrap();
-  (
-    await execute(source.storage, { type: "removeActor", id: "mara" })
-  )._unsafeUnwrap();
-  const removed = (await source.repo.checkpoint())._unsafeUnwrap();
-  const bytes = (await exportBundle(source.store, removed))._unsafeUnwrap();
-  const main = (await destination.repo.checkpoint())._unsafeUnwrap();
-  const imported = (
-    await importBundle(destination.store, main, bytes)
-  )._unsafeUnwrap();
-  expect(draft(imported.catalog).head).toBe(draft(main.catalog).head);
-  const read = async (head: string) =>
-    (await destination.repo.read(head))._unsafeUnwrap();
-  const latest = await read(draft(removed.catalog).head);
+  const versions = versionsOf(source);
+  const before = await versions.now();
+  (await addScratchpadDocument(source, prose("First idea")))._unsafeUnwrap();
+  const after = await versions.now();
+  for (const command of [
+    { type: "addActor", id: "mara", kind: "person", name: "Mara", notes: "" },
+    { type: "removeActor", id: "mara" },
+  ] as const)
+    (await execute(source, command))._unsafeUnwrap();
+  const copy = await fromBackup(source);
+  const at = async (moment: typeof before) => {
+    const state = (await copy.history.worldAt(moment))._unsafeUnwrap();
+    if (!state) throw new Error("the moment is missing");
+    return state;
+  };
+  const latest = await at(await versions.now());
   expect(
     latest.storyRecords.find((r) => r.id === "trash/actor/mara")?.data,
   ).toEqual({ kind: "actor", id: "mara" });
   expect(latest.documents).toEqual([prose("First idea")]);
-  expect((await read(draft(before.catalog).head)).documents).toEqual([]);
-  expect((await read(draft(after.catalog).head)).documents).toEqual([
-    prose("First idea"),
-  ]);
-  for (const { storage, store } of [source, destination]) {
-    storage.close();
-    store.close();
-  }
+  expect((await at(before)).documents).toEqual([]);
+  expect((await at(after)).documents).toEqual([prose("First idea")]);
+  source.close();
+  copy.close();
 });

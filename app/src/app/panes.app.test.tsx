@@ -220,7 +220,8 @@ test("following Overview actions and in-page links reuses the preview", async ()
   await pointerDown(settings);
   await act(async () => settings.click());
   await until(() => router.state.location.pathname === "/settings");
-  expect(tabsOf(panes(view)[0])).toEqual(["Settings"]);
+  // Settings opens over the page, whose tab stays as it was.
+  expect(tabsOf(panes(view)[0])).toEqual(["World home"]);
 
   await act(() => router.navigate({ to: "/topics" }));
   const link = view.querySelector<HTMLAnchorElement>(
@@ -491,7 +492,7 @@ const SAVED_PROFILE = {
   sampler: { temperature: 0.8 },
 };
 
-test("Settings open in two panes: each form has its own IDs, and saves never undo each other", async () => {
+test("a provider's unsaved key belongs to the server it was typed for", async () => {
   const settings = keyValue();
   settings.setItem(
     "worldcrafter:w1:backend-profile",
@@ -500,59 +501,17 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, services } = await render(workspace, "/model", settings);
   await until(() => view.querySelector("form.settings") !== null, "settings");
-  await act(async () => splitButton(panes(view)[0])?.click());
-  await until(
-    () => view.querySelectorAll(".settings-sheet").length === 2,
-    "two sheets",
-  );
-  const [left, right] = panes(view);
-  const field = (pane: HTMLElement | undefined, label: string) => {
+  const field = (label: string) => {
     const labelled = [
-      ...(pane?.querySelectorAll<HTMLLabelElement>("label[for]") ?? []),
+      ...view.querySelectorAll<HTMLLabelElement>("dialog label[for]"),
     ].find((l) => l.textContent === label);
-    const id = labelled?.htmlFor ?? "";
-    // The label's field is in the same pane, and its ID is used once.
-    expect(view.querySelectorAll(`[id="${id}"]`)).toHaveLength(1);
-    return pane?.querySelector<HTMLInputElement>(`[id="${id}"]`);
+    return view.querySelector<HTMLInputElement>(`[id="${labelled?.htmlFor}"]`);
   };
-  const save = async (pane: HTMLElement | undefined) => {
-    const submit = pane?.querySelector<HTMLButtonElement>(
-      "dialog form.settings button[type=submit]",
-    );
-    await act(async () => submit?.click());
-  };
-
-  const edit = async (pane: HTMLElement | undefined) => {
-    await act(async () =>
-      pane?.querySelector<HTMLButtonElement>(".provider-list button")?.click(),
-    );
-  };
-  await edit(right);
-  await type(field(right, "Name"), "Renamed on right");
-  await save(right);
-  // The form's Name is the profile's label.
-  expect(services.generation.profile.get()?.label).toBe("Renamed on right");
-  // The other form follows the save.
-  await edit(left);
-  expect(field(left, "Name")?.value).toBe("Renamed on right");
-
-  await type(field(left, "Default model"), "changed-on-left");
-  await save(left);
-  expect(services.generation.profile.get()).toMatchObject({
-    label: "Renamed on right",
-    model: "changed-on-left",
-  });
-  await edit(right);
-  expect(field(right, "Default model")?.value).toBe("changed-on-left");
-
-  // An unsaved key belongs to the server the writer entered it for.
-  // Changing the destination in the other pane must never carry it over.
   await act(async () =>
-    right?.querySelector<HTMLButtonElement>(".dialog-close")?.click(),
+    view.querySelector<HTMLButtonElement>(".provider-list button")?.click(),
   );
-  await edit(left);
-  await type(field(left, "API key"), "draft-for-first-server");
-  // A native modal makes the other pane inert. Simulate an external store update.
+  await type(field("API key"), "draft-for-first-server");
+  // Another tab's change can move the saved server under the draft.
   const providers = services.models.providers;
   const catalog = providers.get();
   await act(async () => {
@@ -566,9 +525,13 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
       })
       ._unsafeUnwrap();
   });
-  expect(field(left, "Base URL")?.value).toBe("https://another.example/v1");
-  expect(field(left, "API key")?.value).toBe("");
-  await save(left);
+  expect(field("Base URL")?.value).toBe("https://another.example/v1");
+  expect(field("API key")?.value).toBe("");
+  await act(async () =>
+    view
+      .querySelector<HTMLButtonElement>(".provider-dialog button[type=submit]")
+      ?.click(),
+  );
   expect(services.generation.profile.get()?.apiKey).toBeUndefined();
 });
 
@@ -713,23 +676,20 @@ test("dragging a new topic preserves its unsent title and message", async () => 
   ).toBe("Keep this message");
 });
 
-test("refocusing World File leaves its actions available in a split pane", async () => {
+test("Settings opens over split panes without moving either", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
   await act(async () => splitButton(panes(view)[0])?.click());
   await until(() => panes(view).length === 2);
+  const before = workspace.tabs.get();
   await act(() =>
     router.navigate({ to: "/settings", search: { section: "file" } }),
   );
-  const [left, right] = panes(view);
-  if (!left || !right) throw new Error("Expected two panes");
-  const file = () => right.querySelector<HTMLElement>('[data-section="file"]');
+  const file = () => view.querySelector<HTMLElement>('[data-section="file"]');
   await until(() => file()?.hidden === false);
-  await pointerDown(left);
+  expect(workspace.tabs.get()).toBe(before);
+  await act(async () => router.history.back());
   await until(() => router.state.location.pathname === "/doc/doc1");
-  expect(file()?.hidden).toBe(false);
-  await pointerDown(right);
-  await until(() => router.state.location.pathname === "/settings");
-  expect(file()?.hidden).toBe(false);
-  expect(router.state.location.searchStr).toContain("section=file");
+  expect(file()).toBeNull();
+  expect(workspace.tabs.get()).toBe(before);
 });

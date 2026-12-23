@@ -6,9 +6,8 @@ import { createRoot } from "react-dom/client";
 import { createProposalService, loadProposal } from "~/agent/proposals";
 import { streamed } from "~/agent/stub-llm";
 import { nextTurnDraft } from "~/generate/agent-slip";
-import { draft, Repository } from "~/history/repository";
 import type { BackendProfile } from "~/llm/types";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import {
@@ -58,7 +57,7 @@ const PROFILE: BackendProfile = {
 };
 const ACTOR = { kind: "actor", id: "person" } as const;
 
-/** Hold just the next read, leaving checkpoint dumps and refreshes usable. */
+/** Hold just the next read, leaving later reads and refreshes usable. */
 function readGate(base: StorageAdapter) {
   let armed = false;
   let entered = false;
@@ -163,11 +162,6 @@ async function fixture(
   cleanups.push(async () => {
     await workspace.commands.closeTab("scene");
   });
-  const store =
-    adapter === "indexeddb"
-      ? (await openRevisionStorage({ factory, name }))._unsafeUnwrap()
-      : undefined;
-  if (store) cleanups.push(() => store.close());
   let calls = 0;
   const services = await createAppServices({
     workspace,
@@ -179,13 +173,13 @@ async function fixture(
       persistence: "granted",
       worldName: null,
     },
-    ...(store ? { history: { store, name: "Main", active: "main" } } : {}),
+    history: { name: "Main", active: "main", tabs: "main" },
     fetch: async () => {
       calls++;
       return streamed(["A reply."])({});
     },
   });
-  return { base, gate, services, workspace, store, calls: () => calls };
+  return { base, gate, services, workspace, calls: () => calls };
 }
 function proposal(services: AppServices) {
   let step = 0;
@@ -401,25 +395,30 @@ async function click(scope: ParentNode, text: string) {
   if (!button) throw new Error(`Missing ${text}`);
   await act(async () => button.click());
 }
-async function openSwitch(f: Fixture, container: HTMLElement) {
-  const store = f.store;
-  if (!store) throw new Error("History fixture needs IDB");
-  const repo = new Repository(store, f.services.bible.storage, f.workspace);
-  const first = (await repo.checkpoint())._unsafeUnwrap();
-  (
-    await repo.change(first, {
-      kind: "fork",
-      name: "Other",
-      from: draft(first.catalog).head,
-    })
-  )._unsafeUnwrap();
+async function openVersions(container: HTMLElement) {
   await click(container, "Versions Main");
-  await until(() => !!document.querySelector(".history-dialog .history-body"));
-  const dialog = document.querySelector<HTMLDialogElement>(".history-dialog");
+  await until(
+    () => !!document.querySelector(".versions-dialog .versions-body"),
+  );
+  const dialog = document.querySelector<HTMLDialogElement>(".versions-dialog");
   if (!dialog) throw new Error("Missing dialog");
+  return dialog;
+}
+async function chooseOther(dialog: HTMLElement) {
   await click(dialog, "Other");
   await until(() => !dialog.querySelector("progress"));
-  await click(dialog, "Switch version");
+  await click(dialog, "Switch to this version");
+}
+async function openSwitch(f: Fixture, container: HTMLElement) {
+  (
+    await f.services.bible.storage.versions.create({
+      id: "other",
+      name: "Other",
+      from: { version: "main" },
+    })
+  )._unsafeUnwrap();
+  const dialog = await openVersions(container);
+  await chooseOther(dialog);
   return dialog;
 }
 for (const operation of operations) {
@@ -441,7 +440,7 @@ for (const operation of operations) {
       );
       try {
         if (timing === "before") held = start(f, operation);
-        await click(dialog, "Continue");
+        await click(dialog, "Switch");
         await until(() => !dialog.querySelector("progress"));
         expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
         expect(replace.mock.calls).toHaveLength(0);
@@ -453,7 +452,7 @@ for (const operation of operations) {
         await held?.done;
       }
       await completed(f, operation);
-      await click(dialog, "Continue");
+      await click(dialog, "Switch");
       await until(() => !dialog.querySelector("progress"));
       if (!replace.mock.calls.length) {
         expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
@@ -461,10 +460,8 @@ for (const operation of operations) {
         );
         await click(dialog, "Refresh");
         await until(() => !dialog.querySelector("progress"));
-        await click(dialog, "Other");
-        await until(() => !dialog.querySelector("progress"));
-        await click(dialog, "Switch version");
-        await click(dialog, "Continue");
+        await chooseOther(dialog);
+        await click(dialog, "Switch");
         await until(() => !dialog.querySelector("progress"));
       }
       expect(replace.mock.calls).toHaveLength(1);
@@ -536,18 +533,18 @@ test("Versions retains an edited next request introduced during flush until expl
     f.services.talk.setNextDraft(id, edited);
   });
   try {
-    await click(dialog, "Continue");
+    await click(dialog, "Switch");
     await until(() => !dialog.querySelector("progress"));
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
       "edited Talk request",
     );
     expect(replace.mock.calls).toHaveLength(0);
     flush.mockRestore();
-    await click(dialog, "Continue");
+    await click(dialog, "Switch");
     await until(() => !dialog.querySelector("progress"));
     expect(replace.mock.calls).toHaveLength(0);
     f.services.talk.discardDraft(id);
-    await click(dialog, "Continue");
+    await click(dialog, "Switch");
     await until(() => replace.mock.calls.length === 1);
     const url = new URL(String(replace.mock.calls[0]?.[0]));
     sessionStorage.removeItem(
@@ -559,54 +556,10 @@ test("Versions retains an edited next request introduced during flush until expl
   }
 });
 
-/** Capture the workspace's interval without replacing router or DOM clocks. */
-function checkpointClock() {
-  const schedule = globalThis.setInterval;
-  const cancel = globalThis.clearInterval;
-  const timers = new Map<ReturnType<typeof setInterval>, () => void>();
-  let starts = 0;
-  const scheduled = spyOn(globalThis, "setInterval").mockImplementation(((
-    handler: TimerHandler,
-    delay?: number,
-    ...args: unknown[]
-  ) => {
-    if (delay !== 60000 || typeof handler !== "function")
-      return schedule(handler, delay, ...args);
-    const id = schedule(() => {}, delay);
-    timers.set(id, () => handler(...args));
-    starts++;
-    return id;
-  }) as typeof setInterval);
-  const cancelled = spyOn(globalThis, "clearInterval").mockImplementation(
-    (id) => {
-      timers.delete(id as ReturnType<typeof setInterval>);
-      cancel(id as ReturnType<typeof setInterval> | undefined);
-    },
-  );
-  cleanups.push(() => {
-    for (const id of timers.keys()) cancel(id);
-    scheduled.mockRestore();
-    cancelled.mockRestore();
-  });
-  return {
-    timers,
-    starts: () => starts,
-    async tick() {
-      await act(async () => {
-        for (const tick of timers.values()) tick();
-      });
-    },
-  };
-}
-
 for (const adapter of ["memory", "indexeddb"] as const) {
   test(`${adapter}: Stop cancels the send but keeps the pending request save guarded`, async () => {
     const f = await fixture(adapter);
-    const { services, store } = f;
-    const clock = checkpointClock();
-    if (store) await mount(f);
-    const read = store && spyOn(store, "state");
-    if (read) cleanups.push(() => read.mockRestore());
+    const { services } = f;
     const held = start(f, "generation");
     try {
       await until(f.gate.entered);
@@ -614,8 +567,6 @@ for (const adapter of ["memory", "indexeddb"] as const) {
       expect(services.generation.isBusy()).toBe(true);
       expect(preventSwitch(services)).not.toBeNull();
       expect(await services.appUpdate.leave(() => true)).toBe(false);
-      await clock.tick();
-      if (read) expect(read.mock.calls).toHaveLength(0);
       expect((await f.base.requests.list())._unsafeUnwrap()).toHaveLength(0);
     } finally {
       held.release();
@@ -624,13 +575,6 @@ for (const adapter of ["memory", "indexeddb"] as const) {
     expect(f.calls()).toBe(0);
     expect((await f.base.requests.list())._unsafeUnwrap()).toHaveLength(1);
     expect(preventSwitch(services)).toBeNull();
-    if (store) {
-      const publish = spyOn(store, "publish");
-      cleanups.push(() => publish.mockRestore());
-      await clock.tick();
-      await until(() => publish.mock.calls.length === 1);
-      expect(clock.starts()).toBe(1);
-    }
     expect(await services.appUpdate.leave(() => true)).toBe(true);
   });
 
@@ -649,103 +593,50 @@ for (const adapter of ["memory", "indexeddb"] as const) {
   });
 }
 
-for (const operation of operations.filter((op) => op !== "review")) {
-  for (const boundary of [
-    "before",
-    "outer state",
-    "flush",
-    "inner state",
-    "dump",
-    "object read",
-  ] as const) {
-    test(`automatic checkpoint skips ${operation} starting at ${boundary}, then one timer resumes`, async () => {
+for (const operation of operations) {
+  for (const timing of ["before", "during"] as const) {
+    test(`Restoring a moment refuses real ${operation} ${timing} flush and writes nothing`, async () => {
       const f = await fixture();
       await prepare(f, operation);
-      const store = f.store;
-      if (!store) throw new Error("Missing history store");
-      const repo = new Repository(store, f.services.bible.storage, f.workspace);
-      (await repo.checkpoint())._unsafeUnwrap();
-      (
-        await f.base.documents.save({
-          id: "dirty",
-          title: "Saved work",
-          content: [],
-          updatedAt: 2,
-        })
-      )._unsafeUnwrap();
-      const clock = checkpointClock();
       const container = await mount(f);
-      const publish = spyOn(store, "publish");
-      const state = store.state.bind(store);
+      const dialog = await openVersions(container);
+      await until(() => !!dialog.querySelector(".versions-row"));
+      const rows = [
+        ...dialog.querySelectorAll<HTMLButtonElement>(".versions-row"),
+      ];
+      await act(async () => rows.at(-1)?.click());
+      await click(dialog, "See the world then");
+      await until(() => !dialog.querySelector("progress"));
+      await click(dialog, "Restore this moment");
+      const batch = spyOn(f.base, "batch");
       const flushAll = f.workspace.flushAll.bind(f.workspace);
-      const dump = f.services.bible.storage.dump.bind(f.services.bible.storage);
-      const object = store.object.bind(store);
       let held: ReturnType<typeof start> | undefined;
-      let stateReads = 0;
-      const activate = () => {
-        held ??= start(f, operation);
-      };
-      const stateSpy = spyOn(store, "state").mockImplementation(() => {
-        stateReads++;
-        if (
-          (boundary === "outer state" && stateReads === 1) ||
-          (boundary === "inner state" && stateReads === 2)
-        )
-          activate();
-        return state();
-      });
       const flush = spyOn(f.workspace, "flushAll").mockImplementation(
         async () => {
-          if (boundary === "flush") activate();
           await flushAll();
+          if (timing === "during" && !held) held = start(f, operation);
         },
       );
-      const dumped = spyOn(f.services.bible.storage, "dump").mockImplementation(
-        () => {
-          if (boundary === "dump") activate();
-          return dump();
-        },
-      );
-      const objects = spyOn(store, "object").mockImplementation((path) => {
-        if (boundary === "object read") activate();
-        return object(path);
-      });
       try {
-        if (boundary === "before") activate();
-        await clock.tick();
-        await until(() => held !== undefined);
-        // A second tick while held must also skip, including after async reads.
-        await settle();
-        await clock.tick();
-        await settle();
-        expect(publish.mock.calls).toHaveLength(0);
-        if (boundary === "before") expect(stateReads).toBe(0);
-        if (operation === "generation") expect(f.calls()).toBe(0);
-        expect(clock.timers.size).toBe(1);
-        expect(clock.starts()).toBe(1);
+        if (timing === "before") held = start(f, operation);
+        await click(dialog, "Restore");
+        await until(() => !dialog.querySelector("progress"));
+        expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+        expect(batch.mock.calls).toHaveLength(0);
+        expect(flush.mock.calls).toHaveLength(timing === "before" ? 0 : 1);
       } finally {
-        stateSpy.mockRestore();
         flush.mockRestore();
-        dumped.mockRestore();
-        objects.mockRestore();
+        batch.mockRestore();
         held?.release();
         await held?.done;
       }
       await completed(f, operation);
-      await clock.tick();
-      await until(() => publish.mock.calls.length === 1);
-      expect(container.querySelector(".history-alert")).toBeNull();
-      expect(clock.starts()).toBe(1);
-      publish.mockRestore();
     });
   }
 }
 
-test("idle saved proposals do not trap departure or automatic checkpoints; readers have no timer", async () => {
+test("idle saved proposals do not trap departure; readers can't open Versions", async () => {
   const f = await fixture();
-  const clock = checkpointClock();
-  const store = f.store;
-  if (!store) throw new Error("Missing store");
   const saved = (
     await proposal(f.services).stage({
       id: "staged",
@@ -754,19 +645,11 @@ test("idle saved proposals do not trap departure or automatic checkpoints; reade
   )._unsafeUnwrap();
   expect(saved.state).toBe("pending");
   await mount(f);
-  const publish = spyOn(store, "publish");
-  cleanups.push(() => publish.mockRestore());
   expect(preventSwitch(f.services)).toBeNull();
   expect(await f.services.appUpdate.leave(() => undefined)).toBe(true);
-  await clock.tick();
-  await until(() => publish.mock.calls.length === 1);
-  expect(clock.starts()).toBe(1);
-  const reader = await fixture("indexeddb", true);
-  const before = clock.starts();
-  const view = await mount(reader);
-  expect(view.querySelector(".history-open")).toBeNull();
+  const view = await mount(await fixture("indexeddb", true));
+  expect(view.querySelector(".versions-open")).toBeNull();
   expect(view.textContent).toContain("Versions");
-  expect(clock.starts()).toBe(before);
 });
 
 test("review registrations overlap, close idempotently, and keep failed operations guarded until settlement", async () => {

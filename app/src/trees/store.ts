@@ -6,6 +6,7 @@
  */
 
 import { err, ok, okAsync, type Result, type ResultAsync } from "neverthrow";
+import { canonicalJson } from "../storage/canonical";
 import { failure } from "../storage/internal";
 import { createCommandQueue } from "../storage/queue";
 import type {
@@ -15,7 +16,6 @@ import type {
   StorageError,
   StoredTreeRecord,
 } from "../storage/types";
-import { canonicalJson } from "../sync/state";
 import {
   branchOf,
   type LabelData,
@@ -154,7 +154,8 @@ export const newTreeId = (): string => crypto.randomUUID();
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
-const serialised = createCommandQueue();
+/** Undo waits here too when it changes what these commands do (`undo/undo.ts`). */
+export const treeQueue = createCommandQueue();
 const onThrow = (cause: unknown) =>
   failure({ operation: "save", collection: "treeRecords" }, cause);
 
@@ -191,7 +192,7 @@ export function runTreeCommand(
         return done.andThen(() => only(after, command.tree));
       }),
     );
-  return serialised(
+  return treeQueue(
     storage,
     () =>
       storage.guardedWrite

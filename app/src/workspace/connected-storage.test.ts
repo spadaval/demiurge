@@ -37,7 +37,6 @@ async function contents(storage: StorageAdapter) {
     worldEntries: (await storage.worldEntries.list())._unsafeUnwrap(),
     annotations: (await storage.annotations.list())._unsafeUnwrap(),
     requests: (await storage.requests.list())._unsafeUnwrap(),
-    snapshots: (await storage.snapshots.list("d1"))._unsafeUnwrap(),
     outlines: (await storage.outlines.list())._unsafeUnwrap(),
     timelines: (await storage.timelines.list())._unsafeUnwrap(),
     storyRecords: (await storage.storyRecords.list())._unsafeUnwrap(),
@@ -100,12 +99,8 @@ test("a read-only tab's writes are refused before they reach storage; reads work
       { operation: "delete", collection: "requests", id: "r1" },
     ],
     [
-      storage.snapshots.save({
-        documentId: "d1",
-        reason: "periodic",
-        content: [],
-      }),
-      { operation: "save", collection: "snapshots" },
+      storage.removeOldHistory(),
+      { operation: "delete", collection: "documents" },
     ],
     [
       storage.outlines.save({ id: "o1", books: [], updatedAt: 1 }),

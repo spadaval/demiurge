@@ -2,6 +2,7 @@ import { BookMarked, ClipboardCheck, ListTree, PenLine } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
 import { Bookkeeping } from "./bookkeeping";
+import { HistoryLinks } from "./history-links";
 import { useServices, useStore } from "./hooks";
 import { Passages } from "./passages";
 import { Sources } from "./sources";
@@ -16,8 +17,11 @@ const tools = [
 
 export function DocumentTools({
   session,
+  readOnly = false,
 }: {
   session: DocumentSession | null;
+  /** The document can't be written now, so only its history is offered. */
+  readOnly?: boolean;
 }) {
   const id = useId();
   const { documentWork } = useServices();
@@ -42,7 +46,14 @@ export function DocumentTools({
     }
   }, [session, requested, setActive, documentWork]);
   const [visited, setVisited] = useState<number[]>([]);
-  if (session?.readOnly) return null;
+  if (readOnly || session?.readOnly)
+    return session ? (
+      <div className="document-tools">
+        <div className="document-toolbar">
+          <HistoryLinks session={session} />
+        </div>
+      </div>
+    ) : null;
   return (
     <div className="document-tools">
       <div className="document-toolbar">
@@ -72,6 +83,7 @@ export function DocumentTools({
             </button>
           );
         })}
+        {session && <HistoryLinks session={session} />}
       </div>
       {session &&
         [

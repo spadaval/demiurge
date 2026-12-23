@@ -6,9 +6,12 @@ import {
   diffRecord,
   isLinked,
   type LinkChange,
+  LOGGED_COLLECTIONS,
   type LoggedCollectionName,
+  NO_MARK,
   type RecordChange,
   stateOf,
+  type WorldState,
 } from "./change-log";
 import {
   batchContext,
@@ -16,21 +19,27 @@ import {
   failure,
   notFound,
   restoreContext,
-  snapshotInfo,
   syncedKey,
   touchedBy,
 } from "./internal";
 import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
+import {
+  checkReceived,
+  type RecordKey,
+  type RecordWrite,
+  type StoredRevision,
+  type SyncMovedError,
+  type SyncState,
+  type SyncStore,
+  sameState,
+} from "./sync-store";
 import type {
   AgentRecordCollection,
   AnnotationCollection,
   AnnotationRecord,
   BatchWrite,
   Collection,
-  NewSnapshot,
-  Snapshot,
-  SnapshotCollection,
-  SnapshotInfo,
+  JsonValue,
   StorageAdapter,
   StorageError,
   StoredAgentRecord,
@@ -54,6 +63,7 @@ import {
   type CollectionRecords,
   type RestoreError,
 } from "./types";
+import { editVersion } from "./versions";
 
 /**
  * Storage held in memory, for tests and for running without persistence.
@@ -133,8 +143,6 @@ export function createMemoryStorage(): StorageAdapter {
         deletedAt: tombstonesOf(collection).get(key),
       })),
     );
-    const heldSnapshots = new Map(snapshotRecords);
-    const heldSnapshotId = nextSnapshotId;
     try {
       const result = write();
       const records: RecordChange[] = [];
@@ -169,10 +177,6 @@ export function createMemoryStorage(): StorageAdapter {
         if (deletedAt === undefined) tombstonesOf(collection).delete(key);
         else tombstonesOf(collection).set(key, deletedAt);
       }
-      snapshotRecords.clear();
-      for (const [id, snapshot] of heldSnapshots)
-        snapshotRecords.set(id, snapshot);
-      nextSnapshotId = heldSnapshotId;
       throw cause;
     }
   }
@@ -300,44 +304,158 @@ export function createMemoryStorage(): StorageAdapter {
     treeRecords: treeRecordMap,
   };
 
-  const snapshotRecords = new Map<number, Snapshot>();
-  let nextSnapshotId = 1;
-  /** Stores an already-copied snapshot. */
-  const addSnapshot = (input: NewSnapshot) => {
-    const snapshot: Snapshot = {
-      ...input,
-      id: nextSnapshotId,
-      createdAt: Date.now(),
+  /** What sync keeps (`sync-store.ts`). */
+  function createSync(): SyncStore {
+    let state: SyncState | null = null;
+    const revisions = new Map<number, StoredRevision>();
+    const agreed = new Map<string, { write: RecordWrite; at: string }>();
+    const place = ({ collection, key }: RecordKey) => `${collection}/${key}`;
+    const live = () =>
+      stateOf(
+        Object.fromEntries(
+          LOGGED_COLLECTIONS.map((name) => [name, sorted<unknown>(maps[name])]),
+        ) as unknown as WorldState,
+      );
+    const writesOf = (records: WorldState): RecordWrite[] =>
+      LOGGED_COLLECTIONS.flatMap((collection) =>
+        records[collection].map((record) => ({
+          collection,
+          key: syncedKey(collection, record),
+          record: record as unknown as JsonValue,
+          deletedAt: 0,
+        })),
+      );
+    const keep = (write: RecordWrite) => {
+      const at = place(write);
+      if (write.record === null) agreed.delete(at);
+      else agreed.set(at, { write, at });
     };
-    snapshotRecords.set(snapshot.id, snapshot);
-    nextSnapshotId += 1;
-    return snapshotInfo(snapshot);
-  };
-  const snapshots: SnapshotCollection = {
-    save: (input) =>
-      run(
-        { operation: "save", collection: "snapshots", id: input.documentId },
-        () => addSnapshot(structuredClone(input)),
-      ),
-    list: (documentId) =>
-      run({ operation: "list", collection: "snapshots", id: documentId }, () =>
-        [...snapshotRecords.values()]
-          .filter((snapshot) => snapshot.documentId === documentId)
-          .sort((a, b) => a.id - b.id)
-          .map(snapshotInfo),
-      ),
-    load: (id) =>
-      run({ operation: "load", collection: "snapshots", id }, () =>
-        snapshotRecords.get(id),
-      ).andThen((snapshot) =>
-        snapshot === undefined
-          ? errAsync(notFound("snapshots", id))
-          : okAsync(structuredClone(snapshot)),
-      ),
-  };
+    const writeLive = ({ collection, key, record, deletedAt }: RecordWrite) => {
+      const records: Map<string, unknown> = maps[collection];
+      if (record === null) remove(collection, records, key, deletedAt);
+      else put(collection, records, key, structuredClone(record));
+    };
+    const read = <T>(work: () => T) =>
+      run({ operation: "list" }, () => structuredClone(work()));
+    /**
+     * Copies `input` and has `check` pass it before `work` changes anything,
+     * so that nothing after that can fail.
+     */
+    const write = <I, T>(
+      input: I,
+      check: (input: I) => boolean,
+      work: (input: I) => T,
+    ): ResultAsync<T, StorageError | SyncMovedError> =>
+      run({ operation: "save" }, () => {
+        const copy = structuredClone(input);
+        return check(copy) ? { done: structuredClone(work(copy)) } : null;
+      }).andThen((result) =>
+        result
+          ? okAsync(result.done)
+          : errAsync<T, SyncMovedError>({ kind: "sync_moved" }),
+      );
+    return {
+      state: () => read(() => state),
+      place: () => read(() => history.place()),
+      begin: (token, name) =>
+        write(
+          { token, name },
+          () => state === null,
+          () => {
+            const { last, version } = history.place();
+            state = {
+              token,
+              world: null,
+              version,
+              agreed: 0,
+              sent: 0,
+              upload: { through: last, name },
+              log: null,
+            };
+            structuredClone(writesOf(live())).forEach(keep);
+            return state;
+          },
+        ),
+      open: (options) =>
+        write(
+          options,
+          ({ state: next }) =>
+            state === null &&
+            history.place().last === 1 &&
+            next.version === MEMORY_VERSION &&
+            writesOf(live()).length === 0,
+          ({ state: next, records, device }) => {
+            history.open(records, device);
+            state = next;
+            for (const record of writesOf(records)) {
+              keep(record);
+              writeLive(record);
+            }
+          },
+        ),
+      write: (input) =>
+        write(
+          input,
+          ({ from, live, received = [] }) => {
+            for (const part of received) {
+              checkReceived(part);
+              for (const { device, seq } of part.entries)
+                if (history.range({ device, first: seq, last: seq }).length > 0)
+                  throw new Error(`entry ${device}/${seq} is here already`);
+            }
+            return (
+              sameState(state, from) &&
+              (!live || live.last === history.place().last)
+            );
+          },
+          (next) => {
+            state = next.to;
+            for (const revision of next.revisions ?? [])
+              revisions.set(revision.rev, revision);
+            next.agreed?.forEach(keep);
+            next.received?.forEach(history.receive);
+            next.live?.records.forEach(writeLive);
+          },
+        ),
+      rename: (options) =>
+        write(
+          options,
+          ({ was }) => was === history.place().device,
+          ({ device, after }) => history.rename(device, after),
+        ),
+      agreed: (keys) =>
+        read(() =>
+          (keys
+            ? keys.flatMap((key) => agreed.get(place(key)) ?? [])
+            : [...agreed.values()].sort((a, b) => (a.at < b.at ? -1 : 1))
+          ).flatMap(({ write: { collection, record } }) =>
+            record === null ? [] : [{ collection, record }],
+          ),
+        ),
+      details: (entries) => read(() => history.details(entries)),
+      revisions: () =>
+        read(() => [...revisions.values()].sort((a, b) => a.rev - b.rev)),
+      entries: (range) => read(() => history.range(range)),
+    };
+  }
 
   const read = <T>(work: () => T) =>
     run({ operation: "list" }, () => structuredClone(work()));
+
+  const everything = () =>
+    ({
+      documents: sorted(documentRecords),
+      worldEntries: sorted(worldEntryRecords),
+      annotations: sorted(annotationRecords),
+      requests: sorted(requestRecords),
+      outlines: sorted(outlineRecords),
+      timelines: sorted(timelineRecords),
+      storyRecords: sorted(storyRecords),
+      agentRecords: sorted(agentRecordMap),
+      talkRecords: sorted(talkRecordMap),
+      treeRecords: sorted(treeRecordMap),
+    }) satisfies WorldRecords;
+  const live = () => stateOf(everything());
 
   return {
     documents: keyed("documents", (record) => record.id, documentRecords),
@@ -348,7 +466,6 @@ export function createMemoryStorage(): StorageAdapter {
     ),
     annotations,
     requests: keyed("requests", (record) => record.id, requestRecords),
-    snapshots,
     outlines: keyed("outlines", (record) => record.id, outlineRecords),
     timelines: keyed("timelines", (record) => record.id, timelineRecords),
     storyRecords: {
@@ -378,7 +495,6 @@ export function createMemoryStorage(): StorageAdapter {
         // Copy every value before changing anything, so a value that can't
         // be stored fails the batch with nothing written.
         const copies = structuredClone(writes);
-        const saved: SnapshotInfo[] = [];
         const now = Date.now();
         const apply = (write: BatchWrite) => {
           switch (write.kind) {
@@ -392,9 +508,6 @@ export function createMemoryStorage(): StorageAdapter {
                 write.record.id,
                 write.record,
               );
-              break;
-            case "saveSnapshot":
-              saved.push(addSnapshot(write.snapshot));
               break;
             case "saveStoryRecord":
               put("storyRecords", storyRecords, write.record.id, write.record);
@@ -419,35 +532,46 @@ export function createMemoryStorage(): StorageAdapter {
             case "deleteTreeRecord":
               remove("treeRecords", treeRecordMap, write.id, now);
               break;
+            case "deleteDocument":
+              remove("documents", documentRecords, write.id, now);
+              break;
+            case "deleteAnnotation":
+              remove("annotations", annotationRecords, write.id, now);
+              break;
+            case "saveWorldEntry":
+              put(
+                "worldEntries",
+                worldEntryRecords,
+                write.record.documentId,
+                write.record,
+              );
+              break;
+            case "deleteWorldEntry":
+              remove("worldEntries", worldEntryRecords, write.id, now);
+              break;
+            case "saveOutline":
+              put("outlines", outlineRecords, write.record.id, write.record);
+              break;
+            case "deleteOutline":
+              remove("outlines", outlineRecords, write.id, now);
+              break;
+            case "saveTimeline":
+              put("timelines", timelineRecords, write.record.id, write.record);
+              break;
+            case "deleteTimeline":
+              remove("timelines", timelineRecords, write.id, now);
+              break;
           }
         };
         recorded(touchedBy(copies), origin, () => copies.forEach(apply));
-        return saved;
       }),
-    dump: () =>
-      run({ operation: "list" }, () =>
-        structuredClone({
-          documents: sorted(documentRecords),
-          worldEntries: sorted(worldEntryRecords),
-          annotations: sorted(annotationRecords),
-          requests: sorted(requestRecords),
-          snapshots: [...snapshotRecords.values()].sort((a, b) => a.id - b.id),
-          outlines: sorted(outlineRecords),
-          timelines: sorted(timelineRecords),
-          storyRecords: sorted(storyRecords),
-          agentRecords: sorted(agentRecordMap),
-          talkRecords: sorted(talkRecordMap),
-          treeRecords: sorted(treeRecordMap),
-        } satisfies WorldRecords),
-      ),
+    dump: () => read(everything),
     restore: (records, options = {}, origin = APP_ORIGIN) => {
       const holding = (): CollectionName | undefined => {
-        const size = (name: CollectionName) =>
-          name === "snapshots" ? snapshotRecords.size : maps[name].size;
         const replaceable = options.replaceableStory ?? (() => false);
         return COLLECTION_NAMES.find(
           (name) =>
-            size(name) > 0 &&
+            maps[name].size > 0 &&
             !(name === "storyRecords" && replaceable(sorted(storyRecords))),
         );
       };
@@ -460,6 +584,7 @@ export function createMemoryStorage(): StorageAdapter {
         });
       }
       return run(restoreContext(records), () => {
+        if (options.history) history.one();
         // Copy everything first, so a value that can't be stored fails the
         // restore with nothing written.
         const copy = structuredClone(records);
@@ -474,23 +599,12 @@ export function createMemoryStorage(): StorageAdapter {
             put(name, target, syncedKey(name, record), record);
           }
         };
-        for (const name of COLLECTION_NAMES) {
-          if (name !== "snapshots") putAll(name);
-        }
-        for (const snapshot of copy.snapshots) {
-          snapshotRecords.set(snapshot.id, snapshot);
-          nextSnapshotId = Math.max(nextSnapshotId, snapshot.id + 1);
-        }
-        const newest = Math.max(...copy.snapshots.map(({ id }) => id));
+        for (const name of COLLECTION_NAMES) putAll(name);
         history.add(
           {
             kind: "start",
             reason: "file",
-            mark: {
-              head: null,
-              exact: false,
-              snapshot: copy.snapshots.length > 0 ? newest : null,
-            },
+            mark: NO_MARK,
             at: now,
             version: MEMORY_VERSION,
             records: [],
@@ -512,6 +626,28 @@ export function createMemoryStorage(): StorageAdapter {
       recordAt: (entry, collection, key) =>
         read(() => history.recordAt(entry, collection, key)),
     },
+    versions: {
+      list: () => read(() => history.list()),
+      state: (id) => read(() => (id === MEMORY_VERSION ? live() : null)),
+      create: () => run({ operation: "save" }, () => history.one()),
+      edit: (id, change) =>
+        run({ operation: "save" }, () => {
+          history.known(id);
+          editVersion(history.mainVersion, change, MEMORY_VERSION, Date.now());
+        }),
+      name: (moment) => run({ operation: "save" }, () => history.name(moment)),
+      unname: (id) => run({ operation: "save" }, () => history.unname(id)),
+      dismissDropped: () => run({ operation: "save" }, () => undefined),
+      open: (id) =>
+        run({ operation: "save" }, () => {
+          if (id !== MEMORY_VERSION) history.one();
+        }),
+      archive: () =>
+        read(() => ({ records: everything(), history: history.archive() })),
+    },
+    sync: createSync(),
+    // A world in memory began with this build.
+    removeOldHistory: () => run({ operation: "delete" }, () => undefined),
     close: () => {
       closed = true;
     },

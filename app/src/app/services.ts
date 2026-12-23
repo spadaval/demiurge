@@ -11,6 +11,7 @@ import { createFind } from "~/workspace/find";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { createWriting } from "~/workspace/writing";
+import { createAppAgentMarks } from "./agent-marks";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
@@ -34,6 +35,7 @@ import { createAppTrees } from "./story-trees";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
+import { createAppUndo } from "./undo";
 import { createReviewWork, preventDeparture } from "./work-guards";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
@@ -62,10 +64,10 @@ export async function createAppServices(
   input: AppServicesInput,
 ): Promise<AppServices> {
   const { workspace, keyValue } = input;
-  const world = createAppWorldStore(workspace);
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  const world = createAppWorldStore(workspace, bible.storage);
   if (!workspace.readOnly) {
     // Starter folders and legacy world entries become bible records once,
     // before the first read. A failure leaves the bible as it was: a story
@@ -105,6 +107,25 @@ export async function createAppServices(
         });
       return ok(undefined);
     },
+    // An agent reads what is on the page, and writes under it as an undo does.
+    prose: {
+      live: (id) =>
+        workspace.session(id)?.editor.children ??
+        articleDrafts.pending(id)?.children,
+      write: (request) =>
+        workspace
+          .writeOutside({
+            ...request,
+            ready: (documents) =>
+              undo.ready(documents) ??
+              ([...documents].some((id) => articleDrafts.pending(id))
+                ? "The article's first text is still being saved. Try again once it is."
+                : null),
+          })
+          .andTee(() => {
+            for (const id of request.documents) void agentMarks.load(id);
+          }),
+    },
     profile: agent,
     defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
     readOnly: workspace.readOnly,
@@ -113,6 +134,7 @@ export async function createAppServices(
   const trees = createAppTrees({
     storage: bible.storage,
     profile,
+    ideas,
     keyValue,
     worldId: workspace.worldId,
     readOnly: workspace.readOnly,
@@ -139,6 +161,9 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
+  /** The version storage has open, which another tab may have changed. */
+  const openVersion = () =>
+    bible.storage.sync.place().map(({ version }): string | null => version);
   const writing = createWriting({
     metadata: createWritingMetadata({
       titleDrafts,
@@ -164,13 +189,8 @@ export async function createAppServices(
         );
     },
     version: input.history?.active ?? "main",
-    ...(input.history?.store
-      ? {
-          currentVersion: async () => {
-            const result = await input.history?.store?.state();
-            return result?.isOk() ? result.value.catalog.active : null;
-          },
-        }
+    ...(input.history
+      ? { currentVersion: () => openVersion().unwrapOr(null) }
       : {}),
   });
   await writing.refresh();
@@ -201,6 +221,25 @@ export async function createAppServices(
     trash.suspended.get().has(documentDraftKey(id)),
   );
   registerTrashGuard(bible.storage, trash.prepare);
+  const undo = createAppUndo({
+    workspace,
+    bible,
+    trees,
+    talk,
+    manuscript,
+    generation,
+    documentWork,
+    articles,
+    articleDrafts,
+    titleDrafts,
+    sidebar,
+    trash,
+  });
+  const agentMarks = createAppAgentMarks({
+    storage: bible.storage,
+    talk,
+    readOnly: workspace.readOnly,
+  });
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({
@@ -212,16 +251,15 @@ export async function createAppServices(
     hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
   });
   const reviewWork = createReviewWork();
-  const revisionStore = input.history?.store;
   const reviews = createStoryReviews({
     storage: bible.storage,
     work: reviewWork,
     readOnly: workspace.readOnly,
     scope: () => `${workspace.worldId}:${input.history?.active ?? "main"}`,
-    ...(revisionStore
+    ...(input.history
       ? {
           version: () =>
-            revisionStore.state().map((state) => state.catalog.active),
+            bible.storage.sync.place().map(({ version }) => version),
         }
       : {}),
     active: () =>
@@ -293,6 +331,8 @@ export async function createAppServices(
     articleDrafts,
     scratchpad,
     trash,
+    undo,
+    agentMarks,
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

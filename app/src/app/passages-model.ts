@@ -12,17 +12,24 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { nanoid } from "platejs";
 import { parseGeneratedText } from "~/content/generated-text";
+import { inlinesText, normalizeInlines, sliceInlines } from "~/content/inlines";
 import {
   type Block,
   type Inline,
   type Link,
-  sameMarks,
-  type Text,
   type TopBlock,
   validateDocument,
 } from "~/content/schema";
 import type { AnnotationRecord, JsonValue } from "~/storage/types";
+
+export {
+  inlinesText,
+  normalizeInlines,
+  sliceInlines,
+  spliceInlines,
+} from "~/content/inlines";
 
 export const PASSAGE_BEATS_KIND = "passage_beats";
 export const PASSAGE_BRANCHES_KIND = "passage_branches";
@@ -70,6 +77,8 @@ export type AlternativeSource =
       readonly kind: "rewrite";
       readonly model?: string;
       readonly prompt?: string;
+      /** The stored request that wrote it. */
+      readonly request?: string;
     };
 
 export interface BlockBranchScope {
@@ -168,7 +177,29 @@ export type PassageError =
   | { readonly kind: "empty_target"; readonly reason: string }
   | { readonly kind: "anchor_not_found"; readonly reason: string }
   | { readonly kind: "original_protected"; readonly reason: string }
+  /** A model is writing in the passage, so it can't be swapped or closed. */
+  | { readonly kind: "generating"; readonly reason: string }
   | { readonly kind: "storage"; readonly message: string };
+
+export function describePassageError(error: PassageError): string {
+  switch (error.kind) {
+    case "read_only":
+      return "This document is read-only.";
+    case "unreadable_data":
+      return `Stored passage data could not be read: ${error.reason}`;
+    case "invalid_beat":
+    case "invalid_order":
+    case "empty_target":
+    case "anchor_not_found":
+    case "original_protected":
+    case "generating":
+      return error.reason;
+    case "not_found":
+      return `Could not find ${error.entity} "${error.id}".`;
+    case "storage":
+      return `Could not save passage data: ${error.message}`;
+  }
+}
 
 export const EMPTY_BEATS: BeatsData = {
   version: PASSAGES_SCHEMA_VERSION,
@@ -290,19 +321,6 @@ export function isBeatPermutation(
 
 export const CONTEXT_WINDOW = 32;
 
-/** Plain UTF-16 text of an inline array (including link label text). */
-export function inlinesText(inlines: readonly Inline[]): string {
-  let out = "";
-  for (const node of inlines) {
-    if ("type" in node) {
-      for (const leaf of node.children) out += leaf.text;
-    } else {
-      out += node.text;
-    }
-  }
-  return out;
-}
-
 /** Plain text of any top-level block (paragraphs, headings, quotes, AI segments, etc.). */
 export function topBlockText(block: TopBlock): string {
   switch (block.type) {
@@ -321,147 +339,32 @@ export function topBlockText(block: TopBlock): string {
   }
 }
 
+/**
+ * Whether a branch keeps its first text as an Original that can't change. One
+ * a regeneration made doesn't: each of its versions is a result, to be edited
+ * or discarded like the rest.
+ */
+export const hasOriginal = (branch: PassageBranch): boolean =>
+  branch.versions.some((version) => version.isOriginal);
+
+/** The branch whose live text is exactly AI segment `id`. */
+export const branchOfSegment = (
+  branches: readonly PassageBranch[],
+  id: string,
+): Extract<PassageBranch, { kind: "blocks" }> | undefined =>
+  branches.find(
+    (branch): branch is Extract<PassageBranch, { kind: "blocks" }> =>
+      branch.kind === "blocks" &&
+      branch.scope.blockIds.length === 1 &&
+      branch.scope.blockIds[0] === id,
+  );
+
 /** Plain text preview of a branch version. */
 export function versionPlainText(version: BranchVersion): string {
   if ("blocks" in version) {
     return version.blocks.map(topBlockText).join("\n\n");
   }
   return inlinesText(version.inlines);
-}
-
-function cleanTextLeaf(leaf: Text): Text {
-  const out: Text = { text: leaf.text };
-  if (leaf.bold) out.bold = true;
-  if (leaf.italic) out.italic = true;
-  if (leaf.strikethrough) out.strikethrough = true;
-  if (leaf.code) out.code = true;
-  return out;
-}
-
-/**
- * Normalises inline children into the exact canonical form `validateDocument`
- * requires: merges adjacent same-mark leaves, strips stray empty leaves, and
- * ensures every link has text on both sides and non-empty normalised leaves.
- */
-export function normalizeInlines(inlines: readonly Inline[]): Inline[] {
-  const out: Inline[] = [];
-  const pushText = (raw: Text) => {
-    if (raw.text === "") return;
-    const leaf = cleanTextLeaf(raw);
-    if (leaf.code && leaf.text.includes("\n")) {
-      leaf.text = leaf.text.replace(/\n/g, " ");
-    }
-    const last = out.at(-1);
-    if (last && !("type" in last) && last.text === "") {
-      out[out.length - 1] = leaf;
-    } else if (last && !("type" in last) && sameMarks(last, leaf)) {
-      out[out.length - 1] = { ...last, text: last.text + leaf.text };
-    } else {
-      out.push(leaf);
-    }
-  };
-
-  for (const part of inlines) {
-    if (!("type" in part)) {
-      pushText(part);
-      continue;
-    }
-    const linkLeaves: Text[] = [];
-    for (const child of part.children) {
-      if (child.text === "") continue;
-      const leaf = cleanTextLeaf(child);
-      if (leaf.code && leaf.text.includes("\n")) {
-        leaf.text = leaf.text.replace(/\n/g, " ");
-      }
-      const prev = linkLeaves.at(-1);
-      if (prev && sameMarks(prev, leaf)) {
-        linkLeaves[linkLeaves.length - 1] = {
-          ...prev,
-          text: prev.text + leaf.text,
-        };
-      } else {
-        linkLeaves.push(leaf);
-      }
-    }
-    if (linkLeaves.length === 0) continue;
-    if (out.length === 0 || "type" in (out.at(-1) as Inline)) {
-      out.push({ text: "" });
-    }
-    out.push({ type: "a", url: part.url, children: linkLeaves });
-  }
-
-  if (out.length === 0 || "type" in (out.at(-1) as Inline)) {
-    out.push({ text: "" });
-  }
-  return out;
-}
-
-/**
- * Extracts a formatting-preserving slice `[start, end)` from `inlines`.
- * Preserves bold, italic, strikethrough, code marks and inline links.
- */
-export function sliceInlines(
-  inlines: readonly Inline[],
-  start: number,
-  end: number,
-): Inline[] {
-  if (end <= start) return [{ text: "" }];
-  const parts: Inline[] = [];
-  let offset = 0;
-
-  for (const node of inlines) {
-    if (!("type" in node)) {
-      const len = node.text.length;
-      const nodeEnd = offset + len;
-      if (nodeEnd > start && offset < end) {
-        const from = Math.max(0, start - offset);
-        const to = Math.min(len, end - offset);
-        if (to > from) {
-          parts.push(
-            cleanTextLeaf({ ...node, text: node.text.slice(from, to) }),
-          );
-        }
-      }
-      offset = nodeEnd;
-    } else {
-      const linkLeaves: Text[] = [];
-      for (const leaf of node.children) {
-        const len = leaf.text.length;
-        const leafEnd = offset + len;
-        if (leafEnd > start && offset < end) {
-          const from = Math.max(0, start - offset);
-          const to = Math.min(len, end - offset);
-          if (to > from) {
-            linkLeaves.push(
-              cleanTextLeaf({ ...leaf, text: leaf.text.slice(from, to) }),
-            );
-          }
-        }
-        offset = leafEnd;
-      }
-      if (linkLeaves.length > 0) {
-        parts.push({ type: "a", url: node.url, children: linkLeaves });
-      }
-    }
-  }
-
-  return normalizeInlines(parts);
-}
-
-/**
- * Splices `replacement` in place of `[start, end)` inside `inlines`, keeping
- * all formatting before, inside, and after the span intact and schema-valid.
- */
-export function spliceInlines(
-  inlines: readonly Inline[],
-  start: number,
-  end: number,
-  replacement: readonly Inline[],
-): Inline[] {
-  const total = inlinesText(inlines).length;
-  const before = start > 0 ? sliceInlines(inlines, 0, start) : [];
-  const after = end < total ? sliceInlines(inlines, end, total) : [];
-  return normalizeInlines([...before, ...replacement, ...after]);
 }
 
 /** Never relocate a selection by searching for its text. An identical
@@ -547,17 +450,21 @@ export function parseTextToInlines(text: string): Inline[] {
   return normalizeInlines(combined);
 }
 
-/** Deep-clones `TopBlock[]` assigning fresh IDs to every block and child block. */
+/**
+ * Deep-clones `TopBlock[]` assigning fresh IDs to every block and child block.
+ * `segmentId` gives an AI segment's, which its request is found by.
+ */
 export function cloneBlocksWithFreshIds(
   blocks: readonly TopBlock[],
   makeId: () => string,
+  segmentId: (old: string) => string = makeId,
 ): TopBlock[] {
   return blocks.map((block): TopBlock => {
     const copy = structuredClone(block);
     if (copy.type === "ai_segment") {
       return {
         ...copy,
-        id: makeId(),
+        id: segmentId(copy.id),
         children: copy.children.map(
           (child): Block => ({
             ...child,
@@ -568,6 +475,279 @@ export function cloneBlocksWithFreshIds(
     }
     return { ...copy, id: makeId() };
   });
+}
+
+// ------------------------------------------------------------------ Live readings
+
+export const makeVersionId = () => `ver_${nanoid(10)}`;
+
+export function nextAlternativeLabel(
+  versions: readonly { readonly isOriginal: boolean }[],
+  requested?: string,
+  source?: AlternativeSource,
+): string {
+  if (requested !== undefined && requested.trim() !== "") {
+    return requested.trim();
+  }
+  if (source?.kind === "rewrite") {
+    return source.model ? `AI rewrite · ${source.model}` : "AI rewrite";
+  }
+  const nonOriginalCount = versions.filter((v) => !v.isOriginal).length;
+  return `Alternative ${nonOriginalCount + 1}`;
+}
+
+/** The replaced run must be exactly the set of blocks the writer chose.
+ * Reject missing or separated IDs even when both endpoints still exist. */
+export function blockRun(blocks: readonly TopBlock[], ids: readonly string[]) {
+  const start = blocks.findIndex((b) => b.id === ids[0]);
+  if (start < 0 || ids.some((id, i) => blocks[start + i]?.id !== id))
+    return null;
+  return { start, blocks: blocks.slice(start, start + ids.length) };
+}
+
+export function inlineRun(
+  blocks: readonly TopBlock[],
+  branch: Extract<PassageBranch, { kind: "inline" }>,
+  expected?: string,
+) {
+  const block = blocks.find((b) => b.id === branch.scope.blockId);
+  const current = branch.versions.find((v) => v.id === branch.activeVersionId);
+  if (!block || !isTextTopBlock(block) || !current) return null;
+  const span = resolveInlineSpan(
+    inlinesText(block.children),
+    expected ?? inlinesText(current.inlines),
+    branch.scope,
+  );
+  return span
+    ? {
+        ...span,
+        block,
+        inlines: sliceInlines(block.children, span.start, span.end),
+      }
+    : null;
+}
+
+/** Preserve the frozen first reading. Typing into it starts an editable
+ * revision. Subsequent edits follow that revision, even after reopening. */
+export function editedReading<
+  T extends BlockBranchVersion | InlineBranchVersion,
+>(
+  versions: readonly T[],
+  active: T,
+  revised: T,
+  now: number,
+  /** What wrote it, for a revision of the frozen one. */
+  source: AlternativeSource = { kind: "writer" },
+) {
+  if (!active.isOriginal)
+    return {
+      versions: versions.map((v) =>
+        v === active ? { ...revised, updatedAt: now } : v,
+      ),
+      activeVersionId: active.id,
+    };
+  const id = makeVersionId();
+  return {
+    versions: [
+      ...versions,
+      {
+        ...revised,
+        id,
+        label: nextAlternativeLabel(versions, undefined, source),
+        isOriginal: false,
+        source,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    activeVersionId: id,
+  };
+}
+
+/** What an edit made outside the editor did to a document's blocks. */
+export interface BlocksEdited {
+  readonly before: readonly TopBlock[];
+  readonly after: readonly TopBlock[];
+  /** New blocks and the one each was put after, null at the start. */
+  readonly inserted: readonly {
+    readonly id: string;
+    readonly after: string | null;
+  }[];
+  readonly removed: ReadonlySet<string>;
+  /** What changed in a block's text, as splices of its old text, in order. */
+  readonly changed: ReadonlyMap<
+    string,
+    readonly {
+      readonly offset: number;
+      readonly removed: number;
+      readonly inserted: string;
+    }[]
+  >;
+}
+
+/** The top-level block that holds, or is, each block. */
+const topBlocks = (blocks: readonly TopBlock[]) =>
+  new Map(
+    blocks.flatMap((block) => [
+      [block.id, block.id] as const,
+      ...(block.type === "ai_segment"
+        ? block.children.map((child) => [child.id, block.id] as const)
+        : []),
+    ]),
+  );
+
+/**
+ * The beats after such an edit: a new paragraph is on the beat of the one it
+ * was put after, even if that one went in the same edit, and at the start on
+ * the beat of the one that was first. AI text has its segment's beat, so a
+ * paragraph inside one needs none. What was removed keeps its beat, for an
+ * undo to bring back. Null when nothing changes.
+ */
+export function editBeats(
+  data: BeatsData,
+  { before, after, inserted }: BlocksEdited,
+): BeatsData | null {
+  const top = topBlocks(before);
+  const live = new Set(after.map(({ id }) => id));
+  const added = inserted.flatMap(({ id, after: put }) => {
+    const beside = put === null ? before[0]?.id : top.get(put);
+    return live.has(id)
+      ? [[id, data.anchors[beside ?? ""] ?? null] as const]
+      : [];
+  });
+  return added.length > 0
+    ? { ...data, anchors: { ...data.anchors, ...Object.fromEntries(added) } }
+    : null;
+}
+
+/**
+ * The alternatives after such an edit, which goes into the active reading of
+ * what it touches as the writer's typing does: into the reading itself, or
+ * into a new one when that is the kept Original. One whose place was already
+ * lost is left alone. Null when nothing changes.
+ */
+export function editBranches(
+  data: BranchesData,
+  anchors: AnchorMap,
+  { before, after, inserted, removed, changed }: BlocksEdited,
+  now: number,
+): BranchesData | null {
+  const source: AlternativeSource = { kind: "rewrite" };
+  let any = false;
+  const branches = data.branches.map((branch): PassageBranch => {
+    if (branch.kind === "blocks") {
+      const current = branch.versions.find(
+        (v) => v.id === branch.activeVersionId,
+      );
+      if (!current || !blockRun(before, branch.scope.blockIds)) return branch;
+      const scope = {
+        ...branch.scope,
+        blockIds: followBlocks(branch.scope.blockIds, before, after, {
+          inserted,
+          removed,
+        }),
+      };
+      const run = blockRun(after, scope.blockIds);
+      if (!run)
+        // All of it is gone: the caller closes it (`passagesLost`).
+        return branch;
+      if (JSON.stringify(current.blocks) === JSON.stringify(run.blocks))
+        return branch;
+      any = true;
+      return {
+        ...branch,
+        scope,
+        ...editedReading(
+          branch.versions,
+          current,
+          {
+            ...current,
+            blocks: run.blocks,
+            assignments: scope.blockIds.map((id) => anchors[id] ?? null),
+          },
+          now,
+          source,
+        ),
+        updatedAt: now,
+      };
+    }
+    const { blockId } = branch.scope;
+    const current = branch.versions.find(
+      (v) => v.id === branch.activeVersionId,
+    );
+    const splices = changed.get(blockId);
+    const run = inlineRun(before, branch);
+    const block = after.find((b) => b.id === blockId);
+    if (!current || !splices || !run || !block || !isTextTopBlock(block))
+      return branch;
+    let { scope } = branch;
+    let text = inlinesText(run.block.children);
+    for (const { offset, removed: gone, inserted: words } of [
+      ...splices,
+    ].reverse()) {
+      text = text.slice(0, offset) + words + text.slice(offset + gone);
+      scope = moveInlineScope(scope, offset, gone, words, text);
+    }
+    any = true;
+    const inlines = sliceInlines(
+      block.children,
+      scope.startOffset,
+      scope.endOffset,
+    );
+    return {
+      ...branch,
+      scope,
+      ...(JSON.stringify(inlines) === JSON.stringify(current.inlines)
+        ? {}
+        : editedReading(
+            branch.versions,
+            current,
+            { ...current, inlines },
+            now,
+            source,
+          )),
+      updatedAt: now,
+    };
+  });
+  return any ? { ...data, branches } : null;
+}
+
+/** A run of blocks after an edit: without what went, with what was put in it. */
+function followBlocks(
+  ids: readonly string[],
+  before: readonly TopBlock[],
+  after: readonly TopBlock[],
+  { inserted, removed }: Pick<BlocksEdited, "inserted" | "removed">,
+): readonly string[] {
+  const top = topBlocks(before);
+  const live = new Set(after.map(({ id }) => id));
+  const next = ids.flatMap((id) => [
+    ...(removed.has(id) ? [] : [id]),
+    ...inserted
+      .filter(
+        (block) =>
+          block.after !== null &&
+          top.get(block.after) === id &&
+          live.has(block.id),
+      )
+      .map((block) => block.id),
+  ]);
+  return next.length > 0 ? next : ids;
+}
+
+/** Every block ID the readings hold, on the page or not. */
+export function branchBlockIds(data: BranchesData): string[] {
+  return data.branches.flatMap((branch) =>
+    branch.kind === "inline"
+      ? []
+      : branch.versions.flatMap(({ blocks }) =>
+          blocks.flatMap((block) =>
+            block.type === "ai_segment"
+              ? [block.id, ...block.children.map(({ id }) => id)]
+              : [block.id],
+          ),
+        ),
+  );
 }
 
 // ------------------------------------------------------------------ Storage codecs
@@ -597,10 +777,16 @@ function parseSource(value: unknown): Result<AlternativeSource, string> {
     if (value.prompt !== undefined && prompt === null) {
       return err("rewrite source prompt must be a string");
     }
+    const request =
+      value.request === undefined ? undefined : asString(value.request);
+    if (request === null) {
+      return err("rewrite source request must be a string");
+    }
     return ok({
       kind: "rewrite",
       ...(model !== undefined && model !== null ? { model } : {}),
       ...(prompt !== undefined && prompt !== null ? { prompt } : {}),
+      ...(request !== undefined ? { request } : {}),
     });
   }
   return err(`unknown alternative source kind "${String(value.kind)}"`);

@@ -14,11 +14,8 @@ import {
   importWorld,
   WORLD_FILE_FORMAT,
 } from "../storage/world-file";
-import { syncWorld } from "../sync/client";
-import { memorySyncState } from "../sync/state";
-import { createFetchTransport } from "../sync/transport";
 import { openTopicsOn, scopeName, topicScopeProblem } from "../talk/scope";
-import { inProcessWorker } from "../worker/testing";
+import { createExchange } from "../test/exchange";
 import { applyStoryCommand, type StoryCommand } from "./commands";
 import { entityBacklinks } from "./queries";
 import { formatRef, parseRef } from "./refs";
@@ -829,7 +826,7 @@ describe("legacy world entries", () => {
     const file = JSON.stringify({
       format: WORLD_FILE_FORMAT,
       version: 1,
-      records: v1,
+      records: { ...v1, snapshots: [] },
     });
 
     const storage = await make();
@@ -928,29 +925,12 @@ describe("entityBacklinks", () => {
 });
 
 describe("devices that migrate one entry differently", () => {
-  /** A device: its store and a sync with the shared Worker. */
-  function device(
-    worker: ReturnType<typeof inProcessWorker>,
-    deviceId: string,
-    storage: StorageAdapter,
-  ) {
-    const transport = createFetchTransport({
-      worldId: "w",
-      fetch: worker.fetch,
-    });
-    const state = memorySyncState();
-    return {
-      storage,
-      sync: () => value(syncWorld({ storage, transport, state, deviceId })),
-    };
-  }
-
   test.each(
     adapters,
-  )("settle on one record after they sync (%s)", async (_, make) => {
-    const worker = inProcessWorker();
-    const laptop = device(worker, "laptop", await make());
-    const phone = device(worker, "phone", await make());
+  )("settle on one record once each has the other's (%s)", async (_, make) => {
+    const laptop = { storage: await make() };
+    const phone = { storage: await make() };
+    const exchange = createExchange(laptop.storage, phone.storage);
     // Both hold the legacy entry; only the laptop holds the actor, unlinked,
     // with a fact about it. The phone hasn't received either.
     for (const { storage } of [laptop, phone]) {
@@ -970,7 +950,7 @@ describe("devices that migrate one entry differently", () => {
     );
     await value(prepareWiki(laptop.storage, 2));
     await value(prepareWiki(phone.storage, 3));
-    // The phone names the record its migration made before it syncs.
+    // The phone names the record its migration made before that.
     await value(
       executeStoryCommand(
         phone.storage,
@@ -984,9 +964,7 @@ describe("devices that migrate one entry differently", () => {
       ),
     );
 
-    await laptop.sync();
-    await phone.sync();
-    await laptop.sync();
+    await exchange();
     // Merged, both devices hold both records for doc-mara until they open.
     expect(
       (await value(loadStory(laptop.storage))).actors.map((a) => a.id),
@@ -994,9 +972,7 @@ describe("devices that migrate one entry differently", () => {
 
     await value(prepareWiki(laptop.storage, 5));
     await value(prepareWiki(phone.storage, 6));
-    await laptop.sync();
-    await phone.sync();
-    await laptop.sync();
+    await exchange();
 
     for (const { storage } of [laptop, phone]) {
       const story = await value(loadStory(storage));
@@ -1149,9 +1125,9 @@ describe("devices that migrate one entry differently", () => {
   test.each(
     adapters,
   )("that each linked a different actor of the name settle on one (%s)", async (_, make) => {
-    const worker = inProcessWorker();
-    const laptop = device(worker, "laptop", await make());
-    const phone = device(worker, "phone", await make());
+    const laptop = { storage: await make() };
+    const phone = { storage: await make() };
+    const exchange = createExchange(laptop.storage, phone.storage);
     for (const [{ storage }, id, at] of [
       [laptop, "mara-a", 1],
       [phone, "mara-b", 2],
@@ -1177,9 +1153,7 @@ describe("devices that migrate one entry differently", () => {
     await value(prepareWiki(laptop.storage, 3));
     await value(prepareWiki(phone.storage, 4));
     for (let round = 0; round < 2; round += 1) {
-      await laptop.sync();
-      await phone.sync();
-      await laptop.sync();
+      await exchange();
       await value(prepareWiki(laptop.storage, 5 + round));
       await value(prepareWiki(phone.storage, 5 + round));
     }

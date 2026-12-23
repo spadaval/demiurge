@@ -1,11 +1,8 @@
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync } from "neverthrow";
-import {
-  openIndexedDbStorage,
-  openRevisionStorage,
-  upgrade,
-} from "~/storage/indexeddb";
+import { openIndexedDbStorage, upgrade } from "~/storage/indexeddb";
+import { WORLD_ID_PATTERN } from "~/storage/limits";
 import type { StorageFailure } from "~/storage/types";
 import {
   openWorldRegistry,
@@ -14,7 +11,6 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
-import { WORLD_ID_PATTERN } from "~/sync/protocol";
 import { createStorageConnection } from "~/workspace/connection";
 import { acquireWriterLock } from "~/workspace/writer-lock";
 import {
@@ -134,7 +130,7 @@ test("a failed intent writes no world database", async () => {
   ).toBe(false);
 });
 
-test("normal opens, reconnects and revision opens never replace a missing registered world", async () => {
+test("normal opens and reconnects never replace a missing registered world", async () => {
   const { factory, registry, start } = await fixture();
   const first = (await start())._unsafeUnwrap();
   const connection = createStorageConnection(first.storage, first.reopen);
@@ -143,11 +139,6 @@ test("normal opens, reconnects and revision opens never replace a missing regist
   expect((await start()).isErr()).toBe(true);
   expect((await connection.run((s) => s.documents.list())).isErr()).toBe(true);
   expect(connection.status.get().kind).toBe("lost");
-  expect(
-    (
-      await openRevisionStorage({ name: "worldcrafter-default", factory })
-    ).isErr(),
-  ).toBe(true);
   expect(
     (await factory.databases()).some((d) => d.name === "worldcrafter-default"),
   ).toBe(false);

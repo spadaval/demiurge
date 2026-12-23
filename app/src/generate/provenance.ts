@@ -3,20 +3,18 @@
  * segment's ID (docs/rebuild/data-model-boundaries.md: "an AI segment is
  * content plus a pointer"). This module owns the shape of those records.
  *
- * - `ai_provenance`: the output in a segment that is still in the document.
- * - `ai_provenance_archived`: the same record once its segment has left the
- *   document, with why: `accepted` (the segment was unwrapped into ordinary
- *   blocks, listed in `blocks`) or `replaced` (regenerated; `by` is the new
- *   segment, whose record keeps the replaced segment's blocks as they were
- *   in `replaces.content`, so regenerating never loses text, including the
- *   writer's edits). When the replacement wasn't kept (the writer deleted it
- *   mid-stream), `by` is null and the archive itself keeps the blocks in
- *   `content`. A replaced segment with no record of its own (made before
- *   provenance, or never saved) gets an archived record with a null
- *   `requestId`, so its blocks are still kept.
+ * A segment ID names one output: regenerating mints a new one, so a record
+ * under `ai_provenance` is a fact about that output for good. It stays as it
+ * is when the text is accepted, regenerated, undone or deleted, so text that
+ * comes back (undo, redo, an alternative) still has its request. The text a
+ * regeneration replaced is an alternative (`app/passages-model.ts`), not kept
+ * here.
  *
- * Records are never deleted. A segment ID names one output: regenerating
- * mints a new segment ID, so a record's key always means the same output.
+ * `ai_provenance_archived` is what builds before worldcrafter-2zwj turned a
+ * record into once its text was accepted or replaced, keeping the replaced
+ * text in `archived.content` or in the newer record's `replaces.content`.
+ * Nothing writes it any more. Opening a world removes the replaced text
+ * (`app/old-history.ts`); the record stays, for the request it names.
  */
 
 import { err, ok, type Result } from "neverthrow";
@@ -48,7 +46,8 @@ export type Provenance = {
   model: string | null;
   /** Every body parameter sent except the input, model and stream flag. */
   sampler: JsonObject;
-  outcome: GenerationOutcome;
+  /** `interrupted`: saved while it streamed, and nothing said how it ended. */
+  outcome: GenerationOutcome | "interrupted";
   finishReason: string | null;
   error: string | null;
   /**
@@ -62,21 +61,7 @@ export type Provenance = {
   /** Epoch milliseconds. */
   startedAt: number;
   finishedAt: number;
-  /**
-   * The segment this output replaced, when it was a regeneration, and that
-   * segment's blocks as they were when it was replaced.
-   */
-  replaces: { segmentId: string; content: JsonValue } | null;
 };
-
-export type Archive =
-  | { reason: "accepted"; at: number; blocks: string[] }
-  | {
-      reason: "replaced";
-      at: number;
-      by: string | null;
-      content?: JsonValue;
-    };
 
 const INPUT_KEYS = new Set(["messages", "prompt", "model", "stream"]);
 
@@ -142,30 +127,53 @@ export function readProvenance(
   });
 }
 
-/** An archived record for replaced output that had no record of its own. */
-export function unrecordedArchive(
-  documentId: string,
-  segmentId: string,
-  archive: Archive,
-): AnnotationRecord {
-  return {
-    id: segmentId,
-    documentId,
-    kind: ARCHIVED_PROVENANCE,
-    data: { version: PROVENANCE_VERSION, requestId: null, archived: archive },
-    updatedAt: archive.at,
-  };
+/** The record of `record`'s output for a copy of its text, segment `id`. */
+export function copiedProvenance(
+  record: AnnotationRecord,
+  id: string,
+  now: number,
+): AnnotationRecord | null {
+  const read = readProvenance(record);
+  if (read.isErr() || read.value.requestId === null) return null;
+  const { archived: _, replaces: __, ...data } = read.value.data;
+  return { ...record, id, kind: PROVENANCE, data, updatedAt: now };
 }
 
-/** The archived form of a provenance record. */
-export function archiveRecord(
-  stored: StoredProvenance,
-  archive: Archive,
-): AnnotationRecord {
-  return {
-    ...stored.record,
-    kind: ARCHIVED_PROVENANCE,
-    data: { ...stored.data, archived: archive },
-    updatedAt: archive.at,
-  };
+const isObject = (
+  value: JsonValue | undefined,
+): value is { [key: string]: JsonValue } =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const without = (
+  data: { [key: string]: JsonValue },
+  ...keys: string[]
+): { [key: string]: JsonValue } =>
+  Object.fromEntries(
+    Object.entries(data).filter(([key]) => !keys.includes(key)),
+  );
+
+/**
+ * What stays of a record's data once the text a regeneration replaced is gone
+ * from it: `data` itself when it has none, and undefined when it had nothing else.
+ * `inUse` says that the output is in its document or a kept version after all,
+ * as when the regeneration was undone, so what the model sent for it stays.
+ *
+ * Which request wrote an output always stays. Undo can bring the text back.
+ */
+export function withoutReplacedText(
+  { kind, data }: Pick<AnnotationRecord, "kind" | "data">,
+  inUse: boolean,
+): JsonValue | undefined {
+  if (!isObject(data)) return data;
+  let rest = data;
+  if (isObject(rest.replaces) && "content" in rest.replaces)
+    rest = { ...rest, replaces: without(rest.replaces, "content") };
+  if (kind !== ARCHIVED_PROVENANCE || !isObject(rest.archived)) return rest;
+  const { archived } = rest;
+  if ("content" in archived)
+    rest = { ...rest, archived: without(archived, "content") };
+  if (archived.reason !== "replaced") return rest;
+  if (data.requestId === null) return undefined;
+  const raw = ["text", "received", "logprobs"].filter((key) => key in data);
+  return inUse || raw.length === 0 ? rest : without(rest, ...raw);
 }

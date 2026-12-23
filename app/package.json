@@ -11,9 +11,15 @@
     "build": "NODE_OPTIONS=--max-old-space-size=3072 tsc --noEmit && vite build && bun scripts/offline.ts",
     "bench:block-ids": "bun scripts/bench-block-ids.ts",
     "measure:history": "bun scripts/measure-history.ts",
+    "measure:sync": "bun scripts/measure-sync.ts",
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts",
-    "check:story-trees": "bun scripts/story-tree-trial.ts"
+    "check:regenerate": "bun scripts/regenerate-trial.ts",
+    "check:settings": "bun scripts/settings-caret.ts",
+    "check:story-trees": "bun scripts/story-tree-trial.ts",
+    "check:undo": "bun scripts/undo-trial.ts",
+    "check:history": "bun scripts/history-trial.ts",
+    "check:versions": "bun scripts/versions-trial.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",
@@ -26,8 +32,6 @@
     "@platejs/list": "^52",
     "@tanstack/history": "1.162.5",
     "@tanstack/react-router": "^1.170.45",
-    "buffer": "^6.0.3",
-    "isomorphic-git": "^1.45.12",
     "lucide-react": "^1.92.0",
     "neverthrow": "^8.2.0",
     "platejs": "^52.3.2",

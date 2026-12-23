@@ -15,6 +15,7 @@ import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Writing } from "~/workspace/writing";
 import type { WorldStore } from "~/world/store";
+import type { AppAgentMarks } from "./agent-marks";
 import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Articles } from "./articles";
@@ -35,6 +36,7 @@ import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 import type { Trash } from "./trash";
+import type { AppUndo } from "./undo";
 import type { createReviewWork } from "./work-guards";
 import type { LegacyAliases } from "./world";
 import type { WorldFile } from "./world-file";
@@ -91,6 +93,9 @@ export interface AppServices {
   readonly scratchpad: ReturnType<typeof createScratchpad>;
   /** Moving writing to Trash and restoring it, one identity at a time. */
   readonly trash: Trash;
+  /** What each agent run changed, and taking it back. */
+  readonly undo: AppUndo;
+  readonly agentMarks: AppAgentMarks;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

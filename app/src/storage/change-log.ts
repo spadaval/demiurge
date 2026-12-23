@@ -30,8 +30,6 @@ export type ChangeWho =
   | "agent"
   /** Text a model wrote from a stored request. */
   | "generation"
-  /** Another device, through sync. */
-  | "device"
   /** The app itself, and any write that names nobody. */
   | "app";
 
@@ -43,6 +41,8 @@ export interface ChangeWhy {
   readonly session?: string;
   /** The `topicId` of talk records. */
   readonly topic?: string;
+  /** The change this one takes back (`undo/undo.ts`). */
+  readonly undoes?: string;
 }
 
 /** Who makes a write and why, passed with it (`recordedAs`). */
@@ -108,15 +108,17 @@ export interface LinkChange {
   readonly deleted?: true;
 }
 
-/** Where the old history stood, so its conversion knows where to stop. */
+/**
+ * Where Git and the document snapshots stood at an entry written while the
+ * app still had them. Nothing reads it, but entries are permanent and every
+ * build that reads a world file expects the field. New entries have `NO_MARK`.
+ */
 export interface GitMark {
-  /** The active version's newest checkpoint; null when it had none. */
   readonly head: string | null;
-  /** Whether the world was exactly that checkpoint, with nothing saved since. */
   readonly exact: boolean;
-  /** The newest document snapshot's ID; null when there was none. */
   readonly snapshot: number | null;
 }
+export const NO_MARK: GitMark = { head: null, exact: false, snapshot: null };
 
 /** An entry's permanent ID, the same wherever the entry is read. */
 export interface EntryRef {
@@ -132,7 +134,7 @@ export interface EntryRef {
 interface EntryCommon extends EntryRef {
   /** Epoch milliseconds, set by the store. Clocks jump; order by `seq`. */
   readonly at: number;
-  /** The version of the world it changed (`Catalog.active`). */
+  /** The version of the world it changed. */
   readonly version: string;
   readonly change: string;
   readonly records: readonly RecordChange[];
@@ -155,8 +157,8 @@ export type HistoryEntry = EntryCommon &
         readonly from?: string;
       }
     /**
-     * The old Versions screen replaced the working copy: a switch, or a
-     * restore or adoption, whose edits are in `records`.
+     * A switch to another version. When Versions ran on Git it could also be
+     * a restore or an adoption, whose edits are in `records`.
      */
     | {
         readonly kind: "checkout";
@@ -164,6 +166,40 @@ export type HistoryEntry = EntryCommon &
         readonly mark: GitMark;
       }
   );
+
+/**
+ * An earlier part of this device's log, under an ID it gave up because a copy
+ * of the browser profile used it too (docs/rebuild/sync.md). `seq` goes on
+ * from `through` under the next ID, so it is still one ascending list.
+ */
+export interface LineStep {
+  readonly device: string;
+  readonly through: number;
+}
+
+/** The part of a device's log from `first` to `last` that has one ID. */
+export interface LineSpan {
+  readonly device: string;
+  readonly first: number;
+  readonly last: number;
+}
+
+/** This device's log by the IDs it was written under, oldest first. */
+export function lineSpans(log: {
+  readonly device: string;
+  readonly line?: readonly LineStep[];
+}): LineSpan[] {
+  let first = 0;
+  const spans = (log.line ?? []).map(({ device, through }) => {
+    const span = { device, first, last: through };
+    first = through + 1;
+    return span;
+  });
+  return [
+    ...spans,
+    { device: log.device, first, last: Number.POSITIVE_INFINITY },
+  ];
+}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -192,6 +228,12 @@ export interface HistoryChange {
   readonly entries: number;
 }
 
+/** What a change is, apart from which of its entries a device holds. */
+export type ChangeMade = Pick<
+  HistoryChange,
+  "id" | "version" | "who" | "why" | "label" | "burst"
+>;
+
 export interface HistoryQuery {
   /** The active version by default. */
   readonly version?: string;
@@ -216,11 +258,11 @@ export interface HistoryPage {
 }
 
 /**
- * What the log can rebuild: every record but snapshots, stored requests and
- * agent sessions. `agentRecords` holds only the story's identity markers,
+ * What the log can rebuild: every record but stored requests and agent
+ * sessions. `agentRecords` holds only the story's identity markers,
  * which say which record of an ID this is, so they belong to a version.
  */
-export type WorldState = Omit<WorldRecords, "snapshots" | "requests">;
+export type WorldState = Omit<WorldRecords, "requests">;
 
 /**
  * Reads what this device recorded. Nothing here writes: storage records by
@@ -295,9 +337,7 @@ export function isLinked(
 }
 
 /** The part of a world's records the log keeps. */
-export function stateOf(
-  records: Omit<WorldRecords, "snapshots" | "requests">,
-): WorldState {
+export function stateOf(records: Omit<WorldRecords, "requests">): WorldState {
   const state = Object.fromEntries(
     LOGGED_COLLECTIONS.map((name) => [name, records[name]]),
   ) as unknown as WorldState;
@@ -751,6 +791,35 @@ export function composeEntry(
   };
 }
 
+/**
+ * What an entry another device recorded adds to its change, and what it can be
+ * found by. Entries can arrive in any order: the log of a newly opened world
+ * comes after what was written since.
+ */
+export function receiveEntry(
+  entry: HistoryEntry,
+  made: ChangeMade,
+  held: HistoryChange | undefined,
+  documentOf: (annotation: string) => string | undefined,
+): { readonly change: HistoryChange; readonly subjects: ReadonlySet<string> } {
+  const { at, seq, device } = entry;
+  const starts = held === undefined || seq < held.firstSeq;
+  const ends = held === undefined || seq > held.lastSeq;
+  return {
+    change: {
+      ...made,
+      device,
+      why: { ...made.why, ...held?.why },
+      startedAt: starts ? at : held.startedAt,
+      endedAt: ends ? at : held.endedAt,
+      firstSeq: starts ? seq : held.firstSeq,
+      lastSeq: ends ? seq : held.lastSeq,
+      entries: (held?.entries ?? 0) + 1,
+    },
+    subjects: subjectsOf(entry, documentOf),
+  };
+}
+
 // ------------------------------------------------------------------ Lookup
 
 export const WORLD_SUBJECT = "world";
@@ -812,12 +881,12 @@ export const annotationDocument = (
 ): string | undefined =>
   ((after ?? before) as AnnotationRecord | undefined)?.documentId;
 
-// ------------------------------------------------------------------ Checkouts
+// ------------------------------------------------------------------ Versions
 
 /** What the log knows of a version it has met. */
 export interface KnownVersion {
   readonly version: string;
-  /** `stateDigest` when it was last switched away from; null while active. */
+  /** What builds that ran Versions on Git kept to see if it had changed. */
   readonly left: string | null;
 }
 
@@ -851,31 +920,4 @@ export function stateDigest(state: WorldState): string {
     }
   }
   return `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
-}
-
-/** What to record when the old Versions screen replaces the working copy. */
-export function planCheckout(options: {
-  readonly from: string;
-  readonly to: string;
-  /** `to`, if the log has met it. */
-  readonly known: KnownVersion | undefined;
-  readonly live: WorldState;
-  readonly next: WorldState;
-  readonly mark: GitMark;
-  readonly at: number;
-}): { readonly entry: EntryDraft; readonly state: WorldState | null } {
-  const { from, to, known, live, next, mark, at } = options;
-  const common = { at, version: to, links: [], mark, from };
-  // Restoring and adopting change the version the writer is in.
-  if (known && from === to)
-    return {
-      entry: { ...common, kind: "checkout", records: diffStates(live, next) },
-      state: null,
-    };
-  if (known && known.left === stateDigest(next))
-    return { entry: { ...common, kind: "checkout", records: [] }, state: null };
-  return {
-    entry: { ...common, kind: "start", reason: "version", records: [] },
-    state: next,
-  };
 }

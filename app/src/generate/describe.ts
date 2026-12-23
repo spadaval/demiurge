@@ -1,3 +1,5 @@
+import { READ_ONLY } from "~/app/environment";
+import { describePassageError } from "~/app/passages-model";
 import type { LlmError } from "~/llm/types";
 import type { GenerateError, GenerationResult } from "./generator";
 
@@ -5,10 +7,7 @@ import type { GenerateError, GenerationResult } from "./generator";
 export function describeGenerateError(error: GenerateError): string {
   switch (error.kind) {
     case "read_only":
-      // A storage refusal (no reason) also means another tab holds the world.
-      return !("reason" in error) || error.reason.kind === "other_tab"
-        ? "This tab is read-only because Demiurge is open in another tab."
-        : "This document is read-only because Demiurge couldn't save a copy of it before editing. Free up disk space, then close and reopen it.";
+      return READ_ONLY;
     case "busy":
       return "A generation is already running in this document. Stop it first.";
     case "unknown_profile":
@@ -25,6 +24,8 @@ export function describeGenerateError(error: GenerateError): string {
       return "Demiurge has no record of the request that made this AI text, so it can't regenerate it.";
     case "invalid_provenance":
       return `The record of this AI text is damaged (${error.reason}).`;
+    case "alternatives_unavailable":
+      return `Not sent, because the text it would replace can't be kept as an alternative. ${describePassageError(error.error)}`;
     case "generation_failed":
       return `Generation stopped on an unexpected error (${error.message}). The text so far is kept.`;
     case "world_context_failed":
@@ -69,12 +70,13 @@ export function describeGenerationResult(
 
 function describeOutcome(result: GenerationResult): string | null {
   const nothing = result.segmentId === null;
+  const back = result.restored ? " The earlier text is back." : "";
   switch (result.outcome) {
     case "complete":
-      return nothing ? "The model returned no text." : null;
+      return nothing ? `The model returned no text.${back}` : null;
     case "cancelled":
       return nothing
-        ? "Stopped. No text was kept."
+        ? `Stopped. No text was kept.${back}`
         : "Stopped. The text so far is kept.";
     case "stopped":
       return "Stopped because you edited the AI text. What it showed is kept.";
@@ -83,7 +85,7 @@ function describeOutcome(result: GenerationResult): string | null {
         ? llmReason(result.error)
         : "the request failed";
       return nothing
-        ? `Generation failed: ${reason}`
+        ? `Generation failed: ${reason}${back && `.${back}`}`
         : `Generation failed part-way (${reason}). The text so far is kept.`;
     }
   }

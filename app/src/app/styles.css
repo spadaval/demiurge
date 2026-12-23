@@ -1871,7 +1871,7 @@ a {
 
 .ai-segment-label {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
   margin-bottom: 4px;
   font: 600 12px / 1.5 var(--font-apparatus);
@@ -1883,7 +1883,7 @@ a {
 
 .ai-segment-actions {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
   margin-left: auto;
   white-space: nowrap;
@@ -1892,6 +1892,7 @@ a {
 /* The segment's actions: one-click text actions in ink, as in the gloss. */
 .ai-segment-controls {
   display: inline-flex;
+  align-items: center;
   gap: 14px;
 }
 
@@ -1906,7 +1907,7 @@ a {
   cursor: pointer;
 }
 
-.ai-segment-controls button::after {
+.ai-segment-controls > button::after {
   content: " ›";
   color: var(--ink-3);
 }
@@ -1917,10 +1918,45 @@ a {
   text-underline-offset: 3px;
 }
 
-/* Waiting for another generation, or read-only. */
-.ai-segment-controls button:disabled {
+/* Waiting for another generation, or read-only; or no version further on. */
+.ai-segment-controls button:is(:disabled, [aria-disabled="true"]) {
   color: var(--ink-3);
   cursor: default;
+}
+
+/* Earlier results of the same place, one step away. */
+.ai-segment-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-segment-versions button {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .ai-segment-controls {
+    flex-wrap: wrap;
+    column-gap: 14px;
+    row-gap: 0;
+  }
+
+  .ai-segment-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The arrow lines up with the text; its target reaches past it. */
+  .ai-segment-versions {
+    margin-left: -14px;
+  }
 }
 
 .ai-segment[data-status="generating"] .ai-segment-source {
@@ -2721,8 +2757,27 @@ a {
   letter-spacing: -0.035em;
   margin: 0;
 }
+/* One size whatever it shows, so a section never moves the page's edges. */
+.settings-dialog {
+  width: min(1040px, 100vw - 48px);
+  max-width: none;
+  height: min(780px, 100dvh - 48px);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  container: pane / inline-size;
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  background: var(--ground);
+  color: var(--ink);
+}
+.settings-dialog::backdrop {
+  background: rgb(4 10 14 / 72%);
+}
 .settings-sheet {
   display: grid;
+  height: 100%;
+  overflow-y: auto;
   grid-template-columns: clamp(166px, 19cqw, 222px) minmax(0, 1fr);
   align-content: start;
   min-height: 100%;
@@ -2743,6 +2798,11 @@ a {
   margin: 0 10px 14px;
   color: var(--ink-2);
   font: 600 15px / 1.4 var(--font-apparatus);
+}
+.settings-dialog > .dialog-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
 }
 .settings-index {
   display: grid;
@@ -2810,6 +2870,20 @@ a {
   color: var(--ink-2);
   font-size: 14px;
   line-height: 1.45;
+}
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.settings-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
 }
 .provider-list,
 .model-roles {
@@ -3072,24 +3146,6 @@ a {
 .role-details {
   padding: 0 18px 16px;
 }
-.role-details .settings-actions .settings-hint {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--brass);
-}
-.role-details .settings-columns[hidden] + .settings-actions {
-  margin-top: 0;
-  border: none;
-  padding-top: 0;
-}
-.role-details .settings-columns:not([hidden]) + .settings-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  background: color-mix(in srgb, var(--raised) 62%, var(--ground));
-  padding-bottom: 12px;
-  margin-bottom: -12px;
-}
 .role-details :is(input, textarea, select, summary) {
   scroll-margin-bottom: 96px;
 }
@@ -3171,6 +3227,9 @@ fieldset.settings-fields {
   line-height: 1.45;
   color: var(--ink-3);
 }
+p.settings-hint.settings-wide {
+  margin: -8px 0 6px;
+}
 .settings :is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
   width: 100%;
   min-width: 0;
@@ -3206,9 +3265,6 @@ fieldset.settings-fields {
 }
 .settings-disclosure .settings-fields {
   grid-template-columns: 1fr;
-}
-.settings-parameters {
-  grid-row: 5;
 }
 .settings .settings-switch {
   max-width: 100%;
@@ -3251,6 +3307,14 @@ form.settings .settings-actions {
     gap: 16px;
   }
 }
+@media (max-width: 720px) {
+  .settings-dialog {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+}
 @container pane (max-width: 720px) {
   .settings-sheet {
     display: block;
@@ -3258,7 +3322,7 @@ form.settings .settings-actions {
   }
   .settings-head {
     position: static;
-    padding: 12px 16px;
+    padding: 12px 60px 12px 16px;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -3300,12 +3364,6 @@ form.settings .settings-actions {
   }
   .role-details {
     padding: 0 14px 14px;
-  }
-  .settings-columns .settings-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .settings-parameters {
-    grid-row: auto;
   }
 }
 @media (max-width: 475px) {
@@ -5811,7 +5869,8 @@ form.settings .settings-actions {
   grid-template-areas:
     "kind restore"
     "title restore"
-    "note restore";
+    "note restore"
+    "history restore";
   align-items: center;
   column-gap: 16px;
   padding: 12px 0;
@@ -5905,6 +5964,7 @@ form.settings .settings-actions {
       "kind"
       "title"
       "note"
+      "history"
       "restore";
     row-gap: 4px;
   }
@@ -6155,7 +6215,7 @@ output.trash-moved {
 }
 
 /* Counts are page apparatus. A stable summary keeps typing and changing digit
- * widths from moving the title or the four document tools. */
+ * widths from moving the title or the document tools. */
 .writing-count {
   min-width: 0;
   margin-block: 0.5rem;

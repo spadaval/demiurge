@@ -174,11 +174,29 @@ export type StoryToolResult =
       /** Linked scenes whose prose the edit's trace couldn't read. */
       proseNotRead?: ProseNotRead[];
     }
+  /** An edit to prose (`agent/prose-tools.ts`). */
+  | {
+      ok: true;
+      tool: string;
+      kind: "prose";
+      /** The scene or article edited, as a ref. */
+      of: string;
+      lines: string[];
+      documentId: string;
+      /** The blocks it wrote that are there now, and how each starts. */
+      blocks: { id: string; text: string }[];
+      proseNotRead?: never;
+    }
   | { ok: false; tool: string; error: StoryToolRefusal };
 
-/** A result as the text of a tool turn: its JSON, whole. */
+/**
+ * A result as the text of a tool turn: its JSON, whole. A prose edit's blocks
+ * are in its lines already.
+ */
 export function storyToolResultContent(result: StoryToolResult): string {
-  return JSON.stringify(result);
+  if (!result.ok || result.kind !== "prose") return JSON.stringify(result);
+  const { blocks: _, documentId: __, ...rest } = result;
+  return JSON.stringify(rest);
 }
 
 const toJson = (value: unknown): JsonValue =>
@@ -1326,10 +1344,21 @@ const invalidArguments = (tool: string, issues: Issue[]) =>
     issues,
   });
 
+/**
+ * A document's blocks in order, each with a hash of what a session was last
+ * shown of it; null for one it hasn't been shown.
+ */
+export type ShownProse = readonly (readonly [
+  id: string,
+  shown: string | null,
+])[];
+
 /** A tool's result, and the story records it changed (none for a query). */
 export type StoryToolRun = {
   /** For the session log only. Never part of the returned model message. */
   sources?: string[];
+  /** The prose the model now knows, for the session: never sent. */
+  prose?: { documentId: string; shown: ShownProse };
   result: StoryToolResult;
   changes: readonly StoryRecordChange[];
 };

@@ -162,7 +162,6 @@ export function watchStoryWrites(
     worldEntries: storage.worldEntries,
     annotations: storage.annotations,
     requests: storage.requests,
-    snapshots: storage.snapshots,
     outlines: storage.outlines,
     timelines: storage.timelines,
     storyRecords: {
@@ -223,6 +222,15 @@ export function watchStoryWrites(
     restore: (records, options, origin) =>
       storage.restore(records, options, origin).map(after),
     history: storage.history,
+    versions: storage.versions,
+    removeOldHistory: () => storage.removeOldHistory(),
+    sync: {
+      ...storage.sync,
+      write: (write) =>
+        write.live?.records.some((r) => r.collection === "storyRecords")
+          ? storage.sync.write(write).map(after)
+          : storage.sync.write(write),
+    },
     close: () => storage.close(),
   };
 }

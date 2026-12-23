@@ -378,7 +378,8 @@ test("home and switcher rename publish the registry name everywhere, including t
     "The New Harbor",
   );
   expect(
-    (await f.services.worldFile.export())._unsafeUnwrap().name,
+    (await f.services.worldFile.export({ history: false }))._unsafeUnwrap()
+      .name,
   ).toStartWith("the-new-harbor-");
   await act(async () => button(f.view, "The New HarborSwitch worlds").click());
   const dialog = document.querySelector<HTMLDialogElement>(".world-dialog");
@@ -399,7 +400,8 @@ test("home and switcher rename publish the registry name everywhere, including t
     "Harbor at Dawn",
   );
   expect(
-    (await f.services.worldFile.export())._unsafeUnwrap().name,
+    (await f.services.worldFile.export({ history: false }))._unsafeUnwrap()
+      .name,
   ).toStartWith("harbor-at-dawn-");
   expect((await f.registry.list())._unsafeUnwrap()[0]?.name).toBe(
     "Harbor at Dawn",
@@ -427,7 +429,8 @@ test("a refused registry rename retains its name and recoverable input; readers 
   expect(field(f.view, "World name").value).toBe("Refused");
   expect(f.view.querySelector(".tab-title")?.textContent).toBe("Harbor");
   expect(
-    (await f.services.worldFile.export())._unsafeUnwrap().name,
+    (await f.services.worldFile.export({ history: false }))._unsafeUnwrap()
+      .name,
   ).toStartWith("harbor-");
   const reader = await render({ named: true, readOnly: true });
   expect(reader.view.querySelector(".home-name")).toBeNull();
@@ -482,7 +485,7 @@ test("shared fields keep newer typing through a held write, pane focus, replacem
   await act(async () => {
     for (const p of f.workspace.tabs.get().panes) {
       f.workspace.commands.focusPane(p.id);
-      f.workspace.commands.showTab("sheet:settings");
+      f.workspace.commands.showTab("sheet:trash");
     }
   });
   expect(f.view.querySelector(".home")).toBeNull();

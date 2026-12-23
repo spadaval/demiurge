@@ -8,13 +8,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { IDBFactory } from "fake-indexeddb";
-import { FormData as DOMFormData } from "happy-dom";
 import { okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { draft } from "~/history/repository";
 import type { BackendProfile } from "~/llm/types";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
@@ -1122,64 +1120,20 @@ test("read-only manuscript shows plans and folds without creation, move or first
   expect((await storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
 });
 
-/** Advance only checkpoint intervals; DOM and router tasks retain their clock. */
-function checkpointClock() {
-  const schedule = globalThis.setInterval;
-  const cancel = globalThis.clearInterval;
-  const timers = new Map<ReturnType<typeof setInterval>, () => void>();
-  let starts = 0;
-  const scheduled = spyOn(globalThis, "setInterval").mockImplementation(((
-    handler: TimerHandler,
-    delay?: number,
-    ...args: unknown[]
-  ) => {
-    if (delay !== 60000 || typeof handler !== "function")
-      return schedule(handler, delay, ...args);
-    const id = schedule(() => {}, delay);
-    timers.set(id, () => handler(...args));
-    starts++;
-    return id;
-  }) as typeof setInterval);
-  const cancelled = spyOn(globalThis, "clearInterval").mockImplementation(
-    (id) => {
-      timers.delete(id as ReturnType<typeof setInterval>);
-      cancel(id as ReturnType<typeof setInterval> | undefined);
-    },
-  );
-  cleanups.push(() => {
-    for (const id of timers.keys()) cancel(id);
-    scheduled.mockRestore();
-    cancelled.mockRestore();
-  });
-  return {
-    timers,
-    starts: () => starts,
-    tick: () =>
-      act(async () => {
-        for (const tick of timers.values()) tick();
-      }),
-  };
-}
-
 async function versionStorage() {
   const factory = new IDBFactory();
   const name = crypto.randomUUID();
   const storage = (
     await openIndexedDbStorage({ name, factory })
   )._unsafeUnwrap();
-  const store = (await openRevisionStorage({ name, factory }))._unsafeUnwrap();
-  cleanups.push(() => {
-    store.close();
-    storage.close();
-  });
+  cleanups.push(() => storage.close());
   return {
     storage,
-    store,
     history: {
-      store,
       active: "main",
       name: "Main",
-      warning: "Checkout stopped. Review your saved work.",
+      tabs: "main",
+      warning: "The version wasn't switched. Review your saved work.",
     },
   };
 }
@@ -1195,13 +1149,15 @@ const pressEscape = () =>
     );
   });
 const versionsDialog = () =>
-  required(document.querySelector<HTMLElement>(".history-dialog") ?? undefined);
+  required(
+    document.querySelector<HTMLElement>(".versions-dialog") ?? undefined,
+  );
 async function openVersions(view: HTMLElement) {
-  await click(findElement(view, ".history-open"));
+  await click(findElement(view, ".versions-open"));
   await until(
     () =>
-      !!document.querySelector(".history-body") &&
-      !document.querySelector(".history-dialog progress"),
+      !!document.querySelector(".versions-body") &&
+      !document.querySelector(".versions-dialog progress"),
     "idle Versions dialog",
   );
   return versionsDialog();
@@ -1276,32 +1232,19 @@ test("Versions and the drawer return focus to a visible control across a resize"
   await click(toggle);
   await openVersions(view);
   await pressEscape();
-  expect(document.activeElement).toBe(view.querySelector(".history-open"));
+  expect(document.activeElement).toBe(view.querySelector(".versions-open"));
   await pressEscape();
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(toggle);
 });
 
-test("one writer checkpoint clock survives dialog, drawer, collapse and split changes; none after unmount", async () => {
+test("Versions says what stopped a switch, and gives focus back at every width", async () => {
   viewport(1400);
-  const clock = checkpointClock();
   const fixture = await versionStorage();
   const { view, workspace, services } = await renderWorld(fixture);
-  const publish = spyOn(fixture.store, "publish");
-  cleanups.push(() => publish.mockRestore());
-  expect(clock.timers.size).toBe(1);
-  await clock.tick();
-  await until(() => publish.mock.calls.length === 1, "automatic checkpoint");
-  await until(
-    () =>
-      !view.querySelector(".history-alert")?.textContent?.includes("Cannot"),
+  expect(view.querySelector(".versions-alert")?.textContent).toContain(
+    "wasn't switched",
   );
-  expect(view.querySelector(".history-alert")?.textContent).toContain(
-    "Checkout stopped",
-  );
-  await clock.tick();
-  await settle();
-  expect(publish.mock.calls).toHaveLength(1);
   for (const width of [320, 860, 1400, 320]) {
     await act(async () => viewport(width));
     const toggle = findElement(view, ".rail-toggle");
@@ -1312,8 +1255,10 @@ test("one writer checkpoint clock survives dialog, drawer, collapse and split ch
     (document.activeElement as HTMLElement | null)?.blur();
     expect(document.activeElement).toBe(document.body);
     await pressEscape();
-    expect(document.querySelector(".history-dialog")).toBeNull();
-    expect(document.activeElement).toBe(view.querySelector(".history-open"));
+    expect(document.querySelector(".versions-dialog")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector(".versions-open"));
+    // Read once, it doesn't come back.
+    expect(view.querySelector(".versions-alert")).toBeNull();
     if (width <= 1180)
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
@@ -1322,99 +1267,44 @@ test("one writer checkpoint clock survives dialog, drawer, collapse and split ch
       services.sidebar.setCollapsed(true);
       workspace.commands.splitRight(workspace.tabs.get().activePaneId);
     });
-    expect(clock.timers.size).toBe(1);
-    expect(clock.starts()).toBe(1);
   }
-  await act(async () => {
-    (
-      await fixture.storage.documents.save({
-        id: "saved",
-        title: "Saved",
-        content: [],
-        updatedAt: 2,
-      })
-    )._unsafeUnwrap();
-  });
-  const before = publish.mock.calls.length;
-  await clock.tick();
-  await until(
-    () => publish.mock.calls.length === before + 1,
-    "split writer checkpoint",
-  );
-  unmount();
-  expect(clock.timers.size).toBe(0);
 });
 
-test("readers have a Versions warning and zero checkpoint clocks", async () => {
-  const clock = checkpointClock();
+test("readers have a Versions warning and nothing to open", async () => {
   const fixture = await versionStorage();
   const { view } = await renderWorld({ ...fixture, readOnly: true });
-  expect(clock.timers.size).toBe(0);
-  expect(view.querySelector(".history-open")).toBeNull();
-  expect(view.querySelector(".history-muted")?.textContent).toContain(
+  expect(view.querySelector(".versions-open")).toBeNull();
+  expect(view.querySelector(".versions-muted")?.textContent).toContain(
     "Versions",
   );
-  expect(view.querySelectorAll(".history-muted")).toHaveLength(1);
+  expect(view.querySelectorAll(".versions-muted")).toHaveLength(1);
 });
 
-test("Versions pins its checkpoint, names milestones, guards checkout, and retries a failed flush", async () => {
+test("Versions guards a switch, and retries a failed flush", async () => {
   const fixture = await versionStorage();
+  const { versions } = fixture.storage;
   const { view, services, workspace } = await renderWorld(fixture);
-  let dialog = await openVersions(view);
-  const state = async () => (await fixture.store.state())._unsafeUnwrap();
-  const initial = await state();
-  await click(control(dialog, "Name checkpoint"));
-  const input = required(
-    dialog.querySelector<HTMLInputElement>('input[name="name"]') ?? undefined,
-  );
-  input.value = "Milestone";
-  const nativeFormData = globalThis.FormData;
-  // happy-dom form elements require its FormData implementation.
-  Object.assign(globalThis, { FormData: DOMFormData });
-  try {
-    await act(async () =>
-      input.form?.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      ),
-    );
-  } finally {
-    Object.assign(globalThis, { FormData: nativeFormData });
-  }
-  await until(() => !document.querySelector(".history-dialog progress"));
-  const named = await state();
-  expect(draft(named.catalog).head).not.toBe(draft(initial.catalog).head);
-  expect(dialog.textContent).toContain("Milestone");
-  await click(control(dialog, "New version"));
-  await until(
-    () => !!dialog.querySelector('input[name="name"]'),
-    "new version form",
-  );
-  const fork = required(
-    dialog.querySelector<HTMLInputElement>('input[name="name"]') ?? undefined,
-  );
-  fork.value = "Existing named draft";
-  Object.assign(globalThis, { FormData: DOMFormData });
-  try {
-    await act(async () =>
-      fork.form?.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      ),
-    );
-  } finally {
-    Object.assign(globalThis, { FormData: nativeFormData });
-  }
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect((await state()).catalog.drafts[1]?.name).toBe("Existing named draft");
-  await click(control(dialog, "Switch version"));
+  (
+    await versions.create({
+      id: "other",
+      name: "Existing named version",
+      from: { version: "main" },
+    })
+  )._unsafeUnwrap();
+  const dialog = await openVersions(view);
+  const idle = () =>
+    until(() => !document.querySelector(".versions-dialog progress"));
+  const alert = () => dialog.querySelector('[role="alert"]')?.textContent;
+  const active = async () => (await versions.list())._unsafeUnwrap().active;
+  await click(control(dialog, "Existing named version"));
+  await idle();
+  await click(control(dialog, "Switch to this version"));
   await act(async () =>
     services.home.field("summary").type("Unfinished World home"),
   );
-  await click(control(dialog, "Continue"));
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-    "World home",
-  );
-  expect((await state()).catalog.active).toBe("main");
+  await click(control(dialog, "Switch"));
+  await idle();
+  expect(alert()).toContain("World home");
   await act(async () => services.home.field("summary").discard());
   await act(async () =>
     services.talk.setUnsent("topic", {
@@ -1422,11 +1312,9 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
       text: "Keep this message",
     }),
   );
-  await click(control(dialog, "Continue"));
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-    "unsent discussion drafts",
-  );
+  await click(control(dialog, "Switch"));
+  await idle();
+  expect(alert()).toContain("unsent discussion drafts");
   expect(services.talk.unsent.get().get("topic")?.text).toBe(
     "Keep this message",
   );
@@ -1436,38 +1324,29 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
   const flush = spyOn(workspace, "flushAll").mockRejectedValue(
     new Error("Test save failed"),
   );
-  await click(control(dialog, "Continue"));
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-    "Test save failed",
-  );
-  expect((await state()).catalog.active).toBe("main");
+  await click(control(dialog, "Switch"));
+  await idle();
+  expect(alert()).toContain("Test save failed");
   flush.mockRestore();
   const afterSave = spyOn(workspace, "flushAll").mockImplementationOnce(
     async () => {
-      services.home.field("summary").type("Typed during checkpoint");
+      services.home.field("summary").type("Typed during the save");
     },
   );
-  await click(control(dialog, "Continue"));
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-    "World home",
-  );
+  await click(control(dialog, "Switch"));
+  await idle();
+  expect(alert()).toContain("World home");
   afterSave.mockRestore();
   await act(async () => services.home.field("summary").discard());
+  expect(await active()).toBe("main");
   await click(control(dialog, "Refresh"));
-  await until(() => !document.querySelector(".history-dialog progress"));
-  expect(dialog.querySelector('[role="alert"]')).toBeNull();
-  await pressEscape();
-  dialog = await openVersions(view);
-  expect(dialog.textContent).toContain("Existing named draft");
-  await click(control(dialog, "Activity"));
-  await click(control(dialog, "Restore"));
-  expect(dialog.textContent).toContain("Restore these versions and proposals");
+  await idle();
+  expect(dialog.querySelector(".versions-alert")).toBeNull();
+  await click(control(dialog, "Switch to this version"));
   const replace = spyOn(location, "replace").mockImplementation(() => {});
   try {
-    await click(control(dialog, "Continue"));
-    await until(() => replace.mock.calls.length === 1, "recovery handoff");
+    await click(control(dialog, "Switch"));
+    await until(() => replace.mock.calls.length === 1, "the handoff");
     const url = new URL(String(replace.mock.calls[0]?.[0]));
     expect(url.hash).toBe("#/overview");
     expect(url.searchParams.get("world")).toBe("real");
@@ -1475,7 +1354,7 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
     const handoff = JSON.parse(
       sessionStorage.getItem(`worldcrafter:checkout:${nonce}`) ?? "null",
     );
-    expect(handoff.ticket.action.kind).toBe("operation");
+    expect(handoff.ticket).toMatchObject({ action: "switch", id: "other" });
     sessionStorage.removeItem(`worldcrafter:checkout:${nonce}`);
   } finally {
     replace.mockRestore();
@@ -1565,68 +1444,7 @@ for (const [width, coarse] of [
     );
   });
 
-test("the checkpoint clock skips unsaved work, generation and an open dialog, and recovers after failure", async () => {
-  const clock = checkpointClock();
-  const fixture = await versionStorage();
-  // No checkout warning, so this test can observe the automatic failure itself.
-  fixture.history.warning = "";
-  const { view, workspace, services } = await renderWorld(fixture);
-  const publish = spyOn(fixture.store, "publish");
-  const dirty = spyOn(workspace, "hasUnsavedChanges").mockReturnValue(true);
-  const flush = spyOn(workspace, "flushAll");
-  cleanups.push(() => {
-    publish.mockRestore();
-    dirty.mockRestore();
-    flush.mockRestore();
-  });
-  await clock.tick();
-  await settle();
-  expect(publish.mock.calls).toHaveLength(0);
-  dirty.mockReturnValue(false);
-  const running = spyOn(services.talk.running, "get").mockReturnValue(
-    new Map([
-      [
-        "running",
-        { message: null, after: 0, status: "Running", text: "", calls: [] },
-      ],
-    ]),
-  );
-  cleanups.push(() => running.mockRestore());
-  await clock.tick();
-  await settle();
-  expect(publish.mock.calls).toHaveLength(0);
-  running.mockReturnValue(new Map());
-  flush.mockRejectedValueOnce(new Error("Automatic save failed"));
-  await clock.tick();
-  await until(() => !!view.querySelector(".history-alert"));
-  expect(view.querySelector(".history-alert")?.textContent).toContain(
-    "Automatic save failed",
-  );
-  expect(publish.mock.calls).toHaveLength(0);
-  await clock.tick();
-  await until(() => publish.mock.calls.length === 1);
-  await until(() => !view.querySelector(".history-alert"));
-  await openVersions(view);
-  await act(async () => {
-    (
-      await fixture.storage.documents.save({
-        id: "later",
-        title: "Later",
-        content: [],
-        updatedAt: 3,
-      })
-    )._unsafeUnwrap();
-  });
-  const before = publish.mock.calls.length;
-  await clock.tick();
-  await settle();
-  expect(publish.mock.calls).toHaveLength(before);
-  await pressEscape();
-  await clock.tick();
-  await until(() => publish.mock.calls.length === before + 1);
-});
-
-test("busy Versions consumes BODY Escape and workspace shortcuts until its checkpoint finishes", async () => {
+test("busy Versions consumes BODY Escape and workspace shortcuts until it has loaded", async () => {
   viewport(320);
   const fixture = await versionStorage();
   const { view, workspace, services } = await renderWorld(fixture);
@@ -1639,11 +1457,11 @@ test("busy Versions consumes BODY Escape and workspace shortcuts until its check
   );
   try {
     await click(findElement(view, ".rail-toggle"));
-    await click(findElement(view, ".history-open"));
-    await until(() => !!document.querySelector(".history-dialog progress"));
+    await click(findElement(view, ".versions-open"));
+    await until(() => !!document.querySelector(".versions-dialog progress"));
     (document.activeElement as HTMLElement | null)?.blur();
     await pressEscape();
-    expect(document.querySelector(".history-dialog")).not.toBeNull();
+    expect(document.querySelector(".versions-dialog")).not.toBeNull();
     await act(async () =>
       document.body.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -1659,10 +1477,10 @@ test("busy Versions consumes BODY Escape and workspace shortcuts until its check
       view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
     ).toBe(true);
     await act(async () => release());
-    await until(() => !document.querySelector(".history-dialog progress"));
+    await until(() => !document.querySelector(".versions-dialog progress"));
     await pressEscape();
-    expect(document.querySelector(".history-dialog")).toBeNull();
-    expect(document.activeElement).toBe(view.querySelector(".history-open"));
+    expect(document.querySelector(".versions-dialog")).toBeNull();
+    expect(document.activeElement).toBe(view.querySelector(".versions-open"));
     expect(
       view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
     ).toBe(true);

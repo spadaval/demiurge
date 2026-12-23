@@ -37,11 +37,7 @@ import { createStore, type Store, type WritableStore } from "~/workspace/store";
 import type { CommandError, Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
 import { articleDraftKey } from "./draft-key";
-import {
-  describeCommandError,
-  describeReadOnly,
-  describeSaveStatus,
-} from "./environment";
+import { describeCommandError, describeSaveStatus } from "./environment";
 
 export { articleDraftKey } from "./draft-key";
 
@@ -153,30 +149,20 @@ export function createArticleDrafts(
   const pendingFor = (documentId: string) => waiting.get(documentId);
 
   /**
-   * Whether the document's loaded session took the draft's editor, which a
-   * session that can save always does (`Workspace.provideEditor`): the
-   * session saves the writing from then on. A read-only session can't, so
-   * the draft keeps it, as unsaved writing, and stays on offer to the next
-   * session.
+   * The document's loaded session has the draft's editor, which it always
+   * takes (`Workspace.provideEditor`), and saves the writing from then on. A
+   * tab that can't save has no drafts.
    */
-  const adopt = (draft: Draft, session: DocumentSession): boolean => {
-    if (draft.handed) return true;
-    if (session.editor !== draft.editor) {
-      if (session.readOnlyReason === null) {
-        throw new Error(
-          `${session.documentId} loaded without the draft offered to it`,
-        );
-      }
-      draft.problem.set(
-        `What was typed while the article was first saved is not in it yet. ${describeReadOnly(session.readOnlyReason)}`,
+  const adopt = (draft: Draft, session: DocumentSession): void => {
+    if (draft.handed) return;
+    if (session.editor !== draft.editor)
+      throw new Error(
+        `${session.documentId} loaded without the draft offered to it`,
       );
-      return false;
-    }
     draft.handed = true;
     draft.problem.set(null);
     // The session holds the writing now.
     if (draft.documentId !== null) waiting.delete(draft.documentId);
-    return true;
   };
 
   // Whoever loads the document's session first (this service, the Article
@@ -270,7 +256,7 @@ export function createArticleDrafts(
 
   /**
    * Opens the document's session (which adopts the draft as it loads) and
-   * saves it. If the session can't be opened or can't save, the draft stays
+   * saves it. If the session can't be opened, the draft stays
    * with its document, unsaved, and `flushAll` tries again.
    */
   const handOff = async (draft: Draft, documentId: string) => {
@@ -284,13 +270,12 @@ export function createArticleDrafts(
       return;
     }
     // Loaded earlier by someone else: adopt it now.
-    if (adopt(draft, loaded.value)) {
-      await loaded.value.flush();
-      // A sheet showing the editor may not hold the session yet.
-      if (draft.viewers > 0) {
-        draft.keep = hold.release;
-        return;
-      }
+    adopt(draft, loaded.value);
+    await loaded.value.flush();
+    // A sheet showing the editor may not hold the session yet.
+    if (draft.viewers > 0) {
+      draft.keep = hold.release;
+      return;
     }
     // Release saves again, and keeps the session until a save stores it.
     hold.release();

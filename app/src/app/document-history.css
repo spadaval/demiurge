@@ -1,0 +1,316 @@
+/* History: a list of changes, and the text as one of them left it. */
+/* Two classes, to win over the columns `.sheet` has in a wide pane. */
+.sheet.history-sheet {
+  display: block;
+  max-width: 1180px;
+  padding: 52px 40px 120px;
+  overflow-wrap: anywhere;
+}
+.history-sheet p {
+  margin: 0;
+}
+.history-sheet .history-lede {
+  max-width: 60ch;
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+.history-note:not(:empty) {
+  display: block;
+  margin-top: 12px;
+  color: var(--ink-2);
+}
+.history-sheet :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.history-sheet .text-action[aria-disabled="true"],
+.history-sheet .button[aria-disabled="true"] {
+  color: var(--ink-3);
+  cursor: default;
+  text-decoration: none;
+}
+.history-body {
+  display: grid;
+  grid-template-columns: minmax(230px, 300px) minmax(0, var(--prose-width));
+  gap: 0 48px;
+  align-items: start;
+}
+/* The list keeps its place while a long text beside it scrolls. */
+.history-list {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.history-list > .button {
+  margin: 12px 0 4px 4px;
+}
+.history-day {
+  margin: 18px 0 4px;
+  padding-left: 10px;
+  font: 600 12.5px / 1.4 var(--font-apparatus);
+  color: var(--ink-3);
+}
+.history-list > section:first-child .history-day {
+  margin-top: 0;
+}
+.history-rows,
+.history-wordings ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.history-row {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.history-row:focus-visible {
+  outline-offset: -2px;
+}
+.history-row:hover {
+  background: var(--rail);
+}
+.history-row[aria-current] {
+  background: var(--raised);
+}
+.history-row-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.history-row-who,
+.history-row-detail {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.history-row-detail {
+  color: var(--ink-2);
+}
+.history-none {
+  padding-top: 26px;
+  color: var(--ink-3);
+}
+.history-moment-title {
+  margin: 0;
+  font: 400 25px / 1.25 var(--font-prose);
+}
+.history-moment-title:focus {
+  outline: none;
+}
+.history-moment-when {
+  color: var(--ink-3);
+}
+.history-back {
+  display: none;
+}
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 8px 0;
+  color: var(--ink-3);
+}
+.history-said:empty {
+  display: none;
+}
+.history-request {
+  flex-basis: 100%;
+  min-width: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--rule);
+}
+.history-text {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+}
+.history-text-title {
+  padding-bottom: 14px;
+  font: 400 25px / 1.25 var(--font-prose);
+}
+.history-block {
+  position: relative;
+  margin-bottom: 14px;
+  padding-left: 14px;
+  border-left: 2px solid transparent;
+}
+.history-block[data-mark] {
+  border-left-color: var(--accent);
+}
+.history-block[data-ai]:not([data-mark]) {
+  border-left-color: var(--ai);
+}
+.history-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.history-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.history-line hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--rule-strong);
+}
+.history-prose {
+  min-width: 0;
+  font: 400 18px / 1.6 var(--font-prose);
+  white-space: pre-wrap;
+}
+.history-prose[data-type="h1"] {
+  font-size: 27px;
+}
+.history-prose[data-type="h2"] {
+  font-size: 23px;
+}
+.history-prose[data-type="h3"] {
+  font-size: 20px;
+}
+.history-prose[data-type="blockquote"] {
+  padding-left: 1em;
+  border-left: 1px solid var(--rule-strong);
+  color: var(--ink-2);
+}
+.history-prose[data-list]::before {
+  content: "• ";
+  color: var(--ink-3);
+}
+.history-prose ins {
+  background: var(--rail);
+  text-decoration: underline double;
+  text-underline-offset: 4px;
+}
+.history-prose del {
+  background: var(--rail);
+  color: var(--ink-2);
+  text-decoration-thickness: 2px;
+}
+/* What came stands clear of what it replaced, which may end mid-line. */
+.history-prose del + ins {
+  margin-inline-start: 0.25em;
+}
+/* A whole paragraph says so in its label, so its words stay easy to read. */
+.history-block[data-mark="added"] .history-prose > ins,
+.history-block[data-mark="removed"] .history-prose > del {
+  background: none;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--ink-3);
+}
+.history-link {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-3);
+  text-underline-offset: 4px;
+}
+.history-empty {
+  font: italic 400 13.5px / 1.6 var(--font-apparatus);
+  color: var(--ink-3);
+}
+.history-more {
+  align-self: start;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.history-more:hover,
+.history-more[aria-expanded="true"] {
+  background: var(--raised);
+  color: var(--ink);
+}
+.history-wordings {
+  max-width: var(--prose-width);
+}
+.history-wordings li {
+  padding: 16px 0 10px;
+  border-top: 1px solid var(--rule);
+}
+.history-wording-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  padding-bottom: 6px;
+  font-weight: 600;
+}
+.history-wording-title .history-row-who {
+  font-weight: 400;
+}
+.history-asked {
+  align-self: center;
+  color: var(--ink-3);
+}
+.trash-history {
+  grid-area: history;
+}
+.trash-deleted {
+  margin-top: 36px;
+}
+.trash-deleted h2 {
+  margin: 0;
+  font: 400 22px / 1.3 var(--font-prose);
+}
+@container pane (max-width: 819px) {
+  .sheet.history-sheet {
+    padding: 28px 20px 96px;
+  }
+  .history-body {
+    display: block;
+  }
+  .history-list {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  /* The text takes the list's place. */
+  .history-body[data-chosen] .history-list,
+  .history-none {
+    display: none;
+  }
+  .history-back {
+    display: inline-flex;
+    margin-bottom: 8px;
+  }
+  .history-block {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 860px), (any-pointer: coarse) {
+  .history-sheet .text-action,
+  .history-sheet .button,
+  .history-actions .ref,
+  .trash-history .ref {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .history-actions {
+    align-items: center;
+  }
+  .history-more {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+/* The rule above must not bring Back where the list is still there. */
+@container pane (min-width: 820px) {
+  .history-sheet .history-back {
+    display: none;
+  }
+}

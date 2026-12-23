@@ -299,7 +299,7 @@ describe("buildOfflineShell", () => {
     writeFileSync(join(dir, "mark.svg"), "<svg/>");
     writeFileSync(join(dir, "assets/index-AAA.js"), "console.log('a');");
     writeFileSync(
-      join(dir, "assets/history-dialog-BBB.js"),
+      join(dir, "assets/versions-dialog-BBB.js"),
       "export default 1;",
     );
 
@@ -311,7 +311,7 @@ describe("buildOfflineShell", () => {
       `<meta name="${BUILD_META_NAME}" content="${first.digest}" />`,
     );
     expect(swAfterFirst).toContain(`digest = "${first.digest}"`);
-    expect(first.files).toContain("assets/history-dialog-BBB.js");
+    expect(first.files).toContain("assets/versions-dialog-BBB.js");
 
     const second = buildOfflineShell(dir, WORKER_SOURCE);
     expect(second.digest).toBe(first.digest);
@@ -330,7 +330,7 @@ describe("offline-worker.js", () => {
   test("a complete shell takes over immediately and serves new navigations from its cache", async () => {
     const caches = new FakeCacheStorage();
     const windows: FakeWindowClient[] = [];
-    const files = ["./", "assets/index-v1.js", "assets/history-dialog-v1.js"];
+    const files = ["./", "assets/index-v1.js", "assets/versions-dialog-v1.js"];
     const w1 = spawnWorker({
       files,
       digest: "build-v1",
@@ -339,7 +339,7 @@ describe("offline-worker.js", () => {
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v1"),
         [`${ORIGIN}/assets/index-v1.js`]: "v1-main",
-        [`${ORIGIN}/assets/history-dialog-v1.js`]: "v1-history",
+        [`${ORIGIN}/assets/versions-dialog-v1.js`]: "v1-history",
       }),
     });
 
@@ -463,14 +463,14 @@ describe("offline-worker.js", () => {
 
     // Install V1
     const w1 = spawnWorker({
-      files: ["./", "assets/index-v1.js", "assets/history-dialog-v1.js"],
+      files: ["./", "assets/index-v1.js", "assets/versions-dialog-v1.js"],
       digest: "build-v1",
       caches,
       windows,
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v1"),
         [`${ORIGIN}/assets/index-v1.js`]: "v1-main",
-        [`${ORIGIN}/assets/history-dialog-v1.js`]: "v1-history-chunk",
+        [`${ORIGIN}/assets/versions-dialog-v1.js`]: "v1-history-chunk",
       }),
     });
     await w1.install();
@@ -478,14 +478,14 @@ describe("offline-worker.js", () => {
 
     // Deploy V2 while Tab 1 stays on V1
     const w2 = spawnWorker({
-      files: ["./", "assets/index-v2.js", "assets/history-dialog-v2.js"],
+      files: ["./", "assets/index-v2.js", "assets/versions-dialog-v2.js"],
       digest: "build-v2",
       caches,
       windows,
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v2"),
         [`${ORIGIN}/assets/index-v2.js`]: "v2-main",
-        [`${ORIGIN}/assets/history-dialog-v2.js`]: "v2-history-chunk",
+        [`${ORIGIN}/assets/versions-dialog-v2.js`]: "v2-history-chunk",
       }),
     });
     await w2.install();
@@ -503,14 +503,14 @@ describe("offline-worker.js", () => {
     const tab2 = createWindowClient("tab-2", "build-v2");
     windows.push(tab2);
     const w3 = spawnWorker({
-      files: ["./", "assets/index-v3.js", "assets/history-dialog-v3.js"],
+      files: ["./", "assets/index-v3.js", "assets/versions-dialog-v3.js"],
       digest: "build-v3",
       caches,
       windows,
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v3"),
         [`${ORIGIN}/assets/index-v3.js`]: "v3-main",
-        [`${ORIGIN}/assets/history-dialog-v3.js`]: "v3-history-chunk",
+        [`${ORIGIN}/assets/versions-dialog-v3.js`]: "v3-history-chunk",
       }),
     });
     await w3.install();
@@ -523,7 +523,7 @@ describe("offline-worker.js", () => {
 
     // Simulate going offline + worker restart on V3:
     const restartedW3 = spawnWorker({
-      files: ["./", "assets/index-v3.js", "assets/history-dialog-v3.js"],
+      files: ["./", "assets/index-v3.js", "assets/versions-dialog-v3.js"],
       digest: "build-v3",
       caches,
       windows,
@@ -537,25 +537,25 @@ describe("offline-worker.js", () => {
     ).toBe(page("build-v3"));
     expect(
       await (
-        await restartedW3.fetch(`${ORIGIN}/assets/history-dialog-v1.js`)
+        await restartedW3.fetch(`${ORIGIN}/assets/versions-dialog-v1.js`)
       )?.text(),
     ).toBe("v1-history-chunk");
     expect(
       await (
-        await restartedW3.fetch(`${ORIGIN}/assets/history-dialog-v2.js`)
+        await restartedW3.fetch(`${ORIGIN}/assets/versions-dialog-v2.js`)
       )?.text(),
     ).toBe("v2-history-chunk");
 
     // Deploy V4 while Tab 1 is still on V1 and Tab 2 is on V2 (nobody uses V3!):
     const w4 = spawnWorker({
-      files: ["./", "assets/index-v4.js", "assets/history-dialog-v4.js"],
+      files: ["./", "assets/index-v4.js", "assets/versions-dialog-v4.js"],
       digest: "build-v4",
       caches,
       windows,
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v4"),
         [`${ORIGIN}/assets/index-v4.js`]: "v4-main",
-        [`${ORIGIN}/assets/history-dialog-v4.js`]: "v4-history-chunk",
+        [`${ORIGIN}/assets/versions-dialog-v4.js`]: "v4-history-chunk",
       }),
     });
     await w4.install();
@@ -569,7 +569,7 @@ describe("offline-worker.js", () => {
 
     // Worker restarts on V4; Tab 1 reloads to V4 and announces ready -> V1 reclaimed, V2 kept.
     const restartedW4 = spawnWorker({
-      files: ["./", "assets/index-v4.js", "assets/history-dialog-v4.js"],
+      files: ["./", "assets/index-v4.js", "assets/versions-dialog-v4.js"],
       digest: "build-v4",
       caches,
       windows,
@@ -595,7 +595,7 @@ describe("offline-worker.js", () => {
     const legacy = await caches.open("demiurge-shell-legacy0");
     await legacy.put(`${ORIGIN}/`, new Response("<html>v0</html>"));
     await legacy.put(
-      `${ORIGIN}/assets/history-dialog-legacy0.js`,
+      `${ORIGIN}/assets/versions-dialog-legacy0.js`,
       new Response("legacy-history-chunk"),
     );
 
@@ -604,14 +604,14 @@ describe("offline-worker.js", () => {
     const windows: FakeWindowClient[] = [legacyTab];
 
     const w1 = spawnWorker({
-      files: ["./", "assets/index-v1.js", "assets/history-dialog-v1.js"],
+      files: ["./", "assets/index-v1.js", "assets/versions-dialog-v1.js"],
       digest: "build-v1",
       caches,
       windows,
       network: makeServer({
         [`${ORIGIN}/`]: page("build-v1"),
         [`${ORIGIN}/assets/index-v1.js`]: "v1-main",
-        [`${ORIGIN}/assets/history-dialog-v1.js`]: "v1-history-chunk",
+        [`${ORIGIN}/assets/versions-dialog-v1.js`]: "v1-history-chunk",
       }),
     });
     await w1.install();
@@ -625,7 +625,7 @@ describe("offline-worker.js", () => {
 
     // Offline legacy tab can still open History!
     const offlineW1 = spawnWorker({
-      files: ["./", "assets/index-v1.js", "assets/history-dialog-v1.js"],
+      files: ["./", "assets/index-v1.js", "assets/versions-dialog-v1.js"],
       digest: "build-v1",
       caches,
       windows,
@@ -633,7 +633,7 @@ describe("offline-worker.js", () => {
     });
     expect(
       await (
-        await offlineW1.fetch(`${ORIGIN}/assets/history-dialog-legacy0.js`)
+        await offlineW1.fetch(`${ORIGIN}/assets/versions-dialog-legacy0.js`)
       )?.text(),
     ).toBe("legacy-history-chunk");
 

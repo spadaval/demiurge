@@ -656,7 +656,7 @@ describe("UpdateNotice and safe reload guards", () => {
     await pendingTry;
   });
 
-  test("prevents reload when Settings has unsaved provider or role drafts, and allows reload once saved", async () => {
+  test("prevents reload when Settings has an unsaved provider or an invalid field, and allows reload once settled", async () => {
     const sw = new FakeServiceWorkerContainer({
       controller: new FakeWorker("build-v2"),
     });
@@ -683,7 +683,7 @@ describe("UpdateNotice and safe reload guards", () => {
       () =>
         container?.querySelector(".settings-sheet") !== null &&
         container?.querySelector(".update-notice") !== null,
-      "Settings sheet and update notice",
+      "Settings and the update notice",
     );
 
     const section = (id: string) =>
@@ -709,7 +709,8 @@ describe("UpdateNotice and safe reload guards", () => {
         ?.querySelector<HTMLButtonElement>(".provider-list button")
         ?.click();
     });
-    const dialog = container?.querySelector("dialog") ?? null;
+    const dialog =
+      container?.querySelector<HTMLElement>(".provider-dialog") ?? null;
     await typeField(field("API key", dialog), "unsaved-key");
     await act(async () => {
       expect(await update.reload()).toBe(false);
@@ -719,48 +720,22 @@ describe("UpdateNotice and safe reload guards", () => {
     await act(async () => {
       button("Save", dialog)?.click();
     });
-    expect(container?.querySelector("dialog")).toBeNull();
+    expect(container?.querySelector(".provider-dialog")).toBeNull();
     const writing = section("writing");
     await act(async () => {
       writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click();
     });
-    await typeField(
-      field("Writing guidance", writing),
-      "Keep sentences spare.",
-    );
-    await act(async () =>
-      button(
-        "World File",
-        container?.querySelector(".settings-index") ?? null,
-      )?.click(),
-    );
-    let reloaded = true;
+    // A role saves as it is typed, so only what can't be saved holds it.
+    await typeField(field("Temperature", writing), "warm");
     await act(async () => {
-      reloaded = await update.reload();
+      expect(await update.reload()).toBe(false);
     });
-    expect(reloaded).toBe(false);
     expect(update.state.get().blockedReason).toContain("Settings");
     expect(reloads).toBe(0);
-
-    // Save Writing changes -> reload succeeds!
-    await act(async () =>
-      button(
-        "Models",
-        container?.querySelector(".settings-index") ?? null,
-      )?.click(),
-    );
-    await act(async () =>
-      writing?.querySelector<HTMLButtonElement>(".role-toggle")?.click(),
-    );
-    // A provider draft left behind when switching Off must not keep the guard alive.
-    await typeField(field("Temperature", writing), "0.9");
     await act(async () =>
       writing?.querySelector<HTMLButtonElement>(".model-picker")?.click(),
     );
     await act(async () => button("Off", writing)?.click());
-    await act(async () => {
-      button("Save", writing)?.click();
-    });
     await act(async () => {
       container
         ?.querySelector<HTMLButtonElement>(".update-notice .notice-action")

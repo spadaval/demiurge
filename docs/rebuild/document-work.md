@@ -41,8 +41,7 @@ choice visible until the writer chooses another beat or Free direction. Refuse
 Send without clearing the direction, previews or other tool work.
 
 The shared departure, Versions and browser-unload checks inspect these slots even
-when no toolbar is mounted. Automatic checkpoints inspect active operations but
-allow idle previews. Failed document/annotation saves keep an operation guard and
+when no toolbar is mounted. Failed document/annotation saves keep an operation guard and
 session hold until the ordinary session retry saves the pending writes. A removal
 hold also prevents starting another operation on its document.
 
@@ -100,8 +99,7 @@ independent slots too.
 Rendered shell cases cover World home recovery, both split focus orders for each
 source kind, one live editor, retained directions/actions/drafts, held responses,
 partial streaming, errors, Stop, and recovery guidance without revealing removed
-work. Guard cases cover world/version departure, browser unload and active versus
-idle checkpoint eligibility. Reader requests cannot send or mutate storage; equal
+work. Guard cases cover world/version departure, and browser unload. Reader requests cannot send or mutate storage; equal
 document IDs in different worlds use separate registries.
 
 Round 2 adds 19 regressions for selected-text discard with and without Clear

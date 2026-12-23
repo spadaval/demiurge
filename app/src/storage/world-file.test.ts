@@ -35,8 +35,7 @@ const documents: StoredDocument[] = documentsFile;
  * A world with records in every collection, written the ways the app writes
  * them: the lighthouse story's documents and bible, world entries, AI
  * provenance, a stored request, an outline, a timeline, an agent session, a
- * talk topic, a story tree, and snapshots saved on their own and in a batch, one of them
- * of a deleted document.
+ * talk topic and a story tree.
  */
 async function fillWorld(storage: StorageAdapter): Promise<void> {
   for (const document of documents) {
@@ -58,26 +57,13 @@ async function fillWorld(storage: StorageAdapter): Promise<void> {
     }),
   );
   await value(
-    storage.batch([
-      {
-        kind: "saveAnnotation",
-        record: {
-          id: "seg_01",
-          documentId: "doc-notes",
-          kind: "ai_provenance",
-          data: { requestId: "req-1", logprobs: [-0.25, -1.5] },
-          updatedAt: 12,
-        },
-      },
-      {
-        kind: "saveSnapshot",
-        snapshot: {
-          documentId: "doc-notes",
-          reason: "accepted_ai_change",
-          content: contentFixture,
-        },
-      },
-    ]),
+    storage.annotations.save({
+      id: "seg_01",
+      documentId: "doc-notes",
+      kind: "ai_provenance",
+      data: { requestId: "req-1", logprobs: [-0.25, -1.5] },
+      updatedAt: 12,
+    }),
   );
   await value(
     storage.requests.save({
@@ -138,26 +124,26 @@ async function fillWorld(storage: StorageAdapter): Promise<void> {
       updatedAt: 19,
     }),
   );
-  await value(
-    storage.snapshots.save({
-      documentId: "doc-deleted",
-      reason: "repaired_on_load",
-      content: [{ type: "p", id: "dup", children: [{ text: "x" }] }],
-    }),
-  );
-  await value(
-    storage.snapshots.save({
-      documentId: "doc-notes",
-      reason: "periodic",
-      content: [],
-    }),
-  );
 }
 
-/** `world` with the collections a version 3 to 6 file holds. */
+/** `world` as a file of version 3 to 6 has it, with the key for snapshots. */
 function withoutTrees(world: WorldRecords) {
-  const { treeRecords: _, ...rest } = world;
-  return rest;
+  const {
+    documents,
+    worldEntries,
+    annotations,
+    requests,
+    treeRecords: _,
+    ...rest
+  } = world;
+  return {
+    documents,
+    worldEntries,
+    annotations,
+    requests,
+    snapshots: [],
+    ...rest,
+  };
 }
 
 const stores: [string, () => Promise<StorageAdapter>][] = [
@@ -194,9 +180,6 @@ describe.each(stores)("the world file over %s storage", (_, open) => {
     // Records read back through the collections, not just the dump.
     expect(await value(target.documents.list())).toEqual(
       await value(source.documents.list()),
-    );
-    expect(await value(target.snapshots.list("doc-deleted"))).toEqual(
-      await value(source.snapshots.list("doc-deleted")),
     );
     source.close();
     target.close();
@@ -244,9 +227,6 @@ describe("reading a world file", () => {
   const world: WorldRecords = {
     ...emptyWorld,
     documents: [{ id: "d", title: "T", content: [], updatedAt: 1 }],
-    snapshots: [
-      { id: 2, documentId: "d", reason: "periodic", createdAt: 1, content: [] },
-    ],
     outlines: [
       {
         id: "o",
@@ -264,8 +244,8 @@ describe("reading a world file", () => {
   const file = (records: unknown, overrides: Record<string, unknown> = {}) =>
     JSON.stringify({
       format: "demiurge-world",
-      version: WORLD_FILE_VERSION,
-      records,
+      version: 7,
+      records: { snapshots: [], ...(records as object) },
       ...overrides,
     });
 
@@ -430,18 +410,6 @@ describe("reading a world file", () => {
       "expected a string",
     ],
     [
-      "a snapshot ID that is not a positive integer",
-      { ...world, snapshots: [{ ...world.snapshots[0], id: 1.5 }] },
-      "records.snapshots[0].id",
-      "expected a positive integer",
-    ],
-    [
-      "an unknown snapshot reason",
-      { ...world, snapshots: [{ ...world.snapshots[0], reason: "manual" }] },
-      "records.snapshots[0].reason",
-      "expected one of accepted_ai_change, periodic, repaired_on_load, sync_conflict",
-    ],
-    [
       "a malformed outline chapter",
       {
         ...world,
@@ -469,6 +437,12 @@ describe("reading a world file", () => {
       'a second record with key "d"',
     ],
     [
+      "snapshots that are not an array",
+      { ...world, snapshots: 1 },
+      "records.snapshots",
+      "expected an array",
+    ],
+    [
       "a collection that is not an array",
       { ...world, requests: {} },
       "records.requests",
@@ -480,6 +454,45 @@ describe("reading a world file", () => {
       path,
       reason,
     });
+  });
+
+  test.each(
+    stores,
+  )("reads a file with snapshots and leaves them out (%s)", async (_, open) => {
+    const kept = (reason: string, id: number) => ({
+      id,
+      documentId: id === 1 ? "d" : "gone",
+      reason,
+      createdAt: 1,
+      content: [{ type: "p", id: "x", children: [{ text: "OLD COPY" }] }],
+    });
+    const text = file({
+      ...world,
+      snapshots: [
+        "periodic",
+        "accepted_ai_change",
+        "repaired_on_load",
+        "sync_conflict",
+        // Nothing reads them, so nothing is refused over one.
+        "from a later build",
+      ].map(kept),
+    });
+    const target = await open();
+    expect(await value(importWorld(target, text))).toEqual(world);
+    expect(await value(target.dump())).toEqual(world);
+    const again = await value(exportWorld(target, { history: true }));
+    expect(again).not.toContain("OLD COPY");
+    expect(JSON.parse(again).records.snapshots).toEqual([]);
+    target.close();
+  });
+
+  test("a file without the key for snapshots is refused, as older builds do", () => {
+    const { snapshots: _, ...records } = withoutTrees(world);
+    expect(
+      parseWorldFile(
+        JSON.stringify({ format: "demiurge-world", version: 3, records }),
+      )._unsafeUnwrapErr(),
+    ).toMatchObject({ path: "records.snapshots", reason: "missing" });
   });
 
   test("refuses fields beside the records", () => {

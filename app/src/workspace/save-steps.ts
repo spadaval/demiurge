@@ -5,11 +5,7 @@
  * own, so the change log can tell them apart (docs/rebuild/history.md).
  */
 import type { ChangeOrigin } from "~/storage/change-log";
-import type {
-  AnnotationRecord,
-  JsonValue,
-  SnapshotReason,
-} from "~/storage/types";
+import type { AnnotationRecord, JsonValue } from "~/storage/types";
 
 /** A generation streaming into the document. */
 export interface LiveGeneration {
@@ -28,7 +24,6 @@ export interface SaveStep {
   /** Set when a generation was writing then: only its segment is its own. */
   readonly live: LiveGeneration | null;
   readonly annotations: ReadonlyMap<string, AnnotationRecord>;
-  readonly snapshot: SnapshotReason | null;
 }
 
 const idOf = (block: JsonValue): unknown =>

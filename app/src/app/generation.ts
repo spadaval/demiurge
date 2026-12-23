@@ -33,6 +33,8 @@ import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { WorldStore } from "~/world/store";
 import type { Manuscript } from "./manuscript";
+import { getPassagesController } from "./passages-controller";
+import { branchOfSegment, describePassageError } from "./passages-model";
 import { createPendingEdits } from "./pending-edits";
 
 /** A sentence about generation for the notice row. */
@@ -150,6 +152,15 @@ export interface Generation {
   /** Accepts the ready AI segment holding the caret; says so if there is none. */
   acceptAtCaret(documentId: string): Promise<void>;
   regenerate(documentId: string, segmentId: string): Promise<void>;
+  /**
+   * Shows the version before (-1) or after (1) the one a ready segment shows,
+   * and resolves with the ID of the block then in its place.
+   */
+  showVersion(
+    documentId: string,
+    segmentId: string,
+    by: -1 | 1,
+  ): Promise<string | null>;
   /** Stops a document's generation, keeping what arrived, and waits for it to end. */
   stop(documentId: string): Promise<void>;
 }
@@ -380,8 +391,27 @@ export function createGeneration(options: GenerationOptions): Generation {
     if (!generator) return;
     // A slip showing this segment's request would now be stale.
     if (slip.get()?.replaces === segmentId) slip.set(null);
+    const others =
+      (versionsOf(documentId, segmentId)?.versions.length ?? 1) - 1;
     const accepted = await generator.accept(segmentId);
-    if (accepted.isErr()) fail(accepted.error);
+    if (accepted.isErr()) return fail(accepted.error);
+    // The caption with its switch is gone, so say where they are now.
+    if (others > 0)
+      notice.set({
+        kind: "info",
+        text: `Accepted. ${others === 1 ? "The other version is" : `The other ${others} versions are`} under Alternatives in Outline & versions.`,
+      });
+  };
+
+  const versionsOf = (documentId: string, segmentId: string) => {
+    const session = workspace.session(documentId);
+    return (
+      session &&
+      branchOfSegment(
+        getPassagesController(session).state.get().branches,
+        segmentId,
+      )
+    );
   };
 
   const sectionsOf = (documentId: string) =>
@@ -740,6 +770,33 @@ export function createGeneration(options: GenerationOptions): Generation {
         () => generator.regenerate(segmentId),
         null,
       );
+    },
+
+    async showVersion(documentId, segmentId, by) {
+      const session = workspace.session(documentId);
+      const branch = versionsOf(documentId, segmentId);
+      if (!session || !branch) return null;
+      const at = branch.versions.findIndex(
+        ({ id }) => id === branch.activeVersionId,
+      );
+      const next = branch.versions[at + by];
+      if (!next) return null;
+      // A slip showing this segment's request would now be stale.
+      if (slip.get()?.replaces === segmentId) slip.set(null);
+      const controller = getPassagesController(session);
+      const shown = await controller.switchAlternative(branch.id, next.id);
+      if (shown.isErr()) {
+        notice.set({ kind: "error", text: describePassageError(shown.error) });
+        return null;
+      }
+      notice.set({
+        kind: "announce",
+        text: `Version ${at + by + 1} of ${branch.versions.length}`,
+      });
+      const now = controller.state
+        .get()
+        .branches.find(({ id }) => id === branch.id);
+      return now?.kind === "blocks" ? (now.scope.blockIds[0] ?? null) : null;
     },
 
     async stop(documentId) {

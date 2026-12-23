@@ -1,13 +1,10 @@
-import { nanoid } from "platejs";
 import { useCallback, useEffect, useRef } from "react";
-import { type TopBlock, validateDocument } from "~/content/schema";
 import { ContextViewer } from "~/generate/context-viewer";
 import { labelOf } from "~/generate/profile";
-import { readProvenance } from "~/generate/provenance";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useServices, useStore } from "./hooks";
 import { getPassagesController } from "./passages-controller";
-import { cloneBlocksWithFreshIds, topBlockText } from "./passages-model";
+import { topBlockText } from "./passages-model";
 import { WritingComparison } from "./writing-comparison";
 import {
   applyWriting,
@@ -46,7 +43,6 @@ export function WritingTools({
     problem,
     beatId,
     note,
-    history,
     excerpt: retainedExcerpt,
   } = useStore(slot.state);
   const invalidated = useStore(slot.invalidated);
@@ -57,8 +53,6 @@ export function WritingTools({
     [slot],
   );
   const setProblem = (problem: string) => patch({ problem });
-  const setNote = (note: string) => patch({ note });
-  const setHistory = (history: TopBlock[][] | null) => patch({ history });
   const prose = useStore(generation.profile);
   const ideas = useStore(models.ideas);
   const target = idea(job) ? ideas : prose;
@@ -136,27 +130,6 @@ export function WritingTools({
       active = false;
     };
   }, [slot, session]);
-  async function previous() {
-    const records = await session.connection.run((storage) =>
-      storage.annotations.listForDocument(session.documentId),
-    );
-    if (records.isErr()) {
-      setProblem("Could not read earlier attempts.");
-      return;
-    }
-    const old: TopBlock[][] = [];
-    for (const record of [...records.value].sort(
-      (a, b) => b.updatedAt - a.updatedAt,
-    )) {
-      const parsed = readProvenance(record);
-      if (parsed.isErr()) continue;
-      const prior = parsed.value.data.replaces;
-      if (!prior || typeof prior !== "object" || Array.isArray(prior)) continue;
-      const blocks = validateDocument(prior.content);
-      if (blocks.isOk() && blocks.value.length) old.push(blocks.value);
-    }
-    setHistory(old);
-  }
   if (availability !== "available")
     return (
       <p>
@@ -431,38 +404,6 @@ export function WritingTools({
           reload. Return from World home, or discard them when finished.
         </small>
       )}
-      <button
-        className="button"
-        type="button"
-        onClick={() => (history ? setHistory(null) : void previous())}
-      >
-        {history ? "Hide earlier attempts" : "Earlier regenerations"}
-      </button>
-      {history?.length === 0 && <small>No regenerated passages yet.</small>}
-      {history?.map((blocks) => (
-        <article key={blocks.map((b) => b.id).join("/")}>
-          <p className="writing-output">
-            {blocks.map(topBlockText).join("\n\n")}
-          </p>
-          <button
-            className="button"
-            type="button"
-            disabled={invalidated || !!running}
-            onClick={() => {
-              const { editor } = session;
-              editor.tf.withNewBatch(() =>
-                editor.tf.insertNodes(
-                  cloneBlocksWithFreshIds(blocks, () => nanoid()),
-                  { at: [editor.children.length] },
-                ),
-              );
-              setNote("Earlier text copied to the end.");
-            }}
-          >
-            Append a copy
-          </button>
-        </article>
-      ))}
     </div>
   );
 }

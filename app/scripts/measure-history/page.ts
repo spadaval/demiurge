@@ -1,14 +1,12 @@
 /**
  * The part of `scripts/measure-history.ts` that runs in the browser: writes
- * days of a heavy writing year through the app's own storage, checkpoints and
- * snapshot rule, and reports what each store grew by and how long the saves
+ * days of a heavy writing year through the app's own storage, and reports what each store grew by and how long the saves
  * took. It is built against this checkout and against the last build without
  * a change log, so it may only use what both have; `~/storage/origin` is
  * stubbed for the older one.
  */
 import type { ResultAsync } from "neverthrow";
-import { Repository } from "~/history/repository";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { recordedAs } from "~/storage/origin";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
 import { saveActiveDocumentWrites } from "~/story/store";
@@ -42,7 +40,7 @@ function random(seed: number) {
 type Block = { type: "p"; id: string; children: { text: string }[] };
 
 const encoder = new TextEncoder();
-/** Bytes as stored: objects as their JSON, Git objects as they are. */
+/** Bytes as stored: objects as their JSON, binary data as it is. */
 function sizeOf(item: unknown): number {
   if (item instanceof ArrayBuffer) return item.byteLength;
   if (ArrayBuffer.isView(item)) return item.byteLength;
@@ -89,8 +87,6 @@ const difference = (
 export interface DayResult {
   readonly day: number;
   readonly saves: number;
-  readonly checkpoints: number;
-  readonly snapshots: number;
   /** What the day's writing added to each store, in bytes. */
   readonly grew: Record<string, number>;
   /** Milliseconds each save of the scene took. */
@@ -169,58 +165,36 @@ async function world(name: string, days: number, words: readonly string[]) {
   return { storage, w };
 }
 
-/** Writes day `day` of the year in a world that holds the days before it. */
-async function writeDay(
+/**
+ * Writes day `day` of the year in a world that holds the days before it.
+ * `ready` is called before the day's first save, and `saved` after each.
+ */
+export async function writeDay(
   day: number,
   words: readonly string[],
+  ready?: (storage: StorageAdapter) => Promise<void>,
+  saved?: (storage: StorageAdapter) => Promise<void>,
 ): Promise<DayResult> {
   const name = `year-${day}`;
   const { storage, w } = await world(name, day, words);
-  const revisions = await value(openRevisionStorage({ name }));
-  const repo = new Repository(revisions, storage, {
-    async flushAll() {},
-    hasUnsavedChanges: () => false,
-  });
   const id = `scene-${day}`;
   const content: Block[] = [w.block("")];
   await value(storage.documents.save(documentOf(id, content)));
-  await value(repo.checkpoint());
+  await ready?.(storage);
   const before = await storeSizes(name);
 
   const times: number[] = [];
-  let checkpoints = 0;
-  let snapshots = 0;
-  let checkpointAt = Date.now();
-  let snapshotAt = Date.now();
   let sitting = w.id();
-  const snapshot = async () => {
-    snapshots++;
-    snapshotAt = Date.now();
-    await value(
-      storage.snapshots.save({
-        documentId: id,
-        reason: "periodic",
-        content: structuredClone(content) as unknown as JsonValue,
-      }),
-    );
-  };
-  const checkpoint = async () => {
-    checkpoints++;
-    checkpointAt = Date.now();
-    await value(repo.checkpoint());
-  };
-  /** Time passing: the checkpoints a visible tab makes each minute. */
-  const pass = async (ms: number) => {
+  const pass = (ms: number) => {
     clock += ms;
-    if (Date.now() - checkpointAt >= 60_000) await checkpoint();
   };
   /** The editor saves 600 ms after the last key. */
   const save = async (typed: number) => {
-    await pass((typed / WORDS_A_MINUTE) * 60_000 + 600);
+    pass((typed / WORDS_A_MINUTE) * 60_000 + 600);
     times.push(await saveScene(storage, sitting, id, content));
-    if (Date.now() - snapshotAt >= 5 * 60_000) await snapshot();
+    await saved?.(storage);
     // Now and then, a longer think.
-    if (w.next() < 0.08) await pass(60_000 + w.next() * 180_000);
+    if (w.next() < 0.08) pass(60_000 + w.next() * 180_000);
   };
   const setText = (at: number, text: string) => {
     content[at] = { ...(content[at] as Block), children: [{ text }] };
@@ -255,11 +229,10 @@ async function writeDay(
     });
   }
   for (const [i, step] of saves.entries()) {
-    // A new sitting opens the document again, which snapshots it.
+    // A new sitting opens the document again.
     if (i > 0 && i % Math.ceil(saves.length / SITTINGS_A_DAY) === 0) {
-      await pass(60 * 60_000);
+      pass(60 * 60_000);
       sitting = w.id();
-      await snapshot();
     }
     await step();
     if (i % Math.ceil(saves.length / RECORD_EDITS_A_DAY) === 0) {
@@ -277,11 +250,9 @@ async function writeDay(
       );
     }
   }
-  await checkpoint();
   const grew = difference(await storeSizes(name), before);
   storage.close();
-  revisions.close();
-  return { day, saves: times.length, checkpoints, snapshots, grew, times };
+  return { day, saves: times.length, grew, times };
 }
 
 /** Times `count` saves of one paragraph's edits in a scene of `length` words. */
@@ -312,6 +283,4 @@ async function timeSaves(
 let clock = Date.UTC(2026, 0, 1);
 Date.now = () => clock;
 
-Object.assign(window, {
-  measureHistory: { writeDay, timeSaves },
-});
+Object.assign(window, { measured: { writeDay, timeSaves } });

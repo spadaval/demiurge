@@ -16,7 +16,8 @@
  * change are not recorded; when the generation finishes, that step is
  * rewritten to place the finished segment. So the writer's own edits during
  * a stream stay separate undo steps, one undo removes the whole generation
- * and redo brings back the finished text. Accepting is its own step.
+ * and redo brings back the finished text. Accepting is its own step, and so
+ * is putting back the text of a regeneration the writer deleted midway.
  */
 
 import {
@@ -203,7 +204,13 @@ export function startGeneration(
               editor.tf.insertNodes(structuredClone(replaced), { at: [at] });
             }
           });
-        if (
+        if (replaced) {
+          // One block for another in the same place, so the steps recorded
+          // since still fit: forget this one, and it is as it was.
+          const taken = step ? editor.history.undos.indexOf(step) : -1;
+          if (taken !== -1) editor.history.undos.splice(taken, 1);
+          silently(undo);
+        } else if (
           step &&
           editor.history.undos.at(-1) === step &&
           editor.history.redos.length === 0
@@ -231,6 +238,63 @@ export function startGeneration(
     editor.tf.setSplittingOnce(true);
   }
   return { generation, replaced };
+}
+
+/** Where a segment stands, so another can take its place once it is gone. */
+export interface SegmentPlace {
+  readonly index: number;
+  readonly previous: string | null;
+  readonly next: string | null;
+}
+
+export function segmentPlace(
+  editor: SlateEditor,
+  id: string,
+): SegmentPlace | null {
+  const index = segmentIndex(editor, id);
+  if (index === -1) return null;
+  const idAt = (at: number) => {
+    const node = editor.children[at];
+    return typeof node?.id === "string" ? node.id : null;
+  };
+  return { index, previous: idAt(index - 1), next: idAt(index + 1) };
+}
+
+/**
+ * Puts `segment` back where segment `gone` is, or was at `place` if the
+ * writer took it out, as one undo step.
+ */
+export function putBackSegment(
+  editor: SlateEditor,
+  segment: TElement,
+  gone: string,
+  place: SegmentPlace,
+): void {
+  const at = segmentIndex(editor, gone);
+  const find = (id: string | null) =>
+    id === null ? -1 : editor.children.findIndex((node) => node.id === id);
+  const previous = find(place.previous);
+  const next = find(place.next);
+  const index =
+    at !== -1
+      ? at
+      : previous !== -1
+        ? previous + 1
+        : next !== -1
+          ? next
+          : Math.min(place.index, editor.children.length);
+  const held = at !== -1 && editor.selection?.focus.path[0] === at;
+  editor.tf.withNewBatch(() => {
+    editor.tf.withoutNormalizing(() => {
+      if (at !== -1) editor.tf.removeNodes({ at: [at] });
+      editor.tf.insertNodes(structuredClone(segment), { at: [index] });
+    });
+  });
+  if (held) {
+    const end = editor.api.end([index]);
+    if (end) editor.tf.select(end);
+  }
+  editor.tf.setSplittingOnce(true);
 }
 
 /**

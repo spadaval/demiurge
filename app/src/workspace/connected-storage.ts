@@ -1,12 +1,12 @@
 import { errAsync, type ResultAsync } from "neverthrow";
 import { batchContext, restoreContext } from "~/storage/internal";
+import type { SyncMovedError } from "~/storage/sync-store";
 import type {
   AgentRecordCollection,
   AnnotationCollection,
   Collection,
   CollectionName,
   ReadOnlyError,
-  SnapshotCollection,
   StorageAdapter,
   StorageError,
   StoredStoryRecord,
@@ -42,6 +42,24 @@ export function createConnectedStorage(
     operation: (storage: StorageAdapter) => ResultAsync<T, E | StorageError>,
   ): ResultAsync<T, E | StorageError> =>
     readOnly ? errAsync(refusal) : run(operation);
+
+  const versionWrite = <T>(
+    operation: (storage: StorageAdapter) => ResultAsync<T, StorageError>,
+  ) =>
+    write<T>(
+      { kind: "read_only", operation: "save", collection: "documents" },
+      operation,
+    );
+
+  const syncWrite = <T>(
+    operation: (
+      storage: StorageAdapter,
+    ) => ResultAsync<T, StorageError | SyncMovedError>,
+  ) =>
+    write<T, StorageError | SyncMovedError>(
+      { kind: "read_only", operation: "save", collection: "documents" },
+      operation,
+    );
 
   const refused = (
     operation: ReadOnlyError["operation"],
@@ -109,16 +127,6 @@ export function createConnectedStorage(
       run((storage) => storage.treeRecords.listForTree(treeId)),
   };
 
-  const snapshots: SnapshotCollection = {
-    save: (snapshot) =>
-      write(
-        { kind: "read_only", operation: "save", collection: "snapshots" },
-        (storage) => storage.snapshots.save(snapshot),
-      ),
-    list: (documentId) => run((storage) => storage.snapshots.list(documentId)),
-    load: (id) => run((storage) => storage.snapshots.load(id)),
-  };
-
   return {
     documents: keyed(
       "documents",
@@ -136,7 +144,6 @@ export function createConnectedStorage(
       (storage) => storage.requests,
       (r) => r.id,
     ),
-    snapshots,
     outlines: keyed(
       "outlines",
       (storage) => storage.outlines,
@@ -192,6 +199,40 @@ export function createConnectedStorage(
       recordAt: (entry, collection, key) =>
         run((storage) => storage.history.recordAt(entry, collection, key)),
     },
+    versions: {
+      list: () => run((storage) => storage.versions.list()),
+      state: (id) => run((storage) => storage.versions.state(id)),
+      create: (options) =>
+        versionWrite((storage) => storage.versions.create(options)),
+      edit: (id, change) =>
+        versionWrite((storage) => storage.versions.edit(id, change)),
+      name: (moment) =>
+        versionWrite((storage) => storage.versions.name(moment)),
+      unname: (id) => versionWrite((storage) => storage.versions.unname(id)),
+      dismissDropped: () =>
+        versionWrite((storage) => storage.versions.dismissDropped()),
+      open: (id, expected) =>
+        versionWrite((storage) => storage.versions.open(id, expected)),
+      archive: () => run((storage) => storage.versions.archive()),
+    },
+    sync: {
+      state: () => run((storage) => storage.sync.state()),
+      place: () => run((storage) => storage.sync.place()),
+      begin: (token, name) =>
+        syncWrite((storage) => storage.sync.begin(token, name)),
+      open: (options) => syncWrite((storage) => storage.sync.open(options)),
+      write: (write) => syncWrite((storage) => storage.sync.write(write)),
+      rename: (options) => syncWrite((storage) => storage.sync.rename(options)),
+      agreed: (keys) => run((storage) => storage.sync.agreed(keys)),
+      details: (entries) => run((storage) => storage.sync.details(entries)),
+      revisions: () => run((storage) => storage.sync.revisions()),
+      entries: (range) => run((storage) => storage.sync.entries(range)),
+    },
+    removeOldHistory: () =>
+      write(
+        { kind: "read_only", operation: "delete", collection: "documents" },
+        (storage) => storage.removeOldHistory(),
+      ),
     close: () => connection.close(),
   };
 }

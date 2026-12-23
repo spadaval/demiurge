@@ -77,15 +77,12 @@ This is the theatrical-production *script breakdown*, kept up to date automatica
 - **Conversions and arithmetic:** dates across calendars and frames, ages in an entity's own time, durations.
 - **Consistency:** report constraint contradictions ("A is both before and after B"). These open a talk-page topic.
 
-Rules that keep this trustworthy without making the writer review everything:
+Rules that keep the AI's bookkeeping from becoming the writer's work (decided by Sumeet, 2026-12-23, `worldcrafter-opgy`):
 
-- **Two authority levels:** *asserted* (written or confirmed by the writer) and *inferred* (from the AI, with provenance: model, request and source block).
-- **Inferred bookkeeping is applied automatically** and marked visibly. It doesn't go through a review queue. The writer corrects it where they see it.
-- **A correction pins the value.** It becomes asserted, and reruns never overwrite asserted data.
-- **Inferred data goes stale when its source changes.** It's recomputed when the source block's content hash changes.
-- **Escalate only what matters:** conflicts with asserted data, low confidence, and changes to canon facts. Those become proposals on the relevant talk page. Everything else stays silent.
-
-This splits the old rule that nothing is written until accepted. **Bookkeeping** (breakdowns, placement, conversions) is applied automatically as inferred data. **Canon** (new entries, fact changes, relations) is still proposed for acceptance.
+- **What the AI writes counts the same as what the writer writes.** It isn't marked as inferred or unconfirmed. A mark like that asks the writer to check thousands of disconnected details, which is the work the AI is there to take away.
+- **Nothing waits for confirmation.** Bookkeeping is applied as it is made. The writer changes a value where they notice it's wrong.
+- **History says who wrote what.** The change log records the origin of every write, and Undo takes one back (`history.md`). That is there for a writer who goes looking, and it asks nothing of one who doesn't.
+- **A background pass must not undo the writer's corrections.** How it tells is for the item that builds the pass (`worldcrafter-8agg`) to settle, without a mark the writer sees or has to clear.
 
 ## Out of scope for now
 

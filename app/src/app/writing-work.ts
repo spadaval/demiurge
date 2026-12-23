@@ -110,7 +110,6 @@ export interface WritingState {
   pending: string | null;
   problem: string;
   note: string;
-  history: TopBlock[][] | null;
   selectionStamp:
     | { fingerprint: string; revision: number }
     | { fingerprint: null; revision: number; source: string | null }
@@ -132,7 +131,6 @@ export function writingSlot(work: DocumentWork, documentId: string) {
       pending: null,
       problem: "",
       note: "",
-      history: null,
       selection: null,
       selectionStamp: null,
       excerpt: "",
@@ -605,6 +603,7 @@ export async function applyWriting(
               draft.fingerprint,
           text: draft.text,
           label: draft.job,
+          request: draft.record.id,
           ...(draft.model ? { model: draft.model } : {}),
         });
         updateWriting(slot, {
@@ -666,7 +665,6 @@ export async function applyWriting(
           logprobs: null,
           startedAt: draft.started,
           finishedAt: draft.finished,
-          replaces: null,
         },
         Date.now(),
       );

@@ -34,8 +34,10 @@ import {
 import { InputSelectionPlugin } from "./input-selection-plugin";
 import { LayerParagraphPlugin, LayerPlugin } from "./layer-plugin";
 import { linkAttributes } from "./links";
+import { HeldInputPlugin } from "./outside-write";
 import { PassagePlugin } from "./passage-plugin";
 import { ContentSchemaPlugin } from "./schema-plugin";
+import { SuspendPlugin } from "./suspend";
 
 /** Renders an AI segment. Generation, accept and regenerate come later. */
 export const AiSegmentPlugin = createPlatePlugin({
@@ -247,45 +249,7 @@ export const documentPlugins = [
   ContentSchemaPlugin,
 ];
 
-/** How many holds suspend each editor (`suspendEditor`). */
-const suspensions = new WeakMap<object, { count: number }>();
-
-/** Whether an editor is suspended: it takes selection changes only. */
-export const isEditorSuspended = (editor: object) =>
-  (suspensions.get(editor)?.count ?? 0) > 0;
-
-/**
- * Stops an editor taking any change but a selection until the returned
- * function is called: what a removal to Trash holds over every editor of
- * the writing it removes, so no stale editor accepts words whatever a view
- * shows. Holds count, and releasing one twice has no effect.
- */
-export function suspendEditor(editor: object): () => void {
-  // A removal can outlive its closed editor. Keep only a counter in the
-  // release callback, so the editor and its prose can be collected.
-  const counter = suspensions.get(editor) ?? { count: 0 };
-  suspensions.set(editor, counter);
-  counter.count++;
-  let held = true;
-  return () => {
-    if (!held) return;
-    held = false;
-    counter.count--;
-  };
-}
-
-/** Drops every operation but a selection while the editor is suspended. */
-const SuspendPlugin = createSlatePlugin({
-  key: "suspend",
-}).overrideEditor(({ editor, tf: { apply } }) => ({
-  transforms: {
-    apply(operation) {
-      if (operation.type !== "set_selection" && isEditorSuspended(editor))
-        return;
-      apply(operation);
-    },
-  },
-}));
+export { isEditorSuspended, suspendEditor } from "./suspend";
 
 export interface DocumentEditorOptions {
   readonly readOnly?: boolean;
@@ -309,7 +273,8 @@ export function createDocumentEditor(
       ChangePlugin.configure({
         options: { onChange: options.onChange ?? (() => undefined) },
       }),
-      // Last, so it wraps every other plugin's operations.
+      // Last, so they wrap every other plugin's operations.
+      HeldInputPlugin,
       SuspendPlugin,
     ],
     value,

@@ -1043,7 +1043,7 @@ test("closing a newly private body withholds the superseded hit during version v
   expect(results(f.find, "Original").total).toBe(0);
 });
 
-test("discussions, excerpt titles, requests and snapshot history are never searched", async () => {
+test("discussions, excerpt titles, requests and history are never searched", async () => {
   const base = createMemoryStorage();
   await seed(base);
   for (const kind of ["topic", "message"])
@@ -1060,13 +1060,8 @@ test("discussions, excerpt titles, requests and snapshot history are never searc
         },
       })
     )._unsafeUnwrap();
-  (
-    await base.snapshots.save({
-      documentId: "doc",
-      reason: "periodic",
-      content: doc("doc", "HIDDEN old version").content,
-    })
-  )._unsafeUnwrap();
+  for (const said of ["HIDDEN old version", "Original"])
+    (await base.documents.save(doc("doc", said)))._unsafeUnwrap();
   (
     await base.requests.save({
       id: "request",

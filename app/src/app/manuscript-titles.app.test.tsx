@@ -6,7 +6,7 @@ import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { countedStory, seedCounts } from "~/manuscript/fixtures/counts";
-import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
+import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import { loadStory, saveStory } from "~/story/store";
@@ -189,18 +189,25 @@ async function fixture(
       ).andThen((r) => r);
     },
   };
-  const connected = { ...storage, close() {} };
-  const revisions = (
-    await openRevisionStorage({
-      name: "title-history",
-      factory: new IDBFactory(),
-      create: true,
-    })
-  )._unsafeUnwrap();
   let versionChecks = 0,
     holdVersion = 0;
   const versionStarted = gate(),
     versionRelease = gate();
+  const place = () => storage.sync.place();
+  const connected: StorageAdapter = {
+    ...storage,
+    close() {},
+    sync: {
+      ...storage.sync,
+      place: () => {
+        if (++versionChecks !== holdVersion) return place();
+        versionStarted.resolve();
+        return ResultAsync.fromSafePromise(versionRelease.promise).andThen(
+          place,
+        );
+      },
+    },
+  };
   const workspace = createWorkspace({
     worldId: "title-download",
     connection: createStorageConnection(connected, () => okAsync(connected)),
@@ -222,16 +229,7 @@ async function fixture(
     history: {
       active: "main",
       name: "Main",
-      store: {
-        ...revisions,
-        state: () => {
-          if (++versionChecks !== holdVersion) return revisions.state();
-          versionStarted.resolve();
-          return ResultAsync.fromSafePromise(versionRelease.promise).andThen(
-            () => revisions.state(),
-          );
-        },
-      },
+      tabs: "main",
     },
     fetch: async () => {
       throw Error("No external calls permitted");
@@ -302,7 +300,6 @@ async function fixture(
     URL.revokeObjectURL = oldRevoke;
     HTMLAnchorElement.prototype.click = oldClick;
     base.close();
-    revisions.close();
   });
   const home = () => {
     const el = view.querySelector<HTMLElement>(
