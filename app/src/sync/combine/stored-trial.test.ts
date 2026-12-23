@@ -1,0 +1,39 @@
+import { describe, expect, test } from "bun:test";
+import type { SyncWrite } from "../../storage/sync-store";
+import { storedFailureOf, storedTrials } from "./stored-trial";
+import { DELETIONS, stepsFrom } from "./trial-steps";
+import { TRIAL_STORAGES } from "./trial-storage";
+
+/** The first seed that needs what `outlived` remembers. */
+const NEEDS_OUTLIVED = 3058;
+
+// `bun scripts/sync-trial.ts` makes longer runs.
+describe.each([
+  ["memory", TRIAL_STORAGES.memory, 14],
+  ["IndexedDB", TRIAL_STORAGES.IndexedDB, 7],
+] as const)("three devices that write apart, on %s", (name, on, count) => {
+  test("agree after any run, and nothing written is lost", async () => {
+    const stats = await storedTrials({ on, from: 1, count, length: 80 });
+    // A change to the steps could leave the hard cases out unnoticed.
+    expect(stats.rebases).toBeGreaterThan(count * 3);
+    expect(stats.conflicts).toBeGreaterThan(count);
+    const { writeTorn, late: _, ...faults } = stats.faults;
+    for (const times of Object.values(faults)) expect(times).toBeGreaterThan(0);
+    expect(writeTorn > 0).toBe(name === "IndexedDB");
+  }, 60_000);
+
+  test("lose nothing when one deletes what another writes in", async () => {
+    // At seed 8 a text typed before its document was deleted was lost once
+    // the deletion was undone.
+    for (const from of [8, NEEDS_OUTLIVED])
+      await storedTrials({ on, from, count: 1, length: 80, only: DELETIONS });
+  }, 60_000);
+
+  test("would lose something without the store of what outlived a deletion", async () => {
+    const steps = stepsFrom(NEEDS_OUTLIVED, 80, DELETIONS);
+    const spoil = ({ outlived: _, ...write }: SyncWrite) => write;
+    expect(await storedFailureOf(steps, { on, spoil })).toContain(
+      "never wrote",
+    );
+  }, 60_000);
+});

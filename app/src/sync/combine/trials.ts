@@ -1,4 +1,5 @@
-import { type RunStats, trial } from "./trial";
+import { trial } from "./trial";
+import type { RunStats } from "./trial-checks";
 
 /** Runs `count` seeds from `from`, and adds up what they went through. */
 export function trials(options: {

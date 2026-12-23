@@ -484,13 +484,17 @@ interface Last {
 /**
  * What outlived a deletion, on top of what it said when it was deleted. That
  * may be newer than what the device that kept it had, and bringing back an
- * older text would pass it off as writing. What clashes with the text that
- * was deleted needs no listing: it was deleted in full view.
+ * older text would pass it off as writing.
  */
-const onto = (agreed: Held, deleted: Held | undefined, left: Held): Held =>
+const onto = (
+  agreed: Held,
+  deleted: Held | undefined,
+  left: Held,
+  clash: Clash,
+): Held =>
   deleted === undefined || sameParts(deleted.parts, agreed.parts)
     ? left
-    : { ...mergeHeld(agreed, deleted, left, () => {}), at: left.at };
+    : { ...mergeHeld(agreed, deleted, left, clash), at: left.at };
 
 const sameHeld = (a: Held | undefined, b: Held | undefined) =>
   a === b ||
@@ -515,7 +519,11 @@ function mergeRecord(
   if (left === undefined || agreed === undefined) return left;
   if (sameParts(left.parts, agreed.parts)) return undefined;
   if (!isMark(left)) clash(null);
-  return onto(agreed, server ? last.local : last.server, left);
+  // This device deleted its own text in full view. Another that did so can
+  // still undo it, and only this one knows its text was never seen here.
+  return server
+    ? onto(agreed, last.local, left, () => {})
+    : onto(agreed, last.server, left, clash);
 }
 
 // ------------------------------------------------------------------ Clusters
@@ -828,8 +836,15 @@ export function mergeCluster(
       place: placeOf(unit, world),
       listed: readConflict(world.get(name))?.texts ?? [],
     });
-    const theirs = sideOf(server);
+    const deleted = memory.server.get(nameOf(unit.collection, unit.key));
     const ours = sideOf(local);
+    let theirs = sideOf(server);
+    // Found in what the server said last, before it deleted the record.
+    if (clashed.has(name) && theirs.place === null && deleted)
+      theirs = {
+        ...theirs,
+        place: textIn(deleted, (unit.unit ?? "").split("+")),
+      };
     const texts = combineTexts(
       // Whether something is there at all was agreed on, whatever it said.
       sideOf(isWhole(unit) ? agreedOn : agreed),

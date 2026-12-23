@@ -5,7 +5,7 @@ import { conflictName, GONE, readConflict, type Text } from "./conflicts";
 import { ModelDevice, ModelServer } from "./model";
 import { rebase } from "./rebase";
 import { takeText } from "./settle";
-import { undoEntry } from "./trial";
+import { undoEntry } from "./trial-steps";
 import {
   baseWorld,
   edited,

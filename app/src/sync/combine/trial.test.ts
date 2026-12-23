@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { failureOf, reduce, type Step, stepsFrom } from "./trial";
+import { failureOf } from "./trial";
+import { reduce, type Step, stepsFrom } from "./trial-steps";
 import { trials } from "./trials";
 
 // `bun scripts/combine-trial.ts` makes longer runs.
@@ -35,5 +36,7 @@ test("a failing run is cut down to the steps it needs", () => {
     ...stepsFrom(4, 20).map((step) => ({ ...step, id: step.id + 100 })),
   ];
   expect(failureOf(steps)).not.toBeNull();
-  expect(reduce(steps)).toEqual([broken as unknown as Step]);
+  expect(reduce(steps, (some) => failureOf(some) !== null)).toEqual([
+    broken as unknown as Step,
+  ]);
 });
