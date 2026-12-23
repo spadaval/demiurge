@@ -40,3 +40,7 @@ Sumeet, on the redesign (worldcrafter-2gyr): the empty Scene order page "looks l
 - Home's sky grows with the window, so the centred title stays below the castle.
 - Checked: `bun run check` (5,255 tests), 127 shots at 1440x900 and at 390x844, and pictures of the empty pages at 2750x1650 looked at by hand. `bun run shots` still has no wide size by default; DESIGN.md now says to look at 2560px.
 - Review is by Opus 5.6, as Sumeet asked for this work.
+
+### Responses
+
+- 1-943b.1: fixed in 1df1b95fff2eb9654b5875337b37a077329f03e4
