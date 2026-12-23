@@ -27,3 +27,5 @@ Taken from deferred finding worldcrafter-cphx/1-66wg.6, in .atelier/items/worldc
 ## Ready for review
 
 ## Scope
+
+In: `app/src/undo/`. Out: undoing the document's own deletion.

@@ -29,3 +29,5 @@ Taken from deferred finding worldcrafter-psh6/1-woje.2, in .atelier/items/worldc
 ## Ready for review
 
 ## Scope
+
+In: switching versions in `app/src/storage/` and its tests. Out: syncing requests and sessions (worldcrafter-qzzq).

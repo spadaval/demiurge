@@ -31,3 +31,5 @@ worldcrafter-m1ro changed this path afterwards (commit c004cfff, `settling` in `
 ## Ready for review
 
 ## Scope
+
+In: `app/src/workspace/document-session.ts` and its tests.

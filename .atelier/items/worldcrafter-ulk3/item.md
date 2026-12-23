@@ -36,3 +36,5 @@ A second scan has the same gap (finding worldcrafter-mnhn/1-igr1.2): on every wr
 - [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: `app/src/app/trash-page.tsx`, `app/src/app/old-history.ts`, the storage history readers, `app/scripts/` measurement. Out: changing what Trash shows.
