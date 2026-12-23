@@ -80,6 +80,8 @@ export interface TrashEntry {
   readonly restorable: boolean;
   /** What the writer should know about it, if anything. */
   readonly note: string | null;
+  /** Its prose, when that is here; its history can be read from Trash. */
+  readonly documentId?: string;
 }
 
 export type TrashView =
@@ -213,7 +215,11 @@ export function trashEntries(
     const target = { kind: marker.kind, id: marker.id };
     const base = { target, key: trashKey(target) };
     const prose = (documentId: string | undefined) =>
-      documentId === undefined || titleOf(documentId) ? null : PROSE_LATE;
+      documentId === undefined
+        ? { note: null }
+        : titleOf(documentId)
+          ? { note: null, documentId }
+          : { note: PROSE_LATE };
     switch (marker.kind) {
       case "scene": {
         const scene = story.scenes.find((s) => s.id === marker.id);
@@ -231,7 +237,7 @@ export function trashEntries(
           title:
             scene.title || titleOf(scene.documentId)?.title || "Untitled scene",
           restorable: true,
-          note: prose(scene.documentId),
+          ...prose(scene.documentId),
         };
       }
       case "actor":
@@ -268,7 +274,7 @@ export function trashEntries(
                   : "Article",
           title: record.name || "Untitled article",
           restorable: true,
-          note: prose(record.documentId),
+          ...prose(record.documentId),
         };
       }
       default: {
@@ -279,7 +285,7 @@ export function trashEntries(
               kindLabel: "Draft",
               title: document.title || "Untitled",
               restorable: true,
-              note: null,
+              ...prose(marker.id),
             }
           : {
               ...base,

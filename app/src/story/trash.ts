@@ -23,6 +23,17 @@ export function ownedDocuments(story: Story): Set<string> {
   );
 }
 
+/** The name of the record that has a document, whether or not it is in Trash. */
+export function ownerName(story: Story, documentId: string) {
+  story = sources.get(story) ?? story;
+  return (
+    story.scenes.find((s) => s.documentId === documentId)?.title ??
+    [...story.actors, ...story.objects, ...story.entities].find(
+      (r) => r.documentId === documentId,
+    )?.name
+  );
+}
+
 export function trashedDocuments(story: Story): Set<string> {
   story = sources.get(story) ?? story;
   return new Set(

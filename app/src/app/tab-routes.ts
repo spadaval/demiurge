@@ -43,6 +43,24 @@ export function treeOfTab(tab: string): string | null {
   const name = sheetName(tab);
   return name?.startsWith("tree/") ? name.slice("tree/".length) : null;
 }
+/** The history of a document, or of one paragraph of it. */
+export const historyTab = (documentId: string, block?: string) =>
+  sheetTab(
+    `history/${[documentId, ...(block === undefined ? [] : [block])]
+      .map(encodeURIComponent)
+      .join("/")}`,
+  );
+export function historyOfTab(
+  tab: string,
+): { readonly documentId: string; readonly block?: string } | null {
+  const name = sheetName(tab);
+  if (!name?.startsWith("history/")) return null;
+  const [documentId = "", block] = name
+    .slice("history/".length)
+    .split("/")
+    .map(decodeURIComponent);
+  return { documentId, ...(block === undefined ? {} : { block }) };
+}
 export const topicTab = (topicId: string) => sheetTab(`topic/${topicId}`);
 /** The cross-story index of open topics (DESIGN.md, Talk pages). */
 export const OPEN_TOPICS_TAB = sheetTab("topics");
@@ -93,6 +111,15 @@ export function tabRoute(tab: string) {
   const treeId = treeOfTab(tab);
   if (treeId !== null)
     return { to: "/tree/$treeId", params: { treeId } } as const;
+  const history = historyOfTab(tab);
+  if (history !== null) {
+    const { documentId, block } = history;
+    return {
+      to: "/history/$documentId",
+      params: { documentId },
+      search: block === undefined ? {} : { block },
+    } as const;
+  }
   const at = worldTabAt(tab);
   if (at !== null) return { to: "/world", search: { at } } as const;
   const about = talkSubjectOfTab(tab);
@@ -124,6 +151,7 @@ export function tabOfPath(
     readonly at?: unknown;
     readonly about?: unknown;
     readonly id?: unknown;
+    readonly block?: unknown;
   } = {},
 ): string | null {
   const [, first, second] = path.split("/").map(decodeURIComponent);
@@ -137,6 +165,11 @@ export function tabOfPath(
   if (first === "doc" && second) return second;
   if (first === "topic" && second) return topicTab(second);
   if (first === "tree" && second) return treeTab(second);
+  if (first === "history" && second)
+    return historyTab(
+      second,
+      typeof search.block === "string" ? search.block : undefined,
+    );
   if (first === "inbox") return INBOX_TAB;
   if (first === "topics" && second === "closed") return CLOSED_TOPICS_TAB;
   if (first === "topics" && !second) return OPEN_TOPICS_TAB;
@@ -160,6 +193,7 @@ export const useActiveTab = (): string | null =>
           readonly at?: unknown;
           readonly about?: unknown;
           readonly id?: unknown;
+          readonly block?: unknown;
         },
       ),
   });

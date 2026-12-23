@@ -1020,7 +1020,7 @@ function SlipHost({ children }: { children: ReactNode }) {
  * Following a reference from the slip: a record's detail in the World tab,
  * or a scene's document tab. The topic's tab and its slip stay as they are.
  */
-function useReferences() {
+export function useReferences() {
   const { talk, workspace } = useServices();
   const story = useStore(talk.story);
   const documents = useStore(workspace.documents);
