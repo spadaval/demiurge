@@ -43,6 +43,43 @@ In: undoing one change, writing to an open document from outside its editor, and
 
 Any recorded change can now be taken back while everything written since stays, including in scenes that are open. Under each agent turn that changed something, one line says what, with Show and Undo.
 
+### Round 2: what the review found
+
+All five fix-now findings were real. The code is in `a2250600`, and each has tests that fail on the round 1 code.
+
+| Finding | Fix | Found by looking further |
+|---|---|---|
+| 1. Put back on a list dropped newer paragraphs | Only the items both orders share are moved; anything added since keeps its place | The same for paragraphs inside AI text, beats, branches, alternatives and scenes |
+| 2. The caret landed before text typed during a hold | Waiting input now carries the caret on from where the write left it | Enter pressed during a hold, and a caret moved after the last key |
+| 3. Put back on a paragraph from AI text did nothing and said it worked | It goes back into its AI text, or where that stood if it is gone. The line says "The older text is back." only when it is | A paragraph the change took out of AI text that is gone since wasn't listed at all |
+| 4. A scene order that stayed wasn't listed | It is listed, with Put back | Orders held back because their writing is in Trash weren't listed either |
+| 5. Undo deleted a count or time frame still in use | `references.ts` classifies every field that can hold an ID | `beforeSceneId`, a question's candidates and chosen answer, and documents or world entries named by follows, reveals and facts |
+
+- **A new reference field can't be missed.** `RULES` in `undo/references.ts` is typed against the record types, so `tsc` fails when one gains an unclassified field that could hold an ID. I checked that by adding such a field for a moment.
+- **Nothing that stays goes unlisted.** A generated test in `undo/plan.test.ts` checks this for documents.
+- **Finding 6 is left as it is,** as the review recommended: undoing the deletion of an annotation after its document was deleted restores one with no document.
+
+### The rule that nothing keeps a copy of a log entry
+
+`architecture.md` gained this rule after round 1 was built. Three things broke it and are fixed:
+
+- The stored undo report held the older texts. It now holds each part's name and the reason, and a test checks that.
+- The app's memory of what stayed held them too.
+- Put back wrote the text the page was showing. It now reads the log again.
+
+`describe.ts` also ordered entries by `seq`, which means nothing across devices, and no longer does.
+
+What was already right: an undo names its change by change ID, in its own ID and in `why.undoes`. The line stores nothing. It finds its run's change from the session and run number, so it survives a reload and a rewritten entry.
+
+Two things for later items:
+
+- `worldcrafter-m2op`: an open line shows what it last read. It reads again when it is mounted, when turns change and after each command, but not when sync rewrites an entry.
+- `worldcrafter-tpzx`: two devices that undo the same change apart both write `undo/1/<change>`. That reads as one undo.
+
+### Merged with `master` again, at `105eb683`
+
+`master` had changed none of the files this item touches. I merged it because `bun run check` failed twice here on a test in `find-dialog.app.test.tsx` that starts a child process and passed 5 seconds on the busy machine. `worldcrafter-tvir` gives those tests 30 seconds.
+
 ### Merged with `master` at `3c653cbf`
 
 - **`app/scripts/story-tree-trial.ts` conflicted.** `worldcrafter-75dy` rewrote the trial, and this branch had moved its input helpers to `scripts/chrome.ts`. It is 75dy's trial, using the shared helpers.
@@ -62,7 +99,7 @@ It does not affect what an agent's line shows or takes back, since no agent tool
 
 ### What was built
 
-- **The undo command** (`app/src/undo/`). `plan.ts` decides part by part, `undo.ts` checks the records against each other and writes one batch, and `describe.ts` puts the result into words. An undo has the ID `undo/<n>/<change>`, so the log itself says what is undone. What stayed is stored with it, under `undo-reports/` in the agent records.
+- **The undo command** (`app/src/undo/`). `plan.ts` decides part by part, `undo.ts` checks the records against each other and writes one batch, and `describe.ts` puts the result into words. An undo has the ID `undo/<n>/<change>`, so the log itself says what is undone. Which parts stayed and why is stored with it, under `undo-reports/` in the agent records. The older texts are read from the log.
 - **Writing under an open editor.** `Workspace.writeOutside` is general, for `worldcrafter-2zwj` and `worldcrafter-yx9v` to reuse. The steps are in `docs/rebuild/history.md`, "Writing under an open editor".
 - **The line** (`app/src/app/run-change.tsx`, `app/src/app/undo.ts`). After an undo the button is Redo. What stayed is listed with its reason, Copy and Put back.
 - **A browser trial**, `bun run check:undo`. It shares its input helpers with the story-tree trial, through `scripts/chrome.ts`.
@@ -93,5 +130,9 @@ It does not affect what an agent's line shows or takes back, since no agent tool
 
 ### Validation
 
-- `cd app && bun run check` passes after the merge: 4,796 tests.
-- The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:story-trees` pass in headless Chrome after the merge. `check:first-prose` passed before it and was not run again.
+After the merge with `105eb683`:
+
+- `cd app && bun run check` passes: 4,830 tests.
+- The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:first-prose` pass in headless Chrome.
+- `check:story-trees` passed in round 1 and was not run again, since round 2 doesn't touch that page.
+- The browser trial doesn't cover the caret and Put back fixes. Those have unit and app tests.
