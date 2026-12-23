@@ -44,6 +44,7 @@ Approve. Two useful findings, neither blocking.
 ## Finding 1: Useful: worldcrafter-ey04 is still open, and worldcrafter-3z9j's lead was not told
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Told worldcrafter-3z9j's lead on 2026-12-23 that worldcrafter-ey04 has nothing left to do; dropping it is theirs
 
 **Case:** After this lands, worldcrafter-ey04 still sits waiting on a human to enable snapshot thinning that no longer exists.
 
