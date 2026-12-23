@@ -136,3 +136,7 @@ After the merge with `105eb683`:
 - The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:first-prose` pass in headless Chrome.
 - `check:story-trees` passed in round 1 and was not run again, since round 2 doesn't touch that page.
 - The browser trial doesn't cover the caret and Put back fixes. Those have unit and app tests.
+
+### Responses
+
+- 1-66wg.1: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
