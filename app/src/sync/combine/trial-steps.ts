@@ -504,14 +504,28 @@ function undoneParts(parts: Held["parts"], changed: RecordChange["parts"]) {
   return next;
 }
 
+/** The entry an undo takes back: one of the last few this device has. */
+export function undoneBy(
+  step: Step,
+  { landed, unsent }: Own["device"],
+): HistoryEntry | undefined {
+  const entries = [...landed, ...unsent];
+  return entries[entries.length - 1 - (step.pick[0] % 6)];
+}
+
+/** What the app calls the undo of `change` (`undo/undo.ts`). */
+export function undoOf(change: string): string {
+  const [, times, undone] = /^undo\/(\d+)\/(.*)$/s.exec(change) ?? [];
+  return times ? `undo/${Number(times) + 1}/${undone}` : `undo/1/${change}`;
+}
+
 function undo(
   world: World,
   step: Step,
   at: number,
   device: Own["device"],
 ): World {
-  const entries = [...device.landed, ...device.unsent];
-  const entry = entries[entries.length - 1 - (step.pick[0] % 6)];
+  const entry = undoneBy(step, device);
   if (entry === undefined) return world;
   const next = undoEntry(world, entry, at);
   // The app holds back what it couldn't read afterwards.

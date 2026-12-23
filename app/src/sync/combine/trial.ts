@@ -14,6 +14,7 @@ import {
   Witness,
 } from "./trial-checks";
 import {
+  type Act,
   choose,
   DEVICES,
   PAST,
@@ -22,6 +23,8 @@ import {
   type Step,
   stepsFrom,
   timeOf,
+  undoneBy,
+  undoOf,
   WRITES,
   type Write,
 } from "./trial-steps";
@@ -56,7 +59,8 @@ function run(steps: readonly Step[]): RunStats {
     const next = write(before, step, at, own);
     const problem = loadProblem(next, before);
     if (problem) fail(`the trial itself wrote an unreadable world: ${problem}`);
-    const entry = device.save(next, at);
+    const undone = step.act === "undo" ? undoneBy(step, device) : undefined;
+    const entry = device.save(next, at, undone && undoOf(undone.change));
     if (entry === null) return;
     witness.wrote(device, before, entry);
     past.push(before);
@@ -167,10 +171,12 @@ function run(steps: readonly Step[]): RunStats {
 }
 // ------------------------------------------------------------------ Trials
 
-type Outcome = { readonly stats: RunStats } | { readonly failure: string };
+export type Outcome =
+  | { readonly stats: RunStats }
+  | { readonly failure: string };
 
 /** An unexpected throw is a failure too. */
-function outcomeOf(steps: readonly Step[]): Outcome {
+export function outcomeOf(steps: readonly Step[]): Outcome {
   try {
     return { stats: run(steps) };
   } catch (error) {
@@ -189,8 +195,12 @@ export function failureOf(steps: readonly Step[]): string | null {
 }
 
 /** One seeded run. Throws with the seed and the shortest failing sequence. */
-export function trial(seed: number, length: number): RunStats {
-  const steps = stepsFrom(seed, length);
+export function trial(
+  seed: number,
+  length: number,
+  only?: readonly Act[],
+): RunStats {
+  const steps = stepsFrom(seed, length, only);
   const outcome = outcomeOf(steps);
   if ("stats" in outcome) return outcome.stats;
   const kept = reduce(steps, (some) => failureOf(some) !== null);

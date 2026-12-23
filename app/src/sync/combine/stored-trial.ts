@@ -90,9 +90,12 @@ const FAULTS = [
 ] as const;
 type Fault = (typeof FAULTS)[number];
 
+/** What can be counted: of the torn writes, whose they were too. */
+type Counted = Exclude<Fault, "writeTorn"> | "saveTorn" | "syncWriteTorn";
+
 export type StoredStats = RunStats & {
   /** How often each thing went wrong. */
-  readonly faults: Readonly<Record<Fault, number>>;
+  readonly faults: Readonly<Record<Counted, number>>;
 };
 
 const value = async <T, E>(result: ResultAsync<T, E>): Promise<T> =>
@@ -257,7 +260,7 @@ class TrialDevice {
       readonly server: Server;
       readonly witness: () => Witness;
       readonly options: TrialOptions;
-      readonly count: (fault: Fault) => void;
+      readonly count: (fault: Counted) => void;
       readonly found: () => void;
       /** Keeps a failed check, which sync would take for a failed write. */
       readonly checking: <T>(work: () => Promise<T>) => Promise<T>;
@@ -378,7 +381,7 @@ class TrialDevice {
       repair();
       // The app may have read what is there and found nothing to write.
       if (torn?.isErr()) {
-        this.shared.count("writeTorn");
+        this.shared.count("saveTorn");
         await this.unchanged(before, "a save that failed");
       } else return this.saving(async () => undefined);
     }
@@ -486,7 +489,7 @@ class TrialDevice {
     if (done.isErr()) {
       if (done.error.kind !== "sync_moved") {
         if (now !== "writeTorn") fail(JSON.stringify(done.error));
-        count("writeTorn");
+        count("syncWriteTorn");
         this.hurt();
       } else if (!this.flight?.raced)
         fail("a write was refused, and nothing had moved");
@@ -690,9 +693,16 @@ async function run(
   options: TrialOptions,
 ): Promise<StoredStats> {
   const read = createReader();
-  const faults = Object.fromEntries(
-    FAULTS.map((fault) => [fault, 0]),
-  ) as Record<Fault, number>;
+  const faults: Record<Counted, number> = {
+    requestLost: 0,
+    answerLost: 0,
+    writeRefused: 0,
+    saveTorn: 0,
+    syncWriteTorn: 0,
+    writeUnheard: 0,
+    writerFirst: 0,
+    late: 0,
+  };
   let found = 0;
   let witness: Witness | null = null;
   const watching = () => witness ?? fail("not begun");
@@ -709,7 +719,7 @@ async function run(
     server,
     witness: watching,
     options,
-    count: (fault: Fault) => {
+    count: (fault: Counted) => {
       faults[fault] += 1;
     },
     found: () => {
@@ -846,20 +856,23 @@ export async function storedFailureOf(
   steps: readonly Step[],
   options: TrialOptions,
 ): Promise<string | null> {
-  const outcome = await outcomeOf(steps, options);
-  return typeof outcome === "string" ? outcome : null;
+  const outcome = await storedOutcomeOf(steps, options);
+  return "failure" in outcome ? outcome.failure : null;
 }
 
 /** An unexpected throw is a failure too. */
-async function outcomeOf(
+export async function storedOutcomeOf(
   steps: readonly Step[],
   options: TrialOptions,
-): Promise<StoredStats | string> {
+): Promise<{ readonly stats: StoredStats } | { readonly failure: string }> {
   try {
-    return await run(steps, options);
+    return { stats: await run(steps, options) };
   } catch (error) {
-    if (error instanceof TrialError) return error.message;
-    return error instanceof Error ? (error.stack ?? error.message) : `${error}`;
+    if (error instanceof TrialError) return { failure: error.message };
+    return {
+      failure:
+        error instanceof Error ? (error.stack ?? error.message) : `${error}`,
+    };
   }
 }
 
@@ -870,8 +883,8 @@ export async function storedTrial(
   options: TrialOptions,
 ): Promise<StoredStats> {
   const steps = stepsFrom(seed, length, options.only);
-  const outcome = await outcomeOf(steps, options);
-  if (typeof outcome !== "string") return outcome;
+  const outcome = await storedOutcomeOf(steps, options);
+  if ("stats" in outcome) return outcome.stats;
   const kept = await reduceLater(
     steps,
     async (some) => (await storedFailureOf(some, options)) !== null,

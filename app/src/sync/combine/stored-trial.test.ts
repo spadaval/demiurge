@@ -17,9 +17,9 @@ describe.each([
     // A change to the steps could leave the hard cases out unnoticed.
     expect(stats.rebases).toBeGreaterThan(count * 3);
     expect(stats.conflicts).toBeGreaterThan(count);
-    const { writeTorn, late: _, ...faults } = stats.faults;
+    const { saveTorn, syncWriteTorn: _, late: __, ...faults } = stats.faults;
     for (const times of Object.values(faults)) expect(times).toBeGreaterThan(0);
-    expect(writeTorn > 0).toBe(name === "IndexedDB");
+    expect(saveTorn > 0).toBe(name === "IndexedDB");
   }, 60_000);
 
   test("lose nothing when one deletes what another writes in", async () => {

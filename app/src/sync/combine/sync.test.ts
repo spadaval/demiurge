@@ -5,7 +5,7 @@ import { conflictName, GONE, readConflict, type Text } from "./conflicts";
 import { ModelDevice, ModelServer } from "./model";
 import { rebase } from "./rebase";
 import { takeText } from "./settle";
-import { undoEntry } from "./trial-steps";
+import { undoEntry, undoOf } from "./trial-steps";
 import {
   baseWorld,
   edited,
@@ -70,7 +70,12 @@ const undo = (
   device: ModelDevice,
   entry = device.unsent.at(-1) ?? device.landed.at(-1),
 ) => {
-  if (entry) device.save(undoEntry(device.world, entry, tick()), clock);
+  if (entry)
+    device.save(
+      undoEntry(device.world, entry, tick()),
+      clock,
+      undoOf(entry.change),
+    );
 };
 const read = (world: World, block: string) => {
   const held = world.get("documents/d1");

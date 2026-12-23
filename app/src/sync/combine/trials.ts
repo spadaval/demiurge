@@ -1,11 +1,14 @@
 import { trial } from "./trial";
 import type { RunStats } from "./trial-checks";
+import type { Act } from "./trial-steps";
 
 /** Runs `count` seeds from `from`, and adds up what they went through. */
 export function trials(options: {
   readonly from: number;
   readonly count: number;
   readonly length: number;
+  /** Keeps to these kinds of change (`stepsFrom`). */
+  readonly only?: readonly Act[];
   readonly onRun?: (seed: number) => void;
 }): RunStats {
   const total = {
@@ -18,7 +21,7 @@ export function trials(options: {
     found: 0,
   };
   for (let seed = options.from; seed < options.from + options.count; seed++) {
-    const stats = trial(seed, options.length);
+    const stats = trial(seed, options.length, options.only);
     for (const name of Object.keys(total) as (keyof RunStats)[])
       total[name] += stats[name];
     options.onRun?.(seed);

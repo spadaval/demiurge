@@ -72,6 +72,12 @@ class Device {
   sync() {
     return value(syncWorld(this));
   }
+  /** Syncs, but its push never arrives, or the answer to it doesn't. */
+  async loses(when: "before" | "after") {
+    this.fault = (operation) => (operation === "push" ? when : null);
+    expect((await syncWorld(this)).isErr()).toBe(true);
+    this.fault = () => null;
+  }
   async world(): Promise<World> {
     return worldOf(stateOf(await value(this.storage.dump())));
   }
@@ -523,7 +529,7 @@ describe.each([
       has(await b.says(), "A");
       expect(await b.listed()).toEqual([]);
     });
-    test("of a deletion already synced keeps the other device's edits in place", async () => {
+    test("of a deletion already synced puts this device's texts back, and lists the other's", async () => {
       const { a, b, agree } = await setUp(open);
       const deletion = await a.save(withoutDocument);
       await a.sync();
@@ -531,12 +537,49 @@ describe.each([
       await b.sync();
       await a.undo(deletion);
       await a.sync();
-      has(await a.says(), "B", "title", "b2");
-      // Whoever deleted it took that back, so there is nothing to settle.
-      expect(await a.listed()).toEqual([]);
+      has(await a.says(), "b1", "b2");
+      expect(await a.listed()).toEqual([
+        ["documents/d1 block:b1", "B"],
+        ["documents/d1 title", "title"],
+      ]);
       await agree(a, b);
     });
-    test("of a deletion lists a text the other device had never seen", async () => {
+  });
+
+  describe("a deletion takes the record, and no text another device keeps it with", () => {
+    const D1 = "documents/d1";
+    const B1 = "documents/d1 block:b1";
+    const dismiss = async (device: Device, unit: string) => {
+      const found = (await device.conflicts()).find((one) => one.unit === unit);
+      if (!found) throw new Error(`no conflict about ${unit}`);
+      const settled = await value(settleConflict(device.storage, found, null));
+      expect(settled.outcome).toBe("undone");
+    };
+
+    test("typed and deleted here, edited there: the typed text is listed, whoever combines", async () => {
+      for (const deleterFirst of [true, false]) {
+        const { a, b, agree } = await setUp(open);
+        await a.save(both(block("b1", "typed"), block("b2", "alone")));
+        const deletion = await a.save(withoutDocument);
+        await b.save(block("b1", "B"));
+        for (const device of deleterFirst ? [a, b] : [b, a])
+          await device.sync();
+        await agree(a, b);
+        has(await a.says(), "B", "alone");
+        expect(await a.listed()).toEqual([
+          [D1, "gone"],
+          [B1, "typed"],
+        ]);
+        await a.undo(deletion);
+        await agree(a, b);
+        // What the undo puts back depends on who had combined. Neither is lost.
+        const texts = (await a.listed()).flatMap(([, ...listed]) => listed);
+        if (!(await a.says()).includes(t("typed")))
+          expect(texts).toContain("typed");
+        has(await a.says(), "alone");
+      }
+    });
+    test("typed, deleted, and the deletion undone while another wrote there", async () => {
       const { a, b, agree } = await setUp(open);
       await a.save(both(block("b1", "typed"), block("b2", "alone")));
       const deletion = await a.save(withoutDocument);
@@ -546,11 +589,186 @@ describe.each([
       await b.sync();
       await a.sync();
       await agree(a, b);
-      has(await a.says(), "B", "alone");
-      expect(await a.listed()).toContainEqual([
-        "documents/d1 block:b1",
-        "typed",
+      has(await a.says(), "typed", "alone");
+      expect(await a.listed()).toEqual([[B1, "B"]]);
+    });
+    test("undone after the other device had only listed the text", async () => {
+      const { a, b, agree } = await setUp(open);
+      await a.save(block("b1", "A"));
+      await a.sync();
+      await b.save(block("b1", "B"));
+      await b.loses("before");
+      expect(await b.listed()).toEqual([[B1, "A"]]);
+      const deletion = await a.save(withoutDocument);
+      await a.sync();
+      await b.sync();
+      expect(await b.listed()).toEqual([
+        [D1, "gone"],
+        [B1, "A"],
       ]);
+      await a.undo(deletion);
+      await agree(a, b);
+      has(await a.says(), "A");
+      expect(await a.listed()).toEqual([[B1, "B"]]);
+    });
+    test("a text dismissed before the push lands stays dismissed", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.save(withoutDocument);
+      await b.sync();
+      await c.save(block("b1", "C"));
+      await c.loses("before");
+      expect(await c.listed()).toEqual([
+        [D1, "gone"],
+        [B1, "B"],
+      ]);
+      await dismiss(c, "block:b1");
+      await a.save(title("title"));
+      await a.sync();
+      await c.sync();
+      await agree(a, b, c);
+      has(await a.says(), "C", "title");
+      expect(await a.listed()).toEqual([[D1, "gone"]]);
+    });
+    test.each([
+      "undone",
+      "typed over with the old text",
+    ])("a text %s before the deletion was heard of leaves the old one in place", async (how) => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await c.save(withoutDocument);
+      await c.sync();
+      const typed = await a.save(block("b1", "X"));
+      if (how === "undone") await a.undo(typed);
+      else await a.save(block("b1", "b1"));
+      await a.sync();
+      await b.save(title("title"));
+      await b.sync();
+      await agree(a, b, c);
+      has(await a.says(), "b1", "title");
+      hasNot(await a.says(), "X");
+      expect(await a.listed()).toEqual([[D1, "gone"]]);
+    });
+    test("two devices typed and deleted, and a third keeps the document", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      for (const [device, text] of [
+        [a, "A"],
+        [b, "B"],
+      ] as const) {
+        await device.save(block("b1", text));
+        await device.save(withoutDocument);
+        await device.sync();
+      }
+      await c.save(title("title"));
+      await c.sync();
+      await agree(a, b, c);
+      const everything = (await a.says()) + JSON.stringify(await a.listed());
+      for (const text of ["A", "B"])
+        expect(everything).toMatch(new RegExp(`‹${text}›|"${text}"`));
+    });
+    test("two devices made a document and deleted it again, and a third keeps it", async () => {
+      const { a, b, join, agree } = await setUp(open, new Map());
+      const c = await join();
+      const made =
+        (text: string): Edit =>
+        (world, at) =>
+          edited(world, "documents", "d1", at, () => ({
+            ...recordOf(baseWorld().get("documents/d1") as Held),
+            content: [paragraph("b1", t(text))],
+            updatedAt: at,
+          }));
+      await b.save(made("B"));
+      await b.sync();
+      await c.sync();
+      await b.save(without("documents", "d1"));
+      await b.sync();
+      await a.save(made("A"));
+      await a.save(without("documents", "d1"));
+      await a.sync();
+      await c.save(title("title"));
+      await agree(a, b, c);
+      const everything = (await a.says()) + JSON.stringify(await a.listed());
+      for (const text of ["A", "B"])
+        expect(everything).toMatch(new RegExp(`‹${text}›|"${text}"`));
+    });
+    test("deleted where the text stood, and listed by another device", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await c.save(block("b1", "C"));
+      for (const device of [c, a]) await device.sync();
+      await b.save(block("b1", "B"));
+      await a.save(withoutDocument);
+      await b.sync();
+      const deletion = await b.save(withoutDocument);
+      await b.sync();
+      await a.sync();
+      await b.undo(deletion);
+      await agree(a, b, c);
+      has(await a.says(), "B");
+      expect(await a.listed()).toEqual([[B1, "C"]]);
+    });
+    test("deleted because the text is listed, and dismissed because it stands there", async () => {
+      const { a, b, agree } = await setUp(open);
+      await a.save(block("b1", "A"));
+      await a.sync();
+      const edit = await b.save(block("b1", "B"));
+      await b.sync();
+      await b.undo(edit);
+      await agree(a, b);
+      has(await a.says(), "A");
+      expect(await a.listed()).toEqual([[B1, "A"]]);
+      await a.save(withoutDocument);
+      await a.sync();
+      await dismiss(b, "block:b1");
+      await agree(a, b);
+      expect(await a.listed()).toEqual([[B1, "A"]]);
+    });
+    test("put back by both, typed in and deleted again by one", async () => {
+      const { a, b, agree } = await setUp(open);
+      const deletion = await a.save(withoutDocument);
+      await agree(a, b);
+      await a.undo(deletion);
+      await a.save(block("b1", "A"));
+      await a.save(withoutDocument);
+      await a.sync();
+      // B has only heard of the deletion, and brings the document back whole.
+      await b.save((world, at) =>
+        edited(world, "documents", "d1", at, () => ({
+          ...recordOf(baseWorld().get("documents/d1") as Held),
+          updatedAt: at,
+        })),
+      );
+      await b.sync();
+      await agree(a, b);
+      has(await a.says(), "b1");
+      expect(await a.listed()).toContainEqual([B1, "A"]);
+    });
+
+    test.each([
+      ["once its push is heard of", null],
+      ["once a lost push is found", "after"],
+    ] as const)("a document both have deleted is forgotten %s", async (_, answer) => {
+      const { a, b, agree } = await setUp(open);
+      const first = await a.save(withoutDocument);
+      await a.sync();
+      await b.save(title("title"));
+      await b.loses("before");
+      expect(await value(b.storage.sync.outlived())).not.toEqual([]);
+      const second = await b.save(withoutDocument);
+      if (answer) await b.loses(answer);
+      await b.sync();
+      expect(await value(b.storage.sync.outlived())).toEqual([]);
+      // Two documents put back apart have no text in common any more.
+      await a.undo(first);
+      await a.save(block("b1", "A"));
+      await a.sync();
+      await b.undo(second);
+      await b.sync();
+      await agree(a, b);
+      has(await a.says(), "b1");
+      expect(await a.listed()).toContainEqual([B1, "A"]);
     });
   });
 
@@ -610,6 +828,30 @@ describe.each([
     });
   });
 
+  test("paragraphs one device gave IDs, while the other wrote elsewhere", async () => {
+    const bare = inContent((all) =>
+      all
+        .filter(({ type }) => type !== "ai_segment")
+        .map(({ id: _, ...one }) => one),
+    );
+    const { a, b, agree } = await setUp(open, bare(baseWorld(), 1));
+    const inOrder = (texts: readonly string[]): Edit =>
+      inContent((all) =>
+        all.map((_, i) => paragraph(`n${i}`, t(texts[i] ?? `b${i}`))),
+      );
+    await a.save(inOrder([]));
+    await a.sync();
+    await b.save(title("title"));
+    await b.loses("before");
+    await a.save(block("n0", "A"));
+    await a.sync();
+    await b.save(block("n1", "B"));
+    await b.sync();
+    await agree(a, b);
+    has(await a.says(), "title", "A", "B");
+    expect(await a.listed()).toEqual([]);
+  });
+
   describe("a conflict", () => {
     const clash = () => apart(block("b1", "A"), block("b1", "B"));
 
@@ -637,6 +879,36 @@ describe.each([
             },
           },
         ]);
+    });
+    test("still says what was left in place once another device settled part of it", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      for (const [device, text] of [
+        [a, "A"],
+        [c, "C"],
+      ] as const) {
+        await device.save(block("b1", text));
+        if (device === a) {
+          await a.sync();
+          await b.save(block("b1", "B"));
+          await b.loses("before");
+        } else await c.sync();
+      }
+      await b.loses("before");
+      expect(await b.listed()).toEqual([["documents/d1 block:b1", "A", "C"]]);
+      await a.sync();
+      const [conflict] = await a.conflicts();
+      if (!conflict) throw new Error("no conflict");
+      await value(settleConflict(a.storage, conflict, null));
+      await a.sync();
+      await b.sync();
+      expect(await b.conflicts()).toMatchObject([
+        {
+          texts: [{ value: paragraph("b1", t("C")) }],
+          kept: { value: paragraph("b1", t("B")) },
+        },
+      ]);
+      await agree(a, b, c);
     });
     test("stays while the paragraph is edited, and ends everywhere once dismissed", async () => {
       const { a, b, agree } = await clash();
@@ -863,4 +1135,69 @@ describe.each([
     hasNot(await a.says(), "replaced");
     expect(await a.listed()).toEqual([]);
   });
+});
+
+describe("a write of sync's own that is cut off", () => {
+  const { open, tear } = TRIAL_STORAGES.IndexedDB;
+  const everything = async ({ storage }: Device) =>
+    JSON.stringify([
+      await value(storage.dump()),
+      await value(storage.sync.state()),
+      await value(storage.sync.agreed()),
+      await value(storage.sync.outlived()),
+      await value(storage.sync.revisions()),
+      await value(storage.history.log()),
+    ]);
+  /** Syncs, and ends the first write after `operation` at its `nth` change. */
+  const syncTorn = async (device: Device, operation: string, nth: number) => {
+    let mend: (() => void) | undefined;
+    device.fault = (asked) => {
+      mend?.();
+      mend = asked === operation ? tear?.(nth) : undefined;
+      return null;
+    };
+    const result = await syncWorld(device);
+    mend?.();
+    device.fault = () => null;
+    return result.isErr();
+  };
+
+  test("while combining leaves everything as it was, wherever it stops", async () => {
+    const { a, b, agree } = await setUp(open);
+    await a.save(block("b2", "A"));
+    await a.save(without("documents", "d1"));
+    await a.save(field("summary", "A2"));
+    await a.sync();
+    await b.save(block("b1", "B"));
+    await b.save(both(block("b2", "B2"), field("summary", "B3")));
+    const before = await everything(b);
+    let stopped = 0;
+    while (await syncTorn(b, "pull", stopped + 1)) {
+      stopped += 1;
+      expect(await everything(b)).toBe(before);
+    }
+    // Records, the agreed state, what outlived, and entries written anew.
+    expect(stopped).toBeGreaterThan(20);
+    await agree(a, b);
+    has(await a.says(), "B", "B2", "B3");
+    expect(await a.listed()).toEqual([
+      ["documents/d1", "gone"],
+      ["documents/d1 block:b2", "A"],
+      ["storyRecords/scene/s1 data:summary", "A2"],
+    ]);
+  }, 60_000);
+  test("after a push is made up for by the next sync, wherever it stops", async () => {
+    const { a, b, agree } = await setUp(open);
+    let stopped = 0;
+    for (;;) {
+      await b.save(block("b1", `B${stopped}`));
+      if (!(await syncTorn(b, "push", stopped + 1))) break;
+      stopped += 1;
+      await b.sync();
+    }
+    expect(stopped).toBeGreaterThan(3);
+    await agree(a, b);
+    has(await a.says(), `B${stopped}`);
+    expect(await a.listed()).toEqual([]);
+  }, 60_000);
 });

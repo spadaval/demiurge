@@ -146,8 +146,8 @@ export function combineTexts(
   /** What the merge left in place. */
   place: Text | null,
   /**
-   * One side deleted what the other changed something in. Its own text may be
-   * as it was, such as a document's with one paragraph edited.
+   * One side deleted what the text is in. The text itself may be as it was,
+   * such as a document's with one paragraph edited, and still it did something.
    */
   outlived: boolean,
 ): ListedText[] {

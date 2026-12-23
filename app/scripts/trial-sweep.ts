@@ -1,0 +1,97 @@
+/**
+ * Many seeds of the three-device sync test, going on past a failure, and every
+ * seed that failed. `combine-trial.ts` and `sync-trial.ts` stop at the first.
+ *
+ *     bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]
+ *
+ * With `deletions`, devices do little else than delete what others write in.
+ * The seeds are shared out among the processes (3 unless you say). It ends
+ * with one line for the run and one for each failing seed, and exits with 1 if
+ * there are any. The two scripts above cut a seed down to the steps it needs.
+ */
+import { TRIAL_STORAGES } from "../src/storage/trial-storage";
+import { storedOutcomeOf } from "../src/sync/combine/stored-trial";
+import { outcomeOf } from "../src/sync/combine/trial";
+import { DELETIONS, stepsFrom } from "../src/sync/combine/trial-steps";
+
+const usage = (): never => {
+  console.error(
+    "usage: bun scripts/trial-sweep.ts <rule|memory|IndexedDB> <first seed> <seeds> <steps> [deletions] [processes=N]",
+  );
+  process.exit(2);
+};
+const args = process.argv.slice(2);
+const [name = "", ...rest] = args;
+const deletions = rest.includes("deletions");
+const option = (key: string) => {
+  const found = rest.find((arg) => arg.startsWith(`${key}=`));
+  return found === undefined ? undefined : Number(found.split("=")[1]);
+};
+const [from = -1, count = -1, length = -1] = rest.slice(0, 3).map(Number);
+const processes = option("processes") ?? 3;
+const share = option("share");
+const on = Object.entries(TRIAL_STORAGES).find(([key]) => key === name)?.[1];
+if (
+  (name !== "rule" && !on) ||
+  ![from, count, length, processes].every((n) => Number.isSafeInteger(n)) ||
+  Math.min(from, count, length) < 0 ||
+  processes < 1
+)
+  usage();
+
+interface Found {
+  readonly failed: [seed: number, why: string][];
+  /** Counts of what the runs went through, added up. */
+  readonly stats: Record<string, number>;
+}
+
+/** One process's seeds: every `processes`th from `share`. */
+async function work(share: number): Promise<Found> {
+  const found: Found = { failed: [], stats: {} };
+  const add = (stats: object) => {
+    for (const [key, value] of Object.entries(stats))
+      if (typeof value === "number")
+        found.stats[key] = (found.stats[key] ?? 0) + value;
+      else add(value as object);
+  };
+  for (let seed = from + share; seed < from + count; seed += processes) {
+    const only = deletions ? DELETIONS : undefined;
+    const steps = stepsFrom(seed, length, only);
+    const outcome = on
+      ? await storedOutcomeOf(steps, { on })
+      : outcomeOf(steps);
+    if ("failure" in outcome)
+      found.failed.push([seed, outcome.failure.split("\n")[0] ?? ""]);
+    else add(outcome.stats);
+  }
+  return found;
+}
+
+if (share !== undefined) console.log(JSON.stringify(await work(share)));
+else {
+  const started = performance.now();
+  const shares = await Promise.all(
+    Array.from({ length: processes }, async (_, index): Promise<Found> => {
+      const child = Bun.spawn(
+        [process.execPath, import.meta.path, ...args, `share=${index}`],
+        { stdout: "pipe", stderr: "inherit" },
+      );
+      const said = await new Response(child.stdout).text();
+      if ((await child.exited) !== 0) throw new Error("a process stopped");
+      return JSON.parse(said) as Found;
+    }),
+  );
+  const failed = shares.flatMap((found) => found.failed);
+  const stats: Record<string, number> = {};
+  for (const found of shares)
+    for (const [key, value] of Object.entries(found.stats))
+      stats[key] = (stats[key] ?? 0) + value;
+  console.log(
+    `${name}${deletions ? ", deletions" : ""}: seeds ${from} to ${from + count - 1}, ${length} steps each: ` +
+      `${failed.length} failed, in ${((performance.now() - started) / 1000).toFixed(0)} s`,
+  );
+  console.log(JSON.stringify(stats));
+  for (const [seed, why] of failed.sort(([a], [b]) => a - b))
+    console.log(`  ${seed}: ${why}`);
+  process.exit(failed.length > 0 ? 1 : 0);
+}

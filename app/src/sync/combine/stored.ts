@@ -147,65 +147,6 @@ function asDifferences(
   );
 }
 
-/**
- * The records this device deleted, sent, and has brought back by undoing that,
- * as they were when it deleted them, where `server` has them again for an edit
- * of another device's. That text is the last both had in common. Without it
- * every paragraph brought back would pass for writing of this device's, and
- * stand over the other's edit.
- */
-function undoneDeletions(
-  storage: StorageAdapter,
-  options: {
-    readonly agreed: World;
-    readonly server: World;
-    readonly entries: readonly HistoryEntry[];
-    readonly version: string;
-    readonly sent: number;
-  },
-): ResultAsync<Map<RecordName, Held>, CombineError> {
-  const { agreed, server, entries, version, sent } = options;
-  return safeTry(async function* () {
-    const found = new Map<RecordName, Held>();
-    for (const { change, records } of entries) {
-      const undo = /^undo\/(\d+)\/(.*)$/s.exec(change);
-      const names = new Set(
-        records
-          .filter(({ before }) => before === null)
-          .map(({ collection, key }) => nameOf(collection, key))
-          .filter((name) => server.has(name) && !agreed.has(name)),
-      );
-      if (undo === null || names.size === 0) continue;
-      const [, times, undone = ""] = undo;
-      // Taking back an undo is a change of the same name with the next number.
-      const earlier = [undone];
-      for (let nth = 1; nth < Number(times); nth++)
-        earlier.push(`undo/${nth}/${undone}`);
-      const past: HistoryEntry[] = [];
-      for (const id of earlier)
-        past.push(...(yield* stored(storage.history.entries(id, version))));
-      for (const entry of past.sort((a, b) => a.seq - b.seq)) {
-        if (entry.seq > sent) continue;
-        for (const { collection, key, before, after, parts } of entry.records) {
-          const name = nameOf(collection, key);
-          if (after !== null || before === null || !names.has(name)) continue;
-          found.set(name, {
-            collection,
-            key,
-            at: before,
-            parts: new Map(
-              parts.flatMap(({ part, before: value }) =>
-                value === undefined ? [] : [[part, value] as const],
-              ),
-            ),
-          });
-        }
-      }
-    }
-    return ok(found);
-  });
-}
-
 // ------------------------------------------------------------------ Writing
 
 const jsonIn = (held: Held) => recordOf(held) as Record<string, JsonValue>;
@@ -303,19 +244,12 @@ export function combineStored(
     const server = replay(agreed, arrived);
     if (storyProblem(storyIn(server)) !== null)
       return err<never, CombineError>({ kind: "newer_app" });
-    const undone = yield* undoneDeletions(storage, {
-      agreed,
-      server,
-      entries,
-      version,
-      sent,
-    });
     const {
       entries: rebased,
       world,
       conflicts,
       outlived,
-    } = rebase(agreed, arrived, entries, new Map([...undone, ...known]));
+    } = rebase(agreed, arrived, entries, known);
 
     const added = conflictChanges(world, conflicts, Date.now());
     const combined = replay(world, [{ records: added }]);

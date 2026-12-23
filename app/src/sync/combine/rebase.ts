@@ -40,6 +40,7 @@ import {
   nameOf,
   put,
   type RecordName,
+  sameParts,
   type World,
 } from "./world";
 
@@ -72,46 +73,59 @@ export function rebase(
     server: new Map<RecordName, Held>(),
     local: new Map<RecordName, Held>(),
   };
-  const step = (
-    side: Map<RecordName, Held>,
-    last: Map<RecordName, Held>,
-    change: RecordChange,
-  ) => {
-    const name = nameOf(change.collection, change.key);
-    const before = side.get(name);
-    const after = applyChange(before, change);
-    noteDeleted(last, name, before, after);
-    put(side, name, after);
+  const stepOn = (side: Map<RecordName, Held>, last: Map<RecordName, Held>) => {
+    /** What was last said of records before they were made anew. */
+    const earlier = new Map<RecordName, Held>();
+    return (made: string, change: RecordChange) => {
+      const name = nameOf(change.collection, change.key);
+      const before = side.get(name);
+      const after = applyChange(before, change);
+      const old = earlier.get(name);
+      const said = last.get(name) ?? outlived.get(name);
+      if (before === undefined && said) earlier.set(name, said);
+      // An undo that takes a record away takes back what made it, texts and all.
+      if (after === undefined && old && isUndo(made)) last.set(name, old);
+      else noteDeleted(last, name, before, after);
+      put(side, name, after);
+    };
   };
   const server = new Map(agreed);
-  for (const { records } of arrived)
-    for (const change of records) step(server, deleted.server, change);
+  const local = new Map(agreed);
+  const onServer = stepOn(server, deleted.server);
+  const onLocal = stepOn(local, deleted.local);
+  for (const { change: made, records } of arrived)
+    for (const change of records) onServer(made, change);
   const memory = { ...deleted, outlived };
   const contested = clustersChanged(agreed, server);
+  // One made and deleted again since is as it was, but for what it said last.
+  for (const { collection, key } of deleted.server.values())
+    contested.add(clusterOf(collection, key));
   const names = namesByCluster(contested, [agreed, server]);
-  const local = new Map(agreed);
+  const idle = idleEdits(agreed, server, entries);
   const world = new Map(server);
   const conflicts = new Map<string, readonly Conflict[]>();
-  const rebased = entries.map((entry): HistoryEntry => {
+  const rebased = entries.map((entry, index): HistoryEntry => {
     const touched = new Set<string>();
     const records: RecordChange[] = [];
     for (const change of entry.records) {
       const { collection, key } = change;
       const name = nameOf(collection, key);
-      step(local, deleted.local, change);
+      onLocal(entry.change, change);
       const cluster = clusterOf(collection, key);
       if (contested.has(cluster)) {
         touched.add(cluster);
-        names.get(cluster)?.add(name);
+        names.set(cluster, (names.get(cluster) ?? new Set()).add(name));
       } else {
         records.push(change);
         put(world, name, applyChange(world.get(name), change));
       }
     }
     if (touched.size === 0) return entry;
+    const ours = new Map(local);
+    for (const name of idle.get(index) ?? []) put(ours, name, agreed.get(name));
     for (const cluster of touched) {
       const held = names.get(cluster) ?? new Set<RecordName>();
-      const merged = mergeCluster(cluster, agreed, server, local, held, memory);
+      const merged = mergeCluster(cluster, agreed, server, ours, held, memory);
       conflicts.set(cluster, merged.conflicts);
       // A message numbered in an earlier round of this loop may be gone again.
       const now = new Map<RecordName, Held | undefined>(
@@ -128,10 +142,14 @@ export function rebase(
     }
     return { ...entry, records };
   });
+  const found = [...conflicts.values()].flat();
+  const inView = new Map(world);
+  for (const conflict of found)
+    inView.set(conflictName(conflict), conflictRecord(conflict, 0));
   return {
     entries: rebased,
     world,
-    conflicts: [...conflicts.values()].flat().map((conflict) => {
+    conflicts: found.map((conflict) => {
       const theirs = createSources(conflict, agreed, arrived);
       const ours = createSources(conflict, agreed, entries);
       const kept = placeOf(conflict, world);
@@ -151,11 +169,50 @@ export function rebase(
       world,
       new Map([
         ...agreed,
-        ...inCommon(deleted.server, local, world, agreed, outlived),
+        ...inCommon(deleted.server, inView, agreed, outlived),
       ]),
       outlived,
     ),
   };
+}
+
+const isUndo = (change: string) => change.startsWith("undo/");
+
+/**
+ * Edits to records the server has deleted that this device then took back
+ * without an undo, by typing the old text again or going back to an earlier
+ * state: for each entry, the records it should leave deleted. Nothing in the
+ * log would tell another device that they were taken back. It would see a
+ * record made anew and deleted again, and take the text for the last it said.
+ */
+function idleEdits(
+  agreed: World,
+  server: World,
+  entries: readonly HistoryEntry[],
+): Map<number, RecordName[]> {
+  const idle = new Map<number, RecordName[]>();
+  const local = new Map<RecordName, Held>();
+  /** Since which entry each record has said something else. */
+  const since = new Map<RecordName, number>();
+  entries.forEach(({ change: made, records }, index) => {
+    for (const change of records) {
+      const name = nameOf(change.collection, change.key);
+      const was = agreed.get(name);
+      if (was === undefined || server.has(name)) continue;
+      const now = applyChange(local.get(name) ?? was, change);
+      put(local, name, now);
+      const from = since.get(name);
+      if (now && !sameParts(now.parts, was.parts)) {
+        if (from === undefined) since.set(name, index);
+        continue;
+      }
+      since.delete(name);
+      if (now === undefined || from === undefined || isUndo(made)) continue;
+      for (let at = from; at < index; at++)
+        idle.set(at, [...(idle.get(at) ?? []), name]);
+    }
+  });
+  return idle;
 }
 
 /** What one side's entries made of a unit, in order. */
