@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2gyr
 title: "Redesign the app: one page at a time, beats in the margin, quieter controls"
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
