@@ -32,15 +32,22 @@ async function oldWorld(from = fixture): Promise<IDBFactory> {
   return factory;
 }
 
-/** Every record `from` had is still in the database, as it was. */
+/**
+ * Every record `from` had is still in the database, as it was, and nothing
+ * else is but what `versions-upgrade.test.ts` is about.
+ */
 async function expectKept(factory: IDBFactory, from: Fixture) {
   const { dbVersion, stores } = await readStores(factory);
   expect(dbVersion).toBe(DB_VERSION);
   for (const [store, rows] of Object.entries(from.stores))
-    expect([store, stores[store]]).toEqual([
+    expect([
       store,
-      rows.map(([key, value]) => [key, bytes(value)]),
-    ]);
+      stores[store]?.filter(
+        ([key]) =>
+          store !== "historyMeta" ||
+          !["active", "dropped", "details"].includes(String([key].flat()[0])),
+      ),
+    ]).toEqual([store, rows.map(([key, value]) => [key, bytes(value)])]);
 }
 
 async function open(factory: IDBFactory) {

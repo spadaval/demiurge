@@ -2871,6 +2871,20 @@ a {
   font-size: 14px;
   line-height: 1.45;
 }
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.settings-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
 .provider-list,
 .model-roles {
   border: 1px solid var(--rule);

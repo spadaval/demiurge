@@ -21,7 +21,7 @@ import {
 } from "./change-log";
 import {
   type Abort,
-  activeVersion,
+  askActive,
   BY_CHANGE,
   CHANGES,
   ENTRIES,
@@ -33,6 +33,7 @@ import {
   readState,
   STATES,
   type StateRow,
+  stateOfRows,
   TOUCHES,
   type TouchRow,
   whenAll,
@@ -88,17 +89,17 @@ export const readSyncState: Read<SyncState | null> = (tx) => {
   return () => state.result ?? null;
 };
 
-const placeOf = (log: LogRow, refs: Parameters<typeof activeVersion>[0]) => ({
+export const placeOf = (log: LogRow, version: string): LogPlace => ({
   device: log.device,
   last: log.next - 1,
-  version: activeVersion(refs),
+  version,
   line: log.line ?? [],
 });
 
 export const readPlace: Read<LogPlace> = (tx) => {
   const log = tx.objectStore(META).get("log");
-  const refs = tx.objectStore(REVISIONS).get("refs");
-  return () => placeOf(log.result, refs.result);
+  const active = askActive(tx);
+  return () => placeOf(log.result, active.read());
 };
 
 export const readAgreed =
@@ -173,14 +174,6 @@ export const readDetails =
     });
   };
 
-function stateOfRows(rows: readonly StateRow[]): WorldState {
-  const state = Object.fromEntries(
-    LOGGED_COLLECTIONS.map((name): [string, unknown[]] => [name, []]),
-  );
-  for (const { collection, record } of rows) state[collection]?.push(record);
-  return state as unknown as WorldState;
-}
-
 // ------------------------------------------------------------------ Writing
 
 const rowsOf = (state: WorldState): (StateRow & { key: string })[] =>
@@ -192,7 +185,7 @@ const rowsOf = (state: WorldState): (StateRow & { key: string })[] =>
     })),
   );
 
-function putState(
+export function putState(
   store: IDBObjectStore,
   state: WorldState,
   ...prefix: IDBValidKey[]
@@ -246,10 +239,10 @@ export const openSynced =
     const meta = tx.objectStore(META);
     const held = tx.objectStore(STATE).get("state");
     const log = meta.get("log");
-    const refs = tx.objectStore(REVISIONS).get("refs");
+    const active = askActive(tx);
     const live = readState(tx);
-    whenAll([held, log, refs, ...live.requests], abort, () => {
-      const { device: was, last, version } = placeOf(log.result, refs.result);
+    whenAll([held, log, active.request, ...live.requests], abort, () => {
+      const { device: was, last, version } = placeOf(log.result, active.read());
       if (
         held.result !== undefined ||
         last !== 1 ||

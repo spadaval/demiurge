@@ -130,7 +130,7 @@ export interface Written {
   readonly removedRecords: readonly string[];
 }
 
-const NOTHING_WRITTEN: Written = {
+export const NOTHING_WRITTEN: Written = {
   removedRecords: [],
   documents: [],
   annotations: [],
@@ -152,6 +152,12 @@ export interface UndoHooks {
 
 /** The change that takes `change` back for the `nth` time. */
 const undoId = (change: string, nth: number) => `undo/${nth}/${change}`;
+
+/** Names a change that takes the whole world to a moment (`world.ts`). */
+export const wholeId = (id: string) => `world/${id}`;
+/** Whether a change is one of those, or the undoing of one. */
+export const isWhole = (change: string) =>
+  /^(undo\/\d+\/)*world\//.test(change);
 
 /** Whether a change is taken back now, and by which change. */
 export interface UndoState {
@@ -218,7 +224,7 @@ export function loadStayed(
 // ------------------------------------------------------------------ The world
 
 /** What a decision is made against, read in the queue that then writes. */
-interface World {
+export interface World {
   readonly records: ReadonlyMap<RecordName, unknown>;
   readonly story: ReadonlyMap<string, StoredStoryRecord>;
   readonly trashed: ReadonlySet<string>;
@@ -250,17 +256,19 @@ interface Place {
 }
 
 /** Runs `work`, whose awaited `Err`s are thrown as `Halt`. */
-class Halt<E> {
+export class Halt<E> {
   constructor(readonly error: E) {}
 }
-const take = async <T, E>(read: PromiseLike<Result<T, E>>): Promise<T> => {
+export const take = async <T, E>(
+  read: PromiseLike<Result<T, E>>,
+): Promise<T> => {
   return takeNow(await read);
 };
-const takeNow = <T, E>(result: Result<T, E>): T => {
+export const takeNow = <T, E>(result: Result<T, E>): T => {
   if (result.isErr()) throw new Halt(result.error);
   return result.value;
 };
-const run = <T>(work: () => Promise<T>): ResultAsync<T, UndoError> =>
+export const run = <T>(work: () => Promise<T>): ResultAsync<T, UndoError> =>
   ResultAsync.fromPromise(work(), (cause) =>
     cause instanceof Halt
       ? (cause.error as UndoError)
@@ -268,7 +276,7 @@ const run = <T>(work: () => Promise<T>): ResultAsync<T, UndoError> =>
   );
 
 /** The ID of the record a Trash marker hides; a draft has no record. */
-const trashedRecord = (target: TrashTarget) =>
+export const trashedRecord = (target: TrashTarget) =>
   target.kind === "document"
     ? `document/${target.id}`
     : storyRecordId(target.kind, target.id);
@@ -380,7 +388,7 @@ function isEmptyPassages(record: AnnotationRecord): boolean {
   );
 }
 
-function readable({ collection, next }: RecordPlan): boolean {
+export function readable({ collection, next }: RecordPlan): boolean {
   if (next === undefined) return true;
   if (collection === "documents")
     return validateDocument((next as StoredDocument).content).isOk();
@@ -545,8 +553,12 @@ function unreadable(plan: UndoPlan, world: World): Holds {
   return new Map(left.map((name) => [name, "unreadable"] as const));
 }
 
-/** Records to leave as they are, for this plan to be one the app can read. */
-function holdBack(plan: UndoPlan, world: World): Holds {
+/**
+ * Records to leave as they are, for this plan to be one the app can read.
+ * `whole` is for a change that took the whole world to a moment, Trash and
+ * all: writing in Trash goes back with the rest.
+ */
+function holdBack(plan: UndoPlan, world: World, whole = false): Holds {
   const broken: Holds = new Map();
   for (const [name, record] of plan.records)
     if (record.next !== record.current && !readable(record))
@@ -556,6 +568,7 @@ function holdBack(plan: UndoPlan, world: World): Holds {
   if (used.size > 0) return used;
   const unread = unreadable(plan, world);
   if (unread.size > 0) return unread;
+  if (whole) return new Map();
   const story = readStory(candidateStory(plan, world));
   if (story.isErr()) return new Map();
   const trashed = trashedDocuments(story.value);
@@ -745,7 +758,7 @@ const recordWrites: {
   },
 };
 
-async function writesOf(
+export async function writesOf(
   plan: UndoPlan,
   world: World,
   now: number,
@@ -814,7 +827,7 @@ export const reached = ({ documents, annotations, closed }: Written) =>
   ]);
 
 /** Lets the hooks refuse; resolves with nothing written if they do. */
-function permit(written: Written, hooks: UndoHooks): void {
+export function permit(written: Written, hooks: UndoHooks): void {
   const { held } = hooks;
   const missing =
     held === undefined
@@ -827,7 +840,7 @@ function permit(written: Written, hooks: UndoHooks): void {
 }
 
 /** Runs `attempt` in the queue of every store whose records may change. */
-function inQueues<T>(
+export function inQueues<T>(
   storage: StorageAdapter,
   collections: ReadonlySet<LoggedCollectionName>,
   attempt: (current: StorageAdapter) => ResultAsync<T, UndoError>,
@@ -865,7 +878,7 @@ const placesOf = (entries: readonly HistoryEntry[]) =>
   );
 
 /** A segment nobody is writing into, and a document with a line to write on. */
-function settled(plan: UndoPlan, blankId: string): UndoPlan {
+export function settled(plan: UndoPlan, blankId: string): UndoPlan {
   const records = new Map(plan.records);
   for (const [name, record] of records) {
     if (record.collection !== "documents" || record.next === undefined)
@@ -969,7 +982,7 @@ export function undoChange(
           planUndo(entries, world.records, now, keep, used),
           blankId,
         );
-        const holds = [...holdBack(plan, world)].filter(
+        const holds = [...holdBack(plan, world, isWhole(change))].filter(
           ([name]) => !keep.has(name),
         );
         for (const [name, reason] of holds) keep.set(name, reason);
@@ -1024,7 +1037,7 @@ export function undoChange(
     );
 }
 
-const defaultId = () => crypto.randomUUID();
+export const defaultId = () => crypto.randomUUID();
 
 // ------------------------------------------------------------------ Putting back
 

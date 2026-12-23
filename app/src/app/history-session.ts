@@ -1,22 +1,36 @@
-import type { Ticket } from "~/history/repository";
-import { openRevisionStorage } from "~/storage/indexeddb";
-import type { RevisionStorage } from "~/storage/revisions";
-import type { StorageAdapter } from "~/storage/types";
+import type { StorageAdapter, StorageError } from "~/storage/types";
+import { MAIN, type VersionPlace, versionProblem } from "~/storage/versions";
+import type { UndoError } from "~/undo/undo";
+import { countFromHere, makeMain } from "~/undo/world";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { WriterRole } from "~/workspace/writer-lock";
 import { describeStorageError } from "./environment";
 
+/** The version this page opened. A switch opens another page. */
 export interface HistorySession {
-  store?: RevisionStorage;
-  active: string;
-  name: string;
-  warning?: string;
+  /** Its ID. */
+  readonly active: string;
+  readonly name: string;
+  /** The ID its tabs are kept under (`draftTabs`). */
+  readonly tabs: string;
+  /** What this page did on its way in, or why it couldn't. */
+  readonly notice?: string;
+  readonly warning?: string;
+}
+
+/** What the next page does before anything else opens the world. */
+export interface VersionTicket {
+  /** `main` opens Main and makes it say what the version does. */
+  readonly action: "switch" | "main";
+  readonly id: string;
+  /** Where the log stood when the writer chose. */
+  readonly place: VersionPlace;
 }
 const prefix = "worldcrafter:checkout:";
 
 /** A one-shot handoff, not a writable command encoded in a shared URL.
- * Replacing the page ends all editor sessions before the checkout transaction. */
-export function requestCheckout(ticket: Ticket, worldId: string) {
+ * Replacing the page ends all editor sessions before the versions change. */
+export function requestVersion(ticket: VersionTicket, worldId: string) {
   const nonce = crypto.randomUUID();
   sessionStorage.setItem(prefix + nonce, JSON.stringify({ worldId, ticket }));
   const url = new URL(location.href);
@@ -26,22 +40,79 @@ export function requestCheckout(ticket: Ticket, worldId: string) {
   location.replace(url.href);
 }
 
+/** Why nothing, or only the switch, was done. */
+class Stopped extends Error {
+  constructor(why: string, switched = false) {
+    super(
+      switched
+        ? `This is Main, as it was. ${why}`
+        : `The version wasn't switched. ${why}`,
+    );
+  }
+}
+const problemOf = (error: StorageError | UndoError): string => {
+  switch (error.kind) {
+    case "blocked":
+    case "invalid_story":
+      return error.message;
+    case "refused":
+      return "The story in that version couldn't be read.";
+    case "no_change":
+    case "unheld":
+      return "The version couldn't be read.";
+    default:
+      return versionProblem(error) ?? describeStorageError(error);
+  }
+};
+
+function readTicket(raw: string | null, worldId: string): VersionTicket {
+  const handoff = raw === null ? null : JSON.parse(raw);
+  if (handoff === null)
+    throw new Stopped("Only the tab that asked can switch versions.");
+  // A handoff made before world management could only refer to default.
+  if ((handoff.worldId ?? "default") !== worldId)
+    throw new Stopped("This switch belongs to another world.");
+  const ticket = handoff.ticket as Partial<VersionTicket> | undefined;
+  if (
+    (ticket?.action !== "switch" && ticket?.action !== "main") ||
+    typeof ticket.id !== "string" ||
+    typeof ticket.place !== "object"
+  )
+    throw new Stopped(
+      "Demiurge was updated since you chose this. Open Versions and try again.",
+    );
+  return ticket as VersionTicket;
+}
+
+async function follow(
+  storage: StorageAdapter,
+  { action, id, place }: VersionTicket,
+): Promise<string | undefined> {
+  const opened = await storage.versions.open(
+    action === "main" ? MAIN : id,
+    place,
+  );
+  if (opened.isErr()) throw new Stopped(problemOf(opened.error));
+  if (action === "switch") return undefined;
+  const used = await makeMain(storage, id);
+  if (used.isErr()) throw new Stopped(problemOf(used.error), true);
+  await countFromHere(storage, id);
+  return used.value.outcome === "already"
+    ? "Main says the same as that version already."
+    : "Main now says what that version does. Versions can undo it.";
+}
+
+/**
+ * Reads which version is open, after doing what the page before asked for.
+ * Runs before any editor, agent or service has the world.
+ */
 export async function openHistory(
-  name: string,
   storage: StorageAdapter,
   role: WriterRole,
   worldId = "default",
-  openStore = () => openRevisionStorage({ name, create: false }),
 ): Promise<HistorySession> {
-  const session: HistorySession = { active: "main", name: "Main" };
-  const opened = await openStore();
-  if (opened.isErr())
-    return {
-      ...session,
-      warning: `Could not open version history. ${describeStorageError(opened.error)}`,
-    };
-  const store = opened.value;
-  session.store = store;
+  let warning: string | undefined;
+  let notice: string | undefined;
   const url = new URL(location.href);
   const nonce = url.searchParams.get("checkout");
   if (nonce) {
@@ -50,40 +121,38 @@ export async function openHistory(
     try {
       const raw = sessionStorage.getItem(prefix + nonce);
       sessionStorage.removeItem(prefix + nonce);
-      if (!raw || role !== "writer")
-        throw new Error(
-          "Cannot switch versions without the original tab and the writer lock.",
-        );
-      const { Repository } = await import("~/history/repository");
-      const repo = new Repository(store, storage, {
-        flushAll: async () => {},
-        hasUnsavedChanges: () => false,
-      });
-      const handoff = JSON.parse(raw);
-      // A handoff made before world management could only refer to default.
-      const boundWorld = handoff.worldId ?? "default";
-      if (boundWorld !== worldId)
-        throw new Error("This checkout belongs to another world.");
-      const result = await repo.checkout(handoff.ticket ?? handoff);
-      if (result.isErr()) throw new Error(result.error.message);
-    } catch (e) {
-      session.warning = `Checkout stopped. ${e instanceof Error ? e.message : String(e)}`;
+      const ticket = readTicket(raw, worldId);
+      if (role !== "writer")
+        throw new Stopped("The world is open for writing in another tab.");
+      notice = await follow(storage, ticket);
+    } catch (cause) {
+      warning = (cause instanceof Stopped ? cause : new Stopped(String(cause)))
+        .message;
     }
   }
-  const state = await store.state();
-  if (state.isErr())
-    session.warning = "Cannot read version history. Reload to reconnect.";
-  else {
-    const { active, drafts } = state.value.catalog;
-    session.active = active;
-    session.name = drafts.find((d) => d.id === active)?.name ?? "Main";
-  }
-  return session;
+  const list = await storage.versions.list();
+  if (list.isErr())
+    return {
+      active: MAIN,
+      name: "Main",
+      tabs: MAIN,
+      warning: `Versions couldn't be read. ${describeStorageError(list.error)}`,
+    };
+  const { active, versions } = list.value;
+  const version = versions.find(({ id }) => id === active);
+  return {
+    active,
+    name: version?.name ?? "Main",
+    // It keeps the tabs it had under the ID from before it was Main.
+    tabs: version?.was?.id ?? active,
+    ...(notice === undefined ? {} : { notice }),
+    ...(warning === undefined ? {} : { warning }),
+  };
 }
 
-/** Each draft reopens its own tabs. Provider settings stay per World. */
-export function draftTabs(store: KeyValueStore, id = "main"): KeyValueStore {
-  if (id === "main") return store;
+/** Each version reopens its own tabs. Provider settings stay per World. */
+export function draftTabs(store: KeyValueStore, id = MAIN): KeyValueStore {
+  if (id === MAIN) return store;
   return {
     getItem: (key) => store.getItem(`${key}:${id}`),
     setItem: (key, value) => store.setItem(`${key}:${id}`, value),

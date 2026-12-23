@@ -39,6 +39,7 @@ import {
   type Wording,
 } from "./document-history";
 import { describeStorageError } from "./environment";
+import { day, span, time } from "./history-time";
 import { useServices, useStore } from "./hooks";
 import { linkedName, useDocumentName } from "./names";
 import { historyTab, tabRoute, topicTab } from "./tab-routes";
@@ -61,25 +62,6 @@ export function DocumentHistoryPage({
 }
 
 // ------------------------------------------------------------------ Shared
-
-const TIME = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const DAY = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const time = (at: number) => TIME.format(at);
-function day(at: number): string {
-  const said = DAY.format(at);
-  const now = new Date();
-  if (said === DAY.format(now)) return "Today";
-  now.setDate(now.getDate() - 1);
-  return said === DAY.format(now) ? "Yesterday" : said;
-}
 
 /** What the page can do with this document, and what it is called. */
 function useSubject(documentId: string) {
@@ -661,8 +643,7 @@ function Rows({
 }
 
 function When({ row: { startedAt, endedAt } }: { row: HistoryRow }) {
-  const [from, to] = [time(startedAt), time(endedAt)];
-  return from === to ? to : `${from} to ${to}`;
+  return span(startedAt, endedAt);
 }
 
 const MARKS: Readonly<Record<Mark, string | null>> = {
@@ -1052,7 +1033,12 @@ function ParagraphHistory({
             {paragraph.earliest && (
               <li>
                 <p className="history-wording-title">
-                  Before that, as recording found it
+                  {paragraph.wordings.length === 0
+                    ? "As this version began"
+                    : "Before that, as this version's history began"}
+                  {paragraph.earliest.behind && (
+                    <span className="history-row-who">AI wording</span>
+                  )}
                 </p>
                 <p className="history-prose">
                   {paragraph.earliest.text || (
@@ -1063,13 +1049,16 @@ function ParagraphHistory({
                   {paragraph.earliest.source && subject.writable && (
                     <PutBack
                       source={paragraph.earliest.source}
-                      label="Put back the wording recording found"
+                      label="Put back the wording it began with"
                     />
                   )}
                   <Copy
-                    label="Copy the wording recording found"
+                    label="Copy the wording it began with"
                     text={paragraph.earliest.text}
                   />
+                  {paragraph.earliest.behind && (
+                    <BehindRequest behind={paragraph.earliest.behind} />
+                  )}
                 </div>
               </li>
             )}

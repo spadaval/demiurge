@@ -43,3 +43,14 @@ request, an agent session, a talk topic, a tree node and a pending AI segment;
 story record made and deleted, an annotation an agent run made and changed, and
 that run's session; "She stays" was opened and edited in between.
 `history-upgrade.test.ts` loads it. Keep it unchanged.
+
+# A world with several recorded versions, from the build before Versions left Git
+
+`world-v12.json` is every store of the world above after the build at
+`56d32263` (`DB_VERSION` 12) opened it and wrote in it. It was made for
+`worldcrafter-0e3x` by running that commit's own storage, story commands and
+Versions code on `world-v11.json`, not by the code that now upgrades it. It is
+open on "She stays", which is proposed and has an edit since its last
+checkpoint. The log has also met Main and "The lamp goes out", which is
+archived. It never met "Untouched", which only Git holds.
+`versions-upgrade.test.ts` loads it. Keep it unchanged.

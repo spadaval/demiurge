@@ -108,12 +108,11 @@ takes only the new destination's writer lease. Old `?import` links and removed
 source identities follow the same path. Cancelling or invalid input allocates
 nothing. The source address is only a return address; it cannot select an import
 destination. The empty-store restore transaction remains a collision defense.
-There is no in-place import or merge. JSON includes document snapshots but no
-Git objects, checkpoints, branches, registry metadata, tabs or provider settings.
-The copy starts independent Git history when opened; it cannot attach the source's
-history. Structural validation does not interpret content trees or story data;
-their owning modules still check them on load. Git bundle import continues to
-add drafts without replacing Main.
+There is no in-place import or merge. A JSON file never has registry metadata,
+tabs or provider settings. One exported with history brings every version of the
+world (`history.md`); any other starts a history of its own.
+Structural validation does not interpret content trees or story data;
+their owning modules still check them on load.
 
 World departures use the app update controller's live guards before and after
 flushing the workspace, including tracked article drafts. Any failed save or

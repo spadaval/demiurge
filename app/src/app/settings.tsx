@@ -204,6 +204,7 @@ function WorldFileSettings() {
   const { worldFile, appUpdate } = useServices();
   const navigation = useStore(appUpdate.state);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState(true);
   const [outcome, setOutcome] = useState<
     { kind: "done"; text: string } | { kind: "problem"; text: string } | null
   >(null);
@@ -211,7 +212,7 @@ function WorldFileSettings() {
   const exportWorld = async () => {
     setBusy(true);
     setOutcome(null);
-    const exported = await worldFile.export();
+    const exported = await worldFile.export({ history });
     setBusy(false);
     if (exported.isErr()) {
       setOutcome({
@@ -228,18 +229,31 @@ function WorldFileSettings() {
     <div className="settings">
       <h2>World File</h2>
       <p className="settings-lede">
-        Export your writing, world records and document snapshots as one JSON
-        backup. Import lets you review the file and name a copy, then creates a
-        new world. Existing worlds stay intact.
+        Export everything in this world as one JSON backup. Import lets you
+        review the file and name a copy, then creates a new world. Existing
+        worlds stay intact.
       </p>
       <p className="settings-lede">
-        JSON does not include Git checkpoints or versions. An imported copy
-        starts its own Git history. Provider connections and credentials are
-        excluded.
+        Provider connections and keys are never in the file.
       </p>
       <p className="settings-lede">
         For a readable Markdown copy of scene prose, use Download manuscript on
         World home.
+      </p>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={history}
+          disabled={busy}
+          onChange={(event) => setHistory(event.target.checked)}
+          aria-describedby="export-history-note"
+        />
+        <span>Include the history of every version</span>
+      </label>
+      <p className="settings-lede" id="export-history-note">
+        {history
+          ? "The history can hold text you have deleted. Leave it out of a file you mean to share."
+          : "Without it the file holds only the version that is open, and a world made from it starts a history of its own."}
       </p>
       <div className="settings-actions settings-file-actions">
         <button

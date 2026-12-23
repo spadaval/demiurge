@@ -17,6 +17,7 @@ import {
   type Undone,
   undoChange,
 } from "./undo";
+import { makeMain, restoreWorld, type WorldMoment } from "./world";
 
 export interface OpenUndoOptions extends Pick<UndoHooks, "beforeCommit"> {
   /** A reason these documents can't be written now, if there is one. */
@@ -68,6 +69,30 @@ export function restoreInWorkspace(
 ): ResultAsync<Undone, OpenUndoError> {
   return write(workspace, new Set([moment.document]), options, (hooks) =>
     restoreMoment(storage, moment, hooks),
+  );
+}
+
+/** `restoreWorld`, with every open document saved first and shown after. */
+export function restoreWorldInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  moment: WorldMoment,
+  options: OpenUndoOptions = {},
+): ResultAsync<Undone, OpenUndoError> {
+  return write(workspace, workspace.loaded.get(), options, (hooks) =>
+    restoreWorld(storage, moment, hooks),
+  );
+}
+
+/** `makeMain`, the same way, while Main is open. */
+export function makeMainInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  id: string,
+  options: OpenUndoOptions = {},
+): ResultAsync<Undone, OpenUndoError> {
+  return write(workspace, workspace.loaded.get(), options, (hooks) =>
+    makeMain(storage, id, hooks),
   );
 }
 

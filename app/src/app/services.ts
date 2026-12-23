@@ -161,6 +161,9 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
+  /** The version storage has open, which another tab may have changed. */
+  const openVersion = () =>
+    bible.storage.sync.place().map(({ version }): string | null => version);
   const writing = createWriting({
     metadata: createWritingMetadata({
       titleDrafts,
@@ -186,13 +189,8 @@ export async function createAppServices(
         );
     },
     version: input.history?.active ?? "main",
-    ...(input.history?.store
-      ? {
-          currentVersion: async () => {
-            const result = await input.history?.store?.state();
-            return result?.isOk() ? result.value.catalog.active : null;
-          },
-        }
+    ...(input.history
+      ? { currentVersion: () => openVersion().unwrapOr(null) }
       : {}),
   });
   await writing.refresh();
@@ -253,16 +251,15 @@ export async function createAppServices(
     hasUnsavedChanges: () => workspace.hasUnsavedChanges(),
   });
   const reviewWork = createReviewWork();
-  const revisionStore = input.history?.store;
   const reviews = createStoryReviews({
     storage: bible.storage,
     work: reviewWork,
     readOnly: workspace.readOnly,
     scope: () => `${workspace.worldId}:${input.history?.active ?? "main"}`,
-    ...(revisionStore
+    ...(input.history
       ? {
           version: () =>
-            revisionStore.state().map((state) => state.catalog.active),
+            bible.storage.sync.place().map(({ version }) => version),
         }
       : {}),
     active: () =>

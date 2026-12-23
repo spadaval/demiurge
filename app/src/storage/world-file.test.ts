@@ -264,7 +264,7 @@ describe("reading a world file", () => {
   const file = (records: unknown, overrides: Record<string, unknown> = {}) =>
     JSON.stringify({
       format: "demiurge-world",
-      version: WORLD_FILE_VERSION,
+      version: 7,
       records,
       ...overrides,
     });

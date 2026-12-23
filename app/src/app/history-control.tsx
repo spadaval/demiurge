@@ -8,13 +8,12 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { Repository } from "~/history/repository";
-import type { RevisionStorage } from "~/storage/revisions";
+import type { HistorySession } from "./history-session";
 import { type AppServices, useServices } from "./hooks";
-import { generating, inFlightWork, preventDeparture } from "./work-guards";
-import "./history.css";
+import { generating, preventDeparture } from "./work-guards";
+import "./versions.css";
 
-type Dialog = typeof import("./history-dialog").default;
+type Dialog = typeof import("./versions-dialog").default;
 const HistoryContext = createContext<ReactNode>(null);
 
 export { generating };
@@ -27,11 +26,11 @@ export function HistoryControl({ children }: { children: ReactNode }) {
   const services = useServices();
   const history = services.history;
   if (!history) return children;
-  if (!history.store || services.environment.role !== "writer") {
+  if (services.environment.role !== "writer") {
     return (
       <HistoryContext
         value={
-          <p className="history-muted">
+          <p className="versions-muted">
             <GitBranch size={15} aria-hidden="true" /> Versions · {history.name}{" "}
             · {history.warning ?? "Versions need a writer lock"}
           </p>
@@ -41,16 +40,7 @@ export function HistoryControl({ children }: { children: ReactNode }) {
       </HistoryContext>
     );
   }
-  return (
-    <WriterHistory
-      services={services}
-      store={history.store}
-      initial={history.name}
-      warning={history.warning ?? ""}
-    >
-      {children}
-    </WriterHistory>
-  );
+  return <WriterHistory session={history}>{children}</WriterHistory>;
 }
 
 export function HistoryTrigger() {
@@ -58,29 +48,19 @@ export function HistoryTrigger() {
 }
 
 function WriterHistory({
-  services,
-  store,
-  initial,
-  warning,
+  session,
   children,
 }: {
-  services: AppServices;
-  store: RevisionStorage;
-  initial: string;
-  warning: string;
+  session: HistorySession;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const openNow = useRef(open);
-  openNow.current = open;
   const trigger = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
-  const [name, setName] = useState(initial);
-  const [problem, setProblem] = useState(warning);
-  // A successful automatic checkpoint must not erase a checkout warning.
-  const [autoProblem, setAutoProblem] = useState("");
-  const [HistoryDialog, setDialog] = useState<Dialog | null>(null);
-  const [repo, setRepo] = useState<Repository | null>(null);
+  const [name, setName] = useState(session.name);
+  const [problem, setProblem] = useState(session.warning ?? "");
+  const [notice, setNotice] = useState(session.notice ?? "");
+  const [VersionsDialog, setDialog] = useState<Dialog | null>(null);
   useEffect(() => {
     if (!open && restoreFocus.current) {
       restoreFocus.current = false;
@@ -93,9 +73,9 @@ function WriterHistory({
     }
   }, [open]);
   useEffect(() => {
-    if (!open || HistoryDialog) return;
+    if (!open || VersionsDialog) return;
     let disposed = false;
-    void import("./history-dialog").then(
+    void import("./versions-dialog").then(
       (loaded) => {
         if (!disposed) setDialog(() => loaded.default);
       },
@@ -109,71 +89,14 @@ function WriterHistory({
     return () => {
       disposed = true;
     };
-  }, [open, HistoryDialog]);
-  useEffect(() => {
-    let disposed = false;
-    let running = false;
-    const repository = import("~/history/repository").then(
-      ({ Repository }) => {
-        const loaded = new Repository(
-          store,
-          services.bible.storage,
-          services.workspace,
-        );
-        if (!disposed) setRepo(loaded);
-        return loaded;
-      },
-      () => {
-        if (!disposed)
-          setProblem("Versions could not load. Reload to try again.");
-        return null;
-      },
-    );
-    const eligible = () =>
-      !disposed &&
-      !openNow.current &&
-      !document.hidden &&
-      !services.workspace.hasUnsavedChanges() &&
-      !inFlightWork(services);
-    // Capture persisted work without interrupting autosave. The dialog pins
-    // its own checkpoint, so its comparisons cannot change underneath it.
-    const tick = async () => {
-      if (running || !eligible()) return;
-      running = true;
-      try {
-        const loaded = await repository;
-        if (!loaded || !eligible()) return;
-        const result = await store.state();
-        if (!eligible()) return;
-        if (result.isErr()) {
-          setAutoProblem("Cannot read checkpoint status. Reload to reconnect.");
-          return;
-        }
-        if (result.value.working === result.value.captured) {
-          setAutoProblem("");
-          return;
-        }
-        const saved = await loaded.checkpoint(undefined, eligible);
-        if (disposed || (saved.isErr() && saved.error.kind === "concurrent"))
-          return;
-        setAutoProblem(saved.isErr() ? saved.error.message : "");
-      } finally {
-        running = false;
-      }
-    };
-    const timer = setInterval(() => void tick(), 60000);
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-    };
-  }, [services, store]);
+  }, [open, VersionsDialog]);
   return (
     <HistoryContext
       value={
-        <div className="history-control">
+        <div className="versions-control">
           <button
             ref={trigger}
-            className="foot-row history-open"
+            className="foot-row versions-open"
             type="button"
             onClick={() => {
               restoreFocus.current = true;
@@ -185,12 +108,13 @@ function WriterHistory({
             <GitBranch size={17} aria-hidden="true" /> Versions{" "}
             <span>{name}</span>
           </button>
-          {(problem || autoProblem) && (
-            <p role="alert" className="history-alert">
-              {problem || autoProblem}
+          {problem && (
+            <p role="alert" className="versions-alert">
+              {problem}
             </p>
           )}
-          {open && (!repo || !HistoryDialog) && (
+          {notice && <output className="versions-output">{notice}</output>}
+          {open && !VersionsDialog && (
             <button
               type="button"
               className="button"
@@ -204,14 +128,13 @@ function WriterHistory({
     >
       {children}
       {open &&
-        repo &&
-        HistoryDialog &&
+        VersionsDialog &&
         createPortal(
-          <HistoryDialog
-            repo={repo}
+          <VersionsDialog
             onName={setName}
             close={() => {
               setProblem("");
+              setNotice("");
               setOpen(false);
             }}
           />,

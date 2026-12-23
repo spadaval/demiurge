@@ -1,65 +1,53 @@
-# World versions
+# History and versions
 
-To try a new ending that changes a character's motives, fork the whole World. To compare two ways of writing one paragraph, use **Outline & versions** in the editor. The readings of that paragraph travel with the World.
+Every save is kept, so a writer can look at the world as it was at any moment, go back to it, or try a different direction beside it. To try a new ending that changes a character's motives, start another version of the whole world. To compare two ways of writing one paragraph, use **Outline & versions** in the editor: those alternatives travel with the world.
 
 ## Working and recovering
 
-1. Open **Versions** in the sidebar’s workspace controls, beside Settings. The check mark identifies the version you are writing in. Selecting another version lets you inspect it while your current work stays open.
-2. Choose **New version** for a copy of the current checkpoint, or **New version** beside an older one. Choose **Switch version** and confirm to reopen the workspace there. Finish generation and save pending edits first. A reload closes unsaved form fields.
-3. Use **Propose to Main** and describe why the change works. The proposal follows later checkpoints on that version. Switch to Main, select the proposal and choose **Compare with current**. Expand a changed record to inspect both versions.
-4. **Adopt proposal** takes the whole version. Demiurge checks that Main still matches the starting point, except for automatic recovery snapshots. It retains both histories as parents. If both sides changed, compare and carry ideas across by hand. No text merge runs.
+1. Open **Versions** in the sidebar, beside Settings. The check marks the version you are writing in. Choosing another one shows it, and your work stays open.
+2. **Changes** lists what was done to that version, by day and by who did it. **Only the agent's** leaves the rest out. Open a change to see what it did and to undo it alone.
+3. **See the world then** shows everything as it was right after that change. From there you can name the moment, compare it with now, start another version from it, or **Restore this moment**.
+4. **New version** starts a version from the world as it is now. **Switch to this version** reopens the workspace on it. Finish generation and save unfinished fields first; the switch is refused until you have.
+5. **Use this version as Main** makes Main say what the version says now. It first says how often Main has changed since the two were last the same.
 
-**Restore** beside a checkpoint copies its contents into a new checkpoint. **Activity → Restore** returns the entire version list, current version and proposal states to an earlier point. This can hide versions created since that point. Later activity remains available, so another restore can bring them back. Archiving a version keeps its contents.
+Restoring a moment and using a version as Main are each one change. **Undo** on its row brings back what was there before, and keeps whatever you have written since. Neither takes away a discussion, a stored request or an agent session, because those are what was said and asked, and text may still name them.
 
-Switching, restoring and adopting change the story, the manuscript and its discussions. They never remove a stored request or an agent session, because those say where text came from. A discussion brought back to an earlier point goes on in a session of its own if the old one has moved past it. A story proposal keeps the state it reached: one already applied can't be applied again in an earlier checkpoint.
+Demiurge merges no text. If you want parts of two versions, compare them and carry the parts over by hand.
 
-A writer tab checks for saved changes every minute while visible, outside Versions and idle from generation. Opening Versions also checkpoints saved changes. **Name checkpoint** records a milestone even if the text is unchanged. Ordinary editor autosave continues between checkpoints. The demo uses temporary storage and has no World versions. Opening Versions requires the browser's exclusive writer lock.
+The demo is kept in memory and has one version. Changing versions needs the browser's writer lock, so a second tab can only read.
 
-## Backups and external editing
+## Backups
 
-Browser storage can be cleared or evicted. Download a copy to another location. **Settings → Export as JSON** saves the current World. **Versions → Export Git bundle** includes all current versions, including archived work, and all history reachable from them. An earlier version might contain material you have since removed. Bundles include prompts, discussions and recovery snapshots. They omit provider settings, API key configuration, open tabs and the local Activity log. Anything typed into a document or prompt is part of the work.
+Browser storage can be cleared or evicted, so keep a copy somewhere else. **Settings → World File → Export as JSON** saves the world with the history of every version, archived ones included. That history can hold text you have since deleted. Turn off **Include the history of every version** for a file you mean to share: it then has only the version that is open. Prompts and discussions are in both. Provider settings, keys and open tabs are in neither.
 
-**Import versions** adds every incoming branch as a new version, including the incoming Main. The existing Main stays in place. Select an imported version and switch to it to resume work. Imports accept complete Git v2 bundles with SHA-1 objects. The browser limits input to 128 MiB, 250,000 packed objects and 1,000 branches. Pack processing and validation run locally in memory. Only use trusted bundles. A Git checksum detects corruption and cannot verify who sent you the file.
+**Import JSON…** always makes a separate world. With history, it has every version, every named moment and every change, and undo works on all of them. Without, it starts a history of its own.
 
-An external editor or coding agent can work from a bundle exported while on Main. With the download saved as `world.bundle`, run
+A file with history has format version 8. A file without one keeps the number its contents need, 3 to 7, so older builds still read it. `app/src/storage/world-file.ts` says what each number means, and `history-file.ts` checks a history before anything is written. The lookup indexes are left out to keep the file small, and a restore works them out again. If a file's log doesn't lead to its records, as in one edited by hand, the records win and the history goes on from them.
 
-```sh
-git clone world.bundle manuscript
-cd manuscript
-git switch -c alternate-ending
-git log --oneline --all
-```
+## Versions
 
-Edit a prose leaf in an existing file under `documents/`. Keep record IDs, block IDs, references and file paths intact. Inspect the changes and send back a complete branch.
+`app/src/storage/versions.ts` has the types and the logic, and `indexeddb-versions.ts` stores them. `storage.versions` is the way in.
 
-```sh
-git diff
-git add documents
-git commit -m "Let the witness return"
-git bundle create --version=2 ../ending.bundle alternate-ending
-```
+**A version is what the log's entries say of it.** Its own record adds only what no entry does: the name, whether it is archived, an old proposal's note, and `base`. `base` is the last entry of Main whose changes the version has, and Main's later changes are counted from there. Main's ID is `main` in every world, and a version's ID never changes.
 
-Use **Import versions** on `ending.bundle`. Demiurge looks for the nearest shared commit in Main’s history when a native Git branch has no draft metadata. Recovery snapshots and checkpoints with unchanged content still allow adoption. If Main has changed since that commit, you can compare both versions and carry over ideas by hand. Every reachable commit must be a valid World. Keep notes, scripts and unrelated files outside this repository. There is no watched directory, remote push or automatic sync.
+**A named moment** is the ID of a change, its version and a `seq`. It copies nothing from the log.
 
-## Storage and concurrency
+**Only the open version's records are in the world's stores.** The rest is rebuilt from the log. The version that was open before is also set aside exactly as it was left, because it can hold changes from another device that this device's log doesn't have.
 
-[Jujutsu's concurrency design](https://docs.jj-vcs.dev/latest/technical/concurrency/) records changes to the repository view separately from the commits themselves. Its [backend glossary](https://docs.jj-vcs.dev/latest/glossary/#backend) identifies Git as the production-ready built-in commit backend. A native content store could share records across versions too. Git objects let ordinary Git and external tools read the same history without reconstructing parentage and file identities on export.
+**Switching** happens on a new page, before any editor or agent has the world. The dialog leaves a one-time ticket in `sessionStorage` that says what to do and where the log stood. Startup spends it under the writer lock (`app/src/app/history-session.ts`). If anything was written in between, nothing is switched and the page says so. Using a version as Main from inside another version opens Main and changes it in the same step.
 
-Demiurge stores the working records, immutable Git objects and an independent operation journal in the same IndexedDB database. Schema version 6 adds two stores. The first checkpoint captures existing records on Main. Each Git tree contains a `world.json` format marker and one directory per populated collection. Each record has a stable filename derived from its key. Forking creates a version pointer. Checkpointing scans the current records and reuses unchanged blobs. There is no Git executable, working directory or Jujutsu process in the web app.
+**Restoring and using a version as Main** are in `app/src/undo/world.ts`:
 
-Each operation records the resulting draft catalog and the previous operation ID. The browser checks both the operation ID and a token changed by every ordinary write in the transaction that publishes the result. A checkout runs at startup under the writer lock, before editors or agents start. A stale request fails without replacing work. This is single-writer concurrency. It does not reconcile two independent operation logs.
+- What the world should be is read from the log in the step that writes, so nothing can be written between the two. Both go through the queues and the single transaction that undo uses, and through `Workspace.writeOutside`, since documents may be open.
+- The change has an ID under `world/`. `undoChange` takes it back part by part like any other, except that text in Trash goes back too, because the change moved whole documents in and out of Trash itself.
+- No passage is left naming a block that isn't in its document. `readingsBack` in `undo/passages.ts` closes a passage with no version in the text, by the rule `passagesLost` applies to an agent's edit. After a restore, the alternatives made since are kept. After Use as Main, Main has the version's.
+- Main gains the version's conversations. One Main lacks is added, and one that only went on in the version goes on in Main. One that went on in both is added beside Main's under the version's name, and a new question there starts a session of its own.
 
-The bundle exposes `refs/heads/main` and `refs/heads/drafts/<id>`. A separate `refs/demiurge/catalog` blob carries draft labels and proposal notes. Ordinary clones only need the branches. Activity can retain objects no longer reachable from the current drafts. There is no automatic pruning yet. Large histories increase storage and export costs.
-
-Story v1 checkpoints and bundles remain readable after the book/chapter migration. Validation and reads never persist migration. A restored working copy writes the v2 marker, membership and container records together on writer preparation or its first successful edit. Container migration alone keeps JSON and checkpoint manifests at v3. See [Durable books and chapters](manuscript-containers.md).
-
-JSON backups and new Git checkpoints use v4 when a Scratchpad owner or its marked document is present. Any Trash marker requires v5, including in a world with a Scratchpad. Earlier apps could otherwise open removed prose through an ordinary document link. The marker, its owner and the full prose travel together. After the last restore the next backup can use v3 or v4 again. A bundle may mix v3, v4 and v5 checkpoints. Each checkout validates records against its own manifest. Existing objects stay unchanged.
-
-A world with story trees needs v7, whatever else it holds. Without them, backups and checkpoints leave the collection out and keep the bytes they had before. See [Story trees](story-trees.md).
+**Worlds from before this.** Versions used to live in Git, inside the browser's storage. Step 13 of the upgrade reads Git's list once and gives a record to each version the log had met: the one that was open, and any switched to since recording began. The other versions, and all checkpoints, are no longer shown, and Versions says so once. If Main was one of those, the version that was open becomes Main. The step deletes nothing. `worldcrafter-mnhn` removes the old data and the code that reads it, in `app/src/history/`; nothing in the app runs that code any more.
 
 ## The change log
 
-Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. The line under an agent's turn shows a change from it and can take it back ([Undoing a change](#undoing-a-change)). It is also the base for paragraph history and versions without Git (mission `worldcrafter-cele`), and until those land it runs beside the checkpoints and snapshots above.
+Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. The line under an agent's turn shows a change from it and can take it back ([Undoing a change](#undoing-a-change)). [Versions](#versions), a document's History and the agent's mark all read it.
 
 The format and the logic both adapters share are in `app/src/storage/change-log.ts`. `indexeddb-history.ts` and `memory-history.ts` store it. Recording happens inside the write's own transaction, so a record and its history land together or not at all.
 
@@ -95,7 +83,7 @@ Entries are in the order that device committed them. Don't compare the `seq` or 
 | Passage beats and alternatives | Each beat, assignment or alternative |
 | Anything else | The whole record |
 
-Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. It notes the Git checkpoint and the newest snapshot of that moment. A **checkout** records what the writer did in Versions, and its label says which: `switchVersion`, `restoreVersion`, `adoptVersion`, or `restoreActivity` for an Activity entry.
+Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. A version started by the writer begins with one too. A **checkout** records a switch to a version the log knows, as `switchVersion`. In older logs it can also be `restoreVersion`, `adoptVersion` or `restoreActivity`, from when Versions ran on Git.
 
 Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. Document snapshots are not recorded, and neither is a write that changes nothing.
 
@@ -140,9 +128,9 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 
 ### The agent's mark
 
-A paragraph an agent last wrote has a mark beside it (decision 11 of mission `worldcrafter-cele`; "The Agent's Mark" in `DESIGN.md`). Nothing in the document says so. `app/src/undo/agent-marks.ts` works it out from the log: for each block, every change an agent's run made and what the block said after it. The mark shows while the block says what one of them left, and leads to the newest that did. So it goes when the writer edits the paragraph or the change is undone, and comes back with a redo.
+A paragraph an agent last wrote has a mark beside it (decision 11 of mission `worldcrafter-cele`; "The Agent's Mark" in `DESIGN.md`). Nothing in the document says so. `app/src/undo/agent-marks.ts` works it out from the log: for each block, every change an agent's run made and what the block said after it. It reads every version's changes, because the log lists a change only in the version it was made in, and a version started later, or Main after using one, has the paragraph too. The mark shows while the block says what one of them left, and leads to the newest that did. So it goes when the writer edits the paragraph or the change is undone, and comes back with a redo.
 
-Dismissing one is a decision of the writer's, so it is stored: an agent record under `agent-marks/<document>/`, naming the document, the block and the change ID. It holds no text, no entry ID and no `seq`, so it still fits if the entry is rewritten or arrives from another device. A later change by an agent to the same block has another change ID, and its mark shows.
+Dismissing one is a decision of the writer's, so it is stored: an agent record under `agent-marks/<document>/`, naming the document, the block and the change ID. It holds no text, no entry ID and no `seq`, so it still fits if the entry is rewritten or arrives from another device. Agent records belong to the whole world, so a dismissal holds in every version, after a restore, and in a world made from a file with history. A later change by an agent to the same block has another change ID, and its mark shows.
 
 ### A document's history
 
@@ -152,7 +140,7 @@ Dismissing one is a decision of the writer's, so it is stored: an agent record u
 - **A scene or an article goes by its record's name.** The document's own title is left over from when it was made, so neither the text of a moment nor a row's detail mentions it. Only a loose document has its title in its history. `linkedName` finds the record, also in Trash, and for a document that is gone the deletion itself says whether its scene or article went with it.
 - **Marks are the change's own.** The text is `recordAt` of the change's last entry. What it is compared with is each part's `before`, not the text one entry earlier, so what someone else wrote in the middle of an agent's run isn't shown as the run's.
 - **A paragraph is its block ID.** Its wordings are the entries that wrote `block:<id>`, so they go on through a split, a join, a move and out of an AI segment. A paragraph that got a new ID starts a new history.
-- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to names its own request; one from before versions did leads to the change that made it. A wording that comes back is still the one the request wrote.
+- **The request behind a wording** is the change's `why`, or for an agent's run its turn. A version of a passage the writer switched to names its own request; one from before versions did leads to the change that made it. A wording that comes back is still the one the request wrote. The other versions are searched too, because a version started later, and Main after using one, has the words but not the change that wrote them.
 - **Deleted documents** are found by reading the changes that aren't typing. Trash does it after showing its rows.
 
 `restoreMoment` in `undo.ts` takes a document or one paragraph back to a moment, through the same queues, checks and single write as undo and `putBack`:
@@ -187,9 +175,9 @@ Never call it from inside the story queue: saving a session waits in that queue.
 |---|---|
 | Change log | 118 MB |
 | Document snapshots | 69 MB |
-| Git objects and the operation journal | 245 MB |
+| Git objects and the operation journal, until `worldcrafter-0e3x` | 245 MB |
 
-So the log takes 37% of the 314 MB that snapshots and Git keep. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
+So the log takes 37% of the 314 MB that snapshots and Git took. Git is no longer written, which leaves the log and the snapshots. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
 
 | Saving a scene, median | Before the log (`2d6935f1`) | With it |
 |---|---|---|
@@ -197,3 +185,5 @@ So the log takes 37% of the 314 MB that snapshots and Git keep. These are the by
 | 10,000 words | 0.7 ms | 2.1 ms |
 
 Figures from 2026-12-22, on a 12-core Linux desktop.
+
+With 5,000 changes over a year to 100 scenes of 40 paragraphs, `bun run check:versions` measured 103 ms to open Versions, 110 ms to narrow it to the agent's changes, 55 ms to show an old moment and 142 ms to make a backup with history, of 6.7 MB. That was on 2026-12-23, on the same desktop.

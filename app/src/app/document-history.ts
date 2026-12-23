@@ -31,7 +31,12 @@ import { branchesAnnotationId } from "./passages-model";
 
 type Read = Pick<
   StorageAdapter,
-  "history" | "annotations" | "documents" | "agentRecords" | "requests"
+  | "history"
+  | "versions"
+  | "annotations"
+  | "documents"
+  | "agentRecords"
+  | "requests"
 >;
 
 /** How many changes one page of a history reads. */
@@ -111,6 +116,9 @@ const COMMANDS: Readonly<Record<string, string>> = {
   restoreVersion: "Restored a checkpoint of the world",
   adoptVersion: "Adopted a version of the world",
   restoreActivity: "Restored an earlier state of the world",
+  createVersion: "Started a version of the world",
+  restoreWorld: "Took the world back to an earlier moment",
+  useAsMain: "Used another version as Main",
 };
 
 /**
@@ -985,10 +993,14 @@ export interface Paragraph {
   /** What it says now; null when it isn't in the document. */
   readonly text: string | null;
   readonly wordings: readonly Wording[];
-  /** What it said before the first change the log has of it. */
+  /**
+   * What it said before the first change this version has of it. One that has
+   * none is only here to say what a model was asked for it.
+   */
   readonly earliest: {
     readonly text: string;
     readonly source: Source | null;
+    readonly behind: Behind | null;
   } | null;
   /** Pass as `pages` to read further back; null when this is all. */
   readonly more: number | null;
@@ -1001,6 +1013,52 @@ interface Run {
   readonly entries: HistoryEntry[];
   readonly before: JsonValue | undefined;
   readonly after: JsonValue | undefined;
+}
+
+/**
+ * What a model was asked for each thing a paragraph said in other versions.
+ * A version started later, and Main once it uses one, has the words and not
+ * the change that wrote them.
+ */
+async function writtenElsewhere(
+  storage: Read,
+  document: string,
+  block: string,
+): Promise<ReadonlyMap<string, Behind>> {
+  const { active, versions } = await take(storage.versions.list());
+  const wrote = new Map<string, Behind>();
+  for (const { id: version } of versions) {
+    if (version === active) continue;
+    let next: number | null = null;
+    do {
+      const page: HistoryPage = await take(
+        storage.history.changes({
+          version,
+          document,
+          block,
+          limit: HISTORY_PAGE,
+          ...(next === null ? {} : { before: next }),
+        }),
+      );
+      for (const change of page.changes)
+        for (const entry of await entriesOf(storage, document, change))
+          for (const { collection, parts } of entry.records)
+            for (const { part, after } of parts) {
+              if (collection !== "documents" || part !== `block:${block}`)
+                continue;
+              const behind =
+                after === undefined
+                  ? null
+                  : (behindChange(change) ??
+                    (await switchedTo(storage, document, block, entry)));
+              if (behind && after !== undefined)
+                wrote.set(blockText(after), behind);
+            }
+      next = page.next;
+    } while (next !== null);
+  }
+  wrote.delete("");
+  return wrote;
 }
 
 /**
@@ -1081,7 +1139,7 @@ export const loadParagraph = (
       !samePart(now ?? undefined, value);
     const wordings: Wording[] = [];
     // Oldest first, so words that come back know what wrote them.
-    const wrote = new Map<string, Behind>();
+    const wrote = new Map(await writtenElsewhere(storage, document, block));
     for (const run of [...runs].reverse()) {
       const { change, entries, before, after } = run;
       if (samePart(before, after)) continue;
@@ -1131,23 +1189,28 @@ export const loadParagraph = (
       });
     }
     const oldest = runs.at(-1);
+    const text = now === null || now === undefined ? null : blockText(now);
+    const unchanged = (text !== null && wrote.get(text)) || null;
     return {
-      text: now === null || now === undefined ? null : blockText(now),
+      text,
       wordings: wordings.reverse(),
       earliest:
-        next !== null || oldest?.before === undefined
-          ? null
-          : {
-              text: blockText(oldest.before),
-              source: canPutBack(oldest.before)
-                ? {
-                    kind: "before",
-                    change: oldest.change.id,
-                    document,
-                    block,
-                  }
-                : null,
-            },
+        next === null && oldest === undefined && text !== null && unchanged
+          ? { text, source: null, behind: unchanged }
+          : next !== null || oldest?.before === undefined
+            ? null
+            : {
+                text: blockText(oldest.before),
+                behind: wrote.get(blockText(oldest.before)) ?? null,
+                source: canPutBack(oldest.before)
+                  ? {
+                      kind: "before",
+                      change: oldest.change.id,
+                      document,
+                      block,
+                    }
+                  : null,
+              },
       more: next === null ? null : pages + 1,
     };
   });
@@ -1180,12 +1243,13 @@ export async function loadBehind(
       : undefined;
     return turn ? ok({ kind: "turn", turn }) : err(MISSING);
   }
-  const made = await reading(async () => {
+  const madeIn = async (version: string): Promise<string | null> => {
     const part = `version:${behind.branch}/${behind.alternative}`;
     let next: number | null = null;
     do {
       const page: HistoryPage = await take(
         storage.history.changes({
+          version,
           document: behind.document,
           ...(next === null ? {} : { before: next }),
         }),
@@ -1210,6 +1274,14 @@ export async function loadBehind(
       }
       next = page.next;
     } while (next !== null);
+    return null;
+  };
+  const made = await reading(async () => {
+    const { versions } = await take(storage.versions.list());
+    for (const { id } of versions) {
+      const request = await madeIn(id);
+      if (request !== null) return request;
+    }
     return null;
   });
   return made.isOk() && made.value !== null

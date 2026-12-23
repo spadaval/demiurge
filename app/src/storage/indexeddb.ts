@@ -1,8 +1,11 @@
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import {
+  APP_ORIGIN,
   type ChangeOrigin,
+  LOGGED_COLLECTIONS,
   newChangeId,
   STORY_IDENTITY_PREFIX,
+  type WorldState,
 } from "./change-log";
 import {
   createHistory,
@@ -37,6 +40,19 @@ import {
   type WriteRecord,
   writeSync,
 } from "./indexeddb-sync";
+import {
+  changeVersion,
+  createVersion,
+  createVersions,
+  dismissDropped,
+  nameMoment,
+  openVersion,
+  readArchive,
+  readVersion,
+  readVersions,
+  restoreArchive,
+  unnameMoment,
+} from "./indexeddb-versions";
 import {
   batchContext,
   type FailureContext,
@@ -77,6 +93,8 @@ import {
   type WritingRecords,
 } from "./types";
 
+import type { WorldHistory } from "./versions";
+
 /**
  * Bump when the stores or indexes change, and add a step to `upgrade` that
  * moves version N-1 data forward. Never edit an existing step.
@@ -94,8 +112,11 @@ import {
  * 11: the change log (`indexeddb-history.ts`), which starts from what the
  * world holds. Earlier builds would write without recording it.
  * 12: what sync keeps (`indexeddb-sync.ts`), empty until a world syncs.
+ * 13: same stores. The versions of the world move from Git's list to the
+ * change log (`indexeddb-versions.ts`). Earlier builds would look for the
+ * open version in the wrong place.
  */
-export const DB_VERSION = 12;
+export const DB_VERSION = 13;
 const OBJECTS = "gitObjects";
 
 const DOCUMENT_INDEX = "byDocument";
@@ -247,11 +268,17 @@ export function upgrade(
       "treeId",
     );
   }
+  // The versions are read from what the log's own step leaves, which it is
+  // still writing when this function returns.
+  const versions = () => {
+    if (!step(13) || !transaction) return;
+    createVersions(transaction, () => transaction.abort());
+  };
   if (step(11)) {
     if (!transaction)
       throw Error("The change log requires the upgrade transaction");
-    createHistory(db, transaction, oldVersion === 0, device);
-  }
+    createHistory(db, transaction, oldVersion === 0, device, versions);
+  } else versions();
   if (step(12)) createSync(db);
 }
 
@@ -542,6 +569,86 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         cause instanceof SyncMoved
           ? { kind: "sync_moved" }
           : failure({ operation: "save" }, cause),
+    );
+  }
+
+  /** Every record of the world, and what `read` reads, in one step. */
+  function dumpWith<T>(
+    read: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<{ records: WorldRecords; also: T }, StorageError> {
+    return runIn(
+      { operation: "list" },
+      [...COLLECTION_NAMES, SNAPSHOT_CONTENT, ...HISTORY_STORES],
+      "readonly",
+      (tx, abort) => {
+        const all = (store: StoreName) => tx.objectStore(store).getAll();
+        const requests = {
+          documents: all("documents"),
+          worldEntries: all("worldEntries"),
+          annotations: all("annotations"),
+          requests: all("requests"),
+          snapshots: all("snapshots"),
+          snapshotContent: all(SNAPSHOT_CONTENT),
+          outlines: all("outlines"),
+          timelines: all("timelines"),
+          storyRecords: all("storyRecords"),
+          agentRecords: all("agentRecords"),
+          talkRecords: all("talkRecords"),
+          treeRecords: all("treeRecords"),
+        };
+        const also = read(tx, abort);
+        return () => {
+          const read = <T>(request: IDBRequest) => request.result as T[];
+          // Annotated, not asserted, so a collection left out fails the
+          // type check. The order is the order of keys in the world file.
+          const records: Omit<WorldRecords, "snapshots"> = {
+            documents: read(requests.documents),
+            worldEntries: read(requests.worldEntries),
+            annotations: read(requests.annotations),
+            requests: read(requests.requests),
+            outlines: read(requests.outlines),
+            timelines: read(requests.timelines),
+            storyRecords: read(requests.storyRecords),
+            agentRecords: read(requests.agentRecords),
+            talkRecords: read(requests.talkRecords),
+            treeRecords: read(requests.treeRecords),
+          };
+          return {
+            records,
+            infos: read<SnapshotInfo>(requests.snapshots),
+            contents: read<SnapshotContentRecord>(requests.snapshotContent),
+            also: also(),
+          };
+        };
+      },
+    ).andThen(({ records, infos, contents, also }) => {
+      const byId = new Map(contents.map((record) => [record.id, record]));
+      const snapshots: Snapshot[] = [];
+      for (const info of infos) {
+        const record = byId.get(info.id);
+        if (record === undefined) {
+          return errAsync(
+            failure(
+              { operation: "list", collection: "snapshots", id: info.id },
+              new Error("snapshot metadata exists but its content is missing"),
+            ),
+          );
+        }
+        snapshots.push({ ...info, content: record.content });
+      }
+      return okAsync({ records: { ...records, snapshots }, also });
+    });
+  }
+
+  /** One write of Versions', which adds to the log what it has to say. */
+  function writeVersions<T>(
+    write: (tx: IDBTransaction, abort: (cause: unknown) => void) => () => T,
+  ): ResultAsync<T, StorageError> {
+    return runIn(
+      { operation: "save" },
+      [...LOGGED_COLLECTIONS, TOMBSTONES, ...HISTORY_STORES],
+      "readwrite",
+      write,
     );
   }
 
@@ -884,69 +991,7 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
         },
       );
     },
-    dump: () =>
-      runIn(
-        { operation: "list" },
-        [...COLLECTION_NAMES, SNAPSHOT_CONTENT],
-        "readonly",
-        (tx) => {
-          const all = (store: StoreName) => tx.objectStore(store).getAll();
-          const requests = {
-            documents: all("documents"),
-            worldEntries: all("worldEntries"),
-            annotations: all("annotations"),
-            requests: all("requests"),
-            snapshots: all("snapshots"),
-            snapshotContent: all(SNAPSHOT_CONTENT),
-            outlines: all("outlines"),
-            timelines: all("timelines"),
-            storyRecords: all("storyRecords"),
-            agentRecords: all("agentRecords"),
-            talkRecords: all("talkRecords"),
-            treeRecords: all("treeRecords"),
-          };
-          return () => {
-            const read = <T>(request: IDBRequest) => request.result as T[];
-            // Annotated, not asserted, so a collection left out fails the
-            // type check. The order is the order of keys in the world file.
-            const records: Omit<WorldRecords, "snapshots"> = {
-              documents: read(requests.documents),
-              worldEntries: read(requests.worldEntries),
-              annotations: read(requests.annotations),
-              requests: read(requests.requests),
-              outlines: read(requests.outlines),
-              timelines: read(requests.timelines),
-              storyRecords: read(requests.storyRecords),
-              agentRecords: read(requests.agentRecords),
-              talkRecords: read(requests.talkRecords),
-              treeRecords: read(requests.treeRecords),
-            };
-            return {
-              records,
-              infos: read<SnapshotInfo>(requests.snapshots),
-              contents: read<SnapshotContentRecord>(requests.snapshotContent),
-            };
-          };
-        },
-      ).andThen(({ records, infos, contents }) => {
-        const byId = new Map(contents.map((record) => [record.id, record]));
-        const snapshots: Snapshot[] = [];
-        for (const info of infos) {
-          const record = byId.get(info.id);
-          if (record === undefined) {
-            return errAsync(
-              failure(
-                { operation: "list", collection: "snapshots", id: info.id },
-                new Error(
-                  "snapshot metadata exists but its content is missing",
-                ),
-              ),
-            );
-          }
-          snapshots.push({ ...info, content: record.content });
-        }
-        return okAsync<WorldRecords>({ ...records, snapshots });
-      }),
+    dump: () => dumpWith(() => () => null).map(({ records }) => records),
     restore: (records, options = {}, origin) => {
       // Set when the check below finds the store holding records.
       let filled: CollectionName | undefined;
@@ -978,7 +1023,15 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
                 return;
               }
               writeAll(tx, records, existing);
-              recordFile(tx, abort, records, origin);
+              if (options.history)
+                restoreArchive(
+                  tx,
+                  abort,
+                  options.history,
+                  records,
+                  origin ?? APP_ORIGIN,
+                );
+              else recordFile(tx, abort, records, origin);
             } catch (cause) {
               abort(cause);
             }
@@ -1001,6 +1054,28 @@ function createAdapter(db: IDBDatabase): StorageAdapter {
       worldAt: (options = {}) => readHistory(readWorldAt(options)),
       recordAt: (entry, collection, key) =>
         readHistory(readRecordAt(entry, collection, key)),
+    },
+    versions: {
+      list: () => readHistory(readVersions),
+      state: (id) =>
+        runIn(
+          { operation: "list" },
+          [...LOGGED_COLLECTIONS, ...HISTORY_STORES],
+          "readonly",
+          readVersion(id),
+        ),
+      create: (options) => writeVersions(createVersion(options)),
+      edit: (id, change) => writeVersions(changeVersion(id, change)),
+      name: (moment) => writeVersions(nameMoment(moment)),
+      unname: (id) => writeVersions(unnameMoment(id)),
+      dismissDropped: () => writeVersions(dismissDropped),
+      open: (id, expected) =>
+        writeVersions(openVersion(id, expected, installState)),
+      archive: () =>
+        dumpWith<WorldHistory>(readArchive).map(({ records, also }) => ({
+          records,
+          history: also,
+        })),
     },
     sync: {
       state: () => readSync(readSyncState),
@@ -1052,11 +1127,35 @@ function writeAll(
   }
 }
 
+/** The story's identity markers: the agent records a version has its own of. */
+const identities = () =>
+  IDBKeyRange.bound(STORY_IDENTITY_PREFIX, `${STORY_IDENTITY_PREFIX}\uffff`);
+
 /** Every key of `collection`'s that begins with `prefix`, in the tombstones. */
 const tombstonesOf = (collection: SyncedCollectionName, prefix?: string) =>
   prefix === undefined
     ? IDBKeyRange.bound([collection], [collection, []])
     : IDBKeyRange.bound([collection, prefix], [collection, `${prefix}\uffff`]);
+
+/**
+ * Replaces the world's records with `next`, another version's. Stored requests
+ * and agent sessions belong to the world and stay, and so do snapshots.
+ */
+function installState(tx: IDBTransaction, next: WorldState): void {
+  const tombstones = tx.objectStore(TOMBSTONES);
+  for (const name of LOGGED_COLLECTIONS) {
+    if (name === "agentRecords") continue;
+    tx.objectStore(name).clear();
+    tombstones.delete(tombstonesOf(name));
+  }
+  tx.objectStore("agentRecords").delete(identities());
+  tombstones.delete(tombstonesOf("agentRecords", STORY_IDENTITY_PREFIX));
+  const putAll = <Name extends keyof WorldState>(name: Name) => {
+    for (const record of next[name])
+      putLive(tx, name, syncedKey(name, record), record);
+  };
+  for (const name of LOGGED_COLLECTIONS) putAll(name);
+}
 
 /**
  * Replaces the working copy with the checkpoint `next`. Stored requests and
@@ -1078,9 +1177,7 @@ function installCheckout(
   }
   tx.objectStore(SNAPSHOT_CONTENT).clear();
   const agents = tx.objectStore("agentRecords");
-  agents.delete(
-    IDBKeyRange.bound(STORY_IDENTITY_PREFIX, `${STORY_IDENTITY_PREFIX}\uffff`),
-  );
+  agents.delete(identities());
   tombstones.delete(tombstonesOf("agentRecords", STORY_IDENTITY_PREFIX));
   writeAll(tx, { ...next, requests: [], agentRecords: [] }, []);
   const addNew = (name: "requests" | "agentRecords") => {

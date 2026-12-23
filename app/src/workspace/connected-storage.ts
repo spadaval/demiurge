@@ -44,6 +44,14 @@ export function createConnectedStorage(
   ): ResultAsync<T, E | StorageError> =>
     readOnly ? errAsync(refusal) : run(operation);
 
+  const versionWrite = <T>(
+    operation: (storage: StorageAdapter) => ResultAsync<T, StorageError>,
+  ) =>
+    write<T>(
+      { kind: "read_only", operation: "save", collection: "documents" },
+      operation,
+    );
+
   const syncWrite = <T>(
     operation: (
       storage: StorageAdapter,
@@ -202,6 +210,22 @@ export function createConnectedStorage(
       worldAt: (options) => run((storage) => storage.history.worldAt(options)),
       recordAt: (entry, collection, key) =>
         run((storage) => storage.history.recordAt(entry, collection, key)),
+    },
+    versions: {
+      list: () => run((storage) => storage.versions.list()),
+      state: (id) => run((storage) => storage.versions.state(id)),
+      create: (options) =>
+        versionWrite((storage) => storage.versions.create(options)),
+      edit: (id, change) =>
+        versionWrite((storage) => storage.versions.edit(id, change)),
+      name: (moment) =>
+        versionWrite((storage) => storage.versions.name(moment)),
+      unname: (id) => versionWrite((storage) => storage.versions.unname(id)),
+      dismissDropped: () =>
+        versionWrite((storage) => storage.versions.dismissDropped()),
+      open: (id, expected) =>
+        versionWrite((storage) => storage.versions.open(id, expected)),
+      archive: () => run((storage) => storage.versions.archive()),
     },
     sync: {
       state: () => run((storage) => storage.sync.state()),
