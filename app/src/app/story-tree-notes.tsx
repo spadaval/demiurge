@@ -1,7 +1,7 @@
 /**
  * What needs the writer in a story tree (DESIGN.md, Story trees): writing two
  * devices left for one record, and branches recovered from a gap. Also how a
- * piece's text is set, which these notes and the page share.
+ * page's text is set, which these notes and the page share.
  */
 
 import { type ReactNode, useMemo, useState } from "react";
@@ -105,7 +105,7 @@ export function TreeCopy({
           Two devices named “
           {node
             ? nodeName({ direction: node.direction, text: node.text })
-            : "a piece no longer here"}
+            : "a page no longer here"}
           ” at the same time: here “{mine}”, there “{theirs}”.
         </p>
       </Choice>
@@ -123,7 +123,7 @@ export function TreeCopy({
       otherLabel="Put it back"
     >
       <p>
-        Another device deleted this piece while it was being edited here. The
+        Another device deleted this page while it was being edited here. The
         edit is kept:
       </p>
       {direction && <p className="tree-asked">{direction}</p>}
@@ -191,6 +191,6 @@ export function whyRecovered(tree: StoryTree, node: TreeNode): string {
   return tree.problems.some(
     (problem) => problem.kind === "cycle" && problem.nodes.includes(node.id),
   )
-    ? "Recovered branch. Its pieces each said they continued from another of them, in a circle, so it starts at the oldest one. Nothing is lost."
+    ? "Recovered branch. Its pages each said they continued from another of them, in a circle, so it starts at the oldest one. Nothing is lost."
     : "Recovered branch. The part it continued from hasn’t reached this device, so it starts here. It goes back to its place if that part arrives.";
 }

@@ -17,8 +17,8 @@ import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
 import { recordedAs } from "~/storage/origin";
 import type { StorageAdapter } from "~/storage/types";
 import {
+  branchesFrom,
   branchSizes,
-  GO_ON,
   newestNode,
   nextTo,
   nodeCount,
@@ -29,12 +29,15 @@ import {
 } from "~/trees/path";
 import { branchOf, type StoryTree, type StoryTrees } from "~/trees/records";
 import {
+  buildIdeasRequest,
   buildTreeRequest,
   DEFAULT_TREE_PROMPT,
+  readIdeas,
   readTreeRequest,
   type StoredTreeRequest,
   storeTreeRequest,
   type TreeRequest,
+  type TreeRequestError,
   treeRequestId,
 } from "~/trees/request";
 import {
@@ -56,11 +59,17 @@ export type TreesState =
   | { readonly kind: "ready"; readonly trees: StoryTrees }
   | { readonly kind: "error"; readonly message: string };
 
-/** What the writer is typing to go on from where they are. */
-export interface TreeDraft {
-  readonly text: string;
-  /** It is the piece itself, and not what the model is asked for. */
-  readonly own: boolean;
+/**
+ * What the Brainstorm model offers to happen next. Only this page of this tab
+ * has them: they are never stored, and go when the writer leaves the page or
+ * asks for others. Keeping one makes it an idea like the writer's own.
+ */
+export interface Suggestions {
+  /** The page they would follow; null for a start. */
+  readonly place: string | null;
+  readonly state: "asking" | "ready" | "failed";
+  readonly ideas: readonly string[];
+  readonly problem: string | null;
 }
 
 /** A node the model is writing, or was. A finished one has none. */
@@ -98,8 +107,8 @@ export interface AskAgain {
 export interface TreeNotice {
   readonly kind: "error" | "info";
   readonly text: string;
-  /** The writer needs to choose a model first. */
-  readonly settings?: boolean;
+  /** The section of Settings where the writer can put it right. */
+  readonly settings?: "writing" | "ideas";
   /** What it tells of is the last change, which Undo takes back. */
   readonly undo?: boolean;
 }
@@ -131,8 +140,6 @@ const EDIT_UNSAVED: TreeNotice = {
   kind: "info",
   text: "Your edit isn't saved yet. Save it again first.",
 };
-
-export const EMPTY_DRAFT: TreeDraft = { text: "", own: false };
 
 export interface AppTrees {
   readonly readOnly: boolean;
@@ -177,20 +184,27 @@ export interface AppTrees {
     wanted: RecordWriting,
   ): Promise<string | null>;
 
-  readonly drafts: Store<ReadonlyMap<string, TreeDraft>>;
-  setDraft(tree: string, draft: TreeDraft): void;
-  /**
-   * Asks the model for what the draft says, after the current node. With
-   * nothing typed it asks it to go on.
-   */
-  send(tree: string): Promise<void>;
-  /** Adds the draft's own text as a node, without a model. */
-  addOwn(tree: string): Promise<void>;
+  /** The idea being typed in each tree. */
+  readonly drafts: Store<ReadonlyMap<string, string>>;
+  setDraft(tree: string, text: string): void;
+  /** Saves the typed idea after the current page, and stays there. */
+  addIdea(tree: string): Promise<void>;
+  /** Saves the typed idea, and goes to its page as the model writes it. */
+  writeDraft(tree: string): Promise<void>;
+
+  readonly suggestions: Store<ReadonlyMap<string, Suggestions>>;
+  /** Asks for ideas after the current page, in place of any shown now. */
+  suggest(tree: string): Promise<void>;
+  /** Stops asking, keeping the ideas that arrived. */
+  stopSuggesting(tree: string): void;
+  dropSuggestions(tree: string): void;
+  /** Saves one as an idea; with `write`, its page is written at once. */
+  keep(tree: string, idea: string, write?: boolean): Promise<void>;
 
   readonly runs: Store<ReadonlyMap<string, NodeRun>>;
   /**
-   * Asks again for a node, at once. One with no text is written in place; one
-   * with some keeps it, and the new text is a branch beside it.
+   * Writes a node and goes to it. An idea is written in place; one with text
+   * keeps it, and the new text is another version beside it.
    */
   regenerate(tree: string, node: string): Promise<void>;
   /** Nodes whose direction the writer is changing, to ask for it again. */
@@ -221,9 +235,6 @@ export interface AppTrees {
   readonly notices: Store<ReadonlyMap<string, TreeNotice>>;
   dismissNotice(tree: string): void;
 
-  /** The instructions sent with every request, for this world and browser. */
-  readonly prompt: Store<string>;
-  setPrompt(prompt: string): void;
   /** What sending `direction` after the current node would send. */
   preview(tree: StoryTree, direction: string): Result<TreeRequest, string>;
   /** The request that wrote a node; null when none was sent. */
@@ -245,6 +256,8 @@ export interface AppTreesOptions {
   readonly storage: StorageAdapter;
   /** The Writing model. */
   readonly profile: ProfileStore;
+  /** The Brainstorm model. */
+  readonly ideas: ProfileStore;
   readonly keyValue: KeyValueStore;
   readonly worldId: string;
   readonly readOnly: boolean;
@@ -256,12 +269,16 @@ export interface AppTreesOptions {
 // These keep the old product name, as every other key does.
 const placesKey = (worldId: string) => `worldcrafter:${worldId}:tree-places`;
 const foldsKey = (worldId: string) => `worldcrafter:${worldId}:tree-folds`;
-const promptKey = (worldId: string) => `worldcrafter:${worldId}:tree-prompt`;
 
 const NO_MODEL: TreeNotice = {
   kind: "info",
-  text: "Choose a Writing model first. What you typed is kept.",
-  settings: true,
+  text: "Choose a Writing model first. Your ideas are kept.",
+  settings: "writing",
+};
+const NO_IDEAS_MODEL: TreeNotice = {
+  kind: "info",
+  text: "Suggestions come from the Brainstorm model. Choose one first.",
+  settings: "ideas",
 };
 
 export function createAppTrees(options: AppTreesOptions): AppTrees {
@@ -281,7 +298,13 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     ),
   );
   const again = createStore<ReadonlyMap<string, AskAgain>>(new Map());
-  const drafts = createStore<ReadonlyMap<string, TreeDraft>>(new Map());
+  const drafts = createStore<ReadonlyMap<string, string>>(new Map());
+  const suggestions = createStore<ReadonlyMap<string, Suggestions>>(new Map());
+  /** For each tree with suggestions: how to stop them, and those not wanted. */
+  const offers = new Map<
+    string,
+    { readonly abort: AbortController; readonly passed: readonly string[] }
+  >();
   const runs = createStore<ReadonlyMap<string, NodeRun>>(new Map());
   const edits = createStore<ReadonlyMap<string, NodeEdit>>(new Map());
   const notices = createStore<ReadonlyMap<string, TreeNotice>>(new Map());
@@ -297,9 +320,6 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     if (notices.get().get(tree)?.undo) tell(tree, null);
   };
   const editSaves = new Map<string, Promise<void>>();
-  const prompt = createStore(
-    keyValue.getItem(promptKey(worldId)) ?? DEFAULT_TREE_PROMPT,
-  );
   const saves = createPendingEdits();
   /** Nodes being written, and how to stop each. */
   const writing = new Map<
@@ -413,7 +433,14 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     remember(foldsKey(worldId), folds.get());
   };
 
+  const drop = (tree: string) => {
+    offers.get(tree)?.abort.abort();
+    offers.delete(tree);
+    put(suggestions, tree, null);
+  };
+
   const go = (id: string, node: string | null) => {
+    if (suggestions.get().get(id)?.place !== node) drop(id);
     put(places, id, node, true);
     remember(placesKey(worldId), places.get());
     const folded = folds.get().get(id);
@@ -430,6 +457,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
 
   // -------------------------------------------------------------- writing
 
+  const tooLong =
+    (model: string) =>
+    ({ needed, limit, unit }: TreeRequestError): string =>
+      `This is too long for the ${model} model: it needs about ${needed.toLocaleString("en")} ${unit} and has room for ${limit.toLocaleString("en")}. Shorten the idea or the role's guidance, or set a larger context window in Settings.`;
+
   const build = (
     tree: StoryTree,
     parent: string | null,
@@ -438,13 +470,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   ): Result<TreeRequest, string> =>
     buildTreeRequest({
       profile: target,
-      prompt: prompt.get(),
+      prompt: DEFAULT_TREE_PROMPT,
       path: pathTo(tree, parent),
       direction,
-    }).mapErr(
-      ({ needed, limit, unit }) =>
-        `This is too long for the Writing model: it needs about ${needed.toLocaleString("en")} ${unit} and has room for ${limit.toLocaleString("en")}. Shorten the prompt or the instructions, or set a larger context size in Settings.`,
-    );
+    }).mapErr(tooLong("Writing"));
 
   /** Why the path to `parent` can't be sent as it is now, if it can't. */
   const unsettledPath = (tree: StoryTree, parent: string | null) => {
@@ -549,7 +578,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
           if (beside) {
             tell(tree, {
               kind: "info",
-              text: "This piece changed while it was being written, so the new text is in a version beside it.",
+              text: "This page changed while it was being written, so the new text is in a version beside it.",
             });
             return put(runs, node, null);
           }
@@ -579,7 +608,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       if (reply.isOk() && reply.value.finishReason === "length") {
         tell(tree, {
           kind: "info",
-          text: "The model ran out of room, so this may end mid-thought. Ask it to go on.",
+          text: "The model ran out of room, so this may end mid-thought. Regenerate it, or go on from here.",
         });
       }
     })().finally(() => {
@@ -641,7 +670,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       if (unsettled) return tell(id, { kind: "info", text: unsettled });
       const asked = build(tree, parent, direction, target);
       if (asked.isErr())
-        return tell(id, { kind: "error", text: asked.error, settings: true });
+        return tell(id, {
+          kind: "error",
+          text: asked.error,
+          settings: "writing",
+        });
       ready = await node();
       if (ready.isOk())
         void write(id, ready.value, direction, asked.value, target);
@@ -651,23 +684,32 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     if (ready.isErr()) tell(id, { kind: "error", text: ready.error });
   };
 
-  /** Adds a node after `parent` and goes to it, if the writer is still there. */
+  /** Saves an idea after `parent`. */
   const add = async (
-    tree: StoryTree,
+    tree: string,
     parent: string | null,
-    writing: NodeWriting,
+    direction: string,
   ): Promise<Result<string, string>> => {
     const node = newTreeId();
     const added = await run({
       type: "addNode",
-      tree: tree.id,
+      tree,
       node,
       parent,
-      ...writing,
+      direction,
+      text: "",
     });
-    if (added.isErr()) return err(describeTreeError(added.error));
-    if (placeIn(tree) === parent) go(tree.id, node);
-    return ok(node);
+    return added.isOk() ? ok(node) : err(describeTreeError(added.error));
+  };
+  /** Saves an idea and goes to it, if the writer is still where they were. */
+  const addAndGo = async (
+    tree: StoryTree,
+    parent: string | null,
+    direction: string,
+  ) => {
+    const added = await add(tree.id, parent, direction);
+    if (added.isOk() && placeIn(tree) === parent) go(tree.id, added.value);
+    return added;
   };
 
   const pathOf = (id: string, node: string | null): readonly string[] => {
@@ -681,9 +723,84 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       if (edit.tree === id && among(node)) await saveEdit(node);
   };
 
-  /** Empties the box, unless the writer has typed something else since. */
-  const clearDraft = (tree: string, sent: TreeDraft) => {
-    if (drafts.get().get(tree) === sent) put(drafts, tree, null);
+  /** Asks the Brainstorm model, showing each idea as it arrives. */
+  const suggest = async (id: string) => {
+    const before = suggestions.get().get(id);
+    if (readOnly || !treeOf(id) || before?.state === "asking") return;
+    tell(id, null);
+    const target = options.ideas.get();
+    if (!target) return tell(id, NO_IDEAS_MODEL);
+    const passed = [
+      ...(offers.get(id)?.passed ?? []),
+      ...(before?.ideas ?? []),
+    ];
+    const abort = new AbortController();
+    // The newest matter most, and a long list would crowd out the story.
+    offers.set(id, { abort, passed: passed.slice(-20) });
+    const now = treeOf(id) as StoryTree;
+    const place = placeIn(now);
+    const show = (change: Partial<Suggestions>) => {
+      if (offers.get(id)?.abort !== abort) return;
+      put(suggestions, id, {
+        place,
+        state: "asking",
+        ideas: [],
+        problem: null,
+        ...suggestions.get().get(id),
+        ...change,
+      });
+    };
+    show({ state: "asking", ideas: [], problem: null });
+    // The request reads the page as the writer left it.
+    const path = new Set(pathOf(id, place));
+    await saveEdits(id, (node) => path.has(node));
+    const tree = treeOf(id);
+    if (!tree || abort.signal.aborted) return show({ state: "ready" });
+    const unsettled = unsettledPath(tree, place);
+    if (unsettled) return show({ state: "failed", problem: unsettled });
+    const taken = branchesFrom(tree, place).map(nodeName);
+    const asked = buildIdeasRequest({
+      profile: target,
+      path: pathTo(tree, place),
+      taken,
+      passed: offers.get(id)?.passed ?? [],
+    }).mapErr(tooLong("Brainstorm"));
+    if (asked.isErr()) return show({ state: "failed", problem: asked.error });
+
+    let text = "";
+    /** Offered already, so one that was kept doesn't come back. */
+    const seen = new Set(taken);
+    const offer = (whole: boolean) => {
+      const all = readIdeas(text, whole);
+      // Once a list has begun, what came before it turns out to be talk.
+      const shown = (suggestions.get().get(id)?.ideas ?? []).filter((idea) =>
+        all.includes(idea),
+      );
+      const fresh = all.filter((idea) => !seen.has(idea));
+      for (const idea of fresh) seen.add(idea);
+      show({ ideas: [...shown, ...fresh] });
+    };
+    const reply = await send(target, asked.value.request, {
+      signal: abort.signal,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+      onDelta: (delta) => {
+        text += delta.text;
+        if (delta.text.includes("\n")) offer(false);
+      },
+    });
+    // A last line cut short by Stop is no idea.
+    const stopped = reply.isErr() && reply.error.kind === "aborted";
+    offer(!stopped);
+    if (reply.isErr() && !stopped)
+      return show({
+        state: "failed",
+        problem: `No more ideas came: ${llmReason(reply.error)}`,
+      });
+    show(
+      seen.size === new Set(taken).size && !stopped
+        ? { state: "failed", problem: "The model returned no ideas." }
+        : { state: "ready" },
+    );
   };
 
   return {
@@ -844,36 +961,58 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       outcome({ type: "settleCopy", tree, copy, expected, wanted }),
 
     drafts,
-    setDraft(tree, draft) {
-      put(drafts, tree, draft.text === "" && !draft.own ? null : draft);
-    },
-    async send(id) {
+    setDraft: (tree, text) => put(drafts, tree, text === "" ? null : text),
+    async addIdea(id) {
       const tree = treeOf(id);
-      if (!tree) return;
-      const draft = drafts.get().get(id) ?? EMPTY_DRAFT;
+      const typed = drafts.get().get(id) ?? "";
+      // While Write is saving this same idea, Save would add it again.
+      if (readOnly || !tree || !typed.trim() || asking.has(id)) return;
+      tell(id, null);
+      // Emptied at once, so the next idea can be typed while this one saves.
+      put(drafts, id, null);
+      const added = await add(id, placeIn(tree), typed.trim());
+      if (added.isOk()) return;
+      const since = drafts.get().get(id);
+      put(drafts, id, since ? `${typed}\n${since}` : typed);
+      tell(id, { kind: "error", text: added.error });
+    },
+    async writeDraft(id) {
+      const tree = treeOf(id);
+      const typed = drafts.get().get(id) ?? "";
+      if (!tree || !typed.trim()) return;
       const parent = placeIn(tree);
-      const direction = draft.text.trim() || (parent === null ? "" : GO_ON);
-      if (!direction) return;
-      await ask(id, parent, direction, async () => {
-        const added = await add(tree, parent, { direction, text: "" });
-        if (added.isOk()) clearDraft(id, draft);
+      await ask(id, parent, typed.trim(), async () => {
+        const added = await addAndGo(tree, parent, typed.trim());
+        // Unless the writer has typed something else since.
+        if (added.isOk() && drafts.get().get(id) === typed)
+          put(drafts, id, null);
         return added;
       });
     },
-    async addOwn(id) {
+
+    suggestions,
+    suggest,
+    stopSuggesting: (tree) => offers.get(tree)?.abort.abort(),
+    dropSuggestions: drop,
+    async keep(id, idea, write = false) {
       const tree = treeOf(id);
-      const draft = drafts.get().get(id);
-      const text = draft?.text.trim();
-      if (readOnly || !tree || !draft || !text || asking.has(id)) return;
-      tell(id, null);
-      asking.add(id);
-      const added = await add(tree, placeIn(tree), {
-        direction: "",
-        text,
-      });
-      asking.delete(id);
-      if (added.isErr()) return tell(id, { kind: "error", text: added.error });
-      clearDraft(id, draft);
+      const shown = suggestions.get().get(id);
+      if (readOnly || !tree || !shown?.ideas.includes(idea)) return;
+      if (write)
+        return ask(id, shown.place, idea, () =>
+          addAndGo(tree, shown.place, idea),
+        );
+      if (asking.has(id)) return;
+      const setIdeas = (change: (ideas: readonly string[]) => string[]) => {
+        const now = suggestions.get().get(id);
+        if (now) put(suggestions, id, { ...now, ideas: change(now.ideas) });
+      };
+      // Taken away first, so a second press doesn't keep it twice.
+      setIdeas((ideas) => ideas.filter((each) => each !== idea));
+      const added = await add(id, shown.place, idea);
+      if (added.isOk()) return;
+      setIdeas((ideas) => [...ideas, idea]);
+      tell(id, { kind: "error", text: added.error });
     },
 
     runs,
@@ -884,7 +1023,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       if (!old?.direction || writing.has(node)) return;
       if (isEdited(edits.get().get(node))) return tell(id, EDIT_UNSAVED);
       await ask(id, old.parent, old.direction, async () => {
-        if (old.text === "") return ok(node);
+        if (old.text === "") {
+          go(id, node);
+          return ok(node);
+        }
         const beside = await addBeside(id, node, old.direction, "");
         if (beside === null) return err("The new version couldn't be saved.");
         put(runs, node, null);
@@ -983,21 +1125,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     notices,
     dismissNotice: (tree) => tell(tree, null),
 
-    prompt,
-    setPrompt(next) {
-      prompt.set(next);
-      try {
-        keyValue.setItem(promptKey(worldId), next);
-      } catch (cause) {
-        console.warn("Could not save the story tree prompt", cause);
-      }
-    },
     preview(tree, direction) {
       const target = profile.get();
-      const place = placeIn(tree);
-      const asked = direction.trim() || (place === null ? "" : GO_ON);
       return target
-        ? build(tree, place, asked, target)
+        ? build(tree, placeIn(tree), direction.trim(), target)
         : err(
             "Choose a Writing model in Settings to see what it would be sent.",
           );
@@ -1088,7 +1219,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         ...(moved ? { from: moved } : {}),
         saving: false,
         problem: moved
-          ? "This piece changed while you were editing it. Copy anything you need from here, or save again to replace what is there now."
+          ? "This page changed while you were editing it. Copy anything you need from here, or save again to replace what is there now."
           : `Not saved. ${describeTreeError(error)}`,
       });
     }
@@ -1109,8 +1240,8 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   }
 
   function unfinishedIn(tree: string): string | null {
-    const draft = drafts.get().get(tree);
-    if (draft?.text.trim()) return "Send or clear what you typed";
+    if (drafts.get().get(tree)?.trim())
+      return "Save or clear the idea you typed";
     return unfinishedNode(tree, () => true);
   }
 
@@ -1121,10 +1252,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   ): string | null {
     for (const [node, edit] of edits.get())
       if (edit.tree === tree && among(node) && isEdited(edit))
-        return "Save or discard the edited piece";
+        return "Save or discard the edited page";
     for (const [node, each] of again.get())
       if (each.tree === tree && among(node) && each.direction !== each.from)
-        return "Send or cancel the prompt you changed";
+        return "Write or cancel the idea you changed";
     for (const [node, each] of runs.get())
       if (each.tree === tree && among(node) && each.state === "unsaved")
         return "Save the text that arrived";
@@ -1184,7 +1315,7 @@ export function describeTreeError(error: TreeStoreError): string {
     case "tree_removed":
       return "This story tree was removed. Restore it to go on.";
     case "branch_pruned":
-      return "This piece was deleted. Restore it to go on.";
+      return "This page was deleted. Restore it to go on.";
     case "stale_edit":
       return "It changed since you read it. Look at it again, then decide.";
     case "copy_not_found":
@@ -1205,6 +1336,6 @@ export function nodeNames(tree: StoryTree, ids: readonly string[]): string[] {
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   return ids.map((id) => {
     const node = nodes.get(id);
-    return node ? snippet(nodeName(node), 40) : "a piece no longer here";
+    return node ? snippet(nodeName(node), 40) : "a page no longer here";
   });
 }
