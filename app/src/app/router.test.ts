@@ -14,7 +14,7 @@ for (const [route, search, tab] of [
     { about: "scene:arrival" },
     "sheet:talk/scene:arrival",
   ],
-  ["/settings?section=file", { section: "file" }, "sheet:settings"],
+  ["/settings?section=file", { section: "file" }, null],
   ["/doc/arrival", {}, "arrival"],
   [
     "/folder?id=west%2F%CE%B1%20%25%23%3F%2B",
