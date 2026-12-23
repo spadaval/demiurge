@@ -56,6 +56,7 @@ Fix: when `recordAt` does not yield a `documentId` (it still handles annotations
 ## Finding 3: Useful: IndexedDB `recordAt` returns a corrupted record for a middle span after a second device rename
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 After two renames of a world (e.g. `was -> copy` at seq 2, then `copy -> third` at seq 4), `storage.history.recordAt({ device: "copy", seq: 4 }, "documents", "d")` returns `{ id: "d", updatedAt: 4, title: "", content: [] }` on IndexedDB while memory storage returns the full document `{ id: "d", updatedAt: 4, title: "d", content: [...] }`.
 
