@@ -69,6 +69,7 @@ Reproduced directly comparing `createMemoryStorage()` and `openIndexedDbStorage(
 ## Finding 4: Useful: IndexedDB `sync.write` silently drops received entries when `changes` is empty
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 In `app/src/storage/indexeddb-sync.ts` (`receive`), `held` is mapped from `changes` and passed to `whenAll(held, abort, ...)`. Because `whenAll` in `app/src/storage/indexeddb-history.ts` is a no-op when `requests` is empty (`const last = requests.at(-1); if (last) ...`), passing a `ReceivedEntries` with `entries.length > 0` and `changes: []` skips validation, skips storing the entries, and never calls `done()` (also dropping any subsequent items in `received`), while still committing `to`, `revisions`, `agreed`, and `live`. `createMemoryStorage()` throws `entry <seq> has no change` and rolls back.
 
