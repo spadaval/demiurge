@@ -31,7 +31,7 @@ Keeping the direction separate and the ID permanent lets created records link ba
 
 **Decision:** the writer tells the agent what they want, pointing at nodes, and the agent does it. Trees are never marked canon in place, which would leave a tree half scratch space and half source of truth. The agent copies, and the tree stays as it was.
 
-**Changed by Sumeet on 2026-12-22:** this first asked the writer to accept a saved proposal. Easy undo beats an approval step, so the changes apply at once and can be undone (worldcrafter-cphx, in mission worldcrafter-cele). The whole set is still prepared and checked before any of it is written, so a failed or stopped request changes nothing. The saved proposal service can do that part.
+**Changed by Sumeet on 2026-12-22:** this first asked the writer to accept a saved proposal. Easy undo beats an approval step, so the changes apply at once and can be undone (worldcrafter-cphx, in mission worldcrafter-cele). The whole set is still prepared and checked before any of it is written, so a failed or stopped request changes nothing. It can share the planning and checks in `app/src/agent/proposal-plan.ts`, but it doesn't save proposal records: those would appear in Saved reviews and block Scratchpad Process if a request were interrupted. Each request keeps a record of its own with the tree.
 
 The saved proposal service already covers people, articles, facts, objects, folders and events (`PROPOSAL_MUTATIONS` in `app/src/agent/proposal-plan.ts`). It does not cover scenes, so planned scenes are their own item.
 
@@ -64,7 +64,7 @@ When space runs out, the path wins over context, picked and named material wins 
 
 **Planner's decision:** as a link record in the tree collection, naming the story record, the nodes and the change that made it. It is written in the same batch as the story change, as a companion of the story change (`app/src/story/store.ts` supports companion records). Nodes and story records gain no fields, so the tree is unchanged and `STORY_VERSION` stays as it is.
 
-Undoing the change removes its links too. Any record it creates or updates gets a link, and updating a record again adds another. The writer sees "From story tree" on the record's page, and from a node can see what came from it.
+Undo removes a link only if it also took back what the link describes. A record that stays because of later work keeps its link. Any record it creates or updates gets a link, and updating a record again adds another. The writer sees "From story tree" on the record's page, and from a node can see what came from it.
 
 ## 10. What happens to model settings and empty worlds when starting from nothing?
 

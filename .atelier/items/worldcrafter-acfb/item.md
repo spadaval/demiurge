@@ -22,7 +22,7 @@ When a path through a tree is already a story, the writer can turn it into plann
 
 ## Done when
 
-- [ ] The writer selects a path, or part of one, and gets planned scenes in order, without an approval step. One Undo reverses them all and keeps later work. The agent may merge or split nodes and leaves out nodes that aren't story.
+- [ ] The writer selects a path, or part of one, and gets planned scenes in order, without an approval step. The result is kept and undone as in worldcrafter-gkw1. The agent may merge or split nodes and leaves out nodes that aren't story.
 - [ ] The writer chooses which book or chapter they go in. Existing scenes keep their order.
 - [ ] Adding scenes and placing them happens in one write, checked against the scene order and the book or chapter they go in, and safe to retry.
 - [ ] Each scene has a title and synopsis, and links back to its nodes as decision 9 says. Node text is not copied into the manuscript as prose.
