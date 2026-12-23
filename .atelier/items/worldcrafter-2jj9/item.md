@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-2jj9
 title: Give the sidebar its icons back, and make empty pages look designed on any screen
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
