@@ -279,7 +279,7 @@ An IDE for fiction, set as an edition. The workspace is the 280px sidebar beside
 Margin cues and the scene number hang right-aligned in the left margin, 22px clear of the prose. Gloss notes are positioned absolutely beside the line they annotate, stacked with a 14px gap when they collide.
 
 ### Panes
-Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page, Settings. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
+Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
 - **Tab strip.** Each pane has a 52px header. The split icon at the right opens the active tab again in a new pane. Closing the last tab of a split removes that pane.
 - **Preview tabs.** Each pane has one italic preview. Opening another page replaces that preview in place. Selecting a tab, scrolling and following links leave previews temporary. Double-click a preview’s title or press Enter on the active tab to keep it open in regular type. Working in the prose, using a field or page control, moving the tab or splitting it also keeps it open. Saved panes remember which tabs are previews.
 - **Active pane.** The pane the writer most recently used receives links opened from the sidebar. Its active tab has an accent line.
@@ -310,11 +310,10 @@ The gloss column is reserved whenever the pane is wide enough for it, empty or n
 On any width the whole sidebar collapses with `⌘B` or the toggle at its head, and the panes take its width.
 
 ### Sheets
-A pane shows one sheet at a time. The four-column measure applies to prose. Planning, Settings and Overview use their own responsive widths.
+A pane shows one sheet at a time. The four-column measure applies to prose. Planning and Overview use their own responsive widths.
 - **Document sheet:** a scene, or a World article. One tab per document in a pane; the same document may be open in two panes, and both edit the one document.
 - **Planning and continuity sheets** each have a dedicated tab, as does each record.
 - **Talk sheet:** one topic, or a subject's Talk page listing its topics ([Talk](#talk-pages)), one tab each, crumb `Talk ›`. Discussions is a ledger sheet. Earlier Talk, Topics and Inbox tab identities still open it.
-- **Settings sheet:** [Settings](#settings), one tab, crumb `Settings`.
 - **Home sheet:** the world's front page while nothing else is open ([Home](#home)).
 
 **Document head row.** On a document sheet, the right of the pane's tab strip carries the sheet's own controls, in this order: the story-time stamp (scenes only), "Talk" or "Talk (N)" ([Talk](#talk-pages)), and "Layers" ([Layers](#layers)), then the pane's "Split right". On a sheet that is not a document there is no stamp and no Layers. A topic sheet's composer carries Context and Send. No sheet carries "Generate next" or a "Context" control in its head: Generate next and Prompt live at the caret ([Inline Generate](#inline-generate-and-prompt)).
@@ -322,7 +321,7 @@ A pane shows one sheet at a time. The four-column measure applies to prose. Plan
 **Following references.** Clicking a reference opens or selects its tab. Back returns to the previous record. Ctrl-click or ⌘-click a reference to open it beside the current page when space allows.
 
 ### Named Rules
-**The Split Pane Rule** (retires the One Page Rule). The main area holds one or more panes of tabs, and any sheet opens in any pane. Nothing docks beside the manuscript except as a pane: there is no fixed inspector, no chat panel, no Talk drawer and no overlay over prose (the Layers popover and the narrow-screen sidebar drawer are the two overlays, and neither holds content). The slip stays a gloss-column note attached to what it explains, not a pane. Workspace tasks such as Find and Versions use temporary modal dialogs. Below 860px there is one pane.
+**The Split Pane Rule** (retires the One Page Rule). The main area holds one or more panes of tabs, and any sheet opens in any pane. Nothing docks beside the manuscript except as a pane: there is no fixed inspector, no chat panel, no Talk drawer and no overlay over prose (the Layers popover and the narrow-screen sidebar drawer are the two overlays, and neither holds content). The slip stays a gloss-column note attached to what it explains, not a pane. Workspace tasks such as Find, Versions and [Settings](#settings) use temporary modal dialogs. Below 860px there is one pane.
 
 **The Stable Measure Rule.** A pane's columns depend only on the pane's width. Nothing that happens inside a pane (a layer, a slip, a popover, the inline actions, a note arriving) changes the width or position of its prose column.
 
@@ -585,11 +584,13 @@ In panes or viewports up to 900px wide and on devices with any coarse pointer, P
 
 ### Settings
 
+Settings opens over the page, because a writer who changes a model wants to go straight back to the sentence they left. It is a modal dialog of up to 1040 by 780px, and it fills the window at 720px and below. `⌘,` or `Ctrl+,`, the sidebar's Settings row and any link to `/settings` open it. Escape, the close button, a press outside it and Back close it, and the page underneath has kept its scroll position, focus and unsent text. Escape closes one layer at a time: a model picker or the provider dialog first, then Settings. Settings has no tab. A saved Settings tab from an earlier version is dropped when the world opens.
+
 The left navigation holds **Models** and **World File**. It moves above the content in narrow panes. The selected item uses the same sea-green fill as the sidebar.
 
 **Models** (`section=models`) opens first. The old `/model` address opens here. The provider list shows each saved connection, its default model and a count when it has multiple models. Edit the list of model IDs here. Make default swaps the chosen ID with the previous default. Add provider and Edit open a native dialog. Test connection uses the current draft. Cancel and Escape discard that draft. The first provider serves all three roles. Adding another leaves the current choices alone.
 
-**Model roles** sits below the providers. Each row shows the current model above its provider. The picker expands directly below the role with search focused, a provider rail on the left and matching models on the right. In narrow panes the rail scrolls horizontally above search. Escape closes the picker and returns focus to the role’s model button. All providers groups results by connection. A check marks the selected model. Choosing the default follows subsequent default changes. Other choices stay on the selected ID. Expand a row for sampling and instructions. Changing a picker shows Save and Discard changes without opening the full form. Off disconnects the role and keeps its saved choices. A connection can be removed once no role uses it. Each role remembers its model and sampler per provider. Instructions stay with the role. Switching rows keeps unfinished edits.
+**Model roles** sits below the providers. Each row shows the current model above its provider. The picker expands directly below the role with search focused, a provider rail on the left and matching models on the right. In narrow panes the rail scrolls horizontally above search. Escape closes the picker and returns focus to the role’s model button. All providers groups results by connection. A check marks the selected model. Choosing the default follows subsequent default changes. Other choices stay on the selected ID. Expand a row for sampling and instructions. Every change to a role saves as it is made, so a role has no Save button: a picked model at once, and typed values and instructions as they are typed. A value the app can't use stays in its field with the reason, the row says Not saved, and the last usable value stays in force. Off disconnects the role and keeps its saved choices. A connection can be removed once no role uses it. Each role remembers its model and sampler per provider. Instructions stay with the role.
 
 - **Writing** (`section=writing`) controls drafting and revision.
 - **Agent & Talk** (`section=defaults`) controls Talk and bookkeeping. The prompt and step limit for new Talk sessions can be saved before connecting a provider. When there is no model, the Talk composer links here.
@@ -705,7 +706,7 @@ Two durations and one ease: fade 140 ms for opacity (marks, cues, keys, notes, c
 - **Do** draw structure with 1px hairlines (`rule`, `rule-strong`) and tonal steps.
 - **Do** give every topic one scope, show it at the topic's head, and keep its composer at the foot of its own sheet.
 - **Do** set the bible, talk turns and the agent slip in Source Sans 3, signed by author lines, with story-time values in `time` and everything else neutral.
-- **Do** open lenses, articles, Talk pages and Settings as sheets in tabs, in any pane, and attach the agent slip to the turn or block it explains.
+- **Do** open lenses, articles and Talk pages as sheets in tabs, in any pane, and attach the agent slip to the turn or block it explains.
 - **Do** decide a pane's columns by the pane's width alone, and keep the gloss column reserved in a wide pane whether or not anything is in it.
 - **Do** show the Story, the story trees and the World in the sidebar at once, as collapsible sections.
 - **Do** put Generate next and Prompt at the caret, out of flow, and Talk on every page's head.
