@@ -131,9 +131,7 @@ describe("the list of changes", () => {
     expect(
       changeTitle({ ...base, who: "writer", label: "restoreDocument" }),
     ).toBe("Edited");
-    expect(changeTitle({ ...base, who: "device", label: null })).toBe(
-      "Arrived by sync",
-    );
+    expect(changeTitle({ ...base, who: "app", label: null })).toBe("Updated");
   });
 
   test("an undo is named as one, and so is undoing it", async () => {
@@ -209,7 +207,7 @@ describe("the text at a moment", () => {
   test("a deleted document shows what it said", async () => {
     const { storage, write, rows, moment } = world();
     await write([p("a", "One"), p("b", "Two")], { who: "app" });
-    (await storage.documents.delete("d", { who: "device" }))._unsafeUnwrap();
+    (await storage.documents.delete("d", { who: "app" }))._unsafeUnwrap();
     expect((await rows()).rows[0]?.title).toBe("Deleted");
     const view = await moment(0);
     expect(view).toMatchObject({ deleted: true, now: "gone", title: "D" });

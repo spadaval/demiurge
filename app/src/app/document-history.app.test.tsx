@@ -259,7 +259,7 @@ test("a paragraph shows its earlier wordings, from the caret", async () => {
 
 test("Trash leads to the history of what is in it, and of what is deleted", async () => {
   await save([p("x", "Lost words.")], WRITER, "loose");
-  (await storage.documents.delete("loose", { who: "device" }))._unsafeUnwrap();
+  (await storage.documents.delete("loose", { who: "app" }))._unsafeUnwrap();
   await open("/trash");
   await act(async () => {
     const scene = story.scenes.find((s) => s.documentId === SCENE);

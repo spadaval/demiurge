@@ -71,7 +71,7 @@ const orNull = async <T>(
 
 // ------------------------------------------------------------------ One change
 
-/** The newest first. One device's entries are in order; others go by time. */
+/** Newest first. Only one device's entries can be ordered by `seq`. */
 const newestFirst = (a: EntryRef & { at: number }, b: typeof a) =>
   a.device === b.device ? b.seq - a.seq : b.at - a.at;
 
@@ -131,8 +131,6 @@ export function changeTitle({
   switch (who) {
     case "generation":
       return "Wrote text";
-    case "device":
-      return "Arrived by sync";
     case "app":
       return "Updated";
     default:
@@ -144,7 +142,6 @@ export const WHO: Readonly<Record<ChangeWho, string>> = {
   writer: "You",
   agent: "Story agent",
   generation: "AI text",
-  device: "Another device",
   app: "Demiurge",
 };
 
