@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-dpeh
 title: Prove the rebase rule on three simulated devices before it touches storage
-status: open
+status: building
 mission: worldcrafter-ezlm
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac02917b4-bf4b-4df9-864a-7935c3acae5a%3Adelegate-task%3A897e2135-021f-4c88-833b-6500cc98b654
 ready: null
 trivial: null
 caused_by: null
