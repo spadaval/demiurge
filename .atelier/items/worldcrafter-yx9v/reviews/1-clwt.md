@@ -32,6 +32,7 @@ The Done when lines hold in the scripted tests. The change is worth its size. Tw
 ## Finding 1: Useful: Deleting every paragraph of a passage alternative leaves the branch pointing at missing IDs
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Fixed before merge in 8c202b9d: an edit that deletes all of a passage's text closes the passage
 
 `editBranches` (`app/src/app/passages-model.ts`) updates a blocks branch only when `blockRun(after, followBlocks(...))` still finds a consecutive run. `followBlocks` returns the original IDs when that list would be empty, so a delete of every block in the scope takes the `if (!run) return branch` path and does not set `any`. If nothing else in the annotation changed, the branches record is not rewritten.
 
