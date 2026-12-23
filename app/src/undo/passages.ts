@@ -6,6 +6,7 @@
  * Its scope names the blocks that are the version shown, so whatever puts
  * other blocks in the text has to answer for every scope.
  */
+import { splitRecord } from "../storage/change-log";
 import type { JsonValue } from "../storage/types";
 import { samePart } from "./plan";
 
@@ -51,6 +52,29 @@ export function missingBlocks(
     if (missing.length > 0) found.set(id, missing);
   }
   return found;
+}
+
+/** `missingBlocks` for a document's record of passages and its text. */
+export const missingIn = (branches: unknown, document: unknown) =>
+  missingBlocks(
+    splitRecord("annotations", branches),
+    splitRecord("documents", document),
+  );
+
+/**
+ * The passages a new text leaves without some of their blocks. One that missed
+ * a block before is only here if it now misses another.
+ */
+export function passagesLost(
+  before: { readonly branches: unknown; readonly document: unknown },
+  after: { readonly branches: unknown; readonly document: unknown },
+): ReadonlySet<string> {
+  const had = missingIn(before.branches, before.document);
+  return new Set(
+    [...missingIn(after.branches, after.document)].flatMap(([id, blocks]) =>
+      blocks.every((block) => had.get(id)?.includes(block)) ? [] : [id],
+    ),
+  );
 }
 
 const blocksOf = (version: JsonValue | undefined): readonly JsonValue[] =>

@@ -15,6 +15,7 @@ import type { Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { Writing } from "~/workspace/writing";
 import type { WorldStore } from "~/world/store";
+import type { AppAgentMarks } from "./agent-marks";
 import type { AppUpdate } from "./app-update";
 import type { ArticleDrafts } from "./article-drafts";
 import type { Articles } from "./articles";
@@ -94,6 +95,7 @@ export interface AppServices {
   readonly trash: Trash;
   /** What each agent run changed, and taking it back. */
   readonly undo: AppUndo;
+  readonly agentMarks: AppAgentMarks;
   /** Per-tab offline shell update status and safe reload action. */
   readonly appUpdate: AppUpdate;
 }

@@ -27,6 +27,7 @@ import { STORY_TOOLS } from "../story/tools";
 import { buildContextPacket, packetText } from "./context";
 import type { ProfileBindings } from "./profiles";
 import { defaultSystemPrompt } from "./prompt";
+import { PROSE_TOOLS } from "./prose-tools";
 import { loadSessionLog } from "./records";
 import { replayModel, sameRequest } from "./replay";
 import { type AgentEvent, createAgentRunner } from "./runner";
@@ -185,7 +186,7 @@ describe("a multi-turn outline and rework session", () => {
       (request1.tools as { function: { name: string } }[]).map(
         (t) => t.function.name,
       ),
-    ).toEqual(STORY_TOOLS.map((t) => t.name));
+    ).toEqual([...STORY_TOOLS, ...PROSE_TOOLS].map((t) => t.name));
     expect(messages(request1)[0]).toEqual({
       role: "system",
       content: defaultSystemPrompt("plan"),

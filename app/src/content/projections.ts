@@ -74,13 +74,12 @@
  *     [b_7]                     empty paragraph: an empty span
  *     [b_8] (placeholder) Describe the storm
  *
- * Unlike `prose`, nothing is dropped: empty blocks, hrs and placeholders all
- * have a line and a span (an hr's is empty and sits after its marker), so
- * every block ID in the document except an AI segment's is addressable and
- * `toText(id, 0)` finds it. A placeholder's span holds its text and is marked
+ * Unlike `prose`, empty blocks, hrs and placeholders are kept: all have a line
+ * and a span (an hr's is empty and sits after its marker). A placeholder's span holds its text and is marked
  * `(placeholder)`, so a model can see it is an instruction to fill, not story.
- * Writer notes are kept, unlike in `prose`: a model that rewrites a block
- * must see all of its text, or its replacement would silently drop the notes.
+ * Writer notes are cut, as in `prose`, and a block that holds only notes has
+ * no line. The edit applier puts a rewritten block's notes back
+ * (`block-edits.ts`), so a model can't drop what it never saw.
  * An AI segment is a container, as in `prose`: its child blocks appear inline
  * with their own IDs and the segment has no line, whatever its status
  * (whether a generating segment may be edited is the edit applier's call).
@@ -369,19 +368,53 @@ function writeProse(document: ContentDocument): Projection {
   return out.finish();
 }
 
+/** A block as `addressable` lists it. */
+export type AddressableBlock = {
+  readonly block: Block | Placeholder;
+  /** What goes before its text: `# `, `- `, `(placeholder) `. */
+  readonly marker: string;
+  /** Its whole text, and the writer notes in it to leave out. */
+  readonly text: string;
+  readonly cuts: readonly TextRange[];
+};
+
+/** The blocks a model may name, in order: the lines of `addressable`. */
+export function addressableBlocks(
+  document: ContentDocument,
+): AddressableBlock[] {
+  return [...walkBlocks(document)].flatMap((step): AddressableBlock[] => {
+    const [block, marker] =
+      step.kind === "placeholder"
+        ? [step.placeholder, "(placeholder) "]
+        : [step.block, proseMarker(step.block, step.listNumber)];
+    const text = block.children.map(inlineText).join("");
+    const cuts = writerNoteCuts(text);
+    return text !== "" && withoutRanges(text, cuts) === ""
+      ? []
+      : [{ block, marker, text, cuts }];
+  });
+}
+
+/** `text` without `cuts`, which are sorted and disjoint. */
+export function withoutRanges(
+  text: string,
+  cuts: readonly TextRange[],
+): string {
+  let kept = "";
+  let from = 0;
+  for (const cut of cuts) {
+    kept += text.slice(from, cut.start);
+    from = cut.end;
+  }
+  return kept + text.slice(from);
+}
+
 function writeAddressable(document: ContentDocument): Projection {
   const out = new Writer();
-  for (const step of walkBlocks(document)) {
+  for (const { block, marker, text, cuts } of addressableBlocks(document)) {
     if (out.text !== "") out.insert("\n");
-    if (step.kind === "placeholder") {
-      const { id, children } = step.placeholder;
-      out.insert(`[${id}] (placeholder) `);
-      out.block(id, children[0].text);
-      continue;
-    }
-    const { block, listNumber } = step;
-    out.insert(`[${block.id}] ${proseMarker(block, listNumber)}`);
-    out.block(block.id, blockText(block));
+    out.insert(`[${block.id}] ${marker}`);
+    out.block(block.id, text, cuts);
   }
   return out.finish();
 }

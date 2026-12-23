@@ -6,6 +6,7 @@ import {
   PROSE_GUIDANCE,
   TOOL_MECHANICS,
 } from "./prompt";
+import { PROSE_TOOLS } from "./prose-tools";
 
 test("the craft guidance is craft.md, word for word", async () => {
   const craft = await Bun.file(
@@ -28,8 +29,10 @@ test("the prose prompt is the drafting guidance", () => {
   expect(prompt).not.toContain(CRAFT_GUIDANCE.trim());
 });
 
-test("every tool the mechanics name is a story tool", () => {
-  const names = new Set(STORY_TOOLS.map((tool) => tool.name));
+test("every tool the mechanics name is one the session has", () => {
+  const names = new Set(
+    [...STORY_TOOLS, ...PROSE_TOOLS].map((tool) => tool.name),
+  );
   // Tool names are the camelCase words; `kind:id` refs are not.
   const named = [
     ...new Set(TOOL_MECHANICS.match(/\b[a-z]+[A-Z][A-Za-z]*\b/g) ?? []),

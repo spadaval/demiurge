@@ -50,20 +50,25 @@ import {
   type BranchesData,
   type BranchScope,
   beatsAnnotationId,
+  blockRun,
   branchesAnnotationId,
   branchOfSegment,
   checkPassageOrder,
   cloneBlocksWithFreshIds,
   EMPTY_BEATS,
   EMPTY_BRANCHES,
+  editedReading,
   hasOriginal,
   type InlineBranchScope,
   type InlineBranchVersion,
   inlineContext,
+  inlineRun,
   inlinesText,
   isBeatPermutation,
   isTextTopBlock,
+  makeVersionId,
   moveInlineScope,
+  nextAlternativeLabel,
   normalizeInlines,
   PASSAGE_BEATS_KIND,
   PASSAGE_BRANCHES_KIND,
@@ -338,7 +343,7 @@ const command = (label: string): ChangeOrigin => ({ who: "writer", label });
 const makeBlockId = () => nanoid(10);
 const makeBeatId = () => `beat_${nanoid(10)}`;
 const makeBranchId = () => `branch_${nanoid(10)}`;
-const makeVersionId = () => `ver_${nanoid(10)}`;
+
 const fail = (error: PassageError): ResultAsync<never, PassageError> =>
   errAsync(error);
 const done = (): ResultAsync<void, PassageError> =>
@@ -445,21 +450,6 @@ function readSelectionTarget(session: DocumentSession): SelectionTarget | null {
   return { kind: "blocks", blockIds: [start.blockId], collapsed: false };
 }
 
-function nextAlternativeLabel(
-  versions: readonly { readonly isOriginal: boolean }[],
-  requested?: string,
-  source?: AlternativeSource,
-): string {
-  if (requested !== undefined && requested.trim() !== "") {
-    return requested.trim();
-  }
-  if (source?.kind === "rewrite") {
-    return source.model ? `AI rewrite · ${source.model}` : "AI rewrite";
-  }
-  const nonOriginalCount = versions.filter((v) => !v.isOriginal).length;
-  return `Alternative ${nonOriginalCount + 1}`;
-}
-
 /** One more than the highest "Version n", or than how many there are. */
 function nextVersionLabel(versions: readonly { readonly label: string }[]) {
   const highest = versions.map(({ label }) =>
@@ -478,14 +468,6 @@ function isBranchScope(value: unknown): value is BranchScope {
   return record.kind === "blocks" || record.kind === "inline";
 }
 
-/** The replaced run must be exactly the set of blocks the writer chose.
- * Reject missing or separated IDs even when both endpoints still exist. */
-function blockRun(blocks: readonly TopBlock[], ids: readonly string[]) {
-  const start = blocks.findIndex((b) => b.id === ids[0]);
-  if (start < 0 || ids.some((id, i) => blocks[start + i]?.id !== id))
-    return null;
-  return { start, blocks: blocks.slice(start, start + ids.length) };
-}
 const isGenerating = (block: TopBlock) =>
   block.type === "ai_segment" && block.status === "generating";
 const separated: PassageError = {
@@ -498,61 +480,6 @@ const spanMissing: PassageError = {
   reason:
     "Could not identify the original selection in its paragraph. No text was replaced.",
 };
-
-function inlineRun(
-  blocks: readonly TopBlock[],
-  branch: Extract<PassageBranch, { kind: "inline" }>,
-  expected?: string,
-) {
-  const block = blocks.find((b) => b.id === branch.scope.blockId);
-  const current = branch.versions.find((v) => v.id === branch.activeVersionId);
-  if (!block || !isTextTopBlock(block) || !current) return null;
-  const span = resolveInlineSpan(
-    inlinesText(block.children),
-    expected ?? inlinesText(current.inlines),
-    branch.scope,
-  );
-  return span
-    ? {
-        ...span,
-        block,
-        inlines: sliceInlines(block.children, span.start, span.end),
-      }
-    : null;
-}
-
-/** Preserve the frozen first reading. Typing into it starts an editable
- * revision. Subsequent edits follow that revision, even after reopening. */
-function editedReading<T extends BlockBranchVersion | InlineBranchVersion>(
-  versions: readonly T[],
-  active: T,
-  revised: T,
-  now: number,
-) {
-  if (!active.isOriginal)
-    return {
-      versions: versions.map((v) =>
-        v === active ? { ...revised, updatedAt: now } : v,
-      ),
-      activeVersionId: active.id,
-    };
-  const id = makeVersionId();
-  return {
-    versions: [
-      ...versions,
-      {
-        ...revised,
-        id,
-        label: nextAlternativeLabel(versions),
-        isOriginal: false,
-        source: { kind: "writer" as const },
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    activeVersionId: id,
-  };
-}
 
 /** When the two sides of a merge both belong to the branch, they
  * become one block. If only the left belongs, the missing right ID fences

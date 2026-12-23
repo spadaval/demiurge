@@ -105,6 +105,8 @@ export interface AppUndo {
   /** Takes the run back, or brings it again once it is undone. */
   toggle(change: string): Promise<void>;
   putBack(change: string, stay: StayView): Promise<void>;
+  /** Why these documents can't be written from outside now; null when they can. */
+  ready(documents: ReadonlySet<string>): string | null;
   /**
    * Takes a document or a paragraph back to a moment. Like the two below, it
    * gives the change it made, or null, and leaves its note under
@@ -439,6 +441,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     runs,
     notes,
     working,
+    ready,
     async runsOf(session) {
       const log = await loadSessionLog(storage, session);
       return log

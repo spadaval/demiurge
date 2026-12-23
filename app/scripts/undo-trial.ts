@@ -1,11 +1,14 @@
 /**
- * Tries the line under an agent's turn that says what it changed, in headless
+ * Tries an agent's turn that changes the world and a scene's prose in headless
  * Chrome, against the built app and a stub model on this machine, at 320, 860
- * and 1,400 pixels (worldcrafter-cphx). It guards what the tests can't see
+ * and 1,400 pixels: the line under the turn that says what it changed
+ * (worldcrafter-cphx) and the marks beside the paragraphs it wrote
+ * (worldcrafter-yx9v). It guards what the tests can't see
  * without layout or a real caret: nothing scrolls sideways, targets are large
  * enough to touch, Show, Undo, Redo and Put back work by finger, mouse and
- * keyboard, and undoing prose in the scene that is open keeps what was just
- * typed there, the caret, and Ctrl+Z.
+ * keyboard, a mark stands clear of the words, opens and goes by all three, and
+ * writing or undoing prose in the scene that is open keeps what was just typed
+ * there, the caret, and Ctrl+Z.
  *
  * Run `bun run build` first, then `bun run check:undo`. With a folder as its
  * argument it saves a screenshot of each view there.
@@ -32,28 +35,60 @@ const built = await Bun.build({
 });
 const inPage = await built.outputs[0]?.text();
 
-const calls = streamedToolCalls(
-  {
-    name: "updateActor",
-    args: {
-      id: "mara",
-      name: "Marah",
-      notes: `Keeper now. ${"Saltlight".repeat(12)}`,
+const AGENTS = "The agent wrote this first line instead.";
+const ADDED = "Nobody spoke of it again.";
+const EARLIER = " Typed before asking.";
+const WRITERS = " Typed a moment before.";
+const steps = [
+  streamedToolCalls(
+    {
+      name: "updateActor",
+      args: {
+        id: "mara",
+        name: "Marah",
+        notes: `Keeper now. ${"Saltlight".repeat(12)}`,
+      },
     },
-  },
-  { name: "updateScene", args: { id: "arrival", title: "Landfall" } },
-);
+    { name: "updateScene", args: { id: "arrival", title: "Landfall" } },
+    { name: "readProse", args: { of: "scene:arrival" } },
+    { name: "readProse", args: { of: "actor:mara" } },
+  ),
+  streamedToolCalls(
+    {
+      name: "editProse",
+      args: {
+        of: "scene:arrival",
+        request: "Please change it.",
+        replace: [{ block: "b_arr1", text: AGENTS }],
+        insert: [{ after: "b_arr2", text: ADDED }],
+        delete: [],
+      },
+    },
+    {
+      name: "editProse",
+      args: {
+        of: "actor:mara",
+        request: "Please change it.",
+        replace: [
+          { block: "m1", text: "She keeps the lamp." },
+          { block: "m2", text: "She has kept it for ten years." },
+        ],
+        insert: [],
+        delete: [],
+      },
+    },
+  ),
+  streamed(["Done."]),
+];
 /** Calls the tools for a writer's message, and ends the turn after them. */
 const stub = async (request: Request) => {
   if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
   const body = (await request.json()) as { messages: { role: string }[] };
-  const answer =
-    body.messages.at(-1)?.role === "tool" ? streamed(["Done."]) : calls;
-  return answer(body as unknown as JsonObject);
+  const answered = body.messages.filter(({ role }) => role === "tool").length;
+  const step = answered === 0 ? 0 : answered === 4 ? 1 : 2;
+  return (steps[step] as (typeof steps)[number])(body as unknown as JsonObject);
 };
 
-const AGENTS = "The agent wrote this first line instead.";
-const WRITERS = " Typed a moment before.";
 const PROSE = ".prose[contenteditable=true]";
 
 const LINE = `document.querySelector(".run-change-line > span")?.textContent ?? ""`;
@@ -65,7 +100,9 @@ const SHOWN = `document.querySelector(${quoted(PROSE)})?.textContent ?? ""`;
 const LAID_OUT = (touch: boolean) => `(() => {
   const wrong = [];
   if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
-  const sheet = document.querySelector(".topic-sheet").getBoundingClientRect();
+  const sheets = document.querySelectorAll(".topic-sheet");
+  if (sheets.length !== 1) wrong.push("the topic is open " + sheets.length + " times");
+  const sheet = sheets[0].getBoundingClientRect();
   for (const part of document.querySelectorAll(".topic-sheet, .run-change, .run-change *")) {
     const at = part.getBoundingClientRect();
     if (at.width === 0) continue;
@@ -74,6 +111,50 @@ const LAID_OUT = (touch: boolean) => `(() => {
   if (${touch}) for (const b of document.querySelectorAll(".run-change button, .run-change summary")) {
     const at = b.getBoundingClientRect();
     if (at.width < 43.5 || at.height < 43.5) wrong.push(b.textContent + " is " + at.width + " by " + at.height + "px");
+  }
+  return [...new Set(wrong)];
+})()`;
+
+const MARK = ".agent-mark-button";
+const mark = (n: number) => `document.querySelectorAll(${quoted(MARK)})[${n}]`;
+const CARD = `document.querySelector(".agent-mark-card")`;
+const inCard = (name: string) =>
+  `[...document.querySelectorAll(".agent-mark-card button")].find((b) => b.textContent === ${quoted(name)})`;
+
+/** What is wrong with where the marks, and an open one's card, stand. */
+const MARKS_LAID_OUT = (touch: boolean) => `(() => {
+  const wrong = [];
+  const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  if (document.documentElement.scrollWidth > innerWidth) wrong.push("the window scrolls sideways");
+  const words = () => [...document.querySelectorAll(${quoted(`${PROSE} > *`)})].flatMap((b) => {
+    const range = document.createRange();
+    range.selectNodeContents(b);
+    return [...range.getClientRects()];
+  });
+  for (const button of document.querySelectorAll(${quoted(MARK)})) {
+    const label = button.querySelector(".agent-mark-label").getBoundingClientRect();
+    const seen = label.width > 1 ? label : button.getBoundingClientRect();
+    if (seen.width === 0) wrong.push("a mark can't be seen");
+    if (seen.left < 0 || seen.right > innerWidth) wrong.push("a mark is off the page");
+    if (words().some((word) => over(seen, word))) wrong.push("a mark covers words");
+    for (const tool of document.querySelectorAll(".document-tools button, .document-tools a"))
+      if (tool.offsetWidth > 0 && over(seen, tool.getBoundingClientRect())) wrong.push("a mark covers " + tool.textContent);
+    button.scrollIntoView({ block: "center" });
+    const at = button.getBoundingClientRect();
+    // An open card may lie over the marks after it.
+    if (${touch} && !document.querySelector(".agent-mark-card")) for (const [x, y] of [[0, -20], [0, 20], [-20, 0], [20, 0]]) {
+      const hit = document.elementFromPoint(at.left + at.width / 2 + x, at.top + at.height / 2 + y);
+      if (!button.contains(hit)) wrong.push("a mark is too small to touch at " + x + "," + y);
+    }
+  }
+  const card = document.querySelector(".agent-mark-card");
+  if (card) {
+    const at = card.getBoundingClientRect();
+    if (at.left < 0 || at.right > innerWidth) wrong.push("the card is cut off");
+    if (${touch}) for (const b of card.querySelectorAll("button")) {
+      const size = b.getBoundingClientRect();
+      if (size.width < 43.5 || size.height < 43.5) wrong.push(b.textContent + " is " + size.width + " by " + size.height + "px");
+    }
   }
   return [...new Set(wrong)];
 })()`;
@@ -89,8 +170,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
         `${width}px: ${what}${found === undefined ? "" : `, found ${quoted(found)}`}`,
       );
   };
-  const laidOut = async (where: string) => {
-    for (const wrong of (await page.evaluate(LAID_OUT(touch))) as string[])
+  const laidOut = async (where: string, check = LAID_OUT) => {
+    for (const wrong of (await page.evaluate(check(touch))) as string[])
       problems.push(`${width}px, ${where}: ${wrong}`);
     await saveShot(
       page,
@@ -151,8 +232,23 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await reload();
     const before = await stored();
 
-    // A turn from the scene's own Talk page, which opens beside it if it can.
+    // A turn from the scene's own Talk page, which opens beside it if it can,
+    // right after typing in the scene.
     await hash("#/doc/doc-arrival", `!!document.querySelector("${PROSE}")`);
+    const paragraph = `[...document.querySelectorAll(${quoted(`${PROSE} > *`)})].find((b) => b.textContent.startsWith("One barrel left."))`;
+    const toItsEnd = async () => {
+      await tap(paragraph);
+      await page.evaluate(`(() => {
+        const range = document.createRange();
+        range.selectNodeContents(${paragraph});
+        range.collapse(false);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      })()`);
+      await sleep(100);
+    };
+    await toItsEnd();
+    await page.send("Input.insertText", { text: EARLIER });
     await tap(
       `[...document.querySelectorAll("button, a")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Talk")`,
     );
@@ -167,12 +263,51 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     expect("the line", said === "Changed 1 article and 1 scene.", said);
     await laidOut("changed");
 
-    // Its prose, which no agent tool writes yet (worldcrafter-yx9v).
-    const topic = (await page.evaluate(
-      `trial.prose(${quoted(AGENTS)})`,
-    )) as string;
-    await reload();
+    // What it wrote in the scene, beside what was typed, with its marks.
+    const { topic } = await stored();
     const toTopic = () => hash(`#/topic/${topic}`, `!!(${button("Show")})`);
+    if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
+    await page.until(`(${SHOWN}).includes(${quoted(AGENTS)})`, "the prose");
+    const written = (await page.evaluate(SHOWN)) as string;
+    expect(
+      "the edit should keep what was typed before it",
+      written.includes(`One barrel left.${EARLIER}`) && written.includes(ADDED),
+      written,
+    );
+    const marks = (count: number) =>
+      page.until(
+        `document.querySelectorAll(${quoted(MARK)}).length === ${count}`,
+        `${count} marks`,
+      );
+    await marks(2);
+    await laidOut("marked", MARKS_LAID_OUT);
+    await tap(mark(0));
+    await page.until(`!!(${inCard("Open the request")})`, "the card");
+    await inView(CARD);
+    await laidOut("mark open", MARKS_LAID_OUT);
+    await key(page, "Escape");
+    await page.until(
+      `!(${CARD}) && document.activeElement === ${mark(0)}`,
+      "Escape to close the card and keep focus",
+    );
+    await key(page, "ArrowDown");
+    await page.until(`document.activeElement === ${mark(1)}`, "the next mark");
+    await key(page, "Enter", { type: "keyDown", text: "\r" });
+    await page.until(`!!(${inCard("Dismiss")})`, "the card, by keyboard");
+    await tap(inCard("Dismiss"));
+    await marks(1);
+    await reload();
+    await marks(1);
+    await hash("#/world?at=actor:mara", `!!(${mark(1)})`);
+    await laidOut("article marked", MARKS_LAID_OUT);
+    await hash(
+      "#/doc/doc-arrival",
+      `(${SHOWN}).includes("barrel") && !!(${mark(0)})`,
+    );
+    await tap(mark(0));
+    await page.until(`!!(${inCard("Open the request")})`, "the card again");
+    await tap(inCard("Open the request"));
+    await page.until(`!!(${button("Show")})`, "the request");
     if (touch) await toTopic();
     await enter("Show");
     await page.until(
@@ -186,18 +321,6 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     // Typing in the open scene, then Undo before it could save itself.
     if (touch) await hash("#/doc/doc-arrival", `(${SHOWN}).includes("barrel")`);
     await page.until(`(${SHOWN}).includes(${quoted(AGENTS)})`, "the prose");
-    const paragraph = `[...document.querySelectorAll(${quoted(`${PROSE} > *`)})].find((b) => b.textContent.startsWith("One barrel left."))`;
-    const toItsEnd = async () => {
-      await tap(paragraph);
-      await page.evaluate(`(() => {
-        const range = document.createRange();
-        range.selectNodeContents(${paragraph});
-        range.collapse(false);
-        getSelection().removeAllRanges();
-        getSelection().addRange(range);
-      })()`);
-      await sleep(100);
-    };
     await toItsEnd();
     await page.send("Input.insertText", { text: WRITERS });
     if (touch) await toTopic();
@@ -216,7 +339,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     const seen = (await page.evaluate(SHOWN)) as string;
     expect(
       "the open scene should show both",
-      !seen.includes(AGENTS) && seen.includes(`One barrel left.${WRITERS}`),
+      !seen.includes(AGENTS) &&
+        seen.includes(`One barrel left.${EARLIER}${WRITERS}`),
       seen,
     );
     // Beside the topic the scene stayed open, so its caret is where the typing
@@ -227,7 +351,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await sleep(100);
     await page.send("Input.insertText", { text: " And after." });
     await page.until(
-      `(${SHOWN}).includes(${quoted(`One barrel left.${WRITERS} And after.`)})`,
+      `(${SHOWN}).includes(${quoted(`One barrel left.${EARLIER}${WRITERS} And after.`)})`,
       "typing to go on at the caret",
     );
     for (let i = 0; i < 4; i++) await key(page, "z", { modifiers: 2 });

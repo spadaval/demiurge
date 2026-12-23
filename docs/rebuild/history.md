@@ -138,6 +138,12 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 
 `app/src/undo/describe.ts` puts a change into words, and `app/src/app/undo.ts` with `run-change.tsx` shows them under the agent's turn ("Topic sheet" in `DESIGN.md`).
 
+### The agent's mark
+
+A paragraph an agent last wrote has a mark beside it (decision 11 of mission `worldcrafter-cele`; "The Agent's Mark" in `DESIGN.md`). Nothing in the document says so. `app/src/undo/agent-marks.ts` works it out from the log: for each block, every change an agent's run made and what the block said after it. The mark shows while the block says what one of them left, and leads to the newest that did. So it goes when the writer edits the paragraph or the change is undone, and comes back with a redo.
+
+Dismissing one is a decision of the writer's, so it is stored: an agent record under `agent-marks/<document>/`, naming the document, the block and the change ID. It holds no text, no entry ID and no `seq`, so it still fits if the entry is rewritten or arrives from another device. A later change by an agent to the same block has another change ID, and its mark shows.
+
 ### A document's history
 
 `app/src/app/document-history.ts` turns the log into the History page. It keeps nothing: each page of the list, each text and each wording is read when it is shown, and changes are found by their ID.
@@ -154,14 +160,14 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 - The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
 - A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
 - Each passage points at the version that is in the text again. One with no version in that text, as from before a regenerated text was first written, is closed: there is nothing to choose for. Undo brings it back, and so does restoring a later moment that had it. That also brings back a passage the writer closed since, because the log can't tell what they would want and a version too many is easier to discard than to find. No beat is removed, and no version of a passage that stays.
-- So after a restore of the whole text, no passage names a block that isn't in it (`undo/passages.ts`). Putting back one paragraph takes nothing out, so it leaves the passages as they are.
+- So after a restore of the whole text, no passage names a block that isn't in it (`undo/passages.ts`). Putting back one paragraph takes nothing out, so it leaves the passages as they are. An agent's edit that deletes all of a passage's text closes it too ("Editing prose" in `story-agent.md`).
 - Writing in Trash or deleted is refused.
 
 With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 72 to 90 ms to open the list and 281 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.
 
 ### Writing under an open editor
 
-Anything that writes a document in storage without going through its editor uses `Workspace.writeOutside`. Undo does, and so should any later command that edits prose from outside. Without it, an open editor would save its older copy over the result.
+Anything that writes a document in storage without going through its editor uses `Workspace.writeOutside`. Undo and the agent's `editProse` do, and so should any later command that edits prose from outside. Without it, an open editor would save its older copy over the result.
 
 1. The documents about to be written stop loading, and those already loading finish first. The caller's `ready` check can still say no, with a reason.
 2. Each open session is held. Its editor takes no more input, and what it has is saved. If text is generating in it, or the save fails, nothing is written and every session is released.

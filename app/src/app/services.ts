@@ -11,6 +11,7 @@ import { createFind } from "~/workspace/find";
 import type { KeyValueStore } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { createWriting } from "~/workspace/writing";
+import { createAppAgentMarks } from "./agent-marks";
 import { type AppUpdate, createAppUpdate } from "./app-update";
 import { createArticleDrafts } from "./article-drafts";
 import { createArticles } from "./articles";
@@ -105,6 +106,25 @@ export async function createAppServices(
             "Save the current writing before preparing this discussion. Your question is kept.",
         });
       return ok(undefined);
+    },
+    // An agent reads what is on the page, and writes under it as an undo does.
+    prose: {
+      live: (id) =>
+        workspace.session(id)?.editor.children ??
+        articleDrafts.pending(id)?.children,
+      write: (request) =>
+        workspace
+          .writeOutside({
+            ...request,
+            ready: (documents) =>
+              undo.ready(documents) ??
+              ([...documents].some((id) => articleDrafts.pending(id))
+                ? "The article's first text is still being saved. Try again once it is."
+                : null),
+          })
+          .andTee(() => {
+            for (const id of request.documents) void agentMarks.load(id);
+          }),
     },
     profile: agent,
     defaults: createAgentDefaultsStore(keyValue, workspace.worldId),
@@ -215,6 +235,11 @@ export async function createAppServices(
     sidebar,
     trash,
   });
+  const agentMarks = createAppAgentMarks({
+    storage: bible.storage,
+    talk,
+    readOnly: workspace.readOnly,
+  });
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({
@@ -307,6 +332,7 @@ export async function createAppServices(
     scratchpad,
     trash,
     undo,
+    agentMarks,
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));
