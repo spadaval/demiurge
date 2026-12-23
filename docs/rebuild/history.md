@@ -59,7 +59,7 @@ A world with story trees needs v7, whatever else it holds. Without them, backups
 
 ## The change log
 
-Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. No screen shows it yet. It is the base for undo, paragraph history and versions without Git (mission `worldcrafter-cele`), and until those land it runs beside the checkpoints and snapshots above.
+Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. The line under an agent's turn shows a change from it and can take it back ([Undoing a change](#undoing-a-change)). It is also the base for paragraph history and versions without Git (mission `worldcrafter-cele`), and until those land it runs beside the checkpoints and snapshots above.
 
 The format and the logic both adapters share are in `app/src/storage/change-log.ts`. `indexeddb-history.ts` and `memory-history.ts` store it. Recording happens inside the write's own transaction, so a record and its history land together or not at all.
 
@@ -106,6 +106,42 @@ Stored requests and agent sessions are linked and never copied. A link must lead
 - `entries(change)` gives one change's entries.
 - `worldAt({ version, seq })` rebuilds a version as it was after an entry.
 - `recordAt(entry, collection, key)` rebuilds one record as it was, reading only the entries that touched it.
+
+### Undoing a change
+
+`undoChange` in `app/src/undo/undo.ts` takes back any one change and keeps everything written since. It goes part by part, with the parts of the table above. A part goes back only if it still says what the change left. Otherwise the newer version stays, and the result lists the part with its older text and why it stayed:
+
+| Reason | What it means |
+|---|---|
+| `changed` | It was changed again since |
+| `removed` | It is gone, so there is nothing to put the older text in |
+| `needed` | The change made it, and something written since uses it |
+| `missing` | It would point at something that is gone |
+| `trashed` | Its writing is in Trash |
+| `unreadable` | Without it the app couldn't read the result |
+
+- **Where blocks go.** A paragraph that comes back goes beside a neighbour it had. Blocks the change moved go back unless someone has moved them since.
+- **What the story needs.** The story that would result is checked by the rules every story edit passes. Whatever would break it stays.
+- **One write.** The decision and the write are one step, in the queues every other command waits in, and everything goes in one storage transaction. A failure changes nothing.
+- **What undo leaves alone.** Requests, agent sessions and conversations stay as they were said.
+
+An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names the change it took back. So the log alone says whether a change is undone, undoing an undo is a redo, and undoing the same change twice writes nothing the second time. What stayed is saved with the undo, in an agent record under `undo-reports/`. `putBack` puts one of those older texts back over the newer one, as another change.
+
+`app/src/undo/describe.ts` puts a change into words, and `app/src/app/undo.ts` with `run-change.tsx` shows them under the agent's turn ("Topic sheet" in `DESIGN.md`).
+
+### Writing under an open editor
+
+Anything that writes a document in storage without going through its editor uses `Workspace.writeOutside`. Undo does, and so should any later command that edits prose from outside. Without it, an open editor would save its older copy over the result.
+
+1. The documents about to be written stop loading, and those already loading finish first. The caller's `ready` check can still say no, with a reason.
+2. Each open session is held. Its editor takes no more input, and what it has is saved. If text is generating in it, or the save fails, nothing is written and every session is released.
+3. The caller decides and writes in one step. If it finds it must reach a document that isn't held, it writes nothing and returns `unheld` with the documents it needs. They are held too, and it is asked again.
+4. Each open session shows what was written: the text, the title, and the beats, alternatives and provenance kept in memory. The next save has nothing new in it and records nothing. Documents that are gone or in Trash have their tabs closed.
+5. The sessions are released. What was typed meanwhile goes in where the caret was then.
+
+The caret stays in its text while that text survives. The editor's own undo stack is cleared, because its steps refer to blocks that may have moved or gone, so Ctrl+Z reaches only what was typed after.
+
+Never call it from inside the story queue: saving a session waits in that queue.
 
 ### What it costs
 

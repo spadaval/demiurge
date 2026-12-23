@@ -13,7 +13,8 @@
     "measure:history": "bun scripts/measure-history.ts",
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts",
-    "check:story-trees": "bun scripts/story-tree-trial.ts"
+    "check:story-trees": "bun scripts/story-tree-trial.ts",
+    "check:undo": "bun scripts/undo-trial.ts"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.10.0",

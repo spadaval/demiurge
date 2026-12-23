@@ -41,7 +41,7 @@ The application is `app/`, and its commands run from there with bun, after a `bu
 - `bun test` runs the tests alone. `bun run format` formats, and `bun run lint` lints.
 - `bun run build` type-checks and writes the static web app to `app/dist/` for any static server.
 - `bun scripts/story.ts --help` runs the story CLI.
-- `bun run check:story-trees` and `bun run check:first-prose` try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
+- `bun run check:story-trees`, `bun run check:first-prose` and `bun run check:undo` (the line under an agent's turn, and undoing under an open editor) try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
 - `bun run measure:history` measures the change log's size and what it adds to a save, for the figures in `docs/rebuild/history.md`. Run it after changing the log's format or how it is written.
 
 The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` turns off Git deployments for a leftover Vercel project that is still connected to the GitHub repo: it built the old root app, and since that app was removed every push failed a Production deployment there.
@@ -55,7 +55,7 @@ The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` t
 - **Tests**: `bun test`, with happy-dom and fake-indexeddb for browser APIs (`app/src/test/`). Tests sit next to the code as `*.test.ts(x)`.
 
 ## File Structure
-- `app/`: the application. `app/src/` is organised by area: `app/` (shell, routes, pages), `editor/`, `content/`, `storage/`, `world/` (entries, kinds, names, facts), `story/`, `time/`, `outline/`, `trees/` (story trees, `docs/rebuild/story-trees.md`), `layers/`, `context/` and `generate/` (model context and generation), `agent/` (the story agent runner, `docs/rebuild/story-agent.md`), `talk/` (talk pages and the World inbox, `docs/rebuild/talk-pages.md`), `llm/`, `workspace/`, `sync/` (the sync client) and `worker/` (the Cloudflare Worker: sync API and static assets, `docs/rebuild/sync.md`). `app/scripts/` holds the story CLI and measurement scripts.
+- `app/`: the application. `app/src/` is organised by area: `app/` (shell, routes, pages), `editor/`, `content/`, `storage/`, `world/` (entries, kinds, names, facts), `story/`, `time/`, `outline/`, `trees/` (story trees, `docs/rebuild/story-trees.md`), `layers/`, `context/` and `generate/` (model context and generation), `agent/` (the story agent runner, `docs/rebuild/story-agent.md`), `talk/` (talk pages and the World inbox, `docs/rebuild/talk-pages.md`), `undo/` (taking back one recorded change, `docs/rebuild/history.md`), `llm/`, `workspace/`, `sync/` (the sync client) and `worker/` (the Cloudflare Worker: sync API and static assets, `docs/rebuild/sync.md`). `app/scripts/` holds the story CLI and measurement scripts.
 - `docs/`: `rebuild/` holds the design of the current app, `rounds/`, `strategies/` and `verdicts/` hold the story-model trial rounds and their results, and `philosophy.md` the product's principles.
 - `PRODUCT.md`, `DESIGN.md` and `README.md` describe the product and its design. `.atelier/` holds work tracking and `.impeccable/` design-system metadata.
 
