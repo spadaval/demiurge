@@ -9,8 +9,8 @@ import { parseGeneratedText } from "~/content/generated-text";
 import { nodeName } from "~/trees/path";
 import type { StoryTree, TreeNode, TreeProblem } from "~/trees/records";
 import type { RecordWriting } from "~/trees/store";
+import { FormattedInlines } from "./formatted-text";
 import { useServices } from "./hooks";
-import { FormattedInlines } from "./passages";
 
 const HEADING = /^#{1,6}\s+/;
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s/;

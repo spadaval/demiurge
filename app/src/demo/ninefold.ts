@@ -11,10 +11,15 @@
  * (speakers, time expressions, subtext, entry suggestions) come from the
  * fixtures below. Only `main.tsx` imports this, and only when the flag is set.
  */
+
 import type { ResultAsync } from "neverthrow";
 import { REQUEST_BUDGET } from "~/app/generation";
 import type { LayerSource } from "~/app/layers";
 import { createLayerSource } from "~/app/layers";
+import {
+  PASSAGES_SCHEMA_VERSION,
+  serializeBeatsRecord,
+} from "~/app/passages-model";
 import { buildContext, NO_SELECTION } from "~/context/builder";
 import { gatherBibleContext, gatherWorldContext } from "~/context/gather";
 import { createRequestStore } from "~/context/requests";
@@ -65,6 +70,24 @@ const p = (id: string, text: string): JsonValue => ({
   id,
   children: [{ text }],
 });
+
+/** The plan of 4.2, with the paragraphs written for each beat. */
+const SEALED_DOOR_BEATS: readonly {
+  readonly name: string;
+  readonly holdsBack?: string;
+  readonly blocks: readonly string[];
+}[] = [
+  { name: "Ardelia touches the sealed door.", blocks: ["p-lamps"] },
+  {
+    name: "The door knows her, and Kesh says so.",
+    holdsBack: "that she was the one who sealed it",
+    blocks: ["p-kesh", "p-ardelia"],
+  },
+  { name: "Below them, the tide turns.", blocks: ["seg-tide"] },
+  { name: "Kesh lifts the lamp to see her hand.", blocks: ["p-lifted"] },
+  { name: "She lies to him about what it means.", blocks: [] },
+  { name: "From inside, something knocks.", blocks: [] },
+];
 
 interface SceneSeed {
   readonly id: string;
@@ -550,6 +573,33 @@ export async function seedDemoWorld(
       newId: () => "demo-request",
     }).save(built.value, before),
     "request",
+  );
+  await unwrap(
+    storage.annotations.save(
+      serializeBeatsRecord(
+        DEMO_SCENE,
+        {
+          version: PASSAGES_SCHEMA_VERSION,
+          beats: SEALED_DOOR_BEATS.map(({ name, holdsBack = "" }, i) => ({
+            id: `beat-${i + 1}`,
+            name,
+            summary: "",
+            purpose: "",
+            learns: "",
+            holdsBack,
+            createdAt: now,
+            updatedAt: now,
+          })),
+          anchors: Object.fromEntries(
+            SEALED_DOOR_BEATS.flatMap(({ blocks }, i) =>
+              blocks.map((id) => [id, `beat-${i + 1}`]),
+            ),
+          ),
+        },
+        now,
+      ),
+    ),
+    "beats",
   );
   const tide = SEALED_DOOR_TIDE;
   await unwrap(

@@ -1,4 +1,4 @@
-import { nanoid, type TElement } from "platejs";
+import { NodeApi, nanoid, type TElement } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
 import { parseGeneratedText } from "~/content/generated-text";
 import { type TopBlock, validateDocument } from "~/content/schema";
@@ -25,7 +25,11 @@ import {
   type PassagesState,
   type RewriteTarget,
 } from "./passages-controller";
-import { type Beat, topBlockText } from "./passages-model";
+import {
+  type Beat,
+  describePassageError,
+  topBlockText,
+} from "./passages-model";
 
 export const assignments = {
   "Draft beat":
@@ -91,7 +95,10 @@ export interface WritingDraft extends Extract<WritingResult, { ok: true }> {
   finished: number;
   insertionId: string;
   inserted: boolean;
-  alternative: boolean;
+  /** It took the passage's place, whose earlier text is kept. */
+  replaced: boolean;
+  /** Goes in as the document's first block, not after `after`. */
+  first: boolean;
   applying: boolean;
 }
 export interface WritingAttempt {
@@ -118,9 +125,16 @@ export interface WritingState {
   excerpt: string;
   stop: (() => void) | null;
 }
-export function writingSlot(work: DocumentWork, documentId: string) {
-  return work.slot<WritingState>(documentId, "writing", {
-    title: "Write",
+/** Write & revise, or the drafting of beats: the same work, asked for in
+ * different places, each keeping its own. */
+export function writingSlot(
+  work: DocumentWork,
+  documentId: string,
+  tool: "writing" | "drafting" = "writing",
+) {
+  return work.slot<WritingState>(documentId, tool, {
+    title: tool === "writing" ? "Write" : "Beat draft",
+    ...(tool === "drafting" ? { panel: "beats" } : {}),
     initial: (previous) => ({
       job: "Draft beat",
       direction: "",
@@ -335,7 +349,16 @@ async function ownerOf(session: DocumentSession) {
       ] ?? null,
   });
 }
-export async function runWriting(slot: WritingSlot, generation: Generation) {
+/** Whether there is anything in these blocks to keep or replace. */
+export const hasText = (blocks: readonly TopBlock[]) =>
+  blocks.some((block) => topBlockText(block).trim() !== "");
+
+export async function runWriting(
+  slot: WritingSlot,
+  generation: Generation,
+  /** A beat's draft: what to ask, and the block it goes after, if any. */
+  ask?: { readonly brief: string; readonly after: string | null },
+) {
   if (slot.busy()) return;
   let input = slot.state.get();
   const control = new AbortController();
@@ -368,12 +391,14 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
     }
     const quote = beat ? "" : input.excerpt;
     const target = beat
-      ? anchored.length
+      ? hasText(anchored)
         ? { kind: "beat" as const, beatId: beat.id }
         : null
       : input.selection;
+    const first = ask?.after === null && anchored.length === 0;
     const after =
       anchored.at(-1)?.id ??
+      ask?.after ??
       (target?.kind === "blocks"
         ? target.blockIds.at(-1)
         : target?.kind === "inline"
@@ -412,11 +437,12 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
     const started = Date.now();
     const result = await generation.tryText(
       session,
-      briefOf(
-        input.job,
-        quote,
-        [beat && beatBrief(beat), input.direction].filter(Boolean).join("\n"),
-      ),
+      ask?.brief ??
+        briefOf(
+          input.job,
+          quote,
+          [beat && beatBrief(beat), input.direction].filter(Boolean).join("\n"),
+        ),
       idea(input.job),
       control.signal,
       (delta) =>
@@ -442,7 +468,8 @@ export async function runWriting(slot: WritingSlot, generation: Generation) {
         finished: Date.now(),
         insertionId: `writing_${result.record.id}`,
         inserted: false,
-        alternative: false,
+        replaced: false,
+        first,
         applying: false,
       };
       updateWriting(slot, { drafts: [draft, ...slot.state.get().drafts] });
@@ -513,7 +540,7 @@ export async function recheckWriting(
 ) {
   const state = slot.state.get();
   for (const draft of state.drafts) {
-    if (draft.inserted || draft.alternative || draft.applying) continue;
+    if (draft.inserted || draft.replaced || draft.applying) continue;
     const valid = await validDraft(session, draft, slot);
     if (!active() || slot.state.get() !== state) return;
     if (!valid) {
@@ -524,16 +551,34 @@ export async function recheckWriting(
     }
   }
 }
+/** The empty paragraphs just before `index` that a beat's draft replaces: its
+ * own, or the only one of a page with nothing on it. */
+function blankBefore(session: DocumentSession, index: number) {
+  const { anchors } = getPassagesController(session).state.get();
+  const { children } = session.editor;
+  const empty = (at: number) => {
+    const node = children[at];
+    return (
+      node?.type === "p" &&
+      NodeApi.string(node) === "" &&
+      (children.length === 1 || Boolean(anchors[String(node.id)]))
+    );
+  };
+  let count = 0;
+  while (count < index && empty(index - 1 - count)) count++;
+  return count;
+}
+
 /** Reserve and consume one effect per request. Failed document+sidecar saves
  * retry through the same session, with the same segment and annotation IDs. */
 export async function applyWriting(
   slot: WritingSlot,
   draft: WritingDraft,
-  kind: "insert" | "alternative",
+  kind: "insert" | "replace",
 ) {
   if (draft.applying || slot.state.get().pending !== null) return;
   if (
-    (kind === "alternative" && draft.alternative) ||
+    (kind === "replace" && draft.replaced) ||
     (kind === "insert" && draft.inserted)
   ) {
     await slot.operate(async (session) => {
@@ -553,7 +598,7 @@ export async function applyWriting(
     who: "generation",
     change: `generation:${draft.insertionId}`,
     why: { request: draft.record.id },
-    label: kind === "insert" ? "insertDraft" : "offerDraft",
+    label: kind === "insert" ? "insertDraft" : "replaceWithDraft",
   };
   try {
     await slot.operate(async (session) => {
@@ -571,23 +616,50 @@ export async function applyWriting(
         updateWriting(slot, { problem: changedPassage });
         return;
       }
-      if (kind === "alternative") {
+      const request = draft.record.request;
+      const provenance = () =>
+        provenanceRecord(
+          session.documentId,
+          draft.insertionId,
+          {
+            version: PROVENANCE_VERSION,
+            requestId: draft.record.id,
+            profile: request.profile,
+            model: draft.model,
+            endpoint: request.endpoint,
+            sampler: samplerOf(request.body),
+            outcome: "complete",
+            finishReason: null,
+            error: null,
+            text: draft.text,
+            received: draft.text,
+            logprobs: null,
+            startedAt: draft.started,
+            finishedAt: draft.finished,
+          },
+          Date.now(),
+        );
+      if (kind === "replace") {
         if (!draft.target) {
           updateWriting(slot, {
             problem:
-              "This draft has no passage to keep as an alternative. Insert or copy it instead.",
+              "This draft has no passage to replace. Insert or copy it instead.",
           });
           return;
         }
         // The controller mutates the retained apparatus before saveWith. Mark
         // this attempt once, so a failed save can only flush those sidecars.
         const asked = slot.state.get().selection;
+        // Words inside a paragraph can't be marked as AI text of their own.
+        const whole = draft.target.kind !== "inline";
         const selectedBefore = asked && fingerprint(session, asked, null);
         const result = await offerRewriteAlternative(session, {
           target: draft.target,
-          origin: { ...origin, change: `${origin.change}/alternative` },
+          origin: { ...origin, change: `${origin.change}/replace` },
           onMutation: (state) => {
-            draft.alternative = true;
+            draft.replaced = true;
+            if (whole)
+              void session.saveWith({ annotations: [provenance()] }, origin);
             // Only our exact synchronous mutation can advance the expected
             // apparatus. A refusal or a later concurrent edit cannot bless it.
             const current = fingerprint(
@@ -615,20 +687,18 @@ export async function applyWriting(
             fingerprint(session, draft.target, draft.after, draft.beatId) ===
               draft.fingerprint,
           text: draft.text,
+          ...(whole ? { segment: draft.insertionId } : {}),
+          activate: true,
           label: draft.job,
           request: draft.record.id,
           ...(draft.model ? { model: draft.model } : {}),
         });
         updateWriting(slot, {
-          note: result.isOk()
-            ? "Kept in Outline. Your current text is unchanged."
-            : "",
+          note: result.isOk() ? "Replaced. The earlier text is kept." : "",
           problem: result.isErr()
-            ? draft.alternative
-              ? "Could not save this version. Retry to save the same attempt."
-              : "reason" in result.error
-                ? result.error.reason
-                : "Could not keep this alternative. The source is not writable."
+            ? draft.replaced && result.error.kind === "storage"
+              ? "The draft is in, but the document has not saved. Retry saves this same draft."
+              : describePassageError(result.error)
             : "",
         });
         return;
@@ -640,11 +710,12 @@ export async function applyWriting(
         });
         return;
       }
-      const index =
-        draft.after === null
+      const index = draft.first
+        ? 0
+        : draft.after === null
           ? session.editor.children.length
           : session.editor.children.findIndex((b) => b.id === draft.after) + 1;
-      if (!index && draft.after !== null) {
+      if (!index && draft.after !== null && !draft.first) {
         updateWriting(slot, { problem: changedPassage });
         return;
       }
@@ -656,33 +727,16 @@ export async function applyWriting(
       };
       draft.inserted = true;
       session.mark();
-      session.editor.tf.withNewBatch(() =>
-        session.editor.tf.insertNodes(segment, { at: [index] }),
-      );
-      const request = draft.record.request;
-      const provenance = provenanceRecord(
-        session.documentId,
-        draft.insertionId,
-        {
-          version: PROVENANCE_VERSION,
-          requestId: draft.record.id,
-          profile: request.profile,
-          model: draft.model,
-          endpoint: request.endpoint,
-          sampler: samplerOf(request.body),
-          outcome: "complete",
-          finishReason: null,
-          error: null,
-          text: draft.text,
-          received: draft.text,
-          logprobs: null,
-          startedAt: draft.started,
-          finishedAt: draft.finished,
-        },
-        Date.now(),
-      );
+      const blank =
+        draft.beatId && !draft.first ? blankBefore(session, index) : 0;
+      session.editor.tf.withNewBatch(() => {
+        session.editor.tf.insertNodes(segment, { at: [index] });
+        // The empty line it was drafted over goes.
+        for (let i = 1; i <= blank; i++)
+          session.editor.tf.removeNodes({ at: [index - i] });
+      });
       const saved = await session.saveWith(
-        { annotations: [provenance] },
+        { annotations: [provenance()] },
         origin,
       );
       const linked = draft.beatId
@@ -701,7 +755,7 @@ export async function applyWriting(
           saved.kind === "failed" || saved.kind === "invalid"
             ? "Draft inserted, but the document has not saved. Retry saves this same insertion."
             : linked?.isErr()
-              ? "Inserted, but could not link the beat. Check its assignment in Outline."
+              ? "Inserted, but could not link the beat. Check where its beat stands."
               : "",
       });
     });

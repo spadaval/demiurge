@@ -5,19 +5,20 @@ import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
 import { ownedDocuments, trashedDocuments } from "~/story/trash";
-import type { DocumentSession, SaveStatus } from "~/workspace/document-session";
+import type { DocumentSession } from "~/workspace/document-session";
 import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
 import { documentDraftKey } from "./draft-key";
 import { DraftTitle } from "./draft-title";
-import { describeCommandError, describeSaveStatus } from "./environment";
+import { describeCommandError } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
 import { formatStoryTime } from "./manuscript";
 import { MenuButton } from "./menu";
 import { useArticleOwner, useSessionName } from "./names";
 import { useObjectMenu } from "./object-menus";
+import { SaveProblem } from "./save-status";
 import { InTrash, useSuspended } from "./trash-page";
 import { SceneWritingCount } from "./writing-count";
 
@@ -187,8 +188,6 @@ function DocumentView({ session }: { session: DocumentSession }) {
             </div>
             <div className="page-meta document-meta">
               <StoryTimeStamp active={session.documentId} />
-              <SceneWritingCount documentId={session.documentId} />
-              <SaveStatusLine session={session} />
             </div>
             <SaveProblem session={session} />
             {suspended && (
@@ -198,7 +197,14 @@ function DocumentView({ session }: { session: DocumentSession }) {
             )}
           </div>
         }
-        tools={<DocumentTools session={session} />}
+        scene={article === undefined}
+        tools={
+          <DocumentTools
+            session={session}
+            scene={article === undefined}
+            readOnly={readOnly}
+          />
+        }
       />
     </Plate>
   );
@@ -339,38 +345,5 @@ function TitleField({
       }
       prose={() => session.editor}
     />
-  );
-}
-
-/** A status the writer must act on: shown as an alert under the title. */
-const isProblem = (status: SaveStatus) =>
-  status.kind === "invalid" || status.kind === "failed";
-
-/** The short status, in the margin beside the title. */
-export function SaveStatusLine({ session }: { session: DocumentSession }) {
-  const status = useStore(session.status);
-  return (
-    <output
-      className={
-        isProblem(status) ? "save-status save-status-problem" : "save-status"
-      }
-    >
-      {status.kind === "read_only"
-        ? "Read-only"
-        : isProblem(status)
-          ? "Not saved"
-          : describeSaveStatus(status)}
-    </output>
-  );
-}
-
-/** What went wrong and what happens next, under the title, when a save fails. */
-export function SaveProblem({ session }: { session: DocumentSession }) {
-  const status = useStore(session.status);
-  if (!isProblem(status)) return null;
-  return (
-    <p className="save-problem" role="alert">
-      {describeSaveStatus(status)}
-    </p>
   );
 }

@@ -285,12 +285,12 @@ for (const indexeddb of [false, true])
         ).toHaveLength(1);
       });
     }
-    for (const action of ["insert", "alternative"] as const) {
+    for (const action of ["insert", "replace"] as const) {
       for (const change of [
         "same ID edit",
         "deleted block",
         "range split",
-        "alternative",
+        "replace",
         "beat",
         "owner",
       ] as const) {
@@ -321,7 +321,7 @@ for (const indexeddb of [false, true])
             f.session.editor.tf.select({ path: [0, 0], offset: 5 });
             f.session.editor.tf.insertBreak();
           }
-          if (change === "alternative")
+          if (change === "replace")
             await c.branchInline("rain", 0, 4, {
               text: "Snow",
               activate: true,
@@ -528,7 +528,7 @@ test("toolbar remount retrieves selection, drafts and action without resending",
         </AppProviders>,
       ),
     );
-  f.services.documentWork.panels.set(new Map([["doc", 1]]));
+  f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
   await render();
   expect(host.textContent).toContain("The rain drummed.");
   expect(host.querySelector("textarea")?.value).toBe("Listen closely");
@@ -573,7 +573,7 @@ for (const kind of ["loose", "scene", "article"] as const) {
         f.workspace,
         createMemoryHistory({ initialEntries: ["/doc/doc"] }),
       );
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
       await act(() =>
         root.render(
           <AppProviders services={f.services}>
@@ -671,12 +671,12 @@ for (const indexeddb of [false, true]) {
     const d = await draft(f);
     f.fail(true);
     await Promise.all([
-      applyWriting(f.slot, d, "alternative"),
-      applyWriting(f.slot, d, "alternative"),
+      applyWriting(f.slot, d, "replace"),
+      applyWriting(f.slot, d, "replace"),
     ]);
     f.fail(false);
     await f.session.flush();
-    await applyWriting(f.slot, d, "alternative");
+    await applyWriting(f.slot, d, "replace");
     await f.workspace.commands.closeTab("doc");
     const session = (
       await f.workspace.commands.openDocument("doc")
@@ -790,7 +790,7 @@ async function writingView(
     host.remove();
   });
   await act(async () => {
-    f.services.documentWork.panels.set(new Map([["doc", 1]]));
+    f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
     root.render(
       <AppProviders services={f.services}>
         <DocumentTools session={f.session} />
@@ -1053,10 +1053,10 @@ for (const anchored of [false, true]) {
       const d = f.slot.state.get().drafts[0];
       if (!d) throw Error("No draft");
       await act(async () => {
-        await applyWriting(f.slot, d, "alternative");
+        await applyWriting(f.slot, d, "replace");
       });
       expect(f.slot.state.get().problem).toContain("no passage");
-      expect(d.alternative).toBe(false);
+      expect(d.replaced).toBe(false);
     }
   });
 }
@@ -1116,7 +1116,7 @@ test("per-draft discard after restore permits a fresh request without another di
   const old = await draft(f);
   await f.services.trash.remove({ kind: "scene", id: "doc" }, "Rain");
   await f.services.trash.restore({ kind: "scene", id: "doc" });
-  for (const action of ["insert", "alternative"] as const) {
+  for (const action of ["insert", "replace"] as const) {
     await applyWriting(f.slot, old, action);
     expect(f.slot.state.get().problem).toContain("changed");
   }
@@ -1158,8 +1158,8 @@ test("pre-mutation Keep refusal reports mixed beat assignments without promising
     "Rain tapped the glass.\n\nShe waited.",
   );
   const d = await draft(f);
-  await applyWriting(f.slot, d, "alternative");
-  expect(d.alternative).toBe(false);
+  await applyWriting(f.slot, d, "replace");
+  expect(d.replaced).toBe(false);
   expect(f.slot.state.get().problem).toContain("different beat assignments");
   expect(f.slot.state.get().problem).not.toContain("Retry to save");
   expect(c.state.get().branches).toHaveLength(0);
@@ -1191,8 +1191,8 @@ test("Keep reports a change during asynchronous apparatus setup as a refusal bef
     });
     return offer(options);
   };
-  await applyWriting(f.slot, d, "alternative");
-  expect(d.alternative).toBe(false);
+  await applyWriting(f.slot, d, "replace");
+  expect(d.replaced).toBe(false);
   expect(f.slot.state.get().problem).toContain("changed");
   expect(f.slot.state.get().problem).not.toContain("Retry to save");
   expect(c.state.get().branches).toHaveLength(0);
@@ -1211,10 +1211,10 @@ test("a fresh request after restoration does not authorize an old draft retained
   });
   const fresh = await draft(f);
   expect(f.slot.state.get().drafts).toHaveLength(2);
-  for (const kind of ["insert", "alternative"] as const)
+  for (const kind of ["insert", "replace"] as const)
     await applyWriting(f.slot, old, kind);
   expect(old.inserted).toBe(false);
-  expect(old.alternative).toBe(false);
+  expect(old.replaced).toBe(false);
   await applyWriting(f.slot, fresh, "insert");
   expect(fresh.inserted).toBe(true);
   expect(f.calls()).toBe(2);
@@ -1389,16 +1389,16 @@ for (const indexeddb of [false, true]) {
               activate: false,
             })
             .andThen(() => offer(options));
-        await applyWriting(f.slot, d, "alternative");
-        expect(d.alternative).toBe(false);
+        await applyWriting(f.slot, d, "replace");
+        expect(d.replaced).toBe(false);
         expect(d.fingerprint).toBe(captured);
         expect(f.slot.state.get().problem).toContain("changed");
         expect(f.slot.state.get().problem).not.toContain("Retry to save");
         c.offerRewrite = offer;
         const before = JSON.stringify(c.state.get().branches);
-        await applyWriting(f.slot, d, "alternative");
+        await applyWriting(f.slot, d, "replace");
         await applyWriting(f.slot, d, "insert");
-        expect(d.alternative).toBe(false);
+        expect(d.replaced).toBe(false);
         expect(d.inserted).toBe(false);
         expect(d.fingerprint).toBe(captured);
         expect(JSON.stringify(c.state.get().branches)).toBe(before);
@@ -1425,13 +1425,13 @@ for (const indexeddb of [false, true]) {
             })
             .map(() => kept),
         );
-      await applyWriting(f.slot, d, "alternative");
-      expect(d.alternative).toBe(true);
+      await applyWriting(f.slot, d, "replace");
+      expect(d.replaced).toBe(true);
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       expect(writingDraftCurrent(f.slot, f.session, d)).toBe(false);
       // Retry only saves the already-consumed Keep effect. It cannot authorize
       // an Insert against the apparatus that arrived after that mutation.
-      await applyWriting(f.slot, d, "alternative");
+      await applyWriting(f.slot, d, "replace");
       expect(c.state.get().branches[0]?.versions).toHaveLength(3);
       await applyWriting(f.slot, d, "insert");
       expect(d.inserted).toBe(false);
@@ -1481,11 +1481,11 @@ for (const indexeddb of [false, true]) {
       const f = await fixture("scene", indexeddb);
       const d = await draft(f);
       f.fail(true);
-      await applyWriting(f.slot, d, "alternative");
-      expect(d.alternative).toBe(true);
+      await applyWriting(f.slot, d, "replace");
+      expect(d.replaced).toBe(true);
       expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
       f.fail(false);
-      await applyWriting(f.slot, d, "alternative");
+      await applyWriting(f.slot, d, "replace");
       expect(writingDraftCurrent(f.slot, f.session, d)).toBe(true);
       await applyWriting(f.slot, d, "insert");
       await applyWriting(f.slot, d, "insert");
@@ -1583,7 +1583,7 @@ for (const scope of ["inline", "blocks", "beat", "new"] as const) {
           ? "Rain tapped the glass."
           : "Rain tapped the glass.\n\nShe waited.",
       );
-      await act(() => applyWriting(f.slot, d, "alternative"));
+      await act(() => applyWriting(f.slot, d, "replace"));
       const branch = c.state.get().branches[0];
       const alternative = branch?.versions.at(-1);
       expect(alternative && versionPlainText(alternative)).toBe(projected);
@@ -1716,7 +1716,7 @@ for (const layout of ["chat", "completion"] as const) {
         act(() => root.unmount());
         host.remove();
       });
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
       await act(() =>
         root.render(
           <AppProviders services={f.services}>
@@ -1783,7 +1783,7 @@ for (const indexeddb of [false, true]) {
         act(() => root.unmount());
         host.remove();
       });
-      f.services.documentWork.panels.set(new Map([["doc", 1]]));
+      f.services.documentWork.panels.set(new Map([["doc", "writing"]]));
       await act(() =>
         root.render(
           <AppProviders services={f.services}>

@@ -16,8 +16,13 @@
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  /* Where the notes' column starts, less the dock's own padding. */
-  --dock-left: 760px;
+  /* The column right of the text, clear of the plate behind AI-made text. */
+  --dock-left: calc(50% + var(--prose-width) / 2 + 20px);
+  --bar-height: 40px;
+}
+
+.page-frame:has(> .document-tools) > .page {
+  margin-bottom: var(--bar-height);
 }
 
 .page-frame > .page {
@@ -25,17 +30,28 @@
 }
 
 .page-empty {
-  max-width: calc(var(--margin-width) + var(--prose-width));
-  padding: var(--page-top) 0 0 var(--margin-width);
+  max-width: var(--prose-width);
+  margin-inline: auto;
+  padding-top: var(--page-top);
   font: 400 var(--text-prose) / 1.7 var(--font-prose);
   color: var(--ink-3);
 }
 
+/* The text is in the middle of the page: what is planned hangs on its left,
+   what it is checked against opens on its right. */
 .sheet {
+  --beat-width: min(
+    260px,
+    50cqw -
+    var(--prose-width) /
+    2 -
+    var(--beat-gap) -
+    16px
+  );
   display: grid;
   grid-template-columns:
-    var(--margin-width) minmax(0, var(--prose-width)) var(--gutter-width)
-    var(--gloss-width);
+    minmax(0, 1fr) minmax(0, var(--prose-width))
+    minmax(0, 1fr);
   grid-template-rows: auto auto;
   /* Room to bring the last line up to where the eye is. */
   padding: var(--page-top) 0 40vh;
@@ -85,7 +101,7 @@ input.title-field:focus-visible {
   padding-right: 8px;
   font: 400 var(--text-title) / 1.25 var(--font-prose);
   letter-spacing: -0.01em;
-  color: var(--ink-3);
+  color: var(--accent);
 }
 
 .document-menu {
@@ -210,9 +226,8 @@ input.title-field:focus-visible {
   color: var(--ink-2);
 }
 
-/* A document's own save state is next to it already, and a second one would
-   wrap the line on a phone and push the prose down. */
-.document-meta .writing-count > summary > small {
+/* The document's own save state is next to it already. */
+.document-facts .writing-count > summary > small {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -237,8 +252,9 @@ input.title-field:focus-visible {
   color: var(--ink-2);
 }
 
-.document-meta .writing-count-details {
-  left: var(--dot);
+.document-facts .writing-count-details {
+  top: auto;
+  bottom: calc(100% + 12px);
 }
 
 .writing-count-details ul {
@@ -536,14 +552,12 @@ input.title-field:focus-visible {
 
 /* ── Layer marks ──────────────────────────────────────────────────────── */
 
-/* Fountain-style cue: the speaker, in the left margin. */
+/* Fountain-style cue: the speaker, in the gap above what they say. */
 .cue {
   position: absolute;
-  top: 7px;
-  right: calc(100% + 16px);
-  width: calc(var(--margin-width) - 24px);
-  font: 600 var(--text-xs) / 1.4 var(--font-apparatus);
-  text-align: right;
+  top: -14px;
+  left: 0;
+  font: 600 var(--text-xs) / 17px var(--font-apparatus);
   color: var(--say-4);
   user-select: none;
   opacity: 0;
@@ -597,10 +611,26 @@ input.title-field:focus-visible {
     color var(--fade) var(--ease-out);
 }
 
-.lm-entity,
 .lm-record,
 .lm-talk {
   --line: linear-gradient(var(--ink-3), var(--ink-3));
+}
+
+/* A name: underlined in the colour of what it is, and it opens its article. */
+.lm-entity {
+  --line: linear-gradient(var(--kind, var(--ink-3)), var(--kind, var(--ink-3)));
+}
+
+[data-names] .lm-entity {
+  --line-w: 100%;
+}
+
+:is([data-names], [data-layer-world]) .lm-entity[data-entry] {
+  cursor: pointer;
+}
+
+[data-names] .lm-entity[data-entry]:hover {
+  color: var(--kind);
 }
 
 .lm-suggest {
@@ -709,7 +739,7 @@ input.title-field:focus-visible {
 
 .gloss-column {
   position: relative;
-  grid-column: 3 / span 2;
+  grid-column: 3;
   grid-row: 2;
   /* Set from the notes' layout: absolutely placed notes don't size it. */
   min-height: var(--gloss-height);
@@ -829,50 +859,83 @@ input.title-field:focus-visible {
 
 /* ── Document tools ───────────────────────────────────────────────────── */
 
-/* Four words on the title's line, at the head of the notes' column, whose
-   edge they share. Open, a panel docked down the page's right side with that
-   same edge, and the words where they were. */
+/* A bar along the page's foot, and over the page, right of the text, the
+   column that whatever is open is in. */
 .document-tools {
   position: absolute;
-  top: 0;
-  left: var(--dock-left);
-  z-index: 4;
+  inset: 0;
+  z-index: 6;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
-  width: min(356px, 100% - var(--dock-left) - 16px);
-  /* Centres the row on the title, which starts at --page-top. */
-  padding: 59px 0 8px 8px;
-  /* Notes scroll by under it. */
-  background: linear-gradient(var(--ground) calc(100% - 8px), transparent);
+  grid-template-rows: minmax(0, 1fr) var(--bar-height);
   font-size: var(--text-sm);
   color: var(--ink-2);
+  pointer-events: none;
 }
 
-.document-tools[data-open] {
-  right: 0;
-  bottom: 0;
-  z-index: 6;
-  width: auto;
-  padding-bottom: 0;
-  background: var(--ground);
-  box-shadow: inset 1px 0 var(--rule);
-}
-
-/* Notes and the request wait underneath, out of reach. */
-.page-frame:has(> .document-tools[data-open])
-:is(.gloss-note, .leaders, .request-slip) {
-  visibility: hidden;
+.document-tools > * {
+  pointer-events: auto;
 }
 
 .document-toolbar {
-  display: flex;
-  justify-self: start;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-inline: 16px 8px;
+  border-top: 1px solid var(--rule);
+  background: var(--ground);
 }
 
-.document-toolbar button {
+.document-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-3);
+}
+
+.save-icon {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.save-icon[data-status="saved"] > svg {
+  color: var(--good);
+}
+
+.save-icon[data-status="problem"] {
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.document-toolbar .segmented {
+  grid-column: 2;
+  background: none;
+}
+
+.document-toolbar .segmented > label {
+  min-height: 26px;
+}
+
+.document-toolbar .segmented > label[data-checked="true"] {
+  background: var(--tint);
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.document-ways {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+}
+
+.document-ways button {
   position: relative;
-  height: 32px;
+  height: var(--control-sm);
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
@@ -883,22 +946,22 @@ input.title-field:focus-visible {
   cursor: pointer;
 }
 
-.document-toolbar button:hover:not(:disabled) {
+.document-ways button:hover:not(:disabled) {
   background: var(--raised);
   color: var(--ink);
 }
 
-.document-toolbar button[aria-expanded="true"] {
+.document-ways button[aria-expanded="true"] {
   background: var(--selected);
   color: var(--ink);
 }
 
-.document-toolbar button:disabled {
+.document-ways button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.document-toolbar svg {
+.document-ways > button > svg {
   display: none;
 }
 
@@ -912,26 +975,45 @@ input.title-field:focus-visible {
 }
 
 /* Work is waiting in there. */
-.document-toolbar button:has(.document-tool-pending)::after {
+.document-ways button:has(.document-tool-pending)::after {
   content: "";
   position: absolute;
-  top: 4px;
+  top: 3px;
   right: 2px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--accent);
+}
+
+.document-dock {
+  grid-row: 1;
+  position: relative;
+  display: grid;
+  min-height: 0;
+  margin-left: var(--dock-left);
+  background: var(--ground);
+}
+
+.document-dock[hidden] {
+  display: none;
+}
+
+/* Notes and the request wait underneath, out of reach. */
+.page-frame:has(> .document-tools[data-open])
+:is(.gloss-note, .leaders, .request-slip) {
+  visibility: hidden;
 }
 
 .document-tools-close {
-  align-self: center;
-  margin-right: 12px;
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  z-index: 1;
 }
 
 .document-tool {
-  grid-column: 1 / -1;
   min-height: 0;
-  margin-left: -8px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -940,7 +1022,7 @@ input.title-field:focus-visible {
 
 .tool {
   max-width: 440px;
-  padding: 12px 24px 48px 16px;
+  padding: 20px 16px 48px 12px;
   overflow-wrap: anywhere;
 }
 
@@ -950,6 +1032,8 @@ input.title-field:focus-visible {
   justify-content: space-between;
   min-height: var(--control-sm);
   margin-bottom: 8px;
+  /* Clear of the ✕. */
+  padding-right: 32px;
 }
 
 .tool-title h2 {
@@ -1294,40 +1378,19 @@ div.writing-quote {
   white-space: pre-wrap;
 }
 
-/* ── Narrower panes ───────────────────────────────────────────────────── */
-
-/* Clear of the plate behind AI-made text, which reaches 16px past the prose. */
-@container pane (max-width: 1139px) {
-  .page-frame {
-    --dock-left: 736px;
-  }
-}
-
-/* The word above the panel names it already; its heading is for readers of
-   the page's outline, and its actions stand beside the first line. */
-@container pane (min-width: 1060px) {
-  .document-tool > .tool > .tool-title {
-    align-items: flex-start;
-    justify-content: flex-end;
-    height: 0;
-    min-height: 0;
-    margin: 0;
+@container pane (max-width: 719px) {
+  .document-ways > button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    padding: 0;
   }
 
-  .document-tool > .tool-form > .tool-title {
-    margin-bottom: -12px;
+  .document-ways > button > svg {
+    display: block;
   }
 
-  .document-tool > .tool > .tool-title > .actions {
-    margin-top: 4px;
-  }
-
-  /* On the line of the first field's name. */
-  .document-tool > .tool-form > .tool-title > .icon-button {
-    margin-top: 8px;
-  }
-
-  .document-tool > .tool > .tool-title > h2 {
+  .document-tool-name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1336,87 +1399,32 @@ div.writing-quote {
   }
 }
 
-/* No room beside the prose for a panel: the tools become a bar along the
-   bottom, and the open one a sheet above it. The page always ends above the
-   bar, so nothing moves when a sheet opens. */
-@container pane (max-width: 1059px) {
-  .page-frame:has(> .document-tools) > .page {
-    margin-bottom: 49px;
-  }
+/* ── Narrower panes ───────────────────────────────────────────────────── */
 
-  .document-tools {
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 48px;
-    width: auto;
-    padding: 0;
-    border-top: 1px solid var(--rule);
-    background: var(--ground);
-  }
-
-  .document-tools[data-open] {
-    height: min(62%, 560px);
-    border-top-color: var(--rule-strong);
+/* No room beside the text for a column: what is open is a sheet above the
+   bar. The page always ends above the bar, so nothing moves when one opens. */
+@container pane (max-width: 1079px) {
+  .document-dock {
+    align-self: end;
+    height: min(62cqh, 560px);
+    margin: 0;
+    border-top: 1px solid var(--rule-strong);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    background: var(--ground);
     box-shadow: var(--shadow-dialog);
   }
 
-  .document-toolbar {
-    grid-row: 2;
-    justify-self: stretch;
-    align-items: center;
-    padding: 0 8px;
-  }
-
-  .document-tools[data-open] .document-toolbar {
-    border-top: 1px solid var(--rule);
-  }
-
-  .document-toolbar button {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    height: 40px;
-    font-size: var(--text-xs);
-  }
-
-  .document-toolbar svg {
-    display: block;
-  }
-
-  .document-toolbar button:has(.document-tool-pending)::after {
-    position: static;
+  .document-tools-close {
+    top: 12px;
   }
 
   .document-tool {
-    grid-row: 1;
-    grid-column: 1;
-    margin: 0;
-  }
-
-  .document-tools-close {
-    grid-row: 1;
-    grid-column: 1;
-    z-index: 1;
-    align-self: start;
-    justify-self: end;
-    margin: 12px 12px 0 0;
+    max-height: min(62cqh, 560px);
   }
 
   .tool {
     max-width: 640px;
     margin: 0 auto;
     padding: 12px 24px 24px;
-  }
-
-  .tool-title {
-    padding-right: 32px;
   }
 }
 
@@ -1427,9 +1435,10 @@ div.writing-quote {
   }
 }
 
-@container pane (max-width: 959px) {
+@container pane (max-width: 1079px) {
   .sheet {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, var(--prose-width));
+    justify-content: center;
     padding-inline: var(--margin-width);
   }
 
@@ -1439,21 +1448,6 @@ div.writing-quote {
   .mirror-prose,
   .gloss-column {
     grid-column: 1;
-  }
-
-  /* Cues sit above their paragraph instead of in the margin, close to its
-     first line. The room is there whether or not the layer shows them, so
-     turning it on moves nothing. */
-  .prose p:has(> .cue):not(:first-child) {
-    margin-top: 40px;
-  }
-
-  .cue {
-    top: -16px;
-    right: auto;
-    left: 0;
-    width: auto;
-    text-align: left;
   }
 
   /* Notes follow the prose as a list, keyed to the letters in the text. */
@@ -1502,29 +1496,27 @@ div.writing-quote {
     padding-inline: 12px;
   }
 
-  .document-toolbar button {
-    flex-direction: column;
+  .document-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px;
-    padding: 0 2px;
+    padding-inline: 12px 4px;
   }
 
-  .document-toolbar button:has(.document-tool-pending)::after {
-    position: absolute;
-    right: calc(50% - 16px);
+  .document-facts .writing-count {
+    display: none;
+  }
+
+  .document-toolbar .segmented {
+    justify-self: center;
+  }
+
+  .document-toolbar .segmented > label {
+    padding-inline: 8px;
   }
 
   .title-field,
   .scene-number {
     font-size: calc(var(--text-title) - 4px);
-  }
-
-  /* Wherever the count wrapped to, its details span the line. */
-  .writing-count {
-    position: static;
-  }
-
-  .document-meta .writing-count-details {
-    width: min(300px, 100% - var(--dot));
   }
 
   .tool {
@@ -1586,9 +1578,14 @@ div.writing-quote {
     display: none;
   }
 
-  .document-toolbar button {
+  .page-frame {
+    --bar-height: 48px;
+  }
+
+  .document-ways button,
+  .document-toolbar .segmented > label {
+    min-width: 40px;
     height: 44px;
-    margin-block: -6px;
   }
 
   .tool-row {

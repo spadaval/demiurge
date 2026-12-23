@@ -44,7 +44,8 @@ import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { OnPageFrame } from "./page-frame";
-import { mirrorBlocks, SaveProblem, SaveStatusLine } from "./pages";
+import { mirrorBlocks } from "./pages";
+import { SaveProblem, SaveStatusLine } from "./save-status";
 import { useSuspended } from "./trash-page";
 
 export { type ArticleSubject, articleDraftKey, isArticleSubject };

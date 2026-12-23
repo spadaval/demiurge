@@ -24,6 +24,7 @@ import {
   RangeApi,
 } from "platejs";
 import { canonicalize } from "~/content/canonicalize";
+import { parseGeneratedText } from "~/content/generated-text";
 import { type Inline, type TopBlock, validateDocument } from "~/content/schema";
 import {
   type BoundaryChange,
@@ -130,6 +131,8 @@ export interface OfferRewriteOptions {
   readonly target?: RewriteTarget;
   /** Generated rewrite text (parsed via `parseGeneratedText` for emphasis/links/paragraphs). */
   readonly text: string;
+  /** Put it in as AI text, made by the request recorded under this ID. */
+  readonly segment?: string;
   /** Human-readable label for the alternative (defaults to `"AI rewrite"` or `"AI rewrite · <model>"`). */
   readonly label?: string;
   /** Optional model identifier stored as apparatus provenance on the alternative. */
@@ -249,9 +252,11 @@ export interface PassagesController {
   discardUnreadable(): ResultAsync<void, PassageError>;
 
   // Beat outline commands
+  /** At `index` among the beats, or last without one. */
   createBeat(
     input: BeatInput,
     anchorBlockIds?: readonly string[],
+    index?: number,
   ): ResultAsync<Beat, PassageError>;
   updateBeat(beatId: string, patch: BeatPatch): ResultAsync<Beat, PassageError>;
   deleteBeat(beatId: string): ResultAsync<void, PassageError>;
@@ -1498,6 +1503,7 @@ function createPassagesController(
   const createBeat = (
     input: BeatInput,
     anchorBlockIds?: readonly string[],
+    index = beatsData.beats.length,
   ): ResultAsync<Beat, PassageError> =>
     whenReady(() => {
       const blocked = guardWritable("beats");
@@ -1538,7 +1544,11 @@ function createPassagesController(
         version: PASSAGES_SCHEMA_VERSION,
         beats: made
           ? beatsData.beats.map((b) => (b === made ? beat : b))
-          : [...beatsData.beats, beat],
+          : [
+              ...beatsData.beats.slice(0, index),
+              beat,
+              ...beatsData.beats.slice(index),
+            ],
         anchors: nextAnchors,
       };
       emit();
@@ -1565,8 +1575,11 @@ function createPassagesController(
       if (nextName === "") {
         return fail({ kind: "invalid_beat", reason: "Beat name is required." });
       }
+      const { outdated: before, ...rest } = existing;
+      const outdated = patch.outdated ?? before === true;
       const updated: Beat = {
-        ...existing,
+        ...rest,
+        ...(outdated ? { outdated: true as const } : {}),
         name: nextName,
         summary:
           patch.summary !== undefined ? patch.summary.trim() : existing.summary,
@@ -3009,6 +3022,16 @@ function createPassagesController(
     }
   };
 
+  const segmentOf = (id: string, text: string): TopBlock => ({
+    type: "ai_segment",
+    id,
+    status: "ready",
+    children: parseGeneratedText(text).map((block) => ({
+      ...block,
+      id: makeBlockId(),
+    })),
+  });
+
   const offerRewrite = (
     options: OfferRewriteOptions,
   ): ResultAsync<OfferRewriteResult, PassageError> =>
@@ -3025,7 +3048,9 @@ function createPassagesController(
         ...(options.valid ? { valid: options.valid } : {}),
         ...(options.onMutation ? { onMutation: options.onMutation } : {}),
         ...(options.origin ? { origin: options.origin } : {}),
-        text: options.text,
+        ...(options.segment === undefined
+          ? { text: options.text }
+          : { blocks: [segmentOf(options.segment, options.text)] }),
         source,
         activate: options.activate ?? false,
         ...(options.label !== undefined ? { label: options.label } : {}),

@@ -1,51 +1,89 @@
-import { BookMarked, ClipboardCheck, ListTree, PenLine, X } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+/**
+ * What stays put around a document while it scrolls: a bar along the bottom,
+ * saying whether the writing is saved and how long it is, what the page
+ * shows, and the ways to what can be opened beside it; and the column on the
+ * right that the open one is in. Both are placed on the page's frame, which
+ * doesn't scroll, so nothing here can move the text.
+ *
+ * Write has no button of its own: it is asked for at the caret or over the
+ * words it is to change, and is in the bar only while it holds work.
+ */
+import {
+  BookMarked,
+  ClipboardCheck,
+  Layers2,
+  PenLine,
+  UserRound,
+  X,
+} from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { DocumentSession } from "~/workspace/document-session";
-import { alternativeSlot } from "./alternative-work";
-import { beatSlot } from "./beat-work";
 import { Bookkeeping } from "./bookkeeping";
+import { EarlierVersions, hiddenVersions } from "./earlier-versions";
 import { HistoryLinks } from "./history-links";
 import { useServices, useStore } from "./hooks";
 import { OnPageFrame } from "./page-frame";
-import { Passages } from "./passages";
+import { PAGE_VIEWS } from "./page-view";
+import { getPassagesController } from "./passages-controller";
+import { Reference } from "./reference";
+import { SaveIcon } from "./save-status";
+import { Segmented } from "./segmented";
 import { Sources } from "./sources";
+import { SceneWritingCount } from "./writing-count";
 import { WritingTools } from "./writing-tools";
 
-/** The tools in the bar's order. `work` is a tool's key in `documentWork`. */
+/** In the bar's order. `work` is a tool's key in `documentWork`. */
 const TOOLS = [
-  { title: "Outline", icon: ListTree, work: "outline" },
-  { title: "Write", icon: PenLine, work: "writing" },
-  { title: "Links", icon: BookMarked, work: "links" },
-  { title: "Bookkeeping", icon: ClipboardCheck, work: "bookkeeping" },
+  { title: "Article", icon: UserRound, work: "reference", listed: false },
+  { title: "Write", icon: PenLine, work: "writing", listed: false },
+  {
+    title: "Check scene",
+    icon: ClipboardCheck,
+    work: "bookkeeping",
+    listed: true,
+  },
+  { title: "Links", icon: BookMarked, work: "links", listed: true },
+  { title: "Earlier versions", icon: Layers2, work: "versions", listed: false },
 ] as const;
+type Tool = (typeof TOOLS)[number]["work"];
+const VIEW_NAMES = { beats: "Beats", both: "Both", text: "Text" } as const;
 
-/**
- * A document's tools: four words on the title's line, beside the prose, and
- * the open one's panel docked under them. In a wide pane that is the notes'
- * column; in a narrow one a bar along the bottom, with the panel as a sheet
- * above it. After them, the ways into its history, which are all that a
- * document that can't be written keeps.
- *
- * It is placed on the page's frame, which doesn't scroll, so nothing here
- * can move the prose.
- */
 export function DocumentTools({
   session,
+  scene = false,
   readOnly = false,
 }: {
   session: DocumentSession | null;
-  /** The document can't be written now, so only its history is offered. */
+  /** It is a scene's text, so it has beats, a length and a check. */
+  scene?: boolean;
+  /** The document can't be written now. */
   readOnly?: boolean;
 }) {
   const id = useId();
-  const { documentWork, generation } = useServices();
+  const { documentWork, generation, pageView } = useServices();
   const panels = useStore(documentWork.panels);
   const pending = useStore(documentWork.all);
   const requested = useStore(documentWork.requested);
   const slip = useStore(generation.slip);
-  const active = session ? (panels.get(session.documentId) ?? null) : null;
+  const view = useStore(pageView);
+  const locked = readOnly || (session?.readOnly ?? false);
+  const kept = session ? panels.get(session.documentId) : undefined;
+  const active =
+    TOOLS.find(
+      ({ work }) =>
+        work === kept &&
+        // Nothing to do here in a tab that can only read.
+        (!locked || work === "reference" || work === "versions"),
+    )?.work ?? null;
   const bar = useRef<HTMLDivElement>(null);
-  /** The selected words opened it, so leaving it goes back to them. */
+  /** The text opened it, so leaving it goes back there. */
   const fromProse = useRef(false);
   /**
    * Puts the caret in work left unfinished. Its page may still be opening, so
@@ -66,8 +104,8 @@ export function DocumentTools({
       if (at && at !== document.body && !at.matches(".pane, .prose"))
         return stop();
       const place = bar.current
-        ?.closest(".document-tools")
-        ?.querySelector<HTMLElement>(`[data-work="${work}"]`);
+        ?.closest(".page-frame, body")
+        ?.querySelector<HTMLElement>(`[data-work~="${work}"]`);
       // With nothing to type in, the panel itself: a button there may stop
       // a request, and the next space would press it.
       const field =
@@ -94,49 +132,56 @@ export function DocumentTools({
     timer = setTimeout(look, 0);
   });
   const setActive = useCallback(
-    (value: number | null) => {
+    (tool: Tool | null) => {
       if (session)
         documentWork.panels.set(
-          new Map(documentWork.panels.get()).set(session.documentId, value),
+          new Map(documentWork.panels.get()).set(session.documentId, tool),
         );
     },
     [documentWork, session],
   );
+  /** The record the Article column is about. */
+  const [reference, setReference] = useState<string | null>(null);
   useEffect(() => {
-    if (session && requested?.documentId === session.documentId) {
-      const tool = TOOLS.findIndex(({ work }) => work === requested.tool);
-      if (tool >= 0) {
-        setActive(tool);
-        fromProse.current = requested.action !== undefined;
-        if (requested.resume !== undefined) resume.current(requested.resume);
-      }
-      // One that asks for more is cleared by the tool that does it.
-      if (!requested.action) documentWork.requested.set(null);
-    }
-  }, [session, requested, setActive, documentWork]);
-  // A request put together here takes the tools' place.
+    if (!session || requested?.documentId !== session.documentId) return;
+    const tool = TOOLS.find(({ work }) => work === requested.tool)?.work;
+    if (tool) {
+      setActive(tool);
+      fromProse.current = requested.action !== undefined;
+    } else if (requested.tool === "beats" && pageView.get() === "text")
+      pageView.show("both");
+    if (tool === "reference") setReference(requested.action ?? null);
+    if (requested.resume !== undefined) resume.current(requested.resume);
+    // One that asks for more is cleared by what does it.
+    if (!requested.action || tool === "reference")
+      documentWork.requested.set(null);
+  }, [session, requested, setActive, documentWork, pageView]);
+  // A request put together here takes the column.
   const slipHere = slip !== null && slip.documentId === session?.documentId;
   useEffect(() => {
     if (slipHere) setActive(null);
   }, [slipHere, setActive]);
-  // Whatever opened it, a panel stays once it has been: a form in it may be
+  // Whatever opened it, a tool stays once it has been: a form in it may be
   // half filled in.
-  const [visited, setVisited] = useState<readonly number[]>([]);
+  const [visited, setVisited] = useState<readonly Tool[]>([]);
   if (active !== null && !visited.includes(active))
     setVisited([...visited, active]);
   const close = () => {
-    const button = bar.current?.querySelectorAll("button")[active ?? 0];
+    const button = bar.current?.querySelector<HTMLElement>(
+      '[aria-expanded="true"]',
+    );
     const at = document.activeElement;
     setActive(null);
-    // Someone writing beside the open tool stays in the prose.
+    // Someone writing beside the open tool stays in the text.
     if (at !== document.body && !at?.closest(".document-tools")) return;
     const editor = session?.editor;
-    if (!fromProse.current || !editor?.selection) return button?.focus();
+    if (!fromProse.current && button) return button.focus();
+    if (!editor?.selection) return button?.focus();
     // After the words, not over them: the next ones typed would replace them.
     editor.tf.collapse({ edge: "end" });
     editor.tf.focus();
   };
-  // Escape closes them from anywhere in the pane, once nothing nearer has
+  // Escape closes it from anywhere in the page, once nothing nearer has
   // taken it: a menu, a name being typed, a request, a generation.
   const onEscape = useRef((_: KeyboardEvent) => {});
   onEscape.current = (event) => {
@@ -145,9 +190,8 @@ export function DocumentTools({
     const pane = bar.current?.closest(".pane");
     const at = event.target;
     const here =
-      at === document.body
-        ? pane?.getAttribute("data-focused") !== "false"
-        : at instanceof Node && pane?.contains(at) !== false;
+      at === document.body ||
+      (at instanceof Node && pane?.contains(at) !== false);
     if (
       !here ||
       session === null ||
@@ -158,106 +202,138 @@ export function DocumentTools({
     event.preventDefault();
     close();
   };
-  const locked = readOnly || (session?.readOnly ?? false);
-  const open = active !== null && !locked;
+  const open = active !== null;
   useEffect(() => {
     if (!open) return;
     const listen = (event: KeyboardEvent) => onEscape.current(event);
     document.addEventListener("keydown", listen);
     return () => document.removeEventListener("keydown", listen);
   }, [open]);
-  if (locked)
-    return session ? (
-      <OnPageFrame>
-        <aside className="document-tools" aria-label="Tools">
-          <div className="document-toolbar">
-            <HistoryLinks session={session} />
-          </div>
-        </aside>
-      </OnPageFrame>
-    ) : null;
+
+  const panel = (tool: Tool, held: DocumentSession): ReactNode => {
+    switch (tool) {
+      case "reference":
+        return reference && <Reference at={reference} />;
+      case "writing":
+        return <WritingTools session={held} active={active === "writing"} />;
+      case "bookkeeping":
+        return <Review session={held} />;
+      case "links":
+        return <Sources session={held} />;
+      case "versions":
+        return <EarlierVersions session={held} />;
+    }
+  };
   return (
     <OnPageFrame>
       <aside
         className="document-tools"
         aria-label="Tools"
-        data-open={active === null ? undefined : ""}
+        data-open={open ? "" : undefined}
       >
-        <div className="document-toolbar" ref={bar}>
-          {TOOLS.map(({ title, icon: Icon, work }, i) => {
-            const waiting = pending.some(
-              (p) => p.documentId === session?.documentId && p.panel === work,
-            );
-            return (
-              <button
-                type="button"
-                key={title}
-                title={title}
-                disabled={session === null}
-                aria-expanded={active === i}
-                aria-controls={session ? id + i : undefined}
-                // The words selected in the prose stay the ones it works on.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  fromProse.current = false;
-                  setActive(i === active ? null : i);
-                }}
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span className="document-tool-name">{title}</span>
-                {waiting && (
-                  <span className="document-tool-pending"> · Pending</span>
-                )}
-              </button>
-            );
-          })}
-          {session && <HistoryLinks session={session} />}
-        </div>
-        {active !== null && (
-          <button
-            type="button"
-            className="icon-button document-tools-close"
-            aria-label="Close tools"
-            title="Close (Esc)"
-            onClick={close}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        )}
-        {session &&
-          [
-            <Passages
-              key="outline"
-              session={session}
-              work={alternativeSlot(documentWork, session.documentId).state}
-              beats={beatSlot(documentWork, session.documentId).state}
-              branching={
-                requested?.documentId === session.documentId &&
-                requested.tool === "outline" &&
-                requested.action === "branch"
-              }
-              onBranch={() => documentWork.requested.set(null)}
-            />,
-            <WritingTools
-              key="write"
-              session={session}
-              active={active === 1}
-            />,
-            <Sources key="links" session={session} />,
-            <Review key="review" session={session} />,
-          ].map((tool, i) => (
-            <div
-              key={tool.key}
-              id={id + i}
-              className="document-tool"
-              hidden={active !== i}
+        {session && (
+          <div className="document-dock" hidden={!open}>
+            <button
+              type="button"
+              className="icon-button document-tools-close"
+              aria-label="Close"
+              title="Close (Esc)"
+              onClick={close}
             >
-              {visited.includes(i) && tool}
-            </div>
-          ))}
+              <X size={16} aria-hidden="true" />
+            </button>
+            {TOOLS.map(({ work }) => (
+              <div
+                key={work}
+                id={id + work}
+                className="document-tool"
+                hidden={active !== work}
+              >
+                {visited.includes(work) && panel(work, session)}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="document-toolbar" ref={bar}>
+          <div className="document-facts">
+            {session && <SaveIcon session={session} />}
+            {session && scene && (
+              <SceneWritingCount documentId={session.documentId} />
+            )}
+          </div>
+          {scene && (
+            <Segmented
+              label="Show"
+              options={PAGE_VIEWS.map((value) => ({
+                value,
+                label: VIEW_NAMES[value],
+              }))}
+              value={view}
+              onChange={pageView.show}
+            />
+          )}
+          <div className="document-ways">
+            {TOOLS.map(({ title, icon: Icon, work, listed }) => {
+              const waiting = pending.some(
+                (p) => p.documentId === session?.documentId && p.panel === work,
+              );
+              const button = (
+                <button
+                  type="button"
+                  key={work}
+                  title={title}
+                  disabled={session === null}
+                  aria-expanded={active === work}
+                  aria-controls={session ? id + work : undefined}
+                  // The words selected in the text stay the ones it works on.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    fromProse.current = false;
+                    setActive(work === active ? null : work);
+                  }}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span className="document-tool-name">{title}</span>
+                  {waiting && (
+                    <span className="document-tool-pending"> · Pending</span>
+                  )}
+                </button>
+              );
+              if (work === "versions")
+                return (
+                  session && (
+                    <WhenVersions
+                      key={work}
+                      session={session}
+                      open={active === work}
+                    >
+                      {button}
+                    </WhenVersions>
+                  )
+                );
+              if (work === "bookkeeping" && !scene && !waiting) return null;
+              return (listed && !locked) || waiting ? button : null;
+            })}
+            {session && <HistoryLinks session={session} />}
+          </div>
+        </div>
       </aside>
     </OnPageFrame>
   );
+}
+
+/** Its own component, so that typing doesn't render the bar. */
+function WhenVersions({
+  session,
+  open,
+  children,
+}: {
+  session: DocumentSession;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const state = useStore(getPassagesController(session).state);
+  return open || hiddenVersions(state) ? children : null;
 }
 
 function Review({ session }: { session: DocumentSession }) {

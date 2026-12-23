@@ -331,15 +331,15 @@ export function WritingTools({
                   type="button"
                   className="button button-primary button-small"
                   disabled={
-                    (!draft.alternative &&
+                    (!draft.replaced &&
                       !writingDraftCurrent(slot, session, draft)) ||
                     !!running ||
                     pending !== null ||
                     draft.applying
                   }
-                  onClick={() => void applyWriting(slot, draft, "alternative")}
+                  onClick={() => void applyWriting(slot, draft, "replace")}
                 >
-                  Keep as alternative
+                  Replace passage
                 </button>
               )}
               <button

@@ -236,6 +236,10 @@ export function fountainNotes(text: string): (Span & { note: string })[] {
 export interface EntryName {
   readonly entryId: string;
   readonly name: string;
+  /** The article's record, which opens it. */
+  readonly ref?: string;
+  /** The CSS colour its kind has. */
+  readonly hue?: string;
 }
 
 /**

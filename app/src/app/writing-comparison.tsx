@@ -2,7 +2,7 @@ import { type ReactNode, useMemo } from "react";
 import { object } from "~/agent/proposal-plan";
 import { parseGeneratedText } from "~/content/generated-text";
 import type { Inline, TopBlock } from "~/content/schema";
-import { FormattedBlock, FormattedInlines } from "./passages";
+import { FormattedBlock, FormattedInlines } from "./formatted-text";
 import {
   inlinesText,
   parseTextToInlines,

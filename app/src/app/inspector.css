@@ -820,15 +820,18 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
    height the side column needs beyond the writing's own. */
 .article-page {
   display: grid;
-  grid-template-columns: minmax(0, var(--prose-width)) minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, 1fr) minmax(0, var(--prose-width))
+    minmax(0, 1fr);
   grid-template-rows: auto auto 1fr;
-  column-gap: var(--gutter-width);
+  max-width: none;
+  padding-inline: 0;
 }
 
 .article-page > .article-head,
 .article-page > .article-prose,
 .article-page > .article-foot {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: auto;
   min-width: 0;
 }
@@ -908,11 +911,10 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 }
 
 .infobox {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1 / span 3;
   min-width: 0;
-  /* Under the tools, which stand on the title's line. */
-  padding-top: 48px;
+  padding: 8px 24px 0 32px;
   font-size: var(--text-sm);
 }
 
@@ -985,17 +987,18 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
 
 /* ── Narrow panes ─────────────────────────────────────────────────────── */
 
-/* The tools are a bar along the bottom here. */
-@container pane (max-width: 1059px) {
-  .infobox {
-    padding-top: 8px;
-  }
-}
-
-@container pane (max-width: 959px) {
+@container pane (max-width: 1079px) {
   .article-page {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, var(--prose-width));
     grid-template-rows: none;
+    justify-content: center;
+    padding-inline: var(--margin-width);
+  }
+
+  .article-page > .article-head,
+  .article-page > .article-prose,
+  .article-page > .article-foot {
+    grid-column: 1;
   }
 
   /* Reading down: the writing, what the story holds, the manuscript. */
@@ -1003,7 +1006,7 @@ button.candidate-mark:is(:hover, :focus-visible) > svg + svg {
     grid-column: 1;
     grid-row: auto;
     margin-top: 32px;
-    padding-top: 24px;
+    padding: 24px 0 0;
     border-top: 1px solid var(--rule);
   }
 

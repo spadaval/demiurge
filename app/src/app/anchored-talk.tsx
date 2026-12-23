@@ -10,7 +10,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   BookMarked,
-  Columns2,
+  ListTree,
   type LucideIcon,
   MessageSquare,
   PenLine,
@@ -179,7 +179,7 @@ const TOOLBAR_HEIGHT = 36;
 
 /**
  * What can be done with the words selected in the prose, floating over them:
- * Discuss (a scene's), Rewrite, Branch and Cite. It hangs from a zero-height
+ * Discuss (a scene's), Rewrite, Beat (a scene's) and Cite. It hangs from a zero-height
  * box in the prose's cell, so it never moves a line, and waits for the
  * pointer to come up, so it is never in the way of a selection being made.
  * Under a finger it goes below the words, clear of the system's own menu.
@@ -189,9 +189,12 @@ const TOOLBAR_HEIGHT = 36;
 export function SelectionToolbar({
   session,
   readOnly,
+  beats = false,
 }: {
   session: DocumentSession;
   readOnly: boolean;
+  /** Its text has beats, and one can start at the selection. */
+  beats?: boolean;
 }) {
   const { documentId } = session;
   const { talk, bible, documentWork } = useServices();
@@ -335,7 +338,7 @@ export function SelectionToolbar({
             if (!slot.pending()) updateWriting(slot, { job: "Rewrite" });
             open("writing", "direct");
           })}
-          {action("Branch", Columns2, () => open("outline", "branch"))}
+          {beats && action("Beat", ListTree, () => open("beats", "here"))}
           {action("Cite", BookMarked, () => open("links", "cite"))}
         </div>
       )}

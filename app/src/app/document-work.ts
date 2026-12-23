@@ -72,7 +72,7 @@ export function createDocumentWork(workspace: Workspace, version: string) {
     },
     all,
     requested,
-    panels: createStore<ReadonlyMap<string, number | null>>(new Map()),
+    panels: createStore<ReadonlyMap<string, string | null>>(new Map()),
     open(documentId: string, tool: string, action?: string) {
       requested.set({ documentId, tool, ...(action ? { action } : {}) });
     },

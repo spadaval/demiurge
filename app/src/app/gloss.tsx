@@ -10,6 +10,7 @@ import {
 import {
   type CSSProperties,
   memo,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -46,6 +47,7 @@ import { openTopicsOn } from "~/talk/scope";
 import type { DocumentSession } from "~/workspace/document-session";
 import { AgentMarks } from "./agent-mark-view";
 import { SelectionToolbar, useShowTopic } from "./anchored-talk";
+import { Beats } from "./beats";
 import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
@@ -89,12 +91,15 @@ export function Sheet({
   session,
   head,
   tools,
+  scene = false,
   readOnly = session.readOnly,
 }: {
   session: DocumentSession;
   head: ReactNode;
   /** Placed on the page's frame, so outside the head and the columns. */
   tools?: ReactNode;
+  /** It is a scene's text, which has beats. */
+  scene?: boolean;
   /** Read-only for longer than the session: held by a removal to Trash. */
   readOnly?: boolean;
 }) {
@@ -106,7 +111,10 @@ export function Sheet({
     bible,
     generation,
     talk,
+    pageView,
+    documentWork,
   } = useServices();
+  const view = useStore(pageView);
   const editor = useEditorRef();
   const state = useStore(layers);
   const resolutions = useStore(layerSource.resolutions);
@@ -233,19 +241,48 @@ export function Sheet({
   }, [manuscript, documentId, idle]);
 
   const sheetRef = useRef<HTMLDivElement>(null);
+  /** With its beats, the text also shows the names in it; alone, only text. */
+  const marksNames = scene && view === "both";
+  /** A name marked in the text opens its article beside it. */
+  const openEntry = (event: ReactMouseEvent) => {
+    if (!(marksNames || on.has("world")) || !(event.target instanceof Element))
+      return;
+    const ref = event.target
+      .closest("[data-entry]")
+      ?.getAttribute("data-entry");
+    // Words being selected are not a name being pressed.
+    if (ref && window.getSelection()?.isCollapsed !== false)
+      documentWork.open(documentId, "reference", ref);
+  };
   const layerAttributes = Object.fromEntries(
     [...on].map((layer) => [`data-layer-${layer}`, ""]),
   );
   return (
     <SegmentModelsContext value={models}>
       <SegmentActionsContext value={segmentActions}>
-        <div className="sheet" ref={sheetRef} {...layerAttributes}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the names in the text are links only to a pointer; Links and the sidebar open the same articles with the keyboard */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above */}
+        <div
+          className="sheet"
+          ref={sheetRef}
+          {...(scene ? { "data-view": view } : {})}
+          {...layerAttributes}
+          data-names={marksNames ? "" : undefined}
+          onClick={openEntry}
+        >
           <div className="sheet-head">{head}</div>
           <AgentMarks documentId={documentId} />
           {tools}
           <Prose readOnly={readOnly} />
+          {scene && view !== "text" && (
+            <Beats session={session} readOnly={readOnly} view={view} />
+          )}
           <InlineGenerate documentId={documentId} readOnly={readOnly} />
-          <SelectionToolbar session={session} readOnly={readOnly} />
+          <SelectionToolbar
+            session={session}
+            readOnly={readOnly}
+            beats={scene}
+          />
           <Gloss
             sheetRef={sheetRef}
             editor={session.editor}

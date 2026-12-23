@@ -29,6 +29,7 @@ import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
 import { createObjects, objectOfKey, storedName } from "./objects";
+import { createPageViewStore } from "./page-view";
 import { createRecordDrafts } from "./record-drafts";
 import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
@@ -330,6 +331,7 @@ export async function createAppServices(
     legacyAliases,
     manuscript,
     layers: createLayerStore(keyValue, workspace.worldId),
+    pageView: createPageViewStore(keyValue, workspace.worldId),
     sidebar,
     layerSource: input.layerSource,
     environment: input.environment,

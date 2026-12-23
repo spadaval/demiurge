@@ -30,6 +30,7 @@ import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
 import type { Objects } from "./objects";
+import type { PageViewStore } from "./page-view";
 import type { RecordDrafts } from "./record-drafts";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
@@ -70,6 +71,7 @@ export interface AppServices {
   readonly legacyAliases: LegacyAliases;
   readonly manuscript: Manuscript;
   readonly layers: LayerStore;
+  readonly pageView: PageViewStore;
   /** The sidebar's folds and collapse, per world. */
   readonly sidebar: SidebarStore;
   readonly layerSource: LayerSource;
