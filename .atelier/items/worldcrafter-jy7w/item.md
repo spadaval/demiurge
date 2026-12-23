@@ -120,3 +120,4 @@ I also broke the client on purpose in six places to see whether its tests notice
 ### Responses
 
 - 1-cxvd.1: fixed in 53ccf78aee4acd3a2f1da00f0483c7a2efaa88d2
+- 1-cxvd.2: fixed in 53ccf78aee4acd3a2f1da00f0483c7a2efaa88d2
