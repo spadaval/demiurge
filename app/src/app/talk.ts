@@ -122,7 +122,7 @@ export interface AppTalk {
   readonly topics: Store<readonly Topic[]>;
   /** The story bible as last read; null until read or when it can't be. */
   readonly story: Store<Story | null>;
-  /** Topics opened with "New topic" and not sent yet, by ID: their scope. */
+  /** Discussions opened with "New discussion" and not sent yet, by ID: their scope. */
   readonly drafts: Store<ReadonlyMap<string, TopicScope>>;
   /** One in-memory composer per durable subject route. */
   readonly composers: Store<ReadonlyMap<string, string>>;

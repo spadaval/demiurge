@@ -342,6 +342,46 @@ function heldAfterMarker(
   };
 }
 
+test("Undo from the toast brings the thing and its tab back, and one restored elsewhere takes its toast away", async () => {
+  const storage = createMemoryStorage();
+  await seed(storage);
+  const { view, services, router } = await renderWorld(storage);
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "harbour" },
+    }),
+  );
+  await until(() => titleOf(view)?.value === "Harbour", "the scene");
+  const target = { kind: "scene", id: "harbour" } as const;
+  const open = () =>
+    services.workspace.tabs.get().panes[0]?.open.includes("harbour");
+  const toast = () => document.querySelector<HTMLElement>(".toast");
+  const remove = async () => {
+    await act(async () => {
+      await services.trash.remove(target, "Harbour");
+    });
+    await until(() => !open() && toast() !== null, "the removal");
+  };
+
+  await remove();
+  const undo = [...(toast()?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === "Undo",
+  );
+  undo?.focus();
+  await act(async () => undo?.click());
+  await until(() => open() === true && toast() === null, "the tab back");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+  await until(() => titleOf(view)?.value === "Harbour", "the scene again");
+  expect(document.activeElement).not.toBe(document.body);
+
+  await remove();
+  await openTrash(view);
+  await click(labelled(view, "Restore Harbour"));
+  await until(() => toast() === null, "the toast to go");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+});
+
 test("Trash is a permanent workspace control: remove a scene, close Trash, reload and restore it from the link", async () => {
   const storage = createMemoryStorage();
   await seed(storage);
