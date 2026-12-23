@@ -17,3 +17,11 @@ worldcrafter-psh6 is approved at `d643f869` and not merged. Its push deploys a d
 **Ruling:** worldcrafter-cphx starts now, past its block on worldcrafter-psh6, with the approved branch merged into its own. Its review reads the diff after worldcrafter-psh6 has landed on master.
 
 **Second review of worldcrafter-psh6.** Gemini 4 Neon's round 1 verdict was `changes`, and Atelier couldn't record it: both reviewers opened round 1 at once and Grok 4.6's `conditional` took the slot. The lead passed Gemini's four findings to the implementer by hand. Three held and were fixed in `40d43564`. The fourth, that bookkeeping links to a session nobody stores, was wrong: applying a suggestion saves a receipt under that session ID in the same transaction. Gemini checked `40d43564` afterwards and found it safe to merge. From here on, only one reviewer of an item runs `atelier review`, and a second reports its findings in its reply.
+
+## 2026-12-23: old history is deleted, not converted
+
+Sumeet waived the JSON backups and then approved deleting old Git history and snapshots without converting them. Both were relayed by the thread "Sync impact of versioning", and the lead read Sumeet's own messages there before acting. Decision 7 has the words.
+
+What changed: worldcrafter-x81a is dropped. worldcrafter-0e3x loses the conversion screen and shows the versions the log has recorded. worldcrafter-mnhn deletes the old data on open and keeps no reader for it. Criterion 5 now proves that removal harms nothing, and criterion 8 that no Git code remains.
+
+Two things the answer left open, ruled by the lead in decision 7: a version the log never met goes with Git, and archived regenerations are left in storage until Sumeet is asked.
