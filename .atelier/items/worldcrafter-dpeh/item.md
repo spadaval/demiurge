@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-dpeh
 title: Prove the rebase rule on three simulated devices before it touches storage
-status: in_review
+status: approved
 mission: worldcrafter-ezlm
 labels: []
 priority: high
