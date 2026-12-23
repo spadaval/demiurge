@@ -235,13 +235,17 @@ export function arrangementOf(story: Story): Arrangement {
   };
 }
 
+/** What `rearrange` answers when it can't go by the order it was given. */
+export const MOVED_SINCE =
+  "The manuscript has changed since. Try the move again.";
+
 /** Puts the manuscript as `to` has it; `from` is what that was planned on. */
 export function rearrange(
   story: Story,
   { from, to }: { readonly from: Arrangement; readonly to: Arrangement },
 ): Story | string {
   if (JSON.stringify(arrangementOf(story)) !== JSON.stringify(from))
-    return "The manuscript has changed since. Try the move again.";
+    return MOVED_SINCE;
   const byId = new Map(story.scenes.map((scene) => [scene.id, scene]));
   const scenes = to.scenes.flatMap(({ id, bookId, chapterId }) => {
     const scene = byId.get(id);

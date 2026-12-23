@@ -153,6 +153,8 @@ const railField = () =>
   view.querySelector<HTMLInputElement>(".rail .inline-rename");
 const pageField = () =>
   page().querySelector<HTMLInputElement>(".inline-rename");
+const railProblem = () =>
+  view.querySelector(".rail .rename-problem")?.textContent ?? "";
 const toasts = () =>
   [...document.querySelectorAll(".toast")].map((t) => t.textContent ?? "");
 const dialog = () => document.querySelector<HTMLElement>("dialog.confirm");
@@ -202,8 +204,8 @@ test("a sidebar name isn't saved over one stored elsewhere since typing began, u
   await until(() => railField()?.getAttribute("aria-invalid") === "true");
   expect(await title()).toBe("Theirs");
   expect(railField()?.value).toBe("Mine");
-  expect(railField()?.title).toContain("“Theirs”");
-  expect(railField()?.title).toContain("“Mine”");
+  expect(railProblem()).toContain("“Theirs”");
+  expect(railProblem()).toContain("“Mine”");
   await press(must(railField()), "Enter");
   await until(() => railField() === null);
   expect(await title()).toBe("Mine");
@@ -281,7 +283,7 @@ test("one thing renamed in the sidebar and on a page at once is one draft", asyn
   f.refuse(false);
   await press(railRow(view, "I"), "F2");
   expect(railField()?.value).toBe("Both");
-  expect(railField()?.title).toContain("Disk full");
+  expect(railProblem()).toContain("Not renamed. This browser is out of space.");
   await type(pageField(), "Both of them");
   expect(railField()?.value).toBe("Both of them");
   await press(must(railField()), "Enter");
@@ -395,7 +397,7 @@ test("a record's words refused after its page has gone are kept, guarded, listed
   await f.go("/overview");
   await until(() => toasts().length > 0, "the toast");
   expect(toasts().join()).toContain(
-    "Summary for The wreck was not saved. Disk full.",
+    "Summary for The wreck was not saved. This browser is out of space.",
   );
   expect(preventSwitch(f.services)).toContain("record fields");
   expect(unload()).toBe(true);
@@ -487,8 +489,9 @@ test("Undo outlives errors and later deletions, and Ctrl+Z in the tree takes bac
   await press(railRow(view, "I"), "z", { ctrlKey: true });
   await until(() => railLines(view).includes("  III"));
   expect(await chapters()).toEqual(["one", "three"]);
-  // The one before is still there to take back, by its button.
-  await click(button(document, "Undo"));
+  // Its toast was replaced, but the one before is still there to take back.
+  expect(toasts()).toEqual(["No."]);
+  await press(railRow(view, "I"), "z", { ctrlKey: true });
   await until(() => railLines(view).includes("  II"));
   expect(await chapters()).toEqual(["one", "three", "two"]);
   expect(toasts()).toEqual(["No."]);

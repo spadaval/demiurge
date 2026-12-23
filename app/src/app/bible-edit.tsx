@@ -22,7 +22,7 @@ import type { StoryCommand } from "~/story/commands";
 import type { StoryStoreError } from "~/story/store";
 import type { ProseNotRead } from "~/story/stored-prose";
 import type { EditWarnings } from "~/story/tools";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { useServices } from "./hooks";
 
 /** What the last direct edit on the sheet came to. */
@@ -112,7 +112,7 @@ export function BibleEditsProvider({
       };
       if (result.isErr()) {
         show({ kind: "failed", message: describeEditError(result.error) });
-        return editProblem(result.error);
+        return describeRefusal(result.error);
       }
       const answer = result.value;
       if (!answer.ok) {
@@ -155,12 +155,5 @@ export function BibleEditsProvider({
   return <EditsContext value={value}>{children}</EditsContext>;
 }
 
-const editProblem = (error: StoryStoreError): string =>
-  error.kind === "failure" ||
-  error.kind === "read_only" ||
-  error.kind === "not_found"
-    ? describeStorageError(error)
-    : error.message;
-
 const describeEditError = (error: StoryStoreError): string =>
-  `The edit wasn't saved${error.kind === "failure" || error.kind === "read_only" || error.kind === "not_found" ? "." : ":"} ${editProblem(error)}`;
+  `The edit wasn't saved${error.kind === "failure" || error.kind === "read_only" || error.kind === "not_found" ? "." : ":"} ${describeRefusal(error)}`;

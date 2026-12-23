@@ -4,7 +4,14 @@
  * more typing tries again. Give it a
  * `rename` when what is typed must outlast the field.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { useServices, useStore } from "./hooks";
 import { type ObjectTarget, objectKey } from "./objects";
@@ -36,6 +43,7 @@ export function InlineRename({
   const { to, saving, problem } = useStore(draft.state);
   const text = to ?? name;
   const field = useRef<HTMLInputElement>(null);
+  const problemId = useId();
   // Asked as the page is about to go; a save already running is waited for
   // by whoever is asking.
   const unfinished = useCallback(() => {
@@ -46,6 +54,18 @@ export function InlineRename({
       : "Finish renaming before leaving.";
   }, [draft, name]);
   useReloadGuard(unfinished);
+  // The field goes with focus in it: the name that takes its place has it.
+  useLayoutEffect(() => {
+    const input = field.current;
+    const holder = input?.parentElement;
+    return () => {
+      if (document.activeElement !== input) return;
+      queueMicrotask(() => {
+        if (document.activeElement === document.body)
+          holder?.querySelector<HTMLElement>("a, button")?.focus();
+      });
+    };
+  }, []);
   const focuses = useRef(takeFocus);
   useEffect(() => {
     if (!focuses.current) return;
@@ -94,8 +114,8 @@ export function InlineRename({
         ref={field}
         className="inline-rename"
         aria-label={label}
-        aria-invalid={problem !== null}
-        title={problem ?? undefined}
+        aria-invalid={problem !== null || undefined}
+        aria-describedby={problem === null ? undefined : problemId}
         placeholder={placeholder}
         value={text}
         readOnly={saving}
@@ -120,8 +140,8 @@ export function InlineRename({
         }}
       />
       {problem !== null && (
-        <span className="visually-hidden" role="alert">
-          {problem}
+        <span className="rename-problem" id={problemId} role="alert">
+          Not renamed. {problem}
         </span>
       )}
     </>

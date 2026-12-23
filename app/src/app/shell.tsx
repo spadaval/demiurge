@@ -1688,8 +1688,7 @@ function BibleNotice() {
   return (
     <p className="notice notice-error" role="alert">
       {error}
-      {state.kind === "ready" &&
-        " The World inspector shows the bible as last read."}{" "}
+      {state.kind === "ready" && " Showing the world as last read."}{" "}
       <button
         type="button"
         className="notice-dismiss"

@@ -7,6 +7,7 @@ import {
   runBookkeeping,
 } from "~/agent/bookkeeping";
 import { applyBookkeepingApproval } from "~/agent/bookkeeping-approval";
+import { describeStorageError } from "~/storage/describe";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { ArticleSubject } from "./article-drafts";
 import type { BookkeepingProps } from "./bookkeeping";
@@ -373,7 +374,7 @@ export async function applyBookkeeping(
           kind: "error",
           message:
             applied.error.kind === "failure"
-              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${applied.error.message}`
+              ? `Could not confirm the save. Check the saved story, then retry this suggestion. ${describeStorageError(applied.error)}`
               : applied.error.kind === "not_found"
                 ? "The source document is unavailable. Restore it and re-review, or dismiss this suggestion."
                 : "message" in applied.error

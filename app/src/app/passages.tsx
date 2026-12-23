@@ -115,7 +115,7 @@ function describePassageError(error: PassageError): string {
     case "not_found":
       return `Could not find ${error.entity} "${error.id}".`;
     case "storage":
-      return `Could not save passage data: ${error.message}`;
+      return `Not saved. ${error.message}`;
   }
 }
 

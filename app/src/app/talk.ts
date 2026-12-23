@@ -491,7 +491,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     const failure = listed.isErr()
       ? describeTalkError(listed.error)
       : read.isErr()
-        ? `The story bible can't be read: ${describeTalkError(read.error)}`
+        ? `The world could not be read. ${describeTalkError(read.error)}`
         : null;
     problem.set(failure);
   }

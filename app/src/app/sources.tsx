@@ -25,7 +25,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { selectedPassage } from "./anchored-talk";
 import { useOpenBeside } from "./beside";
-import { describeStorageError } from "./environment";
+import { describeRefusal, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import {
   MenuButton,
@@ -252,13 +252,7 @@ export function Sources({ session }: { session: DocumentSession }) {
         for (const command of commands) {
           const result = await bible.edit(command);
           if (result.isErr()) {
-            setProblem(
-              result.error.kind === "failure" ||
-                result.error.kind === "read_only" ||
-                result.error.kind === "not_found"
-                ? `Could not save link. ${describeStorageError(result.error)}`
-                : `Could not save link: ${result.error.message}`,
-            );
+            setProblem(`Could not save link. ${describeRefusal(result.error)}`);
             return false;
           }
           if (!result.value.ok) {

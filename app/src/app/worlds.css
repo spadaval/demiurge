@@ -55,6 +55,10 @@
   font-size: var(--text-base);
 }
 
+.world-row:has(> .rename-problem) {
+  flex-wrap: wrap;
+}
+
 .world-confirm {
   display: flex;
   flex-wrap: wrap;

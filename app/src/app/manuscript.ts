@@ -1,5 +1,6 @@
 import { errAsync, ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { describeStorageError } from "~/storage/describe";
 import type { StorageError, StoredDocument } from "~/storage/types";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import {
@@ -527,9 +528,9 @@ function describeStorage(error: StorageError): string {
   switch (error.kind) {
     case "ownership_conflict":
     case "failure":
-      return `The manuscript could not be read: ${error.message}`;
+      return `The manuscript could not be read. ${describeStorageError(error)}`;
     case "not_found":
-      return "The manuscript could not be read: a record is missing.";
+      return "The manuscript could not be read: part of it is missing.";
     case "read_only":
       return "This tab is read-only, so the manuscript can't be changed here.";
   }

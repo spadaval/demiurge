@@ -41,6 +41,7 @@ import {
 import { type Story, WORLD_ENTITY_KIND_WORDS } from "~/story/story";
 import { inTrash, type TrashTarget, trashedDocuments } from "~/story/trash";
 import { createStore, type Store } from "~/workspace/store";
+import { closedSince, type TabPlace } from "~/workspace/tabs";
 import type { DocumentSummary, Workspace } from "~/workspace/workspace";
 import {
   type ArticleDrafts,
@@ -52,7 +53,7 @@ import type { Articles } from "./articles";
 import type { Bible } from "./bible";
 import type { DocumentWork } from "./document-work";
 import { type DraftKey, documentDraftKey } from "./draft-key";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import type { Generation } from "./generation";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
@@ -110,18 +111,19 @@ export type RestoreResult =
   | { readonly ok: true; readonly already: boolean }
   | { readonly ok: false; readonly message: string };
 
-/** The last removal, for the notice that offers to undo it. */
-export interface RemovalNotice {
+/** The writer's last removal, for whatever offers to undo it. */
+export interface Removal {
   readonly target: TrashIdentity;
   readonly name: string;
+  /** The tabs it closed. */
+  readonly closed: readonly TabPlace[];
 }
 
 const NOT_HERE = "Not on this device yet. It can be restored once it arrives.";
 const PROSE_LATE =
   "You can restore this record now. Its prose will appear when it reaches this device.";
 
-const message = (error: StoryStoreError) =>
-  "message" in error ? error.message : describeStorageError(error);
+const message = (error: StoryStoreError) => describeRefusal(error);
 
 export const removeCommand = (target: TrashIdentity): StoryCommand => {
   switch (target.kind) {
@@ -331,7 +333,7 @@ export function createTrash(input: TrashInput) {
   const view = createStore<TrashView>({ kind: "loading" });
   const restoring = createStore<ReadonlySet<string>>(new Set());
   const removing = createStore<ReadonlySet<string>>(new Set());
-  const notice = createStore<RemovalNotice | null>(null);
+  const removed = createStore<Removal | null>(null);
   /** Keys of editors and fields a removal holds, counted. */
   const counts = new Map<DraftKey, number>();
   const suspended = createStore<ReadonlySet<DraftKey>>(new Set());
@@ -339,10 +341,6 @@ export function createTrash(input: TrashInput) {
   let reads = 0;
 
   const publish = () => suspended.set(new Set(counts.keys()));
-  const clearNotice = (target: TrashIdentity) => {
-    const shown = notice.get();
-    if (shown && trashKey(shown.target) === trashKey(target)) notice.set(null);
-  };
 
   const hold = (target: TrashIdentity): Hold => {
     const documents = new Set<string>();
@@ -391,10 +389,7 @@ export function createTrash(input: TrashInput) {
           const state = bible.state.get();
           if (state.kind !== "ready") return;
           if (inTrash(state.story, target)) self.releaseViews();
-          else {
-            self.release();
-            clearNotice(target);
-          }
+          else self.release();
         });
       },
       releaseViews() {
@@ -582,7 +577,7 @@ export function createTrash(input: TrashInput) {
     // running inside that very turn. Both already count as an edit here.
     if (operation === "guard" && !removing.get().size) return null;
     if (input.talk.running.get().size > 0)
-      return "Wait for the Talk turn to finish, or stop it, first.";
+      return "Wait for the answer in the discussion, or stop it, first.";
     if (
       (operation !== "guard" && bible.edits.pending()) ||
       input.talk.hasPendingEdits()
@@ -636,7 +631,6 @@ export function createTrash(input: TrashInput) {
       if (result.isErr()) return { ok: false, message: message(result.error) };
     }
     releaseTarget(target);
-    clearNotice(target);
     if (already || target.kind === "document")
       await workspace.refreshDocuments();
     await refresh();
@@ -650,7 +644,7 @@ export function createTrash(input: TrashInput) {
     suspended: suspended as Store<ReadonlySet<DraftKey>>,
     restoring: restoring as Store<ReadonlySet<string>>,
     removing: removing as Store<ReadonlySet<string>>,
-    notice,
+    removed: removed as Store<Removal | null>,
     prepare,
     /** Moves one identity to Trash, as the writer asked. */
     async remove(target: TrashIdentity, name: string): Promise<RemovalResult> {
@@ -687,13 +681,22 @@ export function createTrash(input: TrashInput) {
         const conflict = competing();
         if (conflict)
           return { ok: false, problem: { message: conflict, blockers: [] } };
+        const tabs = workspace.tabs.get();
         const result = await bible.execute(removeCommand(target));
         if (result.isErr())
           return {
             ok: false,
             problem: { message: message(result.error), blockers: [] },
           };
-        notice.set({ target, name });
+        removed.set({
+          target,
+          name,
+          closed: closedSince(
+            tabs,
+            workspace.tabs.get(),
+            removedDocuments(loaded.value, target),
+          ),
+        });
         void refresh();
         return { ok: true };
       } finally {

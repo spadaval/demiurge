@@ -896,7 +896,7 @@ test("after a failed marker read, a restore elsewhere releases both the held edi
   await act(() => bible.refresh());
   expect(trash.suspended.get().size).toBe(0);
   expect(isEditorSuspended(original.editor)).toBe(false);
-  expect(trash.notice.get()).toBeNull();
+  expect(services.objects.undos.get()).toEqual([]);
   await act(() => lease.release());
   await act(async () => {
     const current = (
@@ -1004,7 +1004,7 @@ test("competing work refuses a removal without counting the removal itself, then
   };
   running.set(new Map([["topic", {}]]));
   expect(await refused()).toBe(
-    "Wait for the Talk turn to finish, or stop it, first.",
+    "Wait for the answer in the discussion, or stop it, first.",
   );
   running.set(new Map());
   const talk = services.talk as { hasPendingEdits(): boolean };

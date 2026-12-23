@@ -33,6 +33,7 @@ import {
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
+import { describeStorageError } from "~/storage/describe";
 import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
@@ -826,10 +827,7 @@ function createPassagesController(
     if (saveStatus.kind === "failed") {
       return err({
         kind: "storage",
-        message:
-          saveStatus.error.kind === "failure"
-            ? saveStatus.error.message
-            : saveStatus.error.kind,
+        message: describeStorageError(saveStatus.error),
       });
     }
     if (saveStatus.kind === "invalid") {
@@ -1194,10 +1192,7 @@ function createPassagesController(
     if (result.isErr()) {
       storageError = result.error;
       loadStatus = "error";
-      loadError =
-        result.error.kind === "failure"
-          ? result.error.message
-          : result.error.kind;
+      loadError = describeStorageError(result.error);
       emit();
       return;
     }
@@ -2613,7 +2608,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );
@@ -2629,7 +2624,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );

@@ -44,6 +44,7 @@ import { useRowRename } from "./inline-rename";
 import { recordName } from "./inspector-parts";
 import { keys, MenuButton, useMenu } from "./menu";
 import { useObjectMenu } from "./object-menus";
+import { useRow } from "./row";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
@@ -120,8 +121,23 @@ function TopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
         : { rename: rename.start }),
     });
   const at = topic.closedAt ?? topic.updatedAt;
+  const context = menu.context(topic.title, items);
+  const { onKeyDown, ...row } = useRow<HTMLLIElement>(
+    target,
+    talk.readOnly || topic.status !== "open" || rename.renaming
+      ? undefined
+      : rename.start,
+  );
   return (
-    <li className="row topic-row" {...menu.context(topic.title, items)}>
+    <li
+      {...row}
+      className="row topic-row"
+      onContextMenu={context.onContextMenu}
+      onKeyDown={(event) => {
+        onKeyDown(event);
+        if (!event.defaultPrevented) context.onKeyDown(event);
+      }}
+    >
       {isRaised(topic) && (
         <span className="topic-dot" title="Raised by the model" />
       )}

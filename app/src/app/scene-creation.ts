@@ -9,7 +9,7 @@ import {
   type Workspace,
 } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import { describeCommandError } from "./environment";
+import { describeCommandError, describeRefusal } from "./environment";
 
 /** The reservation survives failed reads; only an explicit new request writes again. */
 export function createSceneCreation(
@@ -117,10 +117,7 @@ export function createSceneCreation(
             const error: CommandError = {
               kind: "failure",
               operation: "save",
-              message:
-                "message" in result.error
-                  ? result.error.message
-                  : "The scene could not be saved.",
+              message: describeRefusal(result.error),
               cause: result.error,
             };
             creation.set({

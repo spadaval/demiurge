@@ -29,10 +29,13 @@ import {
   type PanesState,
   paneOf,
   quarantineTabs,
+  replaceTab,
   resizePanes,
+  restoreTab,
   saveTabs,
   selectTab,
   splitRight,
+  type TabPlace,
   type TabTransfer,
   transferTab,
 } from "./tabs";
@@ -135,6 +138,13 @@ export interface WorkspaceCommands {
   focusPane(paneId: string): void;
   /** Opens a pane's active tab again in a new pane to its right. */
   splitRight(paneId?: string): void;
+  /** Puts back tabs something else closed (`restoreTab`). */
+  restoreTabs(
+    places: readonly TabPlace[],
+    options?: { readonly background?: boolean },
+  ): void;
+  /** Turns a tab into another sheet where it stands (`replaceTab`). */
+  replaceTab(from: string, to: string, paneId?: string): void;
   /**
    * Opens any tab beside a pane and focuses it there (`openToSide`): the
    * pane to the right, else the left, else a new pane when `canSplit`,
@@ -546,6 +556,19 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     splitRight(paneId) {
       setTabs(splitRight(tabs.get(), paneId));
+    },
+
+    restoreTabs(places, { background = false } = {}) {
+      setTabs(
+        places.reduce(
+          (state, place) => restoreTab(state, place, background),
+          tabs.get(),
+        ),
+      );
+    },
+
+    replaceTab(from, to, paneId) {
+      setTabs(replaceTab(tabs.get(), from, to, paneId));
     },
 
     openToSide(tab, options) {

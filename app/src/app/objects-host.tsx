@@ -1,7 +1,8 @@
 /**
  * What an action on a thing says back: a toast with Undo, the question a
  * deletion asks, and a quiet line for screen readers. Drawn over everything,
- * so it shows whether or not the sidebar does.
+ * so it shows whether or not the sidebar does. It also looks after focus:
+ * an action or its Undo can take away the control it was asked from.
  */
 import { X } from "lucide-react";
 import {
@@ -14,9 +15,16 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useServices, useStore } from "./hooks";
-import type { ObjectQuestion } from "./objects";
-import { trashKey } from "./trash";
+import {
+  type ObjectQuestion,
+  type ObjectTarget,
+  objectKey,
+  type Undoable,
+} from "./objects";
 import { TrashConfirm } from "./trash-page";
+
+/** How long a move's toast stands. The keyboard's Undo outlasts it. */
+const BRIEF_MS = 8000;
 
 export function ObjectsHost() {
   const { objects } = useServices();
@@ -26,6 +34,7 @@ export function ObjectsHost() {
     .filter((u) => u.shown)
     .at(-1);
   const said = useStore(objects.said);
+  useLanding(undoable?.id);
   return createPortal(
     <>
       <output className="visually-hidden">{said}</output>
@@ -37,22 +46,7 @@ export function ObjectsHost() {
             dismiss={() => objects.notice.set(null)}
           />
         )}
-        {undoable && (
-          <Toast
-            key={undoable.id}
-            text={undoable.text}
-            dismiss={() => objects.dismissUndo(undoable.id)}
-          >
-            <button
-              type="button"
-              className="button button-small button-ghost"
-              onClick={() => void objects.undo(undoable.id)}
-            >
-              Undo
-            </button>
-          </Toast>
-        )}
-        <TrashNotice />
+        {undoable && <UndoToast key={undoable.id} undoable={undoable} />}
       </div>
       {question && (
         <Question
@@ -65,26 +59,125 @@ export function ObjectsHost() {
   );
 }
 
+const isLost = (element: Element | null) =>
+  !element || element === document.body || !element.isConnected;
+
+function takesFocus(element: Element | null | undefined): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  element.focus();
+  return document.activeElement === element;
+}
+
+/** What shows a thing in part of the window: its row, or its row's link. */
+function rowIn(region: ParentNode, target: ObjectTarget): Element | null {
+  const key = CSS.escape(objectKey(target));
+  return (
+    region.querySelector(`[data-row="${key}"]`) ??
+    region.querySelector(`[data-object="${key}"] a`)
+  );
+}
+
+/**
+ * Keeps focus somewhere once an action is done: on the row of what it was
+ * done to, in the sidebar or the pane the writer was last in, or else where
+ * they last were. An action that left focus alone is left alone too.
+ */
+function useLanding(toast: string | undefined) {
+  const { objects } = useServices();
+  const landed = useStore(objects.landed);
+  /** Where the writer last was, outside what this file draws. */
+  const last = useRef<{ element: Element; region: Element | null } | null>(
+    null,
+  );
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => {
+      if (
+        target instanceof Element &&
+        !target.closest(".toasts, .menu, dialog")
+      )
+        last.current = {
+          element: target,
+          region: target.closest("#sidebar, [data-pane-id]"),
+        };
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+  const back = useRef((target: ObjectTarget | null) => {
+    const pane = document.querySelector('.pane[data-focused="true"]');
+    const was = last.current;
+    const region = was?.region?.isConnected ? was.region : pane;
+    if (target && region && takesFocus(rowIn(region, target))) return;
+    if (was && !isLost(was.element) && takesFocus(was.element)) return;
+    if (!takesFocus(region)) takesFocus(pane);
+  });
+  useEffect(() => {
+    if (!landed) return;
+    objects.landed.set(null);
+    const active = document.activeElement;
+    // From a key in a row, the row it is about may be another one.
+    if (
+      isLost(active) ||
+      active?.closest(".toasts") ||
+      (active?.closest("[data-row], [data-object]") && !active.closest("input"))
+    )
+      back.current(landed);
+  }, [landed, objects]);
+  // A toast that leaves by itself, or is dismissed, can leave with focus.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when the toast changes
+  useEffect(() => {
+    const inToast = { current: false };
+    const onFocus = ({ target }: FocusEvent) => {
+      inToast.current =
+        target instanceof Element && target.closest(".toasts") !== null;
+    };
+    onFocus({ target: document.activeElement } as unknown as FocusEvent);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      if (inToast.current && isLost(document.activeElement)) back.current(null);
+    };
+  }, [toast]);
+}
+
 /** One line about what just happened, at most one thing to do, and a way out. */
 function Toast({
   ref,
   text,
   error = false,
   dismiss,
+  onHold,
   children,
 }: {
   ref?: Ref<HTMLDivElement>;
   text: string;
   error?: boolean | undefined;
   dismiss: () => void;
+  /** Told when the pointer or focus comes in, and when both have gone. */
+  onHold?: (held: boolean) => void;
   children?: ReactNode;
 }) {
+  const by = useRef({ pointer: false, focus: false });
+  const hold = (change: Partial<typeof by.current>) => {
+    Object.assign(by.current, change);
+    onHold?.(by.current.pointer || by.current.focus);
+  };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only waits while someone is on it
     <div
       ref={ref}
       className="toast"
       role={error ? "alert" : undefined}
       tabIndex={-1}
+      // A tap leaves no pointer behind to wait for.
+      onPointerEnter={(event) =>
+        hold({ pointer: event.pointerType !== "touch" })
+      }
+      onPointerLeave={() => hold({ pointer: false })}
+      onFocus={() => hold({ focus: true })}
+      onBlur={(event) =>
+        hold({ focus: event.currentTarget.contains(event.relatedTarget) })
+      }
     >
       <p>{text}</p>
       {children}
@@ -102,48 +195,43 @@ function Toast({
 }
 
 /**
- * The last removal to Trash, with Undo, which restores it. It takes focus
- * when the removal left focus nowhere (the page that asked closed).
+ * The last change that can be undone. It takes focus when the change left
+ * focus nowhere, as when the page that asked for it closed.
  */
-function TrashNotice() {
-  const { trash, workspace } = useServices();
-  const notice = useStore(trash.notice);
-  const restoring = useStore(trash.restoring);
-  const [problem, setProblem] = useState<string | null>(null);
+function UndoToast({ undoable }: { undoable: Undoable }) {
+  const { objects, workspace } = useServices();
+  const { id, text, brief, undoing, problem, moved } = undoable;
   const toast = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  const leaves = brief && !held && !undoing && problem === null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a further move starts the time again
   useEffect(() => {
-    setProblem(null);
-    if (!notice) return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected)
-      toast.current?.focus();
-  }, [notice]);
-  if (!notice) return null;
-  const pending = restoring.has(trashKey(notice.target));
+    if (!leaves) return;
+    const timer = setTimeout(() => objects.dismissUndo(id), BRIEF_MS);
+    return () => clearTimeout(timer);
+  }, [leaves, id, objects, moved]);
+  useEffect(() => {
+    if (!brief && isLost(document.activeElement)) toast.current?.focus();
+  }, [brief]);
   return (
     <Toast
       ref={toast}
-      text={
-        problem
-          ? `“${notice.name}” was not restored. ${problem}`
-          : `Moved “${notice.name}” to Trash.`
-      }
+      text={problem === null ? text : `Not undone. ${problem}`}
       error={problem !== null}
-      dismiss={() => trash.notice.set(null)}
+      dismiss={() => objects.dismissUndo(id)}
+      onHold={setHeld}
     >
       {!workspace.readOnly && (
         <button
           type="button"
           className="button button-small button-ghost"
           // Not disabled while it runs: that would drop keyboard focus.
-          aria-disabled={pending || undefined}
-          onClick={async () => {
-            if (pending) return;
-            const result = await trash.restore(notice.target);
-            if (!result.ok) setProblem(result.message);
+          aria-disabled={undoing || undefined}
+          onClick={() => {
+            if (!undoing) void objects.undo(id);
           }}
         >
-          {pending ? "Restoring…" : "Undo"}
+          {undoing ? "Undoing…" : problem === null ? "Undo" : "Try again"}
         </button>
       )}
     </Toast>

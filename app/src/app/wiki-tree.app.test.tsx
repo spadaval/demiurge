@@ -405,7 +405,9 @@ test("a failed write is shown and the tree stays as stored", async () => {
   storage.batch = full;
   storage.storyRecords.save = full;
   await addTo(view, "New folder");
-  await until(() => toast().includes("The disk is full"));
+  await until(() =>
+    toast().includes("Not saved. This browser is out of space."),
+  );
   expect(treeLines(view)).toEqual(before);
 
   // A name that couldn't be saved stays in its field, with the reason.
@@ -415,7 +417,9 @@ test("a failed write is shown and the tree stays as stored", async () => {
   const field = view.querySelector<HTMLInputElement>(".rail .inline-rename");
   expect(field?.value).toBe("Shores");
   expect(field?.getAttribute("aria-invalid")).toBe("true");
-  expect(field?.title).not.toBe("");
+  expect(view.querySelector(".rail .rename-problem")?.textContent).toContain(
+    "Not renamed.",
+  );
   storage.batch = batch;
   storage.storyRecords.save = save;
 });

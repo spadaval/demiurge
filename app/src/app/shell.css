@@ -269,6 +269,15 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   flex: 1;
 }
 
+.rail-row:has(> .rename-problem) {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.rail-row > .rename-problem {
+  padding-left: 24px;
+}
+
 /* ── Dragging ─────────────────────────────────────────────────────────── */
 
 [data-drop="inside"] {
@@ -470,8 +479,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 /* ── What an action says back (objects-host.tsx) ──────────────────────── */
 
 .toasts {
-  display: grid;
-  gap: 8px;
   position: fixed;
   display: grid;
   gap: 8px;
