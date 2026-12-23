@@ -38,5 +38,7 @@ In: the role form in Settings. Out: the request editor's sampler JSON, the order
 
 - **Names and ranges** come from the llama.cpp server README, OpenRouter's parameter page and NanoGPT's API page, read on 2026-12-23. llama.cpp also reads `repetition_penalty` as an alias, so a saved one moves into the field and is stored as `repeat_penalty` at the next change.
 - **Other servers** get no XTC or DRY fields, because most refuse or ignore them. The JSON box still sends them.
+- **One bad sampler holds up no other field**, as Settings does for the rest of a role: each sampler has its own draft key, with a test.
 - **DRY sequence breakers** stay in JSON, because they are a list and not a number.
 - **Checked in Chrome** at 320, 390 and 1500 pixels with a llama.cpp provider. No model was called.
+- **Checks:** 4,697 tests pass, run in four parts. The machine was busy: `offline-worker.test.ts` failed once because `/tmp` was out of quota (`EDQUOT`), and passes alone.
