@@ -1128,10 +1128,8 @@ function writeAll(
 }
 
 /** The story's identity markers: the agent records a version has its own of. */
-const IDENTITIES = IDBKeyRange.bound(
-  STORY_IDENTITY_PREFIX,
-  `${STORY_IDENTITY_PREFIX}\uffff`,
-);
+const identities = () =>
+  IDBKeyRange.bound(STORY_IDENTITY_PREFIX, `${STORY_IDENTITY_PREFIX}\uffff`);
 
 /** Every key of `collection`'s that begins with `prefix`, in the tombstones. */
 const tombstonesOf = (collection: SyncedCollectionName, prefix?: string) =>
@@ -1150,7 +1148,7 @@ function installState(tx: IDBTransaction, next: WorldState): void {
     tx.objectStore(name).clear();
     tombstones.delete(tombstonesOf(name));
   }
-  tx.objectStore("agentRecords").delete(IDENTITIES);
+  tx.objectStore("agentRecords").delete(identities());
   tombstones.delete(tombstonesOf("agentRecords", STORY_IDENTITY_PREFIX));
   const putAll = <Name extends keyof WorldState>(name: Name) => {
     for (const record of next[name])
@@ -1179,7 +1177,7 @@ function installCheckout(
   }
   tx.objectStore(SNAPSHOT_CONTENT).clear();
   const agents = tx.objectStore("agentRecords");
-  agents.delete(IDENTITIES);
+  agents.delete(identities());
   tombstones.delete(tombstonesOf("agentRecords", STORY_IDENTITY_PREFIX));
   writeAll(tx, { ...next, requests: [], agentRecords: [] }, []);
   const addNew = (name: "requests" | "agentRecords") => {

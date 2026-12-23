@@ -223,12 +223,13 @@ export const createVersion =
   (tx, abort) => {
     const meta = tx.objectStore(META);
     const log = meta.get("log");
-    const of = meta.get([DETAILS, source]);
-    const taken = meta.count([DETAILS, id]);
-    whenAll([log, of, taken], abort, () => {
-      const origin = of.result as WorldVersion | undefined;
+    const held = meta.getAll(within(DETAILS));
+    whenAll([log, held], abort, () => {
+      const versions = held.result as WorldVersion[];
+      const origin = versions.find((version) => version.id === source);
       if (!origin) throw new VersionProblem(NO_VERSION);
-      if (taken.result > 0) throw new Error(`version ${id} is there already`);
+      if (versions.some((version) => version.id === id))
+        throw new Error(`version ${id} is there already`);
       const at = Date.now();
       const row = log.result as LogRow;
       const start = (state: WorldState | null) => {
@@ -241,7 +242,11 @@ export const createVersion =
             note: null,
             // One made from another version has of Main what that one had.
             base: source === MAIN ? (seq ?? row.next - 1) : origin.base,
-            createdAt: at,
+            // Versions are listed by this, so none ties with one made before.
+            createdAt: Math.max(
+              at,
+              ...versions.map(({ createdAt }) => createdAt + 1),
+            ),
             updatedAt: at,
           } satisfies WorldVersion,
           [DETAILS, id],
