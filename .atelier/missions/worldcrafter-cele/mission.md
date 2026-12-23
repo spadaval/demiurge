@@ -1,0 +1,92 @@
+---
+schema: atelier.mission
+schema_version: 3
+id: worldcrafter-cele
+title: Every change is recorded and any one can be undone, in one history that replaces Git
+status: open
+labels: []
+lead: null
+planners:
+- dfb4ff46-665c-48b4-90b6-a58dcbe4805c
+ready: null
+created_at: 2026-12-23T03:00:43.860Z
+---
+
+## Why
+
+Sumeet asked for this on 2026-12-22. The aim, first stated on 2026-12-16, is to make it easy to roll back and move between versions, so that the AI can act freely without an approval step in front of it: "easy reverts beats an approval flow in almost all circumstances."
+
+Demiurge can't do that yet. Its Git history versions the whole world about once a minute, so undoing one thing the agent did also throws away everything written since. Four separate systems keep the past (editor undo, document snapshots, Git checkpoints and an archive of regenerated text), and two of them have no screen. Git was chosen so that a world could be an ordinary repository, on GitHub or edited by outside agents. Sumeet doesn't want either: "let's just get rid of git."
+
+## Outcome
+
+Demiurge keeps one history. Every saved change is recorded as it happens, with who made it, what asked for it, and what each paragraph or record said before and after. Nobody has to make checkpoints.
+
+When the agent changes something, it is simply done, and one line says what changed, with **Show** and **Undo**. Any change can be undone later without losing newer work. A writer can open the history of a scene, an article or a single paragraph and take back any earlier wording. They can name a moment, start another version of the world from it, or return to it.
+
+Alternatives stay separate from history. Passage alternatives and story trees are choices the writer still has, so they are part of the work. History records what happened to them, like everything else.
+
+Git, document snapshots and the regeneration archive are gone, and nothing they held is lost.
+
+## Success criteria
+
+1. **Nothing escapes the log.** A test over every storage write path, on memory and IndexedDB, shows that each write to the world lands in the log in the same transaction, or neither lands. Replaying a long random run of edits, with the writer and the agent taking turns, reproduces the world exactly after every save. Stored requests and agent sessions are kept as they are and not replayed (decision 4).
+2. **Undo keeps newer work.** Tests undo an agent run over several scenes and story records after later edits to other paragraphs, to the same paragraph, to a record it created and to one it deleted. Later work is byte-for-byte unchanged, and whatever couldn't be undone is listed with its older text. Undoing the undo brings the change back.
+3. **It works in an open editor.** Undoing a change to an open scene keeps typing that wasn't saved yet and needs no reload.
+4. **Any paragraph explains itself.** For text a model wrote or changed, the writer can reach the request that produced it from the paragraph.
+5. **Old history survives.** Everything in a fixture world made by today's build, with several versions, an adoption and a restore, can be read back after conversion and matches the original, by the rule in decision 7. A failed or interrupted conversion leaves the old data in place and the world usable.
+6. **Backups carry history.** A world file with its history restores into a fresh browser with every version and change. World files from earlier formats still open.
+7. **It stays small and quick.** On a simulated year of heavy writing, the log takes less space than the snapshots and Git objects today's build keeps for the same writing, and saving a scene takes no more than 20 ms longer at the median. The figures are recorded in `docs/rebuild/history.md`.
+8. **Git is gone.** `app/package.json` has no Git library. The code that remains can only read old data in order to convert it.
+9. **The agent edits prose directly.** Asked to change something across three scenes, it does so without an approval step, and one Undo reverses all of it.
+10. `bun run check` passes on each item and on assembled master. Local Chromium trials cover 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md, DESIGN.md and `docs/rebuild/` describe the result.
+
+**For Sumeet to judge:** whether undo feels safe enough to let the agent loose on a real scene, and whether the history is readable instead of a wall of entries.
+
+**Not proven when this closes:** behaviour on Sumeet's own worlds before he opens them, physical phones, Safari, and history shared between devices.
+
+## Scope
+
+- **Walking skeleton.** worldcrafter-psh6 records every change. worldcrafter-cphx undoes one and shows it after an agent run. Both are useful before anything old is touched.
+- **History the writer can read.** worldcrafter-m1ro shows the history of a document and a paragraph.
+- **Regenerating.** worldcrafter-2zwj keeps the earlier text as an alternative.
+- **Agent edits.** worldcrafter-yx9v lets the agent change prose directly. It follows worldcrafter-2zwj because both change the open editor and how AI text is traced.
+- **Replacing Git.** worldcrafter-x81a converts old history. worldcrafter-0e3x moves Versions and backups onto the log and runs the conversion. worldcrafter-mnhn then removes Git, snapshots and what only they needed.
+
+Out of scope:
+
+- Merging simultaneous edits to one paragraph, and several people writing at once (decision 5).
+- Sending history between devices. Sync isn't switched on yet (worldcrafter-zvj0).
+- Merging two versions of a world automatically.
+- Outside agents reaching a world through MCP. That is backlog item worldcrafter-76it.
+- Replacing the accept step in Scratchpad Process and Bookkeeping. Undo makes that possible, and it is a separate choice for Sumeet. Story trees drop theirs in their own mission (worldcrafter-n5hu), once worldcrafter-cphx lands.
+
+Story trees (worldcrafter-n5hu) can carry on beside this. Its criterion 2 asks for a Git bundle round trip. Once worldcrafter-mnhn lands, a world file with its history takes that place.
+
+Snapshot thinning in worldcrafter-3z9j (its item worldcrafter-ey04 and the retention part of its Outcome) stops mattering once snapshots go. That mission's lead decides what to do with it.
+
+The choices behind this are in [decisions.md](decisions.md), and what was checked in the code is in [architecture.md](architecture.md).
+
+## Authority
+
+Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives kept apart from it, and Git removed. The lead makes reversible engineering and layout decisions within `DESIGN.md`.
+
+Removing Git is approved. Deleting a world's old data is allowed only as decision 7 says: after that world's own conversion has been checked. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
+
+## Plan responses
+
+- 1-abf2.1: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-abf2.2: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-abf2.3: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-abf2.4: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.1: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.2: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.3: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.4: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.5: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.6: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+- 1-bujg.7: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
+
+## Authorization
+
+- Go-ahead from owner for the plan at 9c936763a06a0db29bb6a47ccb8485150d500899, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:15:47.358Z: yes to all, launch the Fable thread

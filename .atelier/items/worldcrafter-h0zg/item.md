@@ -12,6 +12,7 @@ priority: medium
 blocked_by:
 - worldcrafter-9tvf
 - worldcrafter-v21q
+- worldcrafter-yx9v
 implementers: []
 ready: null
 trivial: null
@@ -34,3 +35,7 @@ A Wiki article's prose is a Plate document linked from its record by `documentId
 ## Scope
 
 In: `app/src/story/stored-prose.ts`, `app/src/story/tools.ts`, the storage batch, and tests. Out: the agent writing manuscript scene prose, which is generation's path.
+
+## Notes
+
+- 2026-12-22 [note] Editing prose that exists, including in an open editor, moves to worldcrafter-yx9v in mission worldcrafter-cele. Build this item on that path; what stays here is including article prose in `storedProse`, `trace` and `mentions`, and creating an article's document.
