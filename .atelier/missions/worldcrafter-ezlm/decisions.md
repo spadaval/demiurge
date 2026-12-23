@@ -75,3 +75,14 @@ A world reaches a second device only by being opened from the server there, as a
 **Decision (lead, 2026-12-23):** it is one undo. worldcrafter-cphx derives an undo's ID from the change it undoes, so both devices record it under the same change ID, and history lists it once, with an entry from each device. That follows decision 3: both made the same change, so there is nothing to say. Where the two undos differ, because one device's world let it take back a part the other's didn't, the parts combine like any other change.
 
 Considered: a separate ID for each device's undo. History would then show the change undone twice, and undoing one of the undos would do nothing the writer could see.
+
+## 12. Where did the three-device test overrule the plan?
+
+**Decision (lead, 2026-12-23):** in two places, both found by worldcrafter-dpeh's random test and confirmed by two reviewers who put the planned rule back and watched it fail. `architecture.md` now says what the code does.
+
+1. **Which texts a conflict lists.** The plan said a new clash adds the server's text and takes out the agreed text if it is listed. That loses a text: A lands one, B lists it but its push is refused because C has landed its own, and on B's retry A's text leaves the list though neither B nor C replaced it with it in view. The rule now: for each part, the text in place and the listed texts are one set, and the two devices' sets are merged three ways.
+2. **Records kept after a deletion.** The plan compared three states. When a device keeps a record another deleted, the agreed state forgets the record. If a second device keeps it too, an old paragraph the first never touched goes on top of the second's edit, which is listed as a clash. Nothing is lost, but the writer sees stale text in place and a conflict for a paragraph nobody disputed. The rule now: a device remembers, for each record it kept, the last text it had in common with the server.
+
+Both choices the planner made on purpose held: an open conflict is updated on a retry and never dropped and worked out again, and a restore is recorded as differences and merged like other changes.
+
+Still open, for worldcrafter-tpzx (review finding `1-lkfs.3` of worldcrafter-dpeh): a device that undoes a deletion it has already synced gets its old paragraphs in place, with the other device's edits listed. Remembering what this device itself deleted would avoid that.
