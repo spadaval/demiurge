@@ -138,18 +138,10 @@ It does not affect what an agent's line shows or takes back, since no agent tool
 
 ### Validation
 
-After the merge with `105eb683`:
+After the approval's condition was fixed and `master` was merged at `9d785ddd` (Settings over the page):
 
-- `cd app && bun run check` passes: 4,830 tests.
-- The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:first-prose` pass in headless Chrome.
-- `check:story-trees` passed in round 1 and was not run again, since round 2 doesn't touch that page.
+- `cd app && bun run check` passes: 4,835 tests.
+- The app builds, and `check:undo` (320, 860 and 1,400 px) and `check:settings` pass in headless Chrome.
+- **`check:story-trees` passes only when the machine is quiet enough.** Its one failure is a time limit: unfolding 300 pieces must take under 100 ms, and took up to 180 ms while other work ran. Run in turn under the same load, this branch failed 1 time in 4 and plain `master` 2 in 4, so the cause is not this item.
+- `check:first-prose` passed in round 2 and was not run again.
 - The browser trial doesn't cover the caret and Put back fixes. Those have unit and app tests.
-
-### Responses
-
-- 1-66wg.1: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
-- 1-66wg.2: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
-- 1-66wg.3: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
-- 1-66wg.4: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
-- 1-66wg.5: fixed in a2250600abdf5560ff31c28175e56bf14c878e21
-- 2-gw41.6: fixed in ef05c3511b966150a1856f01e6600596b5dff27f
