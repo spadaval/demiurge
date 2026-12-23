@@ -193,6 +193,21 @@ function outgrown(topic: Topic, session: AgentSession): boolean {
   );
 }
 
+/**
+ * True when two devices both replied while apart: combining kept what both
+ * said, which no session has seen, and left the topic without one
+ * (`sync/combine/talk.ts`). Any other topic without a session has only the
+ * message it was raised with. The session it had, if it is here, is left as
+ * it is.
+ */
+const isCombined = ({ session, messages }: Topic) =>
+  session === null && messages > 1;
+
+const changedMeanwhile = (): TalkError => ({
+  kind: "invalid_scope",
+  message: "This discussion changed. Open it again and retry.",
+});
+
 function providerHistory(session: AgentSession | null) {
   return session?.messages.filter((m) => m.role !== "system") ?? [];
 }
@@ -594,6 +609,9 @@ export function createTalk(options: TalkOptions): Talk {
     if (stored.isErr()) return err(stored.error);
     if (
       stored.value === null ||
+      // Combined with another device's reply since the question was asked. It
+      // is still there, and is asked again with all that was said.
+      stored.value.session !== session.id ||
       stored.value.answered >= run ||
       outgrown(stored.value, session)
     ) {
@@ -634,6 +652,9 @@ export function createTalk(options: TalkOptions): Talk {
       (topic) => {
         // Recorded meanwhile, by another command.
         if (topic === null || topic.answered >= run) return ok(null);
+        // Combined, or taken back, while the steps were read.
+        if (topic.session !== session.id || outgrown(topic, session))
+          return ok(null);
         if (scratchpadScopeMismatch(topic.scope, session.scope))
           return err(wrongConversation());
         const index = topic.messages + 1;
@@ -807,6 +828,12 @@ export function createTalk(options: TalkOptions): Talk {
     const at = now();
     let savedMessage: TalkMessage | undefined;
     const saved = await commit(id, (stored) => {
+      // The session was chosen for the topic as it was read.
+      if (
+        stored &&
+        (stored.session !== fresh.session || stored.messages !== fresh.messages)
+      )
+        return err(changedMeanwhile());
       const base = stored ?? fresh;
       const index = base.messages + 1;
       const message: TalkMessage = {
@@ -973,28 +1000,45 @@ export function createTalk(options: TalkOptions): Talk {
 
   /**
    * Topic `id`, with a session it can go on in. One whose session went on in
-   * another version gets a session of its own, which takes up the topic's
-   * messages. The other is left as it is, with that version's turns.
+   * another version, or that two devices both replied in, gets a session of
+   * its own, which takes up the topic's messages. The other is left as it is,
+   * with that version's or device's turns.
    */
   async function rejoin(id: string): Promise<Result<Topic, TalkError>> {
     const log = await loadTopic(storage, id);
     if (log.isErr()) return err(log.error);
     const { topic, messages } = log.value;
-    if (topic.session === null) return ok(topic);
-    const loaded = await loadSession(topic.session);
+    const combined = isCombined(topic);
+    if (topic.session === null && !combined) return ok(topic);
+    const loaded = await loadSession(topic.session ?? topicSessionId(id));
     if (loaded.isErr()) return err(loaded.error);
     const old = loaded.value;
-    if (old === null || !outgrown(topic, old)) return ok(topic);
+    if (!combined && (old === null || !outgrown(topic, old))) return ok(topic);
     const model = modelNow();
     if (model.isErr()) return err(model.error);
+    let start: SessionDefaults & Pick<AgentSession, "role" | "scope">;
+    if (old)
+      start = {
+        role: old.role,
+        scope: old.scope,
+        systemPrompt: old.systemPrompt,
+        ...(old.model === undefined ? {} : { model: old.model }),
+        ...(old.sampler === undefined ? {} : { sampler: old.sampler }),
+      };
+    else {
+      // The session is on the device that began the discussion.
+      const story = await loadStory(storage);
+      if (story.isErr()) return err(story.error);
+      start = {
+        role: "plan",
+        scope: agentScope(topic.scope),
+        ...newSession(model.value, story.value, topic.title, topic.scope),
+      };
+    }
     const { pending } = topic;
     const started = await runner(model.value).start({
+      ...start,
       id: `${topicSessionId(id)}-${newId()}`,
-      role: old.role,
-      scope: old.scope,
-      systemPrompt: old.systemPrompt,
-      ...(old.model === undefined ? {} : { model: old.model }),
-      ...(old.sampler === undefined ? {} : { sampler: old.sampler }),
       // A question still waiting for its answer is sent again as a turn.
       history: history(messages.filter(({ id }) => id !== pending?.messageId)),
     });
@@ -1010,10 +1054,7 @@ export function createTalk(options: TalkOptions): Talk {
       (stored) =>
         stored?.session === topic.session && stored.messages === topic.messages
           ? ok({ topic: next, messages: [] })
-          : err({
-              kind: "invalid_scope",
-              message: "This discussion changed. Open it again and retry.",
-            }),
+          : err(changedMeanwhile()),
       { who: "app", label: "rejoinTopic" },
     );
     return saved.isErr() ? err(saved.error) : ok(next);
@@ -1385,8 +1426,8 @@ export function createTalk(options: TalkOptions): Talk {
           let past = providerHistory(session.value);
           if (
             stored.value &&
-            session.value &&
-            outgrown(stored.value, session.value)
+            (isCombined(stored.value) ||
+              (session.value && outgrown(stored.value, session.value)))
           ) {
             const log = await loadTopic(storage, id);
             if (log.isErr()) return err(log.error);
