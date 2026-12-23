@@ -85,54 +85,46 @@ export function Emblem() {
   );
 }
 
-/** An astronomical dial with a different instrument for each empty report. */
+/** An astronomical dial with a different instrument for each empty page. */
 export function ReportMark({ view }: { view: InspectorView }) {
-  if (view === "cast") return <div className="nightscape" aria-hidden="true" />;
   const Icon = viewIcons[view];
   return (
     <svg
       className="report-mark"
-      width="396"
-      height="184"
-      viewBox="0 0 396 184"
+      width="128"
+      height="128"
+      viewBox="0 0 128 128"
       fill="none"
       stroke="currentColor"
+      strokeLinejoin="round"
       aria-hidden="true"
     >
-      <g opacity=".6">
-        <path d="M17 92H379M198 3V181M141 35L255 149M255 35 141 149" />
+      <g opacity=".5">
         <ellipse
-          cx="198"
-          cy="92"
-          rx="148"
-          ry="36"
-          transform="rotate(14 198 92)"
+          cx="64"
+          cy="64"
+          rx="60"
+          ry="17"
+          transform="rotate(-24 64 64)"
         />
-        <ellipse
-          cx="198"
-          cy="92"
-          rx="148"
-          ry="36"
-          transform="rotate(-14 198 92)"
+        <circle cx="64" cy="64" r="44" />
+        <circle
+          cx="64"
+          cy="64"
+          r="39"
+          strokeDasharray="1 4.1"
+          strokeWidth="4"
         />
-        <circle cx="198" cy="92" r="74" />
-        <circle cx="198" cy="92" r="69" strokeDasharray="1 5" strokeWidth="5" />
-        <circle cx="198" cy="92" r="60" fill="var(--ground)" />
       </g>
-      <circle
-        cx="198"
-        cy="92"
-        r="49"
-        fill="var(--raised)"
-        stroke="var(--accent)"
-      />
-      <Icon x="174" y="68" size={48} color="var(--accent)" strokeWidth="1.2" />
+      <circle cx="64" cy="64" r="30" fill="var(--ground)" />
+      <Icon x="52" y="52" size={24} strokeWidth="1.25" />
       <path
         fill="currentColor"
-        d="m198 7 3 8 8 3-8 3-3 8-3-8-8-3 8-3Zm0 150 3 7 7 2-7 2-3 7-3-7-7-2 7-2Zm-107-46 4 9 8 2-8 3-4 9-3-9-8-3 8-2ZM306 46l3 8 7 2-7 3-3 8-3-8-7-3 7-2Z"
+        stroke="none"
+        d="M64 8l2 10 6 2-6 2-2 10-2-10-6-2 6-2Z"
       />
-      <circle cx="131" cy="42" r="3" fill="var(--brass)" />
-      <circle cx="280" cy="138" r="4" fill="var(--ground)" />
+      <circle cx="118.8" cy="39.6" r="3" fill="currentColor" stroke="none" />
+      <circle cx="9.2" cy="88.4" r="2" fill="var(--ground)" />
     </svg>
   );
 }

@@ -4,7 +4,7 @@ import { activeStory, inTrash } from "~/story/trash";
  * `worldcrafter-ux8o`): its name, which is the record's `name` and renames
  * the record, and its prose, a Plate document the record links by
  * `documentId`. The Article sheet around them, with the Infobox and the
- * backlinks, is in `./inspector.tsx`.
+ * backlinks, is in `./article-page.tsx`.
  *
  * Viewing an article creates nothing. Its document is made the first time
  * the writer writes, stored and linked in one batch (`addArticleDocument`),
@@ -104,7 +104,7 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
     <>
       <input
         ref={title}
-        className="title-field sheet-title article-title"
+        className="page-title sheet-title article-title"
         aria-label="Title"
         value={text ?? name}
         readOnly={workspace.readOnly || suspended}
@@ -145,13 +145,13 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
         value={record?.summary ?? ""}
         readOnly={workspace.readOnly || !available || suspended}
         save={() => articles.saveSummary(subject)}
-        placeholder="A short introduction for the folder card."
+        placeholder="Add a summary"
       />
       {!available && (
         <>
-          <p>
-            This article is unavailable. Copy your unfinished summary before
-            discarding it.
+          <p className="row-note">
+            This article is gone. Copy your unfinished summary before you
+            discard it.
           </p>
           <button
             type="button"
@@ -184,7 +184,7 @@ export function ArticleProse({
   const links = useStore(articleDrafts.links);
   if (state.kind !== "ready") return null;
   if (inTrash(state.story, subject))
-    return <p className="ledger-empty">This article is in Trash.</p>;
+    return <p className="empty">This article is in Trash.</p>;
   const documentId =
     articleDocument(activeStory(state.story), subject) ??
     pendingArticleDocument(links, subject);
@@ -208,7 +208,7 @@ export function ArticleProse({
   }
   return (
     <div className="article-prose">
-      <p className="ledger-empty">No article written yet.</p>
+      <p className="empty">Nothing written yet.</p>
     </div>
   );
 }

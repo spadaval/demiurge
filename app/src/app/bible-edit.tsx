@@ -5,7 +5,7 @@
  * `Bible.edit`, the path the story agent's tool calls take, and the sheet
  * then shows what the edit kept (contradictions, timeline problems) and what
  * may still state what it changed, as the agent is told (`EditReport` in
- * `./inspector.tsx`).
+ * `./inspector-edits.tsx`).
  */
 
 import {

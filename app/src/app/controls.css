@@ -255,9 +255,10 @@
 /* Writing that belongs to the page (a summary, a synopsis, a title): plain
    text you can click into. Its box appears only while it is in use. */
 .bare-field {
-  width: calc(100% + 16px);
+  /* Its padding and its border both hang outside the text's edge. */
+  width: calc(100% + 18px);
   min-height: 0;
-  margin-inline: -8px;
+  margin-inline: -9px;
   padding: 4px 8px;
   border-color: transparent;
   background: none;

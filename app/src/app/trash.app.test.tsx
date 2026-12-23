@@ -570,11 +570,11 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
 
 for (const [subject, name, label] of [
   [MARA, "Mara", "Character"],
-  [GUILD, "Salt Guild", "Organisation"],
+  [GUILD, "Salt Guild", "Organization"],
   [LAMP, "Brass lamp", "Object"],
   [PLACE, "Saltcombe", "Place"],
 ] as const)
-  test(`a ${label.toLowerCase()} article moves to Trash from its sheet and back, keeping prose, links and folder`, async () => {
+  test(`a ${label.toLowerCase()} article open on its sheet moves to Trash and back, keeping prose, links and folder`, async () => {
     const storage = createMemoryStorage();
     await seed(storage);
     const before = await stored(storage);
@@ -590,8 +590,9 @@ for (const [subject, name, label] of [
         view.querySelector<HTMLInputElement>(".article-title")?.value === name,
       "the article",
     );
-    await click(button(view, "Move article to Trash"));
-    await confirmRemoval(view, name);
+    await act(async () => {
+      expect((await services.trash.remove(subject, name)).ok).toBe(true);
+    });
     await until(
       () =>
         view
@@ -630,11 +631,16 @@ test("a planned scene and a loose draft move to Trash from their pages; Scratchp
     router.navigate({ to: "/world", search: { at: "scene:storm" } }),
   );
   await until(
-    () => buttons(view).some((b) => b.textContent === "Move scene to Trash"),
+    () => buttons(view).some((b) => b.textContent === "Start writing"),
     "the planned scene",
   );
-  await click(button(view, "Move scene to Trash"));
-  await confirmRemoval(view, "Storm");
+  await act(async () => {
+    const removed = await services.trash.remove(
+      { kind: "scene", id: "storm" },
+      "Storm",
+    );
+    expect(removed.ok).toBe(true);
+  });
   await until(
     () =>
       view
@@ -976,12 +982,13 @@ test("a failed removal rolls back with the kept article tab, its selected docume
     "the article",
   );
   await act(async () => workspace.commands.keepTab(worldTab("actor:mara")));
-  // Its direct document link opens a preview, selected in the same pane.
-  const open = [...view.querySelectorAll<HTMLAnchorElement>("a")].find(
-    (a) => a.textContent === "Open the article in its own tab",
+  // Its document opens as a preview, selected in the same pane.
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "doc-mara" },
+    }),
   );
-  if (!open) throw new Error("No document link");
-  await click(open);
   await until(() => titleOf(view)?.value === "Mara", "the document preview");
   const before = workspace.tabs.get();
   expect(before.panes[0]?.active).toBe("doc-mara");
@@ -1151,7 +1158,8 @@ test("an article's first prose is saved before its removal, and an unsaved title
       { kind: "title", key: articleDraftKey(LAMP) },
     ]);
   }
-  await click(button(view, "Move article to Trash"));
+  await click(labelled(view, "More actions for Brass lamp"));
+  await click(labelled(view, "Move to Trash Brass lamp"));
   await confirmRemoval(view, "Brass lamp");
   await until(
     () => view.textContent?.includes("Discard edited title") ?? false,

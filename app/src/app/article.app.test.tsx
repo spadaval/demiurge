@@ -262,7 +262,14 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
 
   // Edit the fact in the Infobox.
   const infobox = () => again.view.querySelector(".infobox") as HTMLElement;
-  await act(async () => button(infobox(), "Edit").click());
+  await act(async () =>
+    infobox()
+      .querySelector<HTMLButtonElement>(
+        '[aria-label="More actions for Saltcombe has one harbour."]',
+      )
+      ?.click(),
+  );
+  await act(async () => button(document.body, "Edit").click());
   const field = infobox().querySelector<HTMLInputElement>(".edit-form input");
   expect(field?.value).toBe("Saltcombe has one harbour.");
   await type(field, "Saltcombe has two harbours.");
@@ -279,9 +286,9 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
   // the scene's prose.
   const backlinks = again.view.querySelector(".article-backlinks");
   expect(backlinks?.querySelector(".article-scenes li")?.textContent).toBe(
-    "1 Untitledplants",
+    "1Untitledplants",
   );
-  await act(async () => link(backlinks as HTMLElement, "1 Untitled").click());
+  await act(async () => link(backlinks as HTMLElement, "Untitled").click());
   await until(
     () => again.router.state.location.pathname === `/doc/${sceneDocument}`,
     "the scene",
@@ -934,7 +941,9 @@ test("an article's document tab shows and renames the article's record", async (
   );
   const documentId =
     (await loadStory(storage))._unsafeUnwrap().entities[0]?.documentId ?? "";
-  await act(async () => link(view, "Open the article in its own tab").click());
+  await act(() =>
+    router.navigate({ to: "/doc/$documentId", params: { documentId } }),
+  );
   await until(
     () => router.state.location.pathname === `/doc/${documentId}`,
     "the document tab",

@@ -137,13 +137,13 @@ const title = (view: HTMLElement) => {
   return found instanceof HTMLInputElement ? found.value : found?.textContent;
 };
 
-/** The lines of an Infobox row. */
+/** The rows of one part of an article's side column. */
 const infobox = (view: HTMLElement, label: string) =>
   [
-    ...([...view.querySelectorAll(".infobox-row")]
-      .find((row) => row.querySelector("dt")?.textContent === label)
-      ?.querySelectorAll("li") ?? []),
-  ].map((li) => li.textContent);
+    ...([...view.querySelectorAll(".infobox-part")]
+      .find((part) => part.querySelector("h2")?.textContent === label)
+      ?.querySelectorAll(".record-row") ?? []),
+  ].map((row) => row.textContent);
 
 /** Clicks the first link under `scope` whose text is `text`, and waits. */
 async function follow(view: HTMLElement, text: string, scope = ".page") {
@@ -157,23 +157,37 @@ async function follow(view: HTMLElement, text: string, scope = ".page") {
   await settle();
 }
 
+/** What each row under a heading, or a list's label, reads. */
 const rows = (view: HTMLElement, group: string) => {
-  const section = [...view.querySelectorAll(".ledger-group")].find(
-    (s) => s.querySelector("h2")?.textContent === group,
+  const section = [...view.querySelectorAll(".page section, .page ol")].find(
+    (s) =>
+      s.getAttribute("aria-label") === group ||
+      s.querySelector(":scope > h2")?.textContent === group,
   );
-  // The ledger as it reads: direct-edit controls are left out.
-  return [...(section?.querySelectorAll(".ledger-rows > li") ?? [])].map(
-    (li) => {
-      const read = li.cloneNode(true) as Element;
-      for (const control of read.querySelectorAll(
-        ".edit-actions, .edit-action, .edit-form",
-      )) {
-        control.remove();
-      }
-      return read.textContent ?? "";
-    },
+  return [...(section?.querySelectorAll(".record-row") ?? [])].map(
+    (row) => row.textContent ?? "",
   );
 };
+
+/** Opens a row's or the page's `⋯`, and chooses from it. */
+async function choose(view: HTMLElement, name: string, item: string) {
+  const opener = [
+    ...view.querySelectorAll<HTMLButtonElement>(".page button"),
+  ].find((b) => b.getAttribute("aria-label") === `More actions for ${name}`);
+  if (!opener) throw new Error(`no menu for ${name}`);
+  await act(async () => opener.click());
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(".menu [role=menuitem]"),
+  ].find((b) => b.textContent === item);
+  if (!found) throw new Error(`no "${item}" for ${name}`);
+  await act(async () => found.click());
+}
+
+/** A record's field, by its name. */
+const fieldOf = (view: HTMLElement, label: string) =>
+  [...view.querySelectorAll(".record-field")]
+    .find((f) => f.querySelector("dt")?.textContent === label)
+    ?.querySelector("dd")?.textContent;
 
 const touchList = (view: HTMLElement, heading: string) => {
   const section = [...view.querySelectorAll(".touch-section")].find(
@@ -181,7 +195,7 @@ const touchList = (view: HTMLElement, heading: string) => {
   );
   return [...(section?.querySelectorAll(".touch-group") ?? [])].map(
     (group) => ({
-      kind: group.querySelector("h3")?.firstChild?.textContent?.trim(),
+      kind: group.querySelector("dt")?.textContent,
       refs: [...group.querySelectorAll("a, .ref-removed")].map(
         (a) => a.textContent,
       ),
@@ -218,64 +232,59 @@ describe("the World inspector", () => {
     expect(view.querySelector(".inline-generate")).toBeNull();
   });
 
-  test("Cast & motivations groups actors with their drives and gaps", async () => {
+  test("Cast & motivations puts what people want under their names", async () => {
     const { view } = await render(await setup(), "/world?at=cast");
     expect(title(view)).toBe("Cast & motivations");
     expect(view.querySelector(".report-summary")?.textContent).toBe(
       "2 characters · 1 organization · 3 motivations",
     );
-    const characters = rows(view, "Characters");
-    expect(characters).toEqual([
-      "Ivo1 membership",
-      "Mara1 relation · 1 turn",
+    expect(rows(view, "Characters")).toEqual([
+      "Ivo",
+      "Mara",
       "Keep the lamp litShips founder on the reef · Rations the oilfrom The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
     ]);
-    expect(rows(view, "Organisations")[1]).toContain(
-      "gap kept · The guild has always wanted it.",
-    );
-    expect(rows(view, "Drives with no actor yet")[0]).toContain(
-      "Leave the island",
-    );
+    expect(rows(view, "Organizations")[1]).toContain("Sell the light");
+    expect(rows(view, "Nobody’s yet")[0]).toContain("Leave the island");
   });
 
   test("a record's detail splits its touches, and its references cross the bible", async () => {
     const { view, router } = await render(await setup(), "/world?at=cast");
     await follow(view, "Keep the lamp lit");
     expect(title(view)).toBe("Keep the lamp lit");
-    expect(view.querySelector(".inspector-kind")?.textContent).toBe("Drive");
+    expect(view.querySelector(".inspector-kind")?.textContent).toBe(
+      "Motivation",
+    );
     expect(view.querySelector(".tab[data-active='true']")?.textContent).toBe(
       "Keep the lamp lit",
     );
-    expect(touchList(view, "Touches")).toEqual([
-      { kind: "Actors", refs: ["Mara"] },
-      {
-        kind: "Drives",
-        refs: ["Sell the light to the crown", "Leave the island"],
-      },
-      { kind: "Events", refs: ["The storm", "The wreck"] },
-    ]);
-    // Mara is its actor, but her record doesn't name it: only Touches.
+    // What it names is in its fields, so it isn't listed again.
+    expect(fieldOf(view, "Whose")).toBe("Mara");
+    expect(fieldOf(view, "Opposes")).toBe("Sell the light to the crown");
+    expect(fieldOf(view, "Turn")).toContain(
+      "flips into Leave the island at The wreck",
+    );
+    expect(touchList(view, "Touches")).toEqual([]);
     expect(touchList(view, "Touched by")).toEqual([
       {
         kind: "Scenes",
-        refs: ["1.1 Arrival 3", "1.2 The night the light failed"],
+        refs: ["1.1 Arrival", "1.2 The night the light failed"],
       },
     ]);
 
     // To an event, and from it to a scene, which opens its prose tab.
-    await follow(view, "The wreck", ".record-touches");
+    await follow(view, "The wreck", ".record-fields");
     expect(title(view)).toBe("The wreck");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe("Event");
     // Its survivor and the constraint "the wreck during the storm" are its own.
     expect(touchList(view, "Touches")).toEqual([
-      { kind: "Actors", refs: ["Ivo"] },
-      { kind: "Events", refs: ["The storm"] },
+      { kind: "Cast", refs: ["Ivo"] },
     ]);
+    expect(fieldOf(view, "Because of")).toBe("The storm");
     expect(touchList(view, "Touched by")).toContainEqual({
-      kind: "Drives",
+      kind: "Motivations",
       refs: ["Leave the island", "Keep the lamp lit"],
     });
-    await follow(view, "1.2 The night the light failed", ".record-touches");
+    await follow(view, "1.2 The night the light failed", ".record-fields");
     expect(router.state.location.pathname).toBe("/doc/doc-storm-night");
     await until(() => view.querySelector(".prose") !== null);
     // The report, records and prose all use the same preview slot.
@@ -294,29 +303,27 @@ describe("the World inspector", () => {
     );
   });
 
-  test("an actor's article links to its document, and to the groups it joins", async () => {
+  test("an actor's article holds its prose, and links the groups it joins", async () => {
     const { view, router } = await render(await setup(), "/world?at=actor:ivo");
     expect(title(view)).toBe("Ivo");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
       "Character",
     );
     expect(infobox(view, "Belongs to")).toEqual([
-      "Kestrel Guild · from The storm · until The wreck",
+      "Kestrel Guildfrom The storm · until The wreck",
     ]);
     await follow(view, "Kestrel Guild", ".infobox");
     expect(title(view)).toBe("Kestrel Guild");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
-      "Organisation",
+      "Organization",
     );
     await act(async () =>
       router.navigate({ to: "/world", search: { at: "actor:mara" } }),
     );
     await until(() => title(view) === "Mara");
     // Mara's legacy entry became her article's document: her prose shows,
-    // and the link to it is by her record's documentId, not her name.
+    // found by her record's documentId, not her name.
     await until(() => view.textContent?.includes("Keeper.") ?? false);
-    await follow(view, "Open the article in its own tab");
-    expect(router.state.location.pathname).toBe("/doc/entry-mara");
   });
 
   test("Open questions shows candidates, rejections, history and questions left open", async () => {
@@ -324,27 +331,24 @@ describe("the World inspector", () => {
     expect(title(view)).toBe("Open questions");
     expect(rows(view, "Questions")).toEqual([
       "Why did Ivo leave the guild?answered",
-      "ChosenHe owes the guild a ship.touches 1",
-      "His brother drowned on the reef.Rejected · Too neat.touches 0",
-      "He wanted adventure.touches 0",
-      "› 1 supersededHe wanted adventure. replaced by He owes the guild a ship.",
+      "Chosen: He owes the guild a ship.",
+      "Ruled out: His brother drowned on the reef.Too neat.",
+      "He wanted adventure.",
     ]);
+    expect(view.querySelector(".superseded")?.textContent).toBe(
+      "1 earlier answerHe wanted adventure. replaced by He owes the guild a ship.",
+    );
     expect(rows(view, "Left open")).toEqual([
-      "Who relit the lamp on the last night?Left open · The reader decides.no candidates yetleft open",
+      "Who relit the lamp on the last night?The reader decides.left open",
     ]);
-    const rejected = view.querySelector("[data-candidate='rejected']");
-    expect(rejected?.textContent).toContain("Rejected · Too neat.");
 
-    // A candidate's reach opens its detail; from there, what it touches.
-    await follow(view, "touches 1");
+    // An answer opens its page; from there, what it touches.
+    await follow(view, "He owes the guild a ship.");
     expect(title(view)).toBe("He owes the guild a ship.");
     expect(view.querySelector(".inspector-kind")?.textContent).toBe(
-      "Candidate answer",
+      "Possible answer",
     );
-    expect(touchList(view, "Touches")).toEqual([
-      { kind: "Drives", refs: ["Sell the light to the crown"] },
-      { kind: "Open questions", refs: ["Why did Ivo leave the guild?"] },
-    ]);
+    expect(fieldOf(view, "Would change")).toBe("Sell the light to the crown");
     expect(touchList(view, "Touched by")).toContainEqual({
       kind: "Knowledge",
       refs: ["Mara knows: He owes the guild a ship."],
@@ -355,47 +359,59 @@ describe("the World inspector", () => {
     );
   });
 
-  test("Timeline lists events in story order and counts' values", async () => {
+  test("Timeline lists events in story order and quantities", async () => {
     const { view } = await render(await setup(), "/world?at=timeline");
     expect(title(view)).toBe("Timeline");
-    const placed = view.querySelectorAll(".ledger-group")[0];
-    expect(placed?.querySelector(".ledger-number.time")?.textContent).toBe("3");
-    expect(rows(view, "Timeline")[0]).toContain("depicted in 1.1 Arrival 3");
-    expect(rows(view, "Not placed in time")).toEqual([
-      "The wreckdepicted in 1.2 The night the light failed · caused by The storm",
+    expect(view.querySelector(".timeline-year")?.textContent).toBe("3");
+    expect(rows(view, "Events in order")[0]).toContain("1.1 Arrival");
+    expect(rows(view, "No date yet")).toEqual([
+      "The wreck1.2 The night the light failed · because of The storm",
       "The spring tide",
     ]);
-    expect(rows(view, "Counts")).toEqual([
+    expect(rows(view, "Quantities")).toEqual([
       "Berths3 at The storm3",
       "Hands at the light2 of 3, reaching more than half (2) at The storm2 of 3",
       "Barrels of oil9 of 12, reaching 2 at The storm · 1 of 12, 1 short of 2 at The wreck1 of 12",
     ]);
     await follow(view, "Barrels of oil");
-    expect(view.querySelector(".inspector-kind")?.textContent).toBe("Count");
+    expect(view.querySelector(".inspector-kind")?.textContent).toBe("Quantity");
   });
 
   test("Scene order lists scenes, their years and the reader questions", async () => {
-    const { view } = await render(await setup(), "/world?at=reader-order");
+    const { view, router } = await render(
+      await setup(),
+      "/world?at=reader-order",
+    );
     expect(title(view)).toBe("Scene order");
-    expect(rows(view, "Reading order")).toEqual([
-      "1.1Arrivaltouches 63",
-      "1.2The night the light failedtouches 6",
-      "1.1Confessiontouches 5",
+    const reading = () =>
+      [...view.querySelectorAll(".scene-order-row")].map((row) =>
+        [
+          row.querySelector(".row-number"),
+          row.querySelector(".row-link"),
+          row.querySelector(".visually-hidden"),
+        ].map((part) => part?.textContent),
+      );
+    expect(reading()).toEqual([
+      ["1.1", "Arrival", "in 3"],
+      ["1.2", "The night the light failed", undefined],
+      ["1.1", "Confession", undefined],
     ]);
-    expect(view.querySelector(".sheet-spark circle")).not.toBeNull();
+    expect(view.querySelectorAll(".chronology-point")).toHaveLength(1);
     expect(rows(view, "Reader questions")).toEqual([
-      "Will the light go out?never opens · not answered",
-      "Why does Ivo come back?opens in 1.1 Arrival · answered in 1.1 Confession",
+      "Will the light go out?never asked · not answered",
+      "Why does Ivo come back?asked in 1.1 Arrival · answered in 1.1 Confession",
     ]);
-    // A scene's title opens its prose; its reach opens its bible record.
-    await follow(view, "touches 5");
-    expect(title(view)).toBe("1.1 Confession");
-    expect(view.querySelector(".inspector-kind")?.textContent).toBe("Scene");
+    // A scene's title opens its prose; its record says what it touches.
+    await act(() =>
+      router.navigate({ to: "/world", search: { at: "scene:confession" } }),
+    );
+    await until(() => title(view) === "Confession");
+    expect(view.querySelector(".page-meta")?.textContent).toBe("Scene 1.1");
     expect(touchList(view, "Touches")).toContainEqual({
       kind: "Objects",
       refs: ["The lamp"],
     });
-    expect(view.querySelector(".record-actions a")?.textContent).toBe(
+    expect(view.querySelector(".page-head .button-primary")?.textContent).toBe(
       "Open prose",
     );
   });
@@ -413,8 +429,8 @@ describe("the World inspector", () => {
       ],
     };
     const { view } = await render(await setup(story), "/world?at=reader-order");
-    expect(rows(view, "Breaks")).toEqual([
-      "Answered in 1.1 Arrival before it opens in 1.1 ConfessionWho rows in?",
+    expect(rows(view, "Reader questions")).toEqual([
+      "Who rows in?asked in 1.1 Confession · answered in 1.1 Arrival · answered before it is asked",
     ]);
   });
 
@@ -429,10 +445,12 @@ describe("the World inspector", () => {
       "/world?at=contradictions",
     );
     expect(title(view)).toBe("Contradictions");
-    const kept = rows(view, "Kept");
+    const kept = [...view.querySelectorAll(".contradictions > li")].map(
+      (row) => row.textContent,
+    );
     expect(kept).toHaveLength(2);
     expect(kept[1]).toBe(
-      `Circle of causesThese events are recorded as causing each other, in a circle: "The storm"; "The wreck".About The storm and The wreckkept`,
+      `These events are recorded as causing each other, in a circle: "The storm"; "The wreck".Circle of causes · The storm and The wreck`,
     );
     expect(view.querySelector(".inspector-sheet .notice-error")).toBeNull();
 
@@ -440,7 +458,7 @@ describe("the World inspector", () => {
     await follow(view, "The storm");
     // The rail row reads its view's name, then its count.
     await follow(view, "Timeline1", ".rail");
-    expect(rows(view, "Timeline")[0]).toContain("1 contradiction");
+    expect(rows(view, "Events in order")[0]).toContain("1 contradiction");
     await follow(view, "1 contradiction");
     expect(title(view)).toBe("Contradictions");
   });
@@ -504,7 +522,7 @@ describe("the World inspector, in review", () => {
     };
     const { view } = await render(await setup(story), "/world?at=actor:ivo");
     expect(infobox(view, "Belongs to")).toEqual([
-      "Kestrel Guild · from The storm · until The wreck",
+      "Kestrel Guildfrom The storm · until The wreck",
     ]);
     await follow(view, "The storm", ".infobox");
     expect(title(view)).toBe("The storm");
@@ -514,8 +532,8 @@ describe("the World inspector, in review", () => {
     const guild = await render(await setup(story), "/world?at=actor:guild");
     // In story order: from the start first.
     expect(infobox(guild.view, "Members")).toEqual([
-      "Mara · from the start · still",
-      "Ivo · from The storm · until The wreck",
+      "Mara",
+      "Ivofrom The storm · until The wreck",
     ]);
   });
 
@@ -682,9 +700,7 @@ describe("direct edits in the World inspector", () => {
       (q) => q.id === "why-leave",
     );
     expect(question?.answer).toBe("wanderlust");
-    expect(rows(view, "Questions")).toContain(
-      "ChosenHe wanted adventure.touches 0",
-    );
+    expect(rows(view, "Questions")).toContain("Chosen: He wanted adventure.");
     expect(report(view)).toStartWith("Chose “He wanted adventure.”.");
     // The trace the agent gets: the prose that reveals the old answer,
     // linked to its document.
@@ -700,11 +716,9 @@ describe("direct edits in the World inspector", () => {
   test("rejecting asks why; reopening puts it back, or reopens the question", async () => {
     const { view } = await render(await setup(), "/world?at=questions");
     expect(rail(view, "Open questions")).toBeUndefined();
-    await act(async () =>
-      button(view, "Reject “He wanted adventure.”").click(),
-    );
+    await choose(view, "He wanted adventure.", "Rule out…");
     await type(field(view, "Why reject “He wanted adventure.”?"), "Not him.");
-    await edit(view, button(view, "Reject"));
+    await edit(view, button(view, "Rule out"));
     const candidate = () =>
       stored().then((story) =>
         story.openQuestions
@@ -713,20 +727,18 @@ describe("direct edits in the World inspector", () => {
       );
     expect((await candidate())?.rejected).toBe("Not him.");
     expect(rows(view, "Questions")).toContain(
-      "He wanted adventure.Rejected · Not him.touches 0",
+      "Ruled out: He wanted adventure.Not him.",
     );
     expect(view.querySelector(".edit-form")).toBeNull();
 
-    await edit(view, button(view, "Reopen “He wanted adventure.”"));
+    await choose(view, "He wanted adventure.", "Reopen");
+    await until(() => report(view).startsWith("Put "));
+    await settle();
     expect((await candidate())?.rejected).toBeUndefined();
 
-    await edit(
-      view,
-      button(
-        view,
-        "Reopen the question answered by “He owes the guild a ship.”",
-      ),
-    );
+    await choose(view, "He owes the guild a ship.", "Reopen");
+    await until(() => report(view).startsWith("Reopened "));
+    await settle();
     const story = await stored();
     const question = story.openQuestions.find((q) => q.id === "why-leave");
     expect(question?.answer).toBeUndefined();
@@ -735,39 +747,106 @@ describe("direct edits in the World inspector", () => {
     expect(rail(view, "Open questions")).toBe("1");
   });
 
-  test("a scene moves one place within its book in the telling order", async () => {
+  /** Alt and an arrow on a scene's row. */
+  async function step(view: HTMLElement, name: string, key: string) {
+    const link = [...view.querySelectorAll(".scene-order-row a")].find(
+      (a) => a.textContent === name,
+    );
+    await act(async () => {
+      link?.dispatchEvent(
+        new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }),
+      );
+    });
+    await until(() => report(view) !== "");
+    await settle();
+  }
+
+  test("a scene moves one place in its chapter", async () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
-    await edit(view, button(view, "Move “The night the light failed” earlier"));
+    await step(view, "The night the light failed", "ArrowUp");
     expect((await stored()).scenes.map((s) => s.id)).toEqual([
       "storm-night",
       "arrival",
       "confession",
     ]);
-    expect(rows(view, "Reading order")).toEqual([
-      "1.1The night the light failedtouches 6",
-      "1.2Arrivaltouches 63",
-      "1.1Confessiontouches 5",
-    ]);
     expect(report(view)).toStartWith(
-      "Moved “The night the light failed” to 1.",
+      "Moved “The night the light failed” before “Arrival”.",
     );
   });
 
-  test("a positional scene move refuses to split a book and explains how to move safely", async () => {
+  test("a scene at its chapter's edge joins the next chapter, and carries no chapter with it", async () => {
     const { view } = await render(await setup(), "/world?at=reader-order");
-    await edit(view, button(view, "Move “Confession” earlier"));
-    expect((await stored()).scenes.map((s) => s.id)).toEqual([
+    const before = await stored();
+    const night = before.scenes.find((s) => s.id === "storm-night");
+    await step(view, "Confession", "ArrowUp");
+    const after = await stored();
+    expect(after.scenes.map((s) => s.id)).toEqual([
       "arrival",
       "storm-night",
       "confession",
     ]);
-    expect(report(view)).toContain(
-      "This would split the book “The Salt Light”",
+    const moved = after.scenes.find((s) => s.id === "confession");
+    expect([moved?.bookId, moved?.chapterId]).toEqual([
+      night?.bookId,
+      night?.chapterId,
+    ]);
+    // The chapters themselves stay, and in their order.
+    expect(after.chapters.map((c) => c.id)).toEqual(
+      before.chapters.map((c) => c.id),
     );
-    expect(report(view)).toContain("Move the whole book");
-    expect(report(view)).not.toContain("bookId");
-    expect(report(view)).not.toContain("demiurge:");
-    expect(report(view)).not.toContain("moveScene");
+  });
+
+  test("text on a record saves when the writer leaves it, and a refused save keeps the words", async () => {
+    const { view, services } = await render(
+      await setup(),
+      "/world?at=event:storm",
+    );
+    const summary = () =>
+      view.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Summary']",
+      ) as HTMLTextAreaElement;
+    const write = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set?.call(summary(), value);
+        summary().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    const leave = () =>
+      act(async () => {
+        summary().focus();
+        summary().blur();
+      });
+    const saved = async () =>
+      (await stored()).timeline.events.find((e) => e.id === "storm")?.summary;
+    await write("Three days of wind.");
+    await leave();
+    await until(() => report(view).startsWith("Saved summary"));
+    expect(await saved()).toBe("Three days of wind.");
+
+    const edit = services.bible.edit;
+    Object.assign(services.bible, {
+      edit: () =>
+        errAsync({
+          kind: "failure",
+          operation: "save",
+          message: "disk full",
+          cause: null,
+        }),
+    });
+    await write("Four days.");
+    await leave();
+    await until(() => view.querySelector(".record-problem") !== null);
+    // The words outlive the page.
+    await follow(view, "Timeline1", ".rail");
+    Object.assign(services.bible, { edit });
+    await follow(view, "The storm");
+    expect(summary().value).toBe("Four days.");
+    await act(async () => button(view, "Try again").click());
+    await until(() => view.querySelector(".record-problem") === null);
+    expect(await saved()).toBe("Four days.");
   });
 
   test("the scene inspector distinguishes unnamed and unavailable containers", async () => {
@@ -784,11 +863,6 @@ describe("direct edits in the World inspector", () => {
 
   test("a scene's viewpoint is chosen from the cast", async () => {
     const { view } = await render(await setup(), "/world?at=scene:storm-night");
-    const viewpoint = () =>
-      [...view.querySelectorAll(".record-field")].find(
-        (f) => f.querySelector("dt")?.textContent === "Viewpoint",
-      );
-    expect(viewpoint()?.querySelector(".gap")?.textContent).toBe("not set");
     const select = field<HTMLSelectElement>(
       view,
       "Viewpoint of “The night the light failed”",
@@ -798,7 +872,7 @@ describe("direct edits in the World inspector", () => {
     await settle();
     const scene = (await stored()).scenes.find((s) => s.id === "storm-night");
     expect(scene?.viewpoint).toBe("ivo");
-    expect(viewpoint()?.querySelector("a")?.textContent).toBe("Ivo");
+    expect(select.value).toBe("ivo");
     expect(report(view)).toStartWith(
       "Told “The night the light failed” through “Ivo”.",
     );
@@ -832,10 +906,11 @@ describe("direct edits in the World inspector", () => {
       'Nobody holds the drive "Leave the island" yet.',
       'Nothing opposes the drive "Leave the island" yet.',
     ]);
-    const marks = [
-      ...view.querySelectorAll<HTMLButtonElement>(".record-gaps button"),
-    ];
-    await act(async () => marks[1]?.click());
+    await choose(
+      view,
+      'Nothing opposes the drive "Leave the island" yet.',
+      "Leave it on purpose…",
+    );
     await type(
       field(
         view,
@@ -843,18 +918,21 @@ describe("direct edits in the World inspector", () => {
       ),
       "Only the sea is against it.",
     );
-    await edit(view, button(view, "Keep the gap"));
+    await edit(view, button(view, "Keep"));
     expect(gaps()).toEqual([
       'Nobody holds the drive "Leave the island" yet.',
-      "gap kept · Only the sea is against it.",
+      "Left on purpose: Only the sea is against it.",
     ]);
     const marked = (await stored()).deliberateGaps;
     expect(JSON.stringify(marked)).toContain("Only the sea is against it.");
 
-    await edit(
+    await choose(
       view,
-      button(view, "Unmark the kept gap: Only the sea is against it."),
+      "Left on purpose: Only the sea is against it.",
+      "List it as a gap again",
     );
+    await until(() => report(view).startsWith("Listed"));
+    await settle();
     expect(gaps()).toEqual([
       'Nobody holds the drive "Leave the island" yet.',
       'Nothing opposes the drive "Leave the island" yet.',
@@ -950,8 +1028,9 @@ describe("direct edits in the World inspector", () => {
       await setup(lighthouse, true),
       "/world?at=questions",
     );
-    expect(view.querySelector(".edit-action")).toBeNull();
+    expect(view.querySelector("button.candidate-mark")).toBeNull();
+    expect(view.querySelector(".page-head button")).toBeNull();
     await follow(view, "Scene order3", ".rail");
-    expect(view.querySelector(".edit-action")).toBeNull();
+    expect(view.querySelector(".page [draggable='true']")).toBeNull();
   });
 });

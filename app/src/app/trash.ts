@@ -259,7 +259,7 @@ export function trashEntries(
           kindLabel:
             marker.kind === "actor"
               ? actor?.kind === "organization"
-                ? "Organisation"
+                ? "Organization"
                 : "Character"
               : marker.kind === "object"
                 ? "Object"
