@@ -5,7 +5,14 @@
  */
 
 import { X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { draftOf } from "~/generate/draft";
 import { labelOf } from "~/generate/profile";
 import { SentPart } from "~/generate/slip-parts";
@@ -40,7 +47,8 @@ export function StoryTreePrompt({
   const run = useStore(trees.runs).get(node?.id ?? "");
   const id = useId();
   const writable = !trees.readOnly && !tree.removed;
-  useEffect(() => {
+  // Closed before it leaves the page, so the focus goes back to its opener.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     // Not on Close, where a dialog would put it.

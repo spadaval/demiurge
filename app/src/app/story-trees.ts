@@ -108,8 +108,11 @@ interface Undoable {
   readonly label: string;
   /** The first node of the branch it deleted, if that is what it did. */
   readonly pruned?: string;
+  /** The node whose text it puts back, if that is what it does. */
+  readonly edited?: string;
   readonly run: () => Promise<Result<unknown, TreeStoreError>>;
-  readonly place: string | null;
+  /** Where the writer was; none for a change to the tree itself. */
+  readonly place?: string | null;
 }
 
 /** Errors that trying the same undo again can't get past. */
@@ -121,6 +124,11 @@ const PASSED: readonly TreeStoreError["kind"][] = [
   "branch_pruned",
   "tree_removed",
 ];
+
+const EDIT_UNSAVED: TreeNotice = {
+  kind: "info",
+  text: "Your edit isn't saved yet. Save it again first.",
+};
 
 export const EMPTY_DRAFT: TreeDraft = { text: "", own: false };
 
@@ -600,7 +608,8 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     let ready: Result<string, string>;
     try {
       // The request reads the path as the writer left it.
-      await saveEdits(id, new Set(pathOf(id, parent)));
+      const path = new Set(pathOf(id, parent));
+      await saveEdits(id, (node) => path.has(node));
       const tree = treeOf(id);
       if (!tree) return;
       const unsettled = unsettledPath(tree, parent);
@@ -642,9 +651,9 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   };
 
   /** Saves what the writer has open in `nodes`, so nothing waits on it. */
-  const saveEdits = async (id: string, nodes: ReadonlySet<string>) => {
+  const saveEdits = async (id: string, among: (node: string) => boolean) => {
     for (const [node, edit] of [...edits.get()])
-      if (edit.tree === id && nodes.has(node)) await saveEdit(node);
+      if (edit.tree === id && among(node)) await saveEdit(node);
   };
 
   /** Empties the box, unless the writer has typed something else since. */
@@ -673,12 +682,17 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     async rename(id, title) {
       const tree = treeOf(id);
       if (!tree) return "That story tree is no longer here.";
-      return outcome({
-        type: "renameTree",
-        tree: id,
-        title: title.trim(),
-        expected: tree.title,
-      });
+      const from = tree.title;
+      const to = title.trim();
+      if (to === from) return null;
+      const name = (next: string, expected: string | null) =>
+        run({ type: "renameTree", tree: id, title: next, expected });
+      const result = await name(to, from);
+      if (result.isErr()) return describeTreeError(result.error);
+      // A tree whose own record is missing had no title to go back to.
+      if (from !== null)
+        remembers(id, { label: "Undo rename", run: () => name(from, to) });
+      return null;
     },
     async remove(id) {
       if (unfinishedIn(id) !== null)
@@ -726,7 +740,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         const branch = new Set(branchOf(treeOf(id) ?? tree, node));
         return (each: string) => branch.has(each);
       };
-      await saveEdits(id, new Set(branchOf(treeOf(id) ?? tree, node)));
+      await saveEdits(id, inBranch());
       const waiting = unfinishedNode(id, inBranch());
       if (waiting) return refuse(`${waiting} before deleting it.`);
       await Promise.all(
@@ -761,11 +775,18 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
     undoable,
     async undo(id) {
-      const last = undos.get(id)?.at(-1);
-      if (readOnly || !last || undoing.has(id)) return;
+      if (readOnly || undoing.has(id)) return;
       undoing.add(id);
-      const result = await last.run();
+      // An edit still open is the last change, once it is one.
+      await saveEdits(id, () => true);
+      const last = undos.get(id)?.at(-1);
+      if (last?.edited && isEdited(edits.get().get(last.edited))) {
+        undoing.delete(id);
+        return tell(id, EDIT_UNSAVED);
+      }
+      const result = await last?.run();
       undoing.delete(id);
+      if (!last || !result) return;
       const stays = result.isErr() && !PASSED.includes(result.error.kind);
       if (!stays)
         setUndos(
@@ -779,7 +800,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
           undo: stays,
         });
       tell(id, null);
-      go(id, last.place);
+      if (last.place !== undefined) go(id, last.place);
     },
     async restoreBranch(id, node) {
       const problem = await outcome({ type: "restoreBranch", tree: id, node });
@@ -833,14 +854,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     runs,
     async regenerate(id, node) {
       // An edit left open is part of what is kept, not lost behind new text.
-      await saveEdits(id, new Set([node]));
+      await saveEdits(id, (each) => each === node);
       const old = treeOf(id)?.nodes.find((each) => each.id === node);
       if (!old?.direction || writing.has(node)) return;
-      if (isEdited(edits.get().get(node)))
-        return tell(id, {
-          kind: "info",
-          text: "Your edit isn't saved yet. Save it again first.",
-        });
+      if (isEdited(edits.get().get(node))) return tell(id, EDIT_UNSAVED);
       await ask(id, old.parent, old.direction, async () => {
         if (old.text === "") return ok(node);
         const beside = await addBeside(id, node, old.direction, "");
@@ -862,12 +879,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
     cancelAgain: (node) => put(again, node, null),
     async sendAgain(node) {
+      const id = again.get().get(node)?.tree;
+      if (id === undefined) return;
+      await saveEdits(id, (each) => each === node);
       const asked = again.get().get(node);
       const direction = asked?.direction.trim();
       const old = treeOf(asked?.tree ?? "")?.nodes.find(
         ({ id }) => id === node,
       );
-      if (!asked || !direction || !old) return;
+      if (!asked || !direction || !old || writing.has(node)) return;
+      if (isEdited(edits.get().get(node))) return tell(id, EDIT_UNSAVED);
       await ask(asked.tree, old.parent, direction, async () => {
         if (old.text === "") {
           // Nothing to keep, so the prompt changes where it stands.
@@ -1022,6 +1043,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
             expected: { direction, text },
             ...from,
           }),
+        edited: node,
         place: node,
       });
     const now = edits.get().get(node);

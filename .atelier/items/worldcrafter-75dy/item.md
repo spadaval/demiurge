@@ -26,7 +26,7 @@ A writer can use a story tree without having it explained. Sumeet tried the firs
 - [x] Regenerate writes another version in one press. Changing the request is a separate act: press the request, change it, press Enter.
 - [x] Instructions, Next request and what was sent are three views of one dialog, and none of them is laid out beside the text.
 - [x] Every action has an icon, a name for screen readers and a tooltip.
-- [x] Delete says how many pieces went and offers Undo beside the box. Undo in the outline and Command or Control+Z take back deletes, edits and renames. Undo never overwrites writing that changed since. Deleted pieces can be restored after a reload.
+- [x] Delete says how many pieces went and offers Undo beside the box. Undo in the outline and Command or Control+Z take back deletes, edits and renames, the tree's title included, latest first and from anywhere on the page. Undo never overwrites writing that changed since. Deleted pieces can be restored after a reload.
 - [x] No text the writer typed is lost when they leave an open edit by regenerating, continuing, deleting or moving to another piece.
 - [x] Everything works by keyboard, by touch, and at 320, 860 and 1,400 pixels: `bun run build && bun run check:story-trees`. A 300-piece tree opens in under a second and answers every other action in under 100 ms.
 - [x] Records, commands and requests are unchanged, so existing trees open as they were. Only the page and its state changed.
@@ -59,4 +59,4 @@ A story tree now reads like a folder of files with one file open. What the audit
 - **Fact check.** Prune did have an undo, and pruned branches could be restored later. It was placed where nobody would see it, which is the same as not having one.
 - **Given up.** A whole branch can no longer be read as one continuous text. Sumeet called that pointless beside a map, and the trial notes ask whether they miss it.
 - **Continue** sends the word "Continue." as the request, because the model needs a turn to answer and the stored request must match what was sent.
-- **Checks.** All 4,584 tests, the type check and lint pass. The browser check passes, and `bun run check:story-trees <folder>` saves its screenshots there. No real model was called.
+- **Checks.** All 4,589 tests, the type check and lint pass. The browser check passes, and `bun run check:story-trees <folder>` saves its screenshots there. No real model was called.

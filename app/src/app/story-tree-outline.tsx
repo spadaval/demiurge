@@ -39,7 +39,7 @@ import {
 import type { StoryTree, TreeNode } from "~/trees/records";
 import { Chevron } from "./chevron";
 import { useServices, useStore } from "./hooks";
-import type { NodeRun } from "./story-trees";
+import type { NodeEdit, NodeRun } from "./story-trees";
 
 const NO_FOLDS: readonly string[] = [];
 
@@ -75,7 +75,9 @@ function stateOf(
   tree: StoryTree,
   node: TreeNode,
   run: NodeRun | undefined,
+  edit: NodeEdit | undefined,
 ): PieceState {
+  if (edit?.problem) return "unsaved";
   if (run) return run.state;
   if (keptCopiesOf(tree, node.id).length > 0) return "twice";
   if (node.recovered) return "recovered";
@@ -101,6 +103,7 @@ export function StoryTreeOutline(props: OutlineProps) {
   const { tree, place, path, writable, onGo, onDelete, onSettled } = props;
   const { trees } = useServices();
   const runs = useStore(trees.runs);
+  const edits = useStore(trees.edits);
   const folds = useStore(trees.folds).get(tree.id) ?? NO_FOLDS;
   const undo = useStore(trees.undoable).get(tree.id);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -244,7 +247,7 @@ export function StoryTreeOutline(props: OutlineProps) {
               foldable={row.foldable}
               folded={row.folded}
               asked={node.direction}
-              state={stateOf(tree, node, runs.get(row.id))}
+              state={stateOf(tree, node, runs.get(row.id), edits.get(row.id))}
               current={row.id === place}
               above={above.has(row.id)}
               stop={row.id === stop}
@@ -351,7 +354,7 @@ const Row = memo(function Row({
       aria-posinset={position}
       aria-setsize={siblings}
       aria-selected={current}
-      aria-expanded={below > 0 ? !folded : undefined}
+      aria-expanded={foldable || folded ? !folded : undefined}
       title={[asked || name, says].filter(Boolean).join("\n")}
       onClick={() => onAct(id, "open")}
       onDoubleClick={() => writable && onAct(id, "rename")}

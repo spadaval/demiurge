@@ -131,11 +131,12 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     if (!landing) return;
     setLanding(false);
     const row = sheet.current?.querySelector<HTMLElement>(CURRENT_ROW);
-    // In a narrow pane the outline may be the view that is hidden.
     row?.focus({ preventScroll: true });
-    if (document.activeElement !== row)
-      document.getElementById(composerId)?.focus();
-  }, [landing, composerId]);
+    // In a narrow pane the outline may be the view that is hidden. The box
+    // would keep Undo's key for itself, and open a phone's keyboard.
+    if (!row || document.activeElement !== row)
+      scroller.current?.focus({ preventScroll: true });
+  }, [landing]);
 
   const go = (to: string | null, open = true) => {
     if (to !== place) trees.go(tree.id, to);
@@ -154,31 +155,51 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
     setLanding(true);
   };
 
+  // Escape and undo work from anywhere on the page, as they do in a document.
+  // A control that goes away once pressed (Done, Undo, the open text) leaves
+  // the focus on nothing, so the page the writer last touched still has them.
+  const keys = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
+  keys.current = (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "Escape" && writing !== null) {
+      event.preventDefault();
+      void trees.stop(writing);
+    }
+    // A field undoes its own typing.
+    const field = (event.target as Element).matches("input, textarea");
+    if (
+      event.key.toLowerCase() === "z" &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !field
+    ) {
+      event.preventDefault();
+      void undo();
+    }
+  };
+  useEffect(() => {
+    let touched = false;
+    const touch = (event: Event) => {
+      touched = sheet.current?.contains(event.target as Node) ?? false;
+    };
+    const press = (event: globalThis.KeyboardEvent) => {
+      const lost = event.target === document.body && touched;
+      if (lost || sheet.current?.contains(event.target as Node))
+        keys.current(event);
+    };
+    document.addEventListener("focusin", touch);
+    document.addEventListener("pointerdown", touch, true);
+    document.addEventListener("keydown", press);
+    return () => {
+      document.removeEventListener("focusin", touch);
+      document.removeEventListener("pointerdown", touch, true);
+      document.removeEventListener("keydown", press);
+    };
+  }, []);
+
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape and undo work from any control on the page, as they do in a document
-    <div
-      ref={sheet}
-      className="story-tree-sheet"
-      onKeyDown={(event) => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
-        if (event.key === "Escape" && writing !== null) {
-          event.preventDefault();
-          void trees.stop(writing);
-        }
-        // A field undoes its own typing.
-        const field = (event.target as Element).matches("input, textarea");
-        if (
-          event.key.toLowerCase() === "z" &&
-          (event.ctrlKey || event.metaKey) &&
-          !event.shiftKey &&
-          !event.altKey &&
-          !field
-        ) {
-          event.preventDefault();
-          void undo();
-        }
-      }}
-    >
+    <div ref={sheet} className="story-tree-sheet">
       <article
         className="story-tree"
         aria-label={treeName(tree)}
@@ -218,7 +239,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
               onSent={() => setPrompt("sent")}
             />
           )}
-          <div className="tree-page" ref={scroller}>
+          <div className="tree-page" ref={scroller} tabIndex={-1}>
             <Notes tree={tree} node={node} onGo={go} />
             {node ? (
               <Piece
@@ -582,6 +603,10 @@ function Piece({
   );
 }
 
+/** Runs once, as the field opens. */
+const caretToEnd = (field: HTMLTextAreaElement | null) =>
+  field?.setSelectionRange(field.value.length, field.value.length);
+
 /** What was asked for. Pressing it changes it, to ask again beside this one. */
 function Asked({
   tree,
@@ -634,9 +659,7 @@ function Asked({
         value={changed.direction}
         // biome-ignore lint/a11y/noAutofocus: the writer pressed the prompt to change it
         autoFocus
-        onFocus={({ target }) =>
-          target.setSelectionRange(target.value.length, target.value.length)
-        }
+        ref={caretToEnd}
         // Left as it was, there is nothing to send or to keep open.
         onBlur={() => {
           if (changed.direction === changed.from) trees.cancelAgain(node.id);
@@ -704,6 +727,7 @@ function PieceEditor({
   node: string;
   caret: RefObject<number>;
 }) {
+  const opened = useRef(false);
   const { trees } = useServices();
   const edit = useStore(trees.edits).get(node);
   if (!edit) return null;
@@ -716,6 +740,9 @@ function PieceEditor({
         // biome-ignore lint/a11y/noAutofocus: the writer asked to write here
         autoFocus
         onFocus={({ target }) => {
+          // Only as it opens: coming back to the window keeps the caret.
+          if (opened.current) return;
+          opened.current = true;
           target.setSelectionRange(caret.current, caret.current);
           caret.current = 0;
         }}
@@ -836,7 +863,16 @@ function Notes({
       each.id !== node?.id &&
       (each.recovered || keptCopiesOf(tree, each.id).length > 0),
   );
-  if (!tree.removed && tree.problems.length === 0 && elsewhere.length === 0)
+  const edits = useStore(trees.edits);
+  const unsaved = shownNodes(tree).filter(
+    ({ id }) => id !== node?.id && edits.get(id)?.problem,
+  );
+  if (
+    !tree.removed &&
+    tree.problems.length === 0 &&
+    elsewhere.length === 0 &&
+    unsaved.length === 0
+  )
     return null;
   return (
     <div className="tree-notes">
@@ -858,6 +894,23 @@ function Notes({
       {tree.problems.map((each) => (
         <TreeCopy key={copyKey(each)} tree={tree} problem={each} />
       ))}
+      {unsaved.length > 0 && (
+        <div className="story-tree-note story-tree-problem" role="alert">
+          {unsaved.map((each) => (
+            <p key={each.id}>
+              Your edit to “{nodeName(each)}” isn’t saved.{" "}
+              <button
+                type="button"
+                className="tree-link"
+                aria-label={`Go to the unsaved edit of ${nodeName(each)}`}
+                onClick={() => onGo(each.id)}
+              >
+                Go to it
+              </button>
+            </p>
+          ))}
+        </div>
+      )}
       {elsewhere.length > 0 && (
         <div className="story-tree-note">
           {elsewhere.map((each) => (

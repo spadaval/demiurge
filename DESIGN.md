@@ -656,10 +656,10 @@ A story tree's page (`/tree/<id>`) works like a file tree beside an open file: a
 - **What the model is told.** Instructions, Next request and Sent for this piece are the three views of one dialog, never laid out beside the text.
 - **Empty tree and New start.** The box moves to the middle of the page under a short heading, with four starters that fill it.
 - **While writing.** The new piece opens and its text grows. Stop takes the place of the box's button, and Escape presses it. A screen reader hears the start and the end, not each word.
-- **Delete.** Takes the piece and what follows it, and opens the piece beside or above it. A toast over the box says how many went and offers Undo. Undo in the outline's head and Command or Control+Z take back deletes, edits and renames, latest first. Deleted pieces also wait in a fold at the foot of the outline, each with Restore.
+- **Delete.** Takes the piece and what follows it, and opens the piece beside or above it. A toast over the box says how many went and offers Undo. Undo in the outline's head and Command or Control+Z take back deletes, edits and renames, latest first. The key works even when the control last pressed is gone, but a field keeps it for its own typing. Deleted pieces also wait in a fold at the foot of the outline, each with Restore.
 - **Keyboard and screen readers.** The outline is an ARIA tree with one tab stop. Up and Down move and open, Right and Left unfold and fold or go in and out, Enter opens, F2 renames, Delete deletes.
 - **Narrow panes.** Below 760px the outline and the piece take turns under the toolbar's Pieces button, and the toolbar shows Undo while there is something to undo.
-- **What needs the writer.** Notes sit behind a `rule-strong` hairline: a second device's text with its two choices, why a piece was recovered, a removed tree with Restore. Failures use the warm amber hairline with what happened and Try again.
+- **What needs the writer.** Notes sit behind a `rule-strong` hairline: a second device's text with its two choices, why a piece was recovered, a removed tree with Restore. Failures use the warm amber hairline with what happened and Try again. An edit that couldn't be saved is named on every other piece, with Go to it, and marks its row.
 - **Read-only.** The outline, the text, the version switch, Copy and What was sent remain. The box and every action that changes something are absent.
 
 ### Book and chapter sheets

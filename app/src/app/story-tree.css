@@ -48,6 +48,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  outline: 0;
   scrollbar-gutter: stable both-edges;
   padding: 24px var(--inset) 48px;
 }
@@ -1181,7 +1182,7 @@ button.tree-row-fold:hover {
   }
 
   .tree-switch-word,
-  .tree-toolbar [data-tool="sent"],
+  .story-tree:has(.tree-composer) [data-tool="sent"],
   .tree-toolbar:has(.tree-toolbar-undo) .tree-outline-toggle > span {
     display: none;
   }

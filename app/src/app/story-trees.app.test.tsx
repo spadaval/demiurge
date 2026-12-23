@@ -1275,6 +1275,91 @@ test("a failed undo is kept to try again, and one that can't work is dropped", a
   expect(await texts()).toContain("Theirs.");
 });
 
+test("undo's key works after the control that was pressed is gone", async () => {
+  await given(...FORKED);
+  const app = await open("/tree/t");
+  await openRow(app, "c");
+  const was = reads(app);
+  await press(page(app), "Edit");
+  await act(async () => editor(app)?.focus());
+  await type(editor(app), "Mine.");
+  await key("Escape");
+  await until(() => editor(app) === null, "the save");
+  await act(async () => (document.activeElement as HTMLElement)?.blur());
+  expect(document.activeElement).toBe(document.body);
+  await key("z", { ctrlKey: true });
+  await until(() => reads(app)?.[1] === was?.[1], "the undo");
+
+  // Deleting the only start lands where undo's key is still the page's.
+  await openRow(app, "a");
+  await press(page(app), "Delete");
+  await until(() => toast(app) !== null, "the delete");
+  await until(
+    () => document.activeElement !== document.body,
+    "somewhere to land",
+  );
+  expect(document.activeElement).not.toBe(box(app));
+  await key("z", { ctrlKey: true });
+  await until(() => outlined(app).current === "a", "the undo");
+  await app.close();
+});
+
+test("undo takes back a new title, and an edit that is still open", async () => {
+  await given(...FORKED);
+  const app = await open("/tree/t");
+  const { trees } = app.services;
+  const title = (await stored("t")).title;
+  await act(async () => void (await trees.rename("t", "Bells")));
+  await press(page(app), "Undo rename");
+  await until(() => find(page(app), "Nothing to undo") !== undefined, "it");
+  expect((await stored("t")).title).toBe(title);
+
+  // The edit is the last change, so it goes and the delete before it stays.
+  await act(async () => void (await trees.prune("t", "e")));
+  await openRow(app, "c");
+  const was = reads(app);
+  await press(page(app), "Edit");
+  await type(editor(app), "Mine.");
+  await act(async () => trees.undo("t"));
+  expect(reads(app)).toEqual(was as string[]);
+  expect(outlined(app).shown).not.toContain("e");
+  expect(toast(app)?.textContent ?? "").not.toContain("Not undone");
+  await press(page(app), "Undo delete");
+  await until(() => outlined(app).shown.includes("e"), "the delete");
+});
+
+test("an edit that couldn't be saved is said on every piece, with the way back", async () => {
+  await given(...FORKED, { ...node("f", "c"), text: "" } as TreeCommand);
+  const app = await open("/tree/t");
+  const { trees } = app.services;
+  await openRow(app, "f");
+  await press(page(app), "Edit");
+  await type(editor(app), "Mine.");
+  const { batch } = storage;
+  const whole = storage as { batch: StorageAdapter["batch"] };
+  whole.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "disk",
+      cause: null,
+    });
+  await act(async () => trees.saveEdit("f"));
+  await act(async () => trees.startAgain("t", "f"));
+  // Asking again would write over the text that isn't saved.
+  await act(async () => trees.sendAgain("f"));
+  expect(received).toHaveLength(0);
+  expect(toast(app)?.textContent).toContain("isn't saved yet");
+  await openRow(app, "a");
+  expect(rowOf(app, "f").dataset.state).toBe("unsaved");
+  whole.batch = batch;
+  await press(page(app), "Go to the unsaved edit of Ask f");
+  expect(editor(app)?.value).toBe("Mine.");
+  await press(page(app), "Save again");
+  await until(() => editor(app) === null, "the save");
+  expect(await texts()).toContain("Mine.");
+});
+
 test("a deleted branch says a second text is waiting in it", async () => {
   await given(...FORKED, {
     ...node("f", "c"),
