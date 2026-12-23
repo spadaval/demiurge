@@ -45,6 +45,7 @@ Reproduced directly: after generating `One.`, regenerating `Two.` (`s2`), starti
 ## Finding 2: Useful: Undoing a regeneration after discarding an earlier version leaves a single-version AI text branch
 
 Recommendation: defer
+Dropped by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735: Fixed before merge in 08070f9f, checked by a second reviewer
 
 **Case:** A segment has 3 versions (`Version 1`, `Version 2`, `Version 3`). The writer deletes inactive `Version 1` in Outline & versions (leaving `Version 2` and `Version 3`, without pushing a Slate undo step), then presses Ctrl+Z to undo `Version 3`.
 
