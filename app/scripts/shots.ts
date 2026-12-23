@@ -59,6 +59,35 @@ const SHOTS: readonly Shot[] = [
   { name: "topics", at: "/topics" },
   { name: "scratchpad", at: "/scratchpad" },
   { name: "trash", at: "/trash" },
+  {
+    // Whichever way the page offers to move its scene to Trash.
+    name: "trash-items",
+    at: "/",
+    act: `
+      for (const name of ["Night Market", "Undertow"]) {
+        const row = [...document.querySelectorAll(".rail a")].find((a) => a.textContent.includes(name));
+        row.click();
+        await wait(500);
+        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 140, clientY: 200 }));
+        await wait(100);
+        if (document.querySelector("[role=menu]")) await press("Move to Trash");
+        else { await press("Move scene to Trash"); await press("Move " + name + " to Trash"); }
+        await wait(300);
+      }
+      location.hash = "/trash";
+      await wait(500);
+      document.querySelector(".trash-restore")?.focus();`,
+  },
+  {
+    name: "scratchpad-written",
+    at: "/scratchpad",
+    act: `
+      const pad = document.querySelector("[aria-label='Scratchpad text']");
+      pad.focus();
+      document.execCommand("insertText", false, "What if the bell isn’t rung by the tide? Someone below is counting the keepers.");
+      await wait(300);
+      await press("Discuss");`,
+  },
   { name: "settings", at: "/settings" },
   { name: "settings-models", at: "/settings?section=models" },
   { name: "cast", at: "/world?at=cast" },
@@ -70,8 +99,55 @@ const SHOTS: readonly Shot[] = [
   { name: "scene-record", at: "/world?at=scene:scene-4-2" },
   { name: "book", at: "/book?id=ninefold%3Abook-one" },
   { name: "chapter", at: "/chapter?id=ninefold%3Achapter-IV" },
+  {
+    name: "book-details",
+    at: "/book?id=ninefold%3Abook-one",
+    act: `${press("Details")} document.querySelector(".page-details")?.scrollIntoView();`,
+  },
+  {
+    name: "book-new",
+    at: "/book?id=ninefold%3Abook-one",
+    act: press("New in Book One"),
+  },
+  {
+    name: "chapter-row-menu",
+    at: "/chapter?id=ninefold%3Achapter-IV",
+    act: press("Actions for Night Market"),
+  },
+  {
+    name: "chapter-typing",
+    at: "/chapter?id=ninefold%3Achapter-IV",
+    act: `const f = document.querySelector(".collection-page [data-kind=passage] textarea"); f.focus(); document.execCommand("insertText", false, "Ardelia finds the door the keepers sealed, and the keeper who sealed it.");`,
+  },
+  { name: "folder", at: "/folder?id=starter-people" },
+  { name: "home-menu", at: "/overview", act: press("World actions") },
+  {
+    name: "download",
+    at: "/overview",
+    act: press("World actions") + press("Download manuscript…"),
+  },
   { name: "empty-home", at: "/overview", empty: true },
   { name: "versions", at: "/overview", empty: true, act: press("Versions") },
+  {
+    name: "versions-two",
+    at: "/overview",
+    empty: true,
+    act: `${press("Versions")}
+      const name = async (open, text) => {
+        await press(open);
+        document.querySelector(".history-form input").value = text;
+        document.querySelector(".history-form [type=submit]").click();
+        await wait(900);
+      };
+      await name("Name checkpoint", "Before the flood");
+      await name("New version", "What if she stays");`,
+  },
+  {
+    name: "versions-menu",
+    at: "/overview",
+    empty: true,
+    act: `${press("Versions")} ${press("More about versions")}`,
+  },
   {
     name: "worlds",
     at: "/overview",
@@ -86,6 +162,12 @@ const SHOTS: readonly Shot[] = [
   },
   { name: "find", at: "/overview", act: press("Find") },
   {
+    name: "find-results",
+    at: "/overview",
+    act: `${press("Find")}
+      type(document.querySelector(".find-dialog input"), "ardelia");`,
+  },
+  {
     name: "row-menu",
     at: "/overview",
     act: `const r = document.querySelector(".rail .scene-row, .rail [role=treeitem]"); r?.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 140, clientY: r.getBoundingClientRect().bottom}));`,
@@ -93,14 +175,18 @@ const SHOTS: readonly Shot[] = [
 ];
 
 const HELPERS = `
+const type = (field, text) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, text);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const visible = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
 const press = async (label, kind) => {
   for (let i = 0; i < 40; i++) {
-    const found = [...document.querySelectorAll("button,a,summary,[role=button],[role=treeitem]")].filter(visible).find((el) => {
-      const name = (el.getAttribute("aria-label") ?? "").trim();
-      const text = (el.textContent ?? "").trim();
-      return (name === label || text === label || text.startsWith(label)) && !el.disabled;
-    });
+    const all = [...document.querySelectorAll("button,a,summary,[role=button],[role=treeitem],[role^=menuitem]")].filter((el) => visible(el) && !el.disabled);
+    const named = (test) => all.find((el) => test((el.getAttribute("aria-label") ?? "").trim()) || test((el.textContent ?? "").trim()));
+    // An exact name wins, so "Discuss" is never "Discussions".
+    const found = named((name) => name === label) ?? named((name) => name.startsWith(label));
     if (found) {
       found.scrollIntoView({ block: "nearest" });
       if (kind === "contextmenu") { const b = found.getBoundingClientRect(); found.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 40, clientY: b.bottom })); }

@@ -71,9 +71,7 @@ export async function deliverManuscript({
   const initial = await readSavedWriting(storage);
   if (!valid()) return changed();
   if (initial.isErr())
-    return err([
-      "The manuscript could not be read. Refresh, then download again.",
-    ]);
+    return err(["The manuscript could not be read. Try the download again."]);
   const headings = manuscriptMarkdown(initial.value);
   const titleChanged = () =>
     !workspace.readOnly &&
@@ -122,7 +120,7 @@ export async function deliverManuscript({
   if (!unchanged() || !(await currentVersion()) || !unchanged()) return stale();
   if (confirmed.isErr())
     return err([
-      "The saved manuscript could not be confirmed. Refresh, then download again.",
+      "The saved manuscript could not be confirmed. Try the download again.",
     ]);
   if (placement(initial.value) !== placement(confirmed.value)) return stale();
   const originalScenes = new Map(

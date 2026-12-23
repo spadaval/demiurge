@@ -86,10 +86,13 @@ async function until(done: () => boolean) {
     );
   expect(done()).toBe(true);
 }
-async function type(input: HTMLInputElement, text: string) {
+async function type(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      Object.getPrototypeOf(input),
       "value",
     )?.set?.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -251,6 +254,20 @@ async function fixture(
       </AppProviders>,
     ),
   );
+  /** Home's "⋯" holds the download, in a dialog this suite leaves open. */
+  const openDownload = async () => {
+    const more = view.querySelector<HTMLButtonElement>(
+      '[aria-label="World actions"]',
+    );
+    assert(more);
+    await act(async () => more.click());
+    const item = [
+      ...document.querySelectorAll<HTMLButtonElement>(".menu .menu-item"),
+    ].find((i) => i.textContent === "Download manuscript…");
+    assert(item);
+    await act(async () => item.click());
+  };
+  await openDownload();
   await act(async () => workspace.commands.splitRight());
   const open = async () => {
     await act(async () => {
@@ -267,7 +284,7 @@ async function fixture(
     await until(
       () =>
         view.querySelector(
-          `input[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
+          `:is(input, textarea)[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
         ) !== null,
     );
   };
@@ -312,8 +329,8 @@ async function fixture(
     return el;
   };
   const input = () => {
-    const el = view.querySelector<HTMLInputElement>(
-      `input[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
+    const el = view.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `:is(input, textarea)[aria-label="${kind === "scene" ? "Title" : kind === "book" ? "Book title" : "Chapter title"}"]`,
     );
     assert(el);
     return el;
@@ -359,6 +376,7 @@ async function fixture(
         ),
       );
       await settle();
+      await openDownload();
     },
     view,
     storage,

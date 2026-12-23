@@ -18,6 +18,7 @@ import { findReturnFocus } from "./find-focus";
 import { useServices, useStore } from "./hooks";
 import { keys } from "./menu";
 import { containerTab, folderTab, tabRoute, worldTab } from "./tab-routes";
+import { TabIcon } from "./view-icons";
 import "./find.css";
 
 const OpenFind = createContext<
@@ -172,7 +173,9 @@ function FindDialog({
     [find, query, offset, source],
   );
   const [selected, setSelected] = useState<string | null>(null);
-  const hits: readonly FindHit[] = results.hits;
+  const groups = useMemo(() => grouped(results.hits), [results]);
+  // The order on screen, which the arrows follow.
+  const hits = useMemo(() => groups.flatMap((group) => group.hits), [groups]);
   const active = hits.find((hit) => hit.key === selected) ?? hits[0];
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -197,6 +200,11 @@ function FindDialog({
       modal.current?.close();
     };
   }, []);
+  // A read-only tab sees what another tab saved only when it reads again.
+  const { readOnly } = workspace;
+  useEffect(() => {
+    if (readOnly) void find.refresh();
+  }, [find, readOnly]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll the newly rendered active row
   useLayoutEffect(() => {
     modal.current
@@ -215,7 +223,7 @@ function FindDialog({
     const token = ++attempt.current;
     setBusy(true);
     input.current?.focus();
-    setMessage("Checking this result…");
+    setMessage("");
     const valid = () =>
       alive.current &&
       token === attempt.current &&
@@ -244,7 +252,7 @@ function FindDialog({
     setBusy(false);
     if (!opened)
       setMessage(
-        "This writing changed or could not be checked. Choose a current result or Refresh.",
+        "That page changed or could not be checked. Choose from the current results.",
       );
   };
   const paginate = (next: number) => {
@@ -253,9 +261,22 @@ function FindDialog({
     setSelected(null);
     input.current?.focus();
   };
+  const again = (
+    <button
+      type="button"
+      className="text-action"
+      onClick={() => {
+        cancelAttempt();
+        void find.refresh();
+        input.current?.focus();
+      }}
+    >
+      Try again
+    </button>
+  );
   return (
     <dialog
-      className="find-dialog"
+      className="dialog find-dialog"
       ref={modal}
       aria-labelledby={`${ids}-title`}
       onCancel={(event) => {
@@ -330,23 +351,17 @@ function FindDialog({
         }
       }}
     >
-      <header>
-        <h1 id={`${ids}-title`}>Find in this world</h1>
-        <button
-          type="button"
-          className="find-close"
-          aria-label="Close Find"
-          onClick={dismiss}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-      </header>
-      <label className="find-query">
-        Words or a page name
+      <h1 className="visually-hidden" id={`${ids}-title`}>
+        Find in this world
+      </h1>
+      <div className="find-query">
+        <Search size={16} aria-hidden="true" />
         <input
           ref={input}
           type="search"
           value={query}
+          placeholder="Find scenes, articles and passages…"
+          aria-label="Words or a page name"
           autoComplete="off"
           spellCheck={false}
           aria-describedby={`${ids}-status`}
@@ -357,164 +372,205 @@ function FindDialog({
             setSelected(null);
           }}
         />
-      </label>
-      <output className="find-status" id={`${ids}-status`} aria-live="polite">
-        {workspace.readOnly && (
-          <span>Saved writing · Refresh to read newer saved changes.</span>
-        )}
-        {results.kind === "blank" ? (
-          <span>
-            Find scenes, books, chapters, Wiki pages and loose drafts.
-          </span>
-        ) : results.kind === "unavailable" ? (
-          <span>Find unavailable. {results.message}</span>
-        ) : (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Close Find"
+          title="Close"
+          onClick={dismiss}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <output className="visually-hidden" id={`${ids}-status`}>
+        {results.kind === "ready" &&
+          results.total > 0 &&
+          `${results.total} matching ${results.total === 1 ? "page" : "pages"}. `}
+        {active && `Selected: ${active.label}. Enter opens this page. `}
+        {busy && "Checking this result…"}
+      </output>
+      <div className="find-notes" aria-live="polite">
+        {message && <p className="save-problem">{message}</p>}
+        {results.kind === "unavailable" &&
+          (source.kind === "loading" ? (
+            <p className="empty">Checking current writing…</p>
+          ) : (
+            <p className="save-problem">
+              Find unavailable. {results.message} {again}
+            </p>
+          ))}
+        {results.kind === "ready" && (
           <>
-            <span>
-              {results.total
-                ? `${results.total} matching ${results.total === 1 ? "page" : "pages"}`
-                : results.complete
+            {results.total === 0 && (
+              <p className="empty">
+                {results.complete
                   ? "No matches."
                   : "No matches in the available writing."}
-            </span>
-            {results.status === "failed" ? (
-              <span>
-                Some changes have not saved. Results include your current
-                writing; keep this tab open.
-              </span>
-            ) : (
-              results.status === "unsaved" && (
-                <span>Includes unsaved writing.</span>
-              )
+              </p>
+            )}
+            {results.status === "failed" && (
+              <p>
+                Some changes have not saved. They are searched here; keep this
+                tab open.
+              </p>
             )}
             {!results.complete && (
-              <span>
-                Results incomplete. Some writing is still being checked or could
-                not be included. Refresh to check again.
-              </span>
+              <details className="find-problems">
+                <summary>Some writing could not be searched</summary>
+                <ul>
+                  {results.affected.map((page) => (
+                    <li key={page.key}>
+                      {page.title}
+                      {page.checking && " (still being checked)"}
+                    </li>
+                  ))}
+                </ul>
+                {again}
+              </details>
             )}
           </>
         )}
-        {message && <span>{message}</span>}
-        {active && (
-          <span className="visually-hidden">
-            Selected: {active.label}. Enter opens this page.
-          </span>
-        )}
-      </output>
-      {results.kind === "ready" && !results.complete && (
-        <details className="find-problems">
-          <summary>Writing not included</summary>
-          <ul>
-            {results.affected.map((page) => (
-              <li key={page.key}>
-                {page.title}:{" "}
-                {page.checking
-                  ? "Checking saved writing"
-                  : "Writing unavailable or incomplete"}
-              </li>
-            ))}
-          </ul>
-          <p>
-            Other ownership or read problems may have no visible page. Private
-            and removed writing stays excluded.
-          </p>
-        </details>
+      </div>
+      {hits.length > 0 && (
+        <section
+          className="find-results"
+          id={`${ids}-results`}
+          aria-label="Matching pages"
+          aria-busy={busy}
+        >
+          {groups.map((group) => (
+            <section key={group.label} aria-label={group.label}>
+              <h2>{group.label}</h2>
+              <ul>
+                {group.hits.map((hit) => (
+                  <li key={hit.key}>
+                    <button
+                      type="button"
+                      className="find-result"
+                      data-find-index={hits.indexOf(hit)}
+                      aria-label={hit.label}
+                      aria-current={
+                        active?.key === hit.key ? "true" : undefined
+                      }
+                      onFocus={() => setSelected(hit.key)}
+                      onClick={(event) => {
+                        if (!composing.current)
+                          void activate(hit, event.metaKey || event.ctrlKey);
+                      }}
+                    >
+                      <Result hit={hit} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </section>
       )}
-      <ul
-        className="find-results"
-        id={`${ids}-results`}
-        aria-label="Matching pages"
-        aria-busy={busy}
-      >
-        {hits.map((hit, index) => (
-          <li key={hit.key}>
-            <button
-              type="button"
-              className="find-result"
-              data-find-index={index}
-              aria-label={hit.label}
-              aria-current={active?.key === hit.key ? "true" : undefined}
-              onFocus={() => setSelected(hit.key)}
-              onClick={(event) => {
-                if (!composing.current)
-                  void activate(hit, event.metaKey || event.ctrlKey);
-              }}
-            >
-              <strong>{hit.title}</strong>
-              <small>{hit.location}</small>
-              <span className="find-extract">
-                <span className="find-field">
-                  {hit.field === "name"
-                    ? "Name"
-                    : hit.field === "body"
-                      ? "Writing"
-                      : hit.field}
-                  :{" "}
+      {hits.length > 0 && (
+        <footer>
+          <span className="find-keys" aria-hidden="true">
+            ↑↓ to choose, ↵ to open
+          </span>
+          {results.kind === "ready" &&
+            (offset > 0 || results.next !== null) && (
+              <nav aria-label="Result pages">
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  disabled={offset === 0}
+                  onClick={() => paginate(Math.max(0, offset - 50))}
+                >
+                  Previous
+                </button>
+                <span>
+                  {offset + 1}–{offset + hits.length} of {results.total}
                 </span>
-                <Extract hit={hit} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <footer>
-        <button
-          type="button"
-          onClick={() => {
-            cancelAttempt();
-            void find.refresh();
-          }}
-        >
-          Refresh
-        </button>
-        {results.kind === "ready" && (offset > 0 || results.next !== null) && (
-          <nav aria-label="Result pages">
-            <button
-              type="button"
-              disabled={offset === 0}
-              onClick={() => paginate(Math.max(0, offset - 50))}
-            >
-              Previous
-            </button>
-            <span>
-              {offset + 1}–{offset + hits.length} of {results.total}
+                <button
+                  type="button"
+                  className="button button-ghost button-small"
+                  disabled={results.next === null}
+                  onClick={() => {
+                    if (results.next !== null) paginate(results.next);
+                  }}
+                >
+                  Next
+                </button>
+              </nav>
+            )}
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            aria-label="Open beside"
+            disabled={busy}
+            onClick={() => {
+              if (active) void activate(active, true);
+            }}
+          >
+            Open beside
+            <span className="find-keys" aria-hidden="true">
+              {keys("⌘↵", "Ctrl+↵")}
             </span>
-            <button
-              type="button"
-              disabled={results.next === null}
-              onClick={() => {
-                if (results.next !== null) paginate(results.next);
-              }}
-            >
-              Next
-            </button>
-          </nav>
-        )}
-        <button
-          type="button"
-          disabled={!active || busy}
-          onClick={() => {
-            if (active) void activate(active, true);
-          }}
-        >
-          Open beside
-        </button>
-      </footer>
-      <details className="find-help">
-        <summary>Search scope and keys</summary>
-        <p>
-          Names and aliases come first, then summaries, synopses and current
-          visible prose. Scratchpad, discussions, requests, Trash, old versions,
-          private notes and other worlds stay out. Searches stay in this tab.
-        </p>
-        <p>
-          Use ↑ and ↓ in the field or results, Enter to open, and Escape to
-          return. Command or Control with Enter or a result click opens beside
-          when space permits. Tab reaches every result and action.
-        </p>
-      </details>
+          </button>
+        </footer>
+      )}
     </dialog>
+  );
+}
+
+const GROUPS: Record<FindTarget["kind"], string> = {
+  scene: "Scenes",
+  book: "Books and chapters",
+  chapter: "Books and chapters",
+  folder: "Folders",
+  draft: "Drafts",
+  actor: "Articles",
+  object: "Articles",
+  entity: "Articles",
+};
+
+/** Hits by kind. The kind of the best match comes first. */
+function grouped(hits: readonly FindHit[]) {
+  const groups = new Map<string, FindHit[]>();
+  for (const hit of hits) {
+    const label = GROUPS[hit.target.kind];
+    const group = groups.get(label);
+    if (group) group.push(hit);
+    else groups.set(label, [hit]);
+  }
+  return [...groups].map(([label, hits]) => ({ label, hits }));
+}
+
+/** The names in a hit's location, without the counting its label needs to
+ * tell two pages of one name apart: "Character, People". */
+function placeOf(hit: FindHit) {
+  const [first = "", ...parents] = hit.location.split(" · ");
+  const kind = first.replace(/^Wiki /, "").replace(/ \d+$/, "");
+  const own = ["scene", "draft", "folder"].includes(hit.target.kind)
+    ? []
+    : [`${kind.charAt(0).toUpperCase()}${kind.slice(1)}`];
+  return [
+    ...own,
+    ...parents.map((part) => part.replace(/^(book|chapter|folder) \d+: /, "")),
+  ].join(" · ");
+}
+
+function Result({ hit }: { hit: FindHit }) {
+  const named = hit.field === "name" && hit.extract.text === hit.title;
+  return (
+    <>
+      <TabIcon tab={findTab(hit.target)} />
+      <span className="find-name">
+        <strong>{named ? <Extract hit={hit} /> : hit.title}</strong>
+        <small>{placeOf(hit)}</small>
+      </span>
+      {!named && (
+        <span className="find-extract">
+          {hit.field === "alias" && "Known by the alias "}
+          <Extract hit={hit} />
+        </span>
+      )}
+    </>
   );
 }
 

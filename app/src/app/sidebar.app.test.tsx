@@ -519,7 +519,7 @@ const homeState = (view: HTMLElement) => ({
   title: view.querySelector(".home-title")?.textContent,
   line: view.querySelector(".home-state")?.textContent,
   next: view.querySelector(".home .button-primary")?.textContent,
-  ways: [...view.querySelectorAll(".home-ways button")].map(
+  ways: [...view.querySelectorAll(".home .button:not(.button-primary)")].map(
     (b) => b.textContent,
   ),
 });
@@ -528,9 +528,9 @@ test("Home with no model: Set up a model opens Settings at Providers", async () 
   const { view, router } = await renderWorld();
   expect(homeState(view)).toEqual({
     title: "Untitled world",
-    line: "Begin with a scene or build the world around it.",
+    line: undefined,
     next: "New scene",
-    ways: ["Discussions", "Set up a model"],
+    ways: ["New article"],
   });
   // Only the one primary button on the sheet.
   expect(view.querySelectorAll(".home .button-primary")).toHaveLength(1);
@@ -544,7 +544,7 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
     model: true,
   });
   expect(homeState(view)).toMatchObject({
-    line: "Begin with a scene or build the world around it.",
+    line: undefined,
     next: "New scene",
   });
   await click(control(view, "New scene", ".home"));
@@ -559,7 +559,7 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
   await until(() => openTabs(workspace.tabs.get()).length === 0, "no tabs");
   await until(() => view.querySelector(".home") !== null, "Home");
   expect(homeState(view)).toMatchObject({
-    line: "Scene 1",
+    line: "Scene 1 · just now",
     next: "Continue Untitled",
   });
   await click(control(view, "Continue Untitled", ".home"));
@@ -571,15 +571,6 @@ test("Home with a model and no scene: New scene, then Continue it", async () => 
 test("Home's text actions work in a fresh world", async () => {
   viewport(1400);
   const { view, router, storage, workspace } = await renderWorld();
-
-  // New scene: a scene in the bible, open in a tab.
-  await click(control(view, "New scene", ".home"));
-  await until(() => router.state.location.pathname.startsWith("/doc/"));
-  expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
-  await click(
-    view.querySelector<HTMLButtonElement>(".tab-close") as HTMLElement,
-  );
-  await until(() => view.querySelector(".home") !== null, "Home");
 
   // Creation selects the kept article title even with the rail folded and collapsed.
   await click(heading(view, "world"));
@@ -596,11 +587,10 @@ test("Home's text actions work in a fresh world", async () => {
   expect(name?.selectionEnd).toBe(name?.value.length);
   await act(() => router.navigate({ to: "/overview" }));
 
-  // Discussions: ask on the durable subject sheet.
-  await click(control(view, "Discussions", ".home"));
-  await until(() => view.querySelector(".topic-sheet") !== null, "the topic");
-  expect(router.state.location.pathname).toBe("/talk");
-  expect(view.querySelector(".topic-scope")?.textContent).toBe("World");
+  // New scene: a scene in the bible, open in a tab.
+  await click(control(view, "New scene", ".home"));
+  await until(() => router.state.location.pathname.startsWith("/doc/"));
+  expect((await loadStory(storage))._unsafeUnwrap().scenes).toHaveLength(1);
   expect(openTabs(workspace.tabs.get())).toHaveLength(2);
 });
 
@@ -1461,7 +1451,11 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
   await pressEscape();
   dialog = await openVersions(view);
   expect(dialog.textContent).toContain("Existing named draft");
-  await click(control(dialog, "Activity"));
+  await click(findElement(dialog, '[aria-label="More about versions"]'));
+  await click(findElement(dialog, ".menu .menu-item"));
+  expect(dialog.querySelector(".history-main h2")?.textContent).toBe(
+    "Activity",
+  );
   await click(control(dialog, "Restore"));
   expect(dialog.textContent).toContain("Restore these versions and proposals");
   const replace = spyOn(location, "replace").mockImplementation(() => {});

@@ -1,7 +1,9 @@
+import { Sparkles } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DocumentEditor } from "~/editor/document-editor";
 import { labelOf } from "~/generate/profile";
 import { useServices, useStore } from "./hooks";
+import { MenuButton, menuItems } from "./menu";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import { scratchpadSelection } from "./scratchpad-selection";
@@ -26,7 +28,6 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   const previousReview = useRef(state.review);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
   const title = useId();
   useEffect(() => {
     const selection = scratchpadSelection(editor);
@@ -78,12 +79,11 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
   const outstanding = inventory.proposals.find(
     (p) => p.state === "pending" || p.state === "collecting",
   );
-  function choose(whole: boolean, button: HTMLButtonElement) {
+  function choose(whole: boolean) {
     // A fresh disclosure choice revokes the previous one even if we
     // cannot capture the new range or prepare its request.
     preview?.close();
     setPreview(null);
-    trigger.current = button;
     setMessage(null);
     if (outstanding) {
       setReview(outstanding.id);
@@ -103,60 +103,65 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
     if (prepared.isErr()) setMessage(prepared.error);
     else setPreview(prepared.value);
   }
+  const focusTrigger = () =>
+    panel.current?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus();
   const notice = message ?? state.message;
   function close() {
     preview?.close();
     setPreview(null);
-    trigger.current?.focus();
+    focusTrigger();
   }
+  const { running } = state;
   return (
     <section
       ref={panel}
-      className="scratchpad-process"
+      className="scratchpad-tool"
       aria-label="Process Scratchpad ideas"
     >
-      <div className="review-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={
-            state.running || inventory.loading || Boolean(inventory.problem)
-          }
-          onClick={(e) => choose(false, e.currentTarget)}
-        >
-          Process selection
-        </button>
-        <button
-          type="button"
-          className="button"
-          disabled={
-            state.running || inventory.loading || Boolean(inventory.problem)
-          }
-          onClick={(e) => choose(true, e.currentTarget)}
-        >
-          Process whole page
-        </button>
-        {state.running && (
-          <button type="button" className="button" onClick={process.stop}>
-            Stop Process
+      <MenuButton
+        label="Process"
+        icon={Sparkles}
+        className="button button-ghost"
+        disabled={running || inventory.loading || Boolean(inventory.problem)}
+        items={() =>
+          outstanding
+            ? [
+                {
+                  label: "Review the changes waiting",
+                  run: () => setReview(outstanding.id),
+                },
+              ]
+            : menuItems(
+                boundary.current?.capture(false) && {
+                  label: "Process selection",
+                  run: () => choose(false),
+                },
+                { label: "Process whole page", run: () => choose(true) },
+              )
+        }
+      >
+        Process
+      </MenuButton>
+      {running && (
+        <div className="scratchpad-panel scratchpad-running">
+          <output>
+            Finding story changes to propose… You can keep writing.
+          </output>
+          <button
+            type="button"
+            className="button button-small"
+            onClick={process.stop}
+          >
+            Stop
           </button>
-        )}
-      </div>
-      {state.running && (
-        <output>
-          Collecting story changes for review… You can keep writing.
-        </output>
+        </div>
       )}
-      {!preview && notice && <output>{notice}</output>}
-      {outstanding && !state.running && (
-        <p>
-          A saved set needs your decision. Either Process button opens its
-          review before another run.
-        </p>
+      {!preview && notice && (
+        <output className="scratchpad-panel">{notice}</output>
       )}
       {preview && (
         <section
-          className="process-preview"
+          className="scratchpad-panel process-preview"
           aria-labelledby={title}
           onKeyDown={(e) => {
             if (
@@ -171,35 +176,35 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
           }}
         >
           <h2 ref={heading} id={title} tabIndex={-1}>
-            Send{" "}
+            Look for story changes in{" "}
             {preview.source.kind === "Scratchpad selection"
-              ? "selection"
-              : "whole page"}{" "}
-            for review
+              ? "this selection"
+              : "the whole page"}
           </h2>
-          <p>
-            Model: {preview.profile.model ?? "Server default"} ·{" "}
-            {labelOf(preview.profile)}
-          </p>
-          <p>Destination: {preview.request.url}</p>
           <ScratchpadInputPreview text={preview.source.text} />
           <p>
-            Additional context: none. This fresh attempt has no earlier
-            conversation. Only the chosen text and the instructions below go
-            out. Later steps include this attempt’s model replies and queued
-            tool results.
+            This text alone goes to{" "}
+            {preview.profile.model ?? "the default model"} (
+            {labelOf(preview.profile)}). You review every change it proposes,
+            and your page stays as it is.
           </p>
-          <p>Accepting or declining leaves the original writing intact.</p>
           <details>
-            <summary>Instructions, tools and model options</summary>
-            <p>{preview.prompt}</p>
-            <p>Tools: {preview.offered.join(", ")}</p>
-            <pre>{JSON.stringify(preview.request, null, 2)}</pre>
+            <summary>What is sent</summary>
+            <div className="process-request">
+              <p>Destination: {preview.request.url}</p>
+              <p>
+                No earlier conversation goes with it. Later steps add this
+                attempt’s own replies and tool results.
+              </p>
+              <p>{preview.prompt}</p>
+              <p>Tools: {preview.offered.join(", ")}</p>
+              <pre>{JSON.stringify(preview.request, null, 2)}</pre>
+            </div>
           </details>
-          <div className="review-actions">
+          <div className="actions">
             <button
               type="button"
-              className="button"
+              className="button button-primary"
               onClick={() => {
                 setPreview(null);
                 void preview.start();
@@ -207,21 +212,27 @@ export function ScratchpadProcess({ editor }: { editor: DocumentEditor }) {
             >
               Send for review
             </button>
-            <button type="button" className="button" onClick={close}>
-              Cancel Process
+            <button
+              type="button"
+              className="button button-ghost"
+              onClick={close}
+            >
+              Cancel
             </button>
           </div>
         </section>
       )}
       {review && (
-        <StoryReviewPanel
-          key={review}
-          id={review}
-          onClose={() => {
-            setReview(null);
-            trigger.current?.focus();
-          }}
-        />
+        <div className="scratchpad-panel">
+          <StoryReviewPanel
+            key={review}
+            id={review}
+            onClose={() => {
+              setReview(null);
+              focusTrigger();
+            }}
+          />
+        </div>
       )}
     </section>
   );
