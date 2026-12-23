@@ -152,7 +152,7 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 - Each passage points at the version that is in the text again. No version is removed, and neither is a beat.
 - Writing in Trash or deleted is refused.
 
-With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 82 to 90 ms to open the list and 281 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.
+With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 72 to 90 ms to open the list and 281 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.
 
 ### Writing under an open editor
 

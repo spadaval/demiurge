@@ -62,7 +62,7 @@ The design is in `DESIGN.md` ("History") and `docs/rebuild/history.md` ("A docum
 
 ### Measured
 
-A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine over three runs of the trial: the list opened in 82 to 90 ms and the newest text in 281 to 399 ms. The trial fails if either takes a second.
+A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine over four runs of the trial: the list opened in 72 to 90 ms and the newest text in 281 to 399 ms. The trial fails if either takes a second.
 
 ### Choices a reviewer may question
 
@@ -84,8 +84,8 @@ A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine
 
 ### Validation
 
-With `master` merged at `a740b716`:
+With `master` merged at `bdbd8b38`:
 
-- `cd app && bun run check` passes: 4,886 tests.
+- `cd app && bun run check` passes: 4,894 tests.
 - `bun run check:history` passes at 320, 860 and 1,400 px with touch, mouse and keyboard. I read the screenshots at each width. The first run passed a page whose text column was one letter wide at 1,400 px, so the trial now also checks width and overlap.
-- `bun run check:undo` passes after its seeding moved to a shared file. `check:first-prose` passes too, since the article page has the new tools. `check:story-trees` and `check:settings` were not run, since their pages didn't change.
+- `bun run check:undo` passes after its seeding moved to a shared file. `check:first-prose` passed before the last merge of `master`, which only brought story tree work; the article page has the new tools. `check:story-trees` and `check:settings` were not run, since their pages didn't change.
