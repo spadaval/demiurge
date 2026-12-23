@@ -88,7 +88,15 @@ export function draftBrief(state: PassagesState, beat: Beat, note: string) {
     !written &&
       placeOfBeat(state, beat.id) === null &&
       "It opens the scene, ahead of the text you have.",
-    written && `The current draft:\n${now.map(topBlockText).join("\n\n")}`,
+    // The paragraphs of AI text are one block, a line each.
+    written &&
+      `The current draft:\n${now
+        .map((block) =>
+          block.type === "ai_segment"
+            ? topBlockText(block).replaceAll("\n", "\n\n")
+            : topBlockText(block),
+        )
+        .join("\n\n")}`,
     note.trim() && `What the new draft must do differently:\n${note.trim()}`,
   ]
     .filter(Boolean)

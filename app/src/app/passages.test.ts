@@ -510,7 +510,7 @@ describe("passage branching: block and inline alternatives", () => {
     }
   });
 
-  test("block branch preserves original formatting, edits independently, switches/restores, and keeps active prose only", async () => {
+  test("block branch preserves original formatting, switches/restores, and keeps active prose only", async () => {
     const storage = createMemoryStorage();
     await seedDocument(storage);
     const session = await createSession(storage);
@@ -551,32 +551,13 @@ describe("passage branching: block and inline alternatives", () => {
     expect(markdown).toContain("*Stay away from the shoals.*");
     expect(markdown).not.toContain("amber lantern");
 
-    // Original cannot be deleted or overwritten
+    // Original cannot be deleted
     const delOrig = await ctrl.deleteAlternative(
       created.branchId,
       created.originalVersionId,
     );
     expect(delOrig.isErr()).toBe(true);
     expect(delOrig._unsafeUnwrapErr().kind).toBe("original_protected");
-
-    const editOrig = await ctrl.updateAlternative(
-      created.branchId,
-      created.originalVersionId,
-      { text: "Hacked" },
-    );
-    expect(editOrig.isErr()).toBe(true);
-    expect(editOrig._unsafeUnwrapErr().kind).toBe("original_protected");
-
-    // Edit the alternative independently while active (or inactive)
-    (
-      await ctrl.updateAlternative(created.branchId, created.versionId, {
-        label: "Stormier rev 2",
-        text: "Gale winds battered **the old stone pier**.",
-      })
-    )._unsafeUnwrap();
-    expect(liveProse(session)).toContain(
-      "Gale winds battered the old stone pier.",
-    );
 
     // Restore original -> exact original formatting (italic, bold link, blockquote) comes back
     (await ctrl.restoreOriginal(created.branchId))._unsafeUnwrap();
@@ -592,15 +573,13 @@ describe("passage branching: block and inline alternatives", () => {
     expect(restoredQ1.children).toEqual(
       (RICH_CONTENT[2] as Extract<TopBlock, { type: "blockquote" }>).children,
     );
-    expect(liveProse(session)).not.toContain("Gale winds");
+    expect(liveProse(session)).not.toContain("Stormwater");
 
     // Undo of restoreOriginal brings back the alternative AND updates activeVersionId
     session.editor.tf.undo();
     await tick();
     await ctrl.flush();
-    expect(liveProse(session)).toContain(
-      "Gale winds battered the old stone pier.",
-    );
+    expect(liveProse(session)).toContain("Stormwater hammered the pier.");
     expect(ctrl.state.get().branches[0]?.activeVersionId).toBe(
       created.versionId,
     );
@@ -1005,13 +984,6 @@ describe("the live reading and its saved variants", () => {
     editor.tf.moveNodes({ at: [2], to: [1] });
     const before = liveBlocks(session);
     expect((await ctrl.restoreOriginal(branch.branchId)).isErr()).toBe(true);
-    expect(
-      (
-        await ctrl.updateAlternative(branch.branchId, branch.versionId, {
-          text: "Changed",
-        })
-      ).isErr(),
-    ).toBe(true);
     expect(liveBlocks(session)).toEqual(before);
   });
   for (const kind of ["blocks", "inline"] as const) {
@@ -1062,26 +1034,21 @@ describe("the live reading and its saved variants", () => {
     for (const redo of [false, true]) {
       test(`${kind} active edits keep their scope and reading after undo${redo ? " and redo" : ""}`, async () => {
         const { session, ctrl, editor } = await setup("First");
-        const opt = { text: "Other", label: "Second" };
+        const opt = { text: "Other" };
         const b = (
           await (kind === "blocks"
             ? ctrl.branchBlocks(["0"], opt)
             : ctrl.branchInline("0", 0, 5, opt))
         )._unsafeUnwrap();
-        (
-          await ctrl.updateAlternative(b.branchId, b.versionId, {
-            text: "Edited reading",
-            label: "Third",
-          })
-        )._unsafeUnwrap();
+        editor.tf.insertText(" reading", { at: point(5) });
+        await ctrl.flush();
         editor.tf.undo();
         if (redo) editor.tf.redo();
         await ctrl.flush();
-        const expected = redo ? "Edited reading" : "Other";
+        const expected = redo ? "Other reading" : "Other";
         const active = ctrl.state
           .get()
           .branches[0]?.versions.find((v) => v.id === b.versionId);
-        expect(active?.label).toBe(redo ? "Third" : "Second");
         expect(JSON.stringify(active)).toContain(expected);
         expect(liveProse(session)).toBe(expected);
         (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
@@ -1278,13 +1245,6 @@ describe("paragraph boundaries belong to the live reading", () => {
       expect(liveBlocks(session)).toEqual(first);
       const b = (await ctrl.branchBlocks(["a", "b"]))._unsafeUnwrap();
       expect(assignments()).toEqual(expected);
-      expect(
-        (
-          await ctrl.updateAlternative(b.branchId, b.versionId, {
-            text: "Collapsed.",
-          })
-        ).isErr(),
-      ).toBe(true);
       (await ctrl.restoreOriginal(b.branchId))._unsafeUnwrap();
       expect(assignments()).toEqual(expected);
       editor.tf.undo();

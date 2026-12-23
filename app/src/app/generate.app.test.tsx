@@ -491,25 +491,24 @@ test("each result stays one step away, by a switch in the caption that keeps foc
   await click(button("Accept", caption));
   await until(() => plates().length === 0, "the plate to go");
   expect(container?.textContent).toContain(
-    "Accepted. The other 2 versions are under Alternatives in Outline.",
+    "Accepted. The other 2 versions are under Earlier versions.",
   );
-  await click(button("Outline", ".document-toolbar"));
-  await until(() => query(".passages-branch") !== null, "the alternatives");
-  const branch = ".passages-branch";
-  expect(query(branch)?.getAttribute("aria-label")).toBe("AI text");
+  await click(button("Earlier versions", ".document-toolbar"));
+  const branch = ".earlier-passage";
+  await until(() => query(branch) !== null, "the versions");
+  const versions = [
+    ...(container?.querySelectorAll<HTMLElement>("[data-version-id]") ?? []),
+  ];
   // No version is the writer's original, so none is offered as one.
-  expect(button("Restore", branch)).toBeNull();
   expect(
-    [...(container?.querySelectorAll(".passages-version-label") ?? [])].map(
-      (label) => label.textContent,
-    ),
-  ).toEqual(["Version 1", "Version 2", "Version 3"]);
-  await click(button("Switch", ".passages-versions [data-active=false]"));
+    versions.map((v) => v.querySelector(".tool-row-main")?.textContent),
+  ).toEqual(["Version 1", "Version 2", "Version 3In the text"]);
+  await click(button("Put back", ".earlier-list [data-active=false]"));
   await ready("First try.");
   expect(shown()).toBe("Version 1 of 3");
   await pickMenu(
     container as HTMLElement,
-    "Actions for AI text",
+    "Actions for One paragraph",
     "Keep the current version only",
   );
   await click(button("Let them go", branch));
@@ -535,7 +534,7 @@ test("removing one of two versions ends the choice, and Undo brings it back", as
   await click(button("Regenerate", caption));
   await ready("Second try.");
   const shown = () => query(".ai-segment-versions")?.textContent;
-  await click(button("Outline", ".document-toolbar"));
+  await click(button("Earlier versions", ".document-toolbar"));
 
   // The one off the page, then the one on it, which the other replaces.
   for (const [name, left] of [
@@ -544,10 +543,10 @@ test("removing one of two versions ends the choice, and Undo brings it back", as
   ] as const) {
     await until(() => shown() === "Version 2 of 2", "both versions");
     await pickMenu(container as HTMLElement, `Actions for ${name}`, "Remove");
-    await until(() => query(".passages-branch") === null, "one version");
+    await until(() => query(".earlier-passage") === null, "one version");
     await ready(left);
     await click(button("Undo", ".tool-undo"));
-    await until(() => query(".passages-branch") !== null, "the choice");
+    await until(() => query(".earlier-passage") !== null, "the choice");
   }
   // Undo gives the version back without putting it in the text.
   expect(plateText(plates()[0])).toBe("First try.");
@@ -1437,7 +1436,7 @@ test("a request put together at the caret during a section change is the one sho
   );
 });
 
-test("Writing tools keep a generated rewrite beside the active text, and save inserted prose with provenance", async () => {
+test("Writing tools put a generated rewrite over the words and keep the old ones, and save inserted prose with provenance", async () => {
   await render(withProfile());
   const editor = await caretInP2();
   await act(async () =>
@@ -1446,30 +1445,43 @@ test("Writing tools keep a generated rewrite beside the active text, and save in
       focus: { path: [2, 0], offset: 5 },
     }),
   );
-  await click(button("Write"));
-  const job = query<HTMLSelectElement>(".writing-body select");
-  if (!job) throw new Error("missing action");
-  await act(async () => {
-    job.value = "Rewrite";
-    job.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await click(button("Rewrite", ".selection-toolbar"));
   scripts.push(stream("Dusk"));
   await click(button("Rewrite", ".writing-actions"));
-  await until(() => !!button("Keep as alternative"), "a generated version");
+  await until(() => !!button("Replace passage"), "a generated version");
   expect(JSON.stringify(received[0]?.body)).toContain("Rewrite the excerpt");
-  await click(button("Keep as alternative"));
+  await click(button("Replace passage"));
   await until(() => !!query(".writing-body output"));
-  // Keeping it is the app's own change, not one to the words it is about.
+  // It is the app's own change, not one to the words it is about.
   expect(query(".writing-body .tool-problem")).toBeNull();
-  expect(JSON.stringify(editor.children)).not.toContain("Dusk");
+  expect(JSON.stringify(editor.children[2])).toContain("Dusk fell.");
   const records = (
     await storage.annotations.listForDocument("doc1")
   )._unsafeUnwrap();
   expect(
     JSON.stringify(records.find((r) => r.kind === "passage_branches")),
-  ).toContain("Dusk");
+  ).toContain("Night");
+  // What is in the text can't go in again beside itself.
+  expect(button("Insert after passage")?.disabled).toBe(true);
+
+  await click(button("Discard writing work"));
+  await act(async () =>
+    editor.tf.select({
+      path: [1, 0],
+      offset: "Mara crossed the flats.".length,
+    }),
+  );
+  scripts.push(stream("The tide turned."));
+  await act(async () => {
+    const field = query<HTMLTextAreaElement>(".writing-body textarea");
+    if (field) await type(field, "What the water does");
+  });
+  await click(button("Write", ".writing-actions"));
+  await until(() => !!button("Insert after passage"), "new material");
+  expect(button("Replace passage")).toBeNull();
   await click(button("Insert after passage"));
-  expect(plateText(plates()[0])).toBe("Dusk");
+  await until(() => plates().length === 1, "the new passage");
+  expect(plateText(plates()[0])).toBe("The tide turned.");
   expect(
     (await storage.annotations.listForDocument("doc1"))
       ._unsafeUnwrap()

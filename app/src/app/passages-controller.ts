@@ -170,17 +170,6 @@ export interface CreateBranchOptions {
   readonly activate?: boolean;
 }
 
-/**
- * An alternative being written, before there is one: what it starts from.
- * Nothing is stored and the prose is untouched until `saveDraft`.
- */
-export interface AlternativeDraft {
-  readonly target: Exclude<RewriteTarget, { kind: "selection" }>;
-  readonly version: BranchVersion;
-  /** The words branched, when they are part of a paragraph. */
-  readonly quote?: string;
-}
-
 export interface AddAlternativeOptions {
   /** Who offers it and why, for the change log; a writer's command if absent. */
   readonly origin?: ChangeOrigin;
@@ -195,13 +184,6 @@ export interface AddAlternativeOptions {
   readonly source?: AlternativeSource;
   /** Whether to switch the live document to the new alternative immediately (default: `false`). */
   readonly activate?: boolean;
-}
-
-export interface UpdateAlternativeInput {
-  readonly label?: string;
-  readonly blocks?: readonly TopBlock[];
-  readonly inlines?: readonly Inline[];
-  readonly text?: string;
 }
 
 export interface PassagesState {
@@ -298,24 +280,10 @@ export interface PassagesController {
     beatId: string,
     options?: CreateBranchOptions,
   ): ResultAsync<OfferRewriteResult, PassageError>;
-  /** What an alternative to `target` would start as. Writes nothing. */
-  draftAlternative(
-    target: RewriteTarget,
-  ): ResultAsync<AlternativeDraft, PassageError>;
-  /** Makes a draft the alternative. A new branch puts it in the text. */
-  saveDraft(
-    draft: AlternativeDraft,
-    input: UpdateAlternativeInput,
-  ): ResultAsync<OfferRewriteResult, PassageError>;
   addAlternative(
     branchId: string,
     options?: AddAlternativeOptions,
   ): ResultAsync<OfferRewriteResult, PassageError>;
-  updateAlternative(
-    branchId: string,
-    versionId: string,
-    input: UpdateAlternativeInput,
-  ): ResultAsync<void, PassageError>;
   switchAlternative(
     branchId: string,
     versionId: string,
@@ -1227,16 +1195,6 @@ function createPassagesController(
               : transition.afterScope;
           if (!isBranchScope(savedScope)) return;
           const targetScope = replayable(savedScope);
-          const label =
-            direction === "undo"
-              ? transition.beforeLabel
-              : transition.afterLabel;
-          const rename = <T extends BlockBranchVersion | InlineBranchVersion>(
-            v: T,
-          ) =>
-            label !== undefined && v.id === targetVersionId
-              ? { ...v, label }
-              : v;
           let updated = false;
           const nextBranches = branchesData.branches.map((branch) => {
             if (branch.id !== transition.branchId) {
@@ -1276,7 +1234,6 @@ function createPassagesController(
                 ...branch,
                 scope: targetScope,
                 activeVersionId: targetVersionId,
-                versions: branch.versions.map(rename),
                 updatedAt: session.now(),
               };
             }
@@ -1298,7 +1255,6 @@ function createPassagesController(
                 ...branch,
                 scope: targetScope,
                 activeVersionId: targetVersionId,
-                versions: branch.versions.map(rename),
                 updatedAt: session.now(),
               };
             }
@@ -1888,14 +1844,6 @@ function createPassagesController(
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
-      ...(targetVersion.id === branch.activeVersionId
-        ? {
-            beforeLabel:
-              branch.versions.find((v) => v.id === targetVersion.id)?.label ??
-              targetVersion.label,
-            afterLabel: targetVersion.label,
-          }
-        : {}),
       afterVersionId: targetVersion.id,
       beforeScope: branch.scope,
       beforeAssignments: live,
@@ -2007,14 +1955,6 @@ function createPassagesController(
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
-      ...(targetVersion.id === branch.activeVersionId
-        ? {
-            beforeLabel:
-              branch.versions.find((v) => v.id === targetVersion.id)?.label ??
-              targetVersion.label,
-            afterLabel: targetVersion.label,
-          }
-        : {}),
       afterVersionId: targetVersion.id,
       beforeScope: branch.scope,
       afterScope: nextScope,
@@ -2429,6 +2369,7 @@ function createPassagesController(
           ...(options.valid ? { valid: options.valid } : {}),
           ...(options.onMutation ? { onMutation: options.onMutation } : {}),
           activate: options.activate ?? true,
+          origin: options.origin ?? command("branchInline"),
         });
       }
 
@@ -2571,151 +2512,6 @@ function createPassagesController(
       return branchBlocks(blockIds, { ...options, beatId });
     });
 
-  const updateAlternative = (
-    branchId: string,
-    versionId: string,
-    input: UpdateAlternativeInput,
-  ): ResultAsync<void, PassageError> =>
-    whenReady(() => {
-      const blocked = guardWritable("branches");
-      if (blocked) return fail(blocked);
-      const branch = branchesData.branches.find((b) => b.id === branchId);
-      if (!branch) {
-        return fail({ kind: "not_found", entity: "branch", id: branchId });
-      }
-      const version = branch.versions.find((v) => v.id === versionId);
-      if (!version) {
-        return fail({ kind: "not_found", entity: "version", id: versionId });
-      }
-      if (generatingIn(branch)) return fail(stillGenerating);
-      if (version.isOriginal) {
-        return fail({
-          kind: "original_protected",
-          reason:
-            "The original version is preserved and cannot be overwritten.",
-        });
-      }
-
-      const now = session.now();
-      const nextLabel =
-        input.label !== undefined && input.label.trim() !== ""
-          ? input.label.trim()
-          : version.label;
-
-      const isActive = branch.activeVersionId === versionId;
-      let anchorsChanged = false;
-
-      if (branch.kind === "blocks") {
-        const blockVer = version as BlockBranchVersion;
-        const nextBlocks: readonly TopBlock[] =
-          input.blocks !== undefined && input.blocks.length > 0
-            ? structuredClone(input.blocks)
-            : input.text !== undefined
-              ? parseTextToBlocks(input.text, makeBlockId)
-              : blockVer.blocks;
-
-        const live = liveAssignments(branch.scope.blockIds);
-        const source = isActive ? live : savedAssignments(blockVer, live);
-        const assignments = source && mapDraft(source, nextBlocks.length);
-        if (!assignments) return fail(mixedBeats);
-        let updatedVersion: BlockBranchVersion = {
-          ...blockVer,
-          label: nextLabel,
-          blocks: nextBlocks,
-          assignments,
-          updatedAt: now,
-        };
-
-        let nextScope = branch.scope;
-        if (
-          isActive &&
-          (input.blocks !== undefined || input.text !== undefined)
-        ) {
-          const applied = applyBlockSwitch(branch, {
-            ...updatedVersion,
-            // AI text the writer edits here is still that request's.
-            blocks: cloneBlocksWithFreshIds(
-              nextBlocks,
-              makeBlockId,
-              (id) => id,
-            ),
-          });
-          if (applied.isErr()) return fail(applied.error);
-          nextScope = applied.value.nextScope;
-          anchorsChanged = applied.value.anchorsChanged;
-          updatedVersion = {
-            ...updatedVersion,
-            blocks: readLiveBlocks(session).filter((b) =>
-              nextScope.blockIds.includes(b.id),
-            ),
-          };
-        }
-
-        const updatedBranch: PassageBranch = {
-          ...branch,
-          scope: nextScope,
-          versions: branch.versions.map((v) =>
-            v.id === versionId ? updatedVersion : v,
-          ),
-          updatedAt: now,
-        };
-        branchesData = {
-          ...branchesData,
-          branches: branchesData.branches.map((b) =>
-            b.id === branchId ? updatedBranch : b,
-          ),
-        };
-      } else {
-        const inlineVer = version as InlineBranchVersion;
-        const nextInlines: readonly Inline[] =
-          input.inlines !== undefined
-            ? normalizeInlines(input.inlines)
-            : input.text !== undefined
-              ? parseTextToInlines(input.text)
-              : inlineVer.inlines;
-
-        const updatedVersion: InlineBranchVersion = {
-          ...inlineVer,
-          label: nextLabel,
-          inlines: nextInlines,
-          updatedAt: now,
-        };
-
-        let nextScope = branch.scope;
-        if (
-          isActive &&
-          (input.inlines !== undefined || input.text !== undefined)
-        ) {
-          const applied = applyInlineSwitch(branch, updatedVersion);
-          if (applied.isErr()) return fail(applied.error);
-          nextScope = applied.value.nextScope;
-        }
-
-        const updatedBranch: PassageBranch = {
-          ...branch,
-          scope: nextScope,
-          versions: branch.versions.map((v) =>
-            v.id === versionId ? updatedVersion : v,
-          ),
-          updatedAt: now,
-        };
-        branchesData = {
-          ...branchesData,
-          branches: branchesData.branches.map((b) =>
-            b.id === branchId ? updatedBranch : b,
-          ),
-        };
-      }
-
-      emit();
-      return ResultAsync.fromSafePromise(
-        persist(
-          { branches: true, beats: anchorsChanged },
-          command("updateAlternative"),
-        ),
-      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
-    });
-
   const deleteAlternative = (
     branchId: string,
     versionId: string,
@@ -2853,174 +2649,6 @@ function createPassagesController(
         persist({ branches: true }, command("removeBranch")),
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
-
-  /** The words an inline target covers now, or null if they are gone. */
-  const inlineAt = (
-    target: Extract<RewriteTarget, { kind: "inline" }>,
-  ): Inline[] | null => {
-    const block = readLiveBlocks(session).find((b) => b.id === target.blockId);
-    return block && isTextTopBlock(block)
-      ? sliceInlines(block.children, target.startOffset, target.endOffset)
-      : null;
-  };
-
-  const draftAlternative = (
-    wanted: RewriteTarget,
-  ): ResultAsync<AlternativeDraft, PassageError> =>
-    whenReady((): ResultAsync<AlternativeDraft, PassageError> => {
-      const blocked = guardWritable("branches");
-      if (blocked) return fail(blocked);
-      const live = readLiveBlocks(session);
-      const selected = (): AlternativeDraft["target"] | null => {
-        if (wanted.kind !== "selection") return wanted;
-        const sel = readSelectionTarget(session) ?? lastSelection;
-        if (sel?.kind === "inline") {
-          const { blockId, startOffset, endOffset } = sel;
-          return { kind: "inline", blockId, startOffset, endOffset };
-        }
-        const first = live[0]?.id;
-        return sel
-          ? { kind: "blocks", blockIds: sel.blockIds }
-          : first === undefined
-            ? null
-            : { kind: "blocks", blockIds: [first] };
-      };
-      const target = selected();
-      if (target === null)
-        return fail({
-          kind: "empty_target",
-          reason: "Write or select prose before creating an alternative.",
-        });
-      const branch = branchesData.branches.find((b) =>
-        target.kind === "branch"
-          ? b.id === target.branchId
-          : target.kind === "inline"
-            ? b.kind === "inline" &&
-              b.scope.blockId === target.blockId &&
-              b.scope.startOffset === target.startOffset &&
-              b.scope.endOffset === target.endOffset
-            : target.kind === "blocks" &&
-              b.kind === "blocks" &&
-              sameStringArray(b.scope.blockIds, target.blockIds),
-      );
-      if (target.kind === "branch" && !branch)
-        return fail({
-          kind: "not_found",
-          entity: "branch",
-          id: target.branchId,
-        });
-      const now = session.now();
-      const base = {
-        id: "draft",
-        label: nextAlternativeLabel(branch?.versions ?? []),
-        isOriginal: false,
-        source: { kind: "writer" },
-        createdAt: now,
-        updatedAt: now,
-      } as const;
-      if (target.kind === "inline" || branch?.kind === "inline") {
-        const inlines =
-          target.kind === "inline"
-            ? inlineAt(target)
-            : branch?.kind === "inline"
-              ? inlineRun(live, branch)?.inlines
-              : null;
-        if (!inlines || inlinesText(inlines) === "") return fail(spanMissing);
-        return okAsync({
-          target,
-          version: { ...base, inlines: structuredClone(inlines) },
-          ...(target.kind === "inline" ? { quote: inlinesText(inlines) } : {}),
-        });
-      }
-      const ids =
-        target.kind === "blocks"
-          ? target.blockIds
-          : target.kind === "beat"
-            ? live
-                .map((b) => b.id)
-                .filter((id) => beatsData.anchors[id] === target.beatId)
-            : branch?.kind === "blocks"
-              ? branch.scope.blockIds
-              : [];
-      const run = blockRun(live, ids);
-      if (!run || ids.length === 0) return fail(separated);
-      if (run.blocks.some(isGenerating)) return fail(stillGenerating);
-      return okAsync({
-        target,
-        version: {
-          ...base,
-          blocks: structuredClone(run.blocks),
-          assignments: liveAssignments(ids),
-        },
-      });
-    });
-
-  /**
-   * The version a draft became. Its page has it even when the storage then
-   * refused it, so saving the draft again saves that one.
-   */
-  const made = new WeakMap<AlternativeDraft, string>();
-
-  const saveDraft = (
-    draft: AlternativeDraft,
-    input: UpdateAlternativeInput,
-  ): ResultAsync<OfferRewriteResult, PassageError> => {
-    const { target, quote } = draft;
-    const { label, blocks, inlines } = input;
-    const id = made.get(draft);
-    const branch = branchesData.branches.find((b) =>
-      b.versions.some((v) => v.id === id),
-    );
-    if (id !== undefined && branch)
-      return updateAlternative(branch.id, id, {
-        ...input,
-        // The draft's blocks have the IDs of the text it was branched from.
-        ...(blocks !== undefined ? { blocks: copyBlocks(blocks) } : {}),
-      }).map(() => ({
-        branchId: branch.id,
-        versionId: id,
-        originalVersionId: branch.originalVersionId,
-        activeVersionId: branch.activeVersionId,
-        createdBranch: false,
-      }));
-    const versions = (branches: readonly PassageBranch[]) =>
-      branches.flatMap((b) => b.versions.filter((v) => !v.isOriginal));
-    const drafted = versions(branchesData.branches);
-    const written = {
-      onMutation: (state: PassagesState) => {
-        const before = new Set(drafted.map((v) => v.id));
-        const now = versions(state.branches).find((v) => !before.has(v.id));
-        if (now) made.set(draft, now.id);
-      },
-      ...(label !== undefined ? { label } : {}),
-      ...(blocks !== undefined ? { blocks } : {}),
-      ...(inlines !== undefined ? { inlines } : {}),
-    };
-    switch (target.kind) {
-      case "branch":
-        return addAlternative(target.branchId, written);
-      case "beat":
-        return branchBeat(target.beatId, written);
-      case "blocks":
-        return branchBlocks(target.blockIds, written);
-      case "inline": {
-        // Typing before the words moves them: never replace others.
-        const now = inlineAt(target);
-        if (now === null || inlinesText(now) !== quote)
-          return fail({
-            kind: "empty_target",
-            reason:
-              "The passage changed in the text. Copy your version, then branch the passage again.",
-          });
-        return branchInline(
-          target.blockId,
-          target.startOffset,
-          target.endOffset,
-          written,
-        );
-      }
-    }
-  };
 
   const segmentOf = (id: string, text: string): TopBlock => ({
     type: "ai_segment",
@@ -3383,10 +3011,7 @@ function createPassagesController(
     branchBlocks,
     branchInline,
     branchBeat,
-    draftAlternative,
-    saveDraft,
     addAlternative,
-    updateAlternative,
     switchAlternative,
     restoreOriginal,
     deleteAlternative,

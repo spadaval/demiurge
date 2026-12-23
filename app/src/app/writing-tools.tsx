@@ -146,6 +146,8 @@ export function WritingTools({
   ]);
   const staleSelection =
     state.status === "ready" &&
+    // A draft being put in their place changes the words itself.
+    !drafts.some((draft) => draft.applying) &&
     !selectedBeat &&
     !!excerpt &&
     !validWritingSelection(slot, session);
@@ -332,7 +334,9 @@ export function WritingTools({
           </small>
           <WritingComparison
             draft={draft}
-            stale={!writingDraftCurrent(slot, session, draft)}
+            stale={
+              !draft.replaced && !writingDraftCurrent(slot, session, draft)
+            }
           >
             <div className="writing-actions">
               {draft.target && (

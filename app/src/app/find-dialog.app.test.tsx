@@ -501,9 +501,15 @@ test("opening the page already shown adds no duplicate tab or history entry", as
 for (const width of [320, 860, 1400])
   test(`${width}px: labelled touch entry, drawer, keyboard traversal and cancel focus`, async () => {
     const f = await fixture({ width });
-    // The pane's: the sidebar's may be in a closed drawer.
+    // The page's, unless the sidebar stands beside it with its own.
+    const beside = width > 1180;
+    expect(f.view.querySelectorAll(".masthead [aria-label=Find]")).toHaveLength(
+      beside ? 0 : 1,
+    );
     const trigger = button(
-      required(f.view.querySelector<HTMLElement>(".masthead") ?? undefined),
+      required(
+        f.view.querySelector<HTMLElement>(beside ? ".rail" : ".masthead"),
+      ),
       "Find",
     );
     await act(async () => {

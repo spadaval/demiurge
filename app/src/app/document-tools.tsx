@@ -333,7 +333,12 @@ function WhenVersions({
   children: ReactNode;
 }) {
   const state = useStore(getPassagesController(session).state);
-  return open || hiddenVersions(state) ? children : null;
+  return open ||
+    hiddenVersions(state) ||
+    // What can be done about those is in there.
+    state.unreadable?.branches !== undefined
+    ? children
+    : null;
 }
 
 function Review({ session }: { session: DocumentSession }) {

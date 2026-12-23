@@ -28,8 +28,6 @@ export type PassageTransition =
       }[];
       readonly beforeAssignments?: readonly (string | null)[];
       readonly afterAssignments?: readonly (string | null)[];
-      readonly beforeLabel?: string;
-      readonly afterLabel?: string;
       readonly beforeScope: unknown;
       readonly afterScope: unknown;
     }

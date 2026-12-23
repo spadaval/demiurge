@@ -1,0 +1,892 @@
+/**
+ * A scene's beats in the running app: writing and arranging them, drafting
+ * their text, stepping between drafts, and beats read off text that has none.
+ */
+import { afterEach, expect, test } from "bun:test";
+import { act } from "react";
+import { createMemoryStorage } from "~/storage/memory";
+import type { StorageAdapter } from "~/storage/types";
+import { executeStoryCommand } from "~/story/store";
+import { pickMenu } from "~/test/menu";
+import {
+  answer,
+  DOC,
+  openWritingPage,
+  paragraph,
+  slowAnswer,
+  type WritingPage,
+} from "~/test/writing-page";
+import { readBeats } from "./beat-suggestions";
+import { beatHere } from "./beats";
+import { beatsAnnotationId, PASSAGE_BEATS_KIND } from "./passages-model";
+
+const TEXT = [
+  paragraph("p1", "Mara crossed the flats."),
+  paragraph("p2", "Night fell."),
+];
+const BLANK = [paragraph("p0", "")];
+
+const pages: WritingPage[] = [];
+afterEach(async () => {
+  for (const page of pages.splice(0)) await page.close();
+});
+type Plan = readonly (readonly [name: string, blocks?: readonly string[]])[];
+/** A page with these beats, on these paragraphs. */
+async function open(
+  options: Parameters<typeof openWritingPage>[0] = {},
+  plan: Plan = [],
+) {
+  const page = await openWritingPage({
+    ...(options.storage ? {} : { content: TEXT }),
+    ...options,
+  });
+  pages.push(page);
+  await act(async () => {
+    for (const [name, blocks] of plan)
+      (await page.controller.createBeat({ name }, blocks))._unsafeUnwrap();
+  });
+  const cards = () => [
+    ...page.view.querySelectorAll<HTMLElement>(".beat[role=group]"),
+  ];
+  const card = (name: string) => {
+    const found = cards().find((c) => c.getAttribute("aria-label") === name);
+    if (!found)
+      throw new Error(
+        `No beat ${name} among ${cards().map((c) => c.getAttribute("aria-label"))}`,
+      );
+    return found;
+  };
+  return {
+    ...page,
+    card,
+    /** Each beat's sentence, in the order of the page. */
+    names: () => cards().map((c) => c.getAttribute("aria-label")),
+    name: (beat: string) =>
+      card(beat).querySelector<HTMLTextAreaElement>(".beat-name"),
+    /** The sentence with the caret in it. */
+    here: () => {
+      const at = document.activeElement;
+      return at instanceof HTMLTextAreaElement && at.matches(".beat-name")
+        ? at
+        : null;
+    },
+    beat: (name: string) => {
+      const found = page.controller.state
+        .get()
+        .beats.find((b) => b.name === name);
+      if (!found) throw new Error(`${name} isn't saved`);
+      return found;
+    },
+    /** The beat each block of the page belongs to, by its sentence. */
+    owners: () => {
+      const { liveBlocks, anchors, beats } = page.controller.state.get();
+      return liveBlocks.map(
+        ({ id }) => beats.find((b) => b.id === anchors[id])?.name ?? null,
+      );
+    },
+    idle: () =>
+      page.until(
+        () => !page.services.documentWork.busy(new Set([DOC])),
+        "the work to end",
+      ),
+  };
+}
+const THREE: Plan = [
+  ["She crosses", ["p1"]],
+  ["She waits"],
+  ["It ends", ["p2"]],
+];
+
+// ------------------------------------------------------------------ Drafting
+
+test("drafting an unwritten beat streams into its place, and the text it puts there is the beat's", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.sent.length === 1, "the request");
+  // The plan tells the model what this beat is and what not to give away.
+  expect(p.sent[0]).toContain("The beat:\nShe waits");
+  expect(p.sent[0]).toContain("What happens before it:\n- She crosses");
+  expect(p.sent[0]).toMatch(/Don’t write any of it[^\n]*\n- It ends/);
+
+  await slow.send("The reeds were still.\n\nNothing");
+  await p.until(
+    () => p.query("[data-ghost] p + p")?.textContent === "Nothing",
+    "the words as they arrive",
+  );
+  expect(p.card("She waits").textContent).toContain("Drafting… 5 words");
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  // One at a time.
+  expect(
+    p.button("Redraft", p.card("It ends")).getAttribute("aria-disabled"),
+  ).toBe("true");
+  await slow.send(" moved.");
+  await slow.end();
+  await p.until(() => p.text().length === 3, "the draft");
+  await p.idle();
+
+  expect(p.text()[1]).toContain("The reeds were still.");
+  expect(p.session().editor.children[1]).toMatchObject({
+    type: "ai_segment",
+    status: "ready",
+  });
+  expect(p.owners()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.query("[data-ghost]")).toBeNull();
+  expect(p.services.documentWork.pending()).toBe(false);
+  // Saved, with the request it came from.
+  const stored = (await p.storage.documents.load(DOC))._unsafeUnwrap();
+  expect(JSON.stringify(stored.content)).toContain("Nothing moved.");
+  const records = (
+    await p.storage.annotations.listForDocument(DOC)
+  )._unsafeUnwrap();
+  expect(records.some((r) => r.kind === "ai_provenance")).toBe(true);
+});
+
+test("a first beat's draft opens an empty scene, over its blank line", async () => {
+  const p = await open({ content: BLANK }, [["She crosses"], ["It ends"]]);
+  p.replies.push(answer("Night fell."), answer("Mara set out."));
+  // The later one first: the other's text still goes before it.
+  await p.click("Draft", p.card("It ends"));
+  await p.until(() => p.text().includes("Night fell."), "the ending");
+  await p.idle();
+  await p.click("Draft", p.card("She crosses"));
+  await p.until(() => p.text().length === 2, "the opening");
+  await p.idle();
+  expect(p.text()).toEqual(["Mara set out.", "Night fell."]);
+  expect(p.owners()).toEqual(["She crosses", "It ends"]);
+  expect(p.sent[1]).toContain("It opens the scene");
+});
+
+test("a redraft takes the text's place, and the arrows step between every draft", async () => {
+  const p = await open({}, THREE);
+  const drafts = () =>
+    p.query(".beat-drafts > span", p.card("It ends"))?.textContent;
+  expect(drafts()).toBeUndefined();
+  for (const [i, text] of ["The dark came down.", "It was night."].entries()) {
+    p.replies.push(answer(text));
+    await p.click("Redraft", p.card("It ends"));
+    await p.until(() => p.text()[1] === text, text);
+    await p.idle();
+    expect(drafts()).toBe(`${i + 2} of ${i + 2}`);
+    expect(p.owners()).toEqual(["She crosses", "It ends"]);
+  }
+  expect(p.sent[0]).toContain("The current draft:\nNight fell.");
+  expect(p.sent[1]).toContain("The current draft:\nThe dark came down.");
+  // The margin steps through them, so nothing else needs to list them.
+  expect(p.buttons()).not.toContain("Earlier versions");
+
+  const step = (name: string) => p.click(name, p.card("It ends"));
+  expect(p.button("Next draft").getAttribute("aria-disabled")).toBe("true");
+  await step("Next draft");
+  expect(drafts()).toBe("3 of 3");
+  await step("Previous draft");
+  await p.until(() => p.text()[1] === "The dark came down.", "the second");
+  await step("Previous draft");
+  await p.until(() => p.text()[1] === "Night fell.", "the writer's own");
+  expect(drafts()).toBe("1 of 3");
+  expect(p.button("Previous draft").getAttribute("aria-disabled")).toBe("true");
+  await step("Next draft");
+  await p.until(
+    () => p.text()[1] === "The dark came down.",
+    "the second again",
+  );
+  // The page's own Undo steps back too.
+  await act(async () => p.session().editor.undo());
+  await p.until(() => drafts() === "1 of 3", "the undo");
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+});
+
+test("an accepted draft stays the beat's, and the notice says the others are beside it", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("The dark came down.\n\nIt was cold."));
+  await p.click("Redraft", p.card("It ends"));
+  await p.until(
+    () => p.query("section[data-ai-segment]") !== null,
+    "the draft",
+  );
+  await p.idle();
+  await pickMenu(p.view, "Actions for It ends", "Accept the AI text");
+  await p.until(() => p.text().length === 3, "ordinary paragraphs");
+  expect(p.view.textContent).toContain(
+    "Accepted. The other version is beside the beat.",
+  );
+  expect(p.owners()).toEqual(["She crosses", "It ends", "It ends"]);
+  expect(p.buttons()).not.toContain("Earlier versions");
+  await p.click("Previous draft");
+  await p.until(() => p.text()[1] === "Night fell.", "the writer's own");
+  expect(p.text()).toHaveLength(2);
+});
+
+test("a note is in the request, is kept for the next try when it fails, and goes once it is used", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("It ends")?.focus());
+  const note = () =>
+    p.query<HTMLTextAreaElement>(".beat-note", p.card("It ends"));
+  // Nothing to ask with nothing in it.
+  await p.press(note(), "Enter");
+  await act(async () => note()?.focus());
+  await p.type(note(), "Colder, and no moon");
+  await p.press(note(), "Enter", { isComposing: true });
+  await p.press(note(), "Enter", { shiftKey: true });
+  expect(p.sent).toEqual([]);
+
+  await p.press(note(), "Enter");
+  await p.until(() => p.query(".beat .beat-problem") !== null, "the refusal");
+  await p.idle();
+  expect(p.sent[0]).toContain(
+    "What the new draft must do differently:\nColder, and no moon",
+  );
+  expect(note()?.value).toBe("Colder, and no moon");
+  p.replies.push(answer("Black night fell."));
+  await p.click("Try again", p.card("It ends"));
+  await p.until(() => p.text()[1] === "Black night fell.", "the draft");
+  await p.idle();
+  expect(p.sent[1]).toBe(p.sent[0] ?? "");
+  expect(note()?.value).toBe("");
+  expect(p.services.documentWork.pending()).toBe(false);
+});
+
+for (const end of ["failed", "stopped"] as const)
+  test(`a draft that ${end} leaves the text as it was, and Try again works`, async () => {
+    const p = await open({}, THREE);
+    const slow = slowAnswer();
+    p.replies.push(
+      end === "failed"
+        ? async () => new Response("Overloaded", { status: 503 })
+        : slow.reply,
+    );
+    const before = JSON.stringify(p.session().editor.children);
+    await p.click("Redraft", p.card("It ends"));
+    if (end === "stopped") {
+      await p.until(() => p.sent.length === 1, "the request");
+      await slow.send("Half a");
+      await p.click("Stop", p.card("It ends"));
+      expect(slow.stopped()).toBe(true);
+    }
+    await p.until(() => p.query(".beat .beat-problem") !== null, "the reason");
+    await p.idle();
+    expect(JSON.stringify(p.session().editor.children)).toBe(before);
+    expect(p.controller.state.get().branches).toEqual([]);
+
+    p.replies.push(answer("The dark came down."));
+    await p.click("Try again", p.card("It ends"));
+    await p.until(() => p.text()[1] === "The dark came down.", "the draft");
+    await p.idle();
+    expect(p.query(".beat .beat-problem")).toBeNull();
+    expect(p.services.documentWork.pending()).toBe(false);
+  });
+
+test("a draft the storage refused is in the page once, and Try again saves it without asking the model", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(async () => {
+    p.refuse(true);
+    return answer("The reeds were still.")();
+  });
+  await p.click("Draft", p.card("She waits"));
+  await p.until(() => p.query(".beat .beat-problem") !== null, "the refusal");
+  expect(p.text()).toHaveLength(3);
+  p.refuse(false);
+  await p.click("Try again", p.card("She waits"));
+  await p.until(() => p.query(".beat .beat-problem") === null, "the save");
+  await p.idle();
+  expect(p.sent).toHaveLength(1);
+  expect(p.text()).toHaveLength(3);
+  expect(p.owners()).toEqual(["She crosses", "She waits", "It ends"]);
+  const stored = (await p.storage.documents.load(DOC))._unsafeUnwrap();
+  expect(JSON.stringify(stored.content)).toContain("The reeds were still.");
+});
+
+test("a draft whose beat's text changed meanwhile stays out of it, and is shown to copy", async () => {
+  const p = await open({}, THREE);
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await p.click("Redraft", p.card("It ends"));
+  await p.until(() => p.sent.length === 1, "the request");
+  await act(async () =>
+    p.session().editor.tf.insertText("Then ", {
+      at: { path: [1, 0], offset: 0 },
+    }),
+  );
+  await slow.send("The dark came down.");
+  await slow.end();
+  await p.until(() => p.query(".beat-kept") !== null, "the draft kept aside");
+  await p.idle();
+  expect(p.text()[1]).toBe("Then Night fell.");
+  expect(p.query(".beat-kept")?.textContent).toBe("The dark came down.");
+  await p.click("Dismiss", p.card("It ends"));
+  expect(p.query(".beat-kept")).toBeNull();
+  expect(p.services.documentWork.pending()).toBe(false);
+});
+
+test("drafting every unwritten beat goes in order, and stops at the first that fails", async () => {
+  const p = await open({}, [
+    ["She crosses", ["p1"]],
+    ["She waits"],
+    ["A light"],
+    ["It ends"],
+  ]);
+  p.replies.push(
+    answer("The reeds were still."),
+    async () => new Response("Overloaded", { status: 503 }),
+  );
+  await p.click("Draft 3 unwritten beats");
+  await p.until(() => p.query(".beat .beat-problem") !== null, "the failure");
+  await p.idle();
+  expect(p.sent.map((s) => /The beat:\n(.*)/.exec(s)?.[1])).toEqual([
+    "She waits",
+    "A light",
+  ]);
+  expect(p.query(".beat-problem", p.card("A light"))).not.toBeNull();
+  // After the last of the text, which no beat owns.
+  expect(p.owners()).toEqual(["She crosses", null, "She waits"]);
+
+  // Pressed again, it goes on from there.
+  p.replies.push(answer("A lamp moved."), answer("Then none."));
+  await p.click("Draft 2 unwritten beats");
+  await p.until(() => p.text().includes("Then none."), "the rest");
+  await p.idle();
+  expect(p.query(".beat .beat-problem")).toBeNull();
+  expect(p.owners().filter(Boolean)).toEqual([
+    "She crosses",
+    "She waits",
+    "A light",
+    "It ends",
+  ]);
+});
+
+// ------------------------------------------------------- Plan and text apart
+
+const stale = (p: { card: (name: string) => HTMLElement }, name: string) =>
+  p.card(name).textContent?.includes("The text may not match this now.");
+
+test("changing or moving a beat with text says the text may not match, until the writer says it does", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("It ends")?.focus());
+  await p.type(p.name("It ends"), "It ends badly");
+  await act(async () => p.here()?.blur());
+  await p.until(() => stale(p, "It ends badly") === true, "the warning");
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  await p.click("It’s fine", p.card("It ends badly"));
+  await p.until(() => stale(p, "It ends badly") === false, "it to go");
+  expect(p.beat("It ends badly").outdated).toBeUndefined();
+
+  // One with nothing written has nothing to go out of date.
+  await act(async () => p.name("She waits")?.focus());
+  await p.type(p.name("She waits"), "She sleeps");
+  await act(async () => p.here()?.blur());
+  await p.until(() => p.beat("She sleeps") !== undefined, "the change");
+  expect(p.beat("She sleeps").outdated).toBeUndefined();
+
+  // A visit that changes nothing says nothing.
+  await act(async () => p.name("She crosses")?.focus());
+  await act(async () => p.here()?.blur());
+  await pickMenu(p.view, "Actions for She crosses", "Move down");
+  await p.until(() => stale(p, "She crosses") === true, "the move's warning");
+
+  // A new draft is written to the plan as it is.
+  p.replies.push(answer("She had crossed."));
+  await p.click("Redraft", p.card("She crosses"));
+  await p.until(() => p.text()[0] === "She had crossed.", "the draft");
+  await p.idle();
+  await p.until(() => stale(p, "She crosses") === false, "the warning to go");
+});
+
+test("text in another order than its beats is said, and moved on request", async () => {
+  const p = await open({}, [
+    ["It ends", ["p2"]],
+    ["She crosses", ["p1"]],
+  ]);
+  expect(p.query(".beats-order")?.textContent).toContain(
+    "The text isn’t in the order of the beats.",
+  );
+  await p.click("Move the text to match");
+  await p.until(() => p.query(".beats-order") === null, "the order");
+  expect(p.text()).toEqual(["Night fell.", "Mara crossed the flats."]);
+  await act(async () => p.session().editor.undo());
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+});
+
+// ------------------------------------------------------------- With the keys
+
+test("a plan is typed line after line: Enter saves a beat and opens the next, Escape leaves off", async () => {
+  const p = await open({ content: BLANK });
+  await p.click("+ Add a beat");
+  await p.until(() => p.here() !== null, "the caret in a new beat");
+  await p.type(p.here(), "She crosses\nthe flats");
+  expect(p.here()?.value).toBe("She crosses the flats");
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "the next");
+  await p.type(p.here(), "It ends");
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "a third");
+  await p.press(p.here(), "Escape");
+  expect(p.names()).toEqual(["She crosses the flats", "It ends"]);
+  expect(p.services.documentWork.pending()).toBe(false);
+
+  // From one that is there, the new one comes after it.
+  await act(async () => p.name("She crosses the flats")?.focus());
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "one between");
+  await p.type(p.here(), "She waits");
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.here()?.value === "", "one more");
+  // Backspace on an empty one drops it and goes back to the one before.
+  await p.press(p.here(), "Backspace");
+  await p.until(() => p.here()?.value === "She waits", "the one before");
+  expect(p.names()).toEqual(["She crosses the flats", "She waits", "It ends"]);
+  expect(p.controller.state.get().beats.map((b) => b.name)).toEqual([
+    "She crosses the flats",
+    "She waits",
+    "It ends",
+  ]);
+});
+
+test("Enter that ends a word being composed does nothing else", async () => {
+  const p = await open({ content: BLANK });
+  await p.click("+ Add a beat");
+  await p.until(() => p.here() !== null, "a new beat");
+  await p.type(p.here(), "彼女は渡る");
+  await p.press(p.here(), "Enter", { isComposing: true });
+  await p.press(p.here(), "Escape", { isComposing: true });
+  expect(p.here()?.value).toBe("彼女は渡る");
+  expect(p.controller.state.get().beats).toEqual([]);
+  await p.press(p.here(), "Enter");
+  await p.until(() => p.controller.state.get().beats.length === 1, "the beat");
+});
+
+test("Ctrl+Enter drafts the beat, saving a new or changed one first", async () => {
+  const p = await open({}, THREE);
+  p.replies.push(answer("She slept."), answer("A bell rang."));
+  await act(async () => p.name("She waits")?.focus());
+  await p.type(p.here(), "She sleeps");
+  await p.press(p.here(), "Enter", { ctrlKey: true });
+  await p.until(() => p.text()[1] === "She slept.", "the draft");
+  await p.idle();
+  expect(p.sent[0]).toContain("The beat:\nShe sleeps");
+
+  await p.click("+ Add a beat");
+  await p.until(() => p.here()?.value === "", "a new beat");
+  await p.type(p.here(), "A bell");
+  await p.press(p.here(), "Enter", { metaKey: true });
+  await p.until(() => p.text().at(-1) === "A bell rang.", "its draft");
+  await p.idle();
+  expect(p.owners()).toEqual([
+    "She crosses",
+    "She sleeps",
+    "It ends",
+    "A bell",
+  ]);
+});
+
+test("Escape puts a changed beat back, and Alt with an arrow moves it with its text", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("It ends")?.focus());
+  await p.type(p.here(), "It ends badly");
+  await p.press(p.here(), "Escape");
+  expect(p.name("It ends")?.value).toBe("It ends");
+  expect(document.activeElement).not.toBe(p.name("It ends"));
+  expect(p.beat("It ends").outdated).toBeUndefined();
+
+  await act(async () => p.name("It ends")?.focus());
+  for (const names of [
+    ["She crosses", "It ends", "She waits"],
+    ["It ends", "She crosses", "She waits"],
+  ]) {
+    await p.press(p.name("It ends"), "ArrowUp", { altKey: true });
+    await p.until(() => p.names().join() === names.join(), names.join());
+  }
+  await p.until(() => p.text()[0] === "Night fell.", "its text");
+  await p.until(() => p.here()?.value === "It ends", "the caret with it");
+  await p.press(p.here(), "ArrowDown", { altKey: true });
+  await p.until(() => p.names()[1] === "It ends", "it back down");
+  await p.until(() => p.text()[1] === "Night fell.", "its text");
+});
+
+test("a removed beat keeps its text, and Undo puts it back in its place on it", async () => {
+  const p = await open({}, THREE);
+  const before = p.controller.state.get();
+  await pickMenu(
+    p.view,
+    "Actions for She crosses",
+    "Remove the beat, keep its text",
+  );
+  await p.until(() => p.query(".beats-notice") !== null, "the notice");
+  expect(p.names()).toEqual(["She waits", "It ends"]);
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  await p.click("Undo", p.query(".beats-notice") ?? undefined);
+  await p.until(() => p.names().length === 3, "the beat");
+  expect(p.controller.state.get().beats).toEqual(before.beats);
+  expect(p.controller.state.get().anchors).toEqual(before.anchors);
+  expect(p.query(".beats-notice")).toBeNull();
+});
+
+test("typing where an unwritten beat's text goes makes it the beat's", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.query("[data-ghost]")?.click());
+  await p.until(() => p.text().length === 3, "a line for it");
+  await act(async () => p.session().editor.tf.insertText("The reeds."));
+  await p.until(() => p.query("[data-ghost]") === null, "it to be written");
+  expect(p.text()[1]).toBe("The reeds.");
+  expect(p.owners()).toEqual(["She crosses", "She waits", "It ends"]);
+});
+
+// ------------------------------------------------------------------- Storage
+
+for (const change of [false, true])
+  test(`a ${change ? "change to a beat" : "new beat"} the storage refused says so, and is saved once by the next try`, async () => {
+    const p = await open({}, change ? THREE : [["She crosses", ["p1"]]]);
+    if (change) await act(async () => p.name("It ends")?.focus());
+    else {
+      await p.click("+ Add a beat");
+      await p.until(() => p.here() !== null, "a new beat");
+    }
+    await p.type(p.here(), "The bells ring");
+    p.refuse(true);
+    await act(async () => p.here()?.blur());
+    await p.until(
+      () => p.query(".beat-problem", p.card("The bells ring")) !== null,
+      "the refusal",
+    );
+    expect(p.services.documentWork.pending()).toBe(true);
+    // What was typed is still there to be changed.
+    await act(async () => p.name("The bells ring")?.focus());
+    await p.type(p.here(), "The bells stop");
+    p.refuse(false);
+    await act(async () => p.here()?.blur());
+    await p.until(() => !p.services.documentWork.pending(), "the save");
+    expect(p.query(".beat-problem")).toBeNull();
+    expect(p.names()).toEqual(
+      change
+        ? ["She crosses", "She waits", "The bells stop"]
+        : ["She crosses", "The bells stop"],
+    );
+    const stored = (
+      await p.storage.annotations.load(beatsAnnotationId(DOC))
+    )._unsafeUnwrap();
+    expect(JSON.stringify(stored).match(/The bells/g)).toHaveLength(1);
+    expect(JSON.stringify(stored)).toContain("The bells stop");
+  });
+
+test("a beat being written outlasts Escape in the text and leaving the page", async () => {
+  const p = await open({}, THREE);
+  await act(async () => p.name("It ends")?.focus());
+  await p.type(p.here(), "It ends badly");
+  await p.press(p.query(".prose"), "Escape");
+  expect(p.name("It ends badly")?.value).toBe("It ends badly");
+  await act(async () => p.services.pageView.show("text"));
+  expect(p.query(".beats")).toBeNull();
+  await act(async () => p.services.pageView.show("beats"));
+  expect(p.name("It ends badly")?.value).toBe("It ends badly");
+});
+
+test("stored beats that can't be read are said to be, and go only when the writer says so", async () => {
+  const storage = createMemoryStorage();
+  (
+    await storage.documents.save({
+      id: DOC,
+      title: "The Mill",
+      content: TEXT,
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  (
+    await storage.annotations.save({
+      id: beatsAnnotationId(DOC),
+      documentId: DOC,
+      kind: PASSAGE_BEATS_KIND,
+      data: { version: 1, beats: "?" },
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  const p = await open({ storage });
+  const said = () => p.query(".beats-head .beat-problem")?.textContent;
+  expect(said()).toContain("could not be read");
+  expect(said()).toContain("The text is safe.");
+  expect(p.text()).toEqual(["Mara crossed the flats.", "Night fell."]);
+  await p.click("Discard what can’t be read");
+  await p.until(() => said() === undefined, "the notice to go");
+  await act(async () => {
+    (await p.controller.createBeat({ name: "She crosses" }))._unsafeUnwrap();
+  });
+  expect(p.names()).toEqual(["She crosses"]);
+});
+
+// --------------------------------------------------------- Beats off the text
+
+test("the model's list is read however it is numbered, and never past the text", () => {
+  const ids = ["a", "b", "c", "d"];
+  expect(readBeats("1: She crosses.\n3: Night falls.", ids)).toEqual([
+    { name: "She crosses.", blocks: ["a", "b"] },
+    { name: "Night falls.", blocks: ["c", "d"] },
+  ]);
+  // What comes before the first is part of it; order and repeats are ours.
+  expect(
+    readBeats(
+      "Here are the beats:\n- [4] She sleeps.\n**2.** She crosses.\n2: Again.\n9: Nowhere.\n0: None.",
+      ids,
+    ),
+  ).toEqual([
+    { name: "She crosses.", blocks: ["a", "b", "c"] },
+    { name: "She sleeps.", blocks: ["d"] },
+  ]);
+  expect(readBeats("I can’t do that.", ids)).toEqual([]);
+});
+
+test("suggested beats are only shown until Keep, which puts each on its paragraphs", async () => {
+  const p = await open({
+    content: [
+      paragraph("p1", "Mara crossed the flats."),
+      paragraph("gap", ""),
+      paragraph("p2", "The reeds were still."),
+      paragraph("p3", "Night fell."),
+    ],
+  });
+  p.replies.push(answer("1: She crosses.\n3: It ends."));
+  await p.click("Suggest beats");
+  await p.until(() => p.query(".beat-suggested") !== null, "the suggestions");
+  // Numbered without the blank line.
+  expect(p.sent[0]).toContain("[2] The reeds were still.\n\n[3] Night fell.");
+  const shown = () =>
+    [...p.view.querySelectorAll(".beat-suggested")].map((b) => b.textContent);
+  expect(shown()).toEqual(["She crosses.", "It ends."]);
+  expect(p.controller.state.get().beats).toEqual([]);
+  expect(p.services.documentWork.pending()).toBe(true);
+
+  await p.click("Discard");
+  expect(shown()).toEqual([]);
+  expect(p.controller.state.get().beats).toEqual([]);
+  expect(p.services.documentWork.pending()).toBe(false);
+
+  p.replies.push(answer("1: She crosses.\n3: It ends."));
+  await p.click("Suggest beats");
+  await p.until(() => shown().length === 2, "them again");
+  await p.click("Keep");
+  await p.until(() => p.names().length === 2, "the beats");
+  expect(shown()).toEqual([]);
+  expect(p.owners()).toEqual([
+    "She crosses.",
+    null,
+    "She crosses.",
+    "It ends.",
+  ]);
+  expect(p.buttons()).not.toContain("Suggest beats");
+  expect(p.text()).toHaveLength(4);
+});
+
+test("a reading that fails, says nothing or is stopped leaves no beats", async () => {
+  const p = await open();
+  const problem = () => p.query(".beats-head .beat-problem")?.textContent;
+  await p.click("Suggest beats");
+  await p.until(() => problem() !== undefined, "the failure");
+  await p.click("Dismiss");
+  p.replies.push(answer("It is a lovely scene."));
+  await p.click("Suggest beats");
+  await p.until(
+    () => problem()?.includes("had no beats in it") === true,
+    "the empty answer",
+  );
+  await p.click("Dismiss");
+  const slow = slowAnswer();
+  p.replies.push(slow.reply);
+  await p.click("Suggest beats");
+  await p.until(() => p.sent.length === 3, "the request");
+  await p.click("Stop");
+  await p.until(() => p.buttons().includes("Suggest beats"), "the offer again");
+  expect(slow.stopped()).toBe(true);
+  expect(problem()).toBeUndefined();
+  expect(p.controller.state.get().beats).toEqual([]);
+});
+
+test("a beat started at a paragraph takes the text as far as the next beat, and its place in the order", async () => {
+  const five = ["a", "b", "c", "d", "e"].map((id) => paragraph(id, id));
+  const p = await open({ content: five }, [
+    ["First", ["a", "b"]],
+    ["Unwritten"],
+    ["Last", ["e"]],
+  ]);
+  const at = (id: string) => beatHere(p.controller.state.get(), id);
+  const { id: last } = p.beat("Last");
+  // Free text up to the next beat, and the end of a beat that is split.
+  expect(at("c")).toEqual({ before: last, blocks: ["c", "d"] });
+  expect(at("d")).toEqual({ before: last, blocks: ["d"] });
+  expect(at("b")).toEqual({
+    before: p.beat("Unwritten").id,
+    blocks: ["b"],
+  });
+  expect(at("gone")).toBeNull();
+
+  // Under the pointer it is offered, except where a beat starts already.
+  const over = (id: string) =>
+    act(async () => {
+      p.query(`.prose [data-block-id="${id}"]`)?.dispatchEvent(
+        new PointerEvent("pointerover", {
+          bubbles: true,
+          pointerType: "mouse",
+        }),
+      );
+    });
+  await over("a");
+  expect(p.query(".beat-here")).toBeNull();
+  await over("b");
+  await p.click("+ Beat here");
+  await p.until(() => p.here()?.value === "", "a new beat");
+  await p.type(p.here(), "Second");
+  await act(async () => p.here()?.blur());
+  await p.until(() => p.controller.state.get().beats.length === 4, "it");
+  expect(p.names()).toEqual(["First", "Second", "Unwritten", "Last"]);
+  expect(p.owners()).toEqual(["First", "Second", null, null, "Last"]);
+
+  // The keyboard's way: the selection's toolbar.
+  await act(async () =>
+    p.session().editor.tf.select({
+      anchor: { path: [2, 0], offset: 0 },
+      focus: { path: [2, 0], offset: 1 },
+    }),
+  );
+  await p.click("Beat", p.query(".selection-toolbar") ?? undefined);
+  await p.until(() => p.here()?.value === "", "another");
+  await p.type(p.here(), "Third");
+  await act(async () => p.here()?.blur());
+  await p.until(() => p.controller.state.get().beats.length === 5, "it too");
+  expect(p.names()).toEqual(["First", "Second", "Unwritten", "Third", "Last"]);
+  expect(p.owners()).toEqual(["First", "Second", "Third", "Third", "Last"]);
+  expect(p.query(".beats-order")).toBeNull();
+});
+
+// ------------------------------------------------------------------ The page
+
+test("what the page shows is chosen in the bar and kept for the world", async () => {
+  const storage = createMemoryStorage();
+  const data = new Map<string, string>();
+  const first = await open({ storage: await seeded(storage), data }, THREE);
+  const show = (p: WritingPage, name: string) =>
+    act(async () =>
+      [...p.view.querySelectorAll<HTMLElement>('[aria-label="Show"] label')]
+        .find((l) => l.textContent === name)
+        ?.click(),
+    );
+  const shows = (p: WritingPage) => p.query(".sheet")?.dataset.view;
+  expect(shows(first)).toBe("both");
+  await show(first, "Text");
+  expect(shows(first)).toBe("text");
+  expect(first.query(".beats")).toBeNull();
+  await show(first, "Beats");
+  expect(first.names()).toHaveLength(3);
+  // Alone they are a list, with no places kept in the text.
+  expect(first.query("[data-ghost]")).toBeNull();
+  await first.close();
+  pages.splice(0);
+
+  const again = await open({ storage, data });
+  expect(shows(again)).toBe("beats");
+  // Something else stored there is no reason to show nothing.
+  data.set("worldcrafter:w1:page-view", "sideways");
+  await again.close();
+  pages.splice(0);
+  expect(shows(await open({ storage, data }))).toBe("both");
+});
+
+async function seeded(
+  storage: StorageAdapter,
+  article = false,
+): Promise<StorageAdapter> {
+  (
+    await storage.documents.save({
+      id: DOC,
+      title: "The Mill",
+      content: TEXT,
+      updatedAt: 1,
+    })
+  )._unsafeUnwrap();
+  (
+    await executeStoryCommand(storage, {
+      type: "addActor",
+      id: "mara",
+      name: "Mara",
+      kind: "person",
+      notes: "",
+    })
+  )._unsafeUnwrap();
+  (
+    await executeStoryCommand(storage, {
+      type: "setArticleMetadata",
+      ref: { kind: "actor", id: "mara" },
+      aliases: [],
+      tags: [],
+      status: "draft",
+      summary: "A salt carrier.",
+    })
+  )._unsafeUnwrap();
+  if (article)
+    (
+      await executeStoryCommand(storage, {
+        type: "setArticleDocument",
+        ref: { kind: "actor", id: "mara" },
+        documentId: DOC,
+      })
+    )._unsafeUnwrap();
+  return storage;
+}
+
+test("a name in the text opens its article beside it, and not with the text alone", async () => {
+  const p = await open({ storage: await seeded(createMemoryStorage()) });
+  const name = () => p.query("[data-entry]");
+  await p.until(() => name() !== null, "the name to be marked");
+  expect(name()?.textContent).toBe("Mara");
+  await act(async () => name()?.click());
+  await p.until(() => p.query(".reference") !== null, "the article");
+  expect(p.query(".reference")?.getAttribute("aria-label")).toBe("Mara");
+  expect(p.query(".reference")?.textContent).toContain("A salt carrier.");
+  expect(p.query<HTMLAnchorElement>(".reference h2 a")?.href).toContain(
+    "actor",
+  );
+  await p.press(document.body, "Escape");
+  expect(p.query(".document-dock")?.hidden).toBe(true);
+
+  await act(async () => p.services.pageView.show("text"));
+  await act(async () => name()?.click());
+  expect(p.query(".document-dock")?.hidden).toBe(true);
+});
+
+test("a tab that can only read shows the beats, with nothing to change them by", async () => {
+  const storage = await seeded(createMemoryStorage());
+  const writer = await open({ storage }, THREE);
+  await act(async () => {
+    (
+      await writer.controller.updateBeat(writer.beat("It ends").id, {
+        outdated: true,
+      })
+    )._unsafeUnwrap();
+  });
+  await writer.close();
+  pages.splice(0);
+
+  const p = await open({ storage, readOnly: true });
+  expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.buttons(p.query(".beats") ?? undefined)).toEqual([
+    "Not written yet.",
+  ]);
+  expect(stale(p, "It ends")).toBe(true);
+  for (const field of p.view.querySelectorAll<HTMLTextAreaElement>(
+    ".beats textarea",
+  ))
+    expect(field.readOnly).toBe(true);
+  // The keys change nothing either.
+  await act(async () => p.name("It ends")?.focus());
+  await p.press(p.here(), "ArrowUp", { altKey: true });
+  await p.press(p.here(), "Enter", { ctrlKey: true });
+  await p.press(p.here(), "Enter");
+  expect(p.names()).toEqual(["She crosses", "She waits", "It ends"]);
+  expect(p.sent).toEqual([]);
+  expect(p.services.documentWork.pending()).toBe(false);
+});
+
+test("an article has no beats, and no switch to show them", async () => {
+  const p = await open({
+    storage: await seeded(createMemoryStorage(), true),
+    path: "/world?at=actor:mara",
+  });
+  expect(p.query(".beats")).toBeNull();
+  expect(p.query('.document-toolbar [aria-label="Show"]')).toBeNull();
+});

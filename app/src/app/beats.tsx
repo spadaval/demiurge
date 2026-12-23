@@ -130,11 +130,13 @@ export function Beats({
   // would push the line just tapped away from the finger.
   const active = focused ?? (beside ? caretBeat : null);
 
-  const items: Item[] = state.beats.map((beat) => ({
-    kind: "beat",
-    id: beat.id,
-    beat,
-  }));
+  // One whose save was refused is among the beats already, and still being
+  // written: what was typed and why it isn't saved stay with it.
+  const items: Item[] = state.beats.map((beat) =>
+    beat.id === adding?.draft.id
+      ? { kind: "new", id: beat.id }
+      : { kind: "beat", id: beat.id, beat },
+  );
   if (adding && !state.beats.some((b) => b.id === adding.draft.id)) {
     const at = state.beats.findIndex((b) => b.id === adding.before);
     items.splice(at === -1 ? items.length : at, 0, {
@@ -499,7 +501,7 @@ export function Beats({
 
   const keys =
     (item: Item) => async (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing) return;
+      if (readOnly || event.nativeEvent.isComposing) return;
       const { key } = event;
       if (key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();

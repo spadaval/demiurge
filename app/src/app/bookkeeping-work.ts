@@ -108,7 +108,7 @@ export function bookkeepingPassageMessage(state: PassagesState): string | null {
   if (state.status === "loading")
     return "Earlier versions are loading. Wait before checking or applying.";
   if (bookkeepingBranches(state) === null)
-    return "Earlier versions could not be read. Reopen the document or resolve the problem above its beats before checking or applying.";
+    return "Earlier versions could not be read. Reopen the document or resolve the problem in Earlier versions before checking or applying.";
   return null;
 }
 const branches = (session: DocumentSession) =>
