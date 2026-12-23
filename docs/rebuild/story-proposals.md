@@ -219,6 +219,8 @@ gets a new token even with identical data and a fixed clock. Legacy records
 retain marker absence across edits; recreation introduces a token. Unchanged
 starter records need no marker, and staging itself creates no markers. JSON,
 Git and sync retain these records using the existing generic agent envelope.
+Restoring or switching a World version doesn't take a proposal back: one that
+was applied stays applied, even where the restored story lacks its records.
 
 The applied story records and the proposal's applied outcome are companion
 writes in one adapter batch. An aborted batch leaves both pending; an

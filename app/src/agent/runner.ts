@@ -42,6 +42,8 @@ import type {
   ToolCallMessage,
   ToolDefinition,
 } from "../llm/types";
+import type { ChangeOrigin } from "../storage/change-log";
+import { recordedAs, rootStorage } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import { loadStory } from "../story/store";
 import type { Story } from "../story/story";
@@ -339,6 +341,13 @@ function conversationCalls(
   });
 }
 
+/** What the change log records run `run` (counted from 1) of a session as. */
+export const runOrigin = (session: string, run: number): ChangeOrigin => ({
+  who: "agent",
+  change: `agent-run:${session}/${run}`,
+  why: { session },
+});
+
 // A topic creates a new runner on each turn. Only the session is busy,
 // never the whole writer queue while waiting for the model.
 const activeSessions = new WeakMap<StorageAdapter, Set<string>>();
@@ -457,8 +466,8 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const complete = options.complete ?? send;
-  const running = activeSessions.get(storage) ?? new Set<string>();
-  activeSessions.set(storage, running);
+  const running = activeSessions.get(rootStorage(storage)) ?? new Set<string>();
+  activeSessions.set(rootStorage(storage), running);
 
   /** Runs `work` unless a run of `id` is going. */
   function exclusive<T>(
@@ -475,6 +484,13 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       }),
     );
   }
+
+  /**
+   * Storage as the session's run writes to it. A run is one message of the
+   * writer's and all that came of it, resumed or not.
+   */
+  const recorded = (session: AgentSession) =>
+    recordedAs(storage, runOrigin(session.id, session.runs.length));
 
   function loadSession(id: string) {
     return storage.agentRecords
@@ -536,7 +552,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           });
         }
         if (existing.error.kind !== "not_found") return err(existing.error);
-        const saved = await saveSession(storage, session);
+        const saved = await saveSession(recorded(session), session);
         return saved.isErr() ? err(saved.error) : ok(session);
       },
     );
@@ -600,7 +616,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       session.next = "model";
       session.stopped = null;
       session.updatedAt = at;
-      const saved = await saveSession(storage, session);
+      const saved = await saveSession(recorded(session), session);
       if (saved.isErr()) return err(saved.error);
       return loop(session, undefined, run, index);
     });
@@ -623,7 +639,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       if (changes.sampler === null) delete session.sampler;
       else if (changes.sampler !== undefined) session.sampler = changes.sampler;
       session.updatedAt = now();
-      const saved = await saveSession(storage, session);
+      const saved = await saveSession(recorded(session), session);
       return saved.isErr() ? err(saved.error) : ok(session);
     });
   }
@@ -700,7 +716,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     }
     step.finishedAt = now();
     session.updatedAt = step.finishedAt;
-    return saveSession(storage, session, step).mapErr((e): AgentError => e);
+    return saveSession(recorded(session), session, step).mapErr(
+      (e): AgentError => e,
+    );
   }
 
   async function loop(
@@ -732,7 +750,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
 
     const save = async () => {
       session.updatedAt = now();
-      return saveSession(storage, session, step).mapErr((e): AgentError => e);
+      return saveSession(recorded(session), session, step).mapErr(
+        (e): AgentError => e,
+      );
     };
     const outcome = (status: RunOutcome["status"]): RunOutcome => ({
       session,
@@ -939,14 +959,18 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           return [sessionRecord(prepared.session), stepRecord(prepared.step)];
         };
         const ran = offered.names.has(call.function.name)
-          ? await executeStoryToolCall(storage, actual, at, log)
+          ? await executeStoryToolCall(recorded(session), actual, at, log)
           : ok(notOffered(call, offered.names));
         if (ran.isErr()) return err(ran.error);
         const answer =
           prepared ?? prepareAnswer(session, step, call, at, now(), ran.value);
         if (!prepared) {
           // Queries and refusals had no story transaction.
-          const saved = await saveSession(storage, answer.session, answer.step);
+          const saved = await saveSession(
+            recorded(session),
+            answer.session,
+            answer.step,
+          );
           if (saved.isErr()) return err(saved.error);
         }
         Object.assign(session, answer.session);

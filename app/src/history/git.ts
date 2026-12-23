@@ -8,11 +8,13 @@ import {
   writeCommit,
   writeTree,
 } from "isomorphic-git";
+import { isLinked, STORY_IDENTITY_PREFIX } from "~/storage/change-log";
 import type { RevisionStorage } from "~/storage/revisions";
 import {
   COLLECTION_NAMES,
   type CollectionName,
   type CollectionRecords,
+  type StoredAgentRecord,
   type WorldRecords,
 } from "~/storage/types";
 import {
@@ -91,16 +93,19 @@ type RecordValue = CollectionRecords[CollectionName];
 export const recordKey = (record: RecordValue) =>
   String("id" in record ? record.id : record.documentId);
 
-// Portable even on case-insensitive filesystems. Prefix protects device names.
-async function pathOf(record: RecordValue) {
-  const key = recordKey(record);
-  const safe = [...encoder.encode(key)]
+const encodeKey = (key: string) =>
+  [...encoder.encode(key)]
     .map((byte) =>
       (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte === 45
         ? String.fromCharCode(byte)
         : `_${byte.toString(16).padStart(2, "0")}`,
     )
     .join("");
+
+// Portable even on case-insensitive filesystems. Prefix protects device names.
+async function pathOf(record: RecordValue) {
+  const key = recordKey(record);
+  const safe = encodeKey(key);
   return safe.length < 180
     ? `r-${safe}.json`
     : `key-${(await hashBlob({ object: json(key) })).oid}.json`;
@@ -262,13 +267,37 @@ export async function revision(git: GitFiles, oid: string): Promise<Revision> {
   };
 }
 
-/** Just opening an editor can append a recovery snapshot. It changes the
- * archival tree but does not make a competing edit to the manuscript. */
+/** Just opening an editor can append a recovery snapshot, and stored requests
+ * and agent sessions stay through a switch (`installCheckout`), so they reach
+ * the next checkpoint of whichever version is open. Both change the archival
+ * tree but don't make a competing edit to the manuscript. */
 export async function sameWork(git: GitFiles, a: string, b: string) {
   if (a === b) return true;
-  const work = async (oid: string) =>
-    (await readTree({ ...git, oid })).tree
-      .filter((t) => t.path !== "snapshots")
-      .map((t) => [t.path, t.oid]);
-  return JSON.stringify(await work(a)) === JSON.stringify(await work(b));
+  const work = async (oid: string) => {
+    const files: string[][] = [];
+    for (const { path, oid: found } of (await readTree({ ...git, oid })).tree) {
+      // The manifest's version only says which collections are in use.
+      if (["snapshots", "requests", "world.json"].includes(path)) continue;
+      if (path !== "agentRecords") files.push([path, found]);
+      else files.push(...(await identityFiles(git, found)));
+    }
+    return JSON.stringify(files);
+  };
+  return (await work(a)) === (await work(b));
+}
+
+/** Of the agent records, the story's identity markers belong to a version. */
+async function identityFiles(git: GitFiles, oid: string) {
+  const files: string[][] = [];
+  for (const file of (await readTree({ ...git, oid })).tree) {
+    // A long key's path is a hash, so its record has to say what it is.
+    const record = file.path.startsWith("key-")
+      ? await readJson(git, file.oid)
+      : null;
+    const marker = record
+      ? !isLinked("agentRecords", recordKey(record as StoredAgentRecord))
+      : file.path.startsWith(`r-${encodeKey(STORY_IDENTITY_PREFIX)}`);
+    if (marker) files.push([file.path, file.oid]);
+  }
+  return files;
 }

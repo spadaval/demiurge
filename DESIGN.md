@@ -279,7 +279,7 @@ An IDE for fiction, set as an edition. The workspace is the 280px sidebar beside
 Margin cues and the scene number hang right-aligned in the left margin, 22px clear of the prose. Gloss notes are positioned absolutely beside the line they annotate, stacked with a 14px gap when they collide.
 
 ### Panes
-Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page, Settings. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
+Any sheet opens in any pane: a scene, a World article, a Story lens or record, a Talk page. Two scenes side by side, Timeline beside Scene order, or a scene beside its Talk page are all the same mechanism; nothing is a special-cased drawer.
 - **Tab strip.** Each pane has a 52px header. The split icon at the right opens the active tab again in a new pane. Closing the last tab of a split removes that pane.
 - **Preview tabs.** Each pane has one italic preview. Opening another page replaces that preview in place. Selecting a tab, scrolling and following links leave previews temporary. Double-click a preview’s title or press Enter on the active tab to keep it open in regular type. Working in the prose, using a field or page control, moving the tab or splitting it also keeps it open. Saved panes remember which tabs are previews.
 - **Active pane.** The pane the writer most recently used receives links opened from the sidebar. Its active tab has an accent line.
@@ -310,11 +310,10 @@ The gloss column is reserved whenever the pane is wide enough for it, empty or n
 On any width the whole sidebar collapses with `⌘B` or the toggle at its head, and the panes take its width.
 
 ### Sheets
-A pane shows one sheet at a time. The four-column measure applies to prose. Planning, Settings and Overview use their own responsive widths.
+A pane shows one sheet at a time. The four-column measure applies to prose. Planning and Overview use their own responsive widths.
 - **Document sheet:** a scene, or a World article. One tab per document in a pane; the same document may be open in two panes, and both edit the one document.
 - **Planning and continuity sheets** each have a dedicated tab, as does each record.
 - **Talk sheet:** one topic, or a subject's Talk page listing its topics ([Talk](#talk-pages)), one tab each, crumb `Talk ›`. Discussions is a ledger sheet. Earlier Talk, Topics and Inbox tab identities still open it.
-- **Settings sheet:** [Settings](#settings), one tab, crumb `Settings`.
 - **Home sheet:** the world's front page while nothing else is open ([Home](#home)).
 
 **Document head row.** On a document sheet, the right of the pane's tab strip carries the sheet's own controls, in this order: the story-time stamp (scenes only), "Talk" or "Talk (N)" ([Talk](#talk-pages)), and "Layers" ([Layers](#layers)), then the pane's "Split right". On a sheet that is not a document there is no stamp and no Layers. A topic sheet's composer carries Context and Send. No sheet carries "Generate next" or a "Context" control in its head: Generate next and Prompt live at the caret ([Inline Generate](#inline-generate-and-prompt)).
@@ -322,7 +321,7 @@ A pane shows one sheet at a time. The four-column measure applies to prose. Plan
 **Following references.** Clicking a reference opens or selects its tab. Back returns to the previous record. Ctrl-click or ⌘-click a reference to open it beside the current page when space allows.
 
 ### Named Rules
-**The Split Pane Rule** (retires the One Page Rule). The main area holds one or more panes of tabs, and any sheet opens in any pane. Nothing docks beside the manuscript except as a pane: there is no fixed inspector, no chat panel, no Talk drawer and no overlay over prose (the Layers popover and the narrow-screen sidebar drawer are the two overlays, and neither holds content). The slip stays a gloss-column note attached to what it explains, not a pane. Workspace tasks such as Find and Versions use temporary modal dialogs. Below 860px there is one pane.
+**The Split Pane Rule** (retires the One Page Rule). The main area holds one or more panes of tabs, and any sheet opens in any pane. Nothing docks beside the manuscript except as a pane: there is no fixed inspector, no chat panel, no Talk drawer and no overlay over prose (the Layers popover and the narrow-screen sidebar drawer are the two overlays, and neither holds content). The slip stays a gloss-column note attached to what it explains, not a pane. Workspace tasks such as Find, Versions and [Settings](#settings) use temporary modal dialogs. Below 860px there is one pane.
 
 **The Stable Measure Rule.** A pane's columns depend only on the pane's width. Nothing that happens inside a pane (a layer, a slip, a popover, the inline actions, a note arriving) changes the width or position of its prose column.
 
@@ -588,11 +587,13 @@ In panes or viewports up to 900px wide and on devices with any coarse pointer, P
 
 ### Settings
 
+Settings opens over the page, because a writer who changes a model wants to go straight back to the sentence they left. It is a modal dialog of up to 1040 by 780px, and it fills the window at 720px and below. `⌘,` or `Ctrl+,`, the sidebar's Settings row and any link to `/settings` open it. Escape, the close button, a press outside it and Back close it, and the page underneath has kept its scroll position, focus and unsent text. Escape closes one layer at a time: a model picker or the provider dialog first, then Settings. Settings has no tab. A saved Settings tab from an earlier version is dropped when the world opens.
+
 The left navigation holds **Models** and **World File**. It moves above the content in narrow panes. The selected item uses the same sea-green fill as the sidebar.
 
 **Models** (`section=models`) opens first. The old `/model` address opens here. The provider list shows each saved connection, its default model and a count when it has multiple models. Edit the list of model IDs here. Make default swaps the chosen ID with the previous default. Add provider and Edit open a native dialog. Test connection uses the current draft. Cancel and Escape discard that draft. The first provider serves all three roles. Adding another leaves the current choices alone.
 
-**Model roles** sits below the providers. Each row shows the current model above its provider. The picker expands directly below the role with search focused, a provider rail on the left and matching models on the right. In narrow panes the rail scrolls horizontally above search. Escape closes the picker and returns focus to the role’s model button. All providers groups results by connection. A check marks the selected model. Choosing the default follows subsequent default changes. Other choices stay on the selected ID. Expand a row for sampling and instructions. Changing a picker shows Save and Discard changes without opening the full form. Off disconnects the role and keeps its saved choices. A connection can be removed once no role uses it. Each role remembers its model and sampler per provider. Instructions stay with the role. Switching rows keeps unfinished edits.
+**Model roles** sits below the providers. Each row shows the current model above its provider. The picker expands directly below the role with search focused, a provider rail on the left and matching models on the right. In narrow panes the rail scrolls horizontally above search. Escape closes the picker and returns focus to the role’s model button. All providers groups results by connection. A check marks the selected model. Choosing the default follows subsequent default changes. Other choices stay on the selected ID. Expand a row for sampling and instructions. Every change to a role saves as it is made, so a role has no Save button: a picked model at once, and typed values and instructions as they are typed. A value the app can't use stays in its field with the reason, the row says Not saved, and the last usable value stays in force. Off disconnects the role and keeps its saved choices. A connection can be removed once no role uses it. Each role remembers its model and sampler per provider. Instructions stay with the role.
 
 - **Writing** (`section=writing`) controls drafting and revision.
 - **Agent & Talk** (`section=defaults`) controls Talk and bookkeeping. The prompt and step limit for new Talk sessions can be saved before connecting a provider. When there is no model, the Talk composer links here.
@@ -646,25 +647,24 @@ Scratchpad keeps Story changes in the writing column under its heading. Empty wo
 
 ### Story trees
 
-A story tree's page (`/tree/<id>`) shows one path as text the writer grows from the bottom, with the whole tree beside it. From 960px of pane they stand side by side, half each, and from 1,400px the text stops at its 620px measure and the tree has the rest. Below 960px one shows at a time, under a Writing and Tree segmented switch. Each scrolls on its own, so neither moves the other, and both are always on the same current node. `story-tree-layout.tsx` and the Arrangement block at the top of `story-tree.css` hold where the parts sit, and nothing else; `trees/layout.ts` decides where the nodes go; `tree-map.tsx` draws them. Each can change without the others.
+A story tree's page (`/tree/<id>`) works like a file tree beside an open file: an outline of every piece on the left, one piece open at a time on the right, and a box docked under it for what comes next. Every action is one press and can be undone, so none of them asks first. In the interface a node is a **piece**, a sibling is a **version**, and pruning is **Delete**. The arrangement is the first block of `story-tree.css`.
 
-- **Path.** The nodes from the first to the current one follow each other with no boxes, numbers or rules between them. A direction is apparatus: 13.5px Source Sans in `ink-3` behind a hairline. The text is Body prose, with emphasis, headings and list lines set as reading. An untitled tree shows no title, because its name is the direction right below; a titled one shows it in Source Sans at 21px.
-- **No vermilion.** The double-ruled plate marks AI text inside the writer's manuscript. Nothing here is manuscript, and the direction above a text already says it was asked for.
-- **Node actions.** Branch from here, Edit, Regenerate, Prune, Request and, on the first node, New beginning are text actions in a row under each text. On the last node they always show. On the others they fade in on hover or focus, in space that is always reserved, and always show on touch. Branch from here moves the end of the path to that node and focuses the box.
-- **Branch switch.** Where a node has siblings, a line above it reads "Branch 2 of 3" between two chevrons. Moving lands on the newest node of the other branch. Focus stays on the chevron, which is `aria-disabled` at the ends. First nodes say "Beginning".
-- **Goes on to.** When the current node already has branches after it, they are listed between hairlines above the box.
-- **Box.** A labelled field at the end of the text, never fixed to the viewport. Write is the one primary button and Command or Control+Enter presses it. Write it yourself adds a prose field for the writer's own words. Instructions and Next request open in place below. The box is empty and usable while a node is being written.
-- **While writing.** The new node is brought to the top of its pane once and the text grows below. "Writing…" and Stop stand where the actions will be, and Escape in the page stops. A screen reader hears the start and the end, not each word.
-- **The tree.** Nodes are 176 by 66px boxes with 5px corners and hairline borders, on `rail`: first nodes in a row at the top, what follows below, elbowed 1px lines between. They are controls, not notes, which is why they may be boxes. A box says the node's name in 13px on up to two lines, then the start of its text in `ink-3`, or in amber what needs saying: Writing…, Nothing written yet, Edited on two devices. The current path has `accent` borders and a 2px `accent` line; the current node is also filled with `wash`. Nothing in it is dragged into place.
-- **Names.** A node goes by its direction, or its text when it has none, with no model call. Rename sets another; emptying the field goes back. Where results of one direction are listed together, each also gives the start of its text.
-- **Moving around it.** Drag, scroll or swipe to pan; pinch, or scroll with Command or Control, to zoom about that point. Zoom out, the percentage (back to 100%), Zoom in, Show the whole tree and Where I am sit above it. Below 60% the second line goes and names grow; below 25% the boxes are solid shapes, with the current one in `ink`. Nothing animates.
-- **Folds.** A small mark under a box folds what is below it and then reads "+12". The box stays where it is on the screen while the rest closes up. Folding never moves the writer: a fold with the current node inside keeps the path's colours. Going to a node inside a fold opens it. Folds are kept per tree in the browser.
-- **Acting from the tree.** Under the tree, the current node's name and its actions: Read and write (narrow panes only), Regenerate, Rename, Fold, and Prune with the number of nodes it hides.
-- **Prune.** No confirmation: the notice under both views says how many nodes went and offers Undo, and the writer goes to the node above. Pruned branches then wait in a fold under the tree, each with its count and Restore, and with a sentence when a second device's text, nodes from another device or a smaller pruned branch are inside it.
-- **Regenerate.** Opens the direction in a box under the node's text, ready to send as it is or changed. The result is a new branch beside the old one, which stays with everything below it.
-- **Keyboard and screen readers.** The tree is an ARIA tree that runs across, with one tab stop, and each box's name says what its look does. Down goes in, Up goes out, Left and Right move along the row. Space folds, Enter reads, F2 renames, Delete prunes, and + − 0 zoom. Every one of these also has a button, except moving along the tree, which is a press on the box.
-- **What needs the writer.** Notes sit behind a `rule-strong` hairline: a second device's text with its two choices, why a branch was recovered, a removed tree with Restore. Failures use the warm amber hairline with what happened and what to do. Notes about another branch are gathered under the title with Go to it.
-- **Read-only.** The text, the branch switch and Request remain. The box and every action that changes something are absent.
+- **Outline.** 264 to 340px on `rail`, with 30px rows: a fold chevron, an icon, and the name on one line. The icon says what the piece is: a page for the model's, a feather for the writer's own, a turning ring while writing, an amber warning when writing failed or left nothing, compared pages when two devices edited it, a broken plug when its earlier part is missing. The open row is filled with `wash`, and the icons on the way to it are `accent`. Hover or focus shows Rename and Delete over the end of the name, so nothing moves. Its head has the tree's title (press to rename) and Undo. New start is under the rows. A folded piece says how many it hides.
+- **Indents.** Only a first piece and a fork indent what follows. The rest of a branch stays in one column, joined by a hairline, so a long story doesn't walk off the side.
+- **Names.** A piece goes by what was asked, or its text when nothing was, with no model call. Versions of one request are named by the start of their text. Rename sets another; emptying the field goes back.
+- **Toolbar.** Version switch ("Version 2 of 3" between chevrons, "Start" for first pieces, absent when there is one), then Regenerate, Edit, Copy, Delete and What was sent. Each has an icon. Words hide below 1,000px of pane and icons stay. Below 480px What was sent is only in the dialog.
+- **Regenerate.** Writes another version at once, with the same request. The old version stays. To change the request, press it above the text (its pencil always shows), change it and press Enter. The box's Continue waits meanwhile, so there is one way to send.
+- **The open piece.** A link to the piece it follows, the request in 15px Source Sans in `ink-2`, then the text as Body prose. Edit or a double-click opens the text where it stands, a double-click at the word it picked. Leaving it, Escape, or Command or Control+Enter saves. What comes after is listed between hairlines below.
+- **No vermilion.** The double-ruled plate marks AI text inside the writer's manuscript. Nothing here is manuscript.
+- **Box.** Always at the foot of the piece. Enter sends and Shift+Enter starts a line; on touch, Enter starts a line. Empty, its button is Continue, which lets the model go on, or Another way when something already follows. Write it myself turns the box into prose for the writer's own words. The Writing model's name links to its setting.
+- **What the model is told.** Instructions, Next request and Sent for this piece are the three views of one dialog, never laid out beside the text.
+- **Empty tree and New start.** The box moves to the middle of the page under a short heading, with four starters that fill it.
+- **While writing.** The new piece opens and its text grows. Stop takes the place of the box's button, and Escape presses it. A screen reader hears the start and the end, not each word.
+- **Delete.** Takes the piece and what follows it, and opens the piece beside or above it. A toast over the box says how many went and offers Undo. Undo in the outline's head and Command or Control+Z take back deletes, edits and renames, latest first. The key works even when the control last pressed is gone, but a field keeps it for its own typing. Deleted pieces also wait in a fold at the foot of the outline, each with Restore.
+- **Keyboard and screen readers.** The outline is an ARIA tree with one tab stop. Up and Down move and open, Right and Left unfold and fold or go in and out, Enter opens, F2 renames, Delete deletes.
+- **Narrow panes.** Below 760px the outline and the piece take turns under the toolbar's Pieces button, and the toolbar shows Undo while there is something to undo.
+- **What needs the writer.** Notes sit behind a `rule-strong` hairline: a second device's text with its two choices, why a piece was recovered, a removed tree with Restore. Failures use the warm amber hairline with what happened and Try again. An edit that couldn't be saved is named on every other piece, with Go to it, and marks its row.
+- **Read-only.** The outline, the text, the version switch, Copy and What was sent remain. The box and every action that changes something are absent.
 
 ### Book and chapter sheets
 
@@ -709,7 +709,7 @@ Two durations and one ease: fade 140 ms for opacity (marks, cues, keys, notes, c
 - **Do** draw structure with 1px hairlines (`rule`, `rule-strong`) and tonal steps.
 - **Do** give every topic one scope, show it at the topic's head, and keep its composer at the foot of its own sheet.
 - **Do** set the bible, talk turns and the agent slip in Source Sans 3, signed by author lines, with story-time values in `time` and everything else neutral.
-- **Do** open lenses, articles, Talk pages and Settings as sheets in tabs, in any pane, and attach the agent slip to the turn or block it explains.
+- **Do** open lenses, articles and Talk pages as sheets in tabs, in any pane, and attach the agent slip to the turn or block it explains.
 - **Do** decide a pane's columns by the pane's width alone, and keep the gloss column reserved in a wide pane whether or not anything is in it.
 - **Do** show the Story, the story trees and the World in the sidebar at once, as collapsible sections.
 - **Do** put Generate next and Prompt at the caret, out of flow, and Talk on every page's head.
@@ -722,7 +722,7 @@ Two durations and one ease: fade 140 ms for opacity (marks, cues, keys, notes, c
 - **Don't** use vermilion for errors, emphasis or brand; errors use warm amber with bone ink.
 - **Don't** reuse a layer hue for an unrelated meaning.
 - **Don't** add shadows beyond the overlay sidebar drawer.
-- **Don't** build a global, docked or floating chat, a chat launcher, or a composer fixed to the viewport; conversation lives on scoped topic sheets.
+- **Don't** build a global, docked or floating chat, a chat launcher, or a composer fixed to the viewport; conversation lives on scoped topic sheets. A story tree's box is docked inside its own page, and writes the tree rather than holding a conversation.
 - **Don't** set the bible in dashboard panels, cards or filled tiles, or dock it as a fixed inspector beside the manuscript; it is a sheet the writer may split beside a scene.
 - **Don't** special-case a drawer or panel for the bible, Talk or chat; a second thing beside the manuscript is a pane.
 - **Don't** bring the gloss column in or out when a layer or slip changes, or let an inline control take space in the prose.

@@ -60,22 +60,18 @@ Switching versions swaps the whole world, conversations included, as it does tod
 
 **Decision:** Git goes, and nobody needs bundles, on export or import.
 
-**Planner's safeguard:** each world is converted when its writer tab first opens it, behind a progress screen with **Later**. The result is built apart from the live log and joined to it in one step, after it has been checked. Old data is deleted from that world only once everything matches and the world has since opened again normally.
+**Decision, Sumeet, 2026-12-23:** old Git history and document snapshots are deleted without being converted. Asked "Can the old Git history and snapshots be deleted? Your current worlds would stay, but their old versions, checkpoints and snapshots would be gone for good", Sumeet answered "Yes, deleting the old git stuff is fine", having said earlier that day "There's nothing in the app yet that matters." This replaces the planner's safeguard of converting and checking each world first, and worldcrafter-x81a is dropped.
 
-Matching means:
+What goes, when the writer's tab first opens a world on worldcrafter-mnhn's build: its Git objects, the Recovery list, Git's list of versions once the kept versions' details have been carried over, and its document snapshots. `architecture.md` names the stores.
 
-- **Each checkpoint of each version** gives the same documents, story, trees, conversations and other records. That includes checkpoints only the Recovery list can still reach.
-- **Each document snapshot,** from the live store or from inside any checkpoint, is in that document's history with the same text, time and reason. The log has no snapshot collection, so snapshots are compared this way and not as part of a checkpoint.
-- **Each request and agent session** in any checkpoint is in the world. If two checkpoints hold different states of one session, both can be read.
-- **Each entry in the Recovery list** becomes a line in the world's history with its text and time. Restoring a whole version list goes away. Undoing the change that switched, archived or replaced a version takes its place.
-- **Each archived regeneration** is in its document's history with its text and request, for closed and removed documents too.
-- **Each version** keeps its identity, name, the moment it started from, its archive state, its proposal note and whether it was adopted, and the world opens on the version that was active. (Lead, 2026-12-22: the checkpoints alone don't say where a version began, and **Use this version as Main** needs that to say how much Main has changed since.)
+What must survive: every current record of the world, and everything the log has recorded since worldcrafter-psh6.
 
-**Lead's addition, 2026-12-22:** the check records how far the old data went when it passed: the newest Recovery entry and the newest snapshot. Snapshots are still written after that, until worldcrafter-mnhn. Deletion goes ahead only if the old stores hold nothing newer than what was checked. If they do, the newer part is converted and checked first.
+**Lead's rules for what the answer left open, 2026-12-23:**
 
-If anything differs, or the writer chooses Later, the old data stays, the app says so, and writing carries on with the log recording as before.
-
-A world that isn't opened for months still has to convert, so a small reader for old Git objects stays. It needs no Git library.
+- **Versions.** A world keeps the versions the log has recorded: the one that was active when recording began, and any the writer has switched to since. Every other version exists only in Git, because only the active version's records are in the world's stores. The kept versions' names, archive state and proposal notes are carried out of Git's list into the log's own records before that list is deleted. A kept version from before worldcrafter-0e3x has no recorded moment where it left Main, so **Use this version as Main** says that plainly instead of counting Main's changes since. A version the log never met exists only in Git and goes with it. If Main is one of those, the version the world is on becomes Main.
+- **Archived regenerations.** Sumeet, 2026-12-23, asked "when you regenerate AI text, the app keeps the text it replaced. Can those old copies be deleted along with the old Git history?": "yes, delete the old regenerated copies too". So the replaced text the old system stored goes with the old data, unconverted, and **Earlier regenerations** in the writing tools goes with it. This covers only those stored copies. It doesn't cover passage alternatives, or the alternatives worldcrafter-2zwj keeps from now on. The same records also say which request wrote text that was accepted, so only the replaced text is deleted, unless nothing else reads the record.
+- **World files.** Files from earlier formats still open. Snapshots inside one are not brought in.
+- **Removal can't hurt.** It happens apart from any change to the world's records, and a removal that fails or stops halfway leaves a world that opens and saves.
 
 ## 8. Does anything get thinned out?
 
@@ -89,7 +85,7 @@ This closes a gap: today the JSON backup leaves out every version of the world.
 
 ## 10. Is history shared between devices?
 
-**Planner's decision:** not in this mission. A change that arrives by sync is recorded as coming from another device, so a document it replaces can be brought back. That takes over from `sync_conflict` snapshots. Ones already saved become history like any other snapshot. Changes carry permanent IDs that are unique across devices, so sharing them later stays possible.
+**Planner's decision:** not in this mission. A change that arrives by sync is recorded as coming from another device, so a document it replaces can be brought back. That takes over from `sync_conflict` snapshots. Sync was never switched on, so none exist to keep. Changes carry permanent IDs that are unique across devices, so sharing them later stays possible.
 
 ## 11. How is text the agent edited marked?
 

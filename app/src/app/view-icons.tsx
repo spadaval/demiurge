@@ -7,7 +7,6 @@ import {
   ListOrdered,
   ListTree,
   MessagesSquare,
-  Settings2,
   Split,
   Timer,
   Trash2,
@@ -19,7 +18,6 @@ import {
   containerOfTab,
   folderOfTab,
   OVERVIEW_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   treeOfTab,
   worldTabAt,
@@ -43,21 +41,19 @@ export function TabIcon({ tab }: { tab: string }) {
   const at = worldTabAt(tab);
   const page = at === null ? null : parseAt(at);
   const Icon =
-    tab === SETTINGS_TAB
-      ? Settings2
-      : tab === TRASH_TAB
-        ? Trash2
-        : tab === OVERVIEW_TAB
-          ? House
-          : page?.kind === "view"
-            ? viewIcons[page.view]
-            : page
-              ? BookOpen
-              : tab === SCRATCHPAD_TAB
-                ? FileText
-                : isSheetTab(tab)
-                  ? MessagesSquare
-                  : FileText;
+    tab === TRASH_TAB
+      ? Trash2
+      : tab === OVERVIEW_TAB
+        ? House
+        : page?.kind === "view"
+          ? viewIcons[page.view]
+          : page
+            ? BookOpen
+            : tab === SCRATCHPAD_TAB
+              ? FileText
+              : isSheetTab(tab)
+                ? MessagesSquare
+                : FileText;
   return <Icon size={16} aria-hidden="true" />;
 }
 

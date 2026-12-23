@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 
 // A fresh process exercises main.tsx itself, including its early import branch,
 // without sharing DOM globals or module caches with the normal app tests.
@@ -7,14 +8,16 @@ for (const address of [
   "https://app.test/?world=default&import&checkout=old#/doc/source",
   "https://app.test/?world=missing&worlds&import",
 ]) {
-  test(`isolated import boot previews and cancels without opening source storage: ${address}`, async () => {
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "--preload",
-        "./src/test/happy-dom.ts",
-        "--eval",
-        `
+  test(
+    `isolated import boot previews and cancels without opening source storage: ${address}`,
+    async () => {
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "--preload",
+          "./src/test/happy-dom.ts",
+          "--eval",
+          `
 import { IDBFactory } from "fake-indexeddb";
 import { openWorldRegistry } from "./src/storage/world-registry.ts";
 import lighthouse from "./src/storage/fixtures/lighthouse-v3.json";
@@ -59,24 +62,26 @@ console.log(JSON.stringify({
 }));
 registry.close();
 `,
-      ],
-      { cwd: `${import.meta.dir}/../..`, stdout: "pipe", stderr: "pipe" },
-    );
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    expect(stderr).toBe("");
-    expect(code).toBe(0);
-    const result = JSON.parse(stdout);
-    expect(result.bootDatabases).toEqual([
-      { name: "demiurge:world-registry", version: 1 },
-    ]);
-    expect(result.previewDatabases).toEqual(result.bootDatabases);
-    expect(result.previewRows).toEqual(result.before);
-    expect(result.after).toEqual(result.before);
-    expect(result.selected).toBeNull();
-    expect(result.locks).toEqual([]);
-  });
+        ],
+        { cwd: `${import.meta.dir}/../..`, stdout: "pipe", stderr: "pipe" },
+      );
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect(stderr).toBe("");
+      expect(code).toBe(0);
+      const result = JSON.parse(stdout);
+      expect(result.bootDatabases).toEqual([
+        { name: "demiurge:world-registry", version: 1 },
+      ]);
+      expect(result.previewDatabases).toEqual(result.bootDatabases);
+      expect(result.previewRows).toEqual(result.before);
+      expect(result.after).toEqual(result.before);
+      expect(result.selected).toBeNull();
+      expect(result.locks).toEqual([]);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
 }

@@ -321,7 +321,10 @@ export class Repository {
       }
       const records: WorldRecords = await readWorld(git, draft(catalog).head);
       return checked(
-        await this.store.publish(state, catalog, git.files, text, records),
+        await this.store.publish(state, catalog, git.files, text, {
+          kind: action.kind,
+          records,
+        }),
       );
     });
   }

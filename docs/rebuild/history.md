@@ -11,6 +11,8 @@ To try a new ending that changes a character's motives, fork the whole World. To
 
 **Restore** beside a checkpoint copies its contents into a new checkpoint. **Activity → Restore** returns the entire version list, current version and proposal states to an earlier point. This can hide versions created since that point. Later activity remains available, so another restore can bring them back. Archiving a version keeps its contents.
 
+Switching, restoring and adopting change the story, the manuscript and its discussions. They never remove a stored request or an agent session, because those say where text came from. A discussion brought back to an earlier point goes on in a session of its own if the old one has moved past it. A story proposal keeps the state it reached: one already applied can't be applied again in an earlier checkpoint.
+
 A writer tab checks for saved changes every minute while visible, outside Versions and idle from generation. Opening Versions also checkpoints saved changes. **Name checkpoint** records a milestone even if the text is unchanged. Ordinary editor autosave continues between checkpoints. The demo uses temporary storage and has no World versions. Opening Versions requires the browser's exclusive writer lock.
 
 ## Backups and external editing
@@ -54,3 +56,72 @@ Story v1 checkpoints and bundles remain readable after the book/chapter migratio
 JSON backups and new Git checkpoints use v4 when a Scratchpad owner or its marked document is present. Any Trash marker requires v5, including in a world with a Scratchpad. Earlier apps could otherwise open removed prose through an ordinary document link. The marker, its owner and the full prose travel together. After the last restore the next backup can use v3 or v4 again. A bundle may mix v3, v4 and v5 checkpoints. Each checkout validates records against its own manifest. Existing objects stay unchanged.
 
 A world with story trees needs v7, whatever else it holds. Without them, backups and checkpoints leave the collection out and keep the bytes they had before. See [Story trees](story-trees.md).
+
+## The change log
+
+Every write to a world is also recorded as a change: who made it, what asked for it, and what each part said before and after. No screen shows it yet. It is the base for undo, paragraph history and versions without Git (mission `worldcrafter-cele`), and until those land it runs beside the checkpoints and snapshots above.
+
+The format and the logic both adapters share are in `app/src/storage/change-log.ts`. `indexeddb-history.ts` and `memory-history.ts` store it. Recording happens inside the write's own transaction, so a record and its history land together or not at all.
+
+### Saying who made a change
+
+Wrap the storage: `recordedAs(storage, origin)` in `app/src/storage/origin.ts` gives an adapter whose writes are recorded as `origin`. The wrapper nearest the write wins. A write that names nobody is the app's.
+
+| `who` | What it covers | Links to |
+|---|---|---|
+| `writer` | Typing, and commands such as `renameActor` or `acceptGeneration`, named by `label` | The request, when accepting its text |
+| `agent` | A run of a session, an accepted proposal, applied bookkeeping | The session, or for bookkeeping the receipt saved with it |
+| `generation` | Text a model wrote into a scene or a story tree | The request |
+| `device` | What a sync brought from another device | |
+| `app` | Repairs, migrations and anything unnamed | |
+
+An open document's save can hold several people's work. `document-session.ts` splits it: while a generation streams, its segment is recorded as the generation's and the rest as the writer's. Code that changes an open document for a command calls `mark()` first, so typing not yet saved stays separate.
+
+### Entries and changes
+
+An **entry** is one storage transaction. It is never edited or removed. `device` and `seq` name it for good, and it also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
+
+A **change** is every entry with the same change ID: one thing somebody did. An agent run is one change however many steps it takes, through failures, stops and resumes. Typing in one open document is one change until the writer pauses for a minute, five minutes pass, the document closes or someone else changes it.
+
+Entries are in the order that device committed them. Nothing orders the entries of two devices, so don't compare their `seq` or times.
+
+`splitRecord` says what the parts are:
+
+| Record | Parts |
+|---|---|
+| Document | The title, the block order, each block, and the blocks each AI segment holds. A block has the same part inside a segment and outside it, so its history goes on after acceptance |
+| Story, tree and talk records | Each field |
+| Passage beats and alternatives | Each beat, assignment or alternative |
+| Anything else | The whole record |
+
+Two kinds of entry are not edits. A **start** holds a version's whole state, as it was when the log first met it: a new or imported world, an upgrade, or a switch to a version it hadn't recorded. It notes the Git checkpoint and the newest snapshot of that moment. A **checkout** records what the writer did in Versions, and its label says which: `switchVersion`, `restoreVersion`, `adoptVersion`, or `restoreActivity` for an Activity entry.
+
+Stored requests and agent sessions are linked and never copied. A link must lead to a record the world stores, since entries are permanent; `brokenLinks` in `app/src/test/change-log.ts` checks it in tests. Document snapshots are not recorded, and neither is a write that changes nothing.
+
+### Reading it
+
+`storage.history` answers from indexes, without loading the whole log:
+
+- `changes({ document, block, before, limit })` lists changes, newest first, a page at a time.
+- `entries(change)` gives one change's entries.
+- `worldAt({ version, seq })` rebuilds a version as it was after an entry.
+- `recordAt(entry, collection, key)` rebuilds one record as it was, reading only the entries that touched it.
+
+### What it costs
+
+`bun run measure:history` measures this in headless Chrome, over the real storage, checkpoints and snapshot rule. It writes three whole days from a year of heavy writing and multiplies their average by 300. Each day has 2,000 new words, 40 paragraphs gone back over and 10 edits to story records, in about 290 saves and 100 checkpoints. By the end the world holds 290 scenes and 100 story records.
+
+| Kept for a year of writing | Size |
+|---|---|
+| Change log | 118 MB |
+| Document snapshots | 69 MB |
+| Git objects and the operation journal | 245 MB |
+
+So the log takes 37% of the 314 MB that snapshots and Git keep. These are the bytes the app stores, before any compression by the browser. A start adds one copy of the version's records on top, about 4 MB at the end of that year for each version the log meets.
+
+| Saving a scene, median | Before the log (`2d6935f1`) | With it |
+|---|---|---|
+| 2,000 words | 0.5 ms | 1.4 ms |
+| 10,000 words | 0.7 ms | 2.1 ms |
+
+Figures from 2026-12-22, on a 12-core Linux desktop.

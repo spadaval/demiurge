@@ -9,6 +9,7 @@ import {
   worldDatabaseName,
 } from "~/storage/world-registry";
 import { WORLD_ID_PATTERN } from "~/sync/protocol";
+import { thisDevice } from "~/sync/state";
 import type { WriterRole } from "~/workspace/writer-lock";
 
 export interface WorldUnavailable {
@@ -81,6 +82,7 @@ export function openRegisteredWorld(
     name: string;
     create: boolean;
     allowUpgrade?: boolean;
+    device?: () => string;
   }) => ResultAsync<StorageAdapter, StorageError> = openIndexedDbStorage,
 ) {
   // Resolution precedes the lock request. Another tab can finish registration
@@ -110,6 +112,7 @@ export function openRegisteredWorld(
       name,
       allowUpgrade: role !== "reader",
       create: initializing && role !== "reader",
+      device: thisDevice,
     }).andThen((storage) => {
       const registered = initializing
         ? registry.ready(current.id)

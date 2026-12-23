@@ -1,5 +1,5 @@
 /*
- * Settings, its provider dialog and model picker, and the import page: rows
+ * The Settings window, its provider dialog and model picker, and the import page: rows
  * in one kind of card, a name at the left and its control at the right.
  */
 
@@ -23,80 +23,113 @@ textarea.settings-code {
   color: var(--ink);
 }
 
-/* ── The page ─────────────────────────────────────────────────────────── */
+/* ── The window ───────────────────────────────────────────────────────── */
+
+/* One size whatever it shows, so a section never moves the window's edges. */
+.settings-dialog {
+  width: min(960px, calc(100vw - 48px));
+  max-width: none;
+  height: min(760px, calc(100dvh - 48px));
+  max-height: none;
+  overflow: hidden;
+  container: pane / inline-size;
+}
+
+.settings-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+}
 
 .settings-sheet {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  align-content: start;
-  gap: 24px 40px;
+  grid-template: minmax(0, 1fr) / 208px minmax(0, 1fr);
+  height: 100%;
   overflow-wrap: anywhere;
 }
 
+.settings-head {
+  padding: 0 8px;
+  border-right: 1px solid var(--rule);
+  background: var(--rail);
+}
+
+.settings-title,
+.settings-section-title {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  font: 600 var(--text-md) / 1.4 var(--font-apparatus);
+}
+
 .settings-title {
-  grid-column: 1 / -1;
+  padding-left: 8px;
 }
 
 .settings-index {
   display: grid;
-  align-self: start;
   gap: 2px;
-  /* The rows' words, not their fill, stand on the page's edge. */
-  margin-left: -8px;
 }
 
 .settings-index-link {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
-  padding: 8px;
+  height: var(--control);
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
   background: none;
+  font-size: var(--text-sm);
   text-align: left;
+  white-space: nowrap;
   color: var(--ink-2);
   cursor: pointer;
 }
 
 .settings-index-link > svg {
-  margin-top: 2px;
-  color: var(--ink-3);
-}
-
-.settings-index-link strong {
-  display: block;
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
-.settings-index-link small {
-  display: block;
-  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
 .settings-index-link:hover {
+  background: var(--raised);
   color: var(--ink);
 }
 
 .settings-index-link[aria-current] {
-  background: var(--raised);
+  background: var(--selected);
+  color: var(--ink);
+}
+
+.settings-index-link[aria-current] > svg {
   color: var(--ink);
 }
 
 .settings-section {
   min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 0 32px 48px;
+}
+
+.settings-section-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ground);
 }
 
 .settings-section > .section-title {
   margin-bottom: 8px;
 }
 
-.settings-section > .section-title:first-child {
-  margin-top: 0;
+.settings-section > .settings-section-title + .section-title {
+  margin-top: 8px;
 }
 
-.section-title > h2 {
+.section-title > h3 {
   font: inherit;
 }
 
@@ -251,10 +284,6 @@ textarea.settings-code {
   gap: 16px;
 }
 
-.settings-fields[hidden] {
-  display: none;
-}
-
 .role-details .settings-fields {
   padding-top: 8px;
 }
@@ -307,13 +336,9 @@ textarea.settings-code {
   padding-top: 16px;
 }
 
-.settings-actions > :is(.field-hint, .settings-outcome) {
+.settings-actions > .settings-outcome {
   flex-basis: 100%;
   margin: 0;
-}
-
-.settings-actions > .field-hint {
-  color: var(--warn);
 }
 
 .settings-try {
@@ -594,10 +619,19 @@ textarea.settings-code {
 
 /* ── Narrow ───────────────────────────────────────────────────────────── */
 
-@container pane (max-width: 860px) {
+@container pane (max-width: 720px) {
   .settings-sheet {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .settings-head {
+    padding: 0 8px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .settings-title {
+    padding-left: 8px;
   }
 
   .settings-index {
@@ -605,8 +639,27 @@ textarea.settings-code {
     justify-content: start;
   }
 
-  .settings-index-link small {
+  /* The index right above already says which it is. */
+  .settings-section-title {
     display: none;
+  }
+
+  .settings-section {
+    padding-inline: 16px;
+  }
+
+  .settings-section > .section-title:first-of-type {
+    margin-top: 16px;
+  }
+}
+
+/* No room to show the page around it. */
+@media (max-width: 720px) {
+  .settings-dialog {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
   }
 }
 
@@ -651,6 +704,7 @@ textarea.settings-code {
 
 @media (any-pointer: coarse) {
   .model-sources > button,
+  .settings-index-link,
   .segmented > label {
     min-height: 44px;
   }

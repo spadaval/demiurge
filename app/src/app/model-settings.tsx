@@ -38,7 +38,6 @@ import { useServices, useStore } from "./hooks";
 import { ModelPicker } from "./model-picker";
 import { type ModelRow, ProviderFields } from "./provider-fields";
 import {
-  hasSamplerDraft,
   type SamplerDraft,
   SamplerFields,
   samplerText,
@@ -76,30 +75,29 @@ function useFeedback() {
 
 function Actions({
   feedback,
+  save = false,
   test,
-  warning,
-  idle = false,
   extra,
 }: {
   feedback: ReturnType<typeof useFeedback>;
+  /** For a form whose changes wait for Save. */
+  save?: boolean;
   test?: () => void;
-  warning?: string;
-  /** Nothing has been changed, so there is nothing to save. */
-  idle?: boolean;
   extra?: React.ReactNode;
 }) {
   const { workspace } = useServices();
   const { message, testing } = feedback;
   return (
     <div className="settings-actions">
-      {warning && <p className="field-hint">{warning}</p>}
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={workspace.readOnly || idle}
-      >
-        Save
-      </button>
+      {save && (
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={workspace.readOnly}
+        >
+          Save
+        </button>
+      )}
       {extra}
       {test && (
         <button
@@ -152,7 +150,7 @@ export function ProviderSettings({ visible }: { visible: boolean }) {
   return (
     <>
       <div className="section-title">
-        <h2>Providers</h2>
+        <h3>Providers</h3>
         <button
           type="button"
           className="button button-small"
@@ -370,6 +368,7 @@ function ProviderEditor({
           </p>
         )}
         <Actions
+          save
           feedback={feedback}
           test={() => {
             reset();
@@ -423,136 +422,142 @@ export function RoleSettings({
   const settings = catalog.roles[role];
   const id = useId();
   const agent = role === "agent";
-  const [selected, setSelected] = useState<{
-    provider: string;
-    model: string;
-  } | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, ModelDraft>>({});
+  // Every change is saved as it is made. What was typed is also kept here
+  // until its field is left, so a half-typed value can stand while it isn't
+  // valid, and saving never rewrites the text under the caret.
+  const [draft, setDraft] = useState<ModelDraft>({});
   const [instructions, setInstructions] = useState<string>();
   const [limit, setLimit] = useState<string>();
-  const [resetOverrides, setResetOverrides] = useState(false);
+  /** The field being typed in, which isn't called wrong until it is left. */
+  const [typing, setTyping] = useState<string | null>(null);
   const feedback = useFeedback();
   const active = activeModel(settings);
-  const provider = catalog.providers.find(
-    (p) => p.name === (selected?.provider ?? active?.provider),
-  );
-  const override = selected ? selected.model : (active?.model ?? "");
-  const selectedId = override || provider?.model || "";
-  const missing =
-    !!selected?.provider &&
-    (!provider || !modelIds(provider).includes(selectedId));
+  const provider = catalog.providers.find((p) => p.name === active?.provider);
+  const override = active?.model ?? "";
   const option = provider
     ? (settings.models.find((m) => m.provider === provider.name) ??
       initialModel(provider.name))
     : undefined;
   const profile = provider ? resolveProfile(catalog, role, option) : null;
-  const draft = provider ? (drafts[provider.name] ?? {}) : {};
   const base = formOf(profile);
-  const form = { ...base, model: selectedId, ...draft };
+  const stored = { ...base, model: override || provider?.model || "" };
+  const form = { ...stored, ...draft };
   const defaults = agent ? talk.defaults.get(settings.name, "plan") : null;
   const prompt = instructions ?? defaults?.systemPrompt ?? settings.guidance;
   const steps = limit ?? String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS);
-  const changedModels = Object.entries(drafts).filter(([name, modelDraft]) => {
-    const item = catalog.providers.find((p) => p.name === name);
-    if (!item) return false;
-    const itemOption =
-      settings.models.find((m) => m.provider === item.name) ??
-      initialModel(item.name);
-    const itemBase = formOf(resolveProfile(catalog, role, itemOption));
-    return (
-      (modelDraft.layout !== undefined &&
-        modelDraft.layout !== itemBase.layout) ||
-      (modelDraft.contextTokens !== undefined &&
-        modelDraft.contextTokens !== itemBase.contextTokens) ||
-      hasSamplerDraft(itemBase.sampler, modelDraft)
+  // Checked against what is stored, not the rest of the draft, which may hold
+  // another field's bad value.
+  const validate = (next: ModelDraft) =>
+    samplerText(base.sampler, next).andThen((sampler) =>
+      profileFromForm({ ...stored, ...next, sampler }, profile),
     );
-  });
-  const hasUnsaved =
-    !workspace.readOnly &&
-    (changedModels.length > 0 ||
-      (selected !== null &&
-        (missing ||
-          provider?.name !== active?.provider ||
-          override !== (active?.model ?? ""))) ||
-      (instructions !== undefined &&
-        instructions !== (defaults?.systemPrompt ?? settings.guidance)) ||
-      (agent &&
-        limit !== undefined &&
-        limit !== String(defaults?.maxSteps ?? DEFAULT_MAX_STEPS)) ||
-      resetOverrides);
+  /** Each field stands alone: a bad value never holds up a good one. */
+  const sort = (typed: ModelDraft) => {
+    let good: ModelDraft = {};
+    const wrong: { readonly field: string; readonly problem: string }[] = [];
+    for (const [field, value] of Object.entries(typed)) {
+      const next = { ...good, [field]: value };
+      const result = validate(next);
+      if (result.isOk()) good = next;
+      else wrong.push({ field, problem: result.error });
+    }
+    return { good, wrong };
+  };
+  const { good, wrong } = provider ? sort(draft) : { good: {}, wrong: [] };
+  if (agent && !isMaxSteps(Number(steps)))
+    wrong.push({
+      field: "steps",
+      problem: "The step limit must be a whole number from 1 to 100.",
+    });
+  const problem = wrong.find(({ field }) => field !== typing)?.problem;
   useReloadGuard(
-    hasUnsaved
-      ? "Save or discard your unsaved Settings changes before reloading this tab."
+    wrong.length > 0 && !workspace.readOnly
+      ? "Fix the Settings field that isn't saved before reloading this tab."
       : null,
   );
+  const [, redraw] = useState(0);
+  const saved = (result: Result<unknown, string>) => {
+    feedback.report(result.isErr() ? `Not saved. ${result.error}` : "", true);
+    // A model picked in a closed row has its message inside.
+    if (result.isErr()) expand(true);
+    // Talk's defaults are read as this renders, not subscribed to.
+    redraw((n) => n + 1);
+  };
+
   function change(patch: ModelDraft) {
-    if (provider)
-      setDrafts({ ...drafts, [provider.name]: { ...draft, ...patch } });
-    feedback.report();
-  }
-  function validate() {
-    return samplerText(base.sampler, draft).andThen((sampler) =>
-      profileFromForm({ ...form, sampler }, profile),
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    setTyping(Object.keys(patch)[0] ?? null);
+    const result = validate(sort(next).good);
+    if (!provider || result.isErr()) return feedback.report();
+    const model = assignment(provider.name, result.value);
+    if (!override) delete model.model;
+    saved(
+      models.providers.save(
+        selectModel(catalog, role, model, settings.guidance),
+      ),
     );
   }
-  function save() {
-    if (missing)
-      return feedback.report(
-        "This model was removed. Choose another model or discard changes.",
-        true,
+  function select(name: string, model: string) {
+    setDraft({});
+    const next = catalog.providers.find((p) => p.name === name);
+    if (!next)
+      return saved(
+        models.providers.save({
+          ...catalog,
+          roles: { ...catalog.roles, [role]: { ...settings, disabled: true } },
+        }),
       );
-    if (agent && !isMaxSteps(Number(steps))) {
-      if (!expanded) expand(true);
-      return feedback.report(
-        "The step limit must be a whole number from 1 to 100.",
-        true,
-      );
-    }
-    let next = catalog;
-    if (provider) {
-      const result = validate();
-      if (result.isErr()) {
-        if (!expanded) expand(true);
-        return feedback.report(result.error, true);
-      }
-      const model = assignment(provider.name, result.value);
-      if (!override) delete model.model;
-      next = selectModel(catalog, role, model, agent ? "" : prompt);
-    } else {
-      next = {
-        ...catalog,
-        roles: {
-          ...catalog.roles,
-          [role]: {
-            ...settings,
-            ...(agent ? {} : { guidance: prompt }),
-            ...(selected?.provider === "" ? { disabled: true } : {}),
-          },
-        },
-      };
-    }
-    const saved = models.providers.save(next);
-    if (saved.isErr()) return feedback.report(saved.error, true);
-    if (
-      agent &&
-      (instructions !== undefined || limit !== undefined || resetOverrides)
-    ) {
-      const stored = talk.defaults.save(settings.name, "plan", {
-        ...(resetOverrides ? { model: null, sampler: {} } : {}),
-        ...(instructions !== undefined ? { systemPrompt: prompt } : {}),
-        ...(limit !== undefined ? { maxSteps: Number(steps) } : {}),
-      });
-      if (stored.isErr())
-        return feedback.report(`Model saved. ${stored.error}`, true);
-    }
-    setSelected(null);
-    // Switching back before Save restores the draft. Saving commits only
-    // the selected provider (or Off) and finishes the whole role edit.
-    setDrafts({});
+    const known =
+      settings.models.find((m) => m.provider === name) ?? initialModel(name);
+    const { model: _, ...rest } = known;
+    saved(
+      models.providers.save(
+        selectModel(
+          catalog,
+          role,
+          model ? { ...rest, model } : rest,
+          settings.guidance,
+        ),
+      ),
+    );
+  }
+  /** Talk's defaults go by the role's name, which must be stored as well. */
+  const saveDefaults = (change: Parameters<typeof talk.defaults.save>[2]) =>
+    models.providers
+      .save(catalog)
+      .andThen(() => talk.defaults.save(settings.name, "plan", change));
+  function instruct(text: string) {
+    setInstructions(text);
+    saved(
+      agent
+        ? saveDefaults({ systemPrompt: text })
+        : models.providers.save({
+            ...catalog,
+            roles: {
+              ...catalog.roles,
+              [role]: { ...settings, guidance: text },
+            },
+          }),
+    );
+  }
+  function setSteps(text: string) {
+    setLimit(text);
+    setTyping("steps");
+    if (!isMaxSteps(Number(text))) return feedback.report();
+    saved(saveDefaults({ maxSteps: Number(text) }));
+  }
+  function leave() {
+    setTyping(null);
+    // Only what can't be saved stays as it was typed.
+    const kept = new Set(wrong.map(({ field }) => field));
+    setDraft(
+      Object.fromEntries(
+        Object.entries(draft).filter(([field]) => kept.has(field)),
+      ),
+    );
     setInstructions(undefined);
-    setResetOverrides(false);
-    setLimit(undefined);
-    feedback.report("Saved for this world.");
+    if (!kept.has("steps")) setLimit(undefined);
   }
   return (
     <form
@@ -560,20 +565,14 @@ export function RoleSettings({
       data-section={section}
       aria-label={labels[role]}
       noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
+      onBlur={leave}
+      onSubmit={(event) => event.preventDefault()}
     >
       <div className="role-row">
         <button
           type="button"
           className="role-toggle"
-          onClick={() => {
-            // "Saved" and its like hold the row open; closing it reads them.
-            if (expanded && !hasUnsaved) feedback.report();
-            expand(!expanded);
-          }}
+          onClick={() => expand(!expanded)}
           aria-expanded={expanded}
           aria-controls={id}
           aria-labelledby={`${id}-name`}
@@ -584,7 +583,9 @@ export function RoleSettings({
             <strong id={`${id}-name`}>{labels[role]}</strong>
             <small id={`${id}-about`}>
               {descriptions[role]}
-              {hasUnsaved && <span className="unsaved"> Not saved yet</span>}
+              {problem !== undefined && (
+                <span className="unsaved"> Not saved</span>
+              )}
             </small>
           </span>
           <ChevronDown size={16} aria-hidden="true" />
@@ -596,25 +597,13 @@ export function RoleSettings({
             current={provider}
             override={override}
             disabled={workspace.readOnly}
-            select={(provider, model) => {
-              setSelected(
-                provider === (active?.provider ?? "") &&
-                  model === (active?.model ?? "")
-                  ? null
-                  : { provider, model },
-              );
-              feedback.report();
-            }}
+            select={select}
           />
         )}
       </div>
-      <div
-        className="role-details"
-        hidden={!expanded && !hasUnsaved && !feedback.message}
-      >
+      <div className="role-details" hidden={!expanded}>
         <fieldset
           id={id}
-          hidden={!expanded}
           className="settings-fields"
           disabled={workspace.readOnly}
         >
@@ -663,10 +652,7 @@ export function RoleSettings({
                 min="1"
                 max="100"
                 value={steps}
-                onChange={(e) => {
-                  setLimit(e.target.value);
-                  feedback.report();
-                }}
+                onChange={(e) => setSteps(e.target.value)}
               />
             </div>
           )}
@@ -681,10 +667,7 @@ export function RoleSettings({
               id={`${id}-prompt`}
               value={prompt}
               rows={agent ? 8 : 4}
-              onChange={(e) => {
-                setInstructions(e.target.value);
-                feedback.report();
-              }}
+              onChange={(e) => instruct(e.target.value)}
               placeholder={
                 role === "ideas"
                   ? "What kinds of ideas should the model suggest?"
@@ -708,47 +691,25 @@ export function RoleSettings({
                 <button
                   className="text-action"
                   type="button"
-                  onClick={() => {
-                    setResetOverrides(!resetOverrides);
-                    feedback.report();
-                  }}
+                  onClick={() =>
+                    saved(saveDefaults({ model: null, sampler: {} }))
+                  }
                 >
-                  {resetOverrides
-                    ? "Clear on save · Undo"
-                    : "Clear those defaults"}
+                  Clear those defaults
                 </button>
               </p>
             )}
         </fieldset>
+        {problem !== undefined && (
+          <p role="alert" className="settings-outcome settings-problem">
+            Not saved. {problem}
+          </p>
+        )}
         <Actions
           feedback={feedback}
-          idle={!hasUnsaved}
-          warning={
-            changedModels.some(([name]) => name !== provider?.name)
-              ? "Saving discards unsaved model edits for other providers in this role."
-              : ""
-          }
-          {...(provider && !missing
-            ? { test: () => void feedback.test(validate()) }
+          {...(provider
+            ? { test: () => void feedback.test(validate(good)) }
             : {})}
-          extra={
-            hasUnsaved && (
-              <button
-                type="button"
-                className="button button-ghost"
-                onClick={() => {
-                  setSelected(null);
-                  setDrafts({});
-                  setInstructions(undefined);
-                  setResetOverrides(false);
-                  setLimit(undefined);
-                  feedback.report();
-                }}
-              >
-                Discard changes
-              </button>
-            )
-          }
         />
       </div>
     </form>

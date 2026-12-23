@@ -18,8 +18,10 @@ import { openIndexedDbStorage, openRevisionStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
+import { containersInOrder } from "~/story/containers";
 import { loadStory } from "~/story/store";
 import { createTalk } from "~/talk/talk";
+import { brokenLinks, namesOf } from "~/test/change-log";
 import {
   chooseMenuItem,
   clickRow,
@@ -930,6 +932,103 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
   expect(manuscript(view)).toEqual(before);
   expect(await chapter()).toEqual(was);
   expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("the change log says the writer made, moved, named and deleted each thing, and undid it", async () => {
+  viewport(1400);
+  const { services, storage } = await renderWorld();
+  const { objects } = services;
+  const story = async () => (await loadStory(storage))._unsafeUnwrap();
+  let told = 0;
+  /** What the log gained from `work`. */
+  const logged = async (work: () => unknown) => {
+    await act(async () => void (await work()));
+    const names = await namesOf(storage);
+    const added = names.slice(told);
+    told = names.length;
+    return added;
+  };
+  /** Deletes one thing, answering the question if it asks one. */
+  const removed = (target: Parameters<typeof objects.remove>[0]) =>
+    logged(async () => {
+      await objects.remove(target);
+      const asked = objects.question.get();
+      objects.question.set(null);
+      if (asked?.kind === "delete") asked.confirm();
+      for (let i = 0; i < 60 && !objects.notice.get()?.undo; i++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  const undone = () => logged(() => objects.undo());
+  await logged(() => undefined);
+
+  expect(await logged(() => objects.addContainer("book"))).toEqual([
+    "writer addBook",
+  ]);
+  const book = required((await story()).books[0]).id;
+  for (let i = 0; i < 2; i++)
+    expect(
+      await logged(() => objects.addContainer("chapter", { bookId: book })),
+    ).toEqual(["writer addChapter"]);
+  const [one, two] = containersInOrder(await story(), "chapter", book).map(
+    ({ id }) => id,
+  );
+  if (!one || !two) throw new Error("missing chapters");
+  expect(
+    await logged(() => objects.addScene({ kind: "chapter", id: one })),
+  ).toEqual(["writer addScene"]);
+  const first = required((await story()).scenes[0]).id;
+  expect(
+    await logged(() => objects.addScene({ kind: "after", id: first })),
+  ).toEqual(["writer addScene"]);
+
+  for (const [target, label] of [
+    [{ kind: "book", id: book }, "updateBook"],
+    [{ kind: "chapter", id: one }, "updateChapter"],
+    [{ kind: "scene", id: first }, "updateScene"],
+  ] as const)
+    expect(await logged(() => objects.rename(target, "Storm"))).toEqual([
+      `writer ${label}`,
+    ]);
+
+  expect(
+    await logged(() => objects.step({ kind: "scene", id: first }, "down")),
+  ).toEqual(["writer moveScene"]);
+  expect(
+    await logged(() => objects.step({ kind: "chapter", id: one }, "down")),
+  ).toEqual(["writer moveChapter"]);
+  expect(
+    await logged(() =>
+      objects.placeScene(first, {
+        home: { bookId: book, chapterId: two },
+        drop: "end",
+      }),
+    ),
+  ).toEqual(["writer moveScene"]);
+
+  expect(await removed({ kind: "chapter", id: two })).toEqual([
+    "writer removeChapter",
+  ]);
+  expect(await undone()).toEqual(["writer restoreChapter"]);
+  expect(await removed({ kind: "book", id: book })).toEqual([
+    "writer removeBook",
+  ]);
+  expect(await undone()).toEqual(["writer restoreBook"]);
+
+  expect(await logged(() => objects.addFolder(null))).toEqual([
+    "writer addFolder",
+  ]);
+  const folder = required(
+    (await story()).folders.find(({ name }) => name === "Untitled folder"),
+  ).id;
+  expect(
+    await logged(() => objects.rename({ kind: "folder", id: folder }, "Port")),
+  ).toEqual(["writer renameFolder"]);
+  expect(await removed({ kind: "folder", id: folder })).toEqual([
+    "writer removeFolder",
+  ]);
+  expect(await undone()).toEqual(["writer restoreFolder"]);
+  expect((await story()).folders.map(({ name }) => name)).toContain("Port");
+  expect(await brokenLinks(storage)).toEqual([]);
 });
 
 test("⌘-click and Open to the side show a row beside what is open", async () => {

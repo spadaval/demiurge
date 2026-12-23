@@ -40,7 +40,6 @@ import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
 import {
   isDiscussionsTab,
   OVERVIEW_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   tabRoute,
   WORLD_TALK_TAB,
@@ -403,24 +402,24 @@ function Foot() {
       {environment.storage === "memory" && (
         <p className="rail-demo">Demo world. Nothing is saved.</p>
       )}
-      {(
-        [
-          [TRASH_TAB, "Trash", Trash2],
-          [SETTINGS_TAB, "Settings", Settings2],
-        ] as const
-      ).map(([to, label, Icon]) => (
-        <Link
-          key={to}
-          {...tabRoute(to)}
-          className="icon-button"
-          aria-label={label}
-          title={label}
-          aria-current={tab === to ? "page" : undefined}
-          onClick={sideClick(to)}
-        >
-          <Icon size={16} aria-hidden="true" />
-        </Link>
-      ))}
+      <Link
+        {...tabRoute(TRASH_TAB)}
+        className="icon-button"
+        aria-label="Trash"
+        title="Trash"
+        aria-current={tab === TRASH_TAB ? "page" : undefined}
+        onClick={sideClick(TRASH_TAB)}
+      >
+        <Trash2 size={16} aria-hidden="true" />
+      </Link>
+      <Link
+        to="/settings"
+        className="icon-button"
+        aria-label="Settings"
+        title={`Settings (${keys("⌘,", "Ctrl+,")})`}
+      >
+        <Settings2 size={16} aria-hidden="true" />
+      </Link>
     </footer>
   );
 }

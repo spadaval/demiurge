@@ -18,6 +18,7 @@ import type {
   StoredDocument,
 } from "~/storage/types";
 import { exportWorld, importWorld } from "~/storage/world-file";
+import { namesOf } from "~/test/change-log";
 import { createStorageConnection } from "~/workspace/connection";
 import {
   type DocumentSession,
@@ -223,6 +224,41 @@ describe("beat outline, anchors, reorder and undo", () => {
     expect(ctrl.state.get().beats).toEqual([]);
     expect(ctrl.state.get().anchors.p1).toBeNull();
     expect(liveIds(session)).toEqual(["h1", "p1", "q1", "p2"]);
+  });
+
+  test("putting back a deleted beat or alternative is recorded as the writer's", async () => {
+    const storage = createMemoryStorage();
+    await seedDocument(storage);
+    const ctrl = getPassagesController(await createSession(storage));
+    const beat = (
+      await ctrl.createBeat({ name: "Watch" }, ["p1"])
+    )._unsafeUnwrap();
+    (await ctrl.deleteBeat(beat.id))._unsafeUnwrap();
+    (await ctrl.restoreBeat(beat, 0, ["p1"]))._unsafeUnwrap();
+    expect((await namesOf(storage)).slice(-2)).toEqual([
+      "writer deleteBeat",
+      "writer restoreBeat",
+    ]);
+    expect(ctrl.state.get().anchors.p1).toBe(beat.id);
+
+    const made = (
+      await ctrl.branchBlocks(["p1"], { text: "Gale winds.", label: "Storm" })
+    )._unsafeUnwrap();
+    const branch = () =>
+      ctrl.state.get().branches.find(({ id }) => id === made.branchId);
+    const index =
+      branch()?.versions.findIndex(({ id }) => id === made.versionId) ?? -1;
+    const version = branch()?.versions[index];
+    if (!version) throw new Error("no alternative");
+    (await ctrl.restoreOriginal(made.branchId))._unsafeUnwrap();
+    (
+      await ctrl.deleteAlternative(made.branchId, made.versionId)
+    )._unsafeUnwrap();
+    (
+      await ctrl.restoreAlternative(made.branchId, version, index)
+    )._unsafeUnwrap();
+    expect((await namesOf(storage)).at(-1)).toBe("writer restoreAlternative");
+    expect(branch()?.versions[index]).toEqual(version);
   });
 
   test("splitting anchored prose inherits the beat anchor and survives undo/reload", async () => {

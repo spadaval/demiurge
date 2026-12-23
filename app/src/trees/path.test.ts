@@ -72,7 +72,7 @@ test("trees and nodes without a name of their own are called by their words", ()
   expect(treeName(TREE)).toBe("Ask a");
   expect(treeName({ ...TREE, title: null, nodes: [] })).toBe("New story tree");
   expect(nodeName({ direction: "  ", text: "By\nhand" })).toBe("By hand");
-  expect(nodeName({ direction: "", text: "" })).toBe("Empty node");
+  expect(nodeName({ direction: "", text: "" })).toBe("Empty piece");
   expect(nodeName(node("a", null, 1, { label: " Bells " }))).toBe("Bells");
   // Naming its first node doesn't rename the tree.
   const [first, ...rest] = TREE.nodes;

@@ -1,6 +1,7 @@
 import { errAsync } from "neverthrow";
 import { mergeAliases } from "~/context/gather";
 import type { EntryName } from "~/layers/model";
+import { recordedAs } from "~/storage/origin";
 import { formatRef } from "~/story/refs";
 import type { Article, Story } from "~/story/story";
 import { createConnectedStorage } from "~/workspace/connected-storage";
@@ -25,7 +26,10 @@ import { describeCommandError } from "./environment";
  */
 export function createAppWorldStore(workspace: Workspace): WorldStore {
   const store = createWorldStore(
-    createConnectedStorage(workspace.connection, workspace.readOnly),
+    recordedAs(
+      createConnectedStorage(workspace.connection, workspace.readOnly),
+      { who: "writer", label: "editFacts" },
+    ),
     {
       renameDocument: (documentId, title) =>
         workspace.commands

@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-zvj0
 title: Enable app sync without overwriting open documents
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -36,3 +36,7 @@ Make the sync backend from `worldcrafter-ji5d` usable from the app so the writer
 In: app and document-session integration of the existing sync client, writer-tab coordination, sync controls and status, and regression tests.
 
 Out: live deployment, Cloudflare resources, domain cutover, multi-user collaboration, merging two devices' edits by paragraph, and sending history between devices.
+
+## Report
+
+Dropped: Replaced by mission worldcrafter-ezlm, which syncs the change log through one D1 database. Its version, shared-base, open-editor and Wiki migration requirements are carried over there.

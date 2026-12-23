@@ -228,7 +228,10 @@ export function saveDocumentCitation(
   citation: Citation,
 ): ResultAsync<Citation, StorageError> {
   return storage.annotations
-    .save(citationToAnnotation(citation))
+    .save(citationToAnnotation(citation), {
+      who: "writer",
+      label: "saveSource",
+    })
     .map(() => citation);
 }
 
@@ -236,7 +239,10 @@ export function deleteDocumentCitation(
   storage: StorageAdapter,
   citationId: string,
 ): ResultAsync<void, StorageError> {
-  return storage.annotations.delete(citationId);
+  return storage.annotations.delete(citationId, {
+    who: "writer",
+    label: "deleteSource",
+  });
 }
 
 // ── Scene ↔ Wiki links & backlinks ───────────────────────────────────────────

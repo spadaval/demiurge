@@ -13,10 +13,14 @@ import { llmReason } from "~/generate/describe";
 import { labelOf, type ProfileStore } from "~/generate/profile";
 import { send } from "~/llm/client";
 import type { BackendProfile, Fetch } from "~/llm/types";
+import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
+import { recordedAs } from "~/storage/origin";
 import type { StorageAdapter } from "~/storage/types";
 import {
   branchSizes,
+  GO_ON,
   newestNode,
+  nextTo,
   nodeCount,
   nodeName,
   pathTo,
@@ -52,11 +56,11 @@ export type TreesState =
   | { readonly kind: "ready"; readonly trees: StoryTrees }
   | { readonly kind: "error"; readonly message: string };
 
-/** What the writer is typing at the end of a tree's path. */
+/** What the writer is typing to go on from where they are. */
 export interface TreeDraft {
-  readonly direction: string;
-  /** Their own text for the node; null while the model is to write it. */
-  readonly text: string | null;
+  readonly text: string;
+  /** It is the piece itself, and not what the model is asked for. */
+  readonly own: boolean;
 }
 
 /** A node the model is writing, or was. A finished one has none. */
@@ -96,11 +100,39 @@ export interface TreeNotice {
   readonly text: string;
   /** The writer needs to choose a model first. */
   readonly settings?: boolean;
-  /** The branch just pruned, and where the writer was before. */
-  readonly undo?: { readonly node: string; readonly place: string | null };
+  /** What it tells of is the last change, which Undo takes back. */
+  readonly undo?: boolean;
 }
 
-export const EMPTY_DRAFT: TreeDraft = { direction: "", text: null };
+/** A change the writer can take back until they close the tab. */
+interface Undoable {
+  /** What Undo would do, as its button's label. */
+  readonly label: string;
+  /** The first node of the branch it deleted, if that is what it did. */
+  readonly pruned?: string;
+  /** The node whose text it puts back, if that is what it does. */
+  readonly edited?: string;
+  readonly run: () => Promise<Result<unknown, TreeStoreError>>;
+  /** Where the writer was; none for a change to the tree itself. */
+  readonly place?: string | null;
+}
+
+/** Errors that trying the same undo again can't get past. */
+const PASSED: readonly TreeStoreError["kind"][] = [
+  "stale_edit",
+  "node_not_found",
+  "tree_not_found",
+  "missing_parent",
+  "branch_pruned",
+  "tree_removed",
+];
+
+const EDIT_UNSAVED: TreeNotice = {
+  kind: "info",
+  text: "Your edit isn't saved yet. Save it again first.",
+};
+
+export const EMPTY_DRAFT: TreeDraft = { text: "", own: false };
 
 export interface AppTrees {
   readonly readOnly: boolean;
@@ -126,13 +158,15 @@ export interface AppTrees {
   /** Names a node; empty goes back to the name it has by itself. */
   label(tree: string, node: string, label: string): Promise<string | null>;
   /**
-   * Hides a node and everything below it, and offers to undo it. The writer
-   * goes to the node above when they were inside. Answers whether it did; the
-   * tree's notice says why not.
+   * Hides a node and everything below it, and offers to undo it. A writer who
+   * was inside goes to the branch beside it, or else to the node above.
+   * Answers whether it did; the tree's notice says why not.
    */
   prune(tree: string, node: string): Promise<boolean>;
-  /** Undoes the prune the tree's notice offers to. */
-  undoPrune(tree: string): Promise<void>;
+  /** What Undo would take back in each tree, as a label; none for nothing. */
+  readonly undoable: Store<ReadonlyMap<string, string>>;
+  /** Takes back the last delete, edit or rename made in this tab. */
+  undo(tree: string): Promise<void>;
   /** Brings a pruned branch back and goes to it. */
   restoreBranch(tree: string, node: string): Promise<string | null>;
   /** Keeps `wanted` of the two texts and dismisses the copy. */
@@ -145,25 +179,28 @@ export interface AppTrees {
 
   readonly drafts: Store<ReadonlyMap<string, TreeDraft>>;
   setDraft(tree: string, draft: TreeDraft): void;
-  /** Asks the model for the draft's direction, after the current node. */
+  /**
+   * Asks the model for what the draft says, after the current node. With
+   * nothing typed it asks it to go on.
+   */
   send(tree: string): Promise<void>;
   /** Adds the draft's own text as a node, without a model. */
   addOwn(tree: string): Promise<void>;
 
   readonly runs: Store<ReadonlyMap<string, NodeRun>>;
   /**
-   * Asks again for a node that failed. One with no text is written in
-   * place; one with some keeps it, and the new text is a branch beside it.
+   * Asks again for a node, at once. One with no text is written in place; one
+   * with some keeps it, and the new text is a branch beside it.
    */
-  retry(tree: string, node: string): Promise<void>;
-  /** Nodes whose direction the writer is about to ask for again. */
+  regenerate(tree: string, node: string): Promise<void>;
+  /** Nodes whose direction the writer is changing, to ask for it again. */
   readonly again: Store<ReadonlyMap<string, AskAgain>>;
   startAgain(tree: string, node: string): void;
   changeAgain(node: string, direction: string): void;
   cancelAgain(node: string): void;
   /**
-   * Regenerates a node: asks for its direction, as changed, in a new branch
-   * beside it. The node and everything below it stay as they are.
+   * Asks for a node's direction, as changed, in a new branch beside it. The
+   * node and everything below it stay as they are.
    */
   sendAgain(node: string): Promise<void>;
   /** Stops a node being written, keeping what arrived. */
@@ -176,6 +213,7 @@ export interface AppTrees {
   readonly edits: Store<ReadonlyMap<string, NodeEdit>>;
   edit(tree: string, node: string): void;
   changeEdit(node: string, change: Partial<NodeWriting>): void;
+  /** Saves an edit and closes it; one that changed nothing just closes. */
   saveEdit(node: string): Promise<void>;
   discardEdit(node: string): void;
 
@@ -222,7 +260,7 @@ const promptKey = (worldId: string) => `worldcrafter:${worldId}:tree-prompt`;
 
 const NO_MODEL: TreeNotice = {
   kind: "info",
-  text: "Choose a Writing model first. Your direction is kept here.",
+  text: "Choose a Writing model first. What you typed is kept.",
   settings: true,
 };
 
@@ -247,6 +285,18 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   const runs = createStore<ReadonlyMap<string, NodeRun>>(new Map());
   const edits = createStore<ReadonlyMap<string, NodeEdit>>(new Map());
   const notices = createStore<ReadonlyMap<string, TreeNotice>>(new Map());
+  const undoable = createStore<ReadonlyMap<string, string>>(new Map());
+  const undos = new Map<string, readonly Undoable[]>();
+  const setUndos = (tree: string, list: readonly Undoable[]) => {
+    undos.set(tree, list);
+    put(undoable, tree, list.at(-1)?.label ?? null);
+  };
+  /** Remembers a change, and drops a notice that offers to undo another. */
+  const remembers = (tree: string, change: Undoable) => {
+    setUndos(tree, [...(undos.get(tree) ?? []), change]);
+    if (notices.get().get(tree)?.undo) tell(tree, null);
+  };
+  const editSaves = new Map<string, Promise<void>>();
   const prompt = createStore(
     keyValue.getItem(promptKey(worldId)) ?? DEFAULT_TREE_PROMPT,
   );
@@ -258,6 +308,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   >();
   /** Trees with a direction on its way to becoming a node. */
   const asking = new Set<string>();
+  const undoing = new Set<string>();
 
   // ------------------------------------------------------------- the trees
 
@@ -294,8 +345,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   /** Runs one command and shows the tree as it is after it. */
   const run = async (
     command: TreeCommand,
+    by: ChangeOrigin = { who: "writer", label: command.type },
   ): Promise<Result<StoryTree, TreeStoreError>> => {
-    const result = await saves.track(runTreeCommand(storage, command));
+    const result = await saves.track(
+      runTreeCommand(recordedAs(storage, by), command),
+    );
     commands++;
     const current = state.get();
     if (result.isErr()) {
@@ -326,8 +380,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     return reading;
   }
 
-  const outcome = async (command: TreeCommand): Promise<string | null> =>
-    (await run(command)).match(() => null, describeTreeError);
+  const outcome = async (
+    command: TreeCommand,
+    by?: ChangeOrigin,
+  ): Promise<string | null> =>
+    (await run(command, by)).match(() => null, describeTreeError);
 
   const tell = (tree: string, notice: TreeNotice | null) =>
     put(notices, tree, notice);
@@ -386,7 +443,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       direction,
     }).mapErr(
       ({ needed, limit, unit }) =>
-        `This is too long for the Writing model: it needs about ${needed.toLocaleString("en")} ${unit} and has room for ${limit.toLocaleString("en")}. Shorten the direction or the prompt, or set a larger context size in Settings.`,
+        `This is too long for the Writing model: it needs about ${needed.toLocaleString("en")} ${unit} and has room for ${limit.toLocaleString("en")}. Shorten the prompt or the instructions, or set a larger context size in Settings.`,
     );
 
   /** Why the path to `parent` can't be sent as it is now, if it can't. */
@@ -397,9 +454,12 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     if (path.some(({ id }) => runs.get().get(id)?.state === "unsaved"))
       return "Part of this path isn't saved yet. Save it again first.";
     if (path.some(({ id }) => isEdited(edits.get().get(id))))
-      return "Save or discard your edit above first.";
+      return "Your edit isn't saved yet. Save it again first.";
     return null;
   };
+
+  /** What each node was last written as, for text saved by hand later. */
+  const origins = new Map<string, ChangeOrigin>();
 
   /** Asks for the text of `node`, which is stored with none yet. */
   const write = (
@@ -410,6 +470,13 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     target: BackendProfile,
   ): Promise<void> => {
     const abort = new AbortController();
+    // Asking again for the same node is another change.
+    const by: ChangeOrigin = {
+      who: "generation",
+      change: `generation:${newChangeId()}`,
+      why: { request: treeRequestId(tree, node) },
+    };
+    origins.set(node, by);
     const show = (change: Partial<NodeRun>) =>
       put(runs, node, {
         tree,
@@ -423,7 +490,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     put(runs, node, null);
     show({});
     const ended = (async () => {
-      const kept = await storage.requests.save({
+      const kept = await recordedAs(storage, by).requests.save({
         id: treeRequestId(tree, node),
         documentId: null,
         createdAt: Date.now(),
@@ -443,13 +510,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       let lastSave = Date.now();
       let saving: Promise<unknown> | null = null;
       const save = async (next: string) => {
-        const result = await run({
-          type: "editNode",
-          tree,
-          node,
-          expected: { direction, text: saved },
-          text: next,
-        });
+        const result = await run(
+          {
+            type: "editNode",
+            tree,
+            node,
+            expected: { direction, text: saved },
+            text: next,
+          },
+          by,
+        );
         if (result.isOk()) saved = next;
         return result;
       };
@@ -475,11 +545,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         if (last.isErr()) {
           const beside =
             last.error.kind === "stale_edit" &&
-            (await addBeside(tree, node, direction, final));
+            (await addBeside(tree, node, direction, final, by));
           if (beside) {
             tell(tree, {
               kind: "info",
-              text: "The node changed while it was being written, so the new text is in a branch beside it.",
+              text: "This piece changed while it was being written, so the new text is in a version beside it.",
             });
             return put(runs, node, null);
           }
@@ -525,18 +595,22 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     node: string,
     direction: string,
     text: string,
+    by?: ChangeOrigin,
   ): Promise<string | null> => {
     const old = treeOf(tree)?.nodes.find(({ id }) => id === node);
     if (!old) return null;
     const beside = newTreeId();
-    const added = await run({
-      type: "addNode",
-      tree,
-      node: beside,
-      parent: old.parent,
-      direction,
-      text,
-    });
+    const added = await run(
+      {
+        type: "addNode",
+        tree,
+        node: beside,
+        parent: old.parent,
+        direction,
+        text,
+      },
+      by,
+    );
     return added.isOk() ? beside : null;
   };
 
@@ -551,19 +625,23 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     direction: string,
     node: () => Promise<Result<string, string>>,
   ) => {
-    const tree = treeOf(id);
-    if (readOnly || !tree || asking.has(id)) return;
+    if (readOnly || !treeOf(id) || asking.has(id)) return;
     tell(id, null);
     const target = profile.get();
     if (!target) return tell(id, NO_MODEL);
-    const unsettled = unsettledPath(tree, parent);
-    if (unsettled) return tell(id, { kind: "info", text: unsettled });
-    const asked = build(tree, parent, direction, target);
-    if (asked.isErr())
-      return tell(id, { kind: "error", text: asked.error, settings: true });
     asking.add(id);
     let ready: Result<string, string>;
     try {
+      // The request reads the path as the writer left it.
+      const path = new Set(pathOf(id, parent));
+      await saveEdits(id, (node) => path.has(node));
+      const tree = treeOf(id);
+      if (!tree) return;
+      const unsettled = unsettledPath(tree, parent);
+      if (unsettled) return tell(id, { kind: "info", text: unsettled });
+      const asked = build(tree, parent, direction, target);
+      if (asked.isErr())
+        return tell(id, { kind: "error", text: asked.error, settings: true });
       ready = await node();
       if (ready.isOk())
         void write(id, ready.value, direction, asked.value, target);
@@ -592,6 +670,17 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     return ok(node);
   };
 
+  const pathOf = (id: string, node: string | null): readonly string[] => {
+    const tree = treeOf(id);
+    return tree ? pathTo(tree, node).map((each) => each.id) : [];
+  };
+
+  /** Saves what the writer has open in `nodes`, so nothing waits on it. */
+  const saveEdits = async (id: string, among: (node: string) => boolean) => {
+    for (const [node, edit] of [...edits.get()])
+      if (edit.tree === id && among(node)) await saveEdit(node);
+  };
+
   /** Empties the box, unless the writer has typed something else since. */
   const clearDraft = (tree: string, sent: TreeDraft) => {
     if (drafts.get().get(tree) === sent) put(drafts, tree, null);
@@ -618,12 +707,17 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     async rename(id, title) {
       const tree = treeOf(id);
       if (!tree) return "That story tree is no longer here.";
-      return outcome({
-        type: "renameTree",
-        tree: id,
-        title: title.trim(),
-        expected: tree.title,
-      });
+      const from = tree.title;
+      const to = title.trim();
+      if (to === from) return null;
+      const name = (next: string, expected: string | null) =>
+        run({ type: "renameTree", tree: id, title: next, expected });
+      const result = await name(to, from);
+      if (result.isErr()) return describeTreeError(result.error);
+      // A tree whose own record is missing had no title to go back to.
+      if (from !== null)
+        remembers(id, { label: "Undo rename", run: () => name(from, to) });
+      return null;
     },
     async remove(id) {
       if (unfinishedIn(id) !== null)
@@ -639,15 +733,22 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       return outcome({ type: "removeTree", tree: id });
     },
     restore: (tree) => outcome({ type: "restoreTree", tree }),
-    label: (tree, node, label) =>
-      outcome({
-        type: "labelNode",
-        tree,
-        node,
-        label: label.trim(),
-        expected:
-          treeOf(tree)?.nodes.find(({ id }) => id === node)?.label ?? "",
-      }),
+    async label(tree, node, label) {
+      const from =
+        treeOf(tree)?.nodes.find(({ id }) => id === node)?.label ?? "";
+      const to = label.trim();
+      if (to === from) return null;
+      const name = (next: string, expected: string) =>
+        run({ type: "labelNode", tree, node, label: next, expected });
+      const result = await name(to, from);
+      if (result.isErr()) return describeTreeError(result.error);
+      remembers(tree, {
+        label: "Undo rename",
+        run: () => name(from, to),
+        place: node,
+      });
+      return null;
+    },
     async prune(id, node) {
       const tree = treeOf(id);
       const old = tree?.nodes.find((each) => each.id === node);
@@ -658,21 +759,21 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       };
       if (asking.has(id))
         return refuse(
-          "A direction is just being sent. Prune again in a moment.",
+          "Something is just being sent. Delete again in a moment.",
         );
       const inBranch = () => {
         const branch = new Set(branchOf(treeOf(id) ?? tree, node));
         return (each: string) => branch.has(each);
       };
+      await saveEdits(id, inBranch());
       const waiting = unfinishedNode(id, inBranch());
-      if (waiting)
-        return refuse(`${waiting} in this branch before pruning it.`);
+      if (waiting) return refuse(`${waiting} before deleting it.`);
       await Promise.all(
         [...runs.get().keys()].filter(inBranch()).map((each) => stop(each)),
       );
       // Stopping saves what arrived, which can fail.
       const left = unfinishedNode(id, inBranch());
-      if (left) return refuse(`${left} in this branch before pruning it.`);
+      if (left) return refuse(`${left} before deleting it.`);
       const now = treeOf(id) ?? tree;
       const count = branchSizes(now).get(node) ?? 1;
       const place = placeIn(now);
@@ -683,31 +784,59 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       }
       // Read again: the writer may have moved while it was being saved.
       if (pathTo(now, places.get().get(id) ?? place).some((e) => e.id === node))
-        go(id, old.parent);
+        go(id, nextTo(now, old));
+      remembers(id, {
+        label: "Undo delete",
+        pruned: node,
+        run: () => run({ type: "restoreBranch", tree: id, node }),
+        place,
+      });
       tell(id, {
         kind: "info",
-        text: `Pruned ${nodeCount(count)}: “${nodeName(old)}”${count > 1 ? " and everything below it" : ""}.`,
-        undo: { node, place },
+        text: `Deleted “${nodeName(old)}”${count > 1 ? ` and ${nodeCount(count - 1)} after it` : ""}.`,
+        undo: true,
       });
       return true;
     },
-    async undoPrune(id) {
-      const undo = notices.get().get(id)?.undo;
-      if (!undo) return;
-      const problem = await outcome({
-        type: "restoreBranch",
-        tree: id,
-        node: undo.node,
-      });
-      if (problem !== null)
-        return tell(id, { kind: "error", text: problem, undo });
+    undoable,
+    async undo(id) {
+      if (readOnly || undoing.has(id)) return;
+      undoing.add(id);
+      // An edit still open is the last change, once it is one.
+      await saveEdits(id, () => true);
+      const last = undos.get(id)?.at(-1);
+      if (last?.edited && isEdited(edits.get().get(last.edited))) {
+        undoing.delete(id);
+        return tell(id, EDIT_UNSAVED);
+      }
+      const result = await last?.run();
+      undoing.delete(id);
+      if (!last || !result) return;
+      const stays = result.isErr() && !PASSED.includes(result.error.kind);
+      if (!stays)
+        setUndos(
+          id,
+          (undos.get(id) ?? []).filter((each) => each !== last),
+        );
+      if (result.isErr())
+        return tell(id, {
+          kind: "error",
+          text: `Not undone. ${describeTreeError(result.error)}`,
+          undo: stays,
+        });
       tell(id, null);
-      go(id, undo.place);
+      if (last.place !== undefined) go(id, last.place);
     },
     async restoreBranch(id, node) {
       const problem = await outcome({ type: "restoreBranch", tree: id, node });
       if (problem !== null) return problem;
-      if (notices.get().get(id)?.undo?.node === node) tell(id, null);
+      const list = undos.get(id) ?? [];
+      if (list.at(-1)?.pruned === node && notices.get().get(id)?.undo)
+        tell(id, null);
+      setUndos(
+        id,
+        list.filter(({ pruned }) => pruned !== node),
+      );
       go(id, node);
       return null;
     },
@@ -716,15 +845,15 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
 
     drafts,
     setDraft(tree, draft) {
-      const empty = draft.direction === "" && draft.text === null;
-      put(drafts, tree, empty ? null : draft);
+      put(drafts, tree, draft.text === "" && !draft.own ? null : draft);
     },
     async send(id) {
       const tree = treeOf(id);
-      const draft = drafts.get().get(id);
-      const direction = draft?.direction.trim();
-      if (!tree || !draft || !direction) return;
+      if (!tree) return;
+      const draft = drafts.get().get(id) ?? EMPTY_DRAFT;
       const parent = placeIn(tree);
+      const direction = draft.text.trim() || (parent === null ? "" : GO_ON);
+      if (!direction) return;
       await ask(id, parent, direction, async () => {
         const added = await add(tree, parent, { direction, text: "" });
         if (added.isOk()) clearDraft(id, draft);
@@ -734,12 +863,12 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     async addOwn(id) {
       const tree = treeOf(id);
       const draft = drafts.get().get(id);
-      const text = draft?.text?.trim();
+      const text = draft?.text.trim();
       if (readOnly || !tree || !draft || !text || asking.has(id)) return;
       tell(id, null);
       asking.add(id);
       const added = await add(tree, placeIn(tree), {
-        direction: draft.direction.trim(),
+        direction: "",
         text,
       });
       asking.delete(id);
@@ -748,20 +877,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
 
     runs,
-    async retry(id, node) {
-      const tree = treeOf(id);
-      const old = tree?.nodes.find((each) => each.id === node);
-      if (!tree || !old || writing.has(node)) return;
-      // Text written in place would arrive behind the open editor.
-      if (old.text === "" && edits.get().has(node))
-        return tell(id, {
-          kind: "info",
-          text: "Save or discard your edit to this node first.",
-        });
+    async regenerate(id, node) {
+      // An edit left open is part of what is kept, not lost behind new text.
+      await saveEdits(id, (each) => each === node);
+      const old = treeOf(id)?.nodes.find((each) => each.id === node);
+      if (!old?.direction || writing.has(node)) return;
+      if (isEdited(edits.get().get(node))) return tell(id, EDIT_UNSAVED);
       await ask(id, old.parent, old.direction, async () => {
         if (old.text === "") return ok(node);
         const beside = await addBeside(id, node, old.direction, "");
-        if (beside === null) return err("The new branch couldn't be saved.");
+        if (beside === null) return err("The new version couldn't be saved.");
         put(runs, node, null);
         go(id, beside);
         return ok(beside);
@@ -779,15 +904,32 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
     cancelAgain: (node) => put(again, node, null),
     async sendAgain(node) {
+      const id = again.get().get(node)?.tree;
+      if (id === undefined) return;
+      await saveEdits(id, (each) => each === node);
       const asked = again.get().get(node);
       const direction = asked?.direction.trim();
       const old = treeOf(asked?.tree ?? "")?.nodes.find(
         ({ id }) => id === node,
       );
-      if (!asked || !direction || !old) return;
+      if (!asked || !direction || !old || writing.has(node)) return;
+      if (isEdited(edits.get().get(node))) return tell(id, EDIT_UNSAVED);
       await ask(asked.tree, old.parent, direction, async () => {
+        if (old.text === "") {
+          // Nothing to keep, so the prompt changes where it stands.
+          const changed = await run({
+            type: "editNode",
+            tree: asked.tree,
+            node,
+            expected: { direction: old.direction, text: "" },
+            direction,
+          });
+          if (changed.isErr()) return err(describeTreeError(changed.error));
+          if (again.get().get(node) === asked) put(again, node, null);
+          return ok(node);
+        }
         const beside = await addBeside(asked.tree, node, direction, "");
-        if (beside === null) return err("The new branch couldn't be saved.");
+        if (beside === null) return err("The new version couldn't be saved.");
         if (again.get().get(node) === asked) put(again, node, null);
         go(asked.tree, beside);
         return ok(beside);
@@ -801,13 +943,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       );
       if (current?.state !== "unsaved" || !stored) return;
       const { direction, text } = stored;
-      const problem = await outcome({
-        type: "editNode",
-        tree: current.tree,
-        node,
-        expected: { direction, text },
-        text: current.text,
-      });
+      const problem = await outcome(
+        {
+          type: "editNode",
+          tree: current.tree,
+          node,
+          expected: { direction, text },
+          text: current.text,
+        },
+        origins.get(node),
+      );
       put(
         runs,
         node,
@@ -832,48 +977,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       const edit = edits.get().get(node);
       if (edit) put(edits, node, { ...edit, ...change });
     },
-    async saveEdit(node) {
-      const edit = edits.get().get(node);
-      if (!edit || edit.saving) return;
-      const { tree, direction, text, from } = edit;
-      put(edits, node, { ...edit, saving: true, problem: null });
-      const result = await run({
-        type: "editNode",
-        tree,
-        node,
-        expected: from,
-        direction,
-        text,
-      });
-      const now = edits.get().get(node);
-      if (!now) return;
-      if (result.isErr()) {
-        const { error } = result;
-        const moved =
-          error.kind === "stale_edit" && "text" in error.current
-            ? error.current
-            : null;
-        return put(edits, node, {
-          ...now,
-          // Saving again replaces what is there now, having said so.
-          ...(moved ? { from: moved } : {}),
-          saving: false,
-          problem: moved
-            ? "This node changed while you were editing it. Copy anything you need from here, or save again to replace what is there now."
-            : `Not saved. ${describeTreeError(error)}`,
-        });
-      }
-      // How it was written no longer describes what it says.
-      put(runs, node, null);
-      const typedSince = now.direction !== direction || now.text !== text;
-      put(
-        edits,
-        node,
-        typedSince
-          ? { ...now, from: { direction, text }, saving: false }
-          : null,
-      );
-    },
+    saveEdit,
     discardEdit: (node) => put(edits, node, null),
 
     notices,
@@ -890,9 +994,13 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
     preview(tree, direction) {
       const target = profile.get();
+      const place = placeIn(tree);
+      const asked = direction.trim() || (place === null ? "" : GO_ON);
       return target
-        ? build(tree, placeIn(tree), direction.trim(), target)
-        : err("Choose a Writing model to see its request.");
+        ? build(tree, place, asked, target)
+        : err(
+            "Choose a Writing model in Settings to see what it would be sent.",
+          );
     },
     async requestOf(tree, node) {
       const loaded = await storage.requests.load(treeRequestId(tree, node));
@@ -925,6 +1033,75 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     },
   };
 
+  async function saveEdit(node: string): Promise<void> {
+    const current = editSaves.get(node);
+    if (current) {
+      await current;
+      // Typed while that was being saved.
+      const left = edits.get().get(node);
+      if (!isEdited(left) || left?.problem) return;
+    }
+    const saving = storeEdit(node).finally(() => editSaves.delete(node));
+    editSaves.set(node, saving);
+    return saving;
+  }
+
+  async function storeEdit(node: string): Promise<void> {
+    const edit = edits.get().get(node);
+    if (!edit) return;
+    if (!isEdited(edit)) return put(edits, node, null);
+    const { tree, direction, text, from } = edit;
+    put(edits, node, { ...edit, saving: true, problem: null });
+    const result = await run({
+      type: "editNode",
+      tree,
+      node,
+      expected: from,
+      direction,
+      text,
+    });
+    if (result.isOk())
+      remembers(tree, {
+        label: "Undo edit",
+        run: () =>
+          run({
+            type: "editNode",
+            tree,
+            node,
+            expected: { direction, text },
+            ...from,
+          }),
+        edited: node,
+        place: node,
+      });
+    const now = edits.get().get(node);
+    if (!now) return;
+    if (result.isErr()) {
+      const { error } = result;
+      const moved =
+        error.kind === "stale_edit" && "text" in error.current
+          ? error.current
+          : null;
+      return put(edits, node, {
+        ...now,
+        // Saving again replaces what is there now, having said so.
+        ...(moved ? { from: moved } : {}),
+        saving: false,
+        problem: moved
+          ? "This piece changed while you were editing it. Copy anything you need from here, or save again to replace what is there now."
+          : `Not saved. ${describeTreeError(error)}`,
+      });
+    }
+    // How it was written no longer describes what it says.
+    put(runs, node, null);
+    const typedSince = now.direction !== direction || now.text !== text;
+    put(
+      edits,
+      node,
+      typedSince ? { ...now, from: { direction, text }, saving: false } : null,
+    );
+  }
+
   async function stop(node: string): Promise<void> {
     const current = writing.get(node);
     current?.abort.abort();
@@ -933,8 +1110,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
 
   function unfinishedIn(tree: string): string | null {
     const draft = drafts.get().get(tree);
-    if (draft?.direction.trim() || draft?.text?.trim())
-      return "Send or clear what you typed";
+    if (draft?.text.trim()) return "Send or clear what you typed";
     return unfinishedNode(tree, () => true);
   }
 
@@ -945,10 +1121,10 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   ): string | null {
     for (const [node, edit] of edits.get())
       if (edit.tree === tree && among(node) && isEdited(edit))
-        return "Save or discard the edited node";
+        return "Save or discard the edited piece";
     for (const [node, each] of again.get())
       if (each.tree === tree && among(node) && each.direction !== each.from)
-        return "Send or cancel the direction you changed";
+        return "Send or cancel the prompt you changed";
     for (const [node, each] of runs.get())
       if (each.tree === tree && among(node) && each.state === "unsaved")
         return "Save the text that arrived";
@@ -1008,7 +1184,7 @@ export function describeTreeError(error: TreeStoreError): string {
     case "tree_removed":
       return "This story tree was removed. Restore it to go on.";
     case "branch_pruned":
-      return "This branch was pruned. Restore it to go on.";
+      return "This piece was deleted. Restore it to go on.";
     case "stale_edit":
       return "It changed since you read it. Look at it again, then decide.";
     case "copy_not_found":
@@ -1029,6 +1205,6 @@ export function nodeNames(tree: StoryTree, ids: readonly string[]): string[] {
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   return ids.map((id) => {
     const node = nodes.get(id);
-    return node ? snippet(nodeName(node), 40) : "a node no longer here";
+    return node ? snippet(nodeName(node), 40) : "a piece no longer here";
   });
 }

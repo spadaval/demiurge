@@ -16,6 +16,7 @@ import type {
   StoredStoryRecord,
 } from "~/storage/types";
 import { executeStoryCommand, loadStory } from "~/story/store";
+import { changesOf } from "~/test/change-log";
 import { inProcessWorker } from "~/worker/testing";
 import { type SyncTransport, syncWorld } from "./client";
 import type { PushResult } from "./protocol";
@@ -142,6 +143,18 @@ async function startedTogether(makeStorage: MakeStorage) {
 }
 
 describe.each(ADAPTERS)("sync with %s storage", (_, makeStorage) => {
+  test("what a sync brings is one change, another device's", async () => {
+    const { laptop, phone } = await devices(makeStorage);
+    await ok(laptop.storage.documents.save(scene("The ferry left at dawn.")));
+    await ok(laptop.storage.storyRecords.save(actor("Mara")));
+    await ok(laptop.sync());
+    await ok(phone.sync());
+    const who = async (storage: StorageAdapter) =>
+      (await changesOf(storage)).map((change) => change.who);
+    expect(await who(phone.storage)).toEqual(["device"]);
+    expect(await who(laptop.storage)).toEqual(["app", "app"]);
+  });
+
   for (const articleFirst of [false, true]) {
     test(`offline Trash and restore stay independent across records (article first: ${articleFirst})`, async () => {
       const { laptop, phone } = await devices(makeStorage);

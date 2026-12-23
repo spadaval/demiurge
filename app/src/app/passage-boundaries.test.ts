@@ -6,6 +6,7 @@ import { type TopBlock, validateDocument } from "~/content/schema";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
+import { namesOf } from "~/test/change-log";
 import { createStorageConnection } from "~/workspace/connection";
 import { openDocumentSession } from "~/workspace/document-session";
 import { getPassagesController } from "./passages-controller";
@@ -313,3 +314,40 @@ for (const [name, factory] of Object.entries(factories)) {
     }
   });
 }
+
+test("passage commands are changes of the writer's own, apart from typing", async () => {
+  const storage = createMemoryStorage();
+  const session = await seed(storage, [p("a", "Storm front.")]);
+  const passages = getPassagesController(session);
+  session.editor.tf.insertText(" Typed.", { at: { path: [0, 0], offset: 12 } });
+  (await passages.createBeat({ name: "Weather" }, ["a"]))._unsafeUnwrap();
+  (
+    await passages.branchBlocks(["a"], { text: "Windy front." })
+  )._unsafeUnwrap();
+  // A model's rewrite, shown at once, is the model's.
+  const origin = {
+    who: "generation" as const,
+    change: "generation:g1",
+    why: { request: "r1" },
+  };
+  const [branch] = passages.state.get().branches;
+  const rewrite = (
+    await passages.addAlternative(branch?.id ?? "", {
+      text: "Clear front.",
+      activate: true,
+      origin,
+    })
+  )._unsafeUnwrap();
+  (
+    await passages.deleteAlternative(rewrite.branchId, rewrite.versionId)
+  )._unsafeUnwrap();
+  expect(await namesOf(storage, { document: "weather" })).toEqual([
+    "app",
+    "writer",
+    "writer createBeat",
+    "writer branchBlocks",
+    "generation",
+    "writer deleteAlternative",
+  ]);
+  session.dispose();
+});

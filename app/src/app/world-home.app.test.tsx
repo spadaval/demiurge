@@ -521,7 +521,7 @@ test("shared fields keep newer typing through a held write, pane focus, replacem
   await act(async () => {
     for (const p of f.workspace.tabs.get().panes) {
       f.workspace.commands.focusPane(p.id);
-      f.workspace.commands.showTab("sheet:settings");
+      f.workspace.commands.showTab("sheet:trash");
     }
   });
   expect(f.view.querySelector(".home")).toBeNull();

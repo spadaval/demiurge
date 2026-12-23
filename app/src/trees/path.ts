@@ -63,6 +63,19 @@ export function newestNode(tree: StoryTree): string | null {
   return newest?.id ?? null;
 }
 
+/**
+ * Where to go when `node` and what follows it are deleted: the branch before
+ * it, or else after it, or else the node it continued from.
+ */
+export function nextTo(tree: StoryTree, node: TreeNode): string | null {
+  const beside = branchesFrom(tree, node.parent);
+  const at = beside.findIndex(({ id }) => id === node.id);
+  return (beside[at - 1] ?? beside[at + 1])?.id ?? node.parent;
+}
+
+/** What the model is asked for when the writer types nothing. */
+export const GO_ON = "Continue.";
+
 const NAME_LENGTH = 60;
 
 /** The start of `text` on one line, cut at a word. */
@@ -74,9 +87,13 @@ export function snippet(text: string, length = NAME_LENGTH): string {
   return `${cut.slice(0, cut.lastIndexOf(" ") + 1).trimEnd() || cut}…`;
 }
 
+/** How a text starts, without the marks that set it. */
+export const firstLine = (text: string, length = NAME_LENGTH) =>
+  snippet(text.slice(0, 400).replace(/[*_#`]+/g, ""), length);
+
 /**
  * What to call a node: the label the writer gave it, or else its direction,
- * or its text when it has none.
+ * or its text when it has none or only says to go on.
  */
 export const nodeName = (node: {
   readonly label?: string;
@@ -84,9 +101,10 @@ export const nodeName = (node: {
   readonly text: string;
 }): string =>
   snippet(node.label ?? "") ||
+  (node.direction === GO_ON ? firstLine(node.text) : "") ||
   snippet(node.direction) ||
-  snippet(node.text) ||
-  "Empty node";
+  firstLine(node.text) ||
+  "Empty piece";
 
 /**
  * Names for nodes listed together. Results of one direction share a name, so
@@ -96,7 +114,7 @@ export function namesApart(nodes: readonly TreeNode[]): string[] {
   const names = nodes.map(nodeName);
   return nodes.map((node, index) => {
     const name = names[index] as string;
-    const text = snippet(node.text, 40);
+    const text = firstLine(node.text, 40);
     return text &&
       text !== name &&
       names.indexOf(name) !== names.lastIndexOf(name)
@@ -105,9 +123,9 @@ export function namesApart(nodes: readonly TreeNode[]): string[] {
   });
 }
 
-/** `count` nodes, in words. */
+/** `count` nodes, in the writer's words. */
 export const nodeCount = (count: number): string =>
-  count === 1 ? "1 node" : `${count.toLocaleString("en")} nodes`;
+  count === 1 ? "1 piece" : `${count.toLocaleString("en")} pieces`;
 
 /** How many nodes the writer sees in each branch, its first node included. */
 export function branchSizes(tree: StoryTree): ReadonlyMap<string, number> {

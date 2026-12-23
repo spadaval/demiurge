@@ -6,6 +6,7 @@
  */
 import type { ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { recordedAs } from "~/storage/origin";
 import type { StoryCommand } from "~/story/commands";
 import {
   containersInOrder,
@@ -303,6 +304,10 @@ export function createObjects(input: ObjectsInput) {
     return next;
   };
 
+  /** The storage, for a write the change log records as the writer's. */
+  const doing = (label: string) =>
+    recordedAs(bible.storage, { who: "writer", label });
+
   /** Applies what `plan` makes of the story now. True when it was saved. */
   const change = (
     plan: (story: Story) => readonly StoryCommand[] | null,
@@ -313,9 +318,10 @@ export function createObjects(input: ObjectsInput) {
       const now = story();
       const commands = now && plan(now);
       if (!commands) return fail("That can’t go there.");
-      if (commands.length === 0) return true;
+      const [first] = commands;
+      if (!first) return true;
       const saved = await bible.edits.track(
-        executeStoryCommands(bible.storage, commands),
+        executeStoryCommands(doing(first.type), commands),
       );
       if (saved.isErr()) return fail(`Not saved. ${describe(saved.error)}`);
       await bible.refresh();
@@ -345,7 +351,7 @@ export function createObjects(input: ObjectsInput) {
   ) =>
     inTurn(async () => {
       const removed = await bible.edits.track(
-        executeStoryCommand(bible.storage, command),
+        executeStoryCommand(doing(command.type), command),
       );
       if (removed.isErr())
         return fail(`Not deleted. ${describe(removed.error)}`);
@@ -375,7 +381,10 @@ export function createObjects(input: ObjectsInput) {
       (before) => containerToRemove(before, kind, id),
       async (was) => {
         const result = await bible.edits.track(
-          restoreRemovedContainer(bible.storage, was),
+          restoreRemovedContainer(
+            doing(kind === "book" ? "restoreBook" : "restoreChapter"),
+            was,
+          ),
         );
         if (result.isErr()) return describe(result.error);
         await bible.refresh();
@@ -408,7 +417,7 @@ export function createObjects(input: ObjectsInput) {
         const now = story();
         if (!now) return "The world can’t be read.";
         return settled(
-          executeStoryCommands(bible.storage, restoreFolder(now, was)),
+          executeStoryCommands(doing("restoreFolder"), restoreFolder(now, was)),
         );
       },
       `Deleted ${quoted(title)}.`,
@@ -518,7 +527,7 @@ export function createObjects(input: ObjectsInput) {
   ): Promise<string | null> => {
     if (workspace.readOnly) return "This tab is read-only.";
     const save = (command: StoryCommand) =>
-      settled(executeStoryCommand(bible.storage, command));
+      settled(executeStoryCommand(doing(command.type), command));
     switch (target.kind) {
       case "tree":
         return trees.rename(target.id, text);

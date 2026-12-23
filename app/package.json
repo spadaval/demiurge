@@ -13,8 +13,10 @@
     "test": "bun test",
     "build": "NODE_OPTIONS=--max-old-space-size=3072 tsc --noEmit && vite build && bun scripts/offline.ts",
     "bench:block-ids": "bun scripts/bench-block-ids.ts",
+    "measure:history": "bun scripts/measure-history.ts",
     "measure:layers": "bun scripts/measure-layers.ts",
     "check:first-prose": "bun scripts/first-prose.ts",
+    "check:settings": "bun scripts/settings-caret.ts",
     "check:story-trees": "bun scripts/story-tree-trial.ts"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ import {
   openRevisionStorage,
   upgrade,
 } from "~/storage/indexeddb";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import { draft, Repository } from "./repository";
 
 async function fixture(
@@ -198,7 +199,10 @@ test("a stale view, changed Main or failed transaction never overwrites prose", 
   };
   expect(
     (
-      await store.publish(changed, changed.catalog, new Map(), "failed", broken)
+      await store.publish(changed, changed.catalog, new Map(), "failed", {
+        kind: "restore",
+        records: broken,
+      })
     ).isErr(),
   ).toBe(true);
   expect((await storage.dump())._unsafeUnwrap()).toEqual(records);
@@ -235,10 +239,16 @@ test("no-op saves don't grow history and changing a single document reuses other
   expect((await store.state())._unsafeUnwrap()).toEqual(revision);
 });
 
-test("native Git can propose successive commits on the same branch", () =>
-  nativeProposals(false));
-test("native Git proposals survive automatic recovery snapshots", () =>
-  nativeProposals(true));
+test(
+  "native Git can propose successive commits on the same branch",
+  () => nativeProposals(false),
+  SPAWN_TIMEOUT_MS,
+);
+test(
+  "native Git proposals survive automatic recovery snapshots",
+  () => nativeProposals(true),
+  SPAWN_TIMEOUT_MS,
+);
 
 async function nativeProposals(withSnapshot: boolean) {
   const { mkdtemp, rm, readFile, writeFile } = await import("node:fs/promises");
