@@ -22,6 +22,7 @@ import {
   type TextSource,
   THERE,
   type Unit,
+  unitOfConflict,
 } from "./conflicts";
 import {
   clusterOf,
@@ -73,7 +74,15 @@ export function rebase(
     server: new Map<RecordName, Held>(),
     local: new Map<RecordName, Held>(),
   };
-  const stepOn = (side: Map<RecordName, Held>, last: Map<RecordName, Held>) => {
+  const ended = {
+    server: new Set<RecordName>(),
+    local: new Set<RecordName>(),
+  };
+  const stepOn = (
+    side: Map<RecordName, Held>,
+    last: Map<RecordName, Held>,
+    ended: Set<RecordName>,
+  ) => {
     /** What was last said of records before they were made anew. */
     const earlier = new Map<RecordName, Held>();
     return (made: string, change: RecordChange) => {
@@ -87,15 +96,18 @@ export function rebase(
       if (after === undefined && old && isUndo(made)) last.set(name, old);
       else noteDeleted(last, name, before, after);
       put(side, name, after);
+      const about = unitOfConflict(change.collection, change.key);
+      if (about && after) ended.delete(name);
+      else if (about && placeOf(about, side) === null) ended.add(name);
     };
   };
   const server = new Map(agreed);
   const local = new Map(agreed);
-  const onServer = stepOn(server, deleted.server);
-  const onLocal = stepOn(local, deleted.local);
+  const onServer = stepOn(server, deleted.server, ended.server);
+  const onLocal = stepOn(local, deleted.local, ended.local);
   for (const { change: made, records } of arrived)
     for (const change of records) onServer(made, change);
-  const memory = { ...deleted, outlived };
+  const memory = { ...deleted, outlived, ended };
   const contested = clustersChanged(agreed, server);
   // One made and deleted again since is as it was, but for what it said last.
   for (const { collection, key } of deleted.server.values())

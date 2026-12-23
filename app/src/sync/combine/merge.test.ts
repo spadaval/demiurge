@@ -42,7 +42,12 @@ const gone =
  * may do that: `rebase` also knows what each device has deleted.
  */
 function merge(agreed: World, server: World, local: World) {
-  const nothing = { outlived: new Map(), server: new Map(), local: new Map() };
+  const nothing = {
+    outlived: new Map(),
+    server: new Map(),
+    local: new Map(),
+    ended: { server: new Set<never>(), local: new Set<never>() },
+  };
   const world = new Map(server);
   const conflicts: Conflict[] = [];
   const names = namesByCluster(clustersChanged(agreed, local), [

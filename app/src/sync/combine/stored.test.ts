@@ -801,9 +801,9 @@ describe.each([
       await a.sync();
       await agree(a, b, c);
       has(await a.says(), "A");
-      // The deletion is still listed: nobody has settled that.
+      // The deletion isn't listed any more: C has taken it back.
       expect(await a.listed()).toEqual([
-        ["annotations/passage-branches:d1 version:r1/v2", "C", "gone"],
+        ["annotations/passage-branches:d1 version:r1/v2", "C"],
       ]);
     });
     test.each([
@@ -849,6 +849,23 @@ describe.each([
         ["annotations/passage-branches:d1 branch:r1", "gone"],
         ["annotations/passage-branches:d1 version:r1/v2", "typed"],
       ]);
+    });
+    test("deleted by both, and then dismissed by one: dismissed", async () => {
+      const { a, b, agree } = await setUp(open);
+      await a.save(block("b1", "A"));
+      await a.sync();
+      const edit = await b.save(block("b1", "B"));
+      await b.sync();
+      await b.undo(edit);
+      await agree(a, b);
+      has(await a.says(), "A");
+      expect(await a.listed()).toEqual([[B1, "A"]]);
+      await a.save(withoutDocument);
+      await dismiss(a, "block:b1");
+      await a.sync();
+      await b.save(withoutDocument);
+      await agree(b, a);
+      expect(await a.listed()).toEqual([]);
     });
     test("put back by both, typed in and deleted again by one", async () => {
       const { a, b, agree } = await setUp(open);

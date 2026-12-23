@@ -303,7 +303,12 @@ export class Witness {
     this.heard.set(device.id, device.landed.length);
     checkRebase(from, device, waiting, device.landed.slice(heard));
     checkDeletions(from, device.agreed.world, before, device.world);
-    checkFields(from, device.agreed.world, before, device.world);
+    // Every state the server had until then, for what it said of something
+    // before it was deleted and made anew.
+    const past = [...this.states].flatMap(([rev, world]) =>
+      rev <= device.agreed.rev ? [world] : [],
+    );
+    checkFields(from, device.agreed.world, before, device.world, past);
     checkPlaces(device, this.madeBy(device.id), device.agreed.world, before);
   }
 
@@ -358,9 +363,11 @@ function checkEnded(
           const last = writes.filter(
             (other) => other.after === undefined && had.has(other.entry),
           );
+          // Of the record itself, it says that it is gone.
+          const back = undo && !after && conflict.unit !== null;
           const [was, is] = [
             says(before),
-            says(undo ? (after ?? last.at(-1)?.before) : after),
+            says(back ? last.at(-1)?.before : after),
           ];
           return (
             !known.has(entry) &&
@@ -535,6 +542,7 @@ function checkFields(
   server: World,
   local: World,
   combined: World,
+  past: readonly World[],
 ): void {
   const was = conflictsIn(agreed);
   const theirs = conflictsIn(server);
@@ -589,11 +597,17 @@ function checkFields(
             `${part} of ${name}, which ${who} made ${canonicalJson(side.parts.get(part) ?? null)}, is neither in place nor listed`,
           );
     }
-    checkListed(name, now, open, [
-      { held: old, conflicts: was.get(name) ?? [] },
-      { held: there, conflicts: theirs.get(name) ?? [] },
-      { held: here, conflicts: ours.get(name) ?? [] },
-    ]);
+    checkListed(
+      name,
+      now,
+      open,
+      [
+        { held: old, conflicts: was.get(name) ?? [] },
+        { held: there, conflicts: theirs.get(name) ?? [] },
+        { held: here, conflicts: ours.get(name) ?? [] },
+      ],
+      past.flatMap((world) => world.get(name) ?? []),
+    );
   }
 }
 const isFrame = (sides: readonly Held[], part: string) =>
@@ -631,6 +645,8 @@ function checkListed(
   now: Held,
   open: readonly Conflict[],
   [was, theirs, ours]: readonly [View, View, View],
+  /** The record at every revision until then. */
+  past: readonly Held[],
 ): void {
   const says = (a: Text, b: Text) =>
     "gone" in a || "gone" in b
@@ -650,7 +666,15 @@ function checkListed(
       for (const text of texts) {
         if (unit === null) continue;
         if (inView({ held: now, conflicts: open }, unit, text)) continue;
-        if (inView(was, unit, text) && !inView(other, unit, text)) continue;
+        const replaced = !inView(other, unit, text);
+        if (replaced && inView(was, unit, text)) continue;
+        // The agreed records can lack what it is in, deleted by then. It is
+        // back on the server, where somebody has replaced this text since.
+        const stood = past.some((held) =>
+          inView({ held, conflicts: [] }, unit, text),
+        );
+        if (replaced && side === ours && hasOwner(theirs.held, unit) && stood)
+          continue;
         fail(`${canonicalJson(text)} was listed for ${unit} of ${name}`);
       }
 }

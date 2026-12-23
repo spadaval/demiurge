@@ -601,6 +601,8 @@ export interface Memory {
   /** What each side has deleted since they agreed, as it last stood. */
   readonly server: World;
   readonly local: World;
+  /** The conflicts each side ended when what they are about was gone. */
+  readonly ended: Readonly<Record<"server" | "local", ReadonlySet<RecordName>>>;
 }
 
 /** Notes in `last` what a change deletes, before it is gone. */
@@ -820,29 +822,40 @@ export function mergeCluster(
   const conflicts: Conflict[] = [];
   for (const [name, unit] of units) {
     const place = placeOf(unit, records);
+    const gone = place === null;
+    const { ended, outlived } = memory;
+    const listedIn = (world: World) =>
+      readConflict(world.get(name))?.texts ?? [];
     // A side that deleted the record says what it said last: deleting it is not
-    // taking a listed text off the list, for the record may yet be kept.
-    const sideOf = (world: World, ...before: readonly World[]): Texts => ({
-      place: [world, ...before].reduce<Text | null>(
-        (found, side) => found ?? placeOf(unit, side),
-        null,
-      ),
-      listed: readConflict(world.get(name))?.texts ?? [],
+    // taking a listed text off the list, for the record may yet be kept. Not if
+    // it ended the conflict after that, when nothing stood there any more.
+    const sideOf = (side: "server" | "local", world: World): Texts => ({
+      place:
+        placeOf(unit, world) ??
+        (gone && ended[side].has(name)
+          ? null
+          : (placeOf(unit, memory[side]) ?? placeOf(unit, outlived))),
+      listed: listedIn(world),
     });
-    // Where the record is gone now, a side that had none when they agreed
-    // didn't end a conflict on account of what stood in it before then.
-    const past = place === null ? [] : [memory.outlived];
-    const theirs = sideOf(server, memory.server, ...past);
-    const ours = sideOf(local, memory.local, ...past);
+    const theirs = sideOf("server", server);
+    const ours = sideOf("local", local);
+    // That there was nothing there was agreed on too, whatever had been before.
+    const stood = placeOf(unit, agreedOn);
+    const was = isWhole(unit) ? stood : placeOf(unit, agreed);
     const combined = combineTexts(
-      // Whether something is there at all was agreed on, whatever it said.
-      sideOf(isWhole(unit) ? agreedOn : agreed, memory.outlived),
+      {
+        place: was ?? placeOf(unit, outlived),
+        listed: [
+          ...listedIn(agreedOn),
+          ...(stood && "gone" in stood ? [stood] : []),
+        ],
+      },
       theirs,
       ours,
       place,
       // One device may delete the record because a text is listed, and another
       // take it off the list because it stands in the record.
-      place === null ||
+      gone ||
         (clashed.has(name) &&
           [theirs, ours].some((side) => side.place && "gone" in side.place)),
     );
