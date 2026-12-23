@@ -4,7 +4,7 @@
  * the sidebar's trees both act through here, one change at a time, each
  * worked out on the story as the change before it left it.
  */
-import type { ResultAsync } from "neverthrow";
+import { okAsync, type ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import type { StoryCommand } from "~/story/commands";
 import {
@@ -12,15 +12,23 @@ import {
   containerToRemove,
   type RemovedContainer,
 } from "~/story/containers";
+import { formatRef } from "~/story/refs";
 import {
   executeStoryCommand,
+  executeStoryCommandIf,
   executeStoryCommands,
   restoreRemovedContainer,
   type SceneDestination,
   type StoryStoreError,
+  transactStory,
 } from "~/story/store";
 import type { Ref, Story, WikiFolder } from "~/story/story";
-import { activeStory } from "~/story/trash";
+import {
+  activeStory,
+  canonicalStory,
+  inTrash,
+  trashedDocuments,
+} from "~/story/trash";
 import { treeName } from "~/trees/path";
 import { createStore } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
@@ -40,7 +48,12 @@ import {
   step,
   type Unit,
 } from "./manuscript-moves";
-import type { ManuscriptPages } from "./manuscript-pages";
+import {
+  BOOK_FIELDS,
+  CONTAINER_FIELDS,
+  containerValue,
+  type ManuscriptPages,
+} from "./manuscript-pages";
 import type { Renames } from "./renames";
 import { type SidebarStore, treeKey } from "./sidebar";
 import type { AppTrees } from "./story-trees";
@@ -61,12 +74,47 @@ export const objectKey = (target: ObjectTarget): string =>
     ? `${target.ref.kind}:${"id" in target.ref ? target.ref.id : ""}`
     : `${target.kind}:${target.id}`;
 
+/** The thing a key names; null for a key of some other kind, as a world's. */
+export function objectOfKey(key: string): ObjectTarget | null {
+  const at = key.indexOf(":");
+  const kind = key.slice(0, at);
+  const id = key.slice(at + 1);
+  switch (kind) {
+    case "book":
+    case "chapter":
+    case "scene":
+    case "folder":
+    case "tree":
+    case "topic":
+    case "draft":
+      return { kind, id };
+    case "actor":
+    case "object":
+    case "entity":
+      return { kind: "article", ref: { kind, id } };
+    default:
+      return null;
+  }
+}
+
 export interface ObjectNotice {
   readonly text: string;
   readonly error?: boolean;
-  /** Puts it back; resolves to why it couldn't, or null. */
-  readonly undo?: () => Promise<string | null>;
 }
+
+/** A change to what the world holds that can be taken back. */
+export interface Undoable {
+  readonly id: string;
+  readonly text: string;
+  /** Whether its toast stands, with its Undo. */
+  readonly shown: boolean;
+  /** False once it was taken back some other way. */
+  readonly still?: () => boolean;
+  /** Puts it back; resolves to why it couldn't, or null. */
+  readonly undo: () => Promise<string | null>;
+}
+/** More than anyone takes back by hand, so a long session doesn't pile up. */
+const KEPT_UNDOS = 50;
 
 /** A question only asked when a deletion or removal needs an answer. */
 export type ObjectQuestion =
@@ -100,24 +148,73 @@ export interface ObjectsInput {
 const describe = (error: StoryStoreError) =>
   "message" in error ? error.message : describeStorageError(error);
 
+const listed = (words: readonly string[]) =>
+  words.length < 2
+    ? words.join("")
+    : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 const quoted = (name: string) => `“${name}”`;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export const untitled = (kind: "book" | "chapter" | "scene" | "folder") =>
   `Untitled ${kind}`;
 
+/** Where names are kept, one kind of thing here and another there. */
+type Named = { readonly story: Story | null } & Pick<
+  ObjectsInput,
+  "trees" | "talk" | "workspace"
+>;
+
+function namedIn(story: Story, target: ObjectTarget): string | null {
+  const list =
+    target.kind === "book"
+      ? story.books
+      : target.kind === "chapter"
+        ? story.chapters
+        : target.kind === "scene"
+          ? story.scenes
+          : null;
+  if (list) return list.find((x) => x.id === objectId(target))?.title ?? null;
+  if (target.kind === "folder")
+    return story.folders.find((f) => f.id === target.id)?.name ?? null;
+  if (target.kind !== "article") return null;
+  const { ref } = target;
+  return ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity"
+    ? (articleRecord(story, { kind: ref.kind, id: ref.id })?.name ?? null)
+    : null;
+}
+const objectId = (target: ObjectTarget) =>
+  target.kind === "article" ? target.ref.id : target.id;
+
+/** The name as it is stored, "" for none; null when the thing isn't there. */
+export function storedName(
+  target: ObjectTarget,
+  { story, trees, talk, workspace }: Named,
+): string | null {
+  switch (target.kind) {
+    case "tree": {
+      const state = trees.state.get();
+      const tree =
+        state.kind === "ready"
+          ? state.trees.trees.find((t) => t.id === target.id && !t.removed)
+          : undefined;
+      return tree ? (tree.title ?? "") : null;
+    }
+    case "topic":
+      return talk.topics.get().find((t) => t.id === target.id)?.title ?? null;
+    case "draft":
+      return story && trashedDocuments(story).has(target.id)
+        ? null
+        : (workspace.documents.get().find((d) => d.id === target.id)?.title ??
+            null);
+    default:
+      return story && namedIn(story, target);
+  }
+}
+
 /** What the writer calls a thing, as its row shows it. */
 export function objectName(
   target: ObjectTarget,
-  {
-    story,
-    trees,
-    talk,
-    workspace,
-  }: { story: Story | null } & Pick<
-    ObjectsInput,
-    "trees" | "talk" | "workspace"
-  >,
+  { story, trees, talk, workspace }: Named,
 ): string {
   switch (target.kind) {
     case "book":
@@ -166,6 +263,29 @@ export function objectName(
   }
 }
 
+type Filed =
+  | { readonly kind: "folder"; readonly id: string }
+  | { readonly kind: "article"; readonly ref: Ref };
+const filing = (target: Filed, folderId: string | null): StoryCommand =>
+  target.kind === "folder"
+    ? { type: "moveFolder", id: target.id, parentId: folderId }
+    : { type: "fileArticle", ref: target.ref, folderId };
+/** The folder it is in, null at the top; undefined when it isn't there. */
+function filedIn(
+  story: Story | null,
+  target: Filed,
+): string | null | undefined {
+  if (!story) return undefined;
+  if (target.kind === "folder")
+    return story.folders.find((f) => f.id === target.id)?.parentId;
+  const { ref } = target;
+  const record =
+    ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity"
+      ? articleRecord(story, { kind: ref.kind, id: ref.id })
+      : undefined;
+  return record && (record.folderId ?? null);
+}
+
 /** The folder and what stood in it, for Undo. */
 interface RemovedFolder {
   readonly folder: WikiFolder;
@@ -185,63 +305,43 @@ const articleRefs = (story: Story, folderId: string): Ref[] => [
     .map((e): Ref => ({ kind: "entity", id: e.id })),
 ];
 
+/**
+ * Brings back a removed folder and refiles what stood in it, articles in
+ * Trash included, but only what nobody has filed elsewhere since.
+ */
 function restoreFolder(
   story: Story,
   { folder, folders, articles }: RemovedFolder,
-): StoryCommand[] {
-  if (story.folders.some((f) => f.id === folder.id)) return [];
+): Story {
+  if (story.folders.some((f) => f.id === folder.id)) return story;
   const parentId = story.folders.some((f) => f.id === folder.parentId)
     ? folder.parentId
     : null;
-  return [
-    { type: "addFolder", id: folder.id, name: folder.name, parentId },
-    { type: "moveFolder", id: folder.id, parentId, order: folder.order },
-    {
-      type: "setFolderMetadata",
-      id: folder.id,
-      description: folder.description ?? null,
-      defaultKind: folder.defaultKind ?? null,
-    },
-    // Only what nobody has filed elsewhere since.
-    ...folders
-      .filter((was) =>
-        story.folders.some(
-          (f) => f.id === was.id && f.parentId === folder.parentId,
-        ),
-      )
-      .map(
-        (was): StoryCommand => ({
-          type: "moveFolder",
-          id: was.id,
-          parentId: folder.id,
-          order: was.order,
-        }),
-      ),
-    ...articles
-      .filter((ref) =>
-        folder.parentId === null
-          ? unfiled(story, ref)
-          : articleRefs(story, folder.parentId).some(
-              (r) => objectKeyOf(r) === objectKeyOf(ref),
-            ),
-      )
-      .map(
-        (ref): StoryCommand => ({
-          type: "fileArticle",
-          ref,
-          folderId: folder.id,
-        }),
-      ),
-  ];
+  const inside = new Map(folders.map((f) => [f.id, f.order]));
+  const held = new Set(articles.map(formatRef));
+  const refile =
+    (kind: "actor" | "object" | "entity") =>
+    <T extends { id: string; folderId?: string }>(record: T): T =>
+      held.has(formatRef({ kind, id: record.id })) &&
+      (record.folderId ?? null) === folder.parentId
+        ? { ...record, folderId: folder.id }
+        : record;
+  return {
+    ...story,
+    folders: [
+      ...story.folders.map((f) => {
+        const order = inside.get(f.id);
+        return order === undefined || f.parentId !== folder.parentId
+          ? f
+          : { ...f, parentId: folder.id, order };
+      }),
+      { ...folder, parentId },
+    ],
+    actors: story.actors.map(refile("actor")),
+    objects: story.objects.map(refile("object")),
+    entities: story.entities.map(refile("entity")),
+  };
 }
-const objectKeyOf = (ref: Ref) => objectKey({ kind: "article", ref });
-const unfiled = (story: Story, ref: Ref) => {
-  const record =
-    ref.kind === "actor" || ref.kind === "object" || ref.kind === "entity"
-      ? articleRecord(story, { kind: ref.kind, id: ref.id })
-      : undefined;
-  return record !== undefined && record.folderId === undefined;
-};
 
 export function createObjects(input: ObjectsInput) {
   const { bible, workspace, trash, trees, talk, sidebar } = input;
@@ -253,37 +353,57 @@ export function createObjects(input: ObjectsInput) {
     const state = bible.state.get();
     return state.kind === "ready" ? activeStory(state.story) : null;
   };
-  // One name at a time: a refused one left behind for another is let go,
-  // rather than kept where nobody can see it.
-  let edited: string | null = null;
-  renaming.subscribe(() => {
-    const now = renaming.get();
-    if (edited !== null && now !== null && now !== edited)
-      input.renames.peek(edited)?.discard();
-    edited = now ?? edited;
-  });
+  /** What can be taken back, the latest last. Nothing else replaces it. */
+  const undos = createStore<readonly Undoable[]>([]);
+  const canUndo = (
+    text: string,
+    undo: Undoable["undo"],
+    options: { shown?: boolean; still?: () => boolean } = {},
+  ) =>
+    undos.set([
+      ...undos.get().slice(1 - KEPT_UNDOS),
+      {
+        id: nanoid(),
+        text,
+        shown: options.shown ?? true,
+        ...(options.still ? { still: options.still } : {}),
+        undo,
+      },
+    ]);
+  const stored = (target: ObjectTarget) =>
+    storedName(target, { story: story(), trees, talk, workspace });
+  /** Whether what a name is for has gone; false while that can't be told. */
+  const gone = (target: ObjectTarget) =>
+    target.kind !== "topic" &&
+    (target.kind === "tree"
+      ? trees.state.get().kind === "ready"
+      : story() !== null) &&
+    stored(target) === null;
   // What was being named can go elsewhere, as when the agent removes it. Its
-  // field goes with its row, so nothing may wait for it.
-  bible.state.subscribe(() => {
-    const now = story();
-    if (now === null || edited === null || input.renames.saving(edited)) return;
-    const [kind, ...rest] = edited.split(":");
-    const id = rest.join(":");
-    const lists: Record<string, readonly { id: string }[]> = {
-      book: now.books,
-      chapter: now.chapters,
-      scene: now.scenes,
-      folder: now.folders,
-      actor: now.actors,
-      object: now.objects,
-      entity: now.entities,
-    };
-    const list = lists[kind ?? ""];
-    if (!list || list.some((record) => record.id === id)) return;
-    input.renames.peek(edited)?.discard();
-    if (renaming.get() === edited) renaming.set(null);
-    edited = null;
-  });
+  // field goes with its row, so nothing may wait for it; the words are said
+  // once more, where they can still be read.
+  const letGo = () => {
+    for (const { key, to, rename } of input.renames.pending()) {
+      const target = objectOfKey(key);
+      const { from, saving } = rename.state.get();
+      if (!target || saving || !gone(target)) continue;
+      rename.discard();
+      if (to.trim() !== "" && to.trim() !== from)
+        notice.set({
+          text: `${from ? quoted(from) : "What you were naming"} is no longer here, so its new name ${quoted(to.trim())} was not saved.`,
+          error: true,
+        });
+    }
+    const open = renaming.get();
+    const target = open === null ? null : objectOfKey(open);
+    if (open !== null && target && gone(target) && !input.renames.saving(open))
+      renaming.set(null);
+  };
+  bible.state.subscribe(letGo);
+  trees.state.subscribe(letGo);
+  workspace.documents.subscribe(letGo);
+  // One refused after its thing had gone, too.
+  input.renames.changed.subscribe(letGo);
   /** The last move, said aloud: the tree shows it, a screen reader can't. */
   const said = createStore("");
 
@@ -320,6 +440,22 @@ export function createObjects(input: ObjectsInput) {
       if (saved.isErr()) return fail(`Not saved. ${describe(saved.error)}`);
       await bible.refresh();
       if (done) said.set(done);
+      const [only] = commands;
+      if (done && commands.length === 1 && only?.type === "arrangeManuscript")
+        canUndo(
+          done,
+          () =>
+            inTurn(() =>
+              settled(
+                executeStoryCommand(bible.storage, {
+                  type: "arrangeManuscript",
+                  from: only.to,
+                  to: only.from,
+                }),
+              ),
+            ),
+          { shown: false },
+        );
       return true;
     });
 
@@ -352,10 +488,8 @@ export function createObjects(input: ObjectsInput) {
       const was = remember(removed.value.before);
       await closeTabs(tab);
       await bible.refresh();
-      notice.set({
-        text,
-        ...(was === undefined ? {} : { undo: () => inTurn(() => undo(was)) }),
-      });
+      if (was === undefined) notice.set({ text });
+      else canUndo(text, () => inTurn(() => undo(was)));
       return true;
     });
 
@@ -404,72 +538,99 @@ export function createObjects(input: ObjectsInput) {
           }
         );
       },
-      async (was) => {
-        const now = story();
-        if (!now) return "The world can’t be read.";
-        return settled(
-          executeStoryCommands(bible.storage, restoreFolder(now, was)),
-        );
-      },
+      (was) =>
+        settled(
+          transactStory<null, StoryStoreError>(bible.storage, (now) =>
+            okAsync({
+              story: restoreFolder(now, was),
+              alongside: [],
+              value: null,
+            }),
+          ),
+        ),
       `Deleted ${quoted(title)}.`,
       folderTab(id),
     );
   };
 
-  /** What a deletion leaves behind and where, or null when it holds nothing. */
+  /** What is written on a book, chapter or folder itself, by its labels. */
+  const written = (
+    now: Story,
+    kind: "book" | "chapter" | "folder",
+    id: string,
+  ): string[] => {
+    if (kind === "folder")
+      return now.folders.find((f) => f.id === id)?.description?.trim()
+        ? ["description"]
+        : [];
+    const record = (kind === "book" ? now.books : now.chapters).find(
+      (c) => c.id === id,
+    );
+    if (!record) return [];
+    return [...CONTAINER_FIELDS, ...(kind === "book" ? BOOK_FIELDS : [])]
+      .filter(
+        ([key]) => key !== "title" && containerValue(record, key).trim() !== "",
+      )
+      .map(([, label]) => label.toLowerCase());
+  };
+
+  /**
+   * What a deletion leaves behind and where, and what is written on the thing
+   * itself and goes with it. Null when it holds nothing and says nothing.
+   */
   const consequence = (
     kind: "book" | "chapter" | "folder",
     id: string,
   ): string | null => {
     const now = story();
     if (!now) return null;
-    const held = (parts: readonly (readonly [number, string])[]) =>
-      parts
-        .filter(([n]) => n > 0)
-        .map(([n, word]) => count(n, word))
-        .join(" and ");
-    const verb = (
-      parts: readonly (readonly [number, string])[],
-      one: string,
-      many: string,
-    ) => (parts.reduce((sum, [n]) => sum + n, 0) === 1 ? one : many);
-    if (kind === "folder") {
-      const folder = now.folders.find((f) => f.id === id);
-      const parts = [
-        [now.folders.filter((f) => f.parentId === id).length, "folder"],
-        [articleRefs(now, id).length, "article"],
-      ] as const;
-      if (!held(parts)) return null;
-      const to = folder?.parentId
-        ? `into ${name({ kind: "folder", id: folder.parentId })}`
-        : "to the top of World";
-      return `Its ${held(parts)} ${verb(parts, "moves", "move")} up ${to}.`;
-    }
     const scenes = now.scenes.filter(
       (s) => (kind === "book" ? s.bookId : s.chapterId) === id,
     ).length;
-    const parts =
-      kind === "book"
-        ? ([
-            [containersInOrder(now, "chapter", id).length, "chapter"],
-            [scenes, "scene"],
-          ] as const)
-        : ([[scenes, "scene"]] as const);
-    if (!held(parts)) return null;
-    const bookId =
-      kind === "chapter"
-        ? now.chapters.find((c) => c.id === id)?.bookId
-        : undefined;
-    const record = (kind === "book" ? now.books : now.chapters).find(
-      (c) => c.id === id,
-    );
-    const lost = [
-      record?.synopsis.trim() && "synopsis",
-      record?.notes.trim() && "notes",
-    ].filter(Boolean);
-    return `Its ${held(parts)} ${verb(parts, "stays", "stay")} in ${
-      bookId ? name({ kind: "book", id: bookId }) : "the manuscript"
-    }.${lost.length ? ` Its ${lost.join(" and ")} ${lost[0] === "synopsis" && lost.length === 1 ? "is" : "are"} deleted.` : ""}`;
+    const parts: readonly (readonly [number, string])[] =
+      kind === "folder"
+        ? [
+            [now.folders.filter((f) => f.parentId === id).length, "folder"],
+            [articleRefs(now, id).length, "article"],
+          ]
+        : kind === "book"
+          ? [
+              [containersInOrder(now, "chapter", id).length, "chapter"],
+              [scenes, "scene"],
+            ]
+          : [[scenes, "scene"]];
+    const total = parts.reduce((sum, [n]) => sum + n, 0);
+    const held = parts
+      .filter(([n]) => n > 0)
+      .map(([n, word]) => count(n, word))
+      .join(" and ");
+    const parent =
+      kind === "folder"
+        ? now.folders.find((f) => f.id === id)?.parentId
+        : kind === "chapter"
+          ? now.chapters.find((c) => c.id === id)?.bookId
+          : undefined;
+    const to =
+      kind === "folder"
+        ? parent
+          ? `into ${name({ kind: "folder", id: parent })}`
+          : "to the top of World"
+        : parent
+          ? name({ kind: "book", id: parent })
+          : "the manuscript";
+    const lost = written(now, kind, id);
+    const one = lost.length === 1 && lost[0] !== "notes";
+    const said = [
+      ...(total === 0
+        ? []
+        : kind === "folder"
+          ? [`Its ${held} ${total === 1 ? "moves" : "move"} up ${to}.`]
+          : [`Its ${held} ${total === 1 ? "stays" : "stay"} in ${to}.`]),
+      ...(lost.length === 0
+        ? []
+        : [`Its ${listed(lost)} ${one ? "is" : "are"} deleted.`]),
+    ];
+    return said.length === 0 ? null : said.join(" ");
   };
 
   const askToDelete = (kind: "book" | "chapter" | "folder", id: string) => {
@@ -500,7 +661,24 @@ export function createObjects(input: ObjectsInput) {
 
   const moveToTrash = async (target: TrashIdentity, title: string) => {
     const result = await trash.remove(target, title);
-    if (result.ok) return;
+    if (result.ok) {
+      // Trash has a notice of its own; this is for the keyboard.
+      canUndo(
+        `Moved ${quoted(title)} to Trash.`,
+        async () => {
+          const back = await trash.restore(target);
+          return back.ok ? null : back.message;
+        },
+        {
+          shown: false,
+          still: () => {
+            const now = story();
+            return now === null || inTrash(canonicalStory(now), target);
+          },
+        },
+      );
+      return;
+    }
     if (result.problem.blockers.length > 0)
       question.set({
         kind: "blocked",
@@ -511,20 +689,80 @@ export function createObjects(input: ObjectsInput) {
     else fail(`${quoted(title)} was not moved. ${result.problem.message}`);
   };
 
-  /** Saves a new name; resolves to why it was refused, or null. */
+  /** The command that names a record of the bible; null for other things. */
+  const nameCommand = (
+    target: ObjectTarget,
+    text: string,
+  ): StoryCommand | null => {
+    switch (target.kind) {
+      case "book":
+        return { type: "updateBook", id: target.id, title: text };
+      case "chapter":
+        return { type: "updateChapter", id: target.id, title: text };
+      case "scene":
+        return { type: "updateScene", id: target.id, title: text };
+      case "folder":
+        return { type: "renameFolder", id: target.id, name: text };
+      case "article": {
+        const { ref } = target;
+        switch (ref.kind) {
+          case "actor":
+            return { type: "updateActor", id: ref.id, name: text };
+          case "object":
+            return { type: "updateObject", id: ref.id, name: text };
+          case "entity":
+            return { type: "updateEntity", id: ref.id, name: text };
+          default:
+            return null;
+        }
+      }
+      default:
+        return null;
+    }
+  };
+
+  /**
+   * Saves a new name; resolves to why it was refused, or null. With `over`,
+   * the name it was typed over, one stored by someone else since is not
+   * replaced: `onChanged` is told that one, and the writer chooses.
+   */
   const rename = async (
     target: ObjectTarget,
     text: string,
+    over: string | null = null,
+    onChanged: (now: string) => void = () => {},
   ): Promise<string | null> => {
     if (workspace.readOnly) return "This tab is read-only.";
-    const save = (command: StoryCommand) =>
-      settled(executeStoryCommand(bible.storage, command));
-    switch (target.kind) {
-      case "tree":
-        return trees.rename(target.id, text);
-      case "topic":
-        await talk.rename(target.id, text);
+    const changed = (now: string | null): string | null => {
+      if (over === null || now === null || now === over || now === text)
         return null;
+      onChanged(now);
+      return `This was renamed to ${now ? quoted(now) : "nothing"} since you began. Press Enter to name it ${quoted(text)}, or Escape to keep ${now ? quoted(now) : "it unnamed"}.`;
+    };
+    const command = nameCommand(target, text);
+    if (command) {
+      const refused = await settled(
+        executeStoryCommandIf(bible.storage, command, (before) =>
+          changed(namedIn(before, target)),
+        ),
+      );
+      // The new name elsewhere is shown beside the one typed.
+      if (refused !== null) await bible.refresh();
+      return refused;
+    }
+    const elsewhere = changed(stored(target));
+    if (elsewhere !== null) return elsewhere;
+    switch (target.kind) {
+      case "tree": {
+        const refused = await trees.rename(
+          target.id,
+          text,
+          over === null ? undefined : over || null,
+        );
+        return refused === null ? null : (changed(stored(target)) ?? refused);
+      }
+      case "topic":
+        return talk.rename(target.id, text);
       case "draft": {
         const renamed = await workspace.commands.renameDocument(
           target.id,
@@ -532,27 +770,8 @@ export function createObjects(input: ObjectsInput) {
         );
         return renamed.isErr() ? describeCommandError(renamed.error) : null;
       }
-      case "book":
-        return save({ type: "updateBook", id: target.id, title: text });
-      case "chapter":
-        return save({ type: "updateChapter", id: target.id, title: text });
-      case "scene":
-        return save({ type: "updateScene", id: target.id, title: text });
-      case "folder":
-        return save({ type: "renameFolder", id: target.id, name: text });
-      case "article": {
-        const { ref } = target;
-        switch (ref.kind) {
-          case "actor":
-            return save({ type: "updateActor", id: ref.id, name: text });
-          case "object":
-            return save({ type: "updateObject", id: ref.id, name: text });
-          case "entity":
-            return save({ type: "updateEntity", id: ref.id, name: text });
-          default:
-            return "This can’t be renamed.";
-        }
-      }
+      default:
+        return "This can’t be renamed.";
     }
   };
 
@@ -565,18 +784,40 @@ export function createObjects(input: ObjectsInput) {
     name,
 
     rename,
-    /** The same from the name's row, which a refusal must be shown on. */
-    async saveName(target: ObjectTarget, text: string) {
+    /**
+     * The same from a field over the name, which a refusal must be shown on:
+     * the sidebar's, or one that says whether it is still `shown`. Without
+     * one the words stay in their draft, listed on Home, and a toast says so.
+     */
+    async saveName(
+      target: ObjectTarget,
+      text: string,
+      shown?: () => boolean,
+    ): Promise<string | null> {
       const key = objectKey(target);
-      const refused = await rename(target, text);
-      if (refused === null || renaming.get() === key) return refused;
-      if (renaming.get() === null) {
+      const draft = input.renames.of(key);
+      const refused = await rename(
+        target,
+        text,
+        draft.state.get().from,
+        draft.saw,
+      );
+      if (refused === null || (shown ? shown() : renaming.get() === key))
+        return refused;
+      if (
+        renaming.get() === null &&
+        target.kind !== "topic" &&
+        sidebar.shown()
+      ) {
         renaming.set(key);
         return refused;
       }
-      fail(`Not renamed to ${quoted(text)}. ${refused}`);
-      return null;
+      fail(
+        `Not renamed to ${quoted(text)}. ${refused} The name is kept on Home, under Unfinished.`,
+      );
+      return refused;
     },
+    undos,
 
     step: (unit: Unit, direction: Direction) =>
       change(
@@ -600,29 +841,33 @@ export function createObjects(input: ObjectsInput) {
           : `Moved ${quoted(name({ kind: "scene", id }))}.`,
       ),
     /** Files a folder or article in a folder, or at the top for null. */
-    file: (
-      target:
-        | { readonly kind: "folder"; readonly id: string }
-        | { readonly kind: "article"; readonly ref: Ref },
-      folderId: string | null,
-    ) =>
-      change(
-        () => [
-          target.kind === "folder"
-            ? { type: "moveFolder", id: target.id, parentId: folderId }
-            : { type: "fileArticle", ref: target.ref, folderId },
-        ],
+    file: (target: Filed, folderId: string | null) => {
+      const was = filedIn(story(), target);
+      return change(
+        () => [filing(target, folderId)],
         `Moved ${quoted(name(target))} to ${
           folderId === null
             ? "the top of World"
             : name({ kind: "folder", id: folderId })
         }.`,
       ).then((saved) => {
+        if (saved && was !== undefined)
+          canUndo(
+            `Moved ${quoted(name(target))}.`,
+            () =>
+              inTurn(() =>
+                settled(
+                  executeStoryCommand(bible.storage, filing(target, was)),
+                ),
+              ),
+            { shown: false },
+          );
         // A move shouldn't make the thing vanish into a folded folder.
         if (saved && folderId !== null)
           sidebar.unfoldTree([treeKey("folder", folderId)]);
         return saved;
-      }),
+      });
+    },
 
     /**
      * Makes an untitled book or chapter. From the sidebar its row is named
@@ -700,6 +945,13 @@ export function createObjects(input: ObjectsInput) {
     async remove(target: ObjectTarget) {
       if (workspace.readOnly) return;
       const title = name(target);
+      const typed = input.renames.peek(objectKey(target))?.state.get().to;
+      if (typed != null && typed.trim() !== "" && typed.trim() !== title) {
+        fail(
+          `Save or discard the new name ${quoted(typed.trim())} of ${quoted(title)} first.`,
+        );
+        return;
+      }
       switch (target.kind) {
         case "book":
         case "chapter":
@@ -725,10 +977,11 @@ export function createObjects(input: ObjectsInput) {
           if (refused !== null)
             fail(`${quoted(title)} was not moved. ${refused}`);
           else
-            notice.set({
-              text: `Moved ${quoted(title)} to Trash.`,
-              undo: () => trees.restore(target.id),
-            });
+            canUndo(
+              `Moved ${quoted(title)} to Trash.`,
+              () => trees.restore(target.id),
+              { still: () => gone(target) },
+            );
           return;
         }
         // A discussion is resolved or archived, never removed.
@@ -737,16 +990,24 @@ export function createObjects(input: ObjectsInput) {
       }
     },
 
-    async undo() {
-      const shown = notice.get();
-      if (!shown?.undo) return;
-      const { undo, ...rest } = shown;
-      notice.set(rest);
-      const refused = await undo();
-      if (refused !== null)
-        notice.set({ ...shown, text: refused, error: true });
-      else if (notice.get() === rest) notice.set(null);
+    /** Takes back one change, or the latest that can still be. */
+    async undo(id?: string) {
+      const kept = undos.get().filter((u) => u.still?.() ?? true);
+      const taken =
+        id === undefined ? kept.at(-1) : kept.find((u) => u.id === id);
+      undos.set(kept.filter((u) => u !== taken));
+      if (!taken) return;
+      const refused = await taken.undo();
+      if (refused === null) return;
+      fail(`Not undone. ${refused}`);
+      // Its toast is the only way back to it, so it stays.
+      if (taken.shown) undos.set([...undos.get(), taken]);
     },
+    /** Puts its toast away. The keyboard's Undo still reaches it. */
+    dismissUndo: (id: string) =>
+      undos.set(
+        undos.get().map((u) => (u.id === id ? { ...u, shown: false } : u)),
+      ),
   };
 }
 

@@ -40,7 +40,7 @@ import { isArticleSubject } from "./article-drafts";
 import { PaneIdContext, useOpenBeside } from "./beside";
 import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
-import { InlineRename } from "./inline-rename";
+import { useRowRename } from "./inline-rename";
 import { keys, MenuButton, useMenu } from "./menu";
 import { useObjectMenu } from "./object-menus";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
@@ -109,17 +109,15 @@ function TopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
   const { talk } = useServices();
   const itemsFor = useObjectMenu();
   const menu = useMenu();
-  const [renaming, setRenaming] = useState(false);
+  const target = { kind: "topic", id: topic.id } as const;
+  const rename = useRowRename(target);
   const items = () =>
-    itemsFor(
-      { kind: "topic", id: topic.id },
-      {
-        at: "row",
-        ...(talk.readOnly || topic.status !== "open"
-          ? {}
-          : { rename: () => setRenaming(true) }),
-      },
-    );
+    itemsFor(target, {
+      at: "row",
+      ...(talk.readOnly || topic.status !== "open"
+        ? {}
+        : { rename: rename.start }),
+    });
   const at = topic.closedAt ?? topic.updatedAt;
   return (
     <li className="row topic-row" {...menu.context(topic.title, items)}>
@@ -127,16 +125,8 @@ function TopicRow({ topic, story }: { topic: Topic; story: Story | null }) {
         <span className="topic-dot" title="Raised by the model" />
       )}
       <div className="topic-row-body">
-        {renaming ? (
-          <InlineRename
-            name={topic.title}
-            label={`Name of ${topic.title}`}
-            onSave={async (name) => {
-              await talk.rename(topic.id, name);
-              return talk.errors.get().get(topic.id) ?? null;
-            }}
-            onClose={() => setRenaming(false)}
-          />
+        {rename.renaming ? (
+          rename.field(topic.title)
         ) : (
           <Link
             to="/topic/$topicId"

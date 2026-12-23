@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReloadGuard } from "~/workspace/reload-guard";
-import { useStore } from "./hooks";
+import { useServices, useStore } from "./hooks";
+import { type ObjectTarget, objectKey } from "./objects";
 import { createRename, type Rename } from "./renames";
 
 export function InlineRename({
@@ -14,11 +15,14 @@ export function InlineRename({
   label,
   placeholder,
   rename,
+  takeFocus = true,
   onSave,
   onClose,
 }: {
   name: string;
   rename?: Rename;
+  /** False for a field that comes back with its page, unasked. */
+  takeFocus?: boolean;
   /** What is being named, for a screen reader: "Name of Chapter IV". */
   label: string;
   /** What it is called while it has no name. */
@@ -42,10 +46,32 @@ export function InlineRename({
       : "Finish renaming before leaving.";
   }, [draft, name]);
   useReloadGuard(unfinished);
+  const focuses = useRef(takeFocus);
   useEffect(() => {
+    if (!focuses.current) return;
     field.current?.focus();
     field.current?.select();
   }, []);
+  // The same name can be edited in two places. Settled in the other one,
+  // there is nothing left to do in this one.
+  const settling = useRef(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    let typed = draft.state.get().to !== null;
+    return draft.state.subscribe(() => {
+      const now = draft.state.get().to !== null;
+      const settled = typed && !now;
+      typed = now;
+      if (settled && !settling.current) close.current();
+    });
+  }, [draft]);
+  /** Settles the draft from here, where this field closes itself. */
+  const here = (settle: () => void) => {
+    settling.current = true;
+    settle();
+    settling.current = false;
+  };
   // Enter saves and then the field goes, which blurs it: by then there is
   // nothing typed left to save.
   const save = async () => {
@@ -53,12 +79,12 @@ export function InlineRename({
     if (now.saving) return;
     const next = (now.to ?? "").trim();
     if (next === "" || next === name) {
-      draft.discard();
+      here(draft.discard);
       return onClose();
     }
     draft.begin();
     const refused = await onSave(next);
-    draft.settle(refused);
+    here(() => draft.settle(refused));
     if (refused === null) onClose();
     else field.current?.focus();
   };
@@ -88,7 +114,7 @@ export function InlineRename({
           if (event.key === "Escape") {
             event.preventDefault();
             if (draft.state.get().saving) return;
-            draft.discard();
+            here(draft.discard);
             onClose();
           }
         }}
@@ -100,4 +126,45 @@ export function InlineRename({
       )}
     </>
   );
+}
+
+/**
+ * The name of a row in a page's list, edited in place. It shares its draft
+ * with the sidebar's row for the same thing, and one left unsaved is open
+ * again when its page comes back, unless the sidebar has taken it over.
+ */
+export function useRowRename(target: ObjectTarget | undefined) {
+  const { objects } = useServices();
+  const key = target && objectKey(target);
+  const [renaming, setRenaming] = useState<false | "asked" | "left">(() =>
+    key !== undefined &&
+    objects.renaming.get() !== key &&
+    typeof objects.renames.peek(key)?.state.get().to === "string"
+      ? "left"
+      : false,
+  );
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return {
+    renaming: renaming !== false,
+    start: () => setRenaming("asked"),
+    field: (name: string) =>
+      target && (
+        <InlineRename
+          name={name}
+          label={`Name of ${name}`}
+          rename={objects.renames.of(objectKey(target))}
+          takeFocus={renaming === "asked"}
+          onSave={(next) =>
+            objects.saveName(target, next, () => mounted.current)
+          }
+          onClose={() => setRenaming(false)}
+        />
+      ),
+  };
 }

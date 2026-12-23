@@ -9,13 +9,12 @@ import { err, ok } from "neverthrow";
 import { useEffect, useId, useRef, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { deliberateGaps, type Gap, storyGaps } from "~/story/gaps";
-import { formatRef, parseRef } from "~/story/refs";
+import { parseRef } from "~/story/refs";
 import type { ProseNotRead } from "~/story/stored-prose";
 import type { Count, Ref } from "~/story/story";
 import type { EditWarnings, SuspectData } from "~/story/tools";
 import { refLabel } from "~/story/touches";
 import { useReloadGuard } from "~/workspace/reload-guard";
-import type { Bible } from "./bible";
 import { useBibleEdits } from "./bible-edit";
 import { useServices, useStore } from "./hooks";
 import { eventRows } from "./inspector-model";
@@ -30,7 +29,6 @@ import {
   useInspector,
   ViewLink,
 } from "./inspector-parts";
-import { createPageField, type PageField } from "./page-field";
 
 // ── The report ───────────────────────────────────────────────────────────
 
@@ -310,20 +308,6 @@ export function TextForm({
 }
 
 /**
- * Words not saved yet, by record and field. They outlive the page, so words
- * whose save failed are still there when the writer comes back to it.
- */
-const drafts = new WeakMap<Bible, Map<string, PageField>>();
-
-function draftOf(bible: Bible, key: string): PageField {
-  const kept = drafts.get(bible) ?? new Map<string, PageField>();
-  drafts.set(bible, kept);
-  const draft = kept.get(key) ?? createPageField();
-  kept.set(key, draft);
-  return draft;
-}
-
-/**
  * A record's text, written on the page: a summary, notes, the stakes. It
  * saves on Enter or when the writer leaves it, Escape puts it back, and a
  * failed save keeps the words and says so.
@@ -345,30 +329,38 @@ export function RecordText({
   command: (text: string) => StoryCommand;
   className?: string;
 }) {
-  const { bible } = useServices();
-  const { writable, edit } = useBibleEdits();
+  const { bible, records } = useServices();
+  const { writable, write } = useBibleEdits();
   const { story } = useInspector();
   const id = useId();
-  const draft = draftOf(bible, `${formatRef(subject)}/${field}`);
+  const draft = records.of(subject, field, label);
   const state = useStore(draft.state);
-  useReloadGuard(
-    state.dirty ? `Save or discard ${label.toLowerCase()} first.` : null,
-  );
   const save = () => {
-    if (draft.state.get().text === value) return draft.discard();
-    void draft.save(async (text) =>
-      (await edit(
-        command(text.trim()),
-        `Saved ${label.toLowerCase()} of ${quoted(story, subject)}.`,
-      ))
-        ? ok(true)
-        : err("Your words are kept here."),
-    );
+    const now = draft.state.get();
+    // While one saves, the stored value is about to change under this one.
+    if (!now.saving && now.text === value) return draft.discard();
+    void records.save(subject, field, async (text) => {
+      const problem = await write(command(text), () =>
+        draft.state.get().text?.trim() === text
+          ? `Saved ${label.toLowerCase()} of ${quoted(story, subject)}.`
+          : null,
+      );
+      if (problem !== null) return err(problem);
+      // The page shows the stored text again, so it must be the new one.
+      await bible.refresh();
+      return ok(true);
+    });
   };
-  const latest = useRef(save);
-  latest.current = save;
+  const latest = useRef({ save, show: () => records.show(subject, field) });
+  latest.current.save = save;
   // Following a link takes the field away before it can lose focus.
-  useEffect(() => () => latest.current(), []);
+  useEffect(() => {
+    const hide = latest.current.show();
+    return () => {
+      hide();
+      latest.current.save();
+    };
+  }, []);
   if (!writable)
     return value.trim() === "" ? null : (
       <p className={`record-text ${className}`}>{value}</p>

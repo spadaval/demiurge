@@ -472,8 +472,8 @@ test("a half-typed sidebar name survives its page closing and blocks checkout un
   await type(input, "Keep this name");
   await act(async () => f.router.navigate({ to: "/overview" }));
   expect(field()?.value).toBe("Keep this name");
-  expect(preventSwitch(f.services)).toContain("names in the sidebar");
-  expect(pendingPageFields(f.services)).toBe("names in the sidebar");
+  expect(preventSwitch(f.services)).toContain("unfinished names");
+  expect(pendingPageFields(f.services)).toBe("names");
   await pressKey(field() as HTMLInputElement, "Escape");
   expect(preventSwitch(f.services)).toBeNull();
   expect(pendingPageFields(f.services)).toBeNull();

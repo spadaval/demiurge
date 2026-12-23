@@ -232,6 +232,15 @@ export function RailTree({
         );
       return;
     }
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z"
+    ) {
+      done();
+      void objects.undo();
+      return;
+    }
     if (event.metaKey || event.ctrlKey) return;
     switch (event.key) {
       case "ArrowDown":

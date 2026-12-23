@@ -14,33 +14,28 @@ export function ObjectsHost() {
   const { objects } = useServices();
   const question = useStore(objects.question);
   const notice = useStore(objects.notice);
+  const undoable = useStore(objects.undos)
+    .filter((u) => u.shown)
+    .at(-1);
   const said = useStore(objects.said);
   return createPortal(
     <>
       <output className="visually-hidden">{said}</output>
       <div className="toasts" aria-live="polite">
         {notice && (
-          <div className="toast" role={notice.error ? "alert" : undefined}>
-            <p>{notice.text}</p>
-            {notice.undo && (
-              <button
-                type="button"
-                className="button button-small button-ghost"
-                onClick={() => void objects.undo()}
-              >
-                Undo
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Dismiss"
-              title="Dismiss"
-              onClick={() => objects.notice.set(null)}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
+          <Toast
+            text={notice.text}
+            error={notice.error ?? false}
+            dismiss={() => objects.notice.set(null)}
+          />
+        )}
+        {undoable && (
+          <Toast
+            key={undoable.id}
+            text={undoable.text}
+            undo={() => void objects.undo(undoable.id)}
+            dismiss={() => objects.dismissUndo(undoable.id)}
+          />
         )}
       </div>
       {question && (
@@ -51,6 +46,42 @@ export function ObjectsHost() {
       )}
     </>,
     document.body,
+  );
+}
+
+function Toast({
+  text,
+  error = false,
+  undo,
+  dismiss,
+}: {
+  text: string;
+  error?: boolean;
+  undo?: () => void;
+  dismiss: () => void;
+}) {
+  return (
+    <div className="toast" role={error ? "alert" : undefined}>
+      <p>{text}</p>
+      {undo && (
+        <button
+          type="button"
+          className="button button-small button-ghost"
+          onClick={undo}
+        >
+          Undo
+        </button>
+      )}
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onClick={dismiss}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 

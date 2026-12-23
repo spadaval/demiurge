@@ -6,16 +6,20 @@ import type { Story } from "~/story/story";
 import { ArticleCreationProblem } from "./article-create";
 import { homeRecents, type RecentWriting } from "./home-recents";
 import { useServices, useStore } from "./hooks";
+import { InlineRename } from "./inline-rename";
 import type { SceneRow } from "./manuscript";
 import { ManuscriptCount } from "./manuscript-count";
 import { useManuscriptDownload } from "./manuscript-download";
 import { MenuButton, menuItems } from "./menu";
 import { ObjectRow } from "./object-row";
+import { objectOfKey } from "./objects";
 import { PageFieldEditor } from "./page-field-editor";
+import { type Rename, worldOfKey } from "./renames";
 import { SavedStoryReviews } from "./story-review";
 import { folderTab, tabRoute, worldTab } from "./tab-routes";
 import { when } from "./when";
 import { ARTICLE_KINDS } from "./wiki-model";
+import { describeWorldError } from "./world-chooser";
 import { HOME_FIELDS, type HomeField, homeValue } from "./world-home";
 
 /** The world's front page: where the writing was left, and what it is about. */
@@ -30,12 +34,14 @@ export function HomePage() {
     workspace,
     articles,
     articleDrafts,
+    records,
   } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const profile = useStore(generation.profile);
   const unfinishedManuscript = useStore(manuscriptPages.pendingNames);
   const unfinishedFolders = useStore(folders.pendingNames);
   const unfinishedArticles = useStore(articles.pendingNames);
+  const unfinishedRecords = useStore(records.pending);
   const reading = useStore(bible.state);
   const readProblem = useStore(bible.error);
   const state = useStore(manuscript.state);
@@ -177,6 +183,11 @@ export function HomePage() {
             })),
             ...[...unfinishedFolders].map(([id, name]) => ({
               tab: folderTab(id),
+              name,
+            })),
+            ...[...unfinishedRecords].map(([key, { tab, name }]) => ({
+              key,
+              tab,
               name,
             })),
           ]}
@@ -368,19 +379,68 @@ function HomeFieldEditor({
   );
 }
 
+/** A name typed somewhere and not saved, finished or let go of here. */
+function UnfinishedName({ id, rename }: { id: string; rename: Rename }) {
+  const { objects, worlds } = useServices();
+  const { to, from, problem } = useStore(rename.state);
+  const [editing, setEditing] = useState(false);
+  const target = objectOfKey(id);
+  const save = async (text: string): Promise<string | null> => {
+    if (target) return objects.saveName(target, text, () => true);
+    const world = worldOfKey(id);
+    if (world === null || !worlds) return "This can’t be renamed here.";
+    const saved = await worlds.rename(world, text);
+    return saved.isErr() ? describeWorldError(saved.error) : null;
+  };
+  const old = target ? objects.name(target) : (from ?? "a world");
+  return editing ? (
+    <InlineRename
+      name={from ?? ""}
+      label={`Name of ${old}`}
+      rename={rename}
+      onSave={save}
+      onClose={() => setEditing(false)}
+    />
+  ) : (
+    <>
+      <span className="unfinished-name">
+        “{to}”, a new name for {old}
+        {problem && <p>{problem}</p>}
+      </span>
+      <button
+        type="button"
+        className="text-action"
+        onClick={() => setEditing(true)}
+      >
+        Finish
+      </button>
+      <button type="button" className="text-action" onClick={rename.discard}>
+        Discard
+      </button>
+    </>
+  );
+}
+
 /** Everything begun and not yet saved or decided, wherever it was left. */
 function Unfinished({
   writing,
   edits,
 }: {
   writing: readonly RecentWriting[];
-  edits: readonly { readonly tab: string; readonly name: string }[];
+  edits: readonly {
+    /** Tells apart two edits on one page. */
+    readonly key?: string;
+    readonly tab: string;
+    readonly name: string;
+  }[];
 }) {
-  const { documentWork, workspace } = useServices();
+  const { documentWork, objects, workspace } = useServices();
+  useStore(objects.renames.changed);
+  const names = objects.renames.pending();
   const all = useStore(documentWork.all);
   const work = workspace.readOnly ? [] : all;
   const navigate = useNavigate();
-  if (work.length + edits.length === 0) return null;
+  if (work.length + edits.length + names.length === 0) return null;
   const row = (key: string, name: ReactNode, rest?: ReactNode) => (
     <li key={key} className="row unfinished-row">
       <span className="unfinished-name">{name}</span>
@@ -391,9 +451,14 @@ function Unfinished({
     <section aria-label="Unfinished">
       <h2 className="section-title">Unfinished</h2>
       <ul className="rows">
-        {edits.map(({ tab, name }) =>
+        {names.map(({ key, rename }) => (
+          <li key={key} className="row unfinished-row">
+            <UnfinishedName id={key} rename={rename} />
+          </li>
+        ))}
+        {edits.map(({ key, tab, name }) =>
           row(
-            tab,
+            key ?? tab,
             <Link {...tabRoute(tab)}>{name}</Link>,
             <span className="object-detail">Unsaved edits</span>,
           ),

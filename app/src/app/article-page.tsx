@@ -428,6 +428,32 @@ function Aliases({
     ref: subject,
     aliases: next.length > 0 ? [...next] : null,
   });
+  // The list can change under an open form, so a name is found by its text.
+  const editing = open?.startsWith("alias:") ? open.slice(6) : null;
+  // One taken away meanwhile keeps its form, and what is typed in it.
+  const listed =
+    editing === null || aliases.includes(editing)
+      ? aliases
+      : [...aliases, editing];
+  const form = (was: string) => (
+    <li key={was}>
+      <TextForm
+        label={`Edit the name “${was}”`}
+        placeholder="Another name"
+        submit="Save"
+        initial={was}
+        command={(text) =>
+          set(
+            aliases.includes(was)
+              ? aliases.map((a) => (a === was ? text : a))
+              : [...aliases, text],
+          )
+        }
+        done={(text) => `Saved the name “${text}”.`}
+        onClose={() => setOpen(null)}
+      />
+    </li>
+  );
   return (
     <Part
       title="Also called"
@@ -438,32 +464,20 @@ function Aliases({
       }
     >
       <ul className="record-rows">
-        {aliases.map((alias, i) =>
-          open === `alias:${i}` ? (
-            <li key={alias}>
-              <TextForm
-                label={`Edit the name “${alias}”`}
-                placeholder="Another name"
-                submit="Save"
-                initial={alias}
-                command={(text) =>
-                  set(aliases.map((a, at) => (at === i ? text : a)))
-                }
-                done={(text) => `Saved the name “${text}”.`}
-                onClose={() => setOpen(null)}
-              />
-            </li>
+        {listed.map((alias) =>
+          alias === editing ? (
+            form(alias)
           ) : writable ? (
             <ActionRow
               key={alias}
               name={alias}
               items={() => [
-                { label: "Edit", run: () => setOpen(`alias:${i}`) },
+                { label: "Edit", run: () => setOpen(`alias:${alias}`) },
                 {
                   label: "Remove",
                   run: () =>
                     void edit(
-                      set(aliases.filter((_, at) => at !== i)),
+                      set(aliases.filter((a) => a !== alias)),
                       `Removed the name “${alias}”.`,
                     ),
                 },

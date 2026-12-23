@@ -816,6 +816,26 @@ export function executeStoryCommand(
   );
 }
 
+/**
+ * The same, when `refusal` finds nothing against it in the bible as it is
+ * just before the save. No other command can come between the two.
+ */
+export const executeStoryCommandIf = (
+  storage: StorageAdapter,
+  command: StoryCommand,
+  refusal: (before: Story) => string | null,
+) =>
+  executeStoryCommand(storage, command, Date.now(), ({ before }) => {
+    const message = refusal(before);
+    return message === null
+      ? okAsync([])
+      : errAsync({
+          kind: "invalid_command" as const,
+          command: command.type,
+          message,
+        });
+  });
+
 function validateLooseCommand(
   storage: StorageAdapter,
   story: Story,

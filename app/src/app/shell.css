@@ -471,6 +471,8 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 /* ── What an action says back (objects-host.tsx) ──────────────────────── */
 
 .toasts {
+  display: grid;
+  gap: 8px;
   position: fixed;
   bottom: 48px;
   left: 8px;

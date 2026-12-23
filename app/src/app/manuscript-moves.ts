@@ -100,15 +100,33 @@ function put(tree: Tree, node: ManuscriptNode, place: Place): Tree {
   });
 }
 
+/**
+ * The story with a chapter whose book is gone taken out of it: such a
+ * chapter has no place in the manuscript until it is moved to one.
+ */
+function adopted(whole: Story, { kind, id }: Unit): Story {
+  const lost = whole.chapters.find((c) => kind === "chapter" && c.id === id);
+  if (!lost?.bookId || whole.books.some((b) => b.id === lost.bookId))
+    return whole;
+  const free = <T extends { bookId?: string }>({ bookId: _, ...rest }: T) =>
+    rest;
+  return {
+    ...whole,
+    chapters: whole.chapters.map((c) => (c === lost ? free(c) : c)),
+    scenes: whole.scenes.map((s) => (s.chapterId === id ? free(s) : s)),
+  };
+}
+
 /** The command that moves a unit to its place; null if it can't stand there. */
 function move(story: Story, unit: Unit, place: Place): StoryCommand[] | null {
-  const { whole, shown, tree, seen } = read(story);
+  const stored = canonicalStory(story);
+  const { whole, shown, tree, seen } = read(adopted(stored, unit));
   const node = find(tree, unit);
   const visible = find(seen, unit);
   if (!node || !visible) return null;
   const wanted = put(without(seen, unit), visible, place);
   if (!find(wanted, unit)) return null;
-  if (sameTree(wanted, seen)) return [];
+  if (whole === stored && sameTree(wanted, seen)) return [];
   const next = withTree(whole, put(without(tree, unit), node, place));
   if (!next || !sameTree(withoutScenes(manuscriptTree(next), shown), wanted))
     return null;
@@ -117,7 +135,7 @@ function move(story: Story, unit: Unit, place: Place): StoryCommand[] | null {
   return [
     {
       type: "arrangeManuscript",
-      from: arrangementOf(whole),
+      from: arrangementOf(stored),
       to: arrangementOf(next),
     },
   ];

@@ -28,6 +28,7 @@ import type { LayerSource } from "./layers";
 import type { Manuscript } from "./manuscript";
 import type { ManuscriptPages } from "./manuscript-pages";
 import type { Objects } from "./objects";
+import type { RecordDrafts } from "./record-drafts";
 import type { createScratchpad } from "./scratchpad";
 import type { createScratchpadProcess } from "./scratchpad-process";
 import type { SidebarStore } from "./sidebar";
@@ -56,6 +57,8 @@ export interface AppServices {
   readonly folders: Folders;
   readonly manuscriptPages: ManuscriptPages;
   readonly articles: Articles;
+  /** Words on records' pages that are not saved yet. */
+  readonly records: RecordDrafts;
   /** The world-facts store, wired to the workspace (see `createAppWorldStore`). */
   readonly world: WorldStore;
   /** Legacy entries' aliases, read once at open (`loadLegacyAliases`). */

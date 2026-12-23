@@ -8,6 +8,7 @@ import { useServices, useStore } from "./hooks";
 import { importUrl } from "./import-mode";
 import { InlineRename } from "./inline-rename";
 import { MenuButton, type MenuItem, SEPARATOR, useMenu } from "./menu";
+import { type Renames, worldKey } from "./renames";
 import { Emblem } from "./view-icons";
 import { describeImportError } from "./world-file";
 import {
@@ -23,7 +24,7 @@ export const worldLabel = (row: RegisteredWorld) =>
 
 /** The sidebar's title: the world's name, and the menu of the others. */
 export function WorldSwitcher() {
-  const { worlds, workspace, home, appUpdate } = useServices();
+  const { worlds, workspace, home, objects, appUpdate } = useServices();
   const name = useStore(home.name) ?? "Untitled world";
   const [open, setOpen] = useState<{
     create?: true;
@@ -97,6 +98,7 @@ export function WorldSwitcher() {
             }}
             worlds={worlds}
             currentId={workspace.worldId}
+            renames={objects.renames}
             guard={appUpdate}
             create={open.create ?? false}
             initialProblem={open.problem ?? ""}
@@ -107,7 +109,7 @@ export function WorldSwitcher() {
   );
 }
 
-const describeWorldError = (error: WorldManagementError): string =>
+export const describeWorldError = (error: WorldManagementError): string =>
   error.kind === "world_unavailable"
     ? error.message
     : error.kind === "invalid_world_file" ||
@@ -176,6 +178,8 @@ interface ChooserProps {
   worlds: WorldManagement;
   initialProblem?: string;
   currentId?: string;
+  /** Keeps a name typed here after the chooser closes. */
+  renames?: Renames;
   guard?: AppUpdate;
   navigate?: (href: string) => void;
 }
@@ -203,6 +207,7 @@ export function WorldChooser({
   worlds,
   initialProblem = "",
   currentId,
+  renames,
   guard,
   navigate = (href) => window.location.assign(href),
 }: ChooserProps) {
@@ -214,6 +219,8 @@ export function WorldChooser({
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  /** The row the writer chose Rename for; another comes back by itself. */
+  const asked = useRef<string | null>(null);
   const running = useRef(false);
   const chooser = useRef<HTMLDivElement>(null);
   const focusRow = useRef<string | null>(null);
@@ -223,8 +230,14 @@ export function WorldChooser({
     else {
       setRows(result.value);
       setLoaded(true);
+      const left = result.value.find(
+        (row) =>
+          row.state === "active" &&
+          typeof renames?.peek(worldKey(row.id))?.state.get().to === "string",
+      );
+      if (left) setEditing((now) => now ?? left.id);
     }
-  }, [worlds]);
+  }, [worlds, renames]);
   // Read committed registry rows on each visit and after another tab resumes.
   useEffect(() => {
     const update = () => {
@@ -254,6 +267,9 @@ export function WorldChooser({
   const run = async (
     action: "import" | (() => WorldResult<RegisteredWorld>),
     leave = false,
+    // A new name leaves nothing, and is itself the unfinished work that
+    // leaving would wait for.
+    guarded = true,
   ): Promise<string | null> => {
     if (running.current) return "Another change is still running.";
     running.current = true;
@@ -299,7 +315,7 @@ export function WorldChooser({
         );
         return undefined;
       };
-      if (guard) {
+      if (guard && guarded) {
         const passed = await guard.leave(work);
         if (!passed && guard.state.get().blockedReason)
           refuse(guard.state.get().blockedReason ?? "");
@@ -377,7 +393,11 @@ export function WorldChooser({
                   name={row.name ?? ""}
                   placeholder="Untitled world"
                   label={`Name of ${worldLabel(row)}`}
-                  onSave={(next) => run(() => worlds.rename(row.id, next))}
+                  {...(renames ? { rename: renames.of(worldKey(row.id)) } : {})}
+                  takeFocus={asked.current === row.id}
+                  onSave={(next) =>
+                    run(() => worlds.rename(row.id, next), false, false)
+                  }
                   onClose={() => {
                     setEditing(null);
                     chooser.current
@@ -408,6 +428,7 @@ export function WorldChooser({
                   {
                     label: "Rename",
                     run: () => {
+                      asked.current = row.id;
                       setEditing(row.id);
                       setRemoving(null);
                     },

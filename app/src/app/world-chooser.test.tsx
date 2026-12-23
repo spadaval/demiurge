@@ -13,6 +13,7 @@ import { createAppUpdate } from "./app-update";
 import { AppProviders } from "./hooks";
 import { createLayerSource } from "./layers";
 import { createAppServices } from "./services";
+import { preventDeparture } from "./work-guards";
 import { WorldChooser, WorldRecovery, WorldSwitcher } from "./world-chooser";
 import { createWorldManagement } from "./world-management";
 
@@ -112,6 +113,93 @@ test("the world's name opens a menu of worlds, and Manage worlds a named dialog 
   );
   expect(document.querySelector(".world-dialog")).toBeNull();
   expect(document.activeElement).toBe(trigger);
+  f.registry.close();
+});
+
+test("a world's name refused or half typed survives closing the chooser, and doesn't block its own save", async () => {
+  const f = await fixture();
+  const current = (await f.worlds.create("Harbor"))._unsafeUnwrap();
+  const atoll = (await f.worlds.create("Atoll"))._unsafeUnwrap();
+  const storage = createMemoryStorage();
+  const workspace = createWorkspace({
+    worldId: current.id,
+    connection: createStorageConnection(storage, () => okAsync(storage)),
+    tabStore: { getItem: () => null, setItem() {} },
+    readOnly: false,
+  });
+  let refuse = true;
+  const services = await createAppServices({
+    workspace,
+    keyValue: { getItem: () => null, setItem() {} },
+    layerSource: createLayerSource(),
+    environment: {
+      role: "writer",
+      storage: "indexeddb",
+      persistence: "granted",
+      worldName: "Harbor",
+    },
+    worlds: {
+      ...f.worlds,
+      rename: async (id, name) =>
+        refuse
+          ? err({
+              kind: "failure",
+              operation: "save",
+              message: "Refused",
+              cause: null,
+            })
+          : f.worlds.rename(id, name),
+    },
+  });
+  await act(async () =>
+    root?.render(
+      <AppProviders services={services}>
+        <WorldSwitcher />
+      </AppProviders>,
+    ),
+  );
+  const open = async () => {
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>(".rail-world")?.click(),
+    );
+    await until(() => menuLabels().length > 0);
+    await chooseMenuItem("Manage worlds…");
+    await until(() => !!document.querySelector(".world-open"));
+  };
+  const field = () =>
+    document.querySelector<HTMLInputElement>(".world-dialog .inline-rename");
+  await open();
+  await openMenu(document, "Actions for Atoll");
+  await chooseMenuItem("Rename");
+  const input = field();
+  if (!input) throw Error("No field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, "Haven");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(input, "Enter");
+  await until(() => field()?.getAttribute("aria-invalid") === "true");
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('[aria-label="Close worlds"]')
+      ?.click(),
+  );
+  expect(field()).toBeNull();
+  expect(preventDeparture(services, "leaving this world")).toContain("names");
+  await open();
+  await until(() => field() !== null);
+  expect(field()?.value).toBe("Haven");
+  refuse = false;
+  await press(field() as HTMLInputElement, "Enter");
+  await until(() => field() === null);
+  expect(
+    (await f.registry.list())._unsafeUnwrap().find((w) => w.id === atoll.id)
+      ?.name,
+  ).toBe("Haven");
+  expect(preventDeparture(services, "leaving this world")).toBeNull();
   f.registry.close();
 });
 

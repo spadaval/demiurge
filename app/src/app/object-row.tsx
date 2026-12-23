@@ -1,9 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
-import type { StoryCommand } from "~/story/commands";
-import { describeCommandError, describeStorageError } from "./environment";
+import type { ReactNode } from "react";
 import { useServices } from "./hooks";
-import { InlineRename } from "./inline-rename";
+import { useRowRename } from "./inline-rename";
 import {
   MenuButton,
   type MenuItem,
@@ -15,43 +13,6 @@ import { type ObjectTarget, useObjectMenu } from "./object-menus";
 import { tabRoute } from "./tab-routes";
 
 type Named = Exclude<ObjectTarget, { kind: "tree" | "topic" }>;
-
-/** Saves a name typed on a row; resolves to why it was refused, or null. */
-function useRename() {
-  const { bible, manuscript } = useServices();
-  return async (target: Named, name: string): Promise<string | null> => {
-    if (target.kind === "article") {
-      const { ref } = target;
-      if (
-        ref.kind !== "actor" &&
-        ref.kind !== "object" &&
-        ref.kind !== "entity"
-      )
-        return "This can’t be renamed here.";
-      const result = await manuscript.renameArticle(
-        { kind: ref.kind, id: ref.id },
-        name,
-      );
-      return result.isErr() ? describeCommandError(result.error) : null;
-    }
-    const { id } = target;
-    const command: StoryCommand =
-      target.kind === "book"
-        ? { type: "updateBook", id, title: name }
-        : target.kind === "chapter"
-          ? { type: "updateChapter", id, title: name }
-          : target.kind === "scene"
-            ? { type: "updateScene", id, title: name }
-            : { type: "renameFolder", id, name };
-    const result = await bible.execute(command);
-    if (result.isErr())
-      return "message" in result.error
-        ? result.error.message
-        : describeStorageError(result.error);
-    await bible.refresh();
-    return null;
-  };
-}
 
 /**
  * One thing in a page's list. Its name opens it; right-click, the Menu key
@@ -89,10 +50,9 @@ export function ObjectRow({
   problem?: string | null;
 }) {
   const { workspace } = useServices();
+  const rename = useRowRename(target);
   const menuOf = useObjectMenu();
-  const rename = useRename();
   const menu = useMenu();
-  const [renaming, setRenaming] = useState(false);
   const renames = target !== undefined && !workspace.readOnly;
   const list = () =>
     target
@@ -101,7 +61,7 @@ export function ObjectRow({
           items.length > 0 && SEPARATOR,
           ...menuOf(target, {
             at: "row",
-            ...(renames ? { rename: () => setRenaming(true) } : {}),
+            ...(renames ? { rename: rename.start } : {}),
           }),
         )
       : items;
@@ -115,9 +75,9 @@ export function ObjectRow({
       data-open={menu.isOpen || undefined}
       onContextMenu={context.onContextMenu}
       onKeyDown={(event) => {
-        if (event.key === "F2" && renames && !renaming) {
+        if (event.key === "F2" && renames && !rename.renaming) {
           event.preventDefault();
-          setRenaming(true);
+          rename.start();
           return;
         }
         context.onKeyDown(event);
@@ -125,13 +85,8 @@ export function ObjectRow({
     >
       {lead !== undefined && <span className="object-lead">{lead}</span>}
       <div className="object-name">
-        {renaming && target ? (
-          <InlineRename
-            name={name}
-            label={`Name of ${name}`}
-            onSave={(next) => rename(target, next)}
-            onClose={() => setRenaming(false)}
-          />
+        {rename.renaming ? (
+          rename.field(name)
         ) : (
           <Link {...tabRoute(tab)}>
             <span>{name}</span>

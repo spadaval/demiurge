@@ -26,7 +26,8 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
-import { createObjects } from "./objects";
+import { createObjects, objectOfKey, storedName } from "./objects";
+import { createRecordDrafts } from "./record-drafts";
 import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
@@ -141,7 +142,19 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
-  const renames = createRenames();
+  const renames = createRenames((key) => {
+    const target = objectOfKey(key);
+    const state = bible.state.get();
+    return (
+      target &&
+      storedName(target, {
+        story: state.kind === "ready" ? state.story : null,
+        trees,
+        talk,
+        workspace,
+      })
+    );
+  });
   const writing = createWriting({
     metadata: createWritingMetadata({
       titleDrafts,
@@ -241,6 +254,21 @@ export async function createAppServices(
   };
   bible.state.subscribe(() => reconcileWork(false));
   workspace.documents.subscribe(() => reconcileWork(true));
+  const objects = createObjects({
+    bible,
+    workspace,
+    manuscript,
+    manuscriptPages,
+    folders,
+    trash,
+    trees,
+    talk,
+    sidebar,
+    renames,
+  });
+  const records = createRecordDrafts(bible, (text) =>
+    objects.notice.set({ text, error: true }),
+  );
   const services: AppServices = {
     documentWork,
     writing,
@@ -295,18 +323,8 @@ export async function createAppServices(
     articleDrafts,
     scratchpad,
     trash,
-    objects: createObjects({
-      bible,
-      workspace,
-      manuscript,
-      manuscriptPages,
-      folders,
-      trash,
-      trees,
-      talk,
-      sidebar,
-      renames,
-    }),
+    objects,
+    records,
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

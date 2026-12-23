@@ -95,6 +95,7 @@ export function RecordPage({ subject }: { subject: Ref }) {
           </Link>
         </NoticePage>
         {isArticleSubject(subject) && <UnfinishedSummary subject={subject} />}
+        <UnfinishedTexts subject={subject} />
       </>
     );
   }
@@ -108,6 +109,7 @@ export function RecordPage({ subject }: { subject: Ref }) {
           It is no longer in this world.
         </NoticePage>
         {isArticleSubject(subject) && <UnfinishedSummary subject={subject} />}
+        <UnfinishedTexts subject={subject} />
       </>
     );
   }
@@ -267,6 +269,33 @@ function UnfinishedSummary({
   return (
     <div className="page-sheet unfinished-summary">
       <ArticleSummary subject={subject} />
+    </div>
+  );
+}
+
+/** The same for what was written in a record's own fields. */
+function UnfinishedTexts({ subject }: { subject: Ref }) {
+  const { records } = useServices();
+  useStore(records.pending);
+  const left = records.unfinished(subject);
+  if (left.length === 0) return null;
+  return (
+    <div className="page-sheet unfinished-summary">
+      {left.map(({ field, label, draft }) => (
+        <div key={field}>
+          <p className="page-meta">
+            {label}, not saved. Copy what you want to keep.
+          </p>
+          <p className="record-text">{draft.state.get().text}</p>
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            onClick={draft.discard}
+          >
+            Discard
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

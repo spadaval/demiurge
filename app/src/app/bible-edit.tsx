@@ -61,6 +61,15 @@ export interface BibleEdits {
    * …"). Resolves true when the edit was saved.
    */
   edit(command: StoryCommand, done: string): Promise<boolean>;
+  /**
+   * The same for words saved as the writer leaves them, resolving to why
+   * they weren't, or null. `done` is asked once they are, and gives null when
+   * later words are waiting: what is on the page isn't saved then.
+   */
+  write(
+    command: StoryCommand,
+    done: () => string | null,
+  ): Promise<string | null>;
   dismiss(): void;
 }
 
@@ -91,35 +100,45 @@ export function BibleEditsProvider({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new sheet clears the outcome
   useEffect(() => setOutcome(null), [sheet]);
 
-  const edit = useCallback(
-    async (command: StoryCommand, done: string) => {
+  const write = useCallback(
+    async (command: StoryCommand, done: () => string | null) => {
       const on = shown.current;
       setPending(true);
       const result = await bible.edit(command);
       setPending(false);
       // Left the sheet while it saved: the outcome isn't this sheet's.
-      if (shown.current !== on) return result.isOk() && result.value.ok;
+      const show = (outcome: EditOutcome) => {
+        if (shown.current === on) setOutcome(outcome);
+      };
       if (result.isErr()) {
-        setOutcome({
-          kind: "failed",
-          message: describeEditError(result.error),
-        });
-        return false;
+        show({ kind: "failed", message: describeEditError(result.error) });
+        return editProblem(result.error);
       }
       const answer = result.value;
       if (!answer.ok) {
-        setOutcome({ kind: "refused", done, message: answer.error.message });
-        return false;
+        show({
+          kind: "refused",
+          done: done() ?? "",
+          message: answer.error.message,
+        });
+        return answer.error.message;
       }
-      setOutcome({
-        kind: "saved",
-        done,
-        warnings: answer.kind === "mutation" ? answer.warnings : null,
-        proseNotRead: answer.proseNotRead ?? [],
-      });
-      return true;
+      const said = done();
+      if (said !== null)
+        show({
+          kind: "saved",
+          done: said,
+          warnings: answer.kind === "mutation" ? answer.warnings : null,
+          proseNotRead: answer.proseNotRead ?? [],
+        });
+      return null;
     },
     [bible],
+  );
+  const edit = useCallback(
+    async (command: StoryCommand, done: string) =>
+      (await write(command, () => done)) === null,
+    [write],
   );
 
   const value = useMemo(
@@ -128,20 +147,20 @@ export function BibleEditsProvider({
       pending,
       outcome,
       edit,
+      write,
       dismiss: () => setOutcome(null),
     }),
-    [workspace.readOnly, pending, outcome, edit],
+    [workspace.readOnly, pending, outcome, edit, write],
   );
   return <EditsContext value={value}>{children}</EditsContext>;
 }
 
-function describeEditError(error: StoryStoreError): string {
-  switch (error.kind) {
-    case "failure":
-    case "read_only":
-    case "not_found":
-      return `The edit wasn't saved. ${describeStorageError(error)}`;
-    default:
-      return `The edit wasn't saved: ${error.message}`;
-  }
-}
+const editProblem = (error: StoryStoreError): string =>
+  error.kind === "failure" ||
+  error.kind === "read_only" ||
+  error.kind === "not_found"
+    ? describeStorageError(error)
+    : error.message;
+
+const describeEditError = (error: StoryStoreError): string =>
+  `The edit wasn't saved${error.kind === "failure" || error.kind === "read_only" || error.kind === "not_found" ? "." : ":"} ${editProblem(error)}`;

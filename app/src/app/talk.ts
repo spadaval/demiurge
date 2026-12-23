@@ -172,7 +172,8 @@ export interface AppTalk {
   resume(id: string): Promise<void>;
   /** Stops the running turn. */
   stop(id: string): void;
-  rename(id: string, title: string): Promise<void>;
+  /** Resolves to why it was refused, or null. */
+  rename(id: string, title: string): Promise<string | null>;
   setStatus(id: string, status: TopicStatus): Promise<void>;
   dismissError(id: string): void;
   /**
@@ -750,7 +751,9 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
       const saving = saveTitle(id, title);
       savingTitles.set(id, saving);
       try {
-        await saving;
+        return (await saving)
+          ? null
+          : (editProblems.get(id) ?? "The title could not be saved.");
       } finally {
         if (savingTitles.get(id) === saving) savingTitles.delete(id);
       }
