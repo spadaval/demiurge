@@ -38,7 +38,7 @@ Undo is a new change, so it can be undone, and nothing is ever removed from the 
 
 An undo covers everything the change touched in one write, or does nothing. Open editors save first, so unsaved typing becomes its own entry. The undo is then written, and open editors take the result in place. If a document it touches can't be saved, or text is still being generated there, Undo says so and waits for the writer.
 
-**Requests and agent sessions belong to the whole world.** They explain where text came from, so every version shares them, and no undo, restore or switch removes them. The log links to them and never copies them, which also keeps it small.
+**Requests and agent sessions belong to the whole world.** They explain where text came from, so every version shares them, and no undo, restore or switch removes them. The log links to them and never copies them, which also keeps it small. This holds from the day recording starts, so the old Versions screen stops removing them when it switches (lead, 2026-12-22: today's switch replaces them with the checkpoint's, which would leave the log's links pointing at nothing).
 
 **Conversations belong to a version, as today.** They are recorded in the log. Undoing a change or returning to an earlier moment leaves them alone. A version started from an earlier moment gets the conversations as they were then.
 
@@ -69,6 +69,9 @@ Matching means:
 - **Each request and agent session** in any checkpoint is in the world. If two checkpoints hold different states of one session, both can be read.
 - **Each entry in the Recovery list** becomes a line in the world's history with its text and time. Restoring a whole version list goes away. Undoing the change that switched, archived or replaced a version takes its place.
 - **Each archived regeneration** is in its document's history with its text and request, for closed and removed documents too.
+- **Each version** keeps its identity, name, the moment it started from, its archive state, its proposal note and whether it was adopted, and the world opens on the version that was active. (Lead, 2026-12-22: the checkpoints alone don't say where a version began, and **Use this version as Main** needs that to say how much Main has changed since.)
+
+**Lead's addition, 2026-12-22:** the check records how far the old data went when it passed: the newest Recovery entry and the newest snapshot. Snapshots are still written after that, until worldcrafter-mnhn. Deletion goes ahead only if the old stores hold nothing newer than what was checked. If they do, the newer part is converted and checked first.
 
 If anything differs, or the writer chooses Later, the old data stays, the app says so, and writing carries on with the log recording as before.
 
