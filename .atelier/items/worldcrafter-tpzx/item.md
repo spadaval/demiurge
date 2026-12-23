@@ -19,7 +19,7 @@ created_at: 2026-12-23T05:20:02.197Z
 
 ## Goal
 
-Two devices that both changed a world while apart end up with one world that holds both people's work, and anything that clashed is listed with both texts. This is where writing could be lost, so it is proved before the app uses it.
+Two devices that both changed a world while apart end up with one world that holds the work done on each, and anything that clashed is listed with both texts. This is where writing could be lost, so it is proved before the app uses it.
 
 ## Done when
 
