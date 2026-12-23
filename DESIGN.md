@@ -431,7 +431,7 @@ The Planning pages and the page of each record use `PlanningPage` and the shared
 
 A discussion is always about one thing: the world, a scene, a chapter, a passage, a record, or part of the Scratchpad. What it is about decides what the model reads, so the page says it. There is no general chat, no chat button and no composer over other pages. See [talk pages](docs/rebuild/talk-pages.md). The interface calls them discussions.
 
-- **Discuss** is in the tab strip, in menus and on selected text. It opens beside the page when there is room, so the writer can look at both. ⌘-click or Ctrl-click opens it in the same pane.
+- **Discuss** is in the tab strip, in rows' menus and on selected text. A page's own menu leaves it out, because the tab strip above has it. It opens beside the page when there is room, so the writer can look at both. ⌘-click or Ctrl-click opens it in the same pane.
 - **Discussions** lists them all. A dot in the margin marks one a model raised. A subject's own page has its discussions and a composer.
 - **Turns.** The writer's words are in a raised block and the model's are plain on the page, each under its author's name. There are no avatars, alternating sides or typing dots. Tool calls fold into one line.
 - **Starting one.** The first message creates the discussion and names it, so nothing asks for a title. Before that, the draft lives in memory until it is sent or discarded.
@@ -486,7 +486,9 @@ A story tree is for trying ideas that are not canon. It is an outline of pieces 
 
 - Targets are 44px and field text 16px only under `any-pointer: coarse`. With a mouse, controls stay compact. The larger text stops iOS from zooming into a field.
 - What shows on hover must also show on focus, and stay visible with a coarse pointer.
-- When something closes or disappears, put focus back on what opened it, or on the nearest thing left.
+- When something closes or disappears, put focus back on what opened it, or on the nearest thing left. `focus-keeper.ts` does the second when nothing else has.
+- An action that opens somewhere to type puts the caret there, so the next words can't land in the prose.
+- A button that is busy is `aria-disabled`, because `disabled` drops its focus.
 - State is never colour alone. Give it a word, an icon or a shape as well.
 - Leave keys alone while an input method is composing.
 

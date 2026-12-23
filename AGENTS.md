@@ -43,7 +43,7 @@ The application is `app/`, and its commands run from there with bun, after a `bu
 - `bun run build` type-checks and writes the static web app to `app/dist/` for any static server.
 - `bun scripts/story.ts --help` runs the story CLI.
 - `bun run check:story-trees`, `bun run check:first-prose` and `bun run check:settings` try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
-- `bun run shots <folder>` takes a screenshot of every main page of the built app, and fails if one scrolls sideways or if something opening moves the prose. Run `bun run build` first. `--only home,scene` picks pages, `--size 390x844` a window and `--touch` a finger. Look at the pictures after changing how a page looks.
+- `bun run shots <folder>` takes a screenshot of every main page of the built app, and fails if one scrolls sideways, if something covers a control, or if something opening moves the prose. Run `bun run build` first. `--only home,scene` picks pages, `--size 390x844` a window and `--touch` a finger. Look at the pictures after changing how a page looks.
 - `bun run measure:history` measures the change log's size and what it adds to a save, for the figures in `docs/rebuild/history.md`. Run it after changing the log's format or how it is written.
 
 The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` turns off Git deployments for a leftover Vercel project that is still connected to the GitHub repo: it built the old root app, and since that app was removed every push failed a Production deployment there.
