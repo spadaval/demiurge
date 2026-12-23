@@ -9,7 +9,6 @@ labels: []
 priority: high
 blocked_by:
 - worldcrafter-0e3x
-- worldcrafter-2zwj
 implementers: []
 ready: null
 trivial: null
