@@ -64,6 +64,7 @@ Requests are almost never deleted in the app today, and decision 4 is about not 
 ## Finding 3: Useful: Retrying a split generation save writes the writer's part a second time
 
 Recommendation: defer
+Taken: worldcrafter-bmku by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735
 
 While a generation streams, `writeStep` in `document-session.ts` can commit the writer's document first and the generating segment in a second transaction. If the second fails, the step stays queued. Retry always saves the writer's document again (`updatedAt` moves), so the log gains another command or typing entry for the same words, then retries the generation write.
 
