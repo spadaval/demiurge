@@ -22,14 +22,14 @@ Sumeet found the app amateur: muddy greens, heavy buttons and boxes, tools in an
 
 ## Ready for review
 
-- [ ] A scene's beats stand in the left margin level with their text, and focusing one does not move the prose at 1440x900 (`bun run shots`, the `still` shots).
-- [ ] A beat can be written, drafted, redrafted, stepped between drafts, moved with its text and removed, with Undo, and a failed or stopped draft leaves the text as it was.
-- [ ] What earlier builds stored as beats and alternatives still opens, and every alternative can be read and put back under Earlier versions. No storage format changed.
-- [ ] The app shows one page at a time, and a layout saved with split panes keeps all its tabs in one strip.
-- [ ] The sidebar shows Manuscript or World, and opening a page shows the half it is in.
-- [ ] Whether the text is saved, its length, Check scene, Links and History are in a bar along the bottom. A failed save is said in words.
-- [ ] Below 1080px of page width each beat is above its text, and nothing scrolls sideways at 390x844 (`bun run shots <folder> --size 390x844`).
-- [ ] `cd app && bun run check` passes, and so do the seven Chrome checks (`check:story-trees`, `check:first-prose`, `check:settings`, `check:regenerate`, `check:undo`, `check:history`, `check:versions`), run one at a time.
+- [x] A scene's beats stand in the left margin level with their text, and focusing one does not move the prose at 1440x900 (`bun run shots`, the `still` shots).
+- [x] A beat can be written, drafted, redrafted, stepped between drafts, moved with its text and removed, with Undo, and a failed or stopped draft leaves the text as it was.
+- [x] What earlier builds stored as beats and alternatives still opens, and every alternative can be read and put back under Earlier versions. No storage format changed.
+- [x] The app shows one page at a time, and a layout saved with split panes keeps all its tabs in one strip.
+- [x] The sidebar shows Manuscript or World, and opening a page shows the half it is in.
+- [x] Whether the text is saved, its length, Check scene, Links and History are in a bar along the bottom. A failed save is said in words.
+- [x] Below 1080px of page width each beat is above its text, and nothing scrolls sideways at 390x844 (`bun run shots <folder> --size 390x844`).
+- [x] `cd app && bun run check` passes, and so do the seven Chrome checks (`check:story-trees`, `check:first-prose`, `check:settings`, `check:regenerate`, `check:undo`, `check:history`, `check:versions`), run one at a time.
 
 ## Scope
 
