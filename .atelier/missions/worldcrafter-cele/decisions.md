@@ -62,14 +62,14 @@ Switching versions swaps the whole world, conversations included, as it does tod
 
 **Decision, Sumeet, 2026-12-23:** old Git history and document snapshots are deleted without being converted. Asked "Can the old Git history and snapshots be deleted? Your current worlds would stay, but their old versions, checkpoints and snapshots would be gone for good", Sumeet answered "Yes, deleting the old git stuff is fine", having said earlier that day "There's nothing in the app yet that matters." This replaces the planner's safeguard of converting and checking each world first, and worldcrafter-x81a is dropped.
 
-What goes, when worldcrafter-mnhn's build first opens a world: its Git objects, the Recovery list, and its document snapshots.
+What goes, when the writer's tab first opens a world on worldcrafter-mnhn's build: its Git objects, the Recovery list, Git's list of versions once the kept versions' details have been carried over, and its document snapshots. `architecture.md` names the stores.
 
 What must survive: every current record of the world, and everything the log has recorded since worldcrafter-psh6.
 
 **Lead's rules for what the answer left open, 2026-12-23:**
 
-- **Versions.** A world keeps the versions the log has recorded: the one that was active when recording began, and any the writer has switched to since. Their names, archive state and proposal notes carry over. A version the log never met exists only in Git and goes with it. If Main is one of those, the version the world is on becomes Main.
-- **Archived regenerations.** Sumeet wasn't asked about these, so nothing deletes them. They are annotation records in the world and stay where they are. The code that wrote them goes. Whether to delete them or show them is a question for Sumeet.
+- **Versions.** A world keeps the versions the log has recorded: the one that was active when recording began, and any the writer has switched to since. Every other version exists only in Git, because only the active version's records are in the world's stores. The kept versions' names, archive state and proposal notes are carried out of Git's list into the log's own records before that list is deleted. A kept version from before worldcrafter-0e3x has no recorded moment where it left Main, so **Use this version as Main** says that plainly instead of counting Main's changes since. A version the log never met exists only in Git and goes with it. If Main is one of those, the version the world is on becomes Main.
+- **Archived regenerations.** Sumeet wasn't asked about these, so nothing deletes them. They are annotation records in the world and stay where they are, and **Earlier regenerations** in the writing tools (`app/src/app/writing-tools.tsx`) goes on showing them. Only the code that writes new ones goes. (The plan said no screen could open them. That was wrong.)
 - **World files.** Files from earlier formats still open. Snapshots inside one are not brought in.
 - **Removal can't hurt.** It happens apart from any change to the world's records, and a removal that fails or stops halfway leaves a world that opens and saves.
 

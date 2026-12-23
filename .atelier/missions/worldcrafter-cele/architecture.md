@@ -38,13 +38,17 @@ worldcrafter-cphx builds one path for a write that comes from outside a document
 - Undoing a story change must leave a story `src/story/store.ts` accepts. Records refer to each other.
 - Undoing a deleted block has to put it back in a sensible place when its neighbours have moved or gone.
 - The editor's own undo stack must not replay over an undone change (`app/src/editor/ai-segment.ts` and `passage-plugin.ts` both attach to it).
-- The `revisions` store also holds `creationToken`, which guards against opening another world's storage, and `working`. Neither is Git, so neither can go with it.
+- The `revisions` store also holds `creationToken`, which guards against opening another world's storage. It isn't Git and can't go with it. (`working` is Git's and goes; see "Old Git data".)
 - Raising `DB_VERSION` makes older open tabs step aside, so they can't write without recording.
 - About a dozen test files outside `src/history/` use `Repository` or bundles to check that their own records survive. Their coverage has to move, not disappear.
 
 ## Old Git data
 
-Nothing reads it any more (decision 7). The `revisions` store also holds `creationToken` and `working`, which aren't Git and stay. The starting points worldcrafter-psh6 records still note the Git head and snapshot they matched; nothing uses the note now.
+Nothing converts it (decision 7). What is deleted: the `gitObjects` store, `snapshots` and `snapshotContent`, and from `revisions` the `op:<id>` records, `refs` and `working`. `working` is Git's own token for unsaved work, rewritten by every ordinary save. Only `creationToken` stays in `revisions`: it guards against opening another world's storage.
+
+`refs` is the one thing in there the new history still needs. It is the only place that holds which version is active and each version's name, archive state and proposal note; worldcrafter-psh6's log keeps a version's ID and nothing else about it. So the step that carries those details into the log's own records runs before `refs` is deleted, on every path to it. That includes a world last opened on the live build, or on worldcrafter-psh6's, that first opens on worldcrafter-mnhn's. The step reads `refs`, which is plain JSON, and no Git object.
+
+Only the writer's tab removes anything. A read-only tab holds a writable database once the version matches, and is kept from writing only by its storage adapter. The starting points worldcrafter-psh6 records still note the Git head and snapshot they matched; nothing uses the note now.
 
 ## Going live
 
