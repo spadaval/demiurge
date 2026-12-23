@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-68vn
 title: Write, save and suggest what happens next as one list under the page
-status: building
+status: in_review
 mission: worldcrafter-n5hu
 labels: []
 priority: medium
