@@ -1,5 +1,5 @@
 /**
- * Undoing a change in a workspace with documents open. Each document the
+ * Undoing or restoring in a workspace with documents open. Each document the
  * change reaches is saved and held while it is undone, then shows the result
  * (`Workspace.writeOutside`).
  */
@@ -9,7 +9,9 @@ import type { OutsideError, Workspace } from "../workspace/workspace";
 import type { StayedPart } from "./plan";
 import {
   documentsOf,
+  type Moment,
   putBack,
+  restoreMoment,
   type UndoError,
   type UndoHooks,
   type Undone,
@@ -54,6 +56,18 @@ export function putBackInWorkspace(
     new Set(stay.collection === "documents" ? [stay.key] : []),
     options,
     (hooks) => putBack(storage, change, stay, hooks),
+  );
+}
+
+/** `restoreMoment`, the same way. */
+export function restoreInWorkspace(
+  workspace: Workspace,
+  storage: StorageAdapter,
+  moment: Moment,
+  options: OpenUndoOptions = {},
+): ResultAsync<Undone, OpenUndoError> {
+  return write(workspace, new Set([moment.document]), options, (hooks) =>
+    restoreMoment(storage, moment, hooks),
   );
 }
 
