@@ -1,347 +1,606 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-22T00:00:00Z",
+  "generatedAt": "2026-12-23T00:00:00Z",
   "title": "Design System: Demiurge",
   "extensions": {
     "colorMeta": {
-      "ground": {
-        "role": "neutral",
-        "displayName": "Lamp-Black Ground",
-        "canonical": "#14120f",
-        "tonalRamp": [
-          "#0d0b08",
-          "#272521",
-          "#44423e",
-          "#63615d",
-          "#85827e",
-          "#a7a5a0",
-          "#ccc9c4",
-          "#f1eee9"
-        ]
-      },
       "rail": {
         "role": "neutral",
-        "displayName": "Rail Black",
-        "canonical": "#110f0d",
+        "displayName": "Rail",
+        "canonical": "#0f1012",
         "tonalRamp": [
-          "#0d0b09",
-          "#272522",
-          "#44413f",
-          "#63615e",
-          "#84827f",
-          "#a7a4a2",
-          "#cbc8c5",
-          "#f1eeeb"
+          "#0a0b0d",
+          "#242527",
+          "#414245",
+          "#606264",
+          "#828386",
+          "#a5a6a9",
+          "#c9cacd",
+          "#eff0f3"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Page",
+        "canonical": "#18191c",
+        "tonalRamp": [
+          "#0a0b0e",
+          "#242528",
+          "#414246",
+          "#606265",
+          "#828387",
+          "#a5a6aa",
+          "#c9cacf",
+          "#eef0f4"
         ]
       },
       "raised": {
         "role": "neutral",
-        "displayName": "Raised Umber",
-        "canonical": "#221e18",
+        "displayName": "Raised",
+        "canonical": "#24262a",
         "tonalRamp": [
-          "#0e0b06",
-          "#28241e",
-          "#46413b",
-          "#656059",
-          "#87827a",
-          "#a9a49c",
-          "#cec8c0",
-          "#f3eee5"
+          "#090b0f",
+          "#232529",
+          "#404247",
+          "#5f6266",
+          "#818388",
+          "#a4a6ab",
+          "#c8cad0",
+          "#edf0f6"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "#2d2f34",
+        "tonalRamp": [
+          "#090b0f",
+          "#23252a",
+          "#404248",
+          "#5f6267",
+          "#818389",
+          "#a3a6ac",
+          "#c8cad1",
+          "#edf0f7"
+        ]
+      },
+      "selected": {
+        "role": "neutral",
+        "displayName": "Selected",
+        "canonical": "#2b2d32",
+        "tonalRamp": [
+          "#090b0f",
+          "#23252a",
+          "#404248",
+          "#5f6267",
+          "#818389",
+          "#a3a6ac",
+          "#c8cad1",
+          "#edf0f7"
+        ]
+      },
+      "popover": {
+        "role": "neutral",
+        "displayName": "Popover",
+        "canonical": "#26282d",
+        "tonalRamp": [
+          "#090b0f",
+          "#23252a",
+          "#404248",
+          "#5f6267",
+          "#818389",
+          "#a3a6ac",
+          "#c8cad1",
+          "#edf0f7"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Field",
+        "canonical": "#111214",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#242527",
+          "#414245",
+          "#606264",
+          "#828386",
+          "#a5a6a9",
+          "#c9cacd",
+          "#eff0f3"
+        ]
+      },
+      "scrim": {
+        "role": "neutral",
+        "displayName": "Scrim",
+        "canonical": "rgb(6 6 8 / 0.66)",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#252528",
+          "#424245",
+          "#616165",
+          "#838386",
+          "#a6a6a9",
+          "#cacace",
+          "#f0f0f4"
         ]
       },
       "ink": {
         "role": "primary",
-        "displayName": "Bone Ink",
-        "canonical": "#e6dfcf",
+        "displayName": "Ink",
+        "canonical": "#f3f2ee",
         "tonalRamp": [
-          "#0f0a02",
-          "#2a2418",
-          "#474134",
-          "#676153",
-          "#888273",
-          "#aba495",
-          "#cfc9b9",
-          "#f5eede"
+          "#0c0b09",
+          "#262522",
+          "#43423f",
+          "#63625e",
+          "#848380",
+          "#a7a6a2",
+          "#cbcac7",
+          "#f1f0ec"
         ]
       },
       "ink-2": {
         "role": "neutral",
-        "displayName": "Second Ink",
-        "canonical": "#b3aa98",
+        "displayName": "Second ink",
+        "canonical": "#c3c4c9",
         "tonalRamp": [
-          "#100a01",
-          "#2b2415",
-          "#494131",
-          "#686050",
-          "#8a8170",
-          "#ada492",
-          "#d1c8b6",
-          "#f7edda"
+          "#0a0b0e",
+          "#242529",
+          "#414246",
+          "#616166",
+          "#828387",
+          "#a5a6ab",
+          "#c9cacf",
+          "#eff0f5"
         ]
       },
       "ink-3": {
         "role": "neutral",
-        "displayName": "Third Ink",
-        "canonical": "#9a917f",
+        "displayName": "Third ink",
+        "canonical": "#9799a2",
         "tonalRamp": [
-          "#110a01",
-          "#2b2415",
-          "#494131",
-          "#69604f",
-          "#8a8170",
-          "#ada492",
-          "#d2c8b5",
-          "#f7edda"
+          "#0a0b11",
+          "#23252c",
+          "#40424a",
+          "#5f616a",
+          "#81838b",
+          "#a4a6af",
+          "#c8cad3",
+          "#edf0f9"
         ]
       },
       "rule": {
         "role": "neutral",
         "displayName": "Hairline",
-        "canonical": "#2f2a23",
+        "canonical": "#2b2d31",
         "tonalRamp": [
-          "#0f0a05",
-          "#29241d",
-          "#46413a",
-          "#666058",
-          "#878179",
-          "#aaa49b",
-          "#cfc8bf",
-          "#f4ede4"
+          "#090b0f",
+          "#232529",
+          "#404247",
+          "#606266",
+          "#818388",
+          "#a4a6ab",
+          "#c8cad0",
+          "#edf0f6"
         ]
       },
       "rule-strong": {
         "role": "neutral",
-        "displayName": "Strong Hairline",
-        "canonical": "#4a4237",
+        "displayName": "Strong hairline",
+        "canonical": "#43464d",
         "tonalRamp": [
-          "#100a03",
-          "#2b241a",
-          "#494136",
-          "#686054",
-          "#8a8175",
-          "#ada497",
-          "#d1c8ba",
-          "#f7eddf"
+          "#090b11",
+          "#22252b",
+          "#3f4249",
+          "#5f6269",
+          "#80838b",
+          "#a3a6ae",
+          "#c7cad3",
+          "#ecf0f9"
+        ]
+      },
+      "field-rule": {
+        "role": "neutral",
+        "displayName": "Field edge",
+        "canonical": "#666a74",
+        "tonalRamp": [
+          "#080b12",
+          "#22252d",
+          "#3f424b",
+          "#5e626c",
+          "#7f838d",
+          "#a2a6b1",
+          "#c6cad6",
+          "#ebf0fc"
+        ]
+      },
+      "accent": {
+        "role": "secondary",
+        "displayName": "Accent (current thing and focus)",
+        "canonical": "#f0b468",
+        "tonalRamp": [
+          "#170600",
+          "#371f00",
+          "#5d3a00",
+          "#875600",
+          "#ae7625",
+          "#d4994d",
+          "#fabe72",
+          "#ffedd9"
+        ]
+      },
+      "brass": {
+        "role": "secondary",
+        "displayName": "Brass (emblem)",
+        "canonical": "#e8b06a",
+        "tonalRamp": [
+          "#170700",
+          "#371f00",
+          "#5d3900",
+          "#875600",
+          "#ac772f",
+          "#d19a54",
+          "#f7bf78",
+          "#ffedd9"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Danger",
+        "canonical": "#ff9a8f",
+        "tonalRamp": [
+          "#220000",
+          "#4e0002",
+          "#761e1b",
+          "#9c413a",
+          "#c2635a",
+          "#e9867c",
+          "#feb5ad",
+          "#ffebe8"
+        ]
+      },
+      "danger-fill": {
+        "role": "tertiary",
+        "displayName": "Danger fill",
+        "canonical": "#a92f24",
+        "tonalRamp": [
+          "#220000",
+          "#4f0000",
+          "#820000",
+          "#aa3025",
+          "#d25647",
+          "#fa7a69",
+          "#feb6aa",
+          "#ffebe8"
+        ]
+      },
+      "warn": {
+        "role": "tertiary",
+        "displayName": "Warning",
+        "canonical": "#f5cf97",
+        "tonalRamp": [
+          "#160700",
+          "#352100",
+          "#5a3c00",
+          "#7c5b24",
+          "#9f7c47",
+          "#c4a069",
+          "#eac48c",
+          "#ffeed5"
+        ]
+      },
+      "warn-fill": {
+        "role": "tertiary",
+        "displayName": "Warning fill",
+        "canonical": "#2f271b",
+        "tonalRamp": [
+          "#110a02",
+          "#2c2418",
+          "#4a4134",
+          "#6a6053",
+          "#8b8273",
+          "#afa596",
+          "#d3c9ba",
+          "#f9efdf"
+        ]
+      },
+      "warn-rule": {
+        "role": "tertiary",
+        "displayName": "Warning edge",
+        "canonical": "#57452a",
+        "tonalRamp": [
+          "#160700",
+          "#322206",
+          "#513f24",
+          "#715f43",
+          "#948063",
+          "#b7a385",
+          "#ddc7a8",
+          "#ffedd4"
+        ]
+      },
+      "good": {
+        "role": "tertiary",
+        "displayName": "Good (chosen answer)",
+        "canonical": "#8fd0a0",
+        "tonalRamp": [
+          "#001102",
+          "#002f12",
+          "#095027",
+          "#327146",
+          "#549467",
+          "#77b889",
+          "#9bddac",
+          "#cdffd9"
         ]
       },
       "ai": {
         "role": "secondary",
-        "displayName": "Night-Edition Vermilion",
-        "canonical": "#e34b2f",
+        "displayName": "Vermilion (AI-made text)",
+        "canonical": "#ff7657",
         "tonalRamp": [
-          "#2d0000",
-          "#510000",
-          "#8d0000",
-          "#b51600",
-          "#de462a",
-          "#ff6d4f",
-          "#ff9373",
-          "#ffb998"
+          "#230000",
+          "#4b0700",
+          "#7b1600",
+          "#af2a05",
+          "#d75134",
+          "#fe785a",
+          "#feb6a5",
+          "#feece7"
+        ]
+      },
+      "ai-wash": {
+        "role": "secondary",
+        "displayName": "Vermilion wash",
+        "canonical": "rgb(255 118 87 / 0.07)",
+        "tonalRamp": [
+          "#230000",
+          "#4b0700",
+          "#7b1600",
+          "#af2a05",
+          "#d75134",
+          "#fe785a",
+          "#feb6a5",
+          "#feece7"
         ]
       },
       "time": {
         "role": "tertiary",
-        "displayName": "Almanac Blue",
-        "canonical": "#8da2f0",
+        "displayName": "Story time",
+        "canonical": "#93a8ff",
         "tonalRamp": [
-          "#05003b",
-          "#141a5c",
-          "#2d3a7f",
-          "#4a5ba3",
-          "#6a7dc8",
-          "#8ba0ee",
-          "#aec5ff",
-          "#d3eaff"
-        ]
-      },
-      "subtext": {
-        "role": "tertiary",
-        "displayName": "Subtext Gold",
-        "canonical": "#e8b923",
-        "tonalRamp": [
-          "#1e0200",
-          "#3c1d00",
-          "#633800",
-          "#855800",
-          "#a87b00",
-          "#cc9e00",
-          "#f2c333",
-          "#ffe962"
-        ]
-      },
-      "say-0": {
-        "role": "tertiary",
-        "displayName": "Sea Glass (speaker tint 0)",
-        "canonical": "#7cc4b5",
-        "tonalRamp": [
-          "#00140c",
-          "#003026",
-          "#004f43",
-          "#246f62",
-          "#4a9184",
-          "#6db5a6",
-          "#91daca",
-          "#b6fff0"
-        ]
-      },
-      "say-1": {
-        "role": "tertiary",
-        "displayName": "Rose Clay (speaker tint 1)",
-        "canonical": "#e7a59b",
-        "tonalRamp": [
-          "#240000",
-          "#44110c",
-          "#662f29",
-          "#894f47",
-          "#ad7067",
-          "#d39288",
-          "#f9b6ac",
-          "#ffdbd0"
-        ]
-      },
-      "say-2": {
-        "role": "tertiary",
-        "displayName": "Lilac Ash (speaker tint 2)",
-        "canonical": "#c4a8e0",
-        "tonalRamp": [
-          "#150025",
-          "#301744",
-          "#4e3564",
-          "#6e5486",
-          "#9075aa",
-          "#b397ce",
-          "#d8bbf4",
-          "#fde0ff"
-        ]
-      },
-      "say-3": {
-        "role": "tertiary",
-        "displayName": "Lichen (speaker tint 3)",
-        "canonical": "#b4c98c",
-        "tonalRamp": [
-          "#050f00",
-          "#1d2b00",
-          "#39490c",
-          "#576930",
-          "#788b51",
-          "#9aae73",
-          "#bed396",
-          "#e3f9ba"
-        ]
-      },
-      "say-4": {
-        "role": "tertiary",
-        "displayName": "Tawny (speaker tint 4, and fallback)",
-        "canonical": "#d9a67e",
-        "tonalRamp": [
-          "#210000",
-          "#401800",
-          "#61360c",
-          "#83552f",
-          "#a77650",
-          "#cb9971",
-          "#f1bd94",
-          "#ffe2b9"
+          "#050037",
+          "#151762",
+          "#2e3885",
+          "#4a5aaa",
+          "#6a7ccf",
+          "#8ba0f6",
+          "#b9c8ff",
+          "#ebf0fe"
         ]
       },
       "time-band": {
         "role": "tertiary",
-        "displayName": "Almanac Blue Wash",
-        "canonical": "rgb(141 162 240 / 0.28)",
+        "displayName": "Story time band",
+        "canonical": "rgb(147 168 255 / 0.26)",
         "tonalRamp": [
-          "#05003b",
-          "#141a5c",
-          "#2d3a7f",
-          "#4a5ba3",
-          "#6a7dc8",
-          "#8ba0ee",
-          "#aec5ff",
-          "#d3eaff"
+          "#050037",
+          "#151762",
+          "#2e3885",
+          "#4a5aaa",
+          "#6a7ccf",
+          "#8ba0f6",
+          "#b9c8ff",
+          "#ebf0fe"
+        ]
+      },
+      "subtext": {
+        "role": "tertiary",
+        "displayName": "Subtext",
+        "canonical": "#f2cf3f",
+        "tonalRamp": [
+          "#110a00",
+          "#2e2400",
+          "#504100",
+          "#746001",
+          "#9b8109",
+          "#c4a402",
+          "#ebc836",
+          "#fff0bc"
+        ]
+      },
+      "say-0": {
+        "role": "tertiary",
+        "displayName": "Speaker 1",
+        "canonical": "#6fd0c4",
+        "tonalRamp": [
+          "#000f0d",
+          "#002d28",
+          "#004e47",
+          "#047168",
+          "#2e958b",
+          "#58b9ae",
+          "#7edfd3",
+          "#c0fff6"
+        ]
+      },
+      "say-1": {
+        "role": "tertiary",
+        "displayName": "Speaker 2",
+        "canonical": "#ffa6a0",
+        "tonalRamp": [
+          "#220000",
+          "#4d0008",
+          "#702525",
+          "#954643",
+          "#bb6864",
+          "#e18b86",
+          "#ffb5af",
+          "#feebe9"
+        ]
+      },
+      "say-2": {
+        "role": "tertiary",
+        "displayName": "Speaker 3",
+        "canonical": "#cfadf5",
+        "tonalRamp": [
+          "#150029",
+          "#32114d",
+          "#50306e",
+          "#715191",
+          "#9372b6",
+          "#b695db",
+          "#dabaff",
+          "#f4ecfe"
+        ]
+      },
+      "say-3": {
+        "role": "tertiary",
+        "displayName": "Speaker 4",
+        "canonical": "#b9d67e",
+        "tonalRamp": [
+          "#070e00",
+          "#1e2a00",
+          "#384a00",
+          "#546c0b",
+          "#758f37",
+          "#97b35c",
+          "#bbd880",
+          "#e0fea4"
+        ]
+      },
+      "say-4": {
+        "role": "tertiary",
+        "displayName": "Speaker 5 and later",
+        "canonical": "#e3b48c",
+        "tonalRamp": [
+          "#1a0500",
+          "#3b1c00",
+          "#5f3810",
+          "#815732",
+          "#a57952",
+          "#c99c74",
+          "#efc098",
+          "#feedde"
         ]
       }
     },
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "Document title field at the head of the sheet; 27px at 860px and below."
-      },
-      "headline": {
-        "displayName": "Headline",
-        "purpose": "Prose h1 at 30px; h2 25px and h3 21px share the setting. Regular weight."
+        "purpose": "The world's name on Home, and nowhere else."
       },
       "title": {
-        "displayName": "Title",
-        "purpose": "Prose h3 (21px), the smallest heading."
+        "displayName": "Page title",
+        "purpose": "Every page title, in the prose face. 26px on the writing page in panes of 540px and below."
       },
       "body": {
         "displayName": "Prose",
-        "purpose": "Manuscript prose on a 620px measure, 20px paragraph space; 18px at 860px and below."
+        "purpose": "The manuscript, on a 640px measure with 20px between paragraphs."
       },
-      "stamp": {
-        "displayName": "Stamp",
-        "purpose": "Story-time stamp in the masthead, uppercase serif."
+      "excerpt": {
+        "displayName": "Excerpt",
+        "purpose": "Quoted prose, in italics behind a hairline."
+      },
+      "talk": {
+        "displayName": "Discussion",
+        "purpose": "Turns in a discussion. The composer uses the same size."
+      },
+      "section-title": {
+        "displayName": "Section title",
+        "purpose": "A heading inside a page, with its \"+\" at the right."
       },
       "apparatus": {
-        "displayName": "Apparatus",
-        "purpose": "Rail rows, tabs, controls and notices (Source Sans 3 400-500)."
+        "displayName": "Interface",
+        "purpose": "Rows, fields, notices and notes."
       },
-      "gloss": {
-        "displayName": "Gloss",
-        "purpose": "Gloss note bodies; emphasis lifts to ink, not bold."
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons and tabs."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Uppercase tracked labels (0.1-0.12em): rail sections, margin cues, note heads, AI caption."
+        "purpose": "Speaker cues and note heads, in sentence case."
       },
-      "key": {
-        "displayName": "Key",
-        "purpose": "Raised note key letter after a noted phrase, out of flow."
+      "code": {
+        "displayName": "Code",
+        "purpose": "Tool names and raw requests."
       }
     },
     "shadows": [
       {
-        "name": "drawer",
-        "value": "12px 0 32px rgb(0 0 0 / 0.45)",
-        "purpose": "The open rail drawer overlaying the page at 1180px and below. The only shadow."
+        "name": "popover",
+        "value": "0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45)",
+        "purpose": "Menus, popovers, toasts and the request slip."
+      },
+      {
+        "name": "dialog",
+        "value": "0 2px 4px rgb(0 0 0 / 0.4), 0 32px 80px rgb(0 0 0 / 0.6)",
+        "purpose": "Dialogs, bottom sheets and the sidebar drawer."
       }
     ],
     "motion": [
       {
         "name": "ease-out",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "The one ease, for every fade and draw."
+        "purpose": "The one ease."
       },
       {
         "name": "fade",
         "value": "140ms",
-        "purpose": "Opacity: cues, keys, gloss notes, tab close, rail drawer. 0ms under reduced motion."
+        "purpose": "Opacity and fills. 0ms under reduced motion."
       },
       {
         "name": "draw",
         "value": "150ms",
-        "purpose": "Background size of layer marks and leader tick stroke, drawn left to right. 0ms under reduced motion."
+        "purpose": "Layer marks and note lines, drawn from left to right. 0ms under reduced motion."
+      },
+      {
+        "name": "menu-in",
+        "value": "opacity 0 to 1, 90ms ease-out",
+        "purpose": "Menus, the Layers popover and the selection toolbar."
       },
       {
         "name": "arriving",
         "value": "opacity 1 to 0.55, 1.6s ease-out infinite alternate",
-        "purpose": "AI caption while a segment is generating; disabled under reduced motion."
+        "purpose": "The caption of AI text while it is written. Off under reduced motion."
       }
     ],
     "breakpoints": [
       {
-        "name": "wide-gloss",
-        "value": "1380px",
-        "purpose": "At and below: margin 80px, gutter 32px, gloss 220-300px."
+        "name": "notes-narrow",
+        "value": "1139px",
+        "purpose": "Pane, at and below: margin 72px, notes column 220 to 300px."
+      },
+      {
+        "name": "tools-bar",
+        "value": "1059px",
+        "purpose": "Pane, at and below: the document tools are a bar along the bottom."
+      },
+      {
+        "name": "single-column",
+        "value": "959px",
+        "purpose": "Pane, at and below: one column, cues above their paragraph, notes after the prose."
+      },
+      {
+        "name": "controls-fold",
+        "value": "720px",
+        "purpose": "Pane, at and below: the tab strip’s controls fold into one menu."
+      },
+      {
+        "name": "one-tab",
+        "value": "540px",
+        "purpose": "Pane, at and below: margin 16px, one tab and a list of the others."
       },
       {
         "name": "rail-drawer",
         "value": "1180px",
-        "purpose": "At and below: rail becomes a fading overlay drawer with a masthead toggle."
+        "purpose": "Window, at and below: the sidebar is a drawer."
       },
       {
-        "name": "single-column",
+        "name": "one-pane",
         "value": "860px",
-        "purpose": "At and below: one column, wrapped masthead, cues above paragraphs, gloss as a keyed list after the prose."
+        "purpose": "Window, at and below: one pane."
       }
     ]
   },
@@ -350,164 +609,174 @@
       "name": "Button",
       "kind": "button",
       "refersTo": "button",
-      "description": "Secondary masthead action (Context): hairline outline, no fill.",
-      "html": "<button class=\"ds-btn\">Context · 3 cards</button>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-btn{padding:7px 14px;border:1px solid var(--rule);border-radius:5px;background:none;font:500 13.5px var(--font-apparatus);color:var(--ink);cursor:pointer;white-space:nowrap}.ds-btn:hover{border-color:var(--rule-strong)}.ds-btn:focus-visible{outline:1px solid var(--ink-2);outline-offset:2px}"
+      "description": "The ordinary action: a quiet fill and no border.",
+      "html": "<button class=\"b\">New scene</button>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .b{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;border:0;border-radius:var(--radius);background:var(--raised);font:500 13px/1.4 var(--font-apparatus);color:var(--ink);white-space:nowrap;cursor:pointer;transition:background-color var(--fade) var(--ease-out)}.b:hover{background:var(--hover)}"
     },
     {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The one primary action (Generate next), bone fill at the masthead's right.",
-      "html": "<button class=\"ds-btn-primary\">Generate next</button>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-btn-primary{padding:7px 14px;border:1px solid var(--ink);border-radius:5px;background:var(--ink);font:600 13.5px var(--font-apparatus);color:var(--ground);cursor:pointer;white-space:nowrap}.ds-btn-primary:hover{border-color:#f3eee2;background:#f3eee2}.ds-btn-primary:focus-visible{outline:1px solid var(--ink-2);outline-offset:2px}"
+      "description": "The page's one main action, in ink.",
+      "html": "<button class=\"b p\">Continue The Sealed Door</button>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .b{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;border:0;border-radius:var(--radius);background:var(--raised);font:500 13px/1.4 var(--font-apparatus);color:var(--ink);white-space:nowrap;cursor:pointer;transition:background-color var(--fade) var(--ease-out)}.b:hover{background:var(--hover)}.p,.p:hover{background:var(--ink);font-weight:600;color:var(--rail)}.p:hover{background:#fff}"
     },
     {
-      "name": "Layer Toggles",
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "A lesser action, with no fill until hovered.",
+      "html": "<button class=\"b g\">Cancel</button>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .b{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;border:0;border-radius:var(--radius);background:var(--raised);font:500 13px/1.4 var(--font-apparatus);color:var(--ink);white-space:nowrap;cursor:pointer;transition:background-color var(--fade) var(--ease-out)}.b:hover{background:var(--hover)}.g{background:none;color:var(--ink-2)}.g:hover{background:var(--raised);color:var(--ink)}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A setting: a label above its control and a hint below.",
+      "html": "<label class=\"f\">Context window<input value=\"32768\"><span>In tokens</span></label>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .f{display:grid;gap:4px;width:280px;font:500 13px/1.5 var(--font-apparatus);color:var(--ink-2)}.f input{min-height:32px;padding:4px 8px;border:1px solid var(--field-rule);border-radius:var(--radius);background:var(--field);font:400 13px/1.5 var(--font-apparatus);color:var(--ink);caret-color:var(--accent)}.f input:hover{border-color:var(--ink-3)}.f input:focus-visible{border-color:var(--accent);outline:none}.f span{font-size:12px;font-weight:400;color:var(--ink-3)}"
+    },
+    {
+      "name": "Bare Field",
+      "kind": "input",
+      "refersTo": "bare-field",
+      "description": "Writing on the page. Its box shows only while it is in use.",
+      "html": "<div class=\"s\"><textarea rows=\"2\" aria-label=\"Synopsis\" placeholder=\"Add a synopsis\"></textarea></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .s{width:400px;padding:16px 24px;background:var(--ground)}.s textarea{display:block;width:calc(100% + 18px);margin-inline:-9px;padding:4px 8px;border:1px solid transparent;border-radius:var(--radius);background:none;font:400 14px/1.6 var(--font-apparatus);color:var(--ink-2);resize:none}.s textarea::placeholder{color:var(--ink-3)}.s textarea:hover{background:var(--raised)}.s textarea:focus-visible{border-color:var(--accent);background:var(--field);color:var(--ink);outline:none}"
+    },
+    {
+      "name": "Segmented",
       "kind": "chip",
-      "refersTo": "layer-toggle",
-      "description": "Segmented layer strip; a pressed toggle gets an inset underline in its layer's hue. Default is Speakers only.",
-      "html": "<fieldset class=\"ds-layers\"><button aria-pressed=\"true\" data-l=\"speakers\">Speakers</button><button aria-pressed=\"false\">World</button><button aria-pressed=\"true\" data-l=\"subtext\">Subtext</button><button aria-pressed=\"true\" data-l=\"time\">Time</button><button aria-pressed=\"false\">Notes</button></fieldset>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-layers{display:inline-flex;margin:0;padding:0;border:1px solid var(--rule);border-radius:5px;overflow:hidden;background:var(--ground)}.ds-layers button{padding:6px 10px;border:0;border-right:1px solid var(--rule);background:none;font:500 13px var(--font-apparatus);color:var(--ink-3);cursor:pointer}.ds-layers button:last-child{border-right:0}.ds-layers button:hover{color:var(--ink-2)}.ds-layers button[aria-pressed=true]{background:#2b261f;color:var(--ink);box-shadow:inset 0 -2px 0 var(--ink-3)}.ds-layers button[data-l=speakers][aria-pressed=true]{box-shadow:inset 0 -2px 0 var(--say-0)}.ds-layers button[data-l=time][aria-pressed=true]{box-shadow:inset 0 -2px 0 var(--time)}.ds-layers button[data-l=subtext][aria-pressed=true]{box-shadow:inset 0 -2px 0 var(--subtext)}.ds-layers button:focus-visible{outline:1px solid var(--ink-2);outline-offset:-3px}"
+      "refersTo": "segmented-selected",
+      "description": "One of a few choices that fit side by side.",
+      "html": "<div class=\"seg\"><label data-on><input type=\"radio\" name=\"s\" checked>Chat</label><label><input type=\"radio\" name=\"s\">Raw completion</label></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .seg{display:flex;width:fit-content;padding:2px;border-radius:var(--radius);background:var(--field);box-shadow:inset 0 0 0 1px var(--field-rule);font:400 13px/1.5 var(--font-apparatus)}.seg label{position:relative;display:grid;place-items:center;min-height:28px;padding:2px 12px;border-radius:var(--radius-sm);color:var(--ink-3);cursor:pointer}.seg input{position:absolute;inset:0;margin:0;opacity:0}.seg label:has(:checked){background:var(--hover);color:var(--ink)}.seg label:has(:focus-visible){outline:2px solid var(--accent)}"
     },
     {
-      "name": "View Switch",
-      "kind": "tabs",
-      "refersTo": "view-switch-selected",
-      "description": "The rail's Manuscript / World / Topics switch: the layer strip's form; the selected view inverts to bone fill with ground text.",
-      "html": "<div class=\"ds-views\" role=\"tablist\" aria-label=\"Rail\"><button role=\"tab\" aria-selected=\"true\">Manuscript</button><button role=\"tab\" aria-selected=\"false\">World</button><button role=\"tab\" aria-selected=\"false\">Topics</button></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-views{display:flex;width:268px;border:1px solid var(--rule);border-radius:5px;overflow:hidden;background:#110f0d;font-family:var(--font-apparatus)}.ds-views button{flex:1;padding:6px 8px;border:0;background:none;font:500 13px var(--font-apparatus);color:var(--ink-2);cursor:pointer}.ds-views button:hover{color:var(--ink)}.ds-views button[aria-selected=true]{background:var(--ink);color:var(--ground)}.ds-views button:focus-visible{outline:1px solid var(--ink-2);outline-offset:-3px}"
+      "name": "Menu",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "What \"⋯\", \"+\" and right-click open. The destructive item is last.",
+      "html": "<div class=\"m\" role=\"menu\"><button role=\"menuitem\">Open to the side</button><button role=\"menuitem\">Rename<kbd>F2</kbd></button><hr><button role=\"menuitem\" class=\"d\">Move to Trash<kbd>Del</kbd></button></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .m{width:220px;padding:4px;border:1px solid var(--rule-strong);border-radius:var(--radius-lg);background:var(--popover);box-shadow:var(--shadow-popover);font-family:var(--font-apparatus)}.m button{display:flex;justify-content:space-between;width:100%;min-height:28px;padding:4px 8px;border:0;border-radius:var(--radius);background:none;font:400 13px/1.5 var(--font-apparatus);color:var(--ink);cursor:pointer}.m button:is(:hover,:focus){background:rgb(255 255 255 / .09);outline:none}.m kbd{font:400 12px/1.6 var(--font-apparatus);color:var(--ink-3)}.m hr{height:1px;margin:4px 8px;border:0;background:var(--rule-strong)}.m .d{color:#ff9a8f}"
     },
     {
-      "name": "Rail Navigation",
+      "name": "Sidebar Rows",
       "kind": "nav",
-      "refersTo": "scene-row",
-      "description": "Reading-order scene rows: tabular position, title, story-time year; current scene in ink with a 3px bar.",
-      "html": "<nav class=\"ds-rail\"><h2 class=\"ds-rail-label\">Book one · reading order</h2><a class=\"ds-row\" href=\"#\"><span class=\"ds-pos\">3.2</span>The Winter Seal <span class=\"ds-year\">902</span></a><a class=\"ds-row\" href=\"#\" aria-current=\"page\"><span class=\"ds-pos\">4.2</span>The Sealed Door</a><a class=\"ds-row\" href=\"#\"><span class=\"ds-pos\">4.3</span>Aldric's Answer</a></nav>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-rail{width:300px;padding:18px 0;background:#110f0d;border-right:1px solid var(--rule);font-family:var(--font-apparatus)}.ds-rail-label{margin:0;padding:4px 20px 8px;font:600 12px var(--font-apparatus);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}.ds-row{position:relative;display:flex;align-items:center;gap:6px;height:32px;padding:0 20px;font-size:14px;color:var(--ink-2);text-decoration:none}.ds-row:hover{color:var(--ink)}.ds-row:focus-visible{outline:1px solid var(--ink-2);outline-offset:-3px}.ds-pos{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink-3)}.ds-year{font-size:12px;font-variant-numeric:tabular-nums;color:var(--time)}.ds-row[aria-current=page],.ds-row[aria-current=page] .ds-pos{color:var(--ink)}.ds-row[aria-current=page]::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink)}"
+      "refersTo": "sidebar-row",
+      "description": "28px rows, 16px a level. The open page has the selected fill and an unwritten scene is quieter.",
+      "html": "<nav class=\"r\"><h2>Manuscript</h2><a href=\"#\"><i>3.2</i>The Winter Seal</a><a href=\"#\" aria-current=\"page\"><i>4.2</i>The Sealed Door</a><a href=\"#\" class=\"q\"><i>4.3</i>Aldric’s Answer</a></nav>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .r{width:272px;padding:8px;background:var(--rail);font:400 13px/1.5 var(--font-apparatus)}.r h2{margin:0;padding:4px;font:600 12px/1.4 var(--font-apparatus);color:var(--ink-3)}.r a{display:flex;align-items:center;gap:8px;height:28px;padding-left:24px;border-radius:var(--radius);text-decoration:none;color:var(--ink-2)}.r i{min-width:20px;font-style:normal;font-size:12px;color:var(--ink-3)}.r a:hover{background:var(--raised);color:var(--ink)}.r .q{color:var(--ink-3)}.r [aria-current]{background:var(--selected);color:var(--ink)}"
     },
     {
       "name": "Tabs",
       "kind": "tabs",
-      "refersTo": "apparatus",
-      "description": "Open documents in the masthead, separated by 18px hairlines; the active tab is 600 ink with its crumb in ink-2; close buttons fade in on hover or focus.",
-      "html": "<div class=\"ds-tabs\"><span class=\"ds-tab\" data-active=\"true\"><a href=\"#\"><span class=\"ds-crumb\">Book one / </span><span class=\"ds-title\">The Sealed Door</span></a><button class=\"ds-close\" aria-label=\"Close\">×</button></span><span class=\"ds-tab\" data-active=\"false\"><a href=\"#\"><span class=\"ds-title\">Aldric</span></a><button class=\"ds-close\" aria-label=\"Close\">×</button></span></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-tabs{display:flex;align-items:center;height:56px;padding:0 16px;background:var(--ground);border-bottom:1px solid var(--rule);font-family:var(--font-apparatus)}.ds-tab{position:relative;display:flex;align-items:center;font-size:14px;color:var(--ink-3)}.ds-tab+.ds-tab::before{content:\"\";width:1px;height:18px;margin-right:4px;background:var(--rule)}.ds-tab a{display:flex;align-items:center;padding:0 4px 0 0;color:inherit;text-decoration:none;white-space:nowrap}.ds-tab+.ds-tab a{padding-left:8px}.ds-tab a:hover{color:var(--ink-2)}.ds-tab[data-active=true] .ds-crumb{color:var(--ink-2);white-space:pre}.ds-tab[data-active=true] .ds-title{font-weight:600;color:var(--ink)}.ds-close{display:grid;place-items:center;width:18px;height:18px;margin-right:2px;padding:0;border:0;border-radius:4px;background:none;color:var(--ink-3);cursor:pointer;opacity:0;transition:opacity var(--fade) var(--ease-out)}.ds-tab:hover .ds-close,.ds-tab:focus-within .ds-close{opacity:1}.ds-close:hover{background:var(--raised);color:var(--ink)}"
+      "refersTo": "tab-active",
+      "description": "The strip is the sidebar’s colour, so the active tab is the page showing through. A preview is italic.",
+      "html": "<div class=\"t\"><a href=\"#\" aria-current=\"page\">The Sealed Door</a><a href=\"#\"><em>Aldric</em></a></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .t{display:flex;align-items:end;gap:2px;height:44px;padding:4px 8px 0;background:var(--rail)}.t a{display:flex;align-items:center;align-self:stretch;min-width:96px;padding:0 12px 4px;border-radius:var(--radius-lg) var(--radius-lg) 0 0;font:500 13px/1.5 var(--font-apparatus);text-decoration:none;color:var(--ink-3)}.t a:hover{background:rgb(255 255 255 / .05);color:var(--ink-2)}.t [aria-current],.t [aria-current]:hover{background:var(--ground);color:var(--ink)}"
     },
     {
-      "name": "Margin Cue",
-      "kind": "label",
-      "refersTo": "label",
-      "description": "Fountain-style speaker cue: 12px Source Sans 600, 0.1em, uppercase, right-aligned in the left margin in the speaker's tint. Always in the DOM; it fades in with the Speakers layer.",
-      "html": "<div class=\"ds-sheet\"><p class=\"ds-p\"><span class=\"ds-cue\" data-say=\"0\">Mara</span>“The door was sealed from the inside,” Mara said.</p><p class=\"ds-p\"><span class=\"ds-cue\" data-say=\"1\">Aldric</span>“Then someone is still in there.”</p></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-sheet{padding:20px 20px 20px 118px;background:var(--ground)}.ds-p{position:relative;max-width:420px;margin:0 0 20px;font:400 19px/1.62 var(--font-prose);color:var(--ink)}.ds-cue{position:absolute;top:7px;right:calc(100% + 22px);width:96px;font:600 12px/1.4 var(--font-apparatus);letter-spacing:.1em;text-align:right;text-transform:uppercase;user-select:none}.ds-cue[data-say=\"0\"]{color:var(--say-0)}.ds-cue[data-say=\"1\"]{color:var(--say-1)}"
+      "name": "Layers Popover",
+      "kind": "chip",
+      "refersTo": "menu",
+      "description": "Switches for the marks on a scene. A switch that is on takes its layer’s hue.",
+      "html": "<div class=\"l\"><button aria-pressed=\"true\">Speakers</button><button aria-pressed=\"true\" style=\"--on:var(--time)\">Time</button><button aria-pressed=\"false\">Subtext</button></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .l{width:224px;padding:4px;border:1px solid var(--rule-strong);border-radius:var(--radius-lg);background:var(--popover);box-shadow:var(--shadow-popover)}.l button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:28px;padding:4px 8px;border:0;border-radius:var(--radius);background:none;font:400 13px/1.5 var(--font-apparatus);color:var(--ink);cursor:pointer}.l button:hover{background:rgb(255 255 255 / .09)}.l button::after{content:\"\";width:24px;height:14px;border-radius:7px;background:radial-gradient(circle at 7px 7px,var(--ink-3) 4.5px,#0000 5px) var(--field);box-shadow:inset 0 0 0 1px var(--field-rule)}.l [aria-pressed=true]::after{background:radial-gradient(circle at 17px 7px,var(--rail) 4.5px,#0000 5px) var(--on,var(--ink));box-shadow:none}"
     },
     {
       "name": "Prose with Layer Marks",
       "kind": "custom",
       "refersTo": "body",
-      "description": "Manuscript prose with margin cue and painted marks: entity hairline, time band, subtext dots, key letter. Hover the block to see marks draw left to right (in the app, data-layer-* on the sheet does this).",
-      "html": "<div class=\"ds-sheet\"><p class=\"ds-p\"><span class=\"ds-cue\">Kesh</span>&ldquo;<span class=\"ds-say ds-time\">Three hundred years</span><sup class=\"ds-key\">a</sup>,&rdquo; said Kesh. <span class=\"ds-ent\">Ardelia</span> said nothing; <span class=\"ds-sub\">the door remembered the hand that had sealed it</span><sup class=\"ds-key ds-key-sub\">b</sup>.</p></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-sheet{padding:24px 24px 24px 120px;background:var(--ground)}.ds-p{position:relative;max-width:620px;margin:0;font:400 19px/1.62 var(--font-prose);color:var(--ink)}.ds-cue{position:absolute;top:7px;right:calc(100% + 22px);font:600 12px/1.4 var(--font-apparatus);letter-spacing:.1em;text-transform:uppercase;color:var(--say-0)}.ds-say{color:var(--say-0)}.ds-ent{font-weight:700;background:linear-gradient(var(--ink-3),var(--ink-3)) left bottom 1px/0% 1px no-repeat;transition:background-size var(--draw) var(--ease-out)}.ds-time{background:linear-gradient(transparent 58%,var(--time-band) 58%) left bottom/0% 100% no-repeat;transition:background-size var(--draw) var(--ease-out)}.ds-sub{background:repeating-linear-gradient(90deg,var(--subtext) 0 1.5px,transparent 1.5px 4.5px) left bottom/0% 2px no-repeat;transition:background-size var(--draw) var(--ease-out)}.ds-sheet:hover .ds-ent{background-size:100% 1px}.ds-sheet:hover .ds-time{background-size:100% 100%}.ds-sheet:hover .ds-sub{background-size:100% 2px}.ds-key{font:600 11px/1 var(--font-apparatus);color:var(--time);opacity:0;transition:opacity var(--fade) var(--ease-out)}.ds-key-sub{color:var(--subtext)}.ds-sheet:hover .ds-key{opacity:1}@media (prefers-reduced-motion:reduce){.ds-ent,.ds-time,.ds-sub,.ds-key{transition:none}}"
+      "description": "Prose with a speaker cue in the margin, a time band, subtext dots and a note’s letter. The marks are painted, so they move nothing.",
+      "html": "<div class=\"w\"><p><span class=\"cue\">Kesh</span>“<span class=\"say\"><span class=\"tm\">Three hundred years</span></span><sup>a</sup>,” said Kesh. Ardelia said nothing; <span class=\"sub\">the door remembered the hand that had sealed it</span>.</p></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .w{padding:24px 24px 24px 112px;background:var(--ground)}.w p{position:relative;max-width:640px;margin:0;font:400 18px/1.7 var(--font-prose);color:var(--ink)}.cue{position:absolute;top:7px;right:calc(100% + 16px);font:600 12px/1.4 var(--font-apparatus);color:var(--say-0)}.say{color:var(--say-0)}.tm{background:linear-gradient(transparent 58%,var(--time-band) 58%)}.sub{background:repeating-linear-gradient(90deg,var(--subtext) 0 1.5px,transparent 1.5px 4.5px) left bottom/100% 2px no-repeat}.w sup{position:absolute;margin:-4px 0 0 1px;font:600 12px/1 var(--font-apparatus);color:var(--time)}"
     },
     {
       "name": "Gloss Note",
       "kind": "custom",
       "refersTo": "gloss-note",
-      "description": "Lettered key on a gutter tick, never a card: layer-hued head, authority, body, one-click text actions.",
-      "html": "<div class=\"ds-gloss\"><svg class=\"ds-tick\" width=\"40\" height=\"12\" aria-hidden=\"true\"><line x1=\"8\" x2=\"34\" y1=\"8\" y2=\"8\"/></svg><div class=\"ds-note\"><header class=\"ds-head\">A · Time<em class=\"ds-auth\">inferred</em></header><p class=\"ds-body\">Three hundred years from the seal (winter 902) is <b>301</b>.</p><div class=\"ds-acts\"><button>Keep as spoken</button><button aria-disabled=\"true\">Open topic</button></div></div></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-gloss{position:relative;width:380px;padding:16px 0;background:var(--ground);font:400 13.5px/1.45 var(--font-apparatus);color:var(--ink-2)}.ds-tick{position:absolute;left:0;top:16px}.ds-tick line{stroke:var(--rule-strong);stroke-width:1}.ds-note{margin-left:40px}.ds-head{display:flex;align-items:baseline;margin-bottom:2px;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--time)}.ds-auth{margin-left:auto;padding-left:12px;font-style:normal;font-weight:500;letter-spacing:.04em;text-transform:none;color:var(--ink-3)}.ds-body{margin:0}.ds-body b{font-weight:400;color:var(--ink)}.ds-acts{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px}.ds-acts button{padding:0;border:0;background:none;font:13px var(--font-apparatus);color:var(--ink);cursor:pointer}.ds-acts button:hover:not([aria-disabled]){text-decoration:underline;text-decoration-color:var(--ink-3);text-underline-offset:3px}.ds-acts button:focus-visible{outline:1px solid var(--ink-2);outline-offset:2px}.ds-acts button[aria-disabled]{color:var(--ink-3);cursor:default}"
+      "description": "A lettered note level with its words, joined by a line and without a box.",
+      "html": "<div class=\"n\"><i></i><div><header>a · Time<span>inferred</span></header><p>Three hundred years from the seal (winter 902) is <b>1202</b>.</p><button>Keep as spoken</button></div></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .n{display:flex;width:340px;padding:16px 16px 16px 0;background:var(--ground);font:400 13px/1.5 var(--font-apparatus);color:var(--ink-2)}.n i{flex:none;width:32px;height:1px;margin:9px 8px 0 0;background:var(--rule-strong)}.n header{display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--time)}.n header span{font-weight:400;color:var(--ink-3)}.n p{margin:0}.n b{font-weight:400;color:var(--ink)}.n button{min-height:24px;margin:2px -8px 0;padding:0 8px;border:0;border-radius:var(--radius-sm);background:none;font:500 12px/1.5 var(--font-apparatus);color:var(--ink-2);cursor:pointer}.n button:hover{background:var(--raised);color:var(--ink)}"
     },
     {
-      "name": "AI Segment Plate",
+      "name": "AI Segment",
       "kind": "card",
-      "refersTo": "ai-segment-plate",
-      "description": "AI-made prose in the double-ruled vermilion plate; the only use of vermilion.",
-      "html": "<section class=\"ds-plate\"><span class=\"ds-cap\">AI segment · llama-3.3-70b<span class=\"ds-cap-acts\"><span class=\"ds-pend\">Not connected yet</span><button disabled>Regenerate</button><button disabled>Accept</button></span></span><p>Somewhere below them, the tide turned. She felt it in the iron before she heard it.</p></section>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-plate{max-width:620px;margin:12px;padding:12px 16px;border:1px solid var(--ai);outline:1px solid var(--ai);outline-offset:3px;background:var(--ground);font:400 19px/1.62 var(--font-prose);color:var(--ink)}.ds-plate p{margin:0}.ds-cap{display:flex;align-items:baseline;gap:14px;margin-bottom:4px;font:600 12px/1.5 var(--font-apparatus);letter-spacing:.12em;text-transform:uppercase;color:var(--ai)}.ds-cap-acts{display:flex;gap:14px;margin-left:auto}.ds-pend{font-weight:500;letter-spacing:0;text-transform:none;color:var(--ink-3)}.ds-cap button{padding:0;border:0;background:none;font:inherit;letter-spacing:.04em;text-transform:inherit;color:var(--ink-3);cursor:not-allowed}"
+      "refersTo": "ai-segment",
+      "description": "AI-made prose waiting for the writer: a faint wash and a vermilion left edge.",
+      "html": "<div class=\"a\"><section><header>AI <small>llama-3.3-70b</small><span><button>Request</button><button>Regenerate</button><button>Accept</button></span></header><p>Somewhere below them, the tide turned. She felt it in the iron before she heard it.</p></section></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .a{padding:24px;background:var(--ground)}.a section{max-width:672px;padding:0 16px 12px;border-radius:var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);background:var(--ai-wash);box-shadow:inset 2px 0 var(--ai)}.a header{display:flex;align-items:center;gap:8px;height:36px;font:500 12px/1.4 var(--font-apparatus);color:var(--ai)}.a small{font:inherit;font-weight:400;color:var(--ink-3)}.a header span{margin:0 -8px 0 auto}.a button{height:28px;padding:0 8px;border:0;border-radius:var(--radius);background:none;font:inherit;color:var(--ink-2);cursor:pointer}.a button:hover{background:rgb(255 255 255 / .08);color:var(--ink)}.a p{margin:0;font:400 18px/1.7 var(--font-prose);color:var(--ink)}"
     },
     {
-      "name": "Document Title",
+      "name": "Composer",
       "kind": "input",
-      "refersTo": "title-field",
-      "description": "Borderless serif title field at the sheet head, scene number and save status in the margin.",
-      "html": "<div class=\"ds-head-wrap\"><span class=\"ds-margin\"><span class=\"ds-num\">4.2</span><span class=\"ds-save\">Saved</span></span><input class=\"ds-title\" value=\"The Sealed Door\" aria-label=\"Title\"></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-head-wrap{position:relative;padding:24px 24px 24px 120px;background:var(--ground)}.ds-margin{position:absolute;left:0;top:39px;display:flex;flex-direction:column;align-items:flex-end;gap:9px;width:98px;font-family:var(--font-apparatus)}.ds-num{font-size:12px;font-weight:600;letter-spacing:.1em;font-variant-numeric:tabular-nums;color:var(--ink-3)}.ds-save{font-size:12px;color:var(--ink-3)}.ds-title{display:block;width:100%;max-width:620px;padding:0;border:0;background:none;font:400 32px/1.25 var(--font-prose);color:var(--ink)}.ds-title:focus-visible{outline:none}"
+      "refersTo": "composer",
+      "description": "One box for a message, with its send button in the corner.",
+      "html": "<div class=\"c\"><textarea rows=\"2\" aria-label=\"Message\" placeholder=\"Ask about this scene\"></textarea><footer><span>Sees this scene</span><button aria-label=\"Send\">↑</button></footer></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .c{width:480px;border:1px solid var(--field-rule);border-radius:var(--radius-lg);background:var(--field);font-family:var(--font-apparatus)}.c:hover{border-color:var(--ink-3)}.c:has(textarea:focus-visible){border-color:var(--accent)}.c textarea{display:block;width:100%;padding:12px 16px 4px;border:0;outline:0;background:none;font:400 16px/1.55 var(--font-apparatus);color:var(--ink);resize:none}.c textarea::placeholder{color:var(--ink-3)}.c footer{display:flex;align-items:center;justify-content:space-between;padding:4px 8px 8px 16px;font-size:12px;color:var(--ink-3)}.c button{width:28px;height:28px;padding:0;border:0;border-radius:var(--radius);background:var(--ink);font:600 13px/1 var(--font-apparatus);color:var(--rail);cursor:pointer}"
     },
     {
       "name": "Notices",
       "kind": "alert",
       "refersTo": "notice-error",
-      "description": "Full-width rows under the masthead, 8px 32px, ink-2 on the ground with a hairline base; errors take the raised umber fill and ink text, never vermilion.",
-      "html": "<div class=\"ds-notices\"><p class=\"ds-notice\" role=\"status\">Stopped. The text so far is kept. <button class=\"ds-dismiss\">Dismiss</button></p><p class=\"ds-notice ds-notice-error\" role=\"alert\">Generation failed: the server answered 503. <button class=\"ds-dismiss\">Dismiss</button></p></div>",
-      "css": ":host{--ground:#14120f;--ink:#e6dfcf;--ink-2:#b3aa98;--ink-3:#9a917f;--rule:#2f2a23;--rule-strong:#4a4237;--raised:#221e18;--ai:#e34b2f;--time:#8da2f0;--time-band:rgb(141 162 240 / 0.28);--subtext:#e8b923;--say-0:#7cc4b5;--say-1:#e7a59b;--font-prose:\"Old Standard TT\",\"Iowan Old Style\",Georgia,serif;--font-apparatus:\"Source Sans 3\",\"Source Sans Pro\",system-ui,sans-serif;--ease-out:cubic-bezier(0.16,1,0.3,1);--fade:140ms;--draw:150ms} .ds-notices{background:var(--ground);font-family:var(--font-apparatus)}.ds-notice{margin:0;padding:8px 32px;border-bottom:1px solid var(--rule);font-size:14px;color:var(--ink-2)}.ds-notice-error{background:var(--raised);color:var(--ink)}.ds-dismiss{margin-left:8px;padding:0;border:0;background:none;font:inherit;color:var(--ink-3);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.ds-dismiss:hover{color:var(--ink)}"
+      "description": "A row at the foot of its pane. Failures use the warning colours and offer the way out.",
+      "html": "<div class=\"x\"><p role=\"status\">Stopped. The text so far is kept.</p><p class=\"e\" role=\"alert\">Not saved. This browser is out of space. <button>Try again</button></p></div>",
+      "css": ":host{--rail:#0f1012;--ground:#18191c;--raised:#24262a;--hover:#2d2f34;--selected:#2b2d32;--popover:#26282d;--field:#111214;--ink:#f3f2ee;--ink-2:#c3c4c9;--ink-3:#9799a2;--rule:#2b2d31;--rule-strong:#43464d;--field-rule:#666a74;--accent:#f0b468;--warn:#f5cf97;--warn-fill:#2f271b;--warn-rule:#57452a;--ai:#ff7657;--ai-wash:rgb(255 118 87 / 0.07);--time:#93a8ff;--time-band:rgb(147 168 255 / 0.26);--subtext:#f2cf3f;--say-0:#6fd0c4;--say-1:#ffa6a0;--font-prose:\"Literata Variable\", Literata, Georgia, serif;--font-apparatus:\"Schibsted Grotesk Variable\", \"Schibsted Grotesk\", system-ui, sans-serif;--radius-sm:4px;--radius:6px;--radius-lg:10px;--shadow-popover:0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);--ease-out:cubic-bezier(0.16, 1, 0.3, 1);--fade:140ms;--draw:150ms} *{box-sizing:border-box} :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .x{background:var(--ground);font:400 13px/1.5 var(--font-apparatus)}.x p{margin:0;padding:8px 16px;border-top:1px solid var(--rule);background:var(--raised);color:var(--ink-2)}.x .e{border-color:var(--warn-rule);background:var(--warn-fill);color:var(--warn)}.x button{padding:0;border:0;background:none;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;color:inherit;cursor:pointer}"
     }
   ],
   "narrative": {
-    "northStar": "The Night Edition",
-    "overview": "A late-printed edition of the writer's own manuscript, read by lamplight. The page is a warm near-black ground with bone ink in three steps and hairline rules; the prose sits in a single serif column at book measure, and everything the world knows about it (who speaks, when it is, what is implied, which names are canon) is set around it as apparatus: margin cues to the left, a lettered gloss to the right, marks painted behind the words. The prose is the stage; the apparatus is quiet, small, sans-serif, and attached to the words it is about.\n\nDensity is that of an annotated edition, not a dashboard. Chrome is a rail, a masthead and hairlines; there are no panels, no cards around notes, and no chat surface. AI work is always visible and signed but never loud: the one saturated warm colour in the system belongs to AI-made text and nothing else.\n\nLayers are paint, not layout. Every mark is in the DOM all the time; turning a layer on changes only colour, background size and opacity, so the prose never moves (measured 0 px of movement, click to paint within 34 ms in the shipped build). Motion follows the same grammar: marks fade, underlines draw left to right, nothing slides or bounces.",
+    "northStar": "A quiet writing desk",
+    "overview": "Demiurge is a place to write for hours, so the writer's words are the brightest and largest thing on screen. Around them is graphite, one line of facts, and controls that appear when the pointer or focus reaches them.",
     "keyCharacteristics": [
-      "Warm near-black ground, bone ink in three steps, 1px hairline rules for all structure.",
-      "Old Standard TT for the writer's words and the page's stamps; Source Sans 3 for every piece of apparatus.",
-      "Vermilion reserved for the double-ruled AI segment plate.",
-      "Each layer hue does one job: speaker tints, time blue, subtext gold.",
-      "Gloss notes are lettered keys on gutter ticks, never cards.",
-      "Paint-only layers: colour, background size and opacity; never box geometry.",
-      "Fade 140 ms, draw 150 ms, one expo-out ease; reduced motion zeroes both."
+      "The prose never moves. Nothing that opens beside or over the manuscript may shift a line of it, because a writer who loses their place loses the sentence.",
+      "One main thing on each screen. A page has a title, one line of facts, its content, and at most one primary button. To make something stand out, quiet what is next to it first.",
+      "One way to do each thing. A thing's actions are in one menu, reached from its row, from its page and by right-click. The writer learns it once.",
+      "Colour carries meaning. The interface is neutral, so a hue always tells the writer something.",
+      "Say only what helps. Leave out text that explains the interface, zero counts, and lines saying that nothing is there."
     ],
     "rules": [
       {
-        "name": "The Vermilion Signature Rule",
-        "body": "Vermilion marks AI-made text and only AI-made text: the plate's two rules and its caption. If a surface is not an AI segment, it carries no vermilion, not even as an accent or an error.",
+        "name": "The One Job Rule",
+        "body": "A hue means the same thing everywhere. A new feature takes a neutral.",
         "section": "colors"
       },
       {
-        "name": "The One Job Rule",
-        "body": "Each layer hue means one thing everywhere it appears. Blue is always story time, gold is always subtext, a speaker tint is always that speaker in that scene. A new feature that needs colour takes a neutral, not a layer hue.",
+        "name": "The Vermilion Rule",
+        "body": "`ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a discussion and a story tree are not that, so they stay neutral. Errors use `warn`.",
         "section": "colors"
       },
       {
         "name": "The Paired Tint Rule",
-        "body": "A speaker tint never appears alone: it is always paired with the speaker's name, in the margin cue or the rail swatch row, so colour is never the only carrier of who is speaking.",
+        "body": "A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking.",
         "section": "colors"
       },
       {
-        "name": "The Two Voices Rule",
-        "body": "The writer's words and the edition's stamps are serif; everything the app says is sans. Never set apparatus in Old Standard or prose in Source Sans; the writer's inline `[[ notes ]]` are the deliberate crossover, always italic sans at 15px, because they are the writer talking to themselves.",
-        "section": "typography"
-      },
-      {
-        "name": "The Fixed Weight Rule",
-        "body": "Weight, size and style never depend on a layer. World entities are always 700 and notes always italic apparatus whether or not their layer is on, because changing them would reflow the line.",
-        "section": "typography"
-      },
-      {
-        "name": "The Paint-Only Rule",
-        "body": "A layer may change colour, background size and opacity. It may never change a box: no width, padding, margin, border, font weight, display or position. Any new layer rule is tested by toggling it and measuring zero prose movement.",
+        "name": "The Still Prose Rule",
+        "body": "A layer may change only colour, background size and opacity. Anything that opens over or beside prose is out of the flow, and the room it needs is kept while it is closed. `bun run shots` measures this for the states marked `still`, so mark new ones.",
         "section": "layout"
       },
       {
-        "name": "The Hairline Rule",
-        "body": "Structure is drawn, not lifted: borders are 1px in `rule`, strengthening to `rule-strong` on hover. The pressed-toggle underline is an inset 2px line, not elevation.",
-        "section": "elevation"
+        "name": "The Pane Rule",
+        "body": "A second thing beside the manuscript is a pane. Tasks that end, such as Find, Versions and Settings, are dialogs.",
+        "section": "layout"
       }
     ],
     "dos": [
-      "Do keep every layer mark in the DOM and switch it with `data-layer-*` attributes on the sheet, changing only colour, background size and opacity.",
-      "Do reserve vermilion (#e34b2f) for the AI segment plate and its caption.",
-      "Do give each layer hue exactly one meaning, and pair every speaker tint with the speaker's name.",
-      "Do set the writer's prose in Old Standard TT at 19px / 1.62 on a 620px measure, and all apparatus in Source Sans 3.",
-      "Do attach notes to their words with a key letter and a gutter tick, and resolve them with one-click text actions.",
-      "Do fade opacity in 140 ms and draw underlines and ticks left to right in 150 ms on `cubic-bezier(0.16, 1, 0.3, 1)`, and zero both under reduced motion.",
-      "Do draw structure with 1px hairlines (`rule`, `rule-strong`) and tonal steps."
+      "Do take every size, space, corner and colour from the tokens.",
+      "Do keep one `.button-primary` on a screen at most.",
+      "Do put a new action in the thing's menu first, and give it a button only if it is the page's main one.",
+      "Do call things by one name: New, Move, Discussion, Move to Trash.",
+      "Do check a page in a narrow pane and at phone width. Nothing may scroll sideways."
     ],
     "donts": [
-      "Don't let a layer change weight, size, padding, border, display or position; it reflows the prose.",
-      "Don't put gloss notes in cards, boxes or filled panels; they are keyed text in the margin.",
-      "Don't slide, bounce or translate anything, including the narrow-screen rail drawer.",
-      "Don't use vermilion for errors, emphasis or brand; errors use raised umber with bone ink.",
-      "Don't reuse a layer hue for an unrelated meaning.",
-      "Don't add shadows beyond the overlay rail drawer."
+      "Don't let anything move the prose.",
+      "Don't put labels above titles, use capitals for labels, or add rules as decoration.",
+      "Don't put boxes round groups, notes or empty space.",
+      "Don't use a hue because a page looks plain.",
+      "Don't add a chat panel, a floating composer or a fixed inspector beside the manuscript.",
+      "Don't ask \"Are you sure?\" where Undo would do."
     ]
   }
 }
