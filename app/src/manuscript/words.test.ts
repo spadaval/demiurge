@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import { countWords } from "./words";
 
 const original = Object.getOwnPropertyDescriptor(Intl, "Segmenter");
@@ -70,25 +71,29 @@ describe("visible word boundaries", () => {
     expect(countWords("Two words")).toEqual({ words: 2, approximate: true });
   });
 
-  test("startup tolerates absent and throwing Segmenter before module import", () => {
-    for (const value of [
-      "undefined",
-      'class { constructor() { throw Error("missing"); } }',
-    ]) {
-      const code = `
+  test(
+    "startup tolerates absent and throwing Segmenter before module import",
+    () => {
+      for (const value of [
+        "undefined",
+        'class { constructor() { throw Error("missing"); } }',
+      ]) {
+        const code = `
         Object.defineProperty(Intl, "Segmenter", { configurable: true, value: ${value} });
         const { countWords } = await import(${JSON.stringify(new URL("./words.ts", import.meta.url).href)});
         const { projectManuscript } = await import(${JSON.stringify(new URL("./projection.ts", import.meta.url).href)});
         const projection = projectManuscript([{ type: "p", id: "a", children: [{ text: "Two [[private]] words" }] }])._unsafeUnwrap();
         console.log(JSON.stringify({ count: countWords("Two words"), projected: projection.count, text: projection.plain.text }));
       `;
-      const run = Bun.spawnSync([process.execPath, "--eval", code]);
-      expect(run.exitCode).toBe(0);
-      expect(JSON.parse(run.stdout.toString())).toEqual({
-        count: { words: 2, approximate: true },
-        projected: { words: 2, approximate: true },
-        text: "Two words",
-      });
-    }
-  });
+        const run = Bun.spawnSync([process.execPath, "--eval", code]);
+        expect(run.exitCode).toBe(0);
+        expect(JSON.parse(run.stdout.toString())).toEqual({
+          count: { words: 2, approximate: true },
+          projected: { words: 2, approximate: true },
+          text: "Two words",
+        });
+      }
+    },
+    SPAWN_TIMEOUT_MS,
+  );
 });
