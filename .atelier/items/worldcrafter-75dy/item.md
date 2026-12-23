@@ -60,3 +60,7 @@ A story tree now reads like a folder of files with one file open. What the audit
 - **Given up.** A whole branch can no longer be read as one continuous text. Sumeet called that pointless beside a map, and the trial notes ask whether they miss it.
 - **Continue** sends the word "Continue." as the request, because the model needs a turn to answer and the stored request must match what was sent.
 - **Checks.** All 4,589 tests, the type check and lint pass. The browser check passes, and `bun run check:story-trees <folder>` saves its screenshots there. No real model was called.
+
+### Responses
+
+- 1-kso0.1: fixed in bdcddfa1e5468d8b918994cdaa5bd7314fafc9d2
