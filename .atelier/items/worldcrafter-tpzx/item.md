@@ -37,6 +37,9 @@ Two devices that both changed a world while apart end up with one world that hol
 - [ ] A device on a build that doesn't know a kind of record keeps it unchanged and pushes nothing it can't load.
 - [ ] `cd app && bun run check` passes.
 - [ ] Two devices that undo the same change while apart end with it undone once (decision 11): worldcrafter-cphx derives an undo's ID from the change it undoes, so both write the same change ID, and the rebase leaves the second device's undo entries empty. A named test covers it, and one where the two undos could take back different parts because the devices' worlds differed.
+- [ ] The stores this item adds come with `DB_VERSION` 14, in an upgrade step that creates only its own stores and is tested on a fixture world made by a build at 13. Step 13's `carryCatalog` gate is unchanged, so it never runs again on a world already at 13.
+- [ ] Two devices that each opened the same old world have each recorded `clearOldHistory`'s change (`app/src/app/old-history.ts`, label `clearReplacedText`, to annotations). A named test combines them: the result holds the clean-up once and lists no conflict.
+- [ ] In `indexeddb.ts`, `indexeddb-history.ts`, `memory.ts` and `memory-history.ts` this item only adds. It changes no existing function's behaviour there.
 
 ## Scope
 
