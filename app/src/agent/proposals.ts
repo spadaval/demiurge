@@ -17,8 +17,10 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "../llm/types";
+import type { ChangeOrigin } from "../storage/change-log";
 import { failure } from "../storage/internal";
 import { createMemoryStorage } from "../storage/memory";
+import { recordedAs } from "../storage/origin";
 import type {
   StorageAdapter,
   StorageError,
@@ -493,8 +495,9 @@ function proposalService(
     // Pin the initial record and prose once prepared. A reopened attempt must
     // neither adopt a newer snapshot nor mistake our own commit for another run.
     let initial: Proposal | undefined;
+    const recorded = recordedAs(storage, proposalOrigin(id));
     const started = await transactStory(
-      storage,
+      recorded,
       (story, storage) =>
         ResultAsync.combine([
           storage.agentRecords.listForSession(id),
@@ -609,7 +612,7 @@ function proposalService(
       let reconciled = false;
       let oversized = false;
       return transactStory(
-        storage,
+        recorded,
         (story, storage) =>
           storage.agentRecords
             .load(proposalRecordId(id))
@@ -897,6 +900,13 @@ function checkReviewed(
   return ok(undefined);
 }
 
+/** What the change log records proposal `id` as, from first draft to apply. */
+const proposalOrigin = (id: string): ChangeOrigin => ({
+  who: "agent",
+  change: `proposal/${id}`,
+  why: { session: id },
+});
+
 /** Local decisions need neither a configured model nor a provider connection. */
 export function createProposalDecisions(
   storage: StorageAdapter,
@@ -913,7 +923,7 @@ export function createProposalDecisions(
         accept(id, { proposal, valid: () => true }),
       );
     return transactStory(
-      storage,
+      recordedAs(storage, proposalOrigin(id)),
       (story, storage) =>
         loadProposal(storage, id).andThen((p) =>
           (decision?.current?.() ?? okAsync(true)).andThen((current) => {
@@ -1011,7 +1021,7 @@ export function createProposalDecisions(
         decline(id, { proposal, valid: () => true }),
       );
     return transactStory(
-      storage,
+      recordedAs(storage, proposalOrigin(id)),
       (story, storage) =>
         loadProposal(storage, id).andThen((p) =>
           (decision?.current?.() ?? okAsync(true)).andThen((current) => {

@@ -55,8 +55,13 @@
   color: var(--ink-3);
 }
 
-.composer-foot .button-ghost:is(:hover, [aria-expanded="true"]) {
+.composer-foot
+  .button-ghost:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
   color: var(--ink);
+}
+
+.composer-foot .button-ghost[aria-pressed="true"] {
+  background: var(--raised);
 }
 
 .composer-send {
@@ -67,9 +72,18 @@
   padding: 0;
 }
 
+.composer-send[data-named] {
+  width: auto;
+  padding: 0 8px 0 12px;
+}
+
 @media (any-pointer: coarse) {
   .composer-send {
     width: 44px;
     height: 44px;
+  }
+
+  .composer-send[data-named] {
+    width: auto;
   }
 }

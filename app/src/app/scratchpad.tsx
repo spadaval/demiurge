@@ -7,6 +7,7 @@ import {
   createDocumentEditor,
   type DocumentEditor,
 } from "~/editor/document-editor";
+import { recordedAs } from "~/storage/origin";
 import type { JsonValue } from "~/storage/types";
 import { SCRATCHPAD_ID, SCRATCHPAD_PURPOSE } from "~/story/scratchpad-id";
 import { addScratchpadDocument, loadScratchpad } from "~/story/store";
@@ -98,13 +99,19 @@ export function createScratchpad(bible: Bible, workspace: Workspace) {
           return;
         }
         const withdraw = workspace.provideEditor(SCRATCHPAD_ID, editor);
-        const saved = await addScratchpadDocument(bible.storage, {
-          id: SCRATCHPAD_ID,
-          purpose: SCRATCHPAD_PURPOSE,
-          title: "World Scratchpad",
-          content: content.value as JsonValue,
-          updatedAt: Date.now(),
-        });
+        const saved = await addScratchpadDocument(
+          recordedAs(bible.storage, {
+            who: "writer",
+            label: "createScratchpad",
+          }),
+          {
+            id: SCRATCHPAD_ID,
+            purpose: SCRATCHPAD_PURPOSE,
+            title: "World Scratchpad",
+            content: content.value as JsonValue,
+            updatedAt: Date.now(),
+          },
+        );
         if (saved.isErr()) {
           withdraw();
           problem(

@@ -10,7 +10,6 @@ import {
   type LucideIcon,
   MessagesSquare,
   NotebookText,
-  Settings2,
   Split,
   StickyNote,
   Tag,
@@ -25,7 +24,6 @@ import {
   containerOfTab,
   folderOfTab,
   OVERVIEW_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   treeOfTab,
   worldTabAt,
@@ -87,7 +85,6 @@ function tabIcon(tab: string): LucideIcon {
         ? recordIcon(page.ref.kind)
         : Tag;
   }
-  if (tab === SETTINGS_TAB) return Settings2;
   if (tab === TRASH_TAB) return Trash2;
   if (tab === OVERVIEW_TAB) return House;
   if (tab === SCRATCHPAD_TAB) return thingIcons.scratchpad;

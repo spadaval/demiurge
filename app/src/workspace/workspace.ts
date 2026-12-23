@@ -480,7 +480,12 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         updatedAt: now(),
       };
       return connection
-        .run((storage) => storage.documents.save(document))
+        .run((storage) =>
+          storage.documents.save(document, {
+            who: "writer",
+            label: "createDocument",
+          }),
+        )
         .andThen(() => {
           upsertSummary(document);
           documentChanges.set({ kind: "refreshed" });

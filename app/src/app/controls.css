@@ -123,7 +123,9 @@
   color: var(--ink);
 }
 
-.icon-button:disabled {
+.icon-button:is(:disabled, [aria-disabled="true"]) {
+  background: none;
+  color: var(--ink-3);
   opacity: 0.45;
   cursor: default;
 }
@@ -278,6 +280,48 @@ select:focus-visible {
 .bare-field:focus-visible {
   background: var(--field);
   color: var(--ink);
+}
+
+/* One choice of a few, side by side. */
+.segmented {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--field-rule);
+}
+
+.segmented > label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: var(--control-sm);
+  padding: 2px 12px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segmented > label:hover {
+  color: var(--ink);
+}
+
+.segmented > label[data-checked="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.segmented > label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
 }
 
 /* ── Disclosure ───────────────────────────────────────────────────────── */
@@ -529,6 +573,10 @@ summary::-webkit-details-marker {
   color: var(--ink);
 }
 
+.dialog-wide {
+  width: min(720px, calc(100vw - 32px));
+}
+
 .dialog::backdrop {
   background: var(--scrim);
 }
@@ -550,12 +598,32 @@ summary::-webkit-details-marker {
   padding: 8px 24px 24px;
 }
 
+/* A phone's width goes to what the dialog holds. */
+@media (max-width: 480px) {
+  .dialog {
+    width: calc(100vw - 16px);
+  }
+
+  .dialog-head {
+    padding: 12px 8px 4px 16px;
+  }
+
+  .dialog-body {
+    padding: 8px 16px 16px;
+  }
+
+  .segmented > label {
+    padding-inline: 8px;
+  }
+}
+
 /* ── Touch ────────────────────────────────────────────────────────────── */
 
 /* Fingers get 44px; a mouse never pays for it. */
 @media (any-pointer: coarse) {
   .button,
   .menu-item,
+  .segmented > label,
   summary,
   input:not([type="checkbox"], [type="radio"]),
   select {

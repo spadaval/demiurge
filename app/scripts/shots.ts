@@ -55,22 +55,52 @@ interface Shot {
 const press = (label: string, event = "click") =>
   `await press(${JSON.stringify(label)}, ${JSON.stringify(event)});`;
 
-/** Opens the menu of the last step of a story tree. */
-const NODE_MENU = `const more = [...document.querySelectorAll(".tree-node[data-last] [aria-haspopup=menu]")].at(-1); more.scrollIntoView({ block: "center" }); await new Promise((r) => setTimeout(r, 300)); more.click(); await new Promise((r) => setTimeout(r, 200));`;
-
 /** Types into the first field that matches. */
 const typeIn = (selector: string, text: string) =>
   `await typeIn(${JSON.stringify(selector)}, ${JSON.stringify(text)});`;
 
-const TREE = seedTree("t", [
-  { id: "a", parent: null },
-  { id: "b", parent: "a" },
-  { id: "c", parent: "a" },
-  { id: "d", parent: "b" },
-  { id: "e", parent: "b" },
-  { id: "f", parent: "d" },
-  { id: "g", parent: "c" },
-]);
+const PIECE = `The bells of Hallow ring at low water, when the ropes hang slack and nobody living is near enough to pull them.
+
+Mara counted nine. There had been seven bells in the tower when it went under, and her grandmother had known each by name. *Two more*, she wrote, and under it, because the ink was still wet and she did not trust herself to remember, the hour.
+
+“You heard it too,” said the ferryman. He had shipped his oars. The boat turned a little on the slack, the way a compass needle does before it settles.
+
+“I heard seven,” said Mara.
+
+He looked at the page in her lap for a long time. Then he began, quite gently, to row them away from the tower.`;
+/** One story with a long way on, a fork, and a second start. */
+const TREE = seedTree(
+  "t",
+  [
+    ["a", null, "A drowned bell tower, and who still rings it"],
+    ["b", "a", "Mara goes out at low water to count the bells"],
+    ["c", "b", "Continue."],
+    ["d", "c", "The ferryman knows more than he says"],
+    ["e", "d", "She goes down to the tower alone"],
+    ["f", "d", "He takes her there himself, at a price"],
+    ["g", "f", "What the price turns out to be"],
+    ["h", "f", "Told by the ferryman instead"],
+    ["i", "a", "The same night, from inside the tower"],
+    ["j", null, "Ten premises about a town that sold its bells"],
+  ].map(([id, parent, direction]) => ({
+    id: id as string,
+    parent: parent ?? null,
+    direction: direction as string,
+    text: PIECE,
+  })),
+  "The Bells of Hallow",
+);
+/** The story tree with this piece open. */
+const PIECES = { at: "/tree/t", empty: true, seed: TREE } as const;
+const inOutline = (id: string) =>
+  `document.querySelector('.story-tree [data-id="${id}"]')`;
+/** Shows the outline, where it takes turns with the piece. */
+const OUTLINE = `if (!document.querySelector(".tree-outline").checkVisibility()) ${press("Pieces")}`;
+const openPiece = (id: string) =>
+  `while (!${inOutline(id)}) await new Promise((r) => setTimeout(r, 20)); ${inOutline(id)}.click(); await new Promise((r) => setTimeout(r, 200));`;
+const pieceMenu = (id: string) =>
+  `${OUTLINE} { const box = ${inOutline(id)}.getBoundingClientRect(); ${inOutline(id)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.bottom })); await new Promise((r) => setTimeout(r, 200)); }`;
+const PIECE_MENU = press("Actions for this piece");
 
 /** Opens a document tool from its bar. */
 const tool = (name: string) => press(name);
@@ -207,7 +237,6 @@ const SHOTS: readonly Shot[] = [
       await press("Discuss");`,
   },
   { name: "settings", at: "/settings" },
-  { name: "settings-models", at: "/settings?section=models" },
   { name: "cast", at: "/world?at=cast" },
   { name: "timeline", at: "/world?at=timeline" },
   { name: "questions", at: "/world?at=questions" },
@@ -339,7 +368,7 @@ const SHOTS: readonly Shot[] = [
       press("Actions for"),
   },
   {
-    name: "tree",
+    name: "tree-start",
     at: "/overview",
     empty: true,
     act: SIDEBAR + press("New story tree"),
@@ -348,36 +377,55 @@ const SHOTS: readonly Shot[] = [
     name: "tree-own",
     at: "/overview",
     empty: true,
-    act: SIDEBAR + press("New story tree") + press("Write it yourself"),
+    act: SIDEBAR + press("New story tree") + press("Write it myself"),
   },
-  { name: "tree-nodes", at: "/tree/t", empty: true, seed: TREE },
+  { name: "tree", ...PIECES, act: openPiece("g") },
+  { name: "tree-fork", ...PIECES, act: openPiece("d") },
+  { name: "tree-outline", ...PIECES, act: openPiece("g") + OUTLINE },
+  { name: "tree-row-menu", ...PIECES, act: pieceMenu("f") },
   {
     name: "tree-menu",
-    at: "/tree/t",
-    empty: true,
-    seed: TREE,
-    act: NODE_MENU,
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU,
   },
   {
-    name: "tree-edit",
-    at: "/tree/t",
-    empty: true,
-    seed: TREE,
-    act: `${NODE_MENU} ${press("Edit")}`,
+    name: "tree-asking",
+    ...PIECES,
+    act: openPiece("f") + press("Change what you asked"),
+  },
+  { name: "tree-edit", ...PIECES, act: openPiece("g") + press("Edit") },
+  {
+    name: "tree-rename",
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU + press("RenameF2"),
   },
   {
-    name: "tree-again",
-    at: "/tree/t",
-    empty: true,
-    seed: TREE,
-    act: press("Regenerate"),
+    name: "tree-folded",
+    ...PIECES,
+    act: openPiece("d") + pieceMenu("d") + press("Fold"),
+  },
+  { name: "tree-deleted", ...PIECES, act: openPiece("f") + press("Delete") },
+  {
+    name: "tree-deleted-list",
+    ...PIECES,
+    act: `${openPiece("f")} ${press("Delete")} ${OUTLINE} document.querySelector(".tree-deleted summary").click();`,
+  },
+  { name: "tree-failed", ...PIECES, act: openPiece("g") + press("Regenerate") },
+  {
+    name: "tree-new-start",
+    ...PIECES,
+    act: openPiece("g") + OUTLINE + press("New start"),
+  },
+  { name: "tree-prompt", ...PIECES, act: press("Instructions") },
+  {
+    name: "tree-next-request",
+    ...PIECES,
+    act: press("Instructions") + press("Next request"),
   },
   {
-    name: "tree-map",
-    at: "/tree/t",
-    empty: true,
-    seed: TREE,
-    act: `${press("Tree")} ${press("Show the whole tree")}`,
+    name: "tree-sent",
+    ...PIECES,
+    act: openPiece("f") + PIECE_MENU + press("What was sent"),
   },
   { name: "discussion", at: "/topic/demo-age" },
   { name: "discussion-raised", at: "/topic/demo-undertow" },
@@ -400,13 +448,6 @@ const SHOTS: readonly Shot[] = [
     at: "/topics",
     act: `document.querySelector(".topic-row [aria-haspopup=menu]").click();`,
   },
-  {
-    name: "tree-end",
-    at: "/tree/t",
-    empty: true,
-    seed: TREE,
-    act: `[...document.querySelectorAll(".composer")].at(-1).scrollIntoView({ block: "end" });`,
-  },
   { name: "topics-empty", at: "/topics", empty: true },
   {
     name: "topics-scene",
@@ -415,9 +456,22 @@ const SHOTS: readonly Shot[] = [
   { name: "settings-file", at: "/settings?section=file" },
   { name: "settings-role", at: "/settings?section=writing" },
   {
+    // A llama.cpp server, with XTC and DRY open because one is in use.
+    name: "settings-samplers",
+    at: "/settings?section=writing",
+    empty: true,
+    seed: `localStorage.setItem("worldcrafter:" + new URLSearchParams(location.search).get("world") + ":backend-profile", ${JSON.stringify(JSON.stringify({ name: "Local", kind: "llamacpp", baseUrl: "http://localhost:8080/v1", model: "local", sampler: { temperature: 0.8, min_p: 0.05, dry_multiplier: 0.8 } }))})`,
+    act: `document.querySelector(".sampler-grid").scrollIntoView();`,
+  },
+  {
     name: "settings-role-changed",
     at: "/settings?section=defaults",
     act: typeIn("[data-section=defaults] input[inputmode=decimal]", "0.8"),
+  },
+  {
+    name: "settings-role-problem",
+    at: "/settings?section=defaults",
+    act: `${typeIn("[data-section=defaults] input[inputmode=decimal]", "warm")} document.querySelector("[data-section=defaults] input[inputmode=decimal]").blur();`,
   },
   {
     name: "settings-provider",
@@ -534,7 +588,7 @@ const typeIn = async (selector, text) => {
 };
 const press = async (label, kind) => {
   for (let i = 0; i < 40; i++) {
-    const all = [...document.querySelectorAll("button,a,summary,[role=button],[role=treeitem],[role^=menuitem]")].filter((el) => visible(el) && !el.disabled);
+    const all = [...document.querySelectorAll("button,a,summary,.segmented label,[role=button],[role=treeitem],[role^=menuitem]")].filter((el) => visible(el) && !el.disabled);
     const named = (test) => all.find((el) => test((el.getAttribute("aria-label") ?? "").trim()) || test((el.textContent ?? "").trim()));
     // An exact name wins, so "Discuss" is never "Discussions".
     const found = named((name) => name === label) ?? named((name) => name.startsWith(label));

@@ -7,6 +7,7 @@ import {
   type Result,
   type ResultAsync,
 } from "neverthrow";
+import { recordedAs } from "../storage/origin";
 import type { StorageAdapter } from "../storage/types";
 import { applyStoryCommands, type StoryCommand } from "../story/commands";
 import { editReport } from "../story/edit-report";
@@ -127,7 +128,11 @@ export function applyBookkeepingApproval(
       ),
     );
   return transactStory(
-    storage,
+    recordedAs(storage, {
+      who: "agent",
+      change: `bookkeeping/${approval.id}`,
+      why: { session: approval.id },
+    }),
     (story, attempt) =>
       current(attempt).andThen((valid) => {
         if (!valid)

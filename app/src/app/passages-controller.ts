@@ -33,6 +33,7 @@ import {
   tagLastUndoBatch,
   withVersionReplacement,
 } from "~/editor/passage-plugin";
+import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
 import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
@@ -110,6 +111,8 @@ export type RewriteTarget =
   | { readonly kind: "branch"; readonly branchId: string };
 
 export interface OfferRewriteOptions {
+  /** Who offers it and why, for the change log; a writer's command if absent. */
+  readonly origin?: ChangeOrigin;
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
@@ -137,6 +140,8 @@ export interface OfferRewriteResult {
 }
 
 export interface CreateBranchOptions {
+  /** Who offers it and why, for the change log; a writer's command if absent. */
+  readonly origin?: ChangeOrigin;
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
@@ -152,6 +157,8 @@ export interface CreateBranchOptions {
 }
 
 export interface AddAlternativeOptions {
+  /** Who offers it and why, for the change log; a writer's command if absent. */
+  readonly origin?: ChangeOrigin;
   /** Recheck a retained preview at the final synchronous apparatus mutation. */
   readonly valid?: () => boolean;
   /** Called exactly when the authorized alternative enters the pending save. */
@@ -219,6 +226,7 @@ export interface PassagesController {
   anchorBlocks(
     blockIds: readonly string[],
     beatId: string | null,
+    origin?: ChangeOrigin,
   ): ResultAsync<void, PassageError>;
   anchorSelection(beatId: string | null): ResultAsync<void, PassageError>;
   reorderBeats(newOrder: readonly string[]): ResultAsync<void, PassageError>;
@@ -308,6 +316,8 @@ export function offerRewriteAlternative(
 
 // ------------------------------------------------------------------ Helpers
 
+/** A command of the writer's, for the change log. */
+const command = (label: string): ChangeOrigin => ({ who: "writer", label });
 const makeBlockId = () => nanoid(10);
 const makeBeatId = () => `beat_${nanoid(10)}`;
 const makeBranchId = () => `branch_${nanoid(10)}`;
@@ -802,10 +812,14 @@ function createPassagesController(
     store.set(computeState());
   };
 
-  const persist = async (flags: {
-    readonly beats?: boolean;
-    readonly branches?: boolean;
-  }): Promise<Result<void, PassageError>> => {
+  /** `origin` is a command's; what follows the writer's typing has none. */
+  const persist = async (
+    flags: {
+      readonly beats?: boolean;
+      readonly branches?: boolean;
+    },
+    origin?: ChangeOrigin,
+  ): Promise<Result<void, PassageError>> => {
     if (session.readOnly || disposed) return err({ kind: "read_only" });
     const annotations: AnnotationRecord[] = [];
     const now = session.now();
@@ -822,7 +836,7 @@ function createPassagesController(
       );
     }
     if (annotations.length === 0) return ok(undefined);
-    const saveStatus = await session.saveWith({ annotations });
+    const saveStatus = await session.saveWith({ annotations }, origin);
     if (saveStatus.kind === "failed") {
       return err({
         kind: "storage",
@@ -1280,6 +1294,8 @@ function createPassagesController(
     if (loadStatus === "error")
       return { kind: "storage", message: loadError ?? "Cannot read passages." };
     refreshReadings();
+    // Every command begins here: what came before it is typing.
+    session.mark();
     if (
       (check === "beats" || check === "both") &&
       unreadableBeats !== undefined
@@ -1336,8 +1352,10 @@ function createPassagesController(
         anchors: nextAnchors,
       };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? okAsync(beat) : errAsync(saved.error)),
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("createBeat")),
+      ).andThen((saved) =>
+        saved.isOk() ? okAsync(beat) : errAsync(saved.error),
       );
     });
 
@@ -1377,8 +1395,10 @@ function createPassagesController(
         beats: beatsData.beats.map((b) => (b.id === beatId ? updated : b)),
       };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? okAsync(updated) : errAsync(saved.error)),
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("updateBeat")),
+      ).andThen((saved) =>
+        saved.isOk() ? okAsync(updated) : errAsync(saved.error),
       );
     });
 
@@ -1399,9 +1419,9 @@ function createPassagesController(
         anchors: nextAnchors,
       };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("deleteBeat")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const restoreBeat = (
@@ -1424,14 +1444,15 @@ function createPassagesController(
       beats.splice(index, 0, beat);
       beatsData = { ...beatsData, beats, anchors: nextAnchors };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("restoreBeat")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const anchorBlocks = (
     blockIds: readonly string[],
     beatId: string | null,
+    origin = command("anchorBlocks"),
   ): ResultAsync<void, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
       const blocked = guardWritable("beats");
@@ -1459,9 +1480,9 @@ function createPassagesController(
       }
       beatsData = { ...beatsData, anchors: nextAnchors };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, origin),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const anchorSelection = (
@@ -1532,9 +1553,9 @@ function createPassagesController(
         .filter((b): b is Beat => b !== undefined);
       beatsData = { ...beatsData, beats: nextBeats };
       emit();
-      return ResultAsync.fromSafePromise(persist({ beats: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ beats: true }, command("reorderBeats")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const moveBeat = (
@@ -1789,9 +1810,11 @@ function createPassagesController(
 
   // ------------------------------------------------------------------ Branch commands
 
-  const switchAlternative = (
+  /** `origin` is the command's that switches as one of its steps. */
+  const switchTo = (
     branchId: string,
     versionId: string,
+    origin: ChangeOrigin,
   ): ResultAsync<void, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
       const blocked = guardWritable("branches");
@@ -1852,9 +1875,12 @@ function createPassagesController(
       };
       emit();
       return ResultAsync.fromSafePromise(
-        persist({ branches: true, beats: anchorsChanged }),
+        persist({ branches: true, beats: anchorsChanged }, origin),
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
+
+  const switchAlternative = (branchId: string, versionId: string) =>
+    switchTo(branchId, versionId, command("switchAlternative"));
 
   const restoreOriginal = (branchId: string): ResultAsync<void, PassageError> =>
     ResultAsync.fromSafePromise(initialLoad).andThen(() => {
@@ -1963,7 +1989,11 @@ function createPassagesController(
       }
 
       if (options.activate) {
-        return switchAlternative(branchId, versionId).map(() => ({
+        return switchTo(
+          branchId,
+          versionId,
+          options.origin ?? command("addAlternative"),
+        ).map(() => ({
           branchId,
           versionId,
           originalVersionId: branch.originalVersionId,
@@ -1972,17 +2002,21 @@ function createPassagesController(
         }));
       }
 
-      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-        (saved) =>
-          saved.isOk()
-            ? okAsync({
-                branchId,
-                versionId,
-                originalVersionId: branch.originalVersionId,
-                activeVersionId: branch.activeVersionId,
-                createdBranch: false,
-              })
-            : errAsync(saved.error),
+      return ResultAsync.fromSafePromise(
+        persist(
+          { branches: true },
+          options.origin ?? command("addAlternative"),
+        ),
+      ).andThen((saved) =>
+        saved.isOk()
+          ? okAsync({
+              branchId,
+              versionId,
+              originalVersionId: branch.originalVersionId,
+              activeVersionId: branch.activeVersionId,
+              createdBranch: false,
+            })
+          : errAsync(saved.error),
       );
     });
 
@@ -2029,6 +2063,7 @@ function createPassagesController(
           ...(options.valid ? { valid: options.valid } : {}),
           ...(options.onMutation ? { onMutation: options.onMutation } : {}),
           activate: options.activate ?? true,
+          origin: options.origin ?? command("branchBlocks"),
         });
       }
 
@@ -2093,7 +2128,11 @@ function createPassagesController(
 
       const shouldActivate = options.activate ?? true;
       if (shouldActivate) {
-        return switchAlternative(branchId, altVersionId).map(() => ({
+        return switchTo(
+          branchId,
+          altVersionId,
+          options.origin ?? command("branchBlocks"),
+        ).map(() => ({
           branchId,
           versionId: altVersionId,
           originalVersionId,
@@ -2102,17 +2141,18 @@ function createPassagesController(
         }));
       }
 
-      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-        (saved) =>
-          saved.isOk()
-            ? okAsync({
-                branchId,
-                versionId: altVersionId,
-                originalVersionId,
-                activeVersionId: originalVersionId,
-                createdBranch: true,
-              })
-            : errAsync(saved.error),
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true }, options.origin ?? command("branchBlocks")),
+      ).andThen((saved) =>
+        saved.isOk()
+          ? okAsync({
+              branchId,
+              versionId: altVersionId,
+              originalVersionId,
+              activeVersionId: originalVersionId,
+              createdBranch: true,
+            })
+          : errAsync(saved.error),
       );
     });
 
@@ -2237,7 +2277,11 @@ function createPassagesController(
 
       const shouldActivate = options.activate ?? true;
       if (shouldActivate) {
-        return switchAlternative(branchId, altVersionId).map(() => ({
+        return switchTo(
+          branchId,
+          altVersionId,
+          options.origin ?? command("branchInline"),
+        ).map(() => ({
           branchId,
           versionId: altVersionId,
           originalVersionId,
@@ -2246,17 +2290,18 @@ function createPassagesController(
         }));
       }
 
-      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-        (saved) =>
-          saved.isOk()
-            ? okAsync({
-                branchId,
-                versionId: altVersionId,
-                originalVersionId,
-                activeVersionId: originalVersionId,
-                createdBranch: true,
-              })
-            : errAsync(saved.error),
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true }, options.origin ?? command("branchInline")),
+      ).andThen((saved) =>
+        saved.isOk()
+          ? okAsync({
+              branchId,
+              versionId: altVersionId,
+              originalVersionId,
+              activeVersionId: originalVersionId,
+              createdBranch: true,
+            })
+          : errAsync(saved.error),
       );
     });
 
@@ -2439,7 +2484,10 @@ function createPassagesController(
 
       emit();
       return ResultAsync.fromSafePromise(
-        persist({ branches: true, beats: anchorsChanged }),
+        persist(
+          { branches: true, beats: anchorsChanged },
+          command("updateAlternative"),
+        ),
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
@@ -2465,9 +2513,14 @@ function createPassagesController(
         });
       }
 
+      // Two saves when it was the active one, and still one change.
+      const origin = {
+        ...command("deleteAlternative"),
+        change: newChangeId(),
+      };
       const restoreFirst =
         branch.activeVersionId === versionId
-          ? switchAlternative(branchId, branch.originalVersionId)
+          ? switchTo(branchId, branch.originalVersionId, origin)
           : okAsync<void, PassageError>(undefined);
 
       return restoreFirst.andThen(() => {
@@ -2493,9 +2546,9 @@ function createPassagesController(
           ),
         };
         emit();
-        return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-          (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-        );
+        return ResultAsync.fromSafePromise(
+          persist({ branches: true }, origin),
+        ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
       });
     });
 
@@ -2539,9 +2592,9 @@ function createPassagesController(
         ),
       };
       emit();
-      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true }, command("restoreAlternative")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const removeBranch = (branchId: string): ResultAsync<void, PassageError> =>
@@ -2556,9 +2609,9 @@ function createPassagesController(
         branches: branchesData.branches.filter((b) => b.id !== branchId),
       };
       emit();
-      return ResultAsync.fromSafePromise(persist({ branches: true })).andThen(
-        (saved) => (saved.isOk() ? done() : errAsync(saved.error)),
-      );
+      return ResultAsync.fromSafePromise(
+        persist({ branches: true }, command("removeBranch")),
+      ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
   const offerRewrite = (
@@ -2575,6 +2628,7 @@ function createPassagesController(
       const shared = {
         ...(options.valid ? { valid: options.valid } : {}),
         ...(options.onMutation ? { onMutation: options.onMutation } : {}),
+        ...(options.origin ? { origin: options.origin } : {}),
         text: options.text,
         source,
         activate: options.activate ?? false,
@@ -2608,7 +2662,10 @@ function createPassagesController(
         deletes.push(
           session.connection
             .run((storage) =>
-              storage.annotations.delete(beatsAnnotationId(session.documentId)),
+              storage.annotations.delete(
+                beatsAnnotationId(session.documentId),
+                command("discardUnreadable"),
+              ),
             )
             .mapErr(
               (error): PassageError => ({
@@ -2624,6 +2681,7 @@ function createPassagesController(
             .run((storage) =>
               storage.annotations.delete(
                 branchesAnnotationId(session.documentId),
+                command("discardUnreadable"),
               ),
             )
             .mapErr(

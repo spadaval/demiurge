@@ -171,11 +171,15 @@ export function importWorld(
   if (parsed.isErr()) return errAsync(parsed.error);
   const records = parsed.value;
   return storage
-    .restore(records, {
-      ...(options.replaceableStory
-        ? { replaceableStory: options.replaceableStory }
-        : {}),
-    })
+    .restore(
+      records,
+      {
+        ...(options.replaceableStory
+          ? { replaceableStory: options.replaceableStory }
+          : {}),
+      },
+      { who: "writer", label: "importWorld" },
+    )
     .map(() => records);
 }
 

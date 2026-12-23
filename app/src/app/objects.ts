@@ -6,6 +6,7 @@
  */
 import { okAsync, type ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
+import { recordedAs } from "~/storage/origin";
 import type { StoryCommand } from "~/story/commands";
 import {
   containersInOrder,
@@ -343,6 +344,13 @@ function restoreFolder(
   };
 }
 
+/** Every move rearranges the manuscript; the change log says what moved. */
+const MOVE_LABELS = {
+  book: "moveBook",
+  chapter: "moveChapter",
+  scene: "moveScene",
+} as const satisfies Record<Unit["kind"], StoryCommand["type"]>;
+
 export function createObjects(input: ObjectsInput) {
   const { bible, workspace, trash, trees, talk, sidebar } = input;
   const notice = createStore<ObjectNotice | null>(null);
@@ -423,19 +431,26 @@ export function createObjects(input: ObjectsInput) {
     return next;
   };
 
+  /** The storage, for a write the change log records as the writer's. */
+  const doing = (label: string) =>
+    recordedAs(bible.storage, { who: "writer", label });
+
   /** Applies what `plan` makes of the story now. True when it was saved. */
   const change = (
     plan: (story: Story) => readonly StoryCommand[] | null,
     done?: string,
+    /** What the change log calls it, when the command says too little. */
+    label?: string,
   ): Promise<boolean> =>
     inTurn(async () => {
       if (workspace.readOnly) return fail("This tab is read-only.");
       const now = story();
       const commands = now && plan(now);
       if (!commands) return fail("That can’t go there.");
-      if (commands.length === 0) return true;
+      const [first] = commands;
+      if (!first) return true;
       const saved = await bible.edits.track(
-        executeStoryCommands(bible.storage, commands),
+        executeStoryCommands(doing(label ?? first.type), commands),
       );
       if (saved.isErr()) return fail(`Not saved. ${describe(saved.error)}`);
       await bible.refresh();
@@ -447,7 +462,7 @@ export function createObjects(input: ObjectsInput) {
           () =>
             inTurn(() =>
               settled(
-                executeStoryCommand(bible.storage, {
+                executeStoryCommand(doing(label ?? only.type), {
                   type: "arrangeManuscript",
                   from: only.to,
                   to: only.from,
@@ -481,7 +496,7 @@ export function createObjects(input: ObjectsInput) {
   ) =>
     inTurn(async () => {
       const removed = await bible.edits.track(
-        executeStoryCommand(bible.storage, command),
+        executeStoryCommand(doing(command.type), command),
       );
       if (removed.isErr())
         return fail(`Not deleted. ${describe(removed.error)}`);
@@ -509,7 +524,10 @@ export function createObjects(input: ObjectsInput) {
       (before) => containerToRemove(before, kind, id),
       async (was) => {
         const result = await bible.edits.track(
-          restoreRemovedContainer(bible.storage, was),
+          restoreRemovedContainer(
+            doing(kind === "book" ? "restoreBook" : "restoreChapter"),
+            was,
+          ),
         );
         if (result.isErr()) return describe(result.error);
         await bible.refresh();
@@ -540,7 +558,7 @@ export function createObjects(input: ObjectsInput) {
       },
       (was) =>
         settled(
-          transactStory<null, StoryStoreError>(bible.storage, (now) =>
+          transactStory<null, StoryStoreError>(doing("restoreFolder"), (now) =>
             okAsync({
               story: restoreFolder(now, was),
               alongside: [],
@@ -742,7 +760,7 @@ export function createObjects(input: ObjectsInput) {
     const command = nameCommand(target, text);
     if (command) {
       const refused = await settled(
-        executeStoryCommandIf(bible.storage, command, (before) =>
+        executeStoryCommandIf(doing(command.type), command, (before) =>
           changed(namedIn(before, target)),
         ),
       );
@@ -823,6 +841,7 @@ export function createObjects(input: ObjectsInput) {
       change(
         (now) => step(now, unit, direction) ?? [],
         `Moved ${quoted(name(unit))} ${direction}.`,
+        MOVE_LABELS[unit.kind],
       ),
     placeContainer: (
       unit: Unit & { kind: "book" | "chapter" },
@@ -832,6 +851,7 @@ export function createObjects(input: ObjectsInput) {
       change(
         (now) => placeContainer(now, unit, target, drop),
         `Moved ${quoted(name(unit))}.`,
+        MOVE_LABELS[unit.kind],
       ),
     placeScene: (id: string, to: Parameters<typeof placeScene>[2]) =>
       change(
@@ -839,6 +859,7 @@ export function createObjects(input: ObjectsInput) {
         "home" in to
           ? `Moved ${quoted(name({ kind: "scene", id }))} to ${homeName(to.home)}.`
           : `Moved ${quoted(name({ kind: "scene", id }))}.`,
+        MOVE_LABELS.scene,
       ),
     /** Files a folder or article in a folder, or at the top for null. */
     file: (target: Filed, folderId: string | null) => {
@@ -857,7 +878,10 @@ export function createObjects(input: ObjectsInput) {
             () =>
               inTurn(() =>
                 settled(
-                  executeStoryCommand(bible.storage, filing(target, was)),
+                  executeStoryCommand(
+                    doing(filing(target, was).type),
+                    filing(target, was),
+                  ),
                 ),
               ),
             { shown: false },

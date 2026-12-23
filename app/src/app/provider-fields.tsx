@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BACKEND_KINDS, type ProfileForm } from "~/generate/profile";
 import { normalizeBaseUrl } from "~/llm/proxy";
 import type { BackendKind } from "~/llm/types";
+import { Segmented } from "./segmented";
 
 export type ModelRow = { key: string; value: string };
 
@@ -70,11 +71,10 @@ const SUBSCRIPTION_PRESETS: readonly ProviderPreset[] = [
   },
 ];
 
-const ROUTES: readonly { readonly proxied: boolean; readonly label: string }[] =
-  [
-    { proxied: false, label: "Directly" },
-    { proxied: true, label: "Through this app's server" },
-  ];
+const ROUTES = [
+  { value: "direct", label: "Directly" },
+  { value: "proxied", label: "Through this app's server" },
+] as const;
 
 /**
  * Reusable provider connection fields for creating or editing a saved
@@ -327,20 +327,14 @@ export function ProviderFields({
             aria-describedby={`${id}-model-kind-hint`}
           >
             <legend>Server</legend>
-            <div className="segmented">
-              {BACKEND_KINDS.map(({ kind, label }) => (
-                <label key={kind} data-checked={form.kind === kind}>
-                  <input
-                    type="radio"
-                    name={`${id}-model-kind`}
-                    value={kind}
-                    checked={form.kind === kind}
-                    onChange={() => change({ kind })}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
+            <Segmented
+              options={BACKEND_KINDS.map(({ kind, label }) => ({
+                value: kind,
+                label,
+              }))}
+              value={form.kind}
+              onChange={(kind) => change({ kind })}
+            />
             <span id={`${id}-model-kind-hint`} className="field-hint">
               For the headers some providers want.
             </span>
@@ -351,23 +345,14 @@ export function ProviderFields({
             aria-describedby={`${id}-model-route-hint`}
           >
             <legend>Send requests</legend>
-            <div className="segmented">
-              {ROUTES.map(({ proxied, label }) => (
-                <label key={label} data-checked={form.proxied === proxied}>
-                  <input
-                    type="radio"
-                    name={`${id}-model-route`}
-                    value={proxied ? "proxied" : "direct"}
-                    checked={form.proxied === proxied}
-                    onChange={() => {
-                      if (proxied) setShowKey(false);
-                      change({ proxied });
-                    }}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
+            <Segmented
+              options={ROUTES}
+              value={form.proxied ? "proxied" : "direct"}
+              onChange={(route) => {
+                if (route === "proxied") setShowKey(false);
+                change({ proxied: route === "proxied" });
+              }}
+            />
             <span id={`${id}-model-route-hint`} className="field-hint">
               {form.proxied
                 ? "The app's server adds the key, for the addresses it allows."

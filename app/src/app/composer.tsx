@@ -4,7 +4,7 @@
  * draws the box; the form around it owns what sending means.
  */
 import { ArrowUp } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import "./composer.css";
 
 export function ComposerBox({
@@ -21,6 +21,8 @@ export function ComposerBox({
   shortcut,
   ariaShortcut,
   actions,
+  named,
+  instead,
   children,
 }: {
   /** The field's name, which is also its prompt unless told otherwise. */
@@ -41,9 +43,14 @@ export function ComposerBox({
   ariaShortcut: string;
   /** Quiet actions beside Send. */
   actions?: ReactNode;
+  /** Send's own icon, and its word beside it, where the word changes. */
+  named?: ComponentType<{ size?: number; "aria-hidden"?: "true" }>;
+  /** What stands in Send's place while there is something to stop. */
+  instead?: ReactNode;
   /** What goes with the words, at the bottom left. */
   children?: ReactNode;
 }) {
+  const Icon = named ?? ArrowUp;
   return (
     <div className="composer">
       <textarea
@@ -62,16 +69,21 @@ export function ComposerBox({
       <div className="composer-foot">
         <div className="composer-with">{children}</div>
         {actions}
-        <button
-          type="submit"
-          className="button button-primary composer-send"
-          disabled={blocked !== null}
-          title={blocked ?? `${send} (${shortcut})`}
-          aria-keyshortcuts={ariaShortcut}
-        >
-          <ArrowUp size={16} aria-hidden="true" />
-          <span className="visually-hidden">{send}</span>
-        </button>
+        {instead ?? (
+          <button
+            type="submit"
+            className="button button-primary composer-send"
+            data-named={named !== undefined || undefined}
+            disabled={blocked !== null}
+            title={blocked ?? `${send} (${shortcut})`}
+            aria-keyshortcuts={ariaShortcut}
+          >
+            <span className={named ? undefined : "visually-hidden"}>
+              {send}
+            </span>
+            <Icon size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

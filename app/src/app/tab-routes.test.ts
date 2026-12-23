@@ -7,7 +7,6 @@ import {
   folderTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
-  SETTINGS_TAB,
   TRASH_TAB,
   tabOfPath,
   tabRoute,
@@ -30,7 +29,6 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   });
   expect(tabRoute(INBOX_TAB)).toEqual({ to: "/inbox" });
   expect(tabRoute(CLOSED_TOPICS_TAB)).toEqual({ to: "/topics/closed" });
-  expect(tabRoute(SETTINGS_TAB)).toEqual({ to: "/settings" });
   expect(tabRoute(TRASH_TAB)).toEqual({ to: "/trash" });
   expect(tabRoute(worldTab("drive:keep-light"))).toEqual({
     to: "/world",
@@ -43,8 +41,8 @@ test("each kind of tab has a route, and each route path names its tab", () => {
   expect(tabOfPath("/inbox")).toBe(INBOX_TAB);
   expect(tabOfPath("/topics/closed")).toBe(CLOSED_TOPICS_TAB);
   expect(tabOfPath("/")).toBeNull();
-  expect(tabOfPath("/settings")).toBe(SETTINGS_TAB);
-  expect(tabOfPath("/model")).toBe(SETTINGS_TAB);
+  // A dialog over the page, not a tab.
+  expect(tabOfPath("/settings")).toBeNull();
   expect(tabOfPath("/trash")).toBe(TRASH_TAB);
   // Nothing below Trash is a tab of its own.
   expect(tabOfPath("/trash/scene")).toBeNull();

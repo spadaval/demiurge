@@ -1,4 +1,5 @@
 import type { ResultAsync } from "neverthrow";
+import { recordedAs } from "~/storage/origin";
 import type {
   BatchWrite,
   CollectionName,
@@ -116,6 +117,8 @@ export function createBible(base: StorageAdapter): Bible {
     },
     () => error.get() !== null,
   );
+  const writing = (label: string) =>
+    recordedAs(storage, { who: "writer", label });
   return {
     state,
     committed,
@@ -124,10 +127,12 @@ export function createBible(base: StorageAdapter): Bible {
     storage,
     edits,
     execute: (command, now) =>
-      edits.track(executeStoryCommand(storage, command, now)),
+      edits.track(executeStoryCommand(writing(command.type), command, now)),
     edit: (command, now) =>
       edits.track(
-        runStoryCommand(storage, command, now).map(({ result }) => result),
+        runStoryCommand(writing(command.type), command, now).map(
+          ({ result }) => result,
+        ),
       ),
   };
 }
@@ -161,11 +166,11 @@ export function watchStoryWrites(
     outlines: storage.outlines,
     timelines: storage.timelines,
     storyRecords: {
-      save: (record) => records.save(record).map(after),
+      save: (record, origin) => records.save(record, origin).map(after),
       load: (key) => records.load(key),
       list: () => records.list(),
       listOfKind: (kind) => records.listOfKind(kind),
-      delete: (key) => records.delete(key).map(after),
+      delete: (key, origin) => records.delete(key, origin).map(after),
       listTombstones: () => records.listTombstones(),
     },
     agentRecords: storage.agentRecords,
@@ -190,11 +195,11 @@ export function watchStoryWrites(
                   ...watchStoryWrites(current, () => {
                     touched = true;
                   }),
-                  batch: (writes) => {
+                  batch: (writes, origin) => {
                     // A failure can be a lost acknowledgement of a real commit.
                     // Refresh after settlement even when recovery refuses a retry.
                     touched ||= writes.some(writesStory);
-                    return current.batch(writes);
+                    return current.batch(writes, origin);
                   },
                 }),
               collection,
@@ -210,12 +215,14 @@ export function watchStoryWrites(
           },
         }
       : {}),
-    batch: (writes) =>
+    batch: (writes, origin) =>
       writes.some(writesStory)
-        ? storage.batch(writes).map(after)
-        : storage.batch(writes),
+        ? storage.batch(writes, origin).map(after)
+        : storage.batch(writes, origin),
     dump: () => storage.dump(),
-    restore: (records, options) => storage.restore(records, options).map(after),
+    restore: (records, options, origin) =>
+      storage.restore(records, options, origin).map(after),
+    history: storage.history,
     close: () => storage.close(),
   };
 }

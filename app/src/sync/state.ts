@@ -11,6 +11,7 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { newChangeId } from "~/storage/change-log";
 import type { SyncedCollectionName } from "~/storage/types";
 import type { KeyValueStore } from "~/workspace/tabs";
 
@@ -63,6 +64,18 @@ export function loadDeviceId(
     // Storage is full or blocked; sync still works with this ID for now.
   }
   return id;
+}
+
+/** `loadDeviceId` in this browser, for the change log of a world it opens. */
+export function thisDevice(): string {
+  try {
+    // `randomUUID` is missing on plain HTTP origins, where saving works.
+    return loadDeviceId(globalThis.localStorage, newChangeId);
+  } catch {
+    // The browser refuses localStorage. The world still has to open, and its
+    // log keeps the ID it gets.
+    return newChangeId();
+  }
 }
 
 function isRecordState(value: unknown): value is RecordSyncState {
