@@ -1,6 +1,6 @@
 # What the code allows
 
-Checked against master at `4b30e238` on 2026-12-22. The lead keeps this current.
+Checked against master at `4b30e238` on 2026-12-22 by the planner, and again at `2d6935f1` on 2026-12-22 by the lead, who added the undo contract, the rule for requests during a switch and the section on going live. The lead keeps this current.
 
 ## Where recording goes
 
@@ -13,9 +13,22 @@ Storage doesn't know who is writing. Callers have to pass that in: the story sto
 ## Seams to agree early
 
 - **Entries and changes.** An entry is one storage transaction: permanent, ordered, with its parts before and after. A change is every entry that shares a change ID, with who, why (request, session or topic), a label and the version of the world. The agent runner commits each tool call separately and recovers by that (`docs/rebuild/story-agent.md`), so a run is many entries and one change. worldcrafter-psh6 owns both formats. Every other item reads it.
-- **Undo through an open editor.** A `DocumentSession` is the only writer of its document and would save over a change made underneath it. Undo and agent prose edits must go through the live session when there is one. worldcrafter-cphx builds that path: save open sessions, write one batch across every record the undo touches, then patch the open editors without another save. `BatchWrite` lacks several kinds this needs, such as deleting a document or annotation. worldcrafter-2zwj and worldcrafter-yx9v use the path, one after the other.
+- **Undo through an open editor.** A `DocumentSession` is the only writer of its document and would save over a change made underneath it. Undo and agent prose edits must go through the live session when there is one. worldcrafter-cphx builds that path: save open sessions, write one batch across every record the undo touches, then patch the open editors without another save. `BatchWrite` lacks several kinds this needs, such as deleting a document or annotation. worldcrafter-2zwj and worldcrafter-yx9v use the path, one after the other. The contract is below.
+- **Requests and agent sessions outlive a switch.** Today's checkout (`publish` with a checkout, `indexeddb.ts`) clears every collection, `requests` and `agentRecords` included, and writes the checkpoint's. Log entries link to those records and never copy them, so from worldcrafter-psh6 on a switch, restore or adoption in the old Versions screen keeps the ones the world holds and adds the checkpoint's where the key is new. Where both hold the same key the world's copy stays; the checkpoint's is still in Git for worldcrafter-x81a.
 - **Versions during the changeover.** Until worldcrafter-0e3x lands, the old Versions screen still switches versions by replacing the whole world. Record each change against the version that was active (`catalog.active`), and record a switch as a switch, not as thousands of edits. The first time the log meets a version, it records that version's whole state as a starting point, or replay has nothing to stand on.
 - **Where old and new history meet.** At each starting point the log notes the Git head and newest snapshot it matches. Git and snapshots keep running until worldcrafter-0e3x, so the same edits exist twice from then on. worldcrafter-x81a uses the note to take from Git only what came before, plus named checkpoints and version actions made since.
+
+## Writing under an open editor
+
+worldcrafter-cphx builds one path for a write that comes from outside a document's editor, and worldcrafter-2zwj and worldcrafter-yx9v reuse it. Checked in `document-session.ts`, `workspace.ts`, `story/store.ts` and `app/passages-controller.ts`:
+
+- **One decision, one write.** Whether each part still says what the change left is decided against what storage holds in the same step that writes the result. Document saves, story saves and agent tool calls all pass through the story writer queue (`serialised` in `story/store.ts`), so the undo runs as one command in that queue. A session's `flush` enters the same queue, so sessions are flushed before the undo enters it, never from inside.
+- **Nothing is typed in between.** Between the flush and the patch, the documents the undo touches take no input. Otherwise typing that lands after the flush is either lost to the patch or, saved a moment later, quietly puts back a part the undo recorded as taken back.
+- **Sessions still loading count as open.** `workspace.ts` keeps sessions that are loading apart from loaded ones. One that read its document before the undo would later save that older copy over it.
+- **The session's own state moves too.** A session saves its whole document from the editor, with the title from its own store. After the patch the editor, the title and the saved marker all agree with storage, so the next save writes nothing new and records no entry.
+- **So do the sidecars.** The passages controller keeps a document's beats and alternatives in memory (`beatsData` and `branchesData`) and writes them with every save through `onSaving`. Generation keeps provenance the same way. An undo that changes those annotations must update that state, or the next save puts the old ones back.
+- **Documents that appear or go.** Undoing a change that created an open document closes its session. Undoing a deletion brings the document back with its story link, under the same rules as `assertActiveDocument`.
+- **The editor's undo stack.** Steps recorded before the patch refer to blocks that may have moved or gone. Clear the stack, or prove that replaying it is safe.
 
 ## Known traps
 
@@ -32,6 +45,13 @@ Storage doesn't know who is writing. Callers have to pass that in: the story sto
 Git objects are stored loose, one per key, in the `gitObjects` store. Bundle import rewrites packs into loose objects. So reading old history needs inflate and a parser for blobs, trees and commits, and no Git library. `Assumption: the browser's DecompressionStream can inflate them; verified by: worldcrafter-x81a on a fixture made by today's build.`
 
 Checkpoints contain document snapshots too, so the same snapshot can appear in many of them. The `op:<id>` records in `revisions` are the Recovery list, and can point at commits no version reaches any more.
+
+## Going live
+
+Cloudflare deploys every push to master to the site that holds Sumeet's worlds, which the build at `2d6935f1` (`DB_VERSION` 10) made. An older build won't open a database a newer one upgraded, so a merge that raises `DB_VERSION` is fixed by going forward, not by reverting.
+
+- Each item that raises `DB_VERSION` or converts stored data tests the upgrade on a world made by the build that is live when the item starts, kept as a fixture. A world made by the item's own build proves nothing about an upgrade.
+- Sumeet exports a JSON backup before the pushes of worldcrafter-psh6, worldcrafter-0e3x and worldcrafter-mnhn. Until worldcrafter-0e3x, a JSON backup leaves out other versions of a world.
 
 ## Hot files
 
