@@ -1,17 +1,30 @@
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import {
+  err,
+  errAsync,
+  ok,
+  okAsync,
+  type Result,
+  ResultAsync,
+} from "neverthrow";
 import { nanoid } from "platejs";
 import type { DocumentEditor } from "~/editor/document-editor";
-import type { StorageError, StoredDocument } from "~/storage/types";
+import type {
+  AnnotationRecord,
+  StorageError,
+  StoredDocument,
+} from "~/storage/types";
 import { isScratchpadId, SCRATCHPAD_ID } from "~/story/scratchpad-id";
 import { loadScratchpad } from "~/story/store";
 import { assertActiveDocument } from "../story/store";
 import type { StorageConnection } from "./connection";
 import {
   type DocumentSession,
+  type HoldRefusal,
   openDocumentSession,
   type ReadOnlyReason,
   type SaveStatus,
   type Scheduler,
+  type SessionHold,
 } from "./document-session";
 import { createStore, type Store } from "./store";
 import {
@@ -157,6 +170,52 @@ export interface WorkspaceCommands {
   ): ResultAsync<void, CommandError>;
 }
 
+/** What a write from outside the editors did to documents. */
+export interface OutsideWritten {
+  readonly documents: readonly StoredDocument[];
+  readonly annotations: readonly AnnotationRecord[];
+  readonly removedAnnotations: readonly string[];
+  /** Documents that are gone, or are in Trash. */
+  readonly closed: readonly string[];
+}
+
+/** The write would reach documents that aren't held; it wrote nothing. */
+export interface Unheld {
+  readonly kind: "unheld";
+  readonly documents: readonly string[];
+}
+
+export type OutsideError =
+  /** A document can't be written now, so nothing was. */
+  | {
+      readonly kind: "held_open";
+      readonly documentId: string;
+      readonly refusal: HoldRefusal;
+    }
+  /** `ready` said no. */
+  | { readonly kind: "blocked"; readonly message: string };
+
+export interface OutsideRequest<T, E> {
+  /** The documents it will write or remove, as far as is known. */
+  readonly documents: ReadonlySet<string>;
+  /**
+   * Asked in the same step the documents are held in: a reason not to, for
+   * work on them that no session knows of.
+   */
+  readonly ready?: (documents: ReadonlySet<string>) => string | null;
+  /**
+   * Decides and writes, in one step, with the documents in `held` saved and
+   * taking no input. When it finds it has to reach more, it writes nothing
+   * and fails with `unheld`: they are held as well and it is asked again.
+   */
+  write(
+    held: ReadonlySet<string>,
+  ): ResultAsync<
+    { readonly value: T; readonly written: OutsideWritten },
+    E | Unheld
+  >;
+}
+
 export interface Workspace {
   readonly worldId: string;
   readonly readOnly: boolean;
@@ -198,6 +257,15 @@ export interface Workspace {
    * withdraws it.
    */
   provideEditor(documentId: string, editor: DocumentEditor): () => void;
+  /**
+   * Writes documents in storage by something other than their editors
+   * (docs/rebuild/history.md, "Writing under an open editor"). Open ones are
+   * saved first and show what was written after, with what was typed
+   * meanwhile. A document that is gone, or in Trash, has its tabs closed.
+   */
+  writeOutside<T, E>(
+    request: OutsideRequest<T, E>,
+  ): ResultAsync<T, E | OutsideError>;
   refreshDocuments(): ResultAsync<void, StorageError>;
   /** Whether any open document, or any tracked work, has unsaved changes. */
   hasUnsavedChanges(): boolean;
@@ -251,6 +319,12 @@ const summarize = (document: StoredDocument): DocumentSummary => ({
 const byRecent = (a: DocumentSummary, b: DocumentSummary) =>
   b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
 
+const isUnheld = <E>(error: E | Unheld): error is Unheld =>
+  typeof error === "object" &&
+  error !== null &&
+  "kind" in error &&
+  error.kind === "unheld";
+
 export function createWorkspace(options: WorkspaceOptions): Workspace {
   const { worldId, connection, tabStore, readOnly } = options;
   const now = options.now ?? Date.now;
@@ -265,6 +339,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const loaded = createStore<ReadonlySet<string>>(new Set());
   const syncLoaded = () => loaded.set(new Set(sessions.keys()));
   const loading = new Map<string, ResultAsync<DocumentSession, StorageError>>();
+  /** Documents being written from outside, until that is done. */
+  const gates = new Map<string, Promise<void>>();
   /** Editors offered to a document's next session (`provideEditor`). */
   const provided = new Map<string, DocumentEditor>();
 
@@ -346,12 +422,20 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         .map(() => open);
     const pending = loading.get(documentId);
     if (pending) return pending;
-    const editor = provided.get(documentId);
-    const load = openDocumentSession(documentId, {
-      ...sessionOptions,
-      scratchpad,
-      ...(editor ? { editor } : {}),
-    }).map((session) => {
+    let editor: DocumentEditor | undefined;
+    const openIt = () => {
+      editor = provided.get(documentId);
+      return openDocumentSession(documentId, {
+        ...sessionOptions,
+        scratchpad,
+        ...(editor ? { editor } : {}),
+      });
+    };
+    // A document being written from outside is read once that is done.
+    const gate = gates.get(documentId);
+    const load = (
+      gate ? ResultAsync.fromSafePromise(gate).andThen(openIt) : openIt()
+    ).map((session) => {
       // Taken: a later session of the document loads what this one saves.
       if (session.editor === editor) provided.delete(documentId);
       // Includes edits outside the page, such as a rename from the sidebar.
@@ -469,6 +553,103 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     );
 
   const tracked = new Set<UnsavedWork>();
+
+  /** One attempt at a write from outside, with `documents` held for it. */
+  const writeHeld = async <T, E>(
+    { ready, write }: OutsideRequest<T, E>,
+    documents: ReadonlySet<string>,
+  ): Promise<Result<T, E | Unheld | OutsideError>> => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    for (const id of documents) gates.set(id, gate);
+    const taken: {
+      readonly session: DocumentSession;
+      readonly lease: Lease;
+      readonly hold: SessionHold;
+    }[] = [];
+    try {
+      // One that is loading may have read the document as it was.
+      await Promise.all([...documents].map((id) => loading.get(id)));
+      const message = ready?.(documents) ?? null;
+      if (message !== null) return err({ kind: "blocked", message });
+      const refusals = await Promise.all(
+        [...documents].map(async (documentId) => {
+          const session = sessions.get(documentId);
+          if (session === undefined) return null;
+          const lease = takeLease(documentId);
+          const hold = await session.hold();
+          if (hold.isOk()) {
+            taken.push({ session, lease, hold: hold.value });
+            return null;
+          }
+          releaseOnceSaved(session, lease);
+          return hold.error.kind === "closed"
+            ? null
+            : { documentId, refusal: hold.error };
+        }),
+      );
+      const refused = refusals.find((refusal) => refusal !== null);
+      if (refused) return err({ kind: "held_open", ...refused });
+      const result = await write(documents);
+      if (result.isErr()) return err(result.error);
+      const { value, written } = result.value;
+      for (const documentId of written.closed) {
+        taken.find((t) => t.session.documentId === documentId)?.hold.discard();
+        sessions.delete(documentId);
+        tabHolds.get(documentId)?.lease.release();
+        tabHolds.delete(documentId);
+        setTabs(closeTabInPanes(tabs.get(), documentId));
+      }
+      syncLoaded();
+      const shown = new Set<string>();
+      for (const { session, hold } of taken) {
+        const { documentId } = session;
+        shown.add(documentId);
+        hold.show({
+          document: written.documents.find((d) => d.id === documentId) ?? null,
+          annotations: written.annotations.filter(
+            (record) => record.documentId === documentId,
+          ),
+          removed: written.removedAnnotations,
+        });
+      }
+      for (const document of written.documents)
+        if (!shown.has(document.id)) sessionOptions.onSaved(document);
+      return ok(value);
+    } finally {
+      for (const { session, lease, hold } of taken) {
+        hold.release();
+        releaseOnceSaved(session, lease);
+      }
+      for (const id of documents) if (gates.get(id) === gate) gates.delete(id);
+      open();
+    }
+  };
+
+  let outsideWrites: Promise<unknown> = Promise.resolve();
+  const writeOutside = <T, E>(
+    request: OutsideRequest<T, E>,
+  ): ResultAsync<T, E | OutsideError> => {
+    const work = async (): Promise<Result<T, E | OutsideError>> => {
+      const documents = new Set(request.documents);
+      for (;;) {
+        const result = await writeHeld(request, documents);
+        if (result.isOk()) return ok(result.value);
+        const { error } = result;
+        if (!isUnheld(error)) return err(error);
+        const known = documents.size;
+        for (const id of error.documents) documents.add(id);
+        if (documents.size === known)
+          throw new Error("A write asked for documents that were held.");
+      }
+    };
+    // One at a time: two could each hold what the other needs.
+    const running = outsideWrites.then(work, work);
+    outsideWrites = running;
+    return new ResultAsync(running);
+  };
 
   const commands: WorkspaceCommands = {
     createDocument(input = {}) {
@@ -651,6 +832,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         if (provided.get(documentId) === editor) provided.delete(documentId);
       };
     },
+    writeOutside,
     refreshDocuments: () =>
       connection
         .run((storage) => storage.documents.list())
