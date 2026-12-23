@@ -805,6 +805,33 @@ test("create a character and a motivation from planning, then file the Wiki entr
   expect(after.drives).toEqual(before.drives);
 });
 
+test("a folder in a folder has its icon, whether or not it holds anything", async () => {
+  const { view, services } = await renderWorld();
+  await showHalf(view, "World");
+  for (const [id, parentId] of [
+    ["Court", null],
+    ["Guard", "Court"],
+    ["Watch", "Guard"],
+  ] as const)
+    await act(async () => {
+      (
+        await services.bible.execute({
+          type: "addFolder",
+          id,
+          name: id,
+          parentId,
+        })
+      )._unsafeUnwrap();
+    });
+  await until(() => railLines(view, "World").includes("    Watch"));
+  for (const name of ["Guard", "Watch"])
+    expect(
+      railRow(view, name).querySelector(".rail-icon.lucide-folder"),
+    ).not.toBeNull();
+  await foldRow(view, "Guard");
+  expect(railLines(view, "World")).toContain("  Guard +");
+});
+
 test("World home replaces the report preview and Back returns to it", async () => {
   const { view, router } = await renderWorld();
   await click(placeRow(view, "Scene order"));

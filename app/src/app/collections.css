@@ -236,7 +236,11 @@
 
 /* The nightscape, as wide as the page and gone before the words begin. */
 .home-sky {
+  /* It stops widening where it stops growing, or the castle would reach the
+     title. */
+  max-width: 2150px;
   height: clamp(288px, 26cqw, 560px);
+  margin-inline: auto;
   background: url("./nightscape.svg") center 22% / cover no-repeat;
   mask-image: linear-gradient(#000 40%, transparent 96%);
 }

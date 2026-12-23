@@ -426,16 +426,14 @@ export function RailTree({
               }}
               {...(edited || workspace.readOnly ? {} : drag?.(row, index))}
             >
-              {!row.heading && target?.kind === "folder" && chevron
-                ? chevron
-                : Icon && (
-                    <Icon
-                      size={16}
-                      className="rail-icon"
-                      style={row.kind && { color: kindHue(row.kind) }}
-                      aria-hidden="true"
-                    />
-                  )}
+              {Icon && (
+                <Icon
+                  size={16}
+                  className="rail-icon"
+                  style={row.kind && { color: kindHue(row.kind) }}
+                  aria-hidden="true"
+                />
+              )}
               {edited ? (
                 <InlineRename
                   name={row.name}
@@ -475,7 +473,7 @@ export function RailTree({
                   <span className="rail-title">{row.label}</span>
                 </Link>
               )}
-              {!edited && row.heading && chevron}
+              {!edited && chevron}
               {!edited && fold && !fold.open && row.count ? (
                 <span className="rail-count" aria-hidden="true">
                   {row.count}

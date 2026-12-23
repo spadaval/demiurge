@@ -209,8 +209,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   color: var(--brass);
 }
 
-/* It takes the icon's place, so names stay on one edge; the rest of it is
-   there to press. */
+/* After the name. Its room beyond the arrow is there to press. */
 .rail-fold {
   display: grid;
   flex: none;
@@ -347,7 +346,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   margin-top: 0;
 }
 
-.rail-row[data-heading] > .rail-link {
+.rail-row:is([data-heading], [aria-expanded]) > .rail-link {
   flex: 0 1 auto;
 }
 
@@ -391,7 +390,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 }
 
 /* Folding is there when it is wanted, and always while something is folded. */
-:is(.rail-row[data-heading], .rail-heading) .sidebar-chevron {
+:is(.rail-row, .rail-heading) .sidebar-chevron {
   opacity: 0;
 }
 
@@ -399,8 +398,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   transform: rotate(90deg);
 }
 
-:is(.rail-row[data-heading], .rail-heading):is(:hover, :focus-within)
-  .sidebar-chevron,
+:is(.rail-row, .rail-heading):is(:hover, :focus-within) .sidebar-chevron,
 .rail-row[aria-expanded="false"] .sidebar-chevron,
 .rail-heading button[aria-expanded="false"] .sidebar-chevron {
   opacity: 1;
@@ -518,11 +516,11 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
     padding: 0 12px;
   }
 
-  .rail-row[data-heading] > .rail-fold {
+  .rail-row > .rail-fold {
     width: 44px;
   }
 
-  :is(.rail-row[data-heading], .rail-heading) .sidebar-chevron {
+  :is(.rail-row, .rail-heading) .sidebar-chevron {
     opacity: 1;
   }
 
