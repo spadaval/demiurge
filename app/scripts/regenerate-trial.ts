@@ -287,16 +287,16 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       requests.length,
     );
 
-    // Accepted, the others are in Outline.
+    // Accepted, the others are under Earlier versions.
     await enter("Accept");
     await page.until(`${SEGMENT} === null`, "plain text");
     await page.until(
-      `document.body.textContent.includes("The other 2 versions are under Alternatives in Outline.")`,
-      "where the others are",
+      `${button("Earlier versions")} !== undefined && ${button("Earlier versions")} !== null`,
+      "a way to the others",
     );
     await saveShot(page, process.argv[2], `regenerate-${width}-accepted`);
-    await tap(button("Outline"));
-    await inView(`document.querySelector(".passages-branch")`);
+    await tap(button("Earlier versions"));
+    await inView(`document.querySelector(".earlier-passage")`);
     expect(
       "the panel should fit",
       (await page.evaluate(
@@ -305,7 +305,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     await saveShot(page, process.argv[2], `regenerate-${width}-panel`);
     await tap(
-      `document.querySelector('.passages-versions [data-active="false"] .button')`,
+      `document.querySelector('.earlier-list [data-active="false"] .button')`,
     );
     await shows(FIRST + MINE, "Version 1 of 3");
     return problems;
