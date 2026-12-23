@@ -46,6 +46,7 @@ Two devices that both changed a world while apart end up with one world that hol
 - [ ] When both devices replied in a discussion the topic has no agent session (`session: null, answered: 0`) and a waiting question has `run: 1`. `take` in `app/src/talk` handles that, and an answer already on its way that no longer matches is not written into the topic.
 - [ ] A restore leaves conflict records alone.
 - [ ] After any change to the rule in `app/src/sync/combine/`, `bun scripts/combine-trial.ts` is run again, and the report gives its seeds and steps.
+- [ ] The random run fails when a dismissed conflict comes back. Today only two named tests in `sync.test.ts` catch it: with `unmoved` in `conflicts.ts` put back as it was, seed 766 at 80 steps still passes (second review of worldcrafter-dpeh's fixes).
 
 ## Scope
 
