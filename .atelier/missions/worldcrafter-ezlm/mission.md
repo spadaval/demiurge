@@ -92,3 +92,7 @@ Ask Sumeet before creating or changing anything in the Cloudflare account, using
 - 1-sj3r.6: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
 - 1-sj3r.7: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
 - 1-sj3r.8: fixed in d8eb3aa76e2e08b69e49a6e323d5925c2163ec52
+
+## Authorization
+
+- Go-ahead from Sumeet for the plan at 2ad07cff5bb4c6efc3816f93778b1e67c158c933, relayed by b559b704-a472-454b-a6a6-832ffec633d0, 2026-12-23T05:37:00.998Z: yes, write the sync plan with IndexedDB and D1. Get it reviewed, then spin up a thread to implement it.
