@@ -44,3 +44,7 @@ The 400 was `DEFAULT_SAMPLER` in `app/src/generate/profile.ts`, with a second fa
 What a limit used to hide: a model that never stops now runs until its server's own limit or Stop. Some servers apply their own default when a request names none; I found nothing saying what Featherless does.
 
 I also fixed a test that broke others. `anchored-talk.app.test.tsx` assigned `window.innerWidth`, after which `setViewport` no longer worked, so "Discussions keeps mixed lists ... at 860px" failed on `master` too when both files ran in the same process in that order.
+
+### Responses
+
+- 1-ex9p.1: fixed in 0953d4cbbfbe7d5ba4de2328728dcd0b36d0ddbd
