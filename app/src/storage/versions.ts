@@ -58,6 +58,9 @@ export interface NamedMoment {
   readonly updatedAt: number;
 }
 
+/** A moment to name. When it was is read from its entry. */
+export type NewMoment = Omit<NamedMoment, "at" | "updatedAt">;
+
 /** What the world had before recording began, which is no longer kept. */
 export interface DroppedVersions {
   /** The names of versions the log never met. */
@@ -103,7 +106,7 @@ export interface VersionStore {
     },
   ): ResultAsync<void, StorageError>;
   /** Names a moment, or names it again. */
-  name(moment: Omit<NamedMoment, "updatedAt">): ResultAsync<void, StorageError>;
+  name(moment: NewMoment): ResultAsync<void, StorageError>;
   unname(id: string): ResultAsync<void, StorageError>;
   /** The writer has read what `VersionList.dropped` says. */
   dismissDropped(): ResultAsync<void, StorageError>;

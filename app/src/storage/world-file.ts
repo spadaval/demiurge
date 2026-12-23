@@ -40,6 +40,23 @@ import {
 } from "../story/scratchpad-id";
 import { validTrashRecord } from "../story/trash-record";
 import {
+  arrayOf,
+  type Check,
+  type Checker,
+  checkKeys,
+  expect,
+  invalid,
+  isRecord,
+  join,
+  json,
+  nullableString,
+  shape,
+  string,
+  time,
+  type WorldFileError,
+} from "./file-checks";
+import { checkHistory } from "./history-file";
+import {
   type AnnotationRecord,
   COLLECTION_NAMES,
   type CollectionName,
@@ -62,6 +79,7 @@ import {
   type WorldEntry,
   type WorldRecords,
 } from "./types";
+import type { WorldHistory } from "./versions";
 
 export const WORLD_FILE_FORMAT = "demiurge-world";
 /**
@@ -72,10 +90,13 @@ export const WORLD_FILE_FORMAT = "demiurge-world";
  * readers would expose at ordinary document links. 6: v2 discussion scopes.
  * 7: adds `treeRecords`, only in a world that has some. Older readers refuse
  * a collection they don't know even when it is empty, so a file of version 3
- * to 6 leaves the key out. Write the lowest version these records require.
+ * to 6 leaves the key out. 8: adds `history`, the change log of every version
+ * (`history-file.ts`), beside records in the shape of version 7. Write the
+ * lowest version the file requires.
  */
-export const WORLD_FILE_VERSION = 7;
-export function worldFileVersion(records: WorldRecords) {
+export const WORLD_FILE_VERSION = 8;
+export function worldFileVersion(records: WorldRecords, history = false) {
+  if (history) return WORLD_FILE_VERSION;
   if (records.treeRecords.length > 0) return 7;
   if (
     [...records.agentRecords, ...records.talkRecords].some((r) =>
@@ -102,6 +123,7 @@ const VERSION_COLLECTIONS: Record<number, readonly CollectionName[]> = {
   5: VERSION_3,
   6: VERSION_3,
   7: COLLECTION_NAMES,
+  8: COLLECTION_NAMES,
 };
 
 /** The collections a file of `version` holds; undefined if this build can't read it. */
@@ -110,12 +132,7 @@ export const worldFileCollections = (
 ): readonly CollectionName[] | undefined =>
   typeof version === "number" ? VERSION_COLLECTIONS[version] : undefined;
 
-/** A world file that can't be read: `path` locates the problem, e.g. `records.documents[2].title`. */
-export type WorldFileError =
-  | { readonly kind: "invalid_world_file"; path: string; reason: string }
-  /** A newer (or unknown) file format version than this build reads. */
-  | { readonly kind: "unsupported_world_version"; version: unknown };
-
+export type { WorldFileError };
 export type WorldImportError =
   | WorldFileError
   /**
@@ -124,16 +141,41 @@ export type WorldImportError =
    */
   | RestoreError;
 
-/** Every record of the world in `storage`, as world-file JSON. */
+/** A world as a file holds it. */
+export interface WorldFileContents {
+  readonly records: WorldRecords;
+  /** Null for a file made without it, or by a build before there was any. */
+  readonly history: WorldHistory | null;
+}
+
+/**
+ * Every record of the world in `storage`, as world-file JSON; with `history`,
+ * its change log too, which can hold text the writer has deleted.
+ */
 export function exportWorld(
   storage: StorageAdapter,
+  options: { readonly history?: boolean } = {},
 ): ResultAsync<string, StorageError> {
-  return storage.dump().map(serializeWorldFile);
+  return options.history
+    ? storage.versions
+        .archive()
+        .map(({ records, history }) => serializeWorldFile(records, history))
+    : storage.dump().map((records) => serializeWorldFile(records));
 }
 
 /** `records` as world-file JSON. */
-export function serializeWorldFile(records: WorldRecords): string {
+export function serializeWorldFile(
+  records: WorldRecords,
+  history: WorldHistory | null = null,
+): string {
   const { treeRecords, ...rest } = records;
+  if (history !== null)
+    return JSON.stringify({
+      format: WORLD_FILE_FORMAT,
+      version: WORLD_FILE_VERSION,
+      records: { ...rest, treeRecords },
+      history,
+    });
   return JSON.stringify({
     format: WORLD_FILE_FORMAT,
     version: worldFileVersion(records),
@@ -167,13 +209,14 @@ export function importWorld(
   text: string,
   options: ImportOptions = {},
 ): ResultAsync<WorldRecords, WorldImportError> {
-  const parsed = parseWorldFile(text);
+  const parsed = readWorldFile(text);
   if (parsed.isErr()) return errAsync(parsed.error);
-  const records = parsed.value;
+  const { records, history } = parsed.value;
   return storage
     .restore(
       records,
       {
+        ...(history ? { history } : {}),
         ...(options.replaceableStory
           ? { replaceableStory: options.replaceableStory }
           : {}),
@@ -183,10 +226,16 @@ export function importWorld(
     .map(() => records);
 }
 
-/** Reads and checks world-file JSON. */
-export function parseWorldFile(
+/** The records of a world file, checked. */
+export const parseWorldFile = (
   text: string,
-): Result<WorldRecords, WorldFileError> {
+): Result<WorldRecords, WorldFileError> =>
+  readWorldFile(text).map(({ records }) => records);
+
+/** Reads and checks world-file JSON. */
+export function readWorldFile(
+  text: string,
+): Result<WorldFileContents, WorldFileError> {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -204,7 +253,12 @@ export function parseWorldFile(
   if (names === undefined) {
     return err({ kind: "unsupported_world_version", version: value.version });
   }
-  const keys = checkKeys(value, ["format", "version", "records"], "");
+  const recorded = value.version === WORLD_FILE_VERSION;
+  const keys = checkKeys(
+    value,
+    ["format", "version", "records", ...(recorded ? ["history"] : [])],
+    "",
+  );
   if (keys.isErr()) return err(keys.error);
   const records = checkRecords(value.records, names);
   if (records.isOk()) {
@@ -219,64 +273,18 @@ export function parseWorldFile(
             : "New discussion scopes require world file version 6",
       );
   }
-  return records;
+  return records.andThen((records) =>
+    recorded
+      ? checkHistory(value.history, "history").map((history) => ({
+          records,
+          history,
+        }))
+      : ok({ records, history: null }),
+  );
 }
 
 // ------------------------------------------------------------------ checks
 
-type Check<T> = Result<T, WorldFileError>;
-
-const invalid = (path: string, reason: string): Check<never> =>
-  err({ kind: "invalid_world_file", path, reason });
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Refuses properties outside `allowed`, so imported records keep storage's shape. */
-function checkKeys(
-  value: Record<string, unknown>,
-  allowed: readonly string[],
-  path: string,
-  optional: readonly string[] = [],
-): Check<void> {
-  for (const key of allowed) {
-    if (!optional.includes(key) && !(key in value))
-      return invalid(join(path, key), "missing");
-  }
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) {
-      return invalid(join(path, key), "not a field of this record");
-    }
-  }
-  return ok(undefined);
-}
-
-const join = (path: string, key: string) =>
-  path === "" ? key : `${path}.${key}`;
-
-/** Checks one value; `path` locates it in the file. */
-type Checker<T = unknown> = (value: unknown, path: string) => Check<T>;
-
-/** A record's fields by name, each with a check of its value. */
-type Fields = Record<string, Checker>;
-
-const expect =
-  (test: (value: unknown) => boolean, reason: string): Checker =>
-  (value, path) =>
-    test(value) ? ok(value) : invalid(path, reason);
-
-const string = expect((v) => typeof v === "string", "expected a string");
-const nullableString = expect(
-  (v) => v === null || typeof v === "string",
-  "expected a string or null",
-);
-const time = expect(
-  (v) => typeof v === "number" && Number.isFinite(v),
-  "expected a finite number",
-);
-/** Any JSON value: the file was parsed from JSON, so everything is one. */
-const json: Checker = (value) => ok(value);
 const snapshotId = expect(
   (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
   "expected a positive integer",
@@ -291,34 +299,6 @@ const snapshotReason = expect(
   (v) => SNAPSHOT_REASONS.some((reason) => reason === v),
   `expected one of ${SNAPSHOT_REASONS.join(", ")}`,
 );
-
-/** A record with exactly `fields`, each passing its check. */
-const shape =
-  <T>(fields: Fields, optional: readonly string[] = []): Checker<T> =>
-  (value, path) => {
-    if (!isRecord(value)) return invalid(path, "expected an object");
-    const keys = checkKeys(value, Object.keys(fields), path, optional);
-    if (keys.isErr()) return err(keys.error);
-    for (const [name, check] of Object.entries(fields)) {
-      const checked = check(value[name], join(path, name));
-      if (checked.isErr()) return err(checked.error);
-    }
-    // Every field was checked above and no other field is present.
-    return ok(value as T);
-  };
-
-const arrayOf =
-  <T>(item: Checker<T>): Checker<T[]> =>
-  (value, path) => {
-    if (!Array.isArray(value)) return invalid(path, "expected an array");
-    const items: T[] = [];
-    for (const [i, entry] of value.entries()) {
-      const checked = item(entry, `${path}[${i}]`);
-      if (checked.isErr()) return err(checked.error);
-      items.push(checked.value);
-    }
-    return ok(items);
-  };
 
 const chapter = shape<OutlineChapter>({
   id: string,

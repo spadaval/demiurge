@@ -55,6 +55,7 @@ import {
   MAIN,
   MOVED_SINCE,
   type NamedMoment,
+  type NewMoment,
   NO_MOMENT,
   NO_VERSION,
   type VersionList,
@@ -285,7 +286,7 @@ export const changeVersion =
   };
 
 export const nameMoment =
-  (moment: Omit<NamedMoment, "updatedAt">): Run<void> =>
+  (moment: NewMoment): Run<void> =>
   (tx, abort) => {
     const meta = tx.objectStore(META);
     const log = meta.get("log");

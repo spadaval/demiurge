@@ -30,6 +30,7 @@ import {
   MAIN,
   mainVersion,
   type NamedMoment,
+  type NewMoment,
   NO_MOMENT,
   NO_VERSION,
   ONE_VERSION,
@@ -252,7 +253,7 @@ export function createMemoryHistory() {
     one(): never {
       throw new VersionProblem(ONE_VERSION);
     },
-    name(moment: Omit<NamedMoment, "updatedAt">): void {
+    name(moment: NewMoment): void {
       const entry = entries[moment.seq - 1];
       if (entry?.change !== moment.change || !met(moment.version))
         throw new VersionProblem(NO_MOMENT);
