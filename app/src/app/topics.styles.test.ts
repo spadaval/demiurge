@@ -213,6 +213,6 @@ test("page counts wrap within a narrow pane and keep touch targets", () => {
     "anywhere",
   );
   expect(css).toMatch(
-    /\.writing-count > summary::after,[^{]*\{[^}]*\sheight: 44px;/,
+    /\.writing-count > summary::after[^{]*\{[^}]*\sheight: 44px;/,
   );
 });

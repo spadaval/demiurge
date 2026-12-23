@@ -115,6 +115,14 @@ const SIDEBAR = `if (!visible(document.querySelector(".rail")) || getComputedSty
 /** Opens the menu of the first sidebar row whose key starts this way. */
 const menuOn = (key: string) => `await menuOn(${JSON.stringify(key)});`;
 
+/** Presses a key where focus is. */
+const key = (name: string) =>
+  `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }));`;
+const ENTER = `${key("Enter")} await wait(400);`;
+
+/** From here on the browser has no room for another write. */
+const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };`;
+
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
   { name: "scene", at: "/" },
@@ -533,6 +541,27 @@ const SHOTS: readonly Shot[] = [
       menuOn("chapter:") +
       press("Delete chapter…") +
       press("Delete chapter"),
+  },
+  {
+    name: "moved",
+    at: "/",
+    act:
+      SIDEBAR +
+      menuOn("scene:") +
+      press("Move to chapter") +
+      `[...document.querySelectorAll("[role^=menuitem]")].find((i) => i.textContent.trim() === "Chapter IV").click(); await wait(500);`,
+  },
+  {
+    name: "rename-refused",
+    at: "/overview",
+    empty: true,
+    act: `${SIDEBAR} ${press("New in Manuscript")} ${press("New chapter")} await wait(500); ${REFUSE} await typeIn(".rail .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+  },
+  {
+    name: "row-refused",
+    at: "/overview",
+    empty: true,
+    act: `${SIDEBAR} ${press("New in Manuscript")} ${press("New book")} await wait(500); ${ENTER} await wait(300); ${menuOn("book:")} ${press("New chapter")} await wait(500); ${ENTER} document.querySelector('[data-row^="book:"] a').click(); await wait(500); document.querySelector('.object-row a').focus(); ${key("F2")} await wait(200); ${REFUSE} await typeIn(".object-row .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
   },
   {
     name: "sidebar-world",

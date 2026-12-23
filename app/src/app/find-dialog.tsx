@@ -499,20 +499,22 @@ function FindDialog({
                 </button>
               </nav>
             )}
-          <button
-            type="button"
-            className="button button-ghost button-small"
-            aria-label="Open beside"
-            disabled={busy}
-            onClick={() => {
-              if (active) void activate(active, true);
-            }}
-          >
-            Open beside
-            <span className="find-keys" aria-hidden="true">
-              {keys("⌘↵", "Ctrl+↵")}
-            </span>
-          </button>
+          {beside?.side && (
+            <button
+              type="button"
+              className="button button-ghost button-small"
+              aria-label="Open to the side"
+              disabled={busy}
+              onClick={() => {
+                if (active) void activate(active, true);
+              }}
+            >
+              Open to the side
+              <span className="find-keys" aria-hidden="true">
+                {keys("⌘↵", "Ctrl+↵")}
+              </span>
+            </button>
+          )}
         </footer>
       )}
     </dialog>

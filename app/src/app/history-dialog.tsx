@@ -114,6 +114,23 @@ export default function HistoryDialog({
     if (panel) panel.scrollTop = 0;
     if (form) panel?.querySelector("input")?.focus();
   }, [busy, form, confirm, comparison]);
+  // The form that had the focus closes once its work is done.
+  const hadForm = useRef(false);
+  useEffect(() => {
+    if (busy) return;
+    if (
+      hadForm.current &&
+      !form &&
+      !confirm &&
+      !modal.current?.contains(
+        document.activeElement?.closest("button, input, textarea, a") ?? null,
+      )
+    )
+      modal.current
+        ?.querySelector<HTMLElement>(".history-summary button")
+        ?.focus();
+    hadForm.current = form !== null;
+  }, [busy, form, confirm]);
   const task = useRef(false);
   const dismiss = useRef(close);
   dismiss.current = close;

@@ -328,8 +328,14 @@ test("generate next: see and edit the request, stream, accept", async () => {
   expect(prose.indexOf(plate as HTMLElement)).toBe(3);
 
   // Accept: plain paragraphs, no plate.
+  button("Accept", "section[data-ai-segment]")?.focus();
   await click(button("Accept", "section[data-ai-segment]"));
   await until(() => plates().length === 0, "the plate to go");
+  // Writing goes on from its last word.
+  expect(document.activeElement).toBe(query(".prose"));
+  const caret = services.workspace.session("doc1")?.editor.selection;
+  expect(caret?.anchor).toEqual({ path: [4, 0], offset: 31 });
+  expect(caret?.focus).toEqual(caret?.anchor);
   const paragraphs = [...(query(".prose")?.querySelectorAll("p") ?? [])].map(
     (p) => p.textContent,
   );

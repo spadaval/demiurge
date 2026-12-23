@@ -2,7 +2,7 @@
  * Talk as the backstage of a page (DESIGN.md, Talk pages): "Discuss" in a
  * document sheet's head row, opening the subject's Talk page beside it;
  * the toolbar over words selected in the prose; and a
- * record's open topics with "Discuss this record" on its detail in the
+ * record's open topics with "Discuss" on its detail in the
  * World inspector. A topic started from any of them takes its target's
  * scope: the one already drafted about it, or a new in-memory composer (`AppTalk.anchor`).
  */
@@ -37,6 +37,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { isSheetTab } from "~/workspace/tabs";
 import { useOpenBeside } from "./beside";
 import { useServices, useStore } from "./hooks";
+import { keys } from "./menu";
 import { containerOfTab, talkTab, topicTab, worldTabAt } from "./tab-routes";
 import { updateWriting, writingSlot } from "./writing-work";
 
@@ -162,7 +163,7 @@ export function TalkAction({ tab }: { tab: string | null }) {
     <button
       type="button"
       className="button button-ghost button-small talk-action"
-      title="Discuss this page beside it (⌘-click: in this pane)"
+      title={`Discuss to the side (${keys("⌘", "Ctrl")}-click: in this pane)`}
       onClick={(event) => show(event.metaKey || event.ctrlKey)}
     >
       <MessageSquare size={16} aria-hidden="true" />
@@ -319,6 +320,7 @@ export function SelectionToolbar({
           {scene !== undefined &&
             !talk.readOnly &&
             action("Discuss", MessageSquare, (same) => {
+              setTaken(passage);
               talk.anchor({ kind: "passage", scene, documentId, ...passage });
               openBeside(talkTab(`scene:${scene}`), same);
             })}

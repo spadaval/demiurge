@@ -152,15 +152,6 @@ input.title-field:focus-visible {
   color: var(--ink-3);
 }
 
-.scene-check-link {
-  text-decoration: none;
-  color: var(--ink-3);
-}
-
-.scene-check-link:hover {
-  color: var(--ink);
-}
-
 .save-problem {
   margin: 8px 0 0;
   padding: 8px 12px;
@@ -425,6 +416,11 @@ input.title-field:focus-visible {
   z-index: 2;
   align-self: start;
   height: 0;
+}
+
+/* On the first line the toolbar covers the line above the prose. */
+.inline-generate-anchor:has(> .selection-toolbar) {
+  z-index: 4;
 }
 
 /* In the gap below the caret's paragraph. */
@@ -1512,14 +1508,12 @@ div.writing-quote {
 
 @media (any-pointer: coarse) {
   /* The line keeps its height; a finger's 44px reach past it. */
-  .writing-count > summary,
-  .scene-check-link {
+  .writing-count > summary {
     position: relative;
     min-height: 0;
   }
 
-  .writing-count > summary::after,
-  .scene-check-link::after {
+  .writing-count > summary::after {
     content: "";
     position: absolute;
     inset: 50% 0 auto;

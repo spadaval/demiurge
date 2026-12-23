@@ -13,11 +13,11 @@ import {
 import type { RunOptions } from "~/agent/runner";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import { createStore } from "~/workspace/store";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import type { createReviewWork } from "./work-guards";
 
 export function reviewProblem(error: ProposalError): string {
-  return "message" in error ? error.message : describeStorageError(error);
+  return describeRefusal(error);
 }
 export type ReviewState = {
   proposal: Proposal | null;

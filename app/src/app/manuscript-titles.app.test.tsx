@@ -354,8 +354,11 @@ async function fixture(
   const save = async (wait = true) => {
     await act(async () => {
       if (kind === "scene") {
+        // Enter, not leaving it: that is what asks again after a refusal.
         input().focus();
-        input().blur();
+        input().dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
       } else button(view, `Save ${kind} title`).click();
     });
     await settle();
@@ -824,7 +827,9 @@ for (const adapter of ["memory", "indexeddb"] as const) {
           const recovered = renameField(f);
           assert(recovered);
           expect(recovered.value).toBe("Settles while away");
-          expect(recovered.title).toContain("refused");
+          expect(
+            f.view.querySelector(".rename-problem")?.textContent,
+          ).toContain("Not renamed.");
           await f.download();
           expect(f.urls).toHaveLength(0);
           f.refuse(false);

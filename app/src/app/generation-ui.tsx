@@ -24,6 +24,7 @@ import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
 import { describeReadOnly } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
+import { backToProse } from "./prose-focus";
 
 /**
  * What the writer can do to generate in a document, and why not, if they
@@ -250,6 +251,19 @@ export function SegmentActions({
 }) {
   const { generation, workspace } = useServices();
   const active = useStore(generation.active(documentId));
+  /** The controls go with the segment: carry on after its last word. */
+  const accept = async () => {
+    const editor = workspace.session(documentId)?.editor;
+    const index =
+      editor?.children.findIndex(
+        (block) => ElementApi.isElement(block) && block.id === id,
+      ) ?? -1;
+    const made = editor?.children[index];
+    const blocks = ElementApi.isElement(made) ? made.children.length : 0;
+    await generation.accept(documentId, id);
+    if (!editor || editor.children[index] === made) return;
+    backToProse(editor, editor.api.end([index + blocks - 1]));
+  };
   return (
     <SegmentControls
       disabledReason={
@@ -260,7 +274,7 @@ export function SegmentActions({
       status={status}
       // One generation at a time: the others wait for it.
       disabled={active !== null || workspace.readOnly}
-      onAccept={() => void generation.accept(documentId, id)}
+      onAccept={() => void accept()}
       onRegenerate={() => void generation.regenerate(documentId, id)}
       onStop={() => void generation.stop(documentId)}
       onShowRequest={() => void generation.showSegmentRequest(documentId, id)}

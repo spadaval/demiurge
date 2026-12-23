@@ -7,6 +7,7 @@
 import { okAsync, type ResultAsync } from "neverthrow";
 import { nanoid } from "platejs";
 import { recordedAs } from "~/storage/origin";
+import { type Arrangement, MOVED_SINCE } from "~/story/arrangement";
 import type { StoryCommand } from "~/story/commands";
 import {
   containersInOrder,
@@ -32,10 +33,11 @@ import {
 } from "~/story/trash";
 import { treeName } from "~/trees/path";
 import { createStore } from "~/workspace/store";
+import { closedSince, type TabPlace } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import { articleRecord } from "./articles";
 import type { Bible } from "./bible";
-import { describeCommandError, describeStorageError } from "./environment";
+import { describeCommandError, describeRefusal } from "./environment";
 import type { Folders } from "./folders";
 import type { Manuscript } from "./manuscript";
 import {
@@ -45,7 +47,6 @@ import {
   lastBook,
   placeContainer,
   placeScene,
-  type SceneHome,
   step,
   type Unit,
 } from "./manuscript-moves";
@@ -106,9 +107,21 @@ export interface ObjectNotice {
 /** A change to what the world holds that can be taken back. */
 export interface Undoable {
   readonly id: string;
+  /** What it happened to, whose row gets focus once it is back. */
+  readonly target: ObjectTarget;
   readonly text: string;
-  /** Whether its toast stands, with its Undo. */
+  /** Whether its toast stands, with its Undo. Only the latest one's does. */
   readonly shown: boolean;
+  /** Changes nothing that is hard to find again, so its toast may leave. */
+  readonly brief: boolean;
+  /** Set while Undo runs. */
+  readonly undoing: boolean;
+  /** Why Undo was refused. */
+  readonly problem: string | null;
+  /** The tabs it closed, which open again with it. */
+  readonly closed: readonly TabPlace[];
+  /** For moves in the manuscript, which one toast sums up while it stands. */
+  readonly moved?: { readonly from: Arrangement; readonly to: Arrangement };
   /** False once it was taken back some other way. */
   readonly still?: () => boolean;
   /** Puts it back; resolves to why it couldn't, or null. */
@@ -146,8 +159,15 @@ export interface ObjectsInput {
   readonly renames: Renames;
 }
 
-const describe = (error: StoryStoreError) =>
-  "message" in error ? error.message : describeStorageError(error);
+/** The row of something in Trash, or that was. */
+const trashed = ({ kind, id }: TrashIdentity): ObjectTarget =>
+  kind === "scene"
+    ? { kind, id }
+    : kind === "document"
+      ? { kind: "draft", id }
+      : { kind: "article", ref: { kind, id } };
+
+const describe = (error: StoryStoreError) => describeRefusal(error);
 
 const listed = (words: readonly string[]) =>
   words.length < 2
@@ -363,21 +383,53 @@ export function createObjects(input: ObjectsInput) {
   };
   /** What can be taken back, the latest last. Nothing else replaces it. */
   const undos = createStore<readonly Undoable[]>([]);
+  /** Those whose change has been read back, so that its end can be told. */
+  const seen = new Set<string>();
+  /** A new one takes over the toast from the one before it. */
   const canUndo = (
-    text: string,
-    undo: Undoable["undo"],
-    options: { shown?: boolean; still?: () => boolean } = {},
-  ) =>
+    entry: Pick<Undoable, "target" | "text" | "undo"> &
+      Partial<Pick<Undoable, "id" | "brief" | "closed" | "still" | "moved">>,
+  ) => {
+    const id = entry.id ?? nanoid();
     undos.set([
-      ...undos.get().slice(1 - KEPT_UNDOS),
+      ...undos
+        .get()
+        .filter((u) => u.id !== id)
+        .slice(1 - KEPT_UNDOS)
+        .map((u) => (u.shown ? { ...u, shown: false } : u)),
       {
-        id: nanoid(),
-        text,
-        shown: options.shown ?? true,
-        ...(options.still ? { still: options.still } : {}),
-        undo,
+        brief: false,
+        closed: [],
+        ...entry,
+        id,
+        shown: true,
+        undoing: false,
+        problem: null,
       },
     ]);
+    settleUndos();
+  };
+  const editUndo = (id: string, change: Partial<Undoable>) =>
+    undos.set(undos.get().map((u) => (u.id === id ? { ...u, ...change } : u)));
+  /**
+   * Drops what was taken back elsewhere, as from Trash or another tab. The
+   * bible is read in turn with its writes, so a new reading always tells.
+   */
+  const settleUndos = (read = false) => {
+    const gone = undos.get().filter((u) => {
+      if (!u.still || u.undoing) return false;
+      if (!u.still()) return read || seen.has(u.id);
+      seen.add(u.id);
+      return false;
+    });
+    if (gone.length === 0) return;
+    undos.set(undos.get().filter((u) => !gone.includes(u)));
+    // Behind what the writer is reading: they are busy somewhere else.
+    for (const { closed } of gone)
+      workspace.commands.restoreTabs(closed, { background: true });
+  };
+  /** The thing an action or its Undo left somewhere, to put focus on. */
+  const landed = createStore<ObjectTarget | null>(null);
   const stored = (target: ObjectTarget) =>
     storedName(target, { story: story(), trees, talk, workspace });
   /** Whether what a name is for has gone; false while that can't be told. */
@@ -412,7 +464,9 @@ export function createObjects(input: ObjectsInput) {
   workspace.documents.subscribe(letGo);
   // One refused after its thing had gone, too.
   input.renames.changed.subscribe(letGo);
-  /** The last move, said aloud: the tree shows it, a screen reader can't. */
+  bible.state.subscribe(() => settleUndos(true));
+  trees.state.subscribe(() => settleUndos());
+  /** What no toast says: a screen reader can't see that something is back. */
   const said = createStore("");
 
   const name = (target: ObjectTarget) =>
@@ -438,7 +492,7 @@ export function createObjects(input: ObjectsInput) {
   /** Applies what `plan` makes of the story now. True when it was saved. */
   const change = (
     plan: (story: Story) => readonly StoryCommand[] | null,
-    done?: string,
+    done: (commands: readonly StoryCommand[]) => void = () => {},
     /** What the change log calls it, when the command says too little. */
     label?: string,
   ): Promise<boolean> =>
@@ -454,32 +508,92 @@ export function createObjects(input: ObjectsInput) {
       );
       if (saved.isErr()) return fail(`Not saved. ${describe(saved.error)}`);
       await bible.refresh();
-      if (done) said.set(done);
-      const [only] = commands;
-      if (done && commands.length === 1 && only?.type === "arrangeManuscript")
-        canUndo(
-          done,
-          () =>
-            inTurn(() =>
-              settled(
-                executeStoryCommand(doing(label ?? only.type), {
-                  type: "arrangeManuscript",
-                  from: only.to,
-                  to: only.from,
-                }),
-              ),
-            ),
-          { shown: false },
-        );
+      done(commands);
       return true;
     });
 
-  const homeName = (home: SceneHome) =>
-    home.chapterId
-      ? name({ kind: "chapter", id: home.chapterId })
-      : home.bookId
-        ? name({ kind: "book", id: home.bookId })
-        : "the manuscript, in no chapter";
+  /** The heading a thing stands under; null outside every one. */
+  const headingOf = (
+    { scenes, chapters }: Arrangement,
+    unit: Unit,
+  ): Unit | null => {
+    const scene =
+      unit.kind === "scene" ? scenes.find((s) => s.id === unit.id) : undefined;
+    if (scene?.chapterId) return { kind: "chapter", id: scene.chapterId };
+    const bookId =
+      scene?.bookId ??
+      (unit.kind === "chapter"
+        ? chapters.find((c) => c.id === unit.id)?.bookId
+        : null);
+    return bookId ? { kind: "book", id: bookId } : null;
+  };
+
+  /**
+   * Moves something in the manuscript. Moving the same thing on while its
+   * toast still stands is one move from where it began, and one Undo.
+   */
+  const arrange = (
+    unit: Unit,
+    plan: (story: Story) => readonly StoryCommand[] | null,
+    direction?: Direction,
+  ) =>
+    change(
+      plan,
+      ([command]) => {
+        if (command?.type !== "arrangeManuscript") return;
+        const last = undos.get().at(-1);
+        const same = (a: Arrangement, b: Arrangement) =>
+          JSON.stringify(a) === JSON.stringify(b);
+        const goesOn =
+          last?.moved &&
+          last.shown &&
+          !last.undoing &&
+          objectKey(last.target) === objectKey(unit) &&
+          same(last.moved.to, command.from);
+        const from = goesOn && last.moved ? last.moved.from : command.from;
+        const { to } = command;
+        landed.set({ ...unit });
+        if (goesOn && same(from, to)) {
+          undos.set(undos.get().filter((u) => u !== last));
+          said.set(`${quoted(name(unit))} is back where it was.`);
+          return;
+        }
+        const heading = headingOf(to, unit);
+        const left = headingOf(from, unit);
+        const where =
+          heading?.id === left?.id
+            ? direction
+              ? ` ${direction}`
+              : ""
+            : heading
+              ? ` to ${name(heading)}`
+              : left
+                ? ` out of ${name(left)}`
+                : "";
+        canUndo({
+          ...(goesOn ? { id: last.id } : {}),
+          target: unit,
+          text: `Moved ${quoted(name(unit))}${where}.`,
+          brief: true,
+          moved: { from, to },
+          undo: () =>
+            inTurn(() =>
+              settled(
+                executeStoryCommand(doing(MOVE_LABELS[unit.kind]), {
+                  type: "arrangeManuscript",
+                  from: to,
+                  to: from,
+                }),
+              ),
+            ).then((refused) =>
+              refused === MOVED_SINCE
+                ? "The manuscript has changed since."
+                : refused,
+            ),
+        });
+      },
+      MOVE_LABELS[unit.kind],
+    );
 
   /** Closes a removed thing's page wherever it is open. */
   const closeTabs = async (tab: string) => {
@@ -492,19 +606,32 @@ export function createObjects(input: ObjectsInput) {
     remember: (before: Story) => T | undefined,
     undo: (was: T) => Promise<string | null>,
     text: string,
-    tab: string,
+    target: ObjectTarget & { kind: "book" | "chapter" | "folder" },
   ) =>
     inTurn(async () => {
+      const tab =
+        target.kind === "folder"
+          ? folderTab(target.id)
+          : containerTab(target.kind, target.id);
       const removed = await bible.edits.track(
         executeStoryCommand(doing(command.type), command),
       );
       if (removed.isErr())
         return fail(`Not deleted. ${describe(removed.error)}`);
       const was = remember(removed.value.before);
+      const tabs = workspace.tabs.get();
       await closeTabs(tab);
+      const closed = closedSince(tabs, workspace.tabs.get(), [tab]);
       await bible.refresh();
       if (was === undefined) notice.set({ text });
-      else canUndo(text, () => inTurn(() => undo(was)));
+      else
+        canUndo({
+          target,
+          text,
+          closed,
+          still: () => gone(target) || story() === null,
+          undo: () => inTurn(() => undo(was)),
+        });
       return true;
     });
 
@@ -538,7 +665,7 @@ export function createObjects(input: ObjectsInput) {
         return null;
       },
       `Deleted ${quoted(title)}.`,
-      containerTab(kind, id),
+      { kind, id },
     );
   };
 
@@ -567,7 +694,7 @@ export function createObjects(input: ObjectsInput) {
           ),
         ),
       `Deleted ${quoted(title)}.`,
-      folderTab(id),
+      { kind: "folder", id },
     );
   };
 
@@ -679,24 +806,7 @@ export function createObjects(input: ObjectsInput) {
 
   const moveToTrash = async (target: TrashIdentity, title: string) => {
     const result = await trash.remove(target, title);
-    if (result.ok) {
-      // Trash has a notice of its own; this is for the keyboard.
-      canUndo(
-        `Moved ${quoted(title)} to Trash.`,
-        async () => {
-          const back = await trash.restore(target);
-          return back.ok ? null : back.message;
-        },
-        {
-          shown: false,
-          still: () => {
-            const now = story();
-            return now === null || inTrash(canonicalStory(now), target);
-          },
-        },
-      );
-      return;
-    }
+    if (result.ok) return;
     if (result.problem.blockers.length > 0)
       question.set({
         kind: "blocked",
@@ -706,6 +816,26 @@ export function createObjects(input: ObjectsInput) {
       });
     else fail(`${quoted(title)} was not moved. ${result.problem.message}`);
   };
+
+  // However the writer moved it there, from a menu or the question over it.
+  trash.removed.subscribe(() => {
+    const removed = trash.removed.get();
+    if (!removed) return;
+    const { target, closed } = removed;
+    canUndo({
+      target: trashed(target),
+      text: `Moved ${quoted(removed.name)} to Trash.`,
+      closed,
+      still: () => {
+        const now = story();
+        return now === null || inTrash(canonicalStory(now), target);
+      },
+      undo: async () => {
+        const back = await trash.restore(target);
+        return back.ok ? null : back.message;
+      },
+    });
+  });
 
   /** The command that names a record of the bible; null for other things. */
   const nameCommand = (
@@ -836,46 +966,37 @@ export function createObjects(input: ObjectsInput) {
       return refused;
     },
     undos,
+    landed,
 
     step: (unit: Unit, direction: Direction) =>
-      change(
-        (now) => step(now, unit, direction) ?? [],
-        `Moved ${quoted(name(unit))} ${direction}.`,
-        MOVE_LABELS[unit.kind],
-      ),
+      arrange(unit, (now) => step(now, unit, direction) ?? [], direction),
     placeContainer: (
       unit: Unit & { kind: "book" | "chapter" },
       target: Unit | null,
       drop: Drop,
-    ) =>
-      change(
-        (now) => placeContainer(now, unit, target, drop),
-        `Moved ${quoted(name(unit))}.`,
-        MOVE_LABELS[unit.kind],
-      ),
+    ) => arrange(unit, (now) => placeContainer(now, unit, target, drop)),
     placeScene: (id: string, to: Parameters<typeof placeScene>[2]) =>
-      change(
-        (now) => placeScene(now, id, to),
-        "home" in to
-          ? `Moved ${quoted(name({ kind: "scene", id }))} to ${homeName(to.home)}.`
-          : `Moved ${quoted(name({ kind: "scene", id }))}.`,
-        MOVE_LABELS.scene,
-      ),
+      arrange({ kind: "scene", id }, (now) => placeScene(now, id, to)),
     /** Files a folder or article in a folder, or at the top for null. */
     file: (target: Filed, folderId: string | null) => {
       const was = filedIn(story(), target);
-      return change(
-        () => [filing(target, folderId)],
-        `Moved ${quoted(name(target))} to ${
-          folderId === null
-            ? "the top of World"
-            : name({ kind: "folder", id: folderId })
-        }.`,
-      ).then((saved) => {
-        if (saved && was !== undefined)
-          canUndo(
-            `Moved ${quoted(name(target))}.`,
-            () =>
+      return change(() => [filing(target, folderId)]).then((saved) => {
+        if (saved && was !== undefined) {
+          landed.set({ ...target });
+          canUndo({
+            target,
+            text: `Moved ${quoted(name(target))} to ${
+              folderId === null
+                ? "the top of World"
+                : name({ kind: "folder", id: folderId })
+            }.`,
+            brief: true,
+            // Filed somewhere else since, there is nothing here to undo.
+            still: () => {
+              const now = filedIn(story(), target);
+              return now === undefined || now === folderId;
+            },
+            undo: () =>
               inTurn(() =>
                 settled(
                   executeStoryCommand(
@@ -884,8 +1005,8 @@ export function createObjects(input: ObjectsInput) {
                   ),
                 ),
               ),
-            { shown: false },
-          );
+          });
+        }
         // A move shouldn't make the thing vanish into a folded folder.
         if (saved && folderId !== null)
           sidebar.unfoldTree([treeKey("folder", folderId)]);
@@ -1001,11 +1122,12 @@ export function createObjects(input: ObjectsInput) {
           if (refused !== null)
             fail(`${quoted(title)} was not moved. ${refused}`);
           else
-            canUndo(
-              `Moved ${quoted(title)} to Trash.`,
-              () => trees.restore(target.id),
-              { still: () => gone(target) },
-            );
+            canUndo({
+              target,
+              text: `Moved ${quoted(title)} to Trash.`,
+              undo: () => trees.restore(target.id),
+              still: () => gone(target),
+            });
           return;
         }
         // A discussion is resolved or archived, never removed.
@@ -1016,22 +1138,32 @@ export function createObjects(input: ObjectsInput) {
 
     /** Takes back one change, or the latest that can still be. */
     async undo(id?: string) {
-      const kept = undos.get().filter((u) => u.still?.() ?? true);
+      settleUndos();
       const taken =
-        id === undefined ? kept.at(-1) : kept.find((u) => u.id === id);
-      undos.set(kept.filter((u) => u !== taken));
+        id === undefined
+          ? undos
+              .get()
+              .filter((u) => !u.undoing)
+              .at(-1)
+          : undos.get().find((u) => u.id === id && !u.undoing);
       if (!taken) return;
-      const refused = await taken.undo();
-      if (refused === null) return;
-      fail(`Not undone. ${refused}`);
-      // Its toast is the only way back to it, so it stays.
-      if (taken.shown) undos.set([...undos.get(), taken]);
+      editUndo(taken.id, { undoing: true, problem: null });
+      const problem = await taken.undo();
+      if (problem === null) {
+        undos.set(undos.get().filter((u) => u.id !== taken.id));
+        workspace.commands.restoreTabs(taken.closed);
+        said.set(`Undone: ${taken.text}`);
+        landed.set({ ...taken.target });
+        return;
+      }
+      // Its toast is the only way back to it, so it stays and says why.
+      if (undos.get().some((u) => u.id === taken.id && u.shown))
+        return editUndo(taken.id, { undoing: false, problem });
+      undos.set(undos.get().filter((u) => u.id !== taken.id));
+      fail(`Not undone. ${problem}`);
     },
     /** Puts its toast away. The keyboard's Undo still reaches it. */
-    dismissUndo: (id: string) =>
-      undos.set(
-        undos.get().map((u) => (u.id === id ? { ...u, shown: false } : u)),
-      ),
+    dismissUndo: (id: string) => editUndo(id, { shown: false }),
   };
 }
 

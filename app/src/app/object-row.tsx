@@ -10,13 +10,14 @@ import {
   useMenu,
 } from "./menu";
 import { type ObjectTarget, useObjectMenu } from "./object-menus";
+import { useRow } from "./row";
 import { tabRoute } from "./tab-routes";
 
 type Named = Exclude<ObjectTarget, { kind: "tree" | "topic" }>;
 
 /**
  * One thing in a page's list. Its name opens it; right-click, the Menu key
- * and "⋯" open the menu it has everywhere, and F2 renames it in place.
+ * and "⋯" open the menu it has everywhere, and it answers that menu's keys.
  */
 export function ObjectRow({
   tab,
@@ -66,21 +67,22 @@ export function ObjectRow({
         )
       : items;
   const context = menu.context(name, list);
+  const { onKeyDown, ...row } = useRow<HTMLDivElement>(
+    target,
+    renames && !rename.renaming ? rename.start : undefined,
+  );
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a second way to the menu its own button opens
     <div
+      {...row}
       className="object-row"
       data-strong={strong || undefined}
       data-quiet={quiet || undefined}
       data-open={menu.isOpen || undefined}
       onContextMenu={context.onContextMenu}
       onKeyDown={(event) => {
-        if (event.key === "F2" && renames && !rename.renaming) {
-          event.preventDefault();
-          rename.start();
-          return;
-        }
-        context.onKeyDown(event);
+        onKeyDown(event);
+        if (!event.defaultPrevented) context.onKeyDown(event);
       }}
     >
       {lead !== undefined && <span className="object-lead">{lead}</span>}

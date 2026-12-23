@@ -4,16 +4,20 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
 } from "react";
 import { useStore } from "./hooks";
 import { isMac } from "./menu";
 import type { PageField } from "./page-field";
+import { useTitleKeys } from "./title-keys";
 
 /**
  * A guarded, explicitly saved field that reads as part of its page. A title
  * and a passage (a summary, a synopsis) are plain text until used, with the
  * placeholder as their prompt; `property` is a row of a `.properties` grid,
- * its name beside its value. Save and Discard appear with the first edit.
+ * its name beside its value. Save and Discard appear with the first edit. A
+ * title is saved as every name is (title-keys.ts), so it has them only while
+ * it can't be.
  */
 export function PageFieldEditor({
   draft,
@@ -25,7 +29,6 @@ export function PageFieldEditor({
   title = false,
   display = false,
   property = false,
-  allowEmptyTitle = false,
   oneLine = title,
   suggestions,
   numeric = false,
@@ -42,7 +45,6 @@ export function PageFieldEditor({
   /** A title at the size of a front page. */
   display?: boolean;
   property?: boolean;
-  allowEmptyTitle?: boolean;
   /** Wraps, but holds no line breaks: Enter saves. */
   oneLine?: boolean;
   /** Offered while typing; any other text is as good. */
@@ -87,7 +89,17 @@ export function PageFieldEditor({
     readOnly,
     "aria-label": title ? label : undefined,
   };
-  const onKeyDown = (event: KeyboardEvent) => {
+  const keys = useTitleKeys({
+    text: state.text,
+    stored: value,
+    saving: () => state.saving,
+    type: draft.type,
+    discard: draft.discard,
+    save: () => void save(),
+  });
+  const [focused, setFocused] = useState(false);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (title) return keys.onKeyDown(event);
     if (
       event.key !== "Enter" ||
       event.nativeEvent.isComposing ||
@@ -104,9 +116,27 @@ export function PageFieldEditor({
       className="bare-field"
       rows={1}
       onKeyDown={onKeyDown}
+      {...(title && !readOnly
+        ? {
+            onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) =>
+              draft.type(event.target.value.replace(/\s*\n\s*/g, " ")),
+            onFocus: () => {
+              setFocused(true);
+              keys.onFocus();
+            },
+            onBlur: () => {
+              setFocused(false);
+              keys.onBlur();
+            },
+          }
+        : {})}
+      aria-invalid={state.problem !== null || undefined}
     />
   );
   const name = label.toLowerCase();
+  const settles = title
+    ? state.problem !== null || (state.dirty && !state.saving && !focused)
+    : state.dirty || state.saving;
   return (
     <form
       ref={form}
@@ -155,15 +185,17 @@ export function PageFieldEditor({
         ) : (
           area
         )}
-        {(state.dirty || state.saving) && !readOnly && (
-          <div className="page-field-actions">
+        {settles && !readOnly && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: a press here keeps focus in the field, which would save on its way out
+          <div
+            className="page-field-actions"
+            onMouseDown={(event) => event.preventDefault()}
+          >
             <button
               type="submit"
               className="button button-small"
               title={isMac ? "⌘↵" : "Ctrl+Enter"}
-              disabled={
-                state.saving || (title && !allowEmptyTitle && !text.trim())
-              }
+              disabled={state.saving || (title && !text.trim())}
             >
               {state.saving ? (
                 "Saving…"
@@ -190,7 +222,8 @@ export function PageFieldEditor({
         )}
         {state.problem && (
           <p id={`${id}-problem`} className="save-problem" role="alert">
-            Not saved. {state.problem} Your text is still here.
+            {title ? "Not renamed." : "Not saved."} {state.problem}
+            {title ? "" : " Your text is still here."}
           </p>
         )}
       </div>

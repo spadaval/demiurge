@@ -7,17 +7,15 @@ import type { CSSProperties } from "react";
 import { refLabel } from "~/story/touches";
 import { useBibleEdits } from "./bible-edit";
 import { useRowDrag } from "./drag";
+import { useServices } from "./hooks";
 import {
   breaksOrder,
   type Chronology,
   chronology,
-  moveSceneBeside,
   positionYear,
   readerQuestionRows,
-  type SceneMove,
   type SceneRowData,
   sceneRows,
-  stepScene,
 } from "./inspector-model";
 import {
   ActionRow,
@@ -34,7 +32,8 @@ const ROW = 44;
 
 export function SceneOrderPage() {
   const { story, sceneNumbers } = useInspector();
-  const { writable, pending, edit } = useBibleEdits();
+  const { writable } = useBibleEdits();
+  const { objects } = useServices();
   const menu = useRecordMenu();
   const dnd = useRowDrag<string>();
   const rows = sceneRows(story);
@@ -42,10 +41,6 @@ export function SceneOrderPage() {
   const graph = chronology(story, rows);
   const back = rows.filter((r) => r.flashback).length;
   const books = new Set(rows.map((r) => r.scene.bookId)).size > 1;
-  const move = async (to: SceneMove | null) => {
-    if (to === null || pending) return;
-    await edit(to.command, to.done);
-  };
   /** The chapter, where it changes: said once, as a year is on the Timeline. */
   const place = (row: SceneRowData, i: number) => {
     const before = rows[i - 1]?.scene;
@@ -93,20 +88,21 @@ export function SceneOrderPage() {
                         ...dnd.drop(
                           "y",
                           (source, after) =>
-                            void move(
-                              moveSceneBeside(story, source, id, after),
-                            ),
+                            void objects.placeScene(source, {
+                              beside: id,
+                              drop: after ? "after" : "before",
+                            }),
                         ),
                         onKeyDown: (event) => {
                           const step =
                             event.key === "ArrowUp"
-                              ? -1
+                              ? "up"
                               : event.key === "ArrowDown"
-                                ? 1
+                                ? "down"
                                 : null;
                           if (!event.altKey || step === null) return;
                           event.preventDefault();
-                          void move(stepScene(story, id, step));
+                          void objects.step({ kind: "scene", id }, step);
                         },
                       }
                     : {})}

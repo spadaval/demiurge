@@ -218,10 +218,11 @@ test("writing and Wiki follow both prose recency and authored edits with current
   ];
   const result = homeRecents(story, documents, new Map());
   expect(result.writing.map((w) => w.title)).toEqual([
+    // By when the writing changed: a renamed or moved record isn't reopened.
     "New prose",
+    "Raw loose",
     "Renamed harbor",
     "Renamed scene",
-    "Raw loose",
   ]);
   expect(result.articles.map((a) => a.record.name)).toEqual([
     "New prose",

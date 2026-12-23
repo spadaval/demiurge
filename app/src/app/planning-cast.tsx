@@ -51,7 +51,11 @@ export function CastPage() {
       view="cast"
       empty={story.actors.length === 0 && story.drives.length === 0}
       meta={[
-        people.length ? plural(people.length, "character") : null,
+        people.length
+          ? people.length === 1
+            ? "1 person"
+            : `${people.length} people`
+          : null,
         groups.length ? plural(groups.length, "organization") : null,
         story.drives.length ? plural(story.drives.length, "motivation") : null,
       ]
@@ -59,7 +63,7 @@ export function CastPage() {
         .join(" · ")}
     >
       {people.length > 0 && (
-        <section aria-label="Characters">{cast(people)}</section>
+        <section aria-label="People">{cast(people)}</section>
       )}
       {groups.length > 0 && (
         <section aria-labelledby="cast-organizations">

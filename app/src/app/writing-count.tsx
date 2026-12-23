@@ -146,9 +146,8 @@ export function WritingCount({ scope }: { scope: WritingScope }) {
                     return (
                       page.kind === "scene" && (
                         <li key={page.id}>
-                          {page.title || "Untitled scene"} (position{" "}
-                          {page.index + 1} in reading order):{" "}
-                          {countProblem(scene, workspace.readOnly)}
+                          {page.title || "Untitled scene"} (scene {page.number}
+                          ): {countProblem(scene, workspace.readOnly)}
                         </li>
                       )
                     );

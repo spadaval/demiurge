@@ -32,7 +32,7 @@ export function downloadMarkdown(name: string, text: string) {
   }
 }
 
-export function ManuscriptDownload() {
+export function ManuscriptDownload({ inSettings = false }) {
   const { writing, home, workspace } = useServices();
   const attempt = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,7 +77,12 @@ export function ManuscriptDownload() {
         One Markdown file of every written scene, in reading order under its
         book and chapter. Notes, plans and articles stay out.
       </p>
-      <p>It can’t restore your world; a full backup in Settings can.</p>
+      <p>
+        It can’t restore your world;{" "}
+        {inSettings
+          ? "the full backup below can."
+          : "a full backup in Settings can."}
+      </p>
       <button
         type="button"
         className="button button-primary"

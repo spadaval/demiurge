@@ -342,6 +342,46 @@ function heldAfterMarker(
   };
 }
 
+test("Undo from the toast brings the thing and its tab back, and one restored elsewhere takes its toast away", async () => {
+  const storage = createMemoryStorage();
+  await seed(storage);
+  const { view, services, router } = await renderWorld(storage);
+  await act(() =>
+    router.navigate({
+      to: "/doc/$documentId",
+      params: { documentId: "harbour" },
+    }),
+  );
+  await until(() => titleOf(view)?.value === "Harbour", "the scene");
+  const target = { kind: "scene", id: "harbour" } as const;
+  const open = () =>
+    services.workspace.tabs.get().panes[0]?.open.includes("harbour");
+  const toast = () => document.querySelector<HTMLElement>(".toast");
+  const remove = async () => {
+    await act(async () => {
+      await services.trash.remove(target, "Harbour");
+    });
+    await until(() => !open() && toast() !== null, "the removal");
+  };
+
+  await remove();
+  const undo = [...(toast()?.querySelectorAll("button") ?? [])].find(
+    (b) => b.textContent === "Undo",
+  );
+  undo?.focus();
+  await act(async () => undo?.click());
+  await until(() => open() === true && toast() === null, "the tab back");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+  await until(() => titleOf(view)?.value === "Harbour", "the scene again");
+  expect(document.activeElement).not.toBe(document.body);
+
+  await remove();
+  await openTrash(view);
+  await click(labelled(view, "Restore Harbour"));
+  await until(() => toast() === null, "the toast to go");
+  expect(inTrash(await stored(storage), target)).toBe(false);
+});
+
 test("Trash is a permanent workspace control: remove a scene, close Trash, reload and restore it from the link", async () => {
   const storage = createMemoryStorage();
   await seed(storage);
@@ -480,7 +520,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
   await until(() => rows(view).length === 5, "the list");
   expect(rows(view)).toEqual([
     "Draft Loose notes",
-    "Character Mara",
+    "Person Mara",
     "Place Saltcombe",
     "Draft Unknown draft",
     "Scene Unknown scene",
@@ -561,7 +601,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
 });
 
 for (const [subject, name, label] of [
-  [MARA, "Mara", "Character"],
+  [MARA, "Mara", "Person"],
   [GUILD, "Salt Guild", "Organization"],
   [LAMP, "Brass lamp", "Object"],
   [PLACE, "Saltcombe", "Place"],
@@ -896,7 +936,7 @@ test("after a failed marker read, a restore elsewhere releases both the held edi
   await act(() => bible.refresh());
   expect(trash.suspended.get().size).toBe(0);
   expect(isEditorSuspended(original.editor)).toBe(false);
-  expect(trash.notice.get()).toBeNull();
+  expect(services.objects.undos.get()).toEqual([]);
   await act(() => lease.release());
   await act(async () => {
     const current = (
@@ -1004,7 +1044,7 @@ test("competing work refuses a removal without counting the removal itself, then
   };
   running.set(new Map([["topic", {}]]));
   expect(await refused()).toBe(
-    "Wait for the Talk turn to finish, or stop it, first.",
+    "Wait for the answer in the discussion, or stop it, first.",
   );
   running.set(new Map());
   const talk = services.talk as { hasPendingEdits(): boolean };

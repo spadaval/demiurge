@@ -294,6 +294,76 @@ export function closeTabInPanes(
   return next;
 }
 
+/** Where a tab stood in a pane, so that it can go back there. */
+export interface TabPlace {
+  readonly id: string;
+  readonly paneId: string;
+  readonly index: number;
+  /** Whether it was what the pane showed. */
+  readonly active: boolean;
+}
+
+/** Every place `id` is open. */
+export const placesOf = (state: PanesState, id: string): TabPlace[] =>
+  state.panes.flatMap((pane) => {
+    const index = pane.open.indexOf(id);
+    return index < 0
+      ? []
+      : [{ id, paneId: pane.id, index, active: pane.active === id }];
+  });
+
+/** Which of these tabs have closed since, and where each one stood. */
+export const closedSince = (
+  before: PanesState,
+  after: PanesState,
+  tabs: Iterable<string>,
+): TabPlace[] =>
+  [...tabs].flatMap((id) =>
+    placesOf(before, id).filter(
+      ({ paneId }) =>
+        !after.panes.some((p) => p.id === paneId && p.open.includes(id)),
+    ),
+  );
+
+/**
+ * Puts a closed tab back where it stood, in the focused pane if its own is
+ * gone. It shows again if it did then, unless `background` leaves what the
+ * writer is looking at alone. One opened again meanwhile stays as it is.
+ */
+export function restoreTab(
+  state: PanesState,
+  { id, paneId, index, active }: TabPlace,
+  background = false,
+): PanesState {
+  const pane = paneOf(state, paneId);
+  const open = pane.open.includes(id)
+    ? pane.open
+    : [...pane.open.slice(0, index), id, ...pane.open.slice(index)];
+  const show = (active && !background) || pane.active === null;
+  return replacePane(state, pane.id, (p) => ({
+    ...p,
+    open,
+    active: show ? id : p.active,
+  }));
+}
+
+/** Turns one tab of a pane into another page, in the same place. */
+export function replaceTab(
+  state: PanesState,
+  from: string,
+  to: string,
+  paneId?: string,
+): PanesState {
+  const pane = paneOf(state, paneId);
+  if (from === to || !pane.open.includes(from) || pane.open.includes(to))
+    return keepTab(openTabInPane(state, to, { paneId: pane.id }), to, pane.id);
+  return replacePane(state, pane.id, (p) => ({
+    ...clearPreview(p, from),
+    open: p.open.map((tab) => (tab === from ? to : tab)),
+    active: p.active === from ? to : p.active,
+  }));
+}
+
 /** True if some pane other than `paneId` has `id` open. */
 export const openElsewhere = (state: PanesState, id: string, paneId: string) =>
   state.panes.some((pane) => pane.id !== paneId && pane.open.includes(id));
@@ -373,7 +443,7 @@ export function transferTab(
 
 /**
  * Opens a pane's active tab again in a new pane to its right, which takes
- * half the pane's width and the focus (DESIGN.md, "Split right"). A pane
+ * half the pane's width and the focus (DESIGN.md, "Open to the side"). A pane
  * with no active tab doesn't split.
  */
 export function splitRight(state: PanesState, paneId?: string): PanesState {

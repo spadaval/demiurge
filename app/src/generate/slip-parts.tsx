@@ -42,8 +42,7 @@ export function Part({
         <span className="context-viewer-part-label">{label}</span>
         <span className="context-viewer-part-size">
           {edited ? `${state ?? "edited"} · ` : ""}
-          {count(value.length)}{" "}
-          <span className="visually-hidden">characters</span>
+          {count(value.length)} characters
         </span>
       </summary>
       <textarea
@@ -84,8 +83,7 @@ export function SentPart({
         <span className="context-viewer-part-label">{label}</span>
         <span className="context-viewer-part-size">
           <span className="visually-hidden">{state} · </span>
-          {count(value.length)}{" "}
-          <span className="visually-hidden">characters</span>
+          {count(value.length)} characters
         </span>
       </summary>
       {children}

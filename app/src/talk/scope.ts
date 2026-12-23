@@ -5,6 +5,7 @@ import { activeStory } from "../story/trash";
  * (an agent scope), whether the bible has it, and how the app names it.
  */
 
+import { numberedScene } from "~/story/scene-numbers";
 import type { AgentScope } from "../agent/context";
 import { scratchpadScopeProblem } from "../agent/scope";
 import type { JsonValue } from "../storage/types";
@@ -70,18 +71,28 @@ const RECORD_KINDS: Record<Ref["kind"], string> = {
 export type ScopeName = {
   /** `World`, `Scene`, `Passage`, `Drive`… */
   kind: string;
-  /** `4 The Ferry`, `Ardelia wants the Ninefold`; empty for the world. */
+  /** `4.2 The Ferry`, `Ardelia wants the Ninefold`; empty for the world. */
   name: string;
   /** The bible no longer has the scene or record. */
   removed: boolean;
 };
 
 function sceneName(story: Story, scene: string): Omit<ScopeName, "kind"> {
-  const at = story.scenes.findIndex((s) => s.id === scene);
-  const found = story.scenes[at];
+  const found = story.scenes.find((s) => s.id === scene);
   return found === undefined
     ? { name: scene, removed: true }
-    : { name: `${at + 1} ${found.title}`, removed: false };
+    : { name: numberedScene(story, found), removed: false };
+}
+
+/** The same for the model, whose tools count scenes in telling order. */
+function toldScope(story: Story, scope: TopicScope): string {
+  if (scope.kind === "scene" || scope.kind === "passage") {
+    const { scenes } = activeStory(story);
+    const at = scenes.findIndex((s) => s.id === scope.scene);
+    const kind = scope.kind === "scene" ? "Scene" : "Passage";
+    return `${kind} ${at < 0 ? scope.scene : `${at + 1} ${scenes[at]?.title}`}`;
+  }
+  return scopeLine(story, scope).replace(" · ", " ");
 }
 
 /**
@@ -135,7 +146,7 @@ export function scopeName(story: Story, scope: TopicScope): ScopeName {
   }
 }
 
-/** `Scene · 4 The Ferry`, `World`. */
+/** `Scene · 4.2 The Ferry`, `World`. */
 export function scopeLine(story: Story, scope: TopicScope): string {
   const { kind, name } = scopeName(story, scope);
   return name === "" ? kind : `${kind} · ${name}`;
@@ -219,9 +230,7 @@ export function topicPrompt(
   scope: TopicScope,
 ): string {
   const about =
-    scope.kind === "world"
-      ? "the story as a whole"
-      : scopeLine(story, scope).replace(" · ", " ");
+    scope.kind === "world" ? "the story as a whole" : toldScope(story, scope);
   return topicPromptText(about, title, scope);
 }
 

@@ -148,9 +148,8 @@ export function ManuscriptCount({
                 (scene) =>
                   scene.page.kind === "scene" && (
                     <li key={scene.page.id}>
-                      {scene.page.title || "Untitled scene"} (position{" "}
-                      {scene.page.index + 1} in reading order):{" "}
-                      {countProblem(scene, readOnly)}
+                      {scene.page.title || "Untitled scene"} (scene{" "}
+                      {scene.page.number}): {countProblem(scene, readOnly)}
                     </li>
                   ),
               )}

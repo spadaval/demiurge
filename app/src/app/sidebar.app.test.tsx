@@ -382,10 +382,16 @@ test("on a wide screen, ⌘B and the toggles collapse the sidebar, and the panes
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(false);
 
   // The toggle at the sidebar's head, then the pane's toggle to bring it back.
+  // Each goes with its press, and the other one has the focus.
+  findElement(view, '[aria-label="Hide the sidebar"]').focus();
   await click(findElement(view, '[aria-label="Hide the sidebar"]'));
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(true);
+  expect(document.activeElement).toBe(view.querySelector(".rail-toggle"));
   await click(toggle as HTMLElement);
   expect(workspace()?.hasAttribute("data-rail-collapsed")).toBe(false);
+  expect(document.activeElement).toBe(
+    findElement(view, '[aria-label="Hide the sidebar"]'),
+  );
 });
 
 test("at 1180px and below, ⌘B opens and closes the drawer instead", async () => {
@@ -637,7 +643,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
   const { view, storage, router } = await renderWorld();
   await click(placeRow(view, "Cast"));
   await until(() => view.querySelector(".report-start") !== null);
-  await click(control(view, "Add character", ".report-start"));
+  await click(control(view, "Add person", ".report-start"));
   const write = async (selector: string, text: string) => {
     const field = findElement(view, selector);
     await act(async () => {
@@ -781,6 +787,110 @@ test("a chapter's only scene moves on its own, and Alt+↑/↓ carries it throug
   expect((await loadStory(storage))._unsafeUnwrap().chapters).toHaveLength(2);
 });
 
+test("stepping a scene keeps one toast, whose Undo takes all the steps back and leaves its row in hand", async () => {
+  const { view, services } = await renderWorld();
+  for (const [index, id] of ["Alpha", "Beta", "Gamma"].entries())
+    for (const command of [
+      { type: "addScene", id, title: id, summary: "" },
+      { type: "moveScene", id, index },
+    ] satisfies StoryCommand[])
+      await act(async () => {
+        (await services.bible.execute(command))._unsafeUnwrap();
+      });
+  await until(() => scenes(view).length === 3);
+  const order = () =>
+    scenes(view).map((r) => r.querySelector(".rail-title")?.textContent);
+  const gamma = () =>
+    required(scenes(view).find((r) => r.textContent?.includes("Gamma")));
+  const toasts = () => [...document.querySelectorAll<HTMLElement>(".toast")];
+  gamma().focus();
+  await pressKey(gamma(), "ArrowUp", { altKey: true });
+  await until(() => order()[1] === "Gamma");
+  await pressKey(gamma(), "ArrowUp", { altKey: true });
+  await until(() => order()[0] === "Gamma");
+  expect(toasts()).toHaveLength(1);
+  expect(services.objects.undos.get()).toHaveLength(1);
+  await click(control(required(toasts()[0]), "Undo"));
+  await until(() => toasts().length === 0, "the toast to go");
+  expect(order()).toEqual(["Alpha", "Beta", "Gamma"]);
+  expect(document.activeElement).toBe(gamma());
+
+  // Put away, a move is still the keyboard's to undo.
+  await pressKey(gamma(), "ArrowUp", { altKey: true });
+  await until(() => toasts().length === 1);
+  await act(async () =>
+    required(
+      toasts()[0]?.querySelector<HTMLElement>('[aria-label="Dismiss"]') ??
+        undefined,
+    ).click(),
+  );
+  expect(toasts()).toEqual([]);
+  await pressKey(gamma(), "z", { ctrlKey: true });
+  await until(() => order()[2] === "Gamma");
+
+  // Stepped back to where it began by hand, there is nothing to undo.
+  await pressKey(gamma(), "ArrowUp", { altKey: true });
+  await until(() => order()[1] === "Gamma");
+  await pressKey(gamma(), "ArrowDown", { altKey: true });
+  await until(() => order()[2] === "Gamma");
+  expect(toasts()).toEqual([]);
+  expect(services.objects.undos.get()).toEqual([]);
+});
+
+test("a move's toast leaves after eight seconds, unless someone is on it; a deletion's stays", async () => {
+  const { view, services } = await renderWorld();
+  for (const id of ["Alpha", "Beta"])
+    await act(async () => {
+      (
+        await services.bible.execute({
+          type: "addScene",
+          id,
+          title: id,
+          summary: "",
+        })
+      )._unsafeUnwrap();
+    });
+  await until(() => scenes(view).length === 2);
+  const real = globalThis.setTimeout;
+  const waits: (() => void)[] = [];
+  // The one long wait is held; everything else runs as it does.
+  globalThis.setTimeout = Object.assign(
+    (run: () => void, ms?: number) => {
+      if (ms !== 8000) return real(run, ms);
+      waits.push(run);
+      return real(() => {}, 0);
+    },
+    { __promisify__: real.__promisify__ },
+  ) as typeof setTimeout;
+  try {
+    const last = required(scenes(view).at(-1));
+    last.focus();
+    await pressKey(last, "ArrowUp", { altKey: true });
+    await until(() => document.querySelector(".toast") !== null);
+    expect(waits).toHaveLength(1);
+    const undo = control(
+      required(document.querySelector<HTMLElement>(".toast") ?? undefined),
+      "Undo",
+    );
+    // Focus on it holds it, and leaving starts the time again.
+    await act(async () => undo.focus());
+    expect(waits).toHaveLength(1);
+    await act(async () => required(scenes(view)[0]).focus());
+    expect(waits).toHaveLength(2);
+    await act(async () => waits[1]?.());
+    expect(document.querySelector(".toast")).toBeNull();
+    expect(services.objects.undos.get()).toHaveLength(1);
+
+    await act(async () => {
+      await services.trash.remove({ kind: "scene", id: "Alpha" }, "Alpha");
+    });
+    await until(() => document.querySelector(".toast") !== null);
+    expect(waits).toHaveLength(2);
+  } finally {
+    globalThis.setTimeout = real;
+  }
+});
+
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Missing test value");
   return value;
@@ -920,7 +1030,7 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
   await rowMenu(view, "I", "Delete chapter…");
   await click(control(required(dialog() ?? undefined), "Delete chapter"));
   await until(() => !manuscript(view).includes("  I"));
-  expect(manuscript(view)).toEqual(["Book", "  1.1 Storm, planned", "  II"]);
+  expect(manuscript(view)).toEqual(["Book", "  1 Storm, planned", "  II"]);
   // Its page is gone from the tabs too.
   expect(openTabs(services.workspace.tabs.get()).join()).not.toContain("one");
   const toast = required(
@@ -1536,6 +1646,11 @@ test("Versions pins its checkpoint, names milestones, guards checkout, and retri
   }
   await until(() => !document.querySelector(".history-dialog progress"));
   const named = await state();
+  // The form it was named in is gone; the dialog's own actions have focus.
+  await until(
+    () => document.activeElement?.closest(".history-summary") != null,
+    "the focus",
+  );
   expect(draft(named.catalog).head).not.toBe(draft(initial.catalog).head);
   expect(dialog.textContent).toContain("Milestone");
   await click(control(dialog, "New version"));

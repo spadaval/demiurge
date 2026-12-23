@@ -1,4 +1,5 @@
 /** The saved writing shared by manuscript tools and Find. See docs/rebuild/saved-writing.md. */
+
 import type { ResultAsync } from "neverthrow";
 import { type ContentDocument, validateDocument } from "~/content/schema";
 import type {
@@ -6,6 +7,7 @@ import type {
   StorageError,
   WritingRecords,
 } from "~/storage/types";
+import { storyNumbers } from "~/story/scene-numbers";
 import { hasScratchpadPurpose, isScratchpadId } from "~/story/scratchpad-id";
 import { storyFromRecords } from "~/story/store";
 import type { Story, StoryError } from "~/story/story";
@@ -49,6 +51,8 @@ export type SavedScene = {
   readonly summary: string;
   /** Index in saved telling order, including plans and affected active scenes. */
   readonly index: number;
+  /** What the writer knows it by: "4.2". */
+  readonly number: string;
   readonly bookId?: string;
   readonly chapterId?: string;
   readonly body: SavedBody;
@@ -193,6 +197,7 @@ function selectWriting(records: WritingRecords, story: Story): SavedWriting {
       updatedAt: document.updatedAt,
     };
   };
+  const numbers = storyNumbers(story).scenes;
   const scenes: SavedScene[] = story.scenes
     .filter((s) => !inTrash(story, { kind: "scene", id: s.id }))
     .map((scene, index) => ({
@@ -201,6 +206,7 @@ function selectWriting(records: WritingRecords, story: Story): SavedWriting {
       title: scene.title,
       summary: scene.summary,
       index,
+      number: numbers.get(scene.id) ?? String(index + 1),
       ...(scene.bookId === undefined ? {} : { bookId: scene.bookId }),
       ...(scene.chapterId === undefined ? {} : { chapterId: scene.chapterId }),
       body: body(

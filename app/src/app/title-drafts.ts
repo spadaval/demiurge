@@ -20,6 +20,8 @@ export interface TitleDraft {
   /** Changes on typing and discard, including drafts begun during preparation. */
   readonly revision: number;
   hasPending(): boolean;
+  /** Whether a committed name has yet to be saved or refused. */
+  readonly saving: boolean;
   readonly state: Store<TitleDraftState>;
   /** The writer typed `text`. */
   type(text: string): void;
@@ -121,6 +123,9 @@ function createTitleDraft(): TitleDraft {
     state,
     get revision() {
       return revision;
+    },
+    get saving() {
+      return inFlight > 0;
     },
     // An unmounted field may still show a saved title until its next reading.
     hasPending: () =>

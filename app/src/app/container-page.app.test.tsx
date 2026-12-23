@@ -215,6 +215,13 @@ async function pick(control: string, item: string) {
   if (!found) throw Error(item);
   await act(async () => found.click());
 }
+/** Types a name on the page and leaves it, which saves it. */
+async function rename(label: string, name: string) {
+  const field = control<HTMLInputElement>(page(), label);
+  await act(async () => field.focus());
+  await type(field, name);
+  await act(async () => field.blur());
+}
 async function save(label: string) {
   await act(async () => button(page(), `Save ${label.toLowerCase()}`).click());
 }
@@ -225,9 +232,9 @@ test("book pages use active manuscript order and numbering, including direct and
     page().querySelector('[aria-label="book contents"]')?.textContent ?? "";
   for (const value of [
     "1.1First",
-    "2.1Direct",
+    "1Direct",
     "Empty",
-    "4.1Last",
+    "3.1Last",
     "Removed only",
   ])
     expect(text).toContain(value);
@@ -322,8 +329,12 @@ test("container fields save and clear independently and survive splits and reloa
   expect(control<HTMLTextAreaElement>(page(), "Synopsis").value).toBe(
     "Shared draft",
   );
+  // A cleared name keeps the old one, as in the sidebar.
+  await rename("Book title", "");
+  expect(control<HTMLInputElement>(page(), "Book title").value).toBe(
+    stored.books[0]?.title ?? "",
+  );
   for (const label of [
-    "Book title",
     "Synopsis",
     "Notes",
     "Status",
@@ -339,7 +350,7 @@ test("container fields save and clear independently and survive splits and reloa
     await save(label);
   }
   stored = (await loadStory(f.storage))._unsafeUnwrap();
-  expect(stored.books[0]?.title).toBe("");
+  expect(stored.books[0]?.title).toBe("Renamed");
   expect(stored.books[0]?.wordTarget).toBeUndefined();
   expect(stored.books[0]?.summary).toBeUndefined();
   expect(stored.scenes).toEqual(before.scenes);
@@ -453,8 +464,7 @@ test("leaving a sidebar name for the page saves it, and the title saved on the p
   await act(async () => input.focus());
   await until(() => railLines(view)[0] === "Sidebar title");
   expect(await title()).toBe("Sidebar title");
-  await type(input, "Page title");
-  await save("Book title");
+  await rename("Book title", "Page title");
   expect(await title()).toBe("Page title");
   expect(railLines(view)[0]).toBe("Page title");
 });
@@ -645,7 +655,7 @@ test("Try again reads the timeline as well as the story", async () => {
   fail = false;
   await act(async () => button(page(), "Try again").click());
   await until(() => !!page().querySelector('[aria-label="book contents"]'));
-  expect(page().textContent).toContain("4.1Last");
+  expect(page().textContent).toContain("3.1Last");
 });
 
 test("the first failed story read offers a retry on the unavailable sheet", async () => {
@@ -826,13 +836,13 @@ test("chapter creation fills its own empty boundary while book creation stays a 
     "root-scene",
     "loose",
   ]);
-  expect(view.querySelector(".scene-number")?.textContent).toBe("3.1");
+  expect(view.querySelector(".scene-number")?.textContent).toBe("2.1");
   await act(async () => f.router.navigate({ to: "/book", search: { id: ID } }));
   await pick("New in Same", "New scene");
   await until(
     () =>
       f.services.manuscript.state.get().kind === "ready" &&
-      view.querySelector(".scene-number")?.textContent === "6.1",
+      view.querySelector(".scene-number")?.textContent === "2",
   );
   const second = (await loadStory(f.storage))._unsafeUnwrap();
   const direct = second.scenes.find((s) => s.documentId && s.id !== scene?.id);
@@ -854,7 +864,7 @@ test("chapter creation fills its own empty boundary while book creation stays a 
     seed: false,
     path: "/chapter?id=empty",
   });
-  expect(page().textContent).toContain("3.1");
+  expect(page().textContent).toContain("2.1");
   expect(page().textContent).not.toContain("SECRET");
 });
 
@@ -939,7 +949,7 @@ for (const width of [320, 860]) {
       });
       const toggle = view.querySelector<HTMLButtonElement>(".rail-toggle");
       if (!toggle) throw Error("Missing drawer toggle");
-      for (const expected of ["Disk full", "Open saved scene"]) {
+      for (const expected of ["out of space", "Open saved scene"]) {
         await act(async () => toggle.click());
         await openMenu(view, "New in Manuscript");
         await chooseMenuItem("New scene");
@@ -950,7 +960,7 @@ for (const width of [320, 860]) {
         ).toContain(expected);
         failWrite = false;
       }
-      expect(view.textContent).not.toContain("Disk full");
+      expect(view.textContent).not.toContain("out of space");
       expect((await base.documents.list())._unsafeUnwrap()).toHaveLength(1);
     } finally {
       happyDOM.setViewport({ width: 1024, height: 900 });

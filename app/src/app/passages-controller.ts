@@ -34,6 +34,7 @@ import {
   withVersionReplacement,
 } from "~/editor/passage-plugin";
 import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
+import { describeStorageError } from "~/storage/describe";
 import type { AnnotationRecord, StorageError } from "~/storage/types";
 import type { DocumentSession } from "~/workspace/document-session";
 import { createStore, type Store } from "~/workspace/store";
@@ -156,6 +157,17 @@ export interface CreateBranchOptions {
   readonly activate?: boolean;
 }
 
+/**
+ * An alternative being written, before there is one: what it starts from.
+ * Nothing is stored and the prose is untouched until `saveDraft`.
+ */
+export interface AlternativeDraft {
+  readonly target: Exclude<RewriteTarget, { kind: "selection" }>;
+  readonly version: BranchVersion;
+  /** The words branched, when they are part of a paragraph. */
+  readonly quote?: string;
+}
+
 export interface AddAlternativeOptions {
   /** Who offers it and why, for the change log; a writer's command if absent. */
   readonly origin?: ChangeOrigin;
@@ -253,6 +265,15 @@ export interface PassagesController {
   branchBeat(
     beatId: string,
     options?: CreateBranchOptions,
+  ): ResultAsync<OfferRewriteResult, PassageError>;
+  /** What an alternative to `target` would start as. Writes nothing. */
+  draftAlternative(
+    target: RewriteTarget,
+  ): ResultAsync<AlternativeDraft, PassageError>;
+  /** Makes a draft the alternative. A new branch puts it in the text. */
+  saveDraft(
+    draft: AlternativeDraft,
+    input: UpdateAlternativeInput,
   ): ResultAsync<OfferRewriteResult, PassageError>;
   addAlternative(
     branchId: string,
@@ -840,10 +861,7 @@ function createPassagesController(
     if (saveStatus.kind === "failed") {
       return err({
         kind: "storage",
-        message:
-          saveStatus.error.kind === "failure"
-            ? saveStatus.error.message
-            : saveStatus.error.kind,
+        message: describeStorageError(saveStatus.error),
       });
     }
     if (saveStatus.kind === "invalid") {
@@ -1208,10 +1226,7 @@ function createPassagesController(
     if (result.isErr()) {
       storageError = result.error;
       loadStatus = "error";
-      loadError =
-        result.error.kind === "failure"
-          ? result.error.message
-          : result.error.kind;
+      loadError = describeStorageError(result.error);
       emit();
       return;
     }
@@ -2614,6 +2629,141 @@ function createPassagesController(
       ).andThen((saved) => (saved.isOk() ? done() : errAsync(saved.error)));
     });
 
+  /** The words an inline target covers now, or null if they are gone. */
+  const inlineAt = (
+    target: Extract<RewriteTarget, { kind: "inline" }>,
+  ): Inline[] | null => {
+    const block = readLiveBlocks(session).find((b) => b.id === target.blockId);
+    return block && isTextTopBlock(block)
+      ? sliceInlines(block.children, target.startOffset, target.endOffset)
+      : null;
+  };
+
+  const draftAlternative = (
+    wanted: RewriteTarget,
+  ): ResultAsync<AlternativeDraft, PassageError> =>
+    ResultAsync.fromSafePromise(initialLoad).andThen(() => {
+      const blocked = guardWritable("branches");
+      if (blocked) return fail(blocked);
+      const live = readLiveBlocks(session);
+      const selected = (): AlternativeDraft["target"] | null => {
+        if (wanted.kind !== "selection") return wanted;
+        const sel = readSelectionTarget(session) ?? lastSelection;
+        if (sel?.kind === "inline") {
+          const { blockId, startOffset, endOffset } = sel;
+          return { kind: "inline", blockId, startOffset, endOffset };
+        }
+        const first = live[0]?.id;
+        return sel
+          ? { kind: "blocks", blockIds: sel.blockIds }
+          : first === undefined
+            ? null
+            : { kind: "blocks", blockIds: [first] };
+      };
+      const target = selected();
+      if (target === null)
+        return fail({
+          kind: "empty_target",
+          reason: "Write or select prose before creating an alternative.",
+        });
+      const branch = branchesData.branches.find((b) =>
+        target.kind === "branch"
+          ? b.id === target.branchId
+          : target.kind === "inline"
+            ? b.kind === "inline" &&
+              b.scope.blockId === target.blockId &&
+              b.scope.startOffset === target.startOffset &&
+              b.scope.endOffset === target.endOffset
+            : target.kind === "blocks" &&
+              b.kind === "blocks" &&
+              sameStringArray(b.scope.blockIds, target.blockIds),
+      );
+      if (target.kind === "branch" && !branch)
+        return fail({
+          kind: "not_found",
+          entity: "branch",
+          id: target.branchId,
+        });
+      const now = session.now();
+      const base = {
+        id: "draft",
+        label: nextAlternativeLabel(branch?.versions ?? []),
+        isOriginal: false,
+        source: { kind: "writer" },
+        createdAt: now,
+        updatedAt: now,
+      } as const;
+      if (target.kind === "inline" || branch?.kind === "inline") {
+        const inlines =
+          target.kind === "inline"
+            ? inlineAt(target)
+            : branch?.kind === "inline"
+              ? inlineRun(live, branch)?.inlines
+              : null;
+        if (!inlines || inlinesText(inlines) === "") return fail(spanMissing);
+        return okAsync({
+          target,
+          version: { ...base, inlines: structuredClone(inlines) },
+          ...(target.kind === "inline" ? { quote: inlinesText(inlines) } : {}),
+        });
+      }
+      const ids =
+        target.kind === "blocks"
+          ? target.blockIds
+          : target.kind === "beat"
+            ? live
+                .map((b) => b.id)
+                .filter((id) => beatsData.anchors[id] === target.beatId)
+            : branch?.kind === "blocks"
+              ? branch.scope.blockIds
+              : [];
+      const run = blockRun(live, ids);
+      if (!run || ids.length === 0) return fail(separated);
+      return okAsync({
+        target,
+        version: {
+          ...base,
+          blocks: structuredClone(run.blocks),
+          assignments: liveAssignments(ids),
+        },
+      });
+    });
+
+  const saveDraft = (
+    { target, quote }: AlternativeDraft,
+    { label, blocks, inlines }: UpdateAlternativeInput,
+  ): ResultAsync<OfferRewriteResult, PassageError> => {
+    const written = {
+      ...(label !== undefined ? { label } : {}),
+      ...(blocks !== undefined ? { blocks } : {}),
+      ...(inlines !== undefined ? { inlines } : {}),
+    };
+    switch (target.kind) {
+      case "branch":
+        return addAlternative(target.branchId, written);
+      case "beat":
+        return branchBeat(target.beatId, written);
+      case "blocks":
+        return branchBlocks(target.blockIds, written);
+      case "inline": {
+        // Typing before the words moves them: never replace others.
+        const now = inlineAt(target);
+        if (now === null || inlinesText(now) !== quote)
+          return fail({
+            kind: "empty_target",
+            reason:
+              "The passage changed in the text. Copy your version, then branch the passage again.",
+          });
+        return branchInline(
+          target.blockId,
+          target.startOffset,
+          target.endOffset,
+          written,
+        );
+      }
+    }
+  };
+
   const offerRewrite = (
     options: OfferRewriteOptions,
   ): ResultAsync<OfferRewriteResult, PassageError> =>
@@ -2670,7 +2820,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );
@@ -2687,7 +2837,7 @@ function createPassagesController(
             .mapErr(
               (error): PassageError => ({
                 kind: "storage",
-                message: error.kind === "failure" ? error.message : error.kind,
+                message: describeStorageError(error),
               }),
             ),
         );
@@ -2753,6 +2903,8 @@ function createPassagesController(
     branchBlocks,
     branchInline,
     branchBeat,
+    draftAlternative,
+    saveDraft,
     addAlternative,
     updateAlternative,
     switchAlternative,

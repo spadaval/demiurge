@@ -122,7 +122,7 @@ type SetMessage = Dispatch<SetStateAction<Message | null>>;
  * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
  * 280px left rail beside the main area, which holds one or more panes side
  * by side. Each pane is a tab group: a tab strip, the
- * active sheet's controls and "Split right", the notices (in the focused
+ * active sheet's controls and "Open to the side", the notices (in the focused
  * pane), and its page.
  */
 export function Shell() {
@@ -144,7 +144,9 @@ export function Shell() {
   useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
+  const toggled = useRef(false);
   const toggleSidebar = () => {
+    toggled.current = true;
     if (narrow) setRailOpen(!railOpen);
     else sidebar.setCollapsed(!sidebar.get().collapsed);
   };
@@ -161,6 +163,16 @@ export function Shell() {
     focusPage.current = false;
     document.querySelector<HTMLElement>('.pane[data-focused="true"]')?.focus();
   }, [railOpen]);
+  // The button that was pressed goes with what it hid: focus its other half.
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    const at = document.activeElement;
+    if (shown && at === railToggle.current)
+      document.querySelector<HTMLElement>("#sidebar .rail-hide")?.focus();
+    else if (!shown && (at === document.body || at?.closest("#sidebar")))
+      railToggle.current?.focus();
+  }, [shown]);
   useEffect(() => {
     if (!narrow || !railOpen) return;
     const onEscape = (e: KeyboardEvent) => {
@@ -214,7 +226,7 @@ export function Shell() {
               aria-expanded={shown}
               aria-controls="sidebar"
               aria-label="Story and world"
-              title="Show the sidebar (⌘B)"
+              title={`Show the sidebar (${keys("⌘B", "Ctrl+B")})`}
               onClick={toggleSidebar}
             >
               <PanelLeftOpen size={16} aria-hidden="true" />
@@ -384,6 +396,7 @@ function Panes({
     fit();
   };
   const beside: Beside = {
+    side: !merged && (state.panes.length > 1 || canSplit),
     open(tab, { paneId, same = false }) {
       // One strip (merged, or a narrow window): a tab in that strip.
       if (same || merged || paneId === undefined) {
@@ -466,7 +479,7 @@ function Panes({
                       })}
                     >
                       <Columns2 size={19} />
-                      Split right
+                      Open to the side
                     </div>
                   ) : null
                 }
@@ -702,14 +715,11 @@ function Pane({
   };
   const info = (text: string) => setMessage({ kind: "info", text });
   const focus = (event: { target: EventTarget }) => {
-    // Mirror inspection must stay mounted through pointerup and keyboard
-    // activation. Links focus their destination when followed; counts and
-    // their actions can be inspected without transferring the editor.
+    // A mirror's counts and their actions can be inspected without
+    // transferring the editor.
     if (
       event.target instanceof Element &&
-      event.target.closest(
-        ".document-mirror a[href], .document-mirror .writing-count",
-      )
+      event.target.closest(".document-mirror .writing-count")
     )
       return;
     if (!merged) workspace.commands.focusPane(pane.id);
@@ -753,14 +763,14 @@ function Pane({
                   tab === null
                     ? "Open a sheet to split it"
                     : canSplit
-                      ? "Open this sheet again in a new pane to the right (⌘\\)"
+                      ? `Open to the side (${keys("⌘\\", "Ctrl+\\")})`
                       : "There isn't room for another pane"
                 }
                 disabled={tab === null || !canSplit}
                 onClick={() => onSplit(pane.id)}
               >
                 <Columns2 size={16} aria-hidden="true" />
-                <span className="visually-hidden">Split right</span>
+                <span className="visually-hidden">Open to the side</span>
               </button>
             )}
           </div>
@@ -915,7 +925,7 @@ function TabStrip({
     }
     const topic = topicOfTab(id);
     if (topic !== null) {
-      return topics.find((t) => t.id === topic)?.title ?? "New topic";
+      return topics.find((t) => t.id === topic)?.title ?? "New discussion";
     }
     const container = containerOfTab(id);
     if (container) {
@@ -1005,6 +1015,7 @@ function TabStrip({
   };
   const menu = useMenu();
   const openBeside = useOpenBeside();
+  const side = useContext(BesideContext)?.side ?? false;
   /** What a tab's right-click offers; closing always goes through `close`. */
   const tabMenu = (id: string, index: number, preview: boolean) => {
     const other = panes.find((p) => p.id !== paneId);
@@ -1015,7 +1026,8 @@ function TabStrip({
         run: () => workspace.commands.keepTab(id, paneId),
       },
       paneId !== undefined &&
-        panes.length === 1 && {
+        panes.length === 1 &&
+        side && {
           label: "Open to the side",
           icon: Columns2,
           run: () => openBeside(id),
@@ -1116,7 +1128,7 @@ function TabStrip({
                     talkSubjectOfTab(id) !== null
                   ? ""
                   : isSheetTab(id)
-                    ? "Talk"
+                    ? "Discussions"
                     : scene
                       ? scene.chapterTitle
                       : article && story.kind === "ready"
@@ -1294,7 +1306,7 @@ function PaneMenu() {
             item("Layers", Layers, ".layers-button", "L"),
             item("Find", Search, "[aria-label=Find]", keys("⌘K", "Ctrl+K")),
             item(
-              "Split right",
+              "Open to the side",
               Columns2,
               ".split-right",
               keys("⌘\\", "Ctrl+\\"),
@@ -1644,8 +1656,7 @@ function BibleNotice() {
   return (
     <p className="notice notice-error" role="alert">
       {error}
-      {state.kind === "ready" &&
-        " The World inspector shows the bible as last read."}{" "}
+      {state.kind === "ready" && " Showing the world as last read."}{" "}
       <button
         type="button"
         className="notice-dismiss"

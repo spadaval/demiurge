@@ -3,6 +3,7 @@
  * shows: its sidebar row, a row in a page's list, and its own page's "⋯".
  * `useNewItems` is its other half: what a container's "+" makes inside it.
  */
+import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArrowDown,
@@ -50,6 +51,8 @@ export interface ObjectMenuOptions {
   readonly at: "row" | "page";
   /** Starts renaming where the row stands; without it there is no Rename. */
   readonly rename?: () => void;
+  /** What only this place offers, above what deletes. */
+  readonly more?: readonly MenuItem[];
 }
 
 /** The tab a thing opens in: a written scene opens its prose. */
@@ -75,6 +78,8 @@ export function objectTab(target: ObjectTarget, story: Story | null): string {
       return worldTab(formatRef(target.ref));
   }
 }
+
+const details = (scene: string) => worldTab(`scene:${scene}`);
 
 /** What its Discussion page is about, for the kinds that have one. */
 function discussion(target: ObjectTarget): string | null {
@@ -103,9 +108,15 @@ export function useObjectMenu(): (
   const beside = use(BesideContext);
   const paneId = use(PaneIdContext);
   const newItems = useNewItems();
-  return (target, { at, rename }) => {
+  const navigate = useNavigate();
+  return (target, { at, rename, more = [] }) => {
     const state = bible.state.get();
     const story = state.kind === "ready" ? activeStory(state.story) : null;
+    const side = beside?.side ?? false;
+    const paneTab = () => {
+      const { panes, activePaneId } = workspace.tabs.get();
+      return panes.find((p) => p.id === (paneId ?? activePaneId))?.active;
+    };
     const openBeside = (tab: string) =>
       beside
         ? beside.open(tab, {
@@ -114,23 +125,31 @@ export function useObjectMenu(): (
         : workspace.commands.showTab(tab);
     const about = discussion(target);
     const tab = objectTab(target, story);
-    const details =
-      target.kind === "scene" ? worldTab(`scene:${target.id}`) : null;
+    // A page's menu leaves the keys to the rows, where they work.
+    const shortcut = (shown: string) =>
+      at === "row" ? { shortcut: shown } : {};
     const open = [
-      at === "row" && {
-        label: "Open to the side",
-        icon: Columns2,
-        run: () => openBeside(tab),
-      },
       at === "row" &&
-        details !== null &&
-        details !== tab && {
+        side && {
+          label: "Open to the side",
+          icon: Columns2,
+          run: () => openBeside(tab),
+        },
+      // A scene with no prose is its details already.
+      target.kind === "scene" &&
+        tab !== details(target.id) &&
+        !(at === "page" && paneTab() === details(target.id)) && {
           label: "Scene details",
           icon: Info,
-          run: () => workspace.commands.showTab(details),
+          run: () =>
+            void navigate({
+              to: "/world",
+              search: { at: `scene:${target.id}` },
+            }),
         },
     ] as const;
-    if (workspace.readOnly || story === null) return menuItems(...open);
+    if (workspace.readOnly || story === null)
+      return menuItems(...open, SEPARATOR, ...more);
 
     const make =
       target.kind === "book" ||
@@ -146,7 +165,7 @@ export function useObjectMenu(): (
             (direction): MenuItem => ({
               label: direction === "up" ? "Move up" : "Move down",
               icon: direction === "up" ? ArrowUp : ArrowDown,
-              shortcut: direction === "up" ? UP : DOWN,
+              ...shortcut(direction === "up" ? UP : DOWN),
               disabled: !step(story, target, direction)?.length,
               run: () => void objects.step(target, direction),
             }),
@@ -187,13 +206,17 @@ export function useObjectMenu(): (
       rename && {
         label: "Rename",
         icon: PenLine,
-        shortcut: "F2",
+        ...shortcut("F2"),
         run: rename,
       },
       ...moves,
       destinations(target, story, objects),
       SEPARATOR,
+      ...more,
+      SEPARATOR,
+      // On its page these are buttons.
       topic &&
+        at === "row" &&
         (topic.status === "open"
           ? {
               label: "Resolve",
@@ -219,7 +242,7 @@ export function useObjectMenu(): (
             ? `Delete ${target.kind}…`
             : "Move to Trash",
         icon: Trash2,
-        shortcut: DELETE,
+        ...shortcut(DELETE),
         danger: true,
         run: () => void objects.remove(target),
       },

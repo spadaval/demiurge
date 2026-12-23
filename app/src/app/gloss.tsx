@@ -49,6 +49,7 @@ import type { Slip } from "./generation";
 import { InlineGenerate, RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import type { NoteResolution } from "./layers";
+import { backToProse } from "./prose-focus";
 import { entryNames } from "./world";
 
 const NO_BIBLE_NOTES: readonly BibleNote[] = [];
@@ -205,7 +206,7 @@ export function Sheet({
   const hadSlip = useRef(false);
   useEffect(() => {
     if (hadSlip.current && !slip && document.activeElement === document.body) {
-      session.editor.tf.focus();
+      backToProse(session.editor);
     }
     hadSlip.current = slip !== null;
   }, [slip, session]);
@@ -249,7 +250,7 @@ export function Sheet({
             slip={slip}
             onCloseSlip={() => {
               generation.closeSlip();
-              session.editor.tf.focus();
+              backToProse(session.editor);
             }}
             notes={sceneLayers.notes}
             keys={keys}

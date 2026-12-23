@@ -17,7 +17,7 @@ import type { Story } from "~/story/story";
 import { runStoryCommand, type StoryToolResult } from "~/story/tools";
 import { createStore, type Store } from "~/workspace/store";
 import { activeStory } from "../story/trash";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPendingEdits } from "./pending-edits";
 
 export type BibleState =
@@ -227,14 +227,7 @@ export function watchStoryWrites(
   };
 }
 
-function describeBibleError(error: StoryStoreError): string {
-  switch (error.kind) {
-    case "failure":
-    case "read_only":
-      return `The story bible could not be read. ${describeStorageError(error)}`;
-    case "not_found":
-      return `The story bible could not be read: record ${error.id} is missing.`;
-    default:
-      return `The story bible could not be read: ${error.message}`;
-  }
-}
+const describeBibleError = (error: StoryStoreError): string =>
+  error.kind === "not_found"
+    ? "The world could not be read: part of it is missing."
+    : `The world could not be read. ${describeRefusal(error)}`;

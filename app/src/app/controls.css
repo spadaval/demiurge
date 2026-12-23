@@ -560,6 +560,21 @@ summary::-webkit-details-marker {
   font: inherit;
 }
 
+.inline-rename[aria-invalid] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
+/* Under the name, on a line of its own, wherever the row stands. */
+.rename-problem {
+  flex: 1 0 100%;
+  display: block;
+  padding: 4px 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--danger);
+}
+
 /* ── Dialogs ──────────────────────────────────────────────────────────── */
 
 .dialog {

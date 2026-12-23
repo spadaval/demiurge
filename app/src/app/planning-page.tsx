@@ -15,7 +15,7 @@ import { type InspectorView, viewTitle } from "./inspector-model";
 import { ReportMark } from "./view-icons";
 
 const pages = {
-  cast: { empty: "Who shapes your story?", action: "Add character" },
+  cast: { empty: "Who shapes your story?", action: "Add person" },
   timeline: { empty: "When does your story begin?", action: "Add event" },
   "reader-order": {
     empty: "Scenes appear here in the order they are read.",

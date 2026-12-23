@@ -13,6 +13,7 @@ import { textBlocks } from "~/editor/layer-plugin";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import type { SceneBacklinkKind } from "~/story/queries";
 import { formatRef } from "~/story/refs";
+import { numberedScene, storyNumbers } from "~/story/scene-numbers";
 import { sceneOfDocument } from "~/story/scenes";
 import { articleOfDocument } from "~/story/store";
 import type { Story } from "~/story/story";
@@ -25,7 +26,7 @@ import type { DocumentSession } from "~/workspace/document-session";
 import { useReloadGuard } from "~/workspace/reload-guard";
 import { selectedPassage } from "./anchored-talk";
 import { useOpenBeside } from "./beside";
-import { describeStorageError } from "./environment";
+import { describeRefusal, describeStorageError } from "./environment";
 import { useServices, useStore } from "./hooks";
 import {
   MenuButton,
@@ -252,13 +253,7 @@ export function Sources({ session }: { session: DocumentSession }) {
         for (const command of commands) {
           const result = await bible.edit(command);
           if (result.isErr()) {
-            setProblem(
-              result.error.kind === "failure" ||
-                result.error.kind === "read_only" ||
-                result.error.kind === "not_found"
-                ? `Could not save link. ${describeStorageError(result.error)}`
-                : `Could not save link: ${result.error.message}`,
-            );
+            setProblem(`Could not save link. ${describeRefusal(result.error)}`);
             return false;
           }
           if (!result.value.ok) {
@@ -312,6 +307,7 @@ export function Sources({ session }: { session: DocumentSession }) {
     useState<ArticleLinkKind>("actor");
 
   const scenes = story?.scenes ?? [];
+  const numbers = story && storyNumbers(story).scenes;
   const chosenScene = scenes.find((s) => s.id === pickSceneId) ?? scenes[0];
   const articleKinds = article ? availableLinkKinds(article.ref.kind) : [];
   const effectiveSceneLinkKind: ArticleLinkKind =
@@ -411,7 +407,7 @@ export function Sources({ session }: { session: DocumentSession }) {
       source = { kind: "url", url: normalized };
     } else if (draft.sourceMode === "internal") {
       if (draft.internalRef.trim() === "") {
-        setDraftError("Choose a Wiki article or scene.");
+        setDraftError("Choose an article or scene.");
         return;
       }
       source = { kind: "internal", ref: draft.internalRef };
@@ -655,7 +651,7 @@ export function Sources({ session }: { session: DocumentSession }) {
               }}
             >
               <select
-                aria-label="Wiki article"
+                aria-label="Article"
                 value={chosenArticle.key}
                 onChange={(event) => {
                   const next = allArticles.find(
@@ -777,9 +773,9 @@ export function Sources({ session }: { session: DocumentSession }) {
                 value={chosenScene.id}
                 onChange={(event) => setPickSceneId(event.target.value)}
               >
-                {scenes.map((item, idx) => (
+                {scenes.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {idx + 1} {item.title.trim() || item.id}
+                    {numberedScene(story, item)}
                   </option>
                 ))}
               </select>
@@ -827,7 +823,8 @@ export function Sources({ session }: { session: DocumentSession }) {
                 const tab = documentId ?? worldTab(refKey);
                 const title = (
                   <>
-                    <span className="count">{item.index + 1}</span> {item.title}
+                    <span className="count">{numbers?.get(item.id)}</span>{" "}
+                    {item.title}
                   </>
                 );
                 return row(

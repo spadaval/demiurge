@@ -6,7 +6,7 @@ import { createStore } from "~/workspace/store";
 import { paneOf } from "~/workspace/tabs";
 import type { Workspace } from "~/workspace/workspace";
 import type { Bible } from "./bible";
-import { describeStorageError } from "./environment";
+import { describeRefusal } from "./environment";
 import { createPageField } from "./page-field";
 import { folderTab } from "./tab-routes";
 
@@ -101,12 +101,7 @@ export function createFolders(bible: Bible, workspace: Workspace) {
                 }
               : { type: "setFolderMetadata", id, defaultKind: kind ?? null };
         const result = await bible.execute(command);
-        if (result.isErr())
-          return err(
-            "message" in result.error
-              ? result.error.message
-              : describeStorageError(result.error),
-          );
+        if (result.isErr()) return err(describeRefusal(result.error));
         await bible.refresh();
         return ok(bible.error.get() === null);
       }),
@@ -124,10 +119,7 @@ export function createFolders(bible: Bible, workspace: Workspace) {
       if (result.isErr()) {
         creation.set({
           pending: false,
-          problem:
-            "message" in result.error
-              ? result.error.message
-              : describeStorageError(result.error),
+          problem: describeRefusal(result.error),
         });
         return;
       }

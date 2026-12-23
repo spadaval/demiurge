@@ -566,7 +566,7 @@ test("a rejected field stays visible after tab replacement and blocks departure 
   await act(() => f.router.navigate({ to: "/overview" }));
   expect(field(f.view, "Summary").value).toBe("Keep my words");
   expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
-    "Disk full",
+    "out of space",
   );
   expect(await depart(f.services, () => true)).toBe(false);
   expect(preventSwitch(f.services)).toContain("World home");
@@ -899,7 +899,7 @@ test("incomplete totals identify only affected active scenes and approximate tot
   const total = () => countOf(f.view);
   expect(total()?.textContent).toContain("Count incomplete");
   expect(total()?.textContent).toContain(
-    "Active affected scene (position 1 in reading order): Saved writing is missing.",
+    "Active affected scene (scene 1): Saved writing is missing.",
   );
   expect(total()?.textContent).not.toContain("save it");
   expect(total()?.textContent).not.toContain("0 words");
@@ -1449,17 +1449,13 @@ for (const readOnly of [false, true]) {
     const rows = [...(total?.querySelectorAll("li") ?? [])].map(
       (row) => row.textContent,
     );
-    expect(rows[0]).toContain(
-      "Arrival (position 1 in reading order): Unfinished generation.",
-    );
+    expect(rows[0]).toContain("Arrival (scene 1): Unfinished generation.");
     expect(rows[0]).toContain(
       readOnly ? "Ask the writer to reopen and save it" : "Reopen and save it",
     );
-    expect(rows[1]).toBe(
-      "Arrival (position 2 in reading order): Saved writing could not be read.",
-    );
+    expect(rows[1]).toBe("Arrival (scene 2): Saved writing could not be read.");
     expect(rows[2]).toBe(
-      "Arrival (position 3 in reading order): Ownership could not be confirmed.",
+      "Arrival (scene 3): Ownership could not be confirmed.",
     );
     expect(total?.textContent).not.toContain("SENTINEL");
     expect(total?.textContent).not.toContain("Private removed owner");

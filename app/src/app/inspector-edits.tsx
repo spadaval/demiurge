@@ -29,6 +29,7 @@ import {
   useInspector,
   ViewLink,
 } from "./inspector-parts";
+import { gapWords } from "./story-words";
 
 // ── The report ───────────────────────────────────────────────────────────
 
@@ -553,7 +554,7 @@ export function Gaps({ subject }: { subject: Ref }) {
           marking === gap.kind ? (
             <li key={gap.kind}>
               <TextForm
-                label={`Why is it fine that ${gap.message.replace(/\.$/, "").replace(/^./, (c) => c.toLowerCase())}?`}
+                label={`${gapWords(gap)} Why is that fine?`}
                 placeholder="Why it is fine as it is"
                 submit="Keep"
                 command={(reason) => ({
@@ -562,14 +563,14 @@ export function Gaps({ subject }: { subject: Ref }) {
                   ref: subject,
                   reason,
                 })}
-                done={(reason) => `Kept the gap as deliberate: ${reason}`}
+                done={(reason) => `Left on purpose: ${reason}`}
                 onClose={() => setMarking(null)}
               />
             </li>
           ) : (
             row(
               gap.kind,
-              gap.message,
+              gapWords(gap),
               {
                 label: "Leave it on purpose…",
                 run: () => setMarking(gap.kind),
@@ -583,7 +584,7 @@ export function Gaps({ subject }: { subject: Ref }) {
             gap.kind,
             `Left on purpose: ${reason}`,
             {
-              label: "List it as a gap again",
+              label: "List it again",
               run: () =>
                 void edit(
                   {
@@ -591,7 +592,7 @@ export function Gaps({ subject }: { subject: Ref }) {
                     gap: gap.kind,
                     ref: subject,
                   },
-                  "Listed the gap again.",
+                  "Listed again.",
                 ),
             },
             "gap-kept",

@@ -12,7 +12,7 @@ import {
   type ContainerField,
   containerValue,
 } from "./manuscript-pages";
-import { MenuButton, menuItems, SEPARATOR } from "./menu";
+import { MenuButton } from "./menu";
 import { useNewItems, useObjectMenu } from "./object-menus";
 import { ObjectRow } from "./object-row";
 import type { PageField } from "./page-field";
@@ -178,10 +178,9 @@ export function ContainerPage({
   const name = record.title || `Untitled ${kind}`;
   const homeless = parentId !== undefined && !parent;
   const actions = () =>
-    menuItems(
-      ...menuOf({ kind, id }, { at: "page" }),
-      SEPARATOR,
-      kind === "book" && download.item,
+    menuOf(
+      { kind, id },
+      { at: "page", more: kind === "book" ? [download.item] : [] },
     );
   const field = (key: ContainerField) => (
     <PageFieldEditor
@@ -211,7 +210,6 @@ export function ContainerPage({
           save={() => manuscriptPages.save(kind, id, "title")}
           placeholder={`Untitled ${kind}`}
           title
-          allowEmptyTitle
         />
         {actions().length > 0 && (
           <MenuButton label={`Actions for ${name}`} items={actions} />

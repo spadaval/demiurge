@@ -10,6 +10,7 @@ import type { CommandError } from "~/workspace/workspace";
 import { articleDraftKey } from "./article-drafts";
 import { DocumentTools } from "./document-tools";
 import { documentDraftKey } from "./draft-key";
+import { DraftTitle } from "./draft-title";
 import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
@@ -17,7 +18,6 @@ import { formatStoryTime } from "./manuscript";
 import { MenuButton } from "./menu";
 import { useArticleOwner, useSessionName } from "./names";
 import { useObjectMenu } from "./object-menus";
-import { SceneCheckLink } from "./scene-check";
 import { InTrash, useSuspended } from "./trash-page";
 import { SceneWritingCount } from "./writing-count";
 
@@ -136,7 +136,6 @@ function DocumentMirror({ session }: { session: DocumentSession }) {
           <div className="page-meta document-meta">
             <StoryTimeStamp active={session.documentId} />
             <SceneWritingCount documentId={session.documentId} />
-            <SceneCheckLink documentId={session.documentId} />
           </div>
           <p className="mirror-note">
             Open in another pane too. Click here to edit it in this pane.
@@ -176,9 +175,7 @@ function DocumentView({ session }: { session: DocumentSession }) {
             <div className="document-title">
               <TitleField session={session} readOnly={readOnly} />
               {/* Kept while held, so its confirmation can report a rollback. */}
-              {!session.readOnly && (
-                <DocumentMenu documentId={session.documentId} />
-              )}
+              <DocumentMenu documentId={session.documentId} />
             </div>
             <div className="page-meta document-meta">
               {scene && (
@@ -192,7 +189,6 @@ function DocumentView({ session }: { session: DocumentSession }) {
               <StoryTimeStamp active={session.documentId} />
               <SceneWritingCount documentId={session.documentId} />
               <SaveStatusLine session={session} />
-              <SceneCheckLink documentId={session.documentId} />
             </div>
             <SaveProblem session={session} />
             {suspended && (
@@ -256,7 +252,7 @@ export function StoryTimeStamp({ active }: { active: string | null }) {
  * document is, or to a loose draft. The Scratchpad has none.
  */
 function DocumentMenu({ documentId }: { documentId: string }) {
-  const { bible, articleDrafts, manuscript } = useServices();
+  const { bible, articleDrafts, manuscript, workspace } = useServices();
   const problem = useStore(bible.error);
   const reading = useStore(bible.state);
   const links = useStore(articleDrafts.links);
@@ -274,6 +270,8 @@ function DocumentMenu({ documentId }: { documentId: string }) {
     manuscript.pendingSceneId(documentId) === undefined &&
     !ownedDocuments(story).has(documentId);
   if (!scene && !article && !loose) return null;
+  // A reader has only the way to a scene's details.
+  if (workspace.readOnly && !scene) return null;
   const [label, target] = scene
     ? ["Scene actions", { kind: "scene", id: scene.id } as const]
     : article
@@ -290,13 +288,8 @@ function DocumentMenu({ documentId }: { documentId: string }) {
 }
 
 /**
- * The document's name, committed on Enter, when focus leaves, or when the
- * field goes away before either (focusing another pane moves the editor
- * there, which unmounts this field before the browser blurs it). A scene's
- * prose shows and renames the scene (its name is stored once, on the
- * scene); a loose document, itself. What was typed, a rename on its way and
- * a refused one are kept per document (`TitleDrafts`), so the field that
- * mounts in the other pane carries on with them. A refusal is shown under it.
+ * The document's name. A scene's prose shows and renames the scene (its name
+ * is stored once, on the scene); a loose document, itself.
  */
 function TitleField({
   session,
@@ -305,7 +298,7 @@ function TitleField({
   session: DocumentSession;
   readOnly: boolean;
 }) {
-  const { manuscript, bible, titleDrafts, workspace } = useServices();
+  const { manuscript, titleDrafts, workspace } = useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(manuscript.titleFocus);
   const panes = useStore(workspace.tabs);
@@ -332,39 +325,20 @@ function TitleField({
       ? documentDraftKey(session.documentId)
       : articleDraftKey(article),
   );
-  const { text, problem } = useStore(draft.state);
-  // Each read of the bible, even one showing the same name.
-  const reading = useStore(bible.state);
-  useEffect(() => draft.observe(reading), [draft, reading]);
-  const commit = () =>
-    draft.commit((title) =>
-      article === undefined
-        ? manuscript.rename(session.documentId, title)
-        : manuscript.renameArticle(article, title),
-    );
-  const latestCommit = useRef(commit);
-  latestCommit.current = commit;
-  useEffect(() => () => latestCommit.current(), []);
   return (
-    <>
-      <input
-        ref={title}
-        className="title-field"
-        aria-label="Title"
-        value={text ?? name}
-        readOnly={readOnly}
-        onChange={(event) => draft.type(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }}
-      />
-      {problem !== null && (
-        <p className="save-problem" role="alert">
-          The name was not saved. {describeCommandError(problem)}
-        </p>
-      )}
-    </>
+    <DraftTitle
+      ref={title}
+      draft={draft}
+      name={name}
+      className="title-field"
+      readOnly={readOnly}
+      rename={(title) =>
+        article === undefined
+          ? manuscript.rename(session.documentId, title)
+          : manuscript.renameArticle(article, title)
+      }
+      prose={() => session.editor}
+    />
   );
 }
 

@@ -1,7 +1,7 @@
 /**
  * Talk anchored where the writer is, in the running app against a stub
  * OpenAI-compatible server: "Talk" in a scene's head row and "Discuss" over
- * selection" in its prose, "Discuss this record" on a record's detail,
+ * selection" in its prose, "Discuss" on a record's detail,
  * each opening a topic in that scope whose turns carry the target's context
  * packet; and the open topics shown back on the scene (Talk notes on the
  * Notes layer) and on the record.
@@ -225,7 +225,7 @@ test("a scene sheet talks about its scene, and its topic carries the scene's pac
   await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
   expect(router.state.location.pathname).toBe("/talk");
-  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
   expect(text(".composer-sees")).toContain("what it touches");
   const drafted = router.state.location.pathname;
 
@@ -303,7 +303,7 @@ test("selected words talk about their passage, quoted, and the note sits on them
   );
   await click(control("Discuss", ".selection-toolbar"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
   expect(query<HTMLTextAreaElement>(".composer textarea")?.placeholder).toBe(
     "Start a discussion about this passage",
   );
@@ -496,7 +496,7 @@ test("a scene's record talks about the scene, and lists the topics its prose sta
   await until(() => query(".talk-action") !== null, "the scene's Discuss");
   await click(query(".talk-action"));
   await until(() => query(".topic-sheet") !== null, "the topic sheet");
-  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
 });
 
 test("a topic the model raised about a record shows on it and in the World inbox", async () => {
@@ -597,13 +597,13 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
   expect(router.state.location.pathname).toBe("/talk");
   expect(router.state.location.search).toEqual({ about: "scene:storm-night" });
   expect(text(".talk-page .page-title")).toBe("Discussions");
-  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
   expect(text(".talk-page .topic-row-title")).toBe("Too early for the storm?");
   expect(text(".talk-page .topic-row-about")).toStartWith(
-    "Scene · 2 The night the light failed · raised by ",
+    "Scene · 1.2 The night the light failed · raised by ",
   );
   expect(text(".tab[data-current] .tab-title")).toBe(
-    "Discussions: 2 The night the light failed",
+    "Discussions: 1.2 The night the light failed",
   );
 
   // From the rightmost pane, Talk opens in the pane to its left; a pane
@@ -614,7 +614,7 @@ test("Talk (N) on a scene opens its Talk page beside it, listing its topics", as
 
   // Its composer is there already, about the scene, in the page's pane.
   await until(() => query(".composer") !== null, "the composer");
-  expect(text(".topic-scope")).toBe("Scene · 2 The night the light failed");
+  expect(text(".topic-scope")).toBe("Scene · 1.2 The night the light failed");
   expect(panes().focused).toBe(1);
 });
 
