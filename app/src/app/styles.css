@@ -167,6 +167,13 @@ a {
   white-space: nowrap;
 }
 
+/* Beside the app, its own place in the flow is below the window, which would
+   make the document taller than it and give every page a second scrollbar. */
+body > .visually-hidden {
+  top: 0;
+  left: 0;
+}
+
 /* ── The frame ────────────────────────────────────────────────────────── */
 
 .workspace {

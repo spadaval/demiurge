@@ -6,8 +6,8 @@
  *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--touch]
  *
  * Each page is loaded fresh, so a shot never depends on the one before it.
- * It exits non-zero when a page scrolls sideways or throws, or when opening
- * something beside the prose moves the prose (`still`).
+ * It exits non-zero when a page scrolls sideways, reaches below the window or
+ * throws, or when opening something beside the prose moves the prose (`still`).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -600,16 +600,7 @@ async function take({ page }: Chrome, shot: Shot) {
   if (shot.act)
     await page.evaluate(`(async () => { ${HELPERS} ${shot.act} })()`);
   await sleep(250);
-  // Nothing should reach below the window: a focused field would drag the
-  // whole app up with it.
-  const lifted = await page.evaluate("document.documentElement.scrollTop");
-  if (typeof lifted === "number" && lifted > 0 && !shot.bare)
-    throw new Error(`the whole app scrolled up ${lifted}px`);
-  const wide = await page.evaluate(
-    "document.documentElement.scrollWidth - document.documentElement.clientWidth",
-  );
-  if (typeof wide === "number" && wide > 0)
-    throw new Error(`the page scrolls ${wide}px sideways`);
+  // Before the checks, so a page that fails one can be looked at.
   const { result } = (await page.send("Page.captureScreenshot", {
     format: "png",
   })) as { result: { data: string } };
@@ -617,6 +608,21 @@ async function take({ page }: Chrome, shot: Shot) {
     join(folder as string, `${shot.name}.png`),
     Buffer.from(result.data, "base64"),
   );
+  // Nothing should reach below the window: a focused field would drag the
+  // whole app up with it.
+  const lifted = await page.evaluate("document.documentElement.scrollTop");
+  if (typeof lifted === "number" && lifted > 0 && !shot.bare)
+    throw new Error(`the whole app scrolled up ${lifted}px`);
+  const tall = await page.evaluate(
+    "document.documentElement.scrollHeight - innerHeight",
+  );
+  if (typeof tall === "number" && tall > 0 && !shot.bare)
+    throw new Error(`the document is ${tall}px taller than the window`);
+  const wide = await page.evaluate(
+    "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+  );
+  if (typeof wide === "number" && wide > 0)
+    throw new Error(`the page scrolls ${wide}px sideways`);
   if (shot.still) {
     if (before === "[]") throw new Error("there is no prose to watch");
     const after = await page.evaluate(PROSE);
