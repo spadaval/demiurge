@@ -104,7 +104,7 @@
   translate: -50% 0;
 }
 
-.tree-toolbar .tree-outline-toggle {
+.tree-toolbar :is(.tree-outline-toggle, .tree-toolbar-undo) {
   display: none;
 }
 
@@ -148,7 +148,7 @@
     grid-template-rows: var(--toolbar) minmax(0, 1fr);
   }
 
-  .tree-toolbar .tree-outline-toggle {
+  .tree-toolbar :is(.tree-outline-toggle, .tree-toolbar-undo) {
     display: inline-flex;
   }
 }
@@ -319,7 +319,6 @@ button.tree-asked {
   flex: none;
   align-self: center;
   color: var(--ink-3);
-  opacity: 0;
 }
 
 button.tree-asked:hover {
@@ -328,7 +327,7 @@ button.tree-asked:hover {
 }
 
 button.tree-asked:is(:hover, :focus-visible) > svg {
-  opacity: 1;
+  color: var(--ink);
 }
 
 .tree-asking {
@@ -820,6 +819,11 @@ button.tree-row-fold:hover {
   display: flex;
 }
 
+/* A count is said in full, so it moves clear of them. */
+.tree-row:is(:hover, :focus-visible) .tree-row-count {
+  margin-right: 56px;
+}
+
 .tree-row-actions button {
   display: grid;
   place-items: center;
@@ -855,6 +859,15 @@ button.tree-row-fold:hover {
   background: var(--ground);
   font: 400 13.5px / 1 var(--font-apparatus);
   color: var(--ink);
+}
+
+.tree-new-start {
+  justify-content: flex-start;
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
 }
 
 .tree-deleted {
@@ -954,6 +967,7 @@ button.tree-row-fold:hover {
   flex: 1;
   min-height: 34px;
   padding: 4px 8px;
+  overflow-wrap: normal;
   border: 1px solid var(--rule);
   border-left-width: 0;
   background: none;
@@ -1065,7 +1079,7 @@ button.tree-row-fold:hover {
     font-size: 27px;
   }
 
-  .tree-composer-bar .tree-tool > span {
+  .tree-model {
     display: none;
   }
 }
@@ -1123,6 +1137,10 @@ button.tree-row-fold:hover {
     display: flex;
   }
 
+  .tree-row:is(:hover, :focus-visible, [aria-selected="true"]) .tree-row-count {
+    margin-right: 108px;
+  }
+
   .tree-rename input {
     height: 40px;
   }
@@ -1136,14 +1154,16 @@ button.tree-row-fold:hover {
   }
 }
 
-/* Every tool stays in reach on the narrowest phone. */
+/* Every tool stays in reach on the narrowest phone. What was sent is also in
+   the Instructions dialog. */
 @container pane (max-width: 479px) {
   .tree-toolbar {
     padding: 0 4px;
   }
 
   .tree-toolbar,
-  .tree-piece-tools {
+  .tree-piece-tools,
+  .tree-composer-bar {
     gap: 0;
   }
 
@@ -1152,25 +1172,29 @@ button.tree-row-fold:hover {
     padding: 0;
   }
 
-  .tree-toolbar .tree-tool > span,
-  .tree-switch-word {
+  .tree-toolbar .tree-outline-toggle {
+    padding: 0 8px;
+  }
+
+  .tree-composer-bar .tree-tool {
+    padding: 0 6px;
+  }
+
+  .tree-switch-word,
+  .tree-toolbar [data-tool="sent"],
+  .tree-toolbar:has(.tree-toolbar-undo) .tree-outline-toggle > span {
     display: none;
   }
 }
 
-@container pane (max-width: 479px) {
-  .story-tree[data-view="outline"] .tree-outline-toggle {
-    padding: 0 10px;
-  }
-
-  .story-tree[data-view="outline"] .tree-outline-toggle > span {
-    display: inline;
-  }
-}
-
-/* The Instructions dialog shows it too. */
 @container pane (max-width: 359px) {
-  .tree-toolbar [data-tool="sent"] {
+  .story-tree[data-view="piece"] .tree-outline-toggle > span,
+  .tree-composer-bar .tree-tool > span,
+  .tree-toolbar:has(.tree-toolbar-undo) [data-tool="copy"] {
     display: none;
+  }
+
+  .tree-dialog-body {
+    padding-inline: 14px;
   }
 }

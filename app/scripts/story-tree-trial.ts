@@ -376,8 +376,12 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
     await key(page, "Delete");
     await until(`!!document.querySelector(".tree-toast")`, "the toast");
-    await page.evaluate("location.reload()");
-    await until(`!!document.querySelector(".tree-piece")`, "the page again");
+    // The old page still answers for a moment, so it is marked.
+    await page.evaluate("window.left = true; location.reload()");
+    await until(
+      `!window.left && !!document.querySelector(".tree-piece")`,
+      "the page again",
+    );
     await toOutline();
     await tap(`document.querySelector(".tree-deleted summary")`);
     await laidOut("deleted ones");

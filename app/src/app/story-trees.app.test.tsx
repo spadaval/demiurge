@@ -415,6 +415,38 @@ test("with nothing typed, one press goes on, and the piece goes by its text", as
   expect(received).toHaveLength(1);
 });
 
+test("the box's button says when it adds beside what follows, and waits while the request is changed", async () => {
+  await given(node("a", null), node("b", "a"));
+  const app = await open("/tree/t");
+  await act(async () => app.services.trees.go("t", "a"));
+  await until(() => find(page(app), "Another way") !== undefined, "the fork");
+  await press(page(app), "Change what you asked: Ask a");
+  const send = find(page(app), "Another way") as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  await press(page(app), "Cancel");
+  expect(send.disabled).toBe(false);
+});
+
+test("a double-click opens the text at the word it picked", async () => {
+  await given({
+    type: "addNode",
+    tree: "t",
+    node: "a",
+    parent: null,
+    direction: "Bells",
+    text: "The **bell** rang.\n\nThe bell stopped.",
+  });
+  const app = await open("/tree/t");
+  const second = piece(app)?.querySelectorAll(".tree-text p")[1] as Element;
+  const words = document.createTreeWalker(second, 4).nextNode() as Text;
+  window.getSelection()?.setBaseAndExtent(words, 4, words, 8);
+  await act(async () => {
+    second.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  const field = piece(app)?.querySelector("textarea") as HTMLTextAreaElement;
+  expect(field.value.slice(field.selectionStart)).toBe("bell stopped.");
+});
+
 test("a starter fills the box to be finished, and never replaces the writer's words", async () => {
   const app = await open();
   await newTree(app);

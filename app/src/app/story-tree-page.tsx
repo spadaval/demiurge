@@ -30,6 +30,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -213,6 +214,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
               }
               onGo={go}
               onDelete={(id) => void remove(id)}
+              onUndo={() => void undo()}
               onSent={() => setPrompt("sent")}
             />
           )}
@@ -297,6 +299,7 @@ function Toolbar({
   onOutline,
   onGo,
   onDelete,
+  onUndo,
   onSent,
 }: {
   tree: StoryTree;
@@ -307,10 +310,12 @@ function Toolbar({
   onOutline: () => void;
   onGo: (node: string) => void;
   onDelete: (node: string) => void;
+  onUndo: () => void;
   onSent: () => void;
 }) {
   const { trees } = useServices();
   const editing = useStore(trees.edits).has(node?.id ?? "");
+  const undo = useStore(trees.undoable).get(tree.id);
   const [copied, setCopied] = useState<string | null>(null);
   useEffect(() => {
     if (copied === null) return;
@@ -329,15 +334,16 @@ function Toolbar({
     more: {
       readonly title?: string;
       readonly off?: boolean;
-      readonly iconOnly?: boolean;
       readonly keepFocus?: boolean;
+      /** The narrowest panes leave some out (`story-tree.css`). */
+      readonly kind?: "copy" | "sent";
     } = {},
   ) => (
     <button
       type="button"
       className="tree-tool"
       aria-label={name}
-      data-tool={more.iconOnly ? "sent" : undefined}
+      data-tool={more.kind}
       title={more.title ?? name}
       disabled={more.off}
       // Taking the focus from the text would close and save it first, and the
@@ -348,7 +354,7 @@ function Toolbar({
       onClick={onPress}
     >
       {icon}
-      {!more.iconOnly && <span>{name}</span>}
+      <span>{name}</span>
     </button>
   );
   const size = { size: 15, "aria-hidden": true } as const;
@@ -365,6 +371,18 @@ function Toolbar({
         <ListTree {...size} />
         <span>Pieces</span>
       </button>
+      {/* Where the outline, which has its own, is out of sight. */}
+      {writable && undo && !outline && (
+        <button
+          type="button"
+          className="tree-tool tree-toolbar-undo"
+          aria-label={undo}
+          title={undo}
+          onClick={onUndo}
+        >
+          <Undo2 {...size} />
+        </button>
+      )}
       {node && (
         <div className="tree-piece-tools">
           <VersionSwitch tree={tree} node={node} onGo={onGo} />
@@ -402,7 +420,11 @@ function Toolbar({
               void navigator.clipboard
                 .writeText(run?.text || node.text)
                 .then(() => setCopied(node.id)),
-            { off: node.text === "" && !run?.text, title: "Copy the text" },
+            {
+              off: node.text === "" && !run?.text,
+              title: "Copy the text",
+              kind: "copy",
+            },
           )}
           {writable &&
             tool("Delete", <Trash2 {...size} />, () => onDelete(node.id), {
@@ -412,8 +434,8 @@ function Toolbar({
                   : "Delete. You can undo it.",
             })}
           {tool("What was sent", <FileSearch {...size} />, onSent, {
-            iconOnly: true,
             title: "See what was sent to the model for this piece",
+            kind: "sent",
           })}
         </div>
       )}
@@ -483,6 +505,8 @@ function Piece({
 }) {
   const { trees } = useServices();
   const editing = useStore(trees.edits).has(node.id);
+  /** Where a double-click opened the text; its start otherwise. */
+  const caret = useRef(0);
   const writing = run?.state === "writing";
   const text = run && run.state !== "failed" ? run.text : node.text;
   const after = branchesFrom(tree, node.id);
@@ -511,12 +535,14 @@ function Piece({
       )}
       <Asked tree={tree} node={node} writable={writable && !writing} />
       {editing ? (
-        <PieceEditor node={node.id} />
+        <PieceEditor node={node.id} caret={caret} />
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the toolbar's Edit
         <div
-          onDoubleClick={() => {
-            if (writable && !writing) trees.edit(tree.id, node.id);
+          onDoubleClick={(event) => {
+            if (!writable || writing) return;
+            caret.current = caretAt(event.currentTarget, node.text);
+            trees.edit(tree.id, node.id);
           }}
         >
           <TreeText text={text} />
@@ -651,8 +677,33 @@ function Asked({
   );
 }
 
+/**
+ * Where in a piece's text the word is that a double-click selected. The page
+ * shows the text without its marks, so it counts the same word instead.
+ */
+function caretAt(shown: Element, text: string): number {
+  const picked = window.getSelection();
+  const word = picked?.toString().trim();
+  if (!picked?.rangeCount || !word) return 0;
+  const before = document.createRange();
+  before.setStart(shown, 0);
+  const { startContainer, startOffset } = picked.getRangeAt(0);
+  if (!shown.contains(startContainer)) return 0;
+  before.setEnd(startContainer, startOffset);
+  let at = text.indexOf(word);
+  for (let n = before.toString().split(word).length - 1; n > 0 && at >= 0; n--)
+    at = text.indexOf(word, at + word.length);
+  return Math.max(at, 0);
+}
+
 /** The text itself, open for typing. Leaving it saves it. */
-function PieceEditor({ node }: { node: string }) {
+function PieceEditor({
+  node,
+  caret,
+}: {
+  node: string;
+  caret: RefObject<number>;
+}) {
   const { trees } = useServices();
   const edit = useStore(trees.edits).get(node);
   if (!edit) return null;
@@ -664,7 +715,10 @@ function PieceEditor({ node }: { node: string }) {
         value={edit.text}
         // biome-ignore lint/a11y/noAutofocus: the writer asked to write here
         autoFocus
-        onFocus={({ target }) => target.setSelectionRange(0, 0)}
+        onFocus={({ target }) => {
+          target.setSelectionRange(caret.current, caret.current);
+          caret.current = 0;
+        }}
         onChange={(event) =>
           trees.changeEdit(node, { text: event.target.value })
         }

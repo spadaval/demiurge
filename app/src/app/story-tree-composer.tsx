@@ -6,10 +6,11 @@
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
-  PenLine,
+  Feather,
   Plus,
   SendHorizontal,
   SlidersHorizontal,
+  Split,
   Square,
 } from "lucide-react";
 import { type KeyboardEvent, useDeferredValue, useMemo } from "react";
@@ -36,6 +37,8 @@ export function StoryTreeComposer({
   const profile = useStore(generation.profile);
   const draft = useStore(trees.drafts).get(tree.id) ?? EMPTY_DRAFT;
   const instructions = useStore(trees.prompt);
+  // What was asked is open to be changed, and has a button of its own.
+  const asking = useStore(trees.again).has(node?.id ?? "");
   const writing = useStore(trees.runs).get(node?.id ?? "")?.state === "writing";
   const { text, own } = draft;
   // The request follows the typing without holding it up on a long story.
@@ -51,7 +54,8 @@ export function StoryTreeComposer({
     preview.value.leftOut.length + preview.value.shortened.length > 0;
   const typed = text.trim() !== "";
   const goesOn = !typed && !own && node !== undefined;
-  const ready = !writing && (typed || goesOn);
+  const ready = !writing && (typed || (goesOn && !asking));
+  const forks = node !== undefined && branchesFrom(tree, node.id).length > 0;
   const submit = () => {
     if (ready) void (own ? trees.addOwn(tree.id) : trees.send(tree.id));
   };
@@ -75,11 +79,23 @@ export function StoryTreeComposer({
       : "Write the first piece yourself"
     : node === undefined
       ? "What do you want to write?"
-      : branchesFrom(tree, node.id).length > 0
+      : forks
         ? "What else could happen from here?"
         : "What happens next?";
-  const Icon = own ? Plus : goesOn ? ArrowRight : SendHorizontal;
-  const action = own ? "Add" : goesOn ? "Continue" : "Write";
+  const Icon = own
+    ? Plus
+    : !goesOn
+      ? SendHorizontal
+      : forks
+        ? Split
+        : ArrowRight;
+  const action = own
+    ? "Add"
+    : !goesOn
+      ? "Write"
+      : forks
+        ? "Another way"
+        : "Continue";
   return (
     <form
       className="tree-composer"
@@ -133,7 +149,7 @@ export function StoryTreeComposer({
               document.getElementById(fieldId)?.focus();
             }}
           >
-            <PenLine size={15} aria-hidden="true" />
+            <Feather size={15} aria-hidden="true" />
             <span>Write it myself</span>
           </button>
           <button
@@ -176,7 +192,7 @@ export function StoryTreeComposer({
                 own
                   ? `Add it (${shortcutLabel("generate")})`
                   : goesOn
-                    ? `Let the model go on from here (${shortcutLabel("generate")})`
+                    ? `Let the model go on from here${forks ? ", beside what already follows" : ""} (${shortcutLabel("generate")})`
                     : "Write it (Enter; Shift+Enter for a new line)"
               }
             >

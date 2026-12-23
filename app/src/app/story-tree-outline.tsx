@@ -5,11 +5,11 @@
  */
 
 import {
+  Feather,
   FileText,
   GitCompare,
   LoaderCircle,
   Pencil,
-  PenLine,
   Plus,
   RotateCcw,
   Trash2,
@@ -67,7 +67,7 @@ const STATES: {
   empty: { icon: TriangleAlert, says: "Nothing written yet" },
   twice: { icon: GitCompare, says: "Edited on two devices" },
   recovered: { icon: Unplug, says: "Recovered" },
-  own: { icon: PenLine },
+  own: { icon: Feather },
   written: { icon: FileText },
 };
 
@@ -207,27 +207,16 @@ export function StoryTreeOutline(props: OutlineProps) {
       <header className="tree-outline-head">
         <TreeTitle tree={tree} writable={writable} />
         {writable && (
-          <>
-            <button
-              type="button"
-              className="tree-icon"
-              aria-label={undo ?? "Nothing to undo"}
-              title={undo ? `${undo} (Ctrl+Z)` : "Nothing to undo"}
-              aria-disabled={undo === undefined || undefined}
-              onClick={props.onUndo}
-            >
-              <Undo2 size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="tree-icon"
-              aria-label="New start"
-              title="New start: begin again from nothing, in this tree"
-              onClick={props.onStart}
-            >
-              <Plus size={16} aria-hidden="true" />
-            </button>
-          </>
+          <button
+            type="button"
+            className="tree-icon"
+            aria-label={undo ?? "Nothing to undo"}
+            title={undo ? `${undo} (Ctrl+Z)` : "Nothing to undo"}
+            aria-disabled={undo === undefined || undefined}
+            onClick={props.onUndo}
+          >
+            <Undo2 size={16} aria-hidden="true" />
+          </button>
         )}
       </header>
       <div
@@ -275,7 +264,20 @@ export function StoryTreeOutline(props: OutlineProps) {
           );
         })}
       </div>
-      <Deleted {...props} />
+      <footer>
+        {writable && (
+          <button
+            type="button"
+            className="tree-tool tree-new-start"
+            title="Begin again from nothing, in this tree"
+            onClick={props.onStart}
+          >
+            <Plus size={15} aria-hidden="true" />
+            New start
+          </button>
+        )}
+        <Deleted {...props} />
+      </footer>
     </aside>
   );
 }
@@ -511,9 +513,8 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
                 {writable && (
                   <button
                     type="button"
-                    className="tree-icon"
+                    className="tree-tool"
                     aria-label={`Restore ${names[index]}, ${nodeCount(count)}`}
-                    title="Restore"
                     onClick={async () => {
                       const refused = await trees.restoreBranch(
                         tree.id,
@@ -523,7 +524,8 @@ function Deleted({ tree, writable, onSettled }: OutlineProps) {
                       if (refused === null) onSettled();
                     }}
                   >
-                    <RotateCcw size={15} aria-hidden="true" />
+                    <RotateCcw size={14} aria-hidden="true" />
+                    Restore
                   </button>
                 )}
               </div>
