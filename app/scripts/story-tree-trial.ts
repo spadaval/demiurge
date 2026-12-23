@@ -95,7 +95,7 @@ async function start(
   const { page } = chrome;
   await setWidth(page, width);
   await page.until(
-    `!!document.querySelector("#sidebar-trees") && new URLSearchParams(location.search).has("world")`,
+    `!!document.querySelector("#sidebar") && new URLSearchParams(location.search).has("world")`,
     "the app",
   );
   await page.evaluate(seedTree(tree, nodes));

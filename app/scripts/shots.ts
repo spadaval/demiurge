@@ -112,6 +112,9 @@ const open = (label: string) =>
 /** Opens the drawer where the sidebar is one. */
 const SIDEBAR = `if (!visible(document.querySelector(".rail")) || getComputedStyle(document.querySelector(".rail")).visibility === "hidden") { document.querySelector(".rail-toggle").click(); await new Promise((r) => setTimeout(r, 300)); }`;
 
+/** Shows the sidebar's other half. */
+const WORLD_HALF = press("World");
+
 /** Opens the menu of the first sidebar row whose key starts this way. */
 const menuOn = (key: string) => `await menuOn(${JSON.stringify(key)});`;
 
@@ -503,7 +506,11 @@ const SHOTS: readonly Shot[] = [
   { name: "scene-row-menu", at: "/", act: SIDEBAR + menuOn("scene:") },
   { name: "sidebar-chapter-menu", at: "/", act: SIDEBAR + menuOn("chapter:") },
   { name: "book-row-menu", at: "/", act: SIDEBAR + menuOn("book:") },
-  { name: "folder-row-menu", at: "/", act: SIDEBAR + menuOn("folder:") },
+  {
+    name: "folder-row-menu",
+    at: "/",
+    act: SIDEBAR + WORLD_HALF + menuOn("folder:"),
+  },
   {
     name: "find-results",
     at: "/overview",
@@ -518,9 +525,13 @@ const SHOTS: readonly Shot[] = [
   {
     name: "manuscript-add",
     at: "/",
-    act: SIDEBAR + press("New in Manuscript"),
+    act: SIDEBAR + press("New scene or chapter"),
   },
-  { name: "world-add", at: "/", act: SIDEBAR + press("New in World") },
+  {
+    name: "world-add",
+    at: "/",
+    act: SIDEBAR + WORLD_HALF + press("New article or folder"),
+  },
   {
     name: "rename",
     at: "/",
@@ -553,28 +564,30 @@ const SHOTS: readonly Shot[] = [
     name: "rename-refused",
     at: "/overview",
     empty: true,
-    act: `${SIDEBAR} ${press("New in Manuscript")} ${press("New chapter")} await wait(500); ${REFUSE} await typeIn(".rail .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New chapter")} await wait(500); ${REFUSE} await typeIn(".rail .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
   },
   {
     name: "row-refused",
     at: "/overview",
     empty: true,
-    act: `${SIDEBAR} ${press("New in Manuscript")} ${press("New book")} await wait(500); ${ENTER} await wait(300); ${menuOn("book:")} ${press("New chapter")} await wait(500); ${ENTER} document.querySelector('[data-row^="book:"] a').click(); await wait(500); document.querySelector('.object-row a').focus(); ${key("F2")} await wait(200); ${REFUSE} await typeIn(".object-row .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New book")} await wait(500); ${ENTER} await wait(300); ${menuOn("book:")} ${press("New chapter")} await wait(500); ${ENTER} document.querySelector('[data-row^="book:"] a').click(); await wait(500); document.querySelector('.object-row a').focus(); ${key("F2")} await wait(200); ${REFUSE} await typeIn(".object-row .inline-rename", "The Winter Seal"); ${ENTER} await wait(600);`,
+  },
+  { name: "sidebar-scene", at: "/", act: SIDEBAR },
+  { name: "sidebar-world", at: "/world?at=actor:ardelia", act: SIDEBAR },
+  {
+    name: "sidebar-empty-folders",
+    at: "/world?at=contradictions",
+    act: `${SIDEBAR} document.querySelector('[data-row="container:empty-folders"] .rail-link')?.click(); await wait(200); const s = document.querySelector(".rail-scroll"); s.scrollTop = s.scrollHeight;`,
   },
   {
-    name: "sidebar-world",
-    at: "/world?at=actor:ardelia",
-    act: `${SIDEBAR} const s = document.querySelector(".rail-sections"); s.scrollTop = document.querySelector("#sidebar-world").offsetTop + 160;`,
-  },
-  {
-    name: "sidebar-end",
+    name: "sidebar-books",
     at: "/world?at=questions",
-    act: `${SIDEBAR} const s = document.querySelector(".rail-sections"); s.scrollTop = s.scrollHeight;`,
+    act: `${SIDEBAR} ${press("New scene or chapter")} ${press("New book")} await wait(400); await typeIn(".rail .inline-rename", "The Second Archive, a title too long for its row"); ${ENTER} ${menuOn("book:")} ${key("Escape")}`,
   },
   {
     name: "sidebar-folded",
     at: "/overview",
-    act: `${SIDEBAR} ${press("Manuscript")} ${press("World")}`,
+    act: `${SIDEBAR} for (const fold of [...document.querySelectorAll('[data-row^="chapter:"] .rail-fold')]) fold.click(); ${press("Story trees")}`,
   },
 ];
 
@@ -621,6 +634,8 @@ const press = async (label, kind) => {
     const found = named((name) => name === label) ?? named((name) => name.startsWith(label));
     if (found) {
       found.scrollIntoView({ block: "nearest" });
+      // A list still scrolling closes the menu this opens.
+      await new Promise((r) => setTimeout(r, 50));
       if (kind === "contextmenu") { const b = found.getBoundingClientRect(); found.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + 40, clientY: b.bottom })); }
       else found.click();
       await new Promise((r) => setTimeout(r, 350));

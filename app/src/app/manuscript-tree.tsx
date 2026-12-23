@@ -1,6 +1,6 @@
 /**
- * The sidebar's Manuscript: books, chapters and scenes in reading order,
- * with the loose drafts under their own fold. Scenes drag between chapters,
+ * The sidebar's Manuscript: books and chapters as headings over their scenes,
+ * in reading order, with the loose drafts under their own. Scenes drag between chapters,
  * chapters between books.
  */
 import { useCallback, useMemo } from "react";
@@ -17,9 +17,10 @@ import {
   type Unit,
 } from "./manuscript-moves";
 import { useDocumentName } from "./names";
+import { useNewItems } from "./object-menus";
 import { untitled } from "./objects";
-import { RailTree, type TreeRow } from "./rail-tree";
-import { treeKey } from "./sidebar";
+import { AddRow, RailTree, type TreeRow } from "./rail-tree";
+import { GROUPS, treeKey } from "./sidebar";
 import { containerTab } from "./tab-routes";
 
 interface ManuscriptRow extends TreeRow {
@@ -27,8 +28,6 @@ interface ManuscriptRow extends TreeRow {
   readonly bookId?: string;
   readonly chapterId?: string;
 }
-
-const DRAFTS = "container:drafts";
 
 export function manuscriptRows(
   view: ManuscriptView,
@@ -66,6 +65,7 @@ export function manuscriptRows(
       rows.push({
         key: `book:${book.id}`,
         depth: 0,
+        heading: "book",
         name: book.title,
         label: book.title.trim() || untitled("book"),
         tabs: [containerTab("book", book.id)],
@@ -89,6 +89,7 @@ export function manuscriptRows(
       rows.push({
         key: `chapter:${entry.id}`,
         depth,
+        heading: "group",
         name: entry.title,
         label: entry.title.trim() || untitled("chapter"),
         tabs: [containerTab("chapter", entry.id)],
@@ -130,7 +131,8 @@ function useDrafts(): readonly { id: string; title: string }[] {
 }
 
 export function ManuscriptTree() {
-  const { bible, manuscript, objects, sidebar } = useServices();
+  const { bible, manuscript, objects, sidebar, workspace } = useServices();
+  const newItems = useNewItems();
   const problem = useStore(bible.error);
   const state = useStore(manuscript.state);
   const { foldedTree } = useStore(sidebar);
@@ -143,14 +145,15 @@ export function ManuscriptTree() {
       ? manuscriptRows(view, foldedTree, nameOf)
       : [];
     if (drafts.length === 0) return all;
-    const open = !foldedTree.has(DRAFTS);
+    const open = !foldedTree.has(GROUPS.drafts);
     all.push({
-      key: DRAFTS,
+      key: GROUPS.drafts,
       depth: 0,
+      heading: "group",
       name: "Drafts",
       label: "Drafts",
       tabs: [],
-      fold: { key: DRAFTS, open },
+      fold: { key: GROUPS.drafts, open },
       count: drafts.length,
     });
     if (open)
@@ -168,7 +171,7 @@ export function ManuscriptTree() {
 
   const pathTo = useCallback(
     (key: string) => {
-      if (key.startsWith("draft:")) return [DRAFTS];
+      if (key.startsWith("draft:")) return [GROUPS.drafts];
       if (!view) return null;
       const row = manuscriptRows(view, new Set(), () => undefined).find(
         (r) => r.key === key,
@@ -274,6 +277,12 @@ export function ManuscriptTree() {
             : {};
         }}
       />
+      {!workspace.readOnly && (
+        <AddRow
+          label="New scene or chapter"
+          items={() => newItems({ kind: "manuscript" })}
+        />
+      )}
     </>
   );
 }

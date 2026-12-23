@@ -104,7 +104,7 @@ async function open(storage: StorageAdapter) {
       </AppProviders>,
     ),
   );
-  await click(container, "Versions Main");
+  await click(container, "Versions, Main");
   await until(() => !!document.querySelector(".versions-body"), "the screen");
   await idle();
   const dialog = document.querySelector<HTMLElement>(".versions-dialog");

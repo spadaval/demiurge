@@ -950,7 +950,7 @@ for (const width of [320, 860]) {
       if (!toggle) throw Error("Missing drawer toggle");
       for (const expected of ["out of space", "Open saved scene"]) {
         await act(async () => toggle.click());
-        await openMenu(view, "New in Manuscript");
+        await openMenu(view, "New scene or chapter");
         await chooseMenuItem("New scene");
         await until(() => !f.services.manuscript.creation.get().pending);
         expect(view.querySelector("[data-rail-open]")).toBeNull();
@@ -979,7 +979,7 @@ for (const width of [320, 860]) {
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(true);
-      await openMenu(view, "New in Manuscript");
+      await openMenu(view, "New scene or chapter");
       await chooseMenuItem("New scene");
       await until(
         () => !!view.querySelector('.document-head input[aria-label="Title"]'),

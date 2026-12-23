@@ -49,12 +49,17 @@ function element(tag: string, className: string, parent = document.body) {
   return node;
 }
 
-test("the sidebar has one scroll area for its four sections, whose headings stay in sight", () => {
-  const sections = rule(".rail-sections");
-  expect(sections?.getPropertyValue("overflow-y")).toBe("auto");
-  expect(sections?.getPropertyValue("min-height")).toBe("0");
-  expect(rule(".rail-body")?.getPropertyValue("overflow-y") ?? "").toBe("");
-  expect(rule(".rail-heading")?.getPropertyValue("position")).toBe("sticky");
+test("the sidebar has one scroll area, and its planning pages and foot stay in sight under it", () => {
+  const list = rule(".rail-scroll");
+  expect(list?.getPropertyValue("overflow-y")).toBe("auto");
+  expect(list?.getPropertyValue("min-height")).toBe("0");
+  for (const fixed of [
+    ".rail-head",
+    ".rail-mode",
+    ".rail-places",
+    ".rail-foot",
+  ])
+    expect(rule(fixed)?.getPropertyValue("flex-shrink")).toBe("0");
   expect(rule(".rail")?.getPropertyValue("overflow")).toBe("hidden");
 });
 

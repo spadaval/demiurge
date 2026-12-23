@@ -30,6 +30,7 @@ import { saveStory } from "~/story/store";
 import { parseStory, type Story } from "~/story/story";
 import { listTopics, loadTopic, saveTalk } from "~/talk/records";
 import { createTalk } from "~/talk/talk";
+import { showHalf } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { createStore } from "~/workspace/store";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
@@ -261,6 +262,7 @@ test("Discussions counts raised conversations separately from retained contradic
     "Discussions, 1 raised by model",
   );
   const kept = storyContradictions(fixture).length;
+  await showHalf(document, "World");
   expect(
     text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(kept));
@@ -404,6 +406,7 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   const contradictions = storyContradictions(fixture).length;
   expect(services.talk.topics.get()[0]?.status).toBe("resolved");
   expect(query('.rail a[href="/talk"] .rail-count')).toBeNull();
+  await showHalf(document, "World");
   expect(
     text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(contradictions));
@@ -438,6 +441,7 @@ test("old Inbox links reach raised discussions, and the sidebar the retained con
   expect(text(".topic-row-title")).toBe(topic.title);
   expect(text(".topic-row-about")).toContain("raised by Planner");
   expect(text(".tab[data-active='true'] .tab-title")).toBe("Discussions");
+  await showHalf(document, "World");
   const continuity = query<HTMLAnchorElement>(
     '#sidebar-plan a[href="/world?at=contradictions"]',
   );

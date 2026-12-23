@@ -27,7 +27,7 @@ import {
 import { activeStory, inTrash } from "~/story/trash";
 import { pickMenu } from "~/test/menu";
 
-import { railLines, railRow, rowMenu } from "~/test/rail";
+import { railLines, railRow, rowMenu, showHalf } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { type KeyValueStore, worldTab } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -1274,6 +1274,7 @@ test("removed writing leaves stale links, Drafts, recents, folder and chapter pa
       ...articles.map((a) => a.record.name),
     ];
     const context = await gatherBibleContext(memory, "harbour");
+    await showHalf(view, "Manuscript");
     return {
       lookup: entryNames(story).map((n) => n.name),
       recents,

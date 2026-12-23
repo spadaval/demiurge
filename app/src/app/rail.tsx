@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import {
   House,
+  type LucideIcon,
   MessagesSquare,
   PanelLeftClose,
   Search,
@@ -8,11 +9,10 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  type CSSProperties,
-  type HTMLAttributes,
   type ReactNode,
   use,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from "react";
@@ -20,6 +20,7 @@ import { storyContradictions } from "~/story/contradictions";
 import { activeStory } from "~/story/trash";
 import { isRaised } from "~/talk/inbox";
 import { activeTab, SCRATCHPAD_TAB, worldTab } from "~/workspace/tabs";
+import { ArticleCreationProblem } from "./article-create";
 import { Chevron } from "./chevron";
 import { OpenFind } from "./find-dialog";
 import { HistoryTrigger } from "./history-control";
@@ -30,11 +31,13 @@ import {
   viewTitle,
 } from "./inspector-model";
 import { ManuscriptTree } from "./manuscript-tree";
-import { keys, type MenuItem } from "./menu";
-import { InSidebar, useNewItems } from "./object-menus";
+import { keys } from "./menu";
+import { InSidebar } from "./object-menus";
 import { ObjectsHost } from "./objects-host";
+import { LENSES, placeOfTab } from "./rail-place";
 import { AddButton } from "./rail-tree";
-import type { SidebarSectionId } from "./sidebar";
+import { Segmented } from "./segmented";
+import type { SidebarMode } from "./sidebar";
 import { StoryTreeList, useStoryTreeRows } from "./story-tree-sidebar";
 import {
   isDiscussionsTab,
@@ -43,14 +46,19 @@ import {
   tabRoute,
   WORLD_TALK_TAB,
 } from "./tab-routes";
-import { TabIcon, viewIcons } from "./view-icons";
-import { useWorldTree } from "./wiki-tree";
+import { WorldTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
 
+const MODES = [
+  { value: "manuscript", label: "Manuscript" },
+  { value: "world", label: "World" },
+] as const satisfies readonly { value: SidebarMode; label: string }[];
+
 /**
- * The sidebar (DESIGN.md, Sidebar): the world's name, the places every world
- * has, then its writing in four sections that share one scroll. `onCollapse`
- * hides it: collapsed on a wide screen, the drawer closed on a narrow one.
+ * The sidebar (DESIGN.md, Sidebar): the world's name, a switch between its
+ * two halves, the half that is chosen with its planning pages, and one row of
+ * icons for the places that belong to neither. `onCollapse` hides it:
+ * collapsed on a wide screen, the drawer closed on a narrow one.
  */
 export function Rail({
   onCollapse,
@@ -59,6 +67,14 @@ export function Rail({
   onCollapse: () => void;
   onNavigate: (() => void) | undefined;
 }) {
+  const { bible, sidebar } = useServices();
+  const openFind = use(OpenFind);
+  const { mode } = useStore(sidebar);
+  useFollow();
+  // The counts and names follow the bible as it is now.
+  useEffect(() => {
+    void bible.refresh();
+  }, [bible]);
   return (
     <InSidebar value={true}>
       <nav
@@ -82,6 +98,17 @@ export function Rail({
           <WorldSwitcher />
           <button
             type="button"
+            className="icon-button"
+            aria-label="Find"
+            title={`Find (${keys("⌘K", "Ctrl+K")})`}
+            aria-haspopup="dialog"
+            aria-keyshortcuts="Meta+K Control+K"
+            onClick={(event) => openFind(event.currentTarget)}
+          >
+            <Search size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             className="icon-button rail-hide"
             aria-label="Hide the sidebar"
             title={`Hide the sidebar (${keys("⌘B", "Ctrl+B")})`}
@@ -91,8 +118,31 @@ export function Rail({
             <PanelLeftClose size={16} aria-hidden="true" />
           </button>
         </header>
-        <Places />
-        <Sections />
+        <div className="rail-mode">
+          <Segmented
+            label="Show in the sidebar"
+            options={MODES}
+            value={mode}
+            onChange={sidebar.setMode}
+          />
+        </div>
+        {/* Each half starts at its own top, or at its current row. */}
+        <div
+          key={mode}
+          className="rail-scroll"
+          id={mode === "manuscript" ? "sidebar-story" : "sidebar-world"}
+        >
+          {mode === "manuscript" ? (
+            <>
+              <ManuscriptTree />
+              <StoryTrees />
+            </>
+          ) : (
+            <WorldTree />
+          )}
+        </div>
+        <CreationProblems />
+        <Lenses mode={mode} />
         <Foot />
       </nav>
       <ObjectsHost />
@@ -100,313 +150,228 @@ export function Rail({
   );
 }
 
-/** A row that isn't in a tree: an icon where a tree has its chevron. */
-function PlaceRow({
-  tab,
-  current,
-  icon,
-  label,
-  count = 0,
-  countLabel,
-}: {
-  tab: string;
-  current: boolean;
-  icon: ReactNode;
-  label: string;
-  count?: number;
-  countLabel?: string;
-}) {
-  const state = { "aria-current": current ? ("page" as const) : undefined };
-  return (
-    <li>
-      <Link
-        {...tabRoute(tab)}
-        className="rail-place"
-        aria-label={count > 0 && countLabel ? countLabel : undefined}
-        activeOptions={{ exact: true }}
-        activeProps={state}
-        inactiveProps={state}
-      >
-        {icon}
-        <span className="rail-title">{label}</span>
-        {count > 0 && (
-          <span className="rail-count" aria-hidden={!!countLabel || undefined}>
-            {count}
-          </span>
-        )}
-      </Link>
-    </li>
+/** Shows the half the open page lives in, each time another page opens. */
+function useFollow() {
+  const { bible, sidebar, workspace } = useServices();
+  const tabs = useStore(workspace.tabs);
+  const tab = activeTab(tabs) ?? "";
+  const before = useRef<{ tab: string; open: readonly string[] }>({
+    tab: "",
+    open: [],
+  });
+  /** The page a closed one left in its place. The writer didn't open it. */
+  const left = useRef<string | null>(null);
+  const state = useStore(bible.state);
+  const place = useMemo(
+    () =>
+      tab === ""
+        ? null
+        : placeOfTab(
+            tab,
+            state.kind === "ready" ? activeStory(state.story) : null,
+          ),
+    [tab, state],
   );
+  useLayoutEffect(() => {
+    const was = before.current;
+    const { open } = tabs;
+    before.current = { tab, open };
+    // Deleting scenes down the list must not turn it into the World's.
+    if (was.tab !== tab)
+      left.current =
+        was.tab !== "" && was.open.includes(tab) && !open.includes(was.tab)
+          ? tab
+          : null;
+    if (place !== undefined) sidebar.follow(tab, place, left.current === tab);
+  }, [sidebar, tabs, tab, place]);
 }
 
-function Places() {
-  const { talk, workspace } = useServices();
-  const openFind = use(OpenFind);
-  const waiting = useStore(talk.topics).filter(isRaised).length;
-  const tab = activeTab(useStore(workspace.tabs));
+/** Why something new isn't there, whichever half it would have been in. */
+function CreationProblems() {
+  const { folders } = useServices();
+  const creating = useStore(folders.creation);
   return (
-    <ul className="rail-places">
-      <PlaceRow
-        tab={OVERVIEW_TAB}
-        current={tab === null || tab === OVERVIEW_TAB}
-        icon={<House size={16} aria-hidden="true" />}
-        label="Home"
-      />
-      <li>
-        <button
-          type="button"
-          className="rail-place"
-          aria-haspopup="dialog"
-          aria-keyshortcuts="Meta+K Control+K"
-          onClick={(event) => openFind(event.currentTarget)}
-        >
-          <Search size={16} aria-hidden="true" />
-          <span className="rail-title">Find</span>
-          <span className="rail-key" aria-hidden="true">
-            {keys("⌘K", "Ctrl K")}
-          </span>
-        </button>
-      </li>
-      <PlaceRow
-        tab={WORLD_TALK_TAB}
-        current={isDiscussionsTab(tab)}
-        icon={<MessagesSquare size={16} aria-hidden="true" />}
-        label="Discussions"
-        count={waiting}
-        countLabel={`Discussions, ${waiting} raised by model`}
-      />
-    </ul>
-  );
-}
-
-const SECTIONS = 4;
-
-function Sections() {
-  const { bible, manuscript, objects, trees, workspace } = useServices();
-  const newItems = useNewItems();
-  const world = useWorldTree();
-  const treeRows = useStoryTreeRows();
-  const treesState = useStore(trees.state);
-  const story = useStore(manuscript.state);
-  // The counts and names follow the bible as it is now.
-  useEffect(() => {
-    void bible.refresh();
-  }, [bible]);
-  const writable = !workspace.readOnly;
-  return (
-    <div
-      className="rail-sections"
-      style={{ "--sections": SECTIONS } as CSSProperties}
-    >
-      <Section
-        id="story"
-        index={0}
-        title="Manuscript"
-        empty={
-          story.kind === "ready" &&
-          story.view.allScenes.size === 0 &&
-          story.view.books.length === 0
-        }
-        {...(writable
-          ? {
-              addLabel: "New in Manuscript",
-              add: () => newItems({ kind: "manuscript" }),
-            }
-          : {})}
-      >
-        <ManuscriptTree />
-      </Section>
-      <Section
-        id="world"
-        index={1}
-        title="World"
-        empty={world.empty}
-        heading={world.heading}
-        {...(writable
-          ? {
-              addLabel: "New in World",
-              add: () => newItems({ kind: "world" }),
-            }
-          : {})}
-      >
-        {world.body}
-      </Section>
-      <Section
-        id="trees"
-        index={2}
-        title="Story trees"
-        empty={treeRows.length === 0}
-        {...(!trees.readOnly && treesState.kind === "ready"
-          ? {
-              addLabel: "New story tree",
-              one: true,
-              add: () => [
-                {
-                  label: "New story tree",
-                  run: () => void objects.addTree(),
-                },
-              ],
-            }
-          : {})}
-      >
-        <StoryTreeList rows={treeRows} />
-      </Section>
-      <Section id="plan" index={3} title="Planning">
-        <Planning />
-      </Section>
+    <div className="rail-problems">
+      <ArticleCreationProblem />
+      {creating.problem && (
+        <p className="rail-note" role="alert">
+          Folder not created. {creating.problem}
+        </p>
+      )}
     </div>
   );
 }
 
-/**
- * A heading that folds what is under it. The four headings stay in sight at
- * the top and bottom of the scroll, so every section is one click away: a
- * click on one held at an edge brings its section into view.
- */
-function Section({
-  id,
-  index,
-  title,
-  empty = false,
-  add,
-  addLabel = "",
-  one = false,
-  heading,
-  children,
-}: {
-  id: SidebarSectionId;
-  index: number;
-  title: string;
-  /** Nothing in it yet, so its "+" doesn't wait for a hover. */
-  empty?: boolean;
-  add?: () => readonly MenuItem[];
-  addLabel?: string;
-  one?: boolean;
-  /** What the heading accepts from a drag. */
-  heading?: HTMLAttributes<HTMLElement>;
-  children: ReactNode;
-}) {
-  const { sidebar } = useServices();
-  const open = !useStore(sidebar).folded.has(id);
-  const place = useRef<HTMLDivElement>(null);
-  const head = useRef<HTMLDivElement>(null);
-  const bodyId = `sidebar-${id}`;
-  /** Scrolls to the section when an edge holds its heading. */
-  const comeBack = () => {
-    const scroller = head.current?.parentElement?.parentElement;
-    if (!scroller || !place.current || !head.current) return false;
-    const stands = place.current.getBoundingClientRect().top;
-    const held = head.current.getBoundingClientRect();
-    if (Math.abs(stands - held.top) <= 1) return false;
-    scroller.scrollBy({
-      top: stands - scroller.getBoundingClientRect().top - index * held.height,
-    });
-    return true;
-  };
+function StoryTrees() {
+  const { objects, sidebar, trees } = useServices();
+  const rows = useStoryTreeRows();
+  const state = useStore(trees.state);
+  const open = !useStore(sidebar).folded.has("trees");
   return (
-    <section className="rail-section" aria-labelledby={`${bodyId}-heading`}>
-      <div ref={place} />
-      <div
-        ref={head}
-        className="rail-heading"
-        data-empty={empty || undefined}
-        style={{ "--index": index } as CSSProperties}
-        {...heading}
-      >
+    <section className="rail-section" aria-labelledby="sidebar-trees-heading">
+      <div className="rail-heading" data-empty={rows.length === 0 || undefined}>
         <h2>
           <button
             type="button"
-            id={`${bodyId}-heading`}
+            id="sidebar-trees-heading"
             aria-expanded={open}
-            aria-controls={open ? bodyId : undefined}
-            onClick={(event) => {
-              // The keyboard only folds: focus already brought it here.
-              if (open && event.detail > 0 && comeBack()) return;
-              sidebar.toggleSection(id);
-            }}
+            aria-controls={open ? "sidebar-trees" : undefined}
+            onClick={() => sidebar.toggleSection("trees")}
           >
-            {title}
+            Story trees
             <Chevron />
           </button>
         </h2>
-        {add && <AddButton label={addLabel} items={add} one={one} />}
+        {!trees.readOnly && state.kind === "ready" && (
+          <AddButton
+            label="New story tree"
+            one
+            items={() => [
+              { label: "New story tree", run: () => void objects.addTree() },
+            ]}
+          />
+        )}
       </div>
       {open && (
-        <div className="rail-body" id={bodyId}>
-          {children}
+        <div id="sidebar-trees">
+          <StoryTreeList rows={rows} />
         </div>
       )}
     </section>
   );
 }
 
-const LENSES: readonly InspectorView[] = [
-  "reader-order",
-  "timeline",
-  "cast",
-  "questions",
-  "contradictions",
-];
+function LensRow({
+  tab,
+  label,
+  count = 0,
+}: {
+  tab: string;
+  label: string;
+  count?: number;
+}) {
+  const { workspace } = useServices();
+  const current = activeTab(useStore(workspace.tabs)) === tab;
+  const state = { "aria-current": current ? ("page" as const) : undefined };
+  return (
+    <li>
+      <Link
+        {...tabRoute(tab)}
+        className="rail-place"
+        activeOptions={{ exact: true }}
+        activeProps={state}
+        inactiveProps={state}
+      >
+        <span className="rail-title">{label}</span>
+        {count > 0 && <span className="rail-count">{count}</span>}
+      </Link>
+    </li>
+  );
+}
+
 /** Only what waits for an answer is worth a number. */
 const COUNTED: ReadonlySet<InspectorView> = new Set([
   "questions",
   "contradictions",
 ]);
 
-function Planning() {
-  const { bible, workspace } = useServices();
+/** The half's planning pages, which stay in sight under its list. */
+function Lenses({ mode }: { mode: SidebarMode }) {
+  const { bible } = useServices();
   const state = useStore(bible.state);
-  const tab = activeTab(useStore(workspace.tabs));
   const counts = useMemo(() => {
     if (state.kind !== "ready") return null;
     const story = activeStory(state.story);
     return inspectorCounts(story, storyContradictions(story));
   }, [state]);
   return (
-    <ul className="rail-places">
-      {LENSES.map((id) => {
-        const Icon = viewIcons[id];
-        const lens = worldTab(id);
-        return (
-          <PlaceRow
-            key={id}
-            tab={lens}
-            current={tab === lens}
-            icon={<Icon size={16} aria-hidden="true" />}
-            label={id === "cast" ? "Cast" : viewTitle(id)}
-            count={COUNTED.has(id) ? (counts?.[id] ?? 0) : 0}
-          />
-        );
-      })}
-      <PlaceRow
-        tab={SCRATCHPAD_TAB}
-        current={tab === SCRATCHPAD_TAB}
-        icon={<TabIcon tab={SCRATCHPAD_TAB} />}
-        label="Scratchpad"
-      />
+    <ul className="rail-places" id="sidebar-plan">
+      {LENSES[mode].map((id) => (
+        <LensRow
+          key={id}
+          tab={worldTab(id)}
+          label={id === "cast" ? "Cast" : viewTitle(id)}
+          count={COUNTED.has(id) ? (counts?.[id] ?? 0) : 0}
+        />
+      ))}
+      {mode === "manuscript" && (
+        <LensRow tab={SCRATCHPAD_TAB} label="Scratchpad" />
+      )}
     </ul>
   );
 }
 
-/** Versions, or in the demo what becomes of the writing; Trash, Settings. */
+function PlaceIcon({
+  tab,
+  current,
+  label,
+  name = label,
+  icon: Icon,
+  children,
+}: {
+  tab: string;
+  current: boolean;
+  label: string;
+  /** What a screen reader says, when it is more than the label. */
+  name?: string;
+  icon: LucideIcon;
+  children?: ReactNode;
+}) {
+  const state = { "aria-current": current ? ("page" as const) : undefined };
+  return (
+    <Link
+      {...tabRoute(tab)}
+      className="icon-button"
+      aria-label={name}
+      title={label}
+      activeOptions={{ exact: true }}
+      activeProps={state}
+      inactiveProps={state}
+    >
+      <Icon size={16} aria-hidden="true" />
+      {children}
+    </Link>
+  );
+}
+
+/** The places in neither half, and what becomes of the writing in the demo. */
 function Foot() {
-  const { environment, history, workspace } = useServices();
+  const { environment, history, talk, workspace } = useServices();
+  const waiting = useStore(talk.topics).filter(isRaised).length;
   const tab = activeTab(useStore(workspace.tabs));
   return (
     <footer className="rail-foot">
-      {history && <HistoryTrigger />}
       {environment.storage === "memory" && (
         <p className="rail-demo">Demo world. Nothing is saved.</p>
       )}
-      <Link
-        {...tabRoute(TRASH_TAB)}
-        className="icon-button"
-        aria-label="Trash"
-        title="Trash"
-        aria-current={tab === TRASH_TAB ? "page" : undefined}
+      <PlaceIcon
+        tab={OVERVIEW_TAB}
+        current={tab === null || tab === OVERVIEW_TAB}
+        icon={House}
+        label="Home"
+      />
+      <PlaceIcon
+        tab={WORLD_TALK_TAB}
+        current={isDiscussionsTab(tab)}
+        icon={MessagesSquare}
+        label="Discussions"
+        {...(waiting > 0
+          ? { name: `Discussions, ${waiting} raised by model` }
+          : {})}
       >
-        <Trash2 size={16} aria-hidden="true" />
-      </Link>
+        {waiting > 0 && (
+          <span className="rail-count" aria-hidden="true">
+            {waiting}
+          </span>
+        )}
+      </PlaceIcon>
+      {history && <HistoryTrigger />}
+      <PlaceIcon
+        tab={TRASH_TAB}
+        current={tab === TRASH_TAB}
+        icon={Trash2}
+        label="Trash"
+      />
       <Link
         to="/settings"
         className="icon-button"

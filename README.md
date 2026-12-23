@@ -4,7 +4,7 @@
 
 ## Start writing
 
-Start a scene from **Home** without setting up a model. In the sidebar, **Manuscript** holds the scenes and drafts, and **World** holds articles and folders. The **+** on a heading adds to it.
+Start a scene from **Home** without setting up a model. The switch at the top of the sidebar shows the **Manuscript**, with its scenes, drafts and story trees, or the **World**, with its articles and folders. The last row of each list adds to it.
 
 **Planning** lets you compare scene order with the timeline, record what motivates each character, and track open questions and contradictions. These pages and World records stay open in separate tabs.
 
@@ -23,7 +23,7 @@ Demiurge checks for updates when you open it, return to it or reconnect. Once an
 
 ## Try a different ending
 
-Open **Versions** at the foot of the sidebar to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
+Open **Versions**, the branch icon at the foot of the sidebar, to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
 
 To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
 

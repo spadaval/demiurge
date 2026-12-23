@@ -10,7 +10,13 @@ import type { StorageAdapter } from "~/storage/types";
 import { openWorldRegistry } from "~/storage/world-registry";
 import { loadStory, saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
-import { chooseMenuItem, menuLabels, openMenu, press } from "~/test/rail";
+import {
+  chooseMenuItem,
+  menuLabels,
+  openMenu,
+  press,
+  showHalf,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { Scheduler } from "~/workspace/document-session";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
@@ -341,6 +347,7 @@ async function checkFirstLink(timelineFails: boolean) {
     expect(f.view.querySelector(".home-next a")?.textContent).toBe(
       "Continue Quiet",
     );
+    await showHalf(f.view, "World");
     expect(f.view.querySelector("#sidebar")?.textContent).toContain("Old Port");
     if (fail) {
       expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
@@ -698,6 +705,7 @@ test("planned-only home and updated recent titles use current records without ex
     )._unsafeUnwrap();
     await f.services.bible.refresh();
   });
+  await showHalf(f.view, "World");
   expect(f.view.querySelector("#sidebar")?.textContent).toContain(
     "Harbor at night",
   );
