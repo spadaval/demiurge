@@ -64,3 +64,4 @@ Round 1's five findings are fixed. A draft kept out of the page now stays on its
 ### Responses
 
 - 1-zmi7.1: fixed in 7fb089d169557580009b8e88cb9d0866b8aa8e5e
+- 1-zmi7.2: fixed in 7fb089d169557580009b8e88cb9d0866b8aa8e5e
