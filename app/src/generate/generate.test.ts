@@ -1028,6 +1028,38 @@ for (const [name, open] of [
       expect(generator.active.get()).toBeNull();
     });
 
+    test("provenance written from outside the editor replaces what it kept", async () => {
+      const record = await prepare();
+      scripts.push(streamText("The wind rose."));
+      const { segmentId } = (await generator.send(record.id))._unsafeUnwrap();
+      const id = segmentId as string;
+      expect(
+        (await generator.segmentRequest(id))._unsafeUnwrap().record.id,
+      ).toBe(record.id);
+      const other = await prepare();
+      const kept = (await storage.annotations.load(id))._unsafeUnwrap();
+      const annotation = {
+        ...kept,
+        data: { ...(kept.data as object), requestId: other.id } as JsonValue,
+      };
+      const hold = (await session.hold())._unsafeUnwrap();
+      (await storage.annotations.save(annotation))._unsafeUnwrap();
+      hold.show({ document: null, annotations: [annotation], removed: [] });
+      // Accepting waits for the hold, and archives what is there after it.
+      const accepting = generator.accept(id);
+      await Bun.sleep(5);
+      expect(segmentIndex(session.editor, id)).toBeGreaterThan(-1);
+      expect(
+        (await generator.segmentRequest(id))._unsafeUnwrap().record.id,
+      ).toBe(other.id);
+      hold.release();
+      (await accepting)._unsafeUnwrap();
+      expect(segmentIndex(session.editor, id)).toBe(-1);
+      expect(
+        (await storage.annotations.load(id))._unsafeUnwrap().data,
+      ).toMatchObject({ requestId: other.id });
+    });
+
     test("a request that can't be loaded leaves the generator free", async () => {
       expect(
         (await generator.send("missing"))._unsafeUnwrapErr(),

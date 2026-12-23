@@ -261,6 +261,7 @@ const said = (node: unknown) => JSON.stringify(canonicalize(node));
 function replaceBlocks(editor: SlateEditor, content: readonly unknown[]) {
   const wanted = structuredClone(content) as TElement[];
   const caret = remember(editor);
+  const row = editor.selection?.focus.path[0];
   const wants = new Map(wanted.map((node) => [idOf(node), said(node)]));
   const apply: typeof editor.tf.apply = (operation) =>
     editor.tf.apply(operation);
@@ -286,6 +287,11 @@ function replaceBlocks(editor: SlateEditor, content: readonly unknown[]) {
     ),
   );
   if (caret) restore(editor, caret);
+  if (row !== undefined && editor.selection === null) {
+    // None of the old blocks is left to have kept it.
+    const end = editor.api.end([Math.min(row, editor.children.length - 1)]);
+    if (end) editor.tf.select(end);
+  }
   editor.history.undos.length = 0;
   editor.history.redos.length = 0;
 }
