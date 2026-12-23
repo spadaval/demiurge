@@ -39,6 +39,7 @@ import {
   speakerTints,
 } from "~/layers/model";
 import { parseRef } from "~/story/refs";
+import { isScratchpadId } from "~/story/scratchpad-id";
 import { articleOfDocument } from "~/story/store";
 import { resolveRef, type Story } from "~/story/story";
 import { treeName } from "~/trees/path";
@@ -61,6 +62,7 @@ import { editorKeyOf } from "./article";
 import type { ArticleSubject } from "./article-drafts";
 import { type Beside, BesideContext, PaneIdContext } from "./beside";
 import { ContainerPage } from "./container-page";
+import { DocumentHistoryPage } from "./document-history-page";
 import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
@@ -84,6 +86,7 @@ import {
   CLOSED_TOPICS_TAB,
   containerOfTab,
   folderOfTab,
+  historyOfTab,
   INBOX_TAB,
   OPEN_TOPICS_TAB,
   OVERVIEW_TAB,
@@ -842,6 +845,8 @@ function SheetView({
   const about = talkSubjectOfTab(tab);
   if (about !== null) return <TalkPage key={about} subject={about} />;
   if (tab === TRASH_TAB) return <TrashPage />;
+  const history = historyOfTab(tab);
+  if (history !== null) return <DocumentHistoryPage key={tab} {...history} />;
   if (isSheetTab(tab)) return <HomePage />;
   return (
     <DocumentPage
@@ -896,6 +901,14 @@ function TabStrip({
       return talkPageTitle(story.kind === "ready" ? story.story : null, about);
     }
     if (id === TRASH_TAB) return "Trash";
+    const history = historyOfTab(id);
+    if (history !== null) {
+      const name = isScratchpadId(history.documentId)
+        ? "World Scratchpad"
+        : nameOf(history.documentId);
+      const what = history.block === undefined ? "History" : "Paragraph";
+      return name === undefined ? what : `${what}: ${name || "Untitled"}`;
+    }
     const treeId = treeOfTab(id);
     if (treeId !== null) {
       const tree =
@@ -1049,6 +1062,7 @@ function TabStrip({
             : worldTabAt(id) !== null || folderOfTab(id) !== null
               ? "World"
               : id === TRASH_TAB ||
+                  historyOfTab(id) !== null ||
                   id === OVERVIEW_TAB ||
                   talkSubjectOfTab(id) !== null
                 ? ""

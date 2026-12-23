@@ -3,7 +3,7 @@
  * "Undoing a change"). A conversation asks for its runs (`runsOf`) and shows
  * each one that changed something (`run-change.tsx`).
  */
-import { err, ok, type Result, type ResultAsync } from "neverthrow";
+import { err, ok, type Result, ResultAsync } from "neverthrow";
 import { loadSessionLog, stepRecordId } from "~/agent/records";
 import { runOrigin } from "~/agent/runner";
 import type { HistoryEntry } from "~/storage/change-log";
@@ -27,6 +27,7 @@ import {
   canPutBack,
   isBack,
   loadStayed,
+  type Moment,
   type UndoError,
   type Undone,
   type UndoState,
@@ -37,6 +38,7 @@ import {
   type OpenUndoError,
   type OpenUndoOptions,
   putBackInWorkspace,
+  restoreInWorkspace,
   undoInWorkspace,
 } from "~/undo/workspace";
 import { createStore, type Store } from "~/workspace/store";
@@ -53,6 +55,7 @@ import {
 } from "./environment";
 import type { Generation } from "./generation";
 import type { Manuscript } from "./manuscript";
+import { linkedName } from "./names";
 import type { SidebarStore } from "./sidebar";
 import type { AppTrees } from "./story-trees";
 import type { AppTalk } from "./talk";
@@ -101,7 +104,26 @@ export interface AppUndo {
   putBack(change: string, stay: StayView): Promise<void>;
   /** Why these documents can't be written from outside now; null when they can. */
   ready(documents: ReadonlySet<string>): string | null;
+  /**
+   * Takes a document or a paragraph back to a moment. Like the two below, it
+   * gives the change it made, or null, and leaves its note under
+   * `historyKey` of the document.
+   */
+  restore(moment: Moment): Promise<string | null>;
+  /** Puts back a paragraph as it was before `change`, removed ones included. */
+  restoreBefore(
+    document: string,
+    block: string,
+    change: string,
+  ): Promise<string | null>;
+  /** Drops the note kept under `key`. */
+  forget(key: string): void;
+  /** Takes back what one of the two above did, or does it again. */
+  toggleRestore(document: string, change: string): Promise<string | null>;
 }
+
+/** Where `notes` has what History last did to a document. */
+export const historyKey = (document: string) => `history/${document}`;
 
 export interface RunNote {
   readonly kind: "done" | "problem";
@@ -282,9 +304,14 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       : null;
   };
 
-  const titleOf = (id: string) =>
-    workspace.documents.get().find((document) => document.id === id)?.title ||
-    "Untitled";
+  const titleOf = (id: string) => {
+    const state = bible.state.get();
+    return (
+      (state.kind === "ready" ? linkedName(state.story, id) : undefined) ||
+      workspace.documents.get().find((document) => document.id === id)?.title ||
+      "Untitled"
+    );
+  };
 
   const options: OpenUndoOptions = {
     ready,
@@ -333,13 +360,17 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     }
   };
 
-  /** One command at a time, with every view that reads the world told after. */
+  /**
+   * One command at a time, with every view that reads the world told after.
+   * `reload` reads again what the screen says about `change`.
+   */
   const run = async (
     change: string,
     command: () => ResultAsync<Undone, OpenUndoError>,
     done: (result: Undone) => string | null,
-  ) => {
-    if (workspace.readOnly || working.get() !== null) return;
+    reload: () => Promise<void> = () => load(change),
+  ): Promise<string | null> => {
+    if (workspace.readOnly || working.get() !== null) return null;
     working.set(change);
     setNote(change, null);
     const release = bible.edits.hold();
@@ -348,8 +379,8 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       if (result.isErr()) {
         setNote(change, { kind: "problem", text: describe(result.error) });
         // Whatever failed, the line says what the world is like now.
-        await load(change);
-        return;
+        await reload();
+        return null;
       }
       const { written } = result.value;
       if (written.closed.length > 0)
@@ -364,13 +395,34 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
           ? [input.trees.refresh()]
           : []),
       ]);
-      await load(change);
+      await reload();
       if (text !== null) setNote(change, { kind: "done", text });
+      return result.value.change;
     } finally {
       release();
       working.set(null);
     }
   };
+
+  /** A command from History, which reads the log again by itself. */
+  const fromHistory = (
+    document: string,
+    command: () => ResultAsync<Undone, OpenUndoError>,
+    said: string,
+  ) =>
+    run(
+      historyKey(document),
+      command,
+      ({ outcome, stayed }) =>
+        outcome === "already"
+          ? "It already says that."
+          : outcome === "nothing"
+            ? "Nothing was changed: all of it has changed since."
+            : stayed.length > 0
+              ? "Done, except for what has changed since, which stayed as it is."
+              : said,
+      async () => {},
+    );
 
   return {
     readOnly: workspace.readOnly,
@@ -429,6 +481,51 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
               ? "The older order is back."
               : "The older text is back.",
       );
+    },
+    restore: (moment) =>
+      fromHistory(
+        moment.document,
+        () => restoreInWorkspace(workspace, storage, moment, options),
+        moment.block === undefined
+          ? "The older text is back. Undo is beside this change."
+          : "The older paragraph is back.",
+      ),
+    restoreBefore: (document, block, change) =>
+      fromHistory(
+        document,
+        () =>
+          putBackInWorkspace(
+            workspace,
+            storage,
+            change,
+            {
+              collection: "documents",
+              key: document,
+              part: `block:${block}`,
+              reason: "changed",
+            },
+            options,
+          ),
+        "The older paragraph is back.",
+      ),
+    toggleRestore: (document, change) =>
+      fromHistory(
+        document,
+        () =>
+          new ResultAsync<UndoState, OpenUndoError>(
+            undoState(storage, change),
+          ).andThen(({ undone, latest }) =>
+            undoInWorkspace(
+              workspace,
+              storage,
+              undone && latest !== null ? latest : change,
+              options,
+            ),
+          ),
+        "Done. The text is as it was before.",
+      ),
+    forget: (key) => {
+      if (working.get() !== key) setNote(key, null);
     },
   };
 }

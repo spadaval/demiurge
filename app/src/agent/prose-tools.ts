@@ -75,6 +75,7 @@ import {
 } from "../story/tool-schema";
 import type { ShownProse, StoryToolResult, StoryToolRun } from "../story/tools";
 import { activeStory } from "../story/trash";
+import { passagesLost } from "../undo/passages";
 import type {
   OutsideError,
   OutsideRequest,
@@ -457,23 +458,49 @@ function edit(
         ...result.changed.keys(),
         ...result.inserted.map(({ id }) => id),
       ]);
-      const run: StoryToolRun = {
-        prose: {
-          documentId,
-          shown: await shownAfter(result, seen, touched),
-        },
-        result: answer(tool, of, documentId, edits, result, touched),
-        changes: [],
+      const prose = {
+        documentId,
+        shown: await shownAfter(result, seen, touched),
       };
+      const answered = (closed: number): StoryToolRun => ({
+        prose,
+        result: answer(tool, of, documentId, edits, result, touched, closed),
+        changes: [],
+      });
       if (touched.size === 0 && result.removed.size === 0)
-        return { value: run, written: NOTHING };
+        return { value: answered(0), written: NOTHING };
 
       const edited = { before, after: result.document, ...result };
       const nextBeats = beats && editBeats(beats, edited);
-      const nextBranches =
+      const document = { ...stored, content: result.document, updatedAt: at };
+      const followed =
         branches &&
         editBranches(branches, (nextBeats ?? beats)?.anchors ?? {}, edited, at);
-      const document = { ...stored, content: result.document, updatedAt: at };
+      // A passage none of whose text is left has no place to put a version, so
+      // it closes, as when older text is put back. An undo brings it back.
+      const lost = branches
+        ? passagesLost(
+            { branches: branchesRecord, document: stored },
+            {
+              branches: serializeBranchesRecord(
+                documentId,
+                followed ?? branches,
+                at,
+              ),
+              document,
+            },
+          )
+        : new Set<string>();
+      const nextBranches =
+        branches && lost.size > 0
+          ? {
+              ...(followed ?? branches),
+              branches: (followed ?? branches).branches.filter(
+                ({ id }) => !lost.has(id),
+              ),
+            }
+          : followed;
+      const run = answered(lost.size);
       const annotations: AnnotationRecord[] = [
         ...(nextBeats ? [serializeBeatsRecord(documentId, nextBeats, at)] : []),
         ...(nextBranches
@@ -626,6 +653,8 @@ function answer(
   edits: BlockEdits,
   { document, inserted }: EditedDocument,
   touched: ReadonlySet<string>,
+  /** Passages whose other versions left the page with their text. */
+  closed: number,
 ): StoryToolResult {
   const count = (n: number, did: string) => (n === 0 ? [] : [`${n} ${did}`]);
   const did = [
@@ -645,6 +674,11 @@ function answer(
         ? `${of} already says that.`
         : `Edited ${of}: ${did}. The blocks you wrote are now:`,
       ...linesOf(document, written),
+      ...(closed === 0
+        ? []
+        : [
+            `The writer kept other versions of ${closed === 1 ? "a passage" : `${closed} passages`} you deleted. They left the page with it. Tell the writer that Undo brings them back.`,
+          ]),
     ],
     documentId,
     blocks: addressableBlocks(document)

@@ -585,26 +585,39 @@ export interface BlocksEdited {
   >;
 }
 
+/** The top-level block that holds, or is, each block. */
+const topBlocks = (blocks: readonly TopBlock[]) =>
+  new Map(
+    blocks.flatMap((block) => [
+      [block.id, block.id] as const,
+      ...(block.type === "ai_segment"
+        ? block.children.map((child) => [child.id, block.id] as const)
+        : []),
+    ]),
+  );
+
 /**
  * The beats after such an edit: a new paragraph is on the beat of the one it
- * follows, as when the writer types it. What was removed keeps its beat, for
- * an undo to bring back. Null when nothing changes.
+ * was put after, even if that one went in the same edit, and at the start on
+ * the beat of the one that was first. AI text has its segment's beat, so a
+ * paragraph inside one needs none. What was removed keeps its beat, for an
+ * undo to bring back. Null when nothing changes.
  */
 export function editBeats(
   data: BeatsData,
-  { after, inserted }: BlocksEdited,
+  { before, after, inserted }: BlocksEdited,
 ): BeatsData | null {
-  const fresh = new Set(inserted.map(({ id }) => id));
-  const anchors: Record<string, string | null> = { ...data.anchors };
-  let beat: string | null = null;
-  let changed = false;
-  for (const { id } of after) {
-    if (fresh.has(id)) {
-      anchors[id] = beat;
-      changed = true;
-    } else beat = anchors[id] ?? null;
-  }
-  return changed ? { ...data, anchors } : null;
+  const top = topBlocks(before);
+  const live = new Set(after.map(({ id }) => id));
+  const added = inserted.flatMap(({ id, after: put }) => {
+    const beside = put === null ? before[0]?.id : top.get(put);
+    return live.has(id)
+      ? [[id, data.anchors[beside ?? ""] ?? null] as const]
+      : [];
+  });
+  return added.length > 0
+    ? { ...data, anchors: { ...data.anchors, ...Object.fromEntries(added) } }
+    : null;
 }
 
 /**
@@ -636,8 +649,7 @@ export function editBranches(
       };
       const run = blockRun(after, scope.blockIds);
       if (!run)
-        // All of it is gone. What is left names the place for an undo, and
-        // holds a switch off the neighbours.
+        // All of it is gone: the caller closes it (`passagesLost`).
         return branch;
       if (JSON.stringify(current.blocks) === JSON.stringify(run.blocks))
         return branch;
@@ -707,15 +719,7 @@ function followBlocks(
   after: readonly TopBlock[],
   { inserted, removed }: Pick<BlocksEdited, "inserted" | "removed">,
 ): readonly string[] {
-  /** The top-level block that holds, or is, block `id`. */
-  const top = new Map(
-    before.flatMap((block) => [
-      [block.id, block.id] as const,
-      ...(block.type === "ai_segment"
-        ? block.children.map((child) => [child.id, block.id] as const)
-        : []),
-    ]),
-  );
+  const top = topBlocks(before);
   const live = new Set(after.map(({ id }) => id));
   const next = ids.flatMap((id) => [
     ...(removed.has(id) ? [] : [id]),

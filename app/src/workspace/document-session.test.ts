@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
-import { errAsync, okAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { ChangeOrigin } from "~/storage/change-log";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
@@ -615,6 +615,48 @@ describe("who an open document's saves name", () => {
     );
     expect(generated).toHaveLength(1);
     expect(generated[0]).toMatchObject({ why: { request: "r1" }, entries: 2 });
+  });
+
+  test("what a generation writes while its last save is being written stays its own", async () => {
+    const storage = createMemoryStorage();
+    (await storage.documents.save(document()))._unsafeUnwrap();
+    // The first write waits, as one to a disk can.
+    const { promise: slow, resolve: go } = Promise.withResolvers<void>();
+    let writing = false;
+    const save: StorageAdapter["documents"]["save"] = (record, origin) => {
+      writing = true;
+      return ResultAsync.fromSafePromise(slow).andThen(() =>
+        storage.documents.save(record, origin),
+      );
+    };
+    const session = await open(
+      sessionOptions({
+        ...storage,
+        documents: { ...storage.documents, save },
+      }),
+    );
+    type(session, [1], " Typed.");
+    const end = session.generating({
+      segmentId: "seg",
+      replaces: null,
+      origin: GENERATION,
+    });
+    type(session, [5, 0], " It rained.");
+    // The typing is written first, so the generation's part is still to come.
+    const first = session.saveWith({}, GENERATION);
+    while (!writing) await Bun.sleep(0);
+    type(session, [5, 0], " It poured.");
+    const last = session.saveWith({}, GENERATION);
+    end();
+    go();
+    await Promise.all([first, last]);
+    expect(await session.flush()).toEqual({ kind: "saved" });
+    expect(await since(storage)).toEqual(["writer", "generation"]);
+    expect(await blockHistory(storage, "doc1", "s1")).toEqual([
+      "app: The road bent.",
+      "generation: The road bent. It rained.",
+      "generation: The road bent. It rained. It poured.",
+    ]);
   });
 
   test("typing while a generation has nothing new to save is one write", async () => {

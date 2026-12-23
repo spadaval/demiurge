@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { sceneOfDocument } from "~/story/scenes";
 import { articleOfDocument } from "~/story/store";
 import type { Story } from "~/story/story";
+import { ownerName } from "~/story/trash";
 import type { DocumentSession } from "~/workspace/document-session";
 import type { BibleState } from "./bible";
 import { useServices, useStore } from "./hooks";
@@ -9,8 +10,8 @@ import { useServices, useStore } from "./hooks";
 /**
  * The name of the record whose document this is: the scene whose prose it
  * is, or the actor, object or entity whose article it is. A linked
- * document's name is stored once, on its record. Undefined for a loose
- * document.
+ * document's name is stored once, on its record, also while the record is in
+ * Trash. Undefined for a loose document.
  */
 export function linkedName(
   story: Story,
@@ -18,7 +19,9 @@ export function linkedName(
 ): string | undefined {
   return (
     sceneOfDocument(story, documentId)?.title ??
-    articleOfDocument(story, documentId)?.name
+    articleOfDocument(story, documentId)?.name ??
+    // Those two leave out what is in Trash.
+    ownerName(story, documentId)
   );
 }
 

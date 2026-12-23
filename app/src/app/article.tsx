@@ -267,7 +267,7 @@ function HeldProse({
         <SaveStatusLine session={held.session} />
       </p>
       <ProseEditor
-        documentId={documentId}
+        session={held.session}
         editor={held.session.editor}
         readOnly
       />
@@ -386,20 +386,18 @@ function WritableProse({
 
 function ProseEditor({
   session,
-  documentId = session?.documentId,
   editor,
   readOnly,
 }: {
   session?: DocumentSession | null;
-  documentId?: string | undefined;
   editor: DocumentEditor;
   readOnly: boolean;
 }) {
   return (
     <Plate editor={editor} readOnly={readOnly}>
-      {!readOnly && <DocumentTools session={session ?? null} />}
+      <DocumentTools session={session ?? null} readOnly={readOnly} />
       {session && <ArticleRequest session={session} />}
-      {documentId !== undefined && <AgentMarks documentId={documentId} />}
+      {session && <AgentMarks documentId={session.documentId} />}
       <SegmentActionsContext
         value={(segment) =>
           session && !readOnly ? (

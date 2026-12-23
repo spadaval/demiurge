@@ -395,7 +395,8 @@ test("undoes prose in an open scene, or says why it can't", async () => {
   ];
   (
     await storage.documents.save(
-      { ...scene, content, updatedAt: 2 },
+      // A scene is named by its record, whatever its document was called.
+      { ...scene, title: "Leftover", content, updatedAt: 2 },
       runOrigin(session, 1),
     )
   )._unsafeUnwrap();
@@ -553,4 +554,38 @@ test("the marks of one request can go together", async () => {
   await click(inCard("Dismiss all 2 here"));
   await until(() => marks().length === 0, "both to go");
   expect(prose()).toContain(COLDER);
+});
+
+test("History leads from an agent's wording to its turn and conversation", async () => {
+  const { path, session } = await ask(RENAME);
+  const scene = (await storage.documents.load("doc-arrival"))._unsafeUnwrap();
+  (
+    await storage.documents.save(
+      {
+        ...scene,
+        content: [{ type: "p", id: "new", children: [{ text: "Its words." }] }],
+      },
+      runOrigin(session, 1),
+    )
+  )._unsafeUnwrap();
+  await open("/history/doc-arrival?block=new");
+  const inPage = (name: string) =>
+    [
+      ...container.querySelectorAll<HTMLElement>(
+        ".history-sheet button, .history-sheet a",
+      ),
+    ].find((b) => b.textContent === name);
+  await until(() => inPage("Request") !== undefined, "the wording");
+  await act(async () => inPage("Request")?.click());
+  await until(
+    () => texts(".history-request")[0]?.includes("updateActor") === true,
+    "the turn",
+  );
+  await open("/history/doc-arrival");
+  await until(() => texts(".history-row").length > 0, "the list");
+  await act(async () =>
+    container.querySelector<HTMLElement>(".history-row")?.click(),
+  );
+  await until(() => inPage("Conversation") !== undefined, "the conversation");
+  expect(inPage("Conversation")?.getAttribute("href")).toContain(path);
 });

@@ -100,3 +100,12 @@ Edits go through `Workspace.writeOutside`. `document-session.ts`, the storage fi
 
 - **A speaker's cue beside a mark.** The label makes room for a cue below 960px, but only the demo world has cues, so I haven't seen the two together.
 - **Real models.** No provider was called.
+
+### After round 1
+
+Both deferred findings are fixed on this branch, at the lead's request, after merging `master` at `56d32263` (worldcrafter-m1ro).
+
+- **1-clwt.1.** An edit that deletes all the text of a passage now closes the passage, as m1ro's restore does. Refusing would have blocked plain requests such as "cut these two paragraphs". The agent is told the passage had other versions, and Undo brings it back exactly. `passagesLost` in `app/src/undo/passages.ts` decides, on the same `missingBlocks` that undo uses. Replacing never loses a block ID. Inserting where the passage stood, in the same edit that deletes it, keeps it open on the new text.
+- **A passage that had already lost its text** before the edit, as when the writer deleted it, is left alone. Undo treats it the same way. Closing it would throw away the writer's versions over an unrelated edit.
+- **1-clwt.2.** A new paragraph takes the beat of the one the edit puts it after. Before, it took the beat of whatever stood above it afterwards, which was wrong when that paragraph was deleted in the same edit, and at the start of a document. AI text carries its beat on the segment, not on the paragraphs inside, and they take it on Accept. So a paragraph inside a segment needs none, and one after a segment takes the segment's.
+- **With m1ro's undo,** the three-scene test passes unchanged. A new test has the writer make versions of a replaced and of an inserted paragraph, then undoes the agent's change across three scenes. The versions stay, every one can be chosen, and no passage names missing text.

@@ -5,14 +5,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync } from "neverthrow";
+import { getPassagesController } from "~/app/passages-controller";
 import {
   beatsAnnotationId,
   branchesAnnotationId,
+  editBeats,
   parseBeatsRecord,
   parseBranchesRecord,
 } from "~/app/passages-model";
 import { CITATION_KIND } from "~/app/sources-model";
+import { editBlocks } from "~/content/block-edits";
 import { parseGeneratedText } from "~/content/generated-text";
+import type { ContentDocument } from "~/content/schema";
 import { startGeneration } from "~/editor/ai-segment";
 import type { Completion, LlmRequest } from "~/llm/types";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
@@ -32,6 +36,7 @@ import {
   dismissMarks,
   marksOn,
 } from "~/undo/agent-marks";
+import { missingIn } from "~/undo/passages";
 import { undoChange } from "~/undo/undo";
 import { undoInWorkspace } from "~/undo/workspace";
 import { createConnectedStorage } from "~/workspace/connected-storage";
@@ -774,6 +779,221 @@ test("beats, alternatives, citations and passages stay on the text that stays", 
   });
 });
 
+/** A document whose paragraphs c and d have two versions, all on beats. */
+async function withPassage() {
+  const w = await world(await open("memory"));
+  await w.scene("one", [
+    p("a", "Alpha."),
+    p("b", "Beta."),
+    p("c", "Gamma."),
+    p("d", "Delta."),
+    p("e", "Epsilon."),
+  ]);
+  const at = { createdAt: 1, updatedAt: 1 };
+  const versions = (key: "blocks" | "inlines", mine: unknown, other: unknown) =>
+    [mine, other].map((body, i) => ({
+      id: `v${i}`,
+      label: `v${i}`,
+      isOriginal: i === 0,
+      source: { kind: "writer" },
+      ...at,
+      [key]: body,
+    }));
+  const branch = {
+    originalVersionId: "v0",
+    activeVersionId: "v0",
+    ...at,
+  };
+  const blocks = (id: string, blockIds: string[]) => ({
+    ...branch,
+    id,
+    kind: "blocks",
+    scope: { kind: "blocks", blockIds },
+    versions: versions(
+      "blocks",
+      blockIds.map((block) => p(block, block === "c" ? "Gamma." : "Delta.")),
+      [p("z", "Unseen.")],
+    ),
+  });
+  const save = async (id: string, kind: string, data: unknown) =>
+    (
+      await w.storage.annotations.save({
+        id,
+        documentId: "one",
+        kind,
+        data,
+        updatedAt: 1,
+      } as never)
+    )._unsafeUnwrap();
+  const beat = (id: string) => ({
+    ...at,
+    id,
+    name: id,
+    summary: "",
+    purpose: "",
+    learns: "",
+    holdsBack: "",
+  });
+  await save(beatsAnnotationId("one"), "passage_beats", {
+    version: 1,
+    beats: [beat("x"), beat("y")],
+    anchors: { a: "x", b: "x", c: "y", d: "y", e: "x" },
+  });
+  await save(branchesAnnotationId("one"), "passage_branches", {
+    version: 1,
+    branches: [
+      blocks("cd", ["c", "d"]),
+      // Its text went before the agent came.
+      blocks("old", ["gone"]),
+      {
+        ...branch,
+        id: "word",
+        kind: "inline",
+        scope: {
+          kind: "inline",
+          blockId: "b",
+          prefix: "",
+          suffix: ".",
+          startOffset: 0,
+          endOffset: 4,
+        },
+        versions: versions("inlines", [{ text: "Beta" }], [{ text: "Bee" }]),
+      },
+    ],
+  });
+  const parts = async () => {
+    const load = async (id: string) =>
+      (await w.storage.annotations.load(id))._unsafeUnwrap();
+    return {
+      content: await w.content("one"),
+      beats: (await load(beatsAnnotationId("one"))).data,
+      branches: (await load(branchesAnnotationId("one"))).data as unknown as {
+        branches: { id: string; scope: { blockIds?: string[] } }[];
+      },
+    };
+  };
+  const change = (edits: Parameters<typeof edit>[2]) =>
+    w.say(
+      "Rework it",
+      read("scene:one"),
+      edit("scene:one", "Rework it", edits),
+      "Done.",
+    );
+  return { ...w, parts, edit: change };
+}
+
+describe("a passage with versions", () => {
+  test("closes when its text is deleted, and undo and redo carry it whole", async () => {
+    const w = await withPassage();
+    const before = await w.parts();
+    const { change, results } = await w.edit({ delete: ["b", "c", "d"] });
+    expect(results.map(code)).toEqual([null, null]);
+    expect(JSON.stringify(results[1])).toContain(
+      "other versions of 2 passages you deleted",
+    );
+    const after = await w.parts();
+    expect(texts(after.content)).toEqual(["Alpha.", "Epsilon."]);
+    // The one that had lost its text already isn't this edit's to close.
+    expect(after.branches.branches.map(({ id }) => id)).toEqual(["old"]);
+
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    expect(await w.parts()).toEqual(before);
+    (await undoChange(w.storage, `undo/1/${change}`))._unsafeUnwrap();
+    expect(await w.parts()).toEqual(after);
+  });
+
+  test("closes when the whole document goes", async () => {
+    const w = await withPassage();
+    const before = await w.parts();
+    const { change } = await w.edit({ delete: ["a", "b", "c", "d", "e"] });
+    expect((await w.parts()).branches.branches.map(({ id }) => id)).toEqual([
+      "old",
+    ]);
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    expect(await w.parts()).toEqual(before);
+  });
+
+  test("goes on when paragraphs are put in its text's place, on its beat", async () => {
+    const w = await withPassage();
+    const before = await w.parts();
+    const { change, results } = await w.edit({
+      insert: [{ after: "d", text: "New." }],
+      delete: ["c", "d"],
+    });
+    expect(JSON.stringify(results[1])).not.toContain("other versions");
+    const { content, branches, beats } = await w.parts();
+    const id = (content as { id: string }[])[2]?.id as string;
+    expect(texts(content)[2]).toBe("New.");
+    expect(branches.branches[0]?.scope.blockIds).toEqual([id]);
+    expect(beats).toMatchObject({ anchors: { [id]: "y" } });
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    expect(await w.parts()).toEqual(before);
+  });
+
+  test("names only text that is there after a replace or a part deleted", async () => {
+    const w = await withPassage();
+    const before = await w.parts();
+    const { change } = await w.edit({
+      replace: [{ block: "c", text: "Wholly other words." }],
+      delete: ["d"],
+    });
+    const { branches } = await w.parts();
+    expect(branches.branches.map(({ id }) => id)).toEqual([
+      "cd",
+      "old",
+      "word",
+    ]);
+    expect(branches.branches[0]?.scope.blockIds).toEqual(["c"]);
+    (await undoChange(w.storage, change))._unsafeUnwrap();
+    expect(await w.parts()).toEqual(before);
+  });
+});
+
+test("a new paragraph takes the beat of the text it is put after", async () => {
+  const beats = {
+    version: 1 as const,
+    beats: [],
+    anchors: { a: "x", seg: "y", c: "z" },
+  };
+  const text = (id: string) => ({
+    type: "p" as const,
+    id,
+    children: [{ text: id }],
+  });
+  const before: ContentDocument = [
+    text("a"),
+    {
+      type: "ai_segment",
+      id: "seg",
+      status: "ready",
+      children: [text("s1"), text("s2")],
+    },
+    text("c"),
+  ];
+  let n = 0;
+  const made = editBlocks(
+    before,
+    {
+      replace: [],
+      delete: [],
+      insert: [null, "s1", "s2", "c"].map((after) => ({ after, text: "New." })),
+    },
+    () => `n${n++}`,
+  )._unsafeUnwrap();
+  const next = editBeats(beats, { ...made, before, after: made.document });
+  // The one inside the segment is on the segment's beat, and needs none.
+  expect(next?.anchors).toEqual({
+    ...beats.anchors,
+    ...Object.fromEntries(
+      made.inserted.flatMap(({ id, after }) =>
+        after === "s1"
+          ? []
+          : [[id, after === null ? "x" : after === "s2" ? "y" : "z"]],
+      ),
+    ),
+  });
+});
+
 describe("under an open editor", () => {
   async function opened(...content: ReturnType<typeof p>[]) {
     const memory = await open("memory");
@@ -838,6 +1058,64 @@ describe("under an open editor", () => {
     ]);
     (await undoInWorkspace(w.workspace, w.storage, change))._unsafeUnwrap();
     expect(shown(w.session)).toEqual(["Rain.", "Mine so far, and on!"]);
+  });
+
+  test.each([
+    ["shown", true],
+    ["kept aside", false],
+  ])("a version the writer makes of its text, %s, holds after an undo", async (_, activate) => {
+    const w = await opened(p("a", "Rain."), p("b", "Mine."));
+    for (const id of ["two", "three"])
+      await w.scene(id, [p(`${id}-a`, "Rain.")]);
+    const ask = "Make it snow";
+    const { change } = await w.say(
+      ask,
+      read("scene:one"),
+      edit("scene:one", ask, {
+        replace: [{ block: "a", text: "Snow." }],
+        insert: [{ after: "a", text: "Drifts." }],
+      }),
+      ...["two", "three"].flatMap((id): Turn[] => [
+        read(`scene:${id}`),
+        edit(`scene:${id}`, ask, {
+          replace: [{ block: `${id}-a`, text: "Snow." }],
+        }),
+      ]),
+      "Done.",
+    );
+    const passages = getPassagesController(w.session);
+    await passages.ready();
+    const drifts = w.session.editor.children[1]?.id as string;
+    for (const id of ["a", drifts])
+      (
+        await passages.branchBlocks([id], { text: "My own words.", activate })
+      )._unsafeUnwrap();
+    await w.session.flush();
+    const undone = (
+      await undoInWorkspace(w.workspace, w.storage, change)
+    )._unsafeUnwrap();
+    expect(undone.outcome).toBe("undone");
+    for (const id of ["two", "three"])
+      expect(texts(await w.content(id))).toEqual(["Rain."]);
+    // The writer's words, and the text a version was made of, are still here.
+    expect(shown(w.session)).toEqual(
+      activate
+        ? ["My own words.", "My own words.", "Mine."]
+        : ["Rain.", "Drifts.", "Mine."],
+    );
+    expect(passages.state.get().branches).toHaveLength(2);
+    const stored = (
+      await w.storage.annotations.load(branchesAnnotationId("one"))
+    )._unsafeUnwrap();
+    const document = (await w.storage.documents.load("one"))._unsafeUnwrap();
+    expect([...missingIn(stored, document)]).toEqual([]);
+    // Each version can still be chosen.
+    for (const branch of passages.state.get().branches)
+      for (const version of [...branch.versions].reverse())
+        if (version.id !== branch.activeVersionId)
+          (
+            await passages.switchAlternative(branch.id, version.id)
+          )._unsafeUnwrap();
   });
 
   test("refuses a paragraph with unsaved typing it hasn't read", async () => {
