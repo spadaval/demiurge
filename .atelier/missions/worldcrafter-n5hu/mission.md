@@ -75,3 +75,4 @@ The items after worldcrafter-l8bu wait for worldcrafter-9tuz, which only Sumeet 
 ## Authorization
 
 - Go-ahead from owner for the plan at cd9c1aef00cd68b5ada4696312643d98ca0aa747, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-22T21:01:57.397Z: When you're done, launch a new Fable thread to implement it.
+- Go-ahead from owner for the plan at 5f26d2ec151371d67cdf1b3d8d6d176e5b729f1d, relayed by dfb4ff46-665c-48b4-90b6-a58dcbe4805c, 2026-12-23T03:16:35.703Z: yes to all (including: story trees also apply ideas to the world directly, with undo)
