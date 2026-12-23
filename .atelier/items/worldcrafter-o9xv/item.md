@@ -17,6 +17,14 @@ created_at: 2026-12-23T07:24:43.172Z
 
 ## Goal
 
-## Ready for review
+A browser trial that fails no longer leaves its headless Chrome running. On 2026-12-23 this machine held dozens of orphaned `demiurge-chrome` processes from failed trials, up to 70 minutes old. The load average reached 29, `bun run check` took over 500 seconds, and tests timed out in merge checks.
+
+## Done when
+
+- [ ] Every trial that uses `app/scripts/chrome.ts` stops its Chrome and removes its `/tmp/demiurge-chrome-*` directory when it passes, fails, throws or is interrupted. A test or scripted run shows no Chrome left after a trial that fails while opening its page.
+- [ ] A trial that starts finds and stops Chromes of this app whose trial has exited, so a crash that skips cleanup doesn't build up.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: `app/scripts/chrome.ts` and the trials that use it. Out: the trials' own checks.
