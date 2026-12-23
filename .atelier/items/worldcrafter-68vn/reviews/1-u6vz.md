@@ -29,5 +29,6 @@ Did not run `bun run check`, `bun run check:story-trees`, or the four-way Chrome
 
 ## Finding 1: Useful: Write leaves the typed idea in the field until the node exists
 Recommendation: defer
+Dropped by dfb4ff46-665c-48b4-90b6-a58dcbe4805c: Fixed before the merge: Save and Keep do nothing while Write is storing an idea.
 
 `addIdea` empties the field at once so a second Save cannot duplicate it, and puts the words back if the save fails. `writeDraft` keeps them until `addAndGo` succeeds, so that Without a model they stay (the test at "without a Writing model the words stay"). While `ask` is still saving the path and building the request, Save is still available on those same words. That Save creates a second node with the same idea; `waysFrom` then lists the pair as one way. `addIdea` already restores on failure, so Write can empty first and restore the same way.
