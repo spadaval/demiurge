@@ -1,0 +1,66 @@
+# Sync decisions
+
+Decided with Sumeet on 2026-12-23 where marked. The rest are the planner's, and the lead may change them with a reason.
+
+## 1. Where does a world live?
+
+**Sumeet:** each device keeps the whole world in IndexedDB, as now. The server keeps every world in one D1 database, with a world ID on each row.
+
+Considered: files in a bucket (nothing on the server could read inside a world, which MCP and publishing need), a Durable Object for each world (Sumeet didn't want one per world), and SQLite or Turso in the browser (one tab at a time, a large download, and a rewrite of working storage).
+
+## 2. Who decides the order, and who combines changes?
+
+**Decision:** the server numbers pushes and nothing more. The device that syncs second combines.
+
+Each world on the server has a revision. A push says which revision it was built on, and the server takes it only if that is still the newest, in one transaction. Otherwise the device pulls, combines what arrived with its own unsent changes, and pushes again. So the server's log is one line, every push was made with everything before it in view, and each combination happens once, on one device. Other devices take the result as written.
+
+An earlier idea was for every device to work out the same world from the same entries, which amounts to a CRDT for paragraphs. It was dropped because every build would then need identical rules for ever, and a device would have to replay old history whenever late entries arrived. Here a new build can improve the rules without disagreeing with an old one.
+
+The cost is that devices can't sync without the server. They couldn't reach each other anyway.
+
+## 3. What happens when both devices changed something?
+
+The parts are those of `splitRecord` (`app/src/storage/change-log.ts`): a paragraph, a title, a field of a story record, one passage alternative.
+
+| Both devices, since they last agreed | Result |
+|---|---|
+| Changed different parts | Both stay |
+| Made the same change | Nothing to say |
+| Changed the same part | The device syncing second keeps its own. The other text is listed as a conflict |
+| Added, removed or moved items in one list (paragraph order, scene order, beats) | Both sets of additions, removals and moves apply. If both moved the same item, the second device's place wins, and that isn't listed |
+| One edited what the other deleted | It stays, with the edit, and the deletion is listed |
+| Changed something kept whole (an old-style timeline or outline) | As for the same part: one stays, the other is listed |
+
+The second device keeps its own text because that is the text in front of the writer.
+
+A conflict is written into the log by the combining device, with both texts, so every device shows it. It ends when someone takes the other text, dismisses it, or edits that part again having seen it.
+
+## 4. Who writes the server's current records?
+
+**Decision:** the device sends the records its push leaves behind, with the entries, in the same transaction. Every push builds on the newest revision, so those records are exact.
+
+Considered: the Worker working them out from the log. It would need the app's replay code, and Workers' free plan allows 10 ms of CPU for each request.
+
+The records can always be rebuilt from the log, and a check in `app/scripts/` compares the two.
+
+## 5. How is a world known on the server?
+
+**Decision:** by a new ID made when sync is turned on. The local ID can't be used: every browser's first world is `default`, so two unrelated worlds would share it.
+
+A world reaches a second device only by being opened from the server there, as a new local world. A world that already exists on the second device is never merged into it. Each server world belongs to the Cloudflare Access identity that created it, and nobody else can list, read or write it.
+
+## 6. How much history does a new device fetch?
+
+**Decision:** the current records first, so writing can start, and then the log in the background. Until it has arrived, history says it is still loading. Combining needs only what has changed since the device last synced.
+
+## 7. What is compressed, and what isn't?
+
+**Decision:** log entries travel and are stored as compressed bundles the server never opens. Current records are stored as plain JSON, one row each, because MCP and publishing will read them. In a day's simulated writing the log compressed about 17 times when taken as a whole. Small bundles do worse, and criterion 6 measures it.
+
+## 8. What about stored requests and agent sessions?
+
+**Decision:** they sync too, because the log links to them, but in an item of their own (worldcrafter-@D) after the writing works. They may be the largest thing a world holds, so that item measures them first. Until they have arrived on a device, the link says where they are.
+
+## 9. When does sync run?
+
+**Decision:** when the world opens, when its tab comes back into view or the network returns, shortly after a save, and every minute or so while the tab is visible. Only the writer tab syncs. The writer can also press **Sync now**.
