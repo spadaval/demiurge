@@ -3,6 +3,7 @@
  * world, with a scene that was changed thousands of times, and times History.
  */
 import type { JsonValue, StoredDocument } from "../src/storage/types";
+import { timed } from "./trial-timing";
 import { seed, withStorage } from "./trial-world";
 
 const paragraph = (id: number, text: string) => ({
@@ -12,8 +13,6 @@ const paragraph = (id: number, text: string) => ({
 });
 const WORDS =
   "The keeper climbed the stair with the lamp held low and counted the steps she had counted every night of that winter, while below her the sea went on taking the wall apart a stone at a time.";
-
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 const trial = {
   seed,
@@ -84,19 +83,7 @@ const trial = {
       )._unsafeUnwrap();
       return page.changes.length;
     }),
-  /** Milliseconds from `start` until the page shows what `ready` finds. */
-  timed: async (start: () => void, ready: () => boolean) => {
-    const from = performance.now();
-    start();
-    while (!ready()) {
-      if (performance.now() - from > 20_000) throw new Error("never shown");
-      await frame();
-    }
-    // Shown means painted, not only in the document.
-    await frame();
-    await frame();
-    return Math.round(performance.now() - from);
-  },
+  timed,
   text: (id: string) =>
     withStorage(async (storage) =>
       JSON.stringify((await storage.documents.load(id))._unsafeUnwrap()),

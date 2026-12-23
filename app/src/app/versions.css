@@ -233,10 +233,14 @@
   font-size: 13px;
 }
 .versions-main li .versions-actions {
-  gap: 5px;
+  gap: 14px;
 }
 .versions-back {
   margin-top: 16px;
+}
+.versions-dialog :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .versions-output:empty {
   display: none;
@@ -300,15 +304,20 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 12px;
-  width: 100%;
-  padding: 9px 0;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 9px 8px;
   border: 0;
+  border-radius: 5px;
   background: none;
   font: inherit;
   font-size: 14px;
   text-align: left;
   color: var(--ink-2);
   cursor: pointer;
+}
+.versions-dialog .versions-row:focus-visible {
+  outline-offset: -2px;
 }
 .versions-row:hover,
 .versions-row[aria-expanded="true"] {
@@ -381,10 +390,6 @@
 .versions-dropped p {
   flex: 1 1 260px;
 }
-.versions-dialog :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 @media (max-width: 740px) {
   .versions-dialog {
     width: 100vw;
@@ -433,7 +438,7 @@
     flex-wrap: wrap;
     gap: 8px;
   }
-  .versions-main li .versions-actions {
+  .versions-moments .versions-actions {
     flex-basis: 100%;
     padding-left: 26px;
   }

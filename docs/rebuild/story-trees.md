@@ -102,6 +102,6 @@ A record of a kind, version or shape this build can't read is returned in `unrea
 
 ## Files and older builds
 
-- **World file and Git checkpoints:** version 7 when the world has any tree record, including a removed tree's. Builds from before trees refuse it. Without tree records the file has no `treeRecords` key and stays at version 3 to 6, with the same bytes as before.
+- **World file:** version 7 when the world has any tree record, including a removed tree's. Builds from before trees refuse it. Without tree records the file has no `treeRecords` key and stays at version 3 to 6, with the same bytes as before.
 - **Database:** version 10 adds the `treeRecords` store, indexed by tree. An older tab closes its connection instead of writing.
 - **Sync:** the Worker stores tree records without reading them. A device from before trees doesn't know the collection, takes in nothing from that sync and says to reload.

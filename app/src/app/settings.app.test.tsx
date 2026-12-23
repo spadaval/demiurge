@@ -820,7 +820,10 @@ test("Import JSON… leaves the live app for the import page", async () => {
 });
 
 test("Import JSON… can create another world from a read-only source", async () => {
-  await render("/settings", { readOnly: true });
+  const { services } = await render("/settings", {
+    readOnly: true,
+    settings: withProfile(),
+  });
   const file = section("file");
   expect(button("Import JSON…", file)?.disabled).toBe(false);
   expect(button("Export as JSON", file)?.disabled).toBe(false);
@@ -831,6 +834,12 @@ test("Import JSON… can create another world from a read-only source", async ()
   // Included unless the writer says otherwise.
   const history = file?.querySelector<HTMLInputElement>("[type=checkbox]");
   expect(history?.checked).toBe(true);
+  const { text } = (
+    await services.worldFile.export({ history: true })
+  )._unsafeUnwrap();
+  expect(JSON.parse(text).version).toBe(8);
+  expect(text).not.toContain("right-key");
+  expect(text).not.toContain(PROFILE.baseUrl);
   await click(history ?? null);
   expect(file?.textContent).toContain("only the version that is open");
 });

@@ -1033,7 +1033,12 @@ function ParagraphHistory({
             {paragraph.earliest && (
               <li>
                 <p className="history-wording-title">
-                  Before that, as recording found it
+                  {paragraph.wordings.length === 0
+                    ? "As this version began"
+                    : "Before that, as this version's history began"}
+                  {paragraph.earliest.behind && (
+                    <span className="history-row-who">AI wording</span>
+                  )}
                 </p>
                 <p className="history-prose">
                   {paragraph.earliest.text || (
@@ -1044,13 +1049,16 @@ function ParagraphHistory({
                   {paragraph.earliest.source && subject.writable && (
                     <PutBack
                       source={paragraph.earliest.source}
-                      label="Put back the wording recording found"
+                      label="Put back the wording it began with"
                     />
                   )}
                   <Copy
-                    label="Copy the wording recording found"
+                    label="Copy the wording it began with"
                     text={paragraph.earliest.text}
                   />
+                  {paragraph.earliest.behind && (
+                    <BehindRequest behind={paragraph.earliest.behind} />
+                  )}
                 </div>
               </li>
             )}

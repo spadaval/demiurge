@@ -23,11 +23,11 @@ Demiurge checks for updates when you open it, return to it or reconnect. Once an
 
 ## Try a different ending
 
-Open **History** under Overview in your own world. **Name checkpoint** marks a point you want to find again. **New draft** creates a separate line of work. Choose **Switch draft** to start writing there. You can change the manuscript, Wiki, citations and passage alternatives together.
+Open **Versions** in the sidebar to see every change to your world, by day and by who made it. Open one to see the world as it was then, name that moment, start another version from it, or restore it. Restoring is one change, so **Undo** takes it back. Demiurge records each save as you work, so there is nothing to remember to do.
 
-Use **Propose to Main** to explain the change. Switch to Main, select the draft and choose **Compare with current**. If Main still matches the starting point, you can adopt the proposal as a whole. If both have changed, copy the parts you want by hand. **Activity** can undo an adoption or recover the draft list after a mistake.
+To try a different direction, choose **New version** and switch to it. You can change the manuscript, Wiki, citations and passage alternatives together, and compare the version with the one you left. **Use this version as Main** makes Main say what it says, and can be undone too.
 
-**History → Export Git bundle** saves the drafts and their reachable history outside the browser. **Import drafts** brings them back alongside your current work. Bundles include archived drafts, prompts and discussions. Keep them private. [See the Git workflow and recovery limits](docs/rebuild/history.md).
+**Settings → World File → Export as JSON** saves the world with the history of every version. That history can hold text you have deleted, so turn it off for a file you mean to share. Importing the file makes a separate world with everything in it. [How versions and history work](docs/rebuild/history.md).
 
 ## Choose models
 
