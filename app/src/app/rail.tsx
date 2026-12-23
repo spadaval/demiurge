@@ -46,6 +46,7 @@ import {
   tabRoute,
   WORLD_TALK_TAB,
 } from "./tab-routes";
+import { Emblem, thingIcons, viewIcons } from "./view-icons";
 import { WorldTree } from "./wiki-tree";
 import { WorldSwitcher } from "./world-chooser";
 
@@ -95,6 +96,7 @@ export function Rail({
         }}
       >
         <header className="rail-head">
+          <Emblem size={26} />
           <WorldSwitcher />
           <button
             type="button"
@@ -244,10 +246,12 @@ function StoryTrees() {
 function LensRow({
   tab,
   label,
+  icon: Icon,
   count = 0,
 }: {
   tab: string;
   label: string;
+  icon: LucideIcon;
   count?: number;
 }) {
   const { workspace } = useServices();
@@ -262,6 +266,7 @@ function LensRow({
         activeProps={state}
         inactiveProps={state}
       >
+        <Icon size={16} className="rail-icon" aria-hidden="true" />
         <span className="rail-title">{label}</span>
         {count > 0 && <span className="rail-count">{count}</span>}
       </Link>
@@ -290,12 +295,17 @@ function Lenses({ mode }: { mode: SidebarMode }) {
         <LensRow
           key={id}
           tab={worldTab(id)}
+          icon={viewIcons[id]}
           label={id === "cast" ? "Cast" : viewTitle(id)}
           count={COUNTED.has(id) ? (counts?.[id] ?? 0) : 0}
         />
       ))}
       {mode === "manuscript" && (
-        <LensRow tab={SCRATCHPAD_TAB} label="Scratchpad" />
+        <LensRow
+          tab={SCRATCHPAD_TAB}
+          icon={thingIcons.scratchpad}
+          label="Scratchpad"
+        />
       )}
     </ul>
   );

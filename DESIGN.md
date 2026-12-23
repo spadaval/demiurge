@@ -165,7 +165,7 @@ components:
     textColor: "{colors.ink}"
   sidebar-row:
     textColor: "{colors.ink-2}"
-    height: "28px"
+    height: "32px"
   sidebar-row-current:
     backgroundColor: "{colors.tint}"
     textColor: "{colors.ink}"
@@ -247,7 +247,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 ### Hues
 
 - **`accent`** marks the current thing and the focus ring: the line under the current tab, the current scene's number, a drop line, the caret. It never colours a paragraph or fills a button, because focus would stop standing out. Its one fill is **`tint`**, the same amber at 11%, behind the sidebar's current row and the chosen half of its switch.
-- **`brass`** is for the emblem and the drawing on an empty planning page only.
+- **`brass`** is for the emblem, for the icons of books and planning pages in the sidebar, and for drawings.
 - **`ai`** marks text the model wrote, waiting for the writer's judgement: the segment in the prose, and the same draft in Write and in a comparison. Its fill is `ai-wash`.
 - **`time`** is story time wherever a date or a span appears. `time-band` is its highlight behind the words.
 - **`subtext`** is what is implied.
@@ -261,7 +261,7 @@ Demiurge is a place to write for hours, so the writer's words are the brightest 
 
 **The Vermilion Rule.** `ai` appears only on AI-made text offered for the manuscript. A request, a model's turn in a discussion and a story tree are not that, so they stay neutral. Errors use `warn`.
 
-**The Paired Tint Rule.** A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking. A kind's dot stands beside the article's name, which stays in ordinary ink, and the row's tooltip and description say the kind.
+**The Paired Tint Rule.** A speaker's tint always comes with the speaker's name nearby, so colour is never the only sign of who is speaking. A kind's icon stands beside the article's name, which stays in ordinary ink, and the row's tooltip and description say the kind.
 
 ## Typography
 
@@ -289,7 +289,7 @@ Space comes from 2, 4, 8, 12, 16, 24, 32, 48 and 64. A gap from this list always
 
 The window is the sidebar (272px) and one page. Over the page is a tab strip (44px), and under it a foot for notices.
 
-- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Lists, records and planning pages start 96px into the page and may use 960px. Every page starts 56px down.
+- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Every other page is centred too, with its text from the left: 640px wide, or 960px for lists, records and planning pages. Every page starts 56px down. Look at a new page at 2560px as well as 1440px, because a page that hugs the left edge looks right only at 1440px.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
 - **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
 - **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
@@ -335,7 +335,7 @@ Don't put a shadow on anything that sits in the page, because the shadow is what
 
 Corners are 4px inside another control, 6px on controls and rows (`--radius`), 10px on things that hold other things (`--radius-lg`), and 12px on dialogs. Buttons have no border, and a border on a rectangle therefore means a field in use or something floating. Separate list items with a hairline and groups with space, not with boxes.
 
-Icons are Lucide at 16px with a 1.75 stroke. Each kind of thing has one icon, in `view-icons.tsx`, used in the sidebar, its tab and its menu.
+Icons are Lucide at 16px with a 1.75 stroke. Each kind of thing has one icon, in `view-icons.tsx`, used in the sidebar, its tab and its menu. Each kind of article has its own as well, in the colour of its kind in the sidebar. Every sidebar row starts with its icon, or a scene with its number. Headings have none, except a book.
 
 ## Components
 
@@ -367,6 +367,10 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 - Group items with `SEPARATOR` and put the destructive one last. Either every item has an icon or none does. An item that asks for something first ends in "…", as "Delete book…" does. A row's menu shows shortcuts and a page's doesn't, because they work on rows.
 - A long choice, such as "Move to chapter", replaces the list in place, with a way back.
 - In a read-only world, leave out what can't be done.
+
+### Empty pages
+
+A page with nothing on it is often the first the writer sees, so it is a picture and an invitation, not a list with nothing in it. An empty planning page has a night sky in the manner of Home's, with a drawing of its own subject (`empty-sky.tsx`), then its name, one sentence saying what it is for, and the way to begin. They stand in the middle of the page. A new planning page needs a drawing of its own.
 
 ### Rows
 
@@ -434,11 +438,11 @@ A beat is one sentence saying what happens. Its text is a draft of it, so the pl
 
 The sidebar shows one half of the world at a time, so a name has the width and the list has the height. ⌘B or its button hides it. As a drawer, the backdrop, Escape or following a link closes it.
 
-- **Head:** the world's name opens a menu of the other worlds. Beside it are Find and the button that hides the sidebar.
+- **Head:** the emblem, then the world's name in the prose face, which opens a menu of the other worlds. Beside it are Find and the button that hides the sidebar.
 - **The switch** under it is a `Segmented` choice between Manuscript and World, kept for each world. Opening a page switches to the half it lives in and shows its row, once each time the writer comes to it (`rail-place.ts`). After that, the half they choose by hand stays until they open another page. Home, discussions, Trash and History are in neither half and change nothing, and neither does the tab left when another closes, so deleting scenes down the list never swaps the list.
 - **Manuscript** has books and chapters as headings, then loose Drafts, then Story trees. A single book is a heading like any other, so its menu stays in reach.
 - **World** has each top folder as a heading, then articles in no folder. The starter folders that nobody has used wait under one folded heading, Empty folders. A folder the writer made, renamed or described always shows.
-- **Rows** are 28px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article a dot in its kind's hue, and a folded heading its count. A scene not written yet is quieter.
+- **Rows** are 32px high and 44px with a coarse pointer. What a heading holds stands flush under it: nothing indents except a folder inside a folder, so names aren't cut off. A row that comes after a chapter but isn't in it has a gap before it. A scene shows its number, an article its kind's icon in the kind's hue, and a folded heading its count. A scene not written yet is quieter.
 - **The last row** of each half adds to it. In World, dropping a row there takes it out of its folder.
 - **Lenses** are the half's planning pages, in sight under the scroll: Scene order, Open questions and Scratchpad, or Timeline, Cast and Contradictions. Only the questions and contradictions that wait for an answer are counted.
 - **Foot:** one row of icons for Home, Discussions, Versions, Trash and Settings. Discussions counts only what a model raised. A line above them says that a demo isn't saved, or which version is being written when it isn't Main.

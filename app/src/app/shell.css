@@ -1,12 +1,12 @@
 /*
- * The sidebar (rail.tsx). Every row is 28px on one left edge, 16px in, and
+ * The sidebar (rail.tsx). Every row is 32px on one left edge, 16px in, and
  * what a heading holds stands flush under it, so a name gets all the width
  * there is. Only a folder inside a folder steps in. Its frame and drawer are
  * in styles.css.
  */
 .rail {
-  --row: 28px;
-  font-size: var(--text-sm);
+  --row: 32px;
+  font-size: var(--text-base);
   color: var(--ink-2);
 }
 
@@ -17,7 +17,7 @@
   flex: none;
   align-items: center;
   height: var(--header-height);
-  padding: 0 8px;
+  padding: 0 8px 0 13px;
 }
 
 .rail-world {
@@ -32,8 +32,7 @@
   border: 0;
   border-radius: var(--radius);
   background: none;
-  font-size: var(--text-base);
-  font-weight: 600;
+  font: 600 var(--text-md) / 1.2 var(--font-prose);
   text-align: left;
   color: var(--ink);
 }
@@ -146,7 +145,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 
 .rail-place {
   text-decoration: none;
-  color: var(--ink-3);
 }
 
 .rail-place > .rail-title {
@@ -200,28 +198,26 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   color: var(--ink-3);
 }
 
-.rail-dot {
+/* What a row is. An article's has the colour of its kind. */
+.rail-icon {
   flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--kind);
+  color: var(--ink-3);
 }
 
-/* It takes the dot's place, so names stay on one edge; the rest of it is
-   there to press. */
+.rail-place > .rail-icon,
+.rail-row[data-heading="book"] > .rail-icon {
+  color: var(--brass);
+}
+
+/* After the name. Its room beyond the arrow is there to press. */
 .rail-fold {
   display: grid;
   flex: none;
   place-items: center;
-  width: 23px;
+  width: 32px;
   height: 100%;
   margin: 0 -8px;
   color: var(--ink-3);
-}
-
-.rail-fold > .lucide {
-  margin-left: 1px;
 }
 
 .rail-fold[data-open] .sidebar-chevron {
@@ -270,11 +266,6 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   text-align: left;
   color: var(--ink-3);
   cursor: pointer;
-}
-
-/* Its icon stands in the dots' column. */
-.rail-add > .lucide {
-  margin: 0 -6px 0 -3px;
 }
 
 .rail-add[data-drop] > * {
@@ -341,8 +332,8 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 }
 
 .rail-row[data-heading="book"] {
-  font-size: var(--text-sm);
-  color: var(--ink-2);
+  font-size: var(--text-base);
+  color: var(--ink);
 }
 
 .rail-row[data-heading="book"]:not(:first-child) {
@@ -355,7 +346,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   margin-top: 0;
 }
 
-.rail-row[data-heading] > .rail-link {
+.rail-row:is([data-heading], [aria-expanded]) > .rail-link {
   flex: 0 1 auto;
 }
 
@@ -399,7 +390,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
 }
 
 /* Folding is there when it is wanted, and always while something is folded. */
-:is(.rail-row[data-heading], .rail-heading) .sidebar-chevron {
+:is(.rail-row, .rail-heading) .sidebar-chevron {
   opacity: 0;
 }
 
@@ -407,8 +398,7 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   transform: rotate(90deg);
 }
 
-:is(.rail-row[data-heading], .rail-heading):is(:hover, :focus-within)
-  .sidebar-chevron,
+:is(.rail-row, .rail-heading):is(:hover, :focus-within) .sidebar-chevron,
 .rail-row[aria-expanded="false"] .sidebar-chevron,
 .rail-heading button[aria-expanded="false"] .sidebar-chevron {
   opacity: 1;
@@ -526,11 +516,11 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
     padding: 0 12px;
   }
 
-  .rail-row[data-heading] > .rail-fold {
+  .rail-row > .rail-fold {
     width: 44px;
   }
 
-  :is(.rail-row[data-heading], .rail-heading) .sidebar-chevron {
+  :is(.rail-row, .rail-heading) .sidebar-chevron {
     opacity: 1;
   }
 
@@ -646,16 +636,4 @@ button.rail-world:is(:hover, [aria-expanded="true"]) {
   .reader-order {
     display: block;
   }
-}
-
-.report-mark {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto 32px;
-  color: var(--brass);
-}
-
-.report-mark .lucide {
-  stroke-width: 1.2;
 }
