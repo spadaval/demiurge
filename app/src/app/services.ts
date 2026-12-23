@@ -113,6 +113,7 @@ export async function createAppServices(
   const trees = createAppTrees({
     storage: bible.storage,
     profile,
+    ideas,
     keyValue,
     worldId: workspace.worldId,
     readOnly: workspace.readOnly,

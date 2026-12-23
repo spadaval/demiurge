@@ -4,13 +4,15 @@ import {
   branchSizes,
   keptCopiesOf,
   namesApart,
-  newestIn,
   newestNode,
+  nextTo,
   nodeName,
   pathTo,
   prunedBranches,
   snippet,
   treeName,
+  versionsOf,
+  waysFrom,
 } from "./path";
 import type { StoryTree, TreeNode } from "./records";
 
@@ -58,13 +60,48 @@ test("a path holds a node and its ancestors, and never a pruned node", () => {
   expect(pathTo(TREE, null)).toEqual([]);
 });
 
-test("branches are listed oldest first, and moving to one lands on its newest node", () => {
+test("branches are listed oldest first, and a tree opens at its newest page", () => {
   expect(ids(branchesFrom(TREE, "a"))).toEqual(["b", "c"]);
   expect(ids(branchesFrom(TREE, null))).toEqual(["a", "f"]);
-  expect(newestIn(TREE, "b")).toBe("d");
-  expect(newestIn(TREE, "c")).toBe("c");
   expect(newestNode(TREE)).toBe("d");
   expect(newestNode({ ...TREE, nodes: [] })).toBeNull();
+  // An idea nobody wrote is not a page.
+  const idea = node("g", "a", 30, { text: "" });
+  expect(newestNode({ ...TREE, nodes: [...TREE.nodes, idea] })).toBe("d");
+  expect(newestNode({ ...TREE, nodes: [idea] })).toBeNull();
+});
+
+test("pages of one idea are its versions, listed once under its newest", () => {
+  const again = (id: string, at: number, text = `Text ${id}`) =>
+    node(id, "a", at, { direction: "Ask b", text });
+  const tree = {
+    ...TREE,
+    nodes: [
+      ...TREE.nodes,
+      again("g", 10),
+      // Asked for again, and nothing came.
+      again("h", 11, ""),
+      node("i", "a", 12, { direction: "" }),
+      node("j", "a", 13, { direction: "" }),
+    ],
+  };
+  const of = (id: string) => tree.nodes.find((n) => n.id === id) as TreeNode;
+  expect(ids(versionsOf(tree, of("b")))).toEqual(["b", "g", "h"]);
+  expect(ids(versionsOf(tree, of("c")))).toEqual(["c"]);
+  // Pages written by hand with no idea have nothing in common.
+  expect(ids(versionsOf(tree, of("i")))).toEqual(["i"]);
+  expect(waysFrom(tree, "a").map((way) => [way.node.id, way.versions])).toEqual(
+    [
+      ["g", 3],
+      ["c", 1],
+      ["i", 1],
+      ["j", 1],
+    ],
+  );
+  expect(nextTo(tree, of("g"))).toBe("b");
+  expect(nextTo(tree, of("b"))).toBe("g");
+  expect(nextTo(tree, of("c"))).toBe("a");
+  expect(nextTo(tree, of("f"))).toBeNull();
 });
 
 test("trees and nodes without a name of their own are called by their words", () => {
@@ -72,7 +109,7 @@ test("trees and nodes without a name of their own are called by their words", ()
   expect(treeName(TREE)).toBe("Ask a");
   expect(treeName({ ...TREE, title: null, nodes: [] })).toBe("New story tree");
   expect(nodeName({ direction: "  ", text: "By\nhand" })).toBe("By hand");
-  expect(nodeName({ direction: "", text: "" })).toBe("Empty piece");
+  expect(nodeName({ direction: "", text: "" })).toBe("Empty page");
   expect(nodeName(node("a", null, 1, { label: " Bells " }))).toBe("Bells");
   // Naming its first node doesn't rename the tree.
   const [first, ...rest] = TREE.nodes;

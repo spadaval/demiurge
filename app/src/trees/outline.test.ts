@@ -81,7 +81,7 @@ test("a deleted branch has no rows, and a long story has them all", () => {
   expect(rows.at(-1)).toMatchObject({ indent: 1, level: 20_000 });
 });
 
-test("versions of one prompt, and pieces that only go on, go by their text", () => {
+test("versions of one idea, and pages that only go on, go by their text", () => {
   const versions = tree(
     node("a", null),
     node("b", "a", { direction: "A storm", text: "**Rain** came." }),
@@ -95,5 +95,28 @@ test("versions of one prompt, and pieces that only go on, go by their text", () 
     "Wind first.",
     "It blew all night.",
     "Mine",
+  ]);
+});
+
+test("an idea nobody wrote sits under its page without making a fork", () => {
+  const idea = (id: string, parent: string) => node(id, parent, { text: "" });
+  const story = tree(
+    node("a", null),
+    node("b", "a"),
+    node("c", "b"),
+    idea("x", "b"),
+    idea("y", "b"),
+    node("d", "c"),
+  );
+  expect(drawn(story)).toEqual(["a+", "  b", "    x", "    y", "  |c", "  |d"]);
+  // The line to the page above passes the ideas between them.
+  expect(outlineOf(story).map(({ continues }) => continues)).toEqual([
+    0, 0, 0, 0, 3, 1,
+  ]);
+  // One with something under it is a page of the story like any other.
+  expect(drawn(tree(node("a", null), idea("b", "a"), node("c", "b")))).toEqual([
+    "a+",
+    "  b",
+    "  |c",
   ]);
 });

@@ -2,9 +2,11 @@
 import { describe, expect, test } from "bun:test";
 import type { BackendProfile } from "../llm/types";
 import {
+  buildIdeasRequest,
   buildTreeRequest,
   DEFAULT_TREE_PROMPT,
   type PathNode,
+  readIdeas,
   readTreeRequest,
   storeTreeRequest,
   type TreeRequestInput,
@@ -194,4 +196,49 @@ test("a stored request reads back, and one this build doesn't know doesn't", () 
   expect(readTreeRequest({ ...stored, version: 2 })).toBeNull();
   expect(readTreeRequest({ ...stored, request: null })).toBeNull();
   expect(readTreeRequest(null)).toBeNull();
+});
+
+describe("ideas for what happens next", () => {
+  test("the request holds the path, what is there already and what was passed over", () => {
+    const turns = (path: PathNode[], taken: string[], passed: string[]) =>
+      buildIdeasRequest({ profile: CHAT, path, taken, passed })._unsafeUnwrap()
+        .request.body.messages as Turn[];
+    const all = turns(PATH, ["A thief."], ["A storm."]);
+    expect(all.map(({ role }) => role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(all.at(-1)?.content).toMatch(
+      /could happen next\.\n\nI already have these[^\n]*\n- A thief\.\n\nI passed over these[^\n]*\n- A storm\.$/,
+    );
+    expect(turns([], [], []).at(-1)?.content).toMatch(
+      /^Suggest \d different ideas a story could start from\.$/,
+    );
+  });
+
+  test("a reply is read however the model set it out", () => {
+    const both = ["A thief comes.", "The tide turns."];
+    for (const reply of [
+      "A thief comes.\nThe tide turns.",
+      "- A thief comes.\n\n- **The tide turns.**",
+      "Here are two ideas:\n1. A thief comes.\n2) The tide turns.\nWhich do you like?",
+      "# Ideas\n(1) A thief comes.\n(2) The tide turns.",
+      '```json\n[\n"A thief comes.",\n"The tide turns."\n]\n```',
+      "<think>\n- A storm?\n</think>\nA thief comes.\nThe tide turns.\nA thief comes.",
+    ])
+      expect(readIdeas(reply, true)).toEqual(both);
+    expect(readIdeas("<think>\nA storm?\n", true)).toEqual([]);
+    expect(readIdeas(" \n", true)).toEqual([]);
+  });
+
+  test("a line still arriving is no idea yet", () => {
+    expect(readIdeas("A thief comes.\nThe ti", false)).toEqual([
+      "A thief comes.",
+    ]);
+    expect(readIdeas("A thief", false)).toEqual([]);
+  });
 });

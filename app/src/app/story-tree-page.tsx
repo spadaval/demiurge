@@ -1,29 +1,26 @@
 /**
- * A story tree's page (DESIGN.md, Story trees): an outline of the tree, the
- * one piece that is open with what can be done to it, and the box for what
- * comes next. What they do is `story-trees.ts`; where they sit is the
+ * A story tree's page (DESIGN.md, Story trees): an outline of the tree, and
+ * the one page that is open, ending with the list of what could happen next. What they do is `story-trees.ts`; where they sit is the
  * Arrangement block of `story-tree.css`.
  */
 
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowRight,
-  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   CornerLeftUp,
+  Ellipsis,
+  Feather,
   FileSearch,
-  Lightbulb,
   ListTree,
-  MapPin,
   Pencil,
   RefreshCw,
   SendHorizontal,
+  Square,
   Trash2,
   Undo2,
-  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -40,19 +37,19 @@ import {
 } from "react";
 
 import {
-  branchesFrom,
   branchSizes,
+  isIdea,
   keptCopiesOf,
-  namesApart,
   nodeCount,
   nodeName,
   pathTo,
   shownNodes,
   treeName,
+  versionsOf,
 } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
 import { useServices, useStore } from "./hooks";
-import { StoryTreeComposer } from "./story-tree-composer";
+import { caretToEnd, IdeaField, StoryTreeNext } from "./story-tree-next";
 import {
   Choice,
   copyKey,
@@ -61,7 +58,7 @@ import {
   whyRecovered,
 } from "./story-tree-notes";
 import { StoryTreeOutline } from "./story-tree-outline";
-import { type PromptTab, StoryTreePrompt } from "./story-tree-prompt";
+import { StoryTreeSent } from "./story-tree-sent";
 import type { NodeRun } from "./story-trees";
 import "./story-tree.css";
 
@@ -104,35 +101,47 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
   const place = trees.placeIn(tree);
   const path = useMemo(() => pathTo(tree, place), [tree, place]);
   const node = path.at(-1);
-  const composerId = useId();
+  const addId = useId();
   const sheet = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  /** In a narrow pane the outline and the piece take turns. */
+  /** In a narrow pane the outline and the page take turns. */
   const [view, setView] = useState<"piece" | "outline">("piece");
-  const [prompt, setPrompt] = useState<PromptTab | null>(null);
+  const [sent, setSent] = useState(false);
   const writable = !trees.readOnly && !tree.removed;
   const outlined = tree.nodes.length > 0;
 
   const run = node && runs.get(node.id);
-  // The open piece, or else one above it that is being tried again.
+  // Nothing follows an idea until its page is written.
+  const unwritten = node !== undefined && isIdea(node) && !run?.text;
+  // The open page, or else one above it that is being tried again.
   const writing =
     path.filter(({ id }) => runs.get(id)?.state === "writing").at(-1)?.id ??
     null;
 
-  // Another piece opens at its own start.
+  // Suggestions belong to this visit to this page. Going to another page
+  // drops them (`go` in `story-trees.ts`), and so does leaving the tree.
+  useEffect(() => () => trees.dropSuggestions(tree.id), [trees, tree.id]);
+
+  // Another page opens at its own start.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the place is what changed
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [place]);
 
   /** Where the focus goes once what held it is gone. */
-  const [landing, setLanding] = useState(false);
+  const [landing, setLanding] = useState<"outline" | "next" | null>(null);
   useEffect(() => {
     if (!landing) return;
-    setLanding(false);
+    setLanding(null);
+    if (landing === "next") {
+      sheet.current
+        ?.querySelector<HTMLElement>(".tree-next")
+        ?.focus({ preventScroll: true });
+      return;
+    }
     const row = sheet.current?.querySelector<HTMLElement>(CURRENT_ROW);
     row?.focus({ preventScroll: true });
-    // In a narrow pane the outline may be the view that is hidden. The box
+    // In a narrow pane the outline may be the view that is hidden. A field
     // would keep Undo's key for itself, and open a phone's keyboard.
     if (!row || document.activeElement !== row)
       scroller.current?.focus({ preventScroll: true });
@@ -144,15 +153,15 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
   };
   const begin = () => {
     go(null);
-    // The box is there now, but in a narrow pane only once the view turns.
-    requestAnimationFrame(() => document.getElementById(composerId)?.focus());
+    // The field is there now, but in a narrow pane only once the view turns.
+    requestAnimationFrame(() => document.getElementById(addId)?.focus());
   };
-  const remove = async (id: string) => {
-    if (await trees.prune(tree.id, id)) setLanding(true);
+  const remove = async (id: string, from: "outline" | "next" = "outline") => {
+    if (await trees.prune(tree.id, id)) setLanding(from);
   };
   const undo = async () => {
     await trees.undo(tree.id);
-    setLanding(true);
+    setLanding("outline");
   };
 
   // Escape and undo work from anywhere on the page, as they do in a document.
@@ -205,7 +214,6 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
         aria-label={treeName(tree)}
         data-view={outlined ? view : "piece"}
         data-outlined={outlined || undefined}
-        data-start={(!node && writable) || undefined}
       >
         {outlined ? (
           <StoryTreeOutline
@@ -217,7 +225,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
             onStart={begin}
             onDelete={(id) => void remove(id)}
             onUndo={() => void undo()}
-            onSettled={() => setLanding(true)}
+            onSettled={() => setLanding("outline")}
           />
         ) : (
           <h1 className="visually-hidden">{treeName(tree)}</h1>
@@ -236,7 +244,7 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
               onGo={go}
               onDelete={(id) => void remove(id)}
               onUndo={() => void undo()}
-              onSent={() => setPrompt("sent")}
+              onSent={() => setSent(true)}
             />
           )}
           <div className="tree-page" ref={scroller} tabIndex={-1}>
@@ -254,41 +262,34 @@ function TreeSheet({ tree }: { tree: StoryTree }) {
             ) : (
               writable && (
                 <header className="tree-start">
-                  <h2>
-                    {outlined ? "Start from nothing" : "Start with an idea"}
-                  </h2>
+                  <h2>{outlined ? "Start again" : "How does it start?"}</h2>
                   <p>
-                    Ask for anything: a scene, a place, ten premises. Each
-                    answer is a piece you can go on from, try again, or take
-                    another way. Nothing you had is lost.
+                    Write down an idea, or as many as you have. Each one can
+                    become a page, and every page ends with its own list of what
+                    could happen next.
                   </p>
                 </header>
               )
             )}
-          </div>
-          <div className="tree-foot">
-            <Toast tree={tree} writable={writable} onUndo={() => void undo()} />
-            {writable && (
-              <StoryTreeComposer
+            {!writing && !unwritten && (
+              <StoryTreeNext
+                // What is typed or offered here belongs to this page.
+                key={`after ${node?.id}`}
                 tree={tree}
                 node={node}
-                fieldId={composerId}
-                onPrompt={setPrompt}
+                fieldId={addId}
+                writable={writable}
+                onGo={go}
+                onDelete={(id) => void remove(id, "next")}
               />
             )}
           </div>
-          {!node && writable && <Starters tree={tree} fieldId={composerId} />}
+          <Toast tree={tree} writable={writable} onUndo={() => void undo()} />
         </div>
       </article>
       <WritingStatus writing={writing} />
-      {prompt && (
-        <StoryTreePrompt
-          tree={tree}
-          node={node}
-          tab={prompt}
-          onTab={setPrompt}
-          onClose={() => setPrompt(null)}
-        />
+      {sent && node && (
+        <StoryTreeSent tree={tree} node={node} onClose={() => setSent(false)} />
       )}
     </div>
   );
@@ -356,15 +357,15 @@ function Toolbar({
       readonly title?: string;
       readonly off?: boolean;
       readonly keepFocus?: boolean;
-      /** The narrowest panes leave some out (`story-tree.css`). */
-      readonly kind?: "copy" | "sent";
+      /** In the narrowest panes it is in the More menu instead. */
+      readonly spare?: boolean;
     } = {},
   ) => (
     <button
       type="button"
       className="tree-tool"
       aria-label={name}
-      data-tool={more.kind}
+      data-spare={more.spare}
       title={more.title ?? name}
       disabled={more.off}
       // Taking the focus from the text would close and save it first, and the
@@ -379,18 +380,27 @@ function Toolbar({
     </button>
   );
   const size = { size: 15, "aria-hidden": true } as const;
+  const copy = () =>
+    void navigator.clipboard
+      .writeText(run?.text || node?.text || "")
+      .then(() => setCopied(node?.id ?? null));
+  const nothing = !node?.text && !run?.text;
+  const deletes =
+    after > 0
+      ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
+      : "Delete. You can undo it.";
   return (
-    <div className="tree-toolbar" role="toolbar" aria-label="This piece">
+    <div className="tree-toolbar" role="toolbar" aria-label="This page">
       <button
         type="button"
         className="tree-tool tree-outline-toggle"
-        aria-label="Pieces"
+        aria-label="Pages"
         aria-pressed={outline}
-        title="Show every piece in this story tree"
+        title="Show every page in this story tree"
         onClick={onOutline}
       >
         <ListTree {...size} />
-        <span>Pieces</span>
+        <span>Pages</span>
       </button>
       {/* Where the outline, which has its own, is out of sight. */}
       {writable && undo && !outline && (
@@ -408,16 +418,25 @@ function Toolbar({
         <div className="tree-piece-tools">
           <VersionSwitch tree={tree} node={node} onGo={onGo} />
           <span className="tree-toolbar-gap" />
+          {writing &&
+            writable &&
+            tool(
+              "Stop",
+              <Square size={13} fill="currentColor" aria-hidden="true" />,
+              () => void trees.stop(node.id),
+              { title: "Stop writing (Esc)" },
+            )}
           {writable &&
+            !writing &&
             node.direction !== "" &&
+            node.text !== "" &&
             tool(
               "Regenerate",
               <RefreshCw {...size} />,
               () => void trees.regenerate(tree.id, node.id),
               {
-                off: writing,
                 title:
-                  "Regenerate: write another version now. This one is kept.",
+                  "Regenerate: write another version of this now. This one is kept.",
               },
             )}
           {writable &&
@@ -437,34 +456,136 @@ function Toolbar({
           {tool(
             copied === node.id ? "Copied" : "Copy",
             copied === node.id ? <Check {...size} /> : <Copy {...size} />,
-            () =>
-              void navigator.clipboard
-                .writeText(run?.text || node.text)
-                .then(() => setCopied(node.id)),
-            {
-              off: node.text === "" && !run?.text,
-              title: "Copy the text",
-              kind: "copy",
-            },
+            copy,
+            { off: nothing, title: "Copy the text", spare: true },
           )}
           {writable &&
             tool("Delete", <Trash2 {...size} />, () => onDelete(node.id), {
-              title:
-                after > 0
-                  ? `Delete this and ${nodeCount(after)} after it. You can undo it.`
-                  : "Delete. You can undo it.",
+              title: deletes,
+              spare: true,
             })}
-          {tool("What was sent", <FileSearch {...size} />, onSent, {
-            title: "See what was sent to the model for this piece",
-            kind: "sent",
-          })}
+          <More
+            items={[
+              {
+                name: copied === node.id ? "Copied" : "Copy the text",
+                icon: <Copy {...size} />,
+                onPress: copy,
+                spare: true,
+                off: nothing,
+              },
+              {
+                name: "What was sent",
+                icon: <FileSearch {...size} />,
+                onPress: onSent,
+              },
+              ...(writable
+                ? [
+                    {
+                      name: "Delete",
+                      icon: <Trash2 {...size} />,
+                      title: deletes,
+                      onPress: () => onDelete(node.id),
+                      spare: true,
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </div>
       )}
     </div>
   );
 }
 
-/** Moves between the pieces that continue from the same place. */
+interface MenuItem {
+  readonly name: string;
+  readonly icon: ReactNode;
+  readonly title?: string;
+  readonly onPress: () => void;
+  /** It has a tool of its own, except where the pane is too narrow for it. */
+  readonly spare?: boolean;
+  readonly off?: boolean;
+}
+
+/** What is seldom wanted, a press away. */
+function More({ items }: { items: readonly MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  /** Moves the focus by `step` among the items that are shown. */
+  const move = (step: number) => {
+    const shown = [
+      ...(menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+    ].filter(
+      (item) => !item.disabled && getComputedStyle(item).display !== "none",
+    );
+    const at = shown.indexOf(document.activeElement as HTMLButtonElement);
+    shown.at((at + step) % shown.length)?.focus();
+  };
+  // A menu takes the focus as it opens.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only as it opens
+  useEffect(() => {
+    if (open) move(1);
+  }, [open]);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only sees the menu's own focus and keys
+    <div
+      className="tree-more"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (!open) return;
+        if (event.key === "Escape") {
+          setOpen(false);
+          opener.current?.focus();
+        } else if (event.key === "ArrowDown") move(1);
+        else if (event.key === "ArrowUp") move(-1);
+        else return;
+        event.preventDefault();
+      }}
+    >
+      <button
+        ref={opener}
+        type="button"
+        className="tree-icon"
+        aria-label="More"
+        title="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Ellipsis size={17} aria-hidden="true" />
+      </button>
+      {open && (
+        <div ref={menu} role="menu" aria-label="More">
+          {items.map(({ name, icon, title, onPress, spare, off }) => (
+            <button
+              key={name}
+              type="button"
+              role="menuitem"
+              className="tree-tool"
+              data-spare={spare}
+              title={title}
+              disabled={off}
+              onClick={() => {
+                setOpen(false);
+                // A dialog gives the focus back to what had it.
+                opener.current?.focus();
+                onPress();
+              }}
+            >
+              {icon}
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Moves between the pages written for the same idea. */
 function VersionSwitch({
   tree,
   node,
@@ -474,40 +595,36 @@ function VersionSwitch({
   node: TreeNode;
   onGo: (node: string) => void;
 }) {
-  const siblings = branchesFrom(tree, node.parent);
+  const siblings = versionsOf(tree, node);
   if (siblings.length < 2) return null;
   const at = siblings.findIndex(({ id }) => id === node.id);
-  const what = node.parent === null ? "start" : "version";
   const step = (by: number) => {
     const next = siblings[at + by];
     return {
       type: "button" as const,
       className: "tree-icon",
-      title: next ? nodeName(next) : undefined,
       "aria-disabled": next === undefined || undefined,
       onClick: () => next && onGo(next.id),
     };
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: two buttons and their count, not a form's fieldset
-    <div className="tree-switch" role="group" aria-label={`Other ${what}s`}>
-      <button {...step(-1)} aria-label={`Previous ${what}`}>
+    <div className="tree-switch" role="group" aria-label="Other versions">
+      <button {...step(-1)} aria-label="Previous version">
         <ChevronLeft size={16} aria-hidden="true" />
       </button>
       <span aria-live="polite">
-        <span className="tree-switch-word">
-          {node.parent === null ? "Start" : "Version"}{" "}
-        </span>
+        <span className="tree-switch-word">Version </span>
         {at + 1} of {siblings.length}
       </span>
-      <button {...step(1)} aria-label={`Next ${what}`}>
+      <button {...step(1)} aria-label="Next version">
         <ChevronRight size={16} aria-hidden="true" />
       </button>
     </div>
   );
 }
 
-// -------------------------------------------------------------------- piece
+// -------------------------------------------------------------------- page
 
 function Piece({
   tree,
@@ -530,8 +647,9 @@ function Piece({
   const caret = useRef(0);
   const writing = run?.state === "writing";
   const text = run && run.state !== "failed" ? run.text : node.text;
-  const after = branchesFrom(tree, node.id);
-  const names = namesApart(after);
+  const idea = isIdea(node) && !writing;
+  /** The idea is open to be changed; otherwise an edit is of the text. */
+  const [changing, setChanging] = useState(false);
   return (
     <section
       className="tree-piece"
@@ -543,7 +661,7 @@ function Piece({
         <button
           type="button"
           className="tree-from"
-          title="Go to the piece before this one"
+          title="Go to the page before this one"
           onClick={() => onGo(parent.id)}
         >
           <CornerLeftUp size={14} aria-hidden="true" />
@@ -554,8 +672,31 @@ function Piece({
       {node.recovered && (
         <p className="story-tree-note">{whyRecovered(tree, node)}</p>
       )}
-      <Asked tree={tree} node={node} writable={writable && !writing} />
-      {editing ? (
+      {idea && writable ? (
+        changing ? (
+          <div className="tree-asking">
+            <IdeaField
+              tree={tree}
+              node={node}
+              onClose={() => setChanging(false)}
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="tree-asked"
+            title="Change this idea"
+            onClick={() => setChanging(true)}
+          >
+            <span className="visually-hidden">Change this idea: </span>
+            <span className="tree-asked-words">{node.direction}</span>
+            <Pencil size={13} aria-hidden="true" />
+          </button>
+        )
+      ) : (
+        <Asked tree={tree} node={node} writable={writable && !writing} />
+      )}
+      {editing && !changing ? (
         <PieceEditor node={node.id} caret={caret} />
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for the toolbar's Edit
@@ -570,6 +711,29 @@ function Piece({
         </div>
       )}
       {writing && text === "" && <p className="tree-waiting">Writing…</p>}
+      {idea && !writable && <p className="tree-waiting">Not written yet.</p>}
+      {idea && writable && (!editing || changing) && (
+        <div className="tree-unwritten">
+          {!run && (
+            <button
+              type="button"
+              className="button button-primary"
+              title="Let the model write this page"
+              onClick={() => void trees.regenerate(tree.id, node.id)}
+            >
+              <Feather size={15} aria-hidden="true" />
+              Write
+            </button>
+          )}
+          <button
+            type="button"
+            className="tree-blank"
+            onClick={() => trees.edit(tree.id, node.id)}
+          >
+            Or type this page yourself…
+          </button>
+        </div>
+      )}
       <RunState tree={tree} node={node} run={run} writable={writable} />
       {keptCopiesOf(tree, node.id).map(({ copy, writing: kept }) => (
         <Choice
@@ -582,32 +746,18 @@ function Piece({
           otherLabel="Use this one"
           blocked={writing || editing}
         >
-          <p>Another device edited this piece at the same time. It says:</p>
+          <p>Another device edited this page at the same time. It says:</p>
           {kept.direction !== node.direction && (
             <p className="tree-asked">{kept.direction}</p>
           )}
           <TreeText text={kept.text} />
         </Choice>
       ))}
-      {after.length > 0 && !writing && (
-        <nav className="tree-next" aria-label="What comes after this">
-          {after.map((next, index) => (
-            <button key={next.id} type="button" onClick={() => onGo(next.id)}>
-              <span>{names[index]}</span>
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-          ))}
-        </nav>
-      )}
     </section>
   );
 }
 
-/** Runs once, as the field opens. */
-const caretToEnd = (field: HTMLTextAreaElement | null) =>
-  field?.setSelectionRange(field.value.length, field.value.length);
-
-/** What was asked for. Pressing it changes it, to ask again beside this one. */
+/** The idea a page was written for. Changing it writes a page of its own. */
 function Asked({
   tree,
   node,
@@ -623,7 +773,7 @@ function Asked({
   if (!writable)
     return (
       <p className="tree-asked">
-        <span className="visually-hidden">You asked: </span>
+        <span className="visually-hidden">The idea: </span>
         {node.direction}
       </p>
     );
@@ -632,10 +782,10 @@ function Asked({
       <button
         type="button"
         className="tree-asked"
-        title="Change what you asked for, and write another version"
+        title="Change this and write it as another page. This one is kept."
         onClick={() => trees.startAgain(tree.id, node.id)}
       >
-        <span className="visually-hidden">Change what you asked: </span>
+        <span className="visually-hidden">Change the idea and write it: </span>
         <span className="tree-asked-words">{node.direction}</span>
         <Pencil size={13} aria-hidden="true" />
       </button>
@@ -647,14 +797,14 @@ function Asked({
   return (
     <form
       className="tree-asking"
-      aria-label="Change what you asked"
+      aria-label="Change the idea and write it"
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
     >
       <textarea
-        aria-label="What to ask for"
+        aria-label="The changed idea"
         rows={1}
         value={changed.direction}
         // biome-ignore lint/a11y/noAutofocus: the writer pressed the prompt to change it
@@ -689,7 +839,7 @@ function Asked({
       <button
         type="submit"
         className="button"
-        title="Write another version (Enter). This one is kept."
+        title="Write it as another page (Enter). This one is kept."
         disabled={!ready}
         onMouseDown={(event) => event.preventDefault()}
       >
@@ -701,7 +851,7 @@ function Asked({
 }
 
 /**
- * Where in a piece's text the word is that a double-click selected. The page
+ * Where in a page's text the word is that a double-click selected. The page
  * shows the text without its marks, so it counts the same word instead.
  */
 function caretAt(shown: Element, text: string): number {
@@ -783,7 +933,7 @@ function PieceEditor({
   );
 }
 
-/** What to do when a piece's writing ended badly. */
+/** What to do when a page's writing ended badly. */
 function RunState({
   tree,
   node,
@@ -807,13 +957,7 @@ function RunState({
       Try again
     </button>
   );
-  if (run === undefined)
-    return writable && node.text === "" ? (
-      <div className="story-tree-note">
-        <p>Nothing was written for this yet.</p>
-        {retry}
-      </div>
-    ) : null;
+  if (run === undefined) return null;
   const unsaved = run.state === "unsaved";
   return (
     <div className="story-tree-note story-tree-problem" role="alert">
@@ -846,7 +990,7 @@ function RunState({
 
 // -------------------------------------------------------------------- notes
 
-/** What needs the writer about the tree, or about a piece that isn't open. */
+/** What needs the writer about the tree, or about a page that isn't open. */
 function Notes({
   tree,
   node,
@@ -934,56 +1078,9 @@ function Notes({
   );
 }
 
-// -------------------------------------------------------------------- start
-
-/** Beginnings to finish typing, for when the box is as blank as the page. */
-const STARTERS = [
-  { icon: Lightbulb, name: "Ten premises", text: "Ten story premises about " },
-  {
-    icon: BookOpen,
-    name: "An opening scene",
-    text: "The opening scene of a story where ",
-  },
-  { icon: UserRound, name: "A character", text: "A character who " },
-  { icon: MapPin, name: "A place", text: "A place where " },
-] as const;
-
-function Starters({ tree, fieldId }: { tree: StoryTree; fieldId: string }) {
-  const { trees } = useServices();
-  const draft = useStore(trees.drafts).get(tree.id);
-  // Never over the writer's own words, only over another of these.
-  const typed =
-    draft !== undefined &&
-    draft.text !== "" &&
-    !STARTERS.some(({ text }) => text === draft.text);
-  return (
-    <div className="tree-starters" data-typed={typed || undefined}>
-      {STARTERS.map(({ icon: Icon, name, text }) => (
-        <button
-          key={name}
-          type="button"
-          disabled={typed}
-          onClick={() => {
-            trees.setDraft(tree.id, { text, own: false });
-            const field = document.getElementById(fieldId);
-            field?.focus();
-            requestAnimationFrame(() => {
-              if (field instanceof HTMLTextAreaElement)
-                field.setSelectionRange(text.length, text.length);
-            });
-          }}
-        >
-          <Icon size={15} aria-hidden="true" />
-          {name}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 // -------------------------------------------------------------------- toast
 
-/** What just happened, right above the box, until the writer does more. */
+/** What just happened, over the foot of the page, until the writer does more. */
 function Toast({
   tree,
   writable,
@@ -1010,7 +1107,11 @@ function Toast({
         </button>
       )}
       {notice.settings && (
-        <Link to="/settings" search={{ section: "writing" }} className="button">
+        <Link
+          to="/settings"
+          search={{ section: notice.settings }}
+          className="button"
+        >
           Open Settings
         </Link>
       )}

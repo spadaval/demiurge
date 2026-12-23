@@ -1,6 +1,6 @@
 /**
- * A story tree as an outline beside the open piece (DESIGN.md, Story trees):
- * a row for each piece, to open, rename, fold or delete it, and the deleted
+ * A story tree as an outline beside the open page (DESIGN.md, Story trees):
+ * a row for each page, to open, rename, fold or delete it, and the deleted
  * ones waiting underneath. `trees/outline.ts` decides the rows.
  */
 
@@ -8,6 +8,7 @@ import {
   Feather,
   FileText,
   GitCompare,
+  Lightbulb,
   LoaderCircle,
   Pencil,
   Plus,
@@ -30,6 +31,7 @@ import {
 } from "react";
 import { type OutlineRow, outlineOf } from "~/trees/outline";
 import {
+  isIdea,
   keptCopiesOf,
   namesApart,
   nodeCount,
@@ -43,12 +45,12 @@ import type { NodeEdit, NodeRun } from "./story-trees";
 
 const NO_FOLDS: readonly string[] = [];
 
-/** What a row's icon says about its piece. */
+/** What a row's icon says about its page. */
 type PieceState =
   | "writing"
   | "failed"
   | "unsaved"
-  | "empty"
+  | "idea"
   | "twice"
   | "recovered"
   | "own"
@@ -64,7 +66,7 @@ const STATES: {
   writing: { icon: LoaderCircle, says: "Writing" },
   failed: { icon: TriangleAlert, says: "The writing failed" },
   unsaved: { icon: TriangleAlert, says: "Not saved yet" },
-  empty: { icon: TriangleAlert, says: "Nothing written yet" },
+  idea: { icon: Lightbulb, says: "An idea, not written yet" },
   twice: { icon: GitCompare, says: "Edited on two devices" },
   recovered: { icon: Unplug, says: "Recovered" },
   own: { icon: Feather },
@@ -81,7 +83,7 @@ function stateOf(
   if (run) return run.state;
   if (keptCopiesOf(tree, node.id).length > 0) return "twice";
   if (node.recovered) return "recovered";
-  if (node.text === "") return "empty";
+  if (isIdea(node)) return "idea";
   return node.direction === "" ? "own" : "written";
 }
 
@@ -90,7 +92,7 @@ export interface OutlineProps {
   readonly place: string | null;
   readonly path: readonly TreeNode[];
   readonly writable: boolean;
-  /** Goes to a piece; `open` when the writer means to read it now. */
+  /** Goes to a page; `open` when the writer means to read it now. */
   readonly onGo: (node: string, open: boolean) => void;
   readonly onStart: () => void;
   readonly onDelete: (node: string) => void;
@@ -206,7 +208,7 @@ export function StoryTreeOutline(props: OutlineProps) {
   );
 
   return (
-    <aside className="tree-outline" aria-label="Pieces of this story tree">
+    <aside className="tree-outline" aria-label="Pages of this story tree">
       <header className="tree-outline-head">
         <TreeTitle tree={tree} writable={writable} />
         {writable && (
@@ -226,7 +228,7 @@ export function StoryTreeOutline(props: OutlineProps) {
         ref={list}
         className="tree-outline-rows"
         role="tree"
-        aria-label="Pieces"
+        aria-label="Pages"
         tabIndex={-1}
         onKeyDown={onKeyDown}
       >
@@ -311,7 +313,7 @@ const Row = memo(function Row({
   name: string;
   indent: number;
   level: number;
-  continues: boolean;
+  continues: number;
   position: number;
   siblings: number;
   below: number;
@@ -334,7 +336,7 @@ const Row = memo(function Row({
     onAct(id, what);
   };
   // The row's own controls are a pointer's; the keyboard has Left and Right,
-  // F2 and Delete, and the open piece's toolbar.
+  // F2 and Delete, and the open page's toolbar.
   const quiet = { tabIndex: -1, "aria-hidden": true, type: "button" } as const;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the tree takes the keys for all of its rows
@@ -342,10 +344,10 @@ const Row = memo(function Row({
       role="treeitem"
       data-id={id}
       data-state={state}
-      data-continues={continues || undefined}
+      data-continues={continues > 0 || undefined}
       data-above={above || undefined}
       className="tree-row"
-      style={{ "--indent": indent } as CSSProperties}
+      style={{ "--indent": indent, "--up": continues } as CSSProperties}
       tabIndex={stop ? 0 : -1}
       aria-label={[name, says, folded && `${nodeCount(below)} folded away`]
         .filter(Boolean)

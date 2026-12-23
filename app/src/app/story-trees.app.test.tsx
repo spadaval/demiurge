@@ -202,24 +202,35 @@ const page = (app: App) => {
   if (!found) throw new Error("no story tree page");
   return found;
 };
+/** The field for another idea; none while a page is being written. */
 const box = (app: App) =>
-  page(app).querySelector<HTMLTextAreaElement>(".tree-composer textarea");
-/** The open piece; null at a new start. */
+  page(app).querySelector<HTMLTextAreaElement>(".tree-add textarea");
+/** What the page's list of what happens next holds, in order. */
+const ways = (app: App) =>
+  [...page(app).querySelectorAll(".tree-next > ul > li")].map(
+    (way) =>
+      way.querySelector(".tree-way > span, .tree-way-open > span")?.textContent,
+  );
+const offered = (app: App) =>
+  [...page(app).querySelectorAll(".tree-offered li > span:first-of-type")].map(
+    (idea) => idea.textContent,
+  );
+/** The open page; null at a new start. */
 const piece = (app: App) => page(app).querySelector<HTMLElement>(".tree-piece");
-/** What the open piece reads as: what was asked, and its text. */
+/** What the open page reads as: its idea, and its text. */
 const reads = (app: App) => {
   const open = piece(app);
   if (!open) return null;
   const asked = open.querySelector(":scope > .tree-asked")?.textContent ?? "";
   return [
-    asked.replace(/^(You asked|Change what you asked): /, ""),
+    asked.replace(/^(The idea|Change (this idea|the idea and write it)): /, ""),
     [...open.querySelectorAll(".tree-text p")]
       .filter((p) => p.closest(".tree-kept") === null)
       .map((p) => p.textContent)
       .join("\n"),
   ];
 };
-/** What was asked for each piece from the first to the open one. */
+/** The idea of each page from the first to the open one. */
 const way = (app: App) => {
   const { trees } = app.services;
   const state = trees.state.get();
@@ -233,9 +244,10 @@ const way = (app: App) => {
 const idle = (app: App) =>
   until(() => !app.services.trees.isBusy(), "the writing to end");
 
+/** Types an idea and writes its page at once. */
 async function ask(app: App, direction: string) {
   await type(box(app), direction);
-  await press(page(app), "Write");
+  await press(page(app).querySelector(".tree-add") as Element, "Write");
 }
 /** Asks and waits for the whole answer. */
 async function write(app: App, direction: string, answer: string) {
@@ -272,6 +284,14 @@ const node = (id: string, parent: string | null): TreeCommand => ({
   direction: `Ask ${id}`,
   text: `Text ${id}.`,
 });
+/** One nobody has written yet. */
+const idea = (id: string, parent: string | null) =>
+  ({ ...node(id, parent), text: "" }) as TreeCommand;
+/** Opens what the page's request was. */
+async function openSent(app: App) {
+  await press(page(app), "More");
+  await press(page(app), "What was sent");
+}
 /** Keeps an edit to `of` that lost to this device's, as sync does. */
 async function lostEdit(
   of: string,
@@ -295,7 +315,7 @@ async function lostEdit(
   )._unsafeUnwrap();
 }
 
-/** Presses a piece's row in the outline. */
+/** Presses a page's row in the outline. */
 const openRow = (app: App, id: string) => click(rowOf(app, id));
 const rows = (app: App) => [
   ...page(app).querySelectorAll<HTMLElement>('[role="treeitem"]'),
@@ -347,24 +367,21 @@ const texts = async () => (await stored("t")).nodes.map(({ text }) => text);
 
 // ----------------------------------------------------------------- the loop
 
-test("a new tree is a focused box; a prompt streams into a piece and the box is ready again", async () => {
+test("a new tree is a focused field; an idea is saved or written, and the page streams in", async () => {
   const app = await open();
   const tree = await newTree(app);
   expect(document.activeElement).toBe(box(app));
   expect(piece(app)).toBeNull();
-  expect(page(app).textContent).toContain("Start with an idea");
-  expect(find(page(app), "Write")?.disabled).toBe(true);
+  expect(page(app).textContent).toContain("How does it start?");
+  expect(find(page(app), "Write")).toBeUndefined();
 
   const release = says("The bells ring **under** the water.\n\nStill.", {
     hold: true,
   });
   await ask(app, "A drowned city.");
   await until(() => reads(app)?.[1]?.includes("Still.") ?? false, "text");
-  // While it is written: readable, stoppable, and the next can be typed.
   expect(piece(app)?.getAttribute("aria-busy")).toBe("true");
   expect(find(page(app), "Stop")).toBeDefined();
-  expect(box(app)?.value).toBe("");
-  await type(box(app), "Who rings them?");
   release();
   await idle(app);
   expect(reads(app)).toEqual([
@@ -372,7 +389,7 @@ test("a new tree is a focused box; a prompt streams into a piece and the box is 
     "The bells ring under the water.\nStill.",
   ]);
   expect(find(page(app), "Stop")).toBeUndefined();
-  expect(box(app)?.value).toBe("Who rings them?");
+  expect(box(app)?.value).toBe("");
   expect((await stored(tree)).nodes).toMatchObject([
     {
       direction: "A drowned city.",
@@ -380,28 +397,53 @@ test("a new tree is a focused box; a prompt streams into a piece and the box is 
     },
   ]);
 
-  // Enter sends; Shift+Enter is a new line.
-  says("Nobody living.");
+  // Enter keeps an idea and the field; Shift+Enter is a new line.
+  await type(box(app), "Who rings them?");
   await act(async () => box(app)?.focus());
   await key("Enter", { shiftKey: true });
-  expect(received).toHaveLength(1);
+  expect(ways(app)).toEqual([]);
   await key("Enter");
+  await until(() => ways(app).length === 1, "the idea");
+  expect(document.activeElement).toBe(box(app));
+  expect(box(app)?.value).toBe("");
+  await key("Enter");
+  await type(box(app), "What drowned it?");
+  await key("Enter");
+  await until(() => ways(app).length === 2, "the second idea");
+  expect(ways(app)).toEqual(["Who rings them?", "What drowned it?"]);
+  expect(reads(app)?.[0]).toBe("A drowned city.");
+  expect(received).toHaveLength(1);
+
+  // Writing one of them fills it in where it stands.
+  says("Nobody living.");
+  await press(page(app), "Write: Who rings them?");
   await idle(app);
-  // Only the new piece shows, with the way back to the one before.
   expect(reads(app)).toEqual(["Who rings them?", "Nobody living."]);
+  expect((await stored(tree)).nodes).toHaveLength(3);
   expect(piece(app)?.querySelector(".tree-from")?.textContent).toBe(
     "Follows A drowned city.",
   );
+  // Ideas nobody wrote are not part of the story.
   expect(lastSent()).toEqual([
     ["user", "A drowned city."],
     ["assistant", "The bells ring **under** the water.\n\nStill."],
     ["user", "Who rings them?"],
   ]);
+
+  // Ctrl+Enter keeps and writes in one go.
+  says("The tide.");
+  await type(box(app), "And then?");
+  await act(async () => box(app)?.focus());
+  await key("Enter", { ctrlKey: true });
+  await until(() => received.length === 3, "the request");
+  await idle(app);
+  expect(way(app)).toEqual(["A drowned city.", "Who rings them?", "And then?"]);
+
   // The log has the model's text as the model's, linked to its request.
   const written = (await changesOf(storage)).filter(
     ({ who }) => who === "generation",
   );
-  expect(written).toHaveLength(2);
+  expect(written).toHaveLength(3);
   for (const { why } of written)
     expect((await storage.requests.load(why.request ?? "")).isOk()).toBe(true);
   // An untitled tree goes by what it was first asked for.
@@ -410,31 +452,65 @@ test("a new tree is a focused box; a prompt streams into a piece and the box is 
   );
 });
 
-test("with nothing typed, one press goes on, and the piece goes by its text", async () => {
-  await given(node("a", null));
+test("an idea is changed and deleted where it is listed, and undo brings it back", async () => {
+  await given(node("a", null), idea("b", "a"), node("c", "a"));
+  settings.set("worldcrafter:w:tree-places", JSON.stringify([["t", "a"]]));
   const app = await open("/tree/t");
-  says("The tide turned.");
-  await press(page(app), "Continue");
-  await idle(app);
-  expect(lastSent()?.at(-1)).toEqual(["user", "Continue."]);
-  expect(reads(app)?.[1]).toBe("The tide turned.");
-  expect(rows(app).at(-1)?.textContent).toBe("The tide turned.");
-  // Enter alone in an empty box is not a press.
-  await act(async () => box(app)?.focus());
+  expect(ways(app)).toEqual(["Ask b", "Ask c"]);
+  const field = () =>
+    page(app).querySelector<HTMLTextAreaElement>(
+      ".tree-next [data-idea] textarea",
+    );
+  await press(page(app), "Change the idea: Ask b");
+  expect(document.activeElement).toBe(field());
+  await type(field(), "Nope");
+  await key("Escape");
+  expect(ways(app)).toEqual(["Ask b", "Ask c"]);
+  await press(page(app), "Change the idea: Ask b");
+  await type(field(), " Colder ");
   await key("Enter");
-  expect(received).toHaveLength(1);
+  await until(() => field() === null, "the save");
+  expect(ways(app)).toEqual(["Colder", "Ask c"]);
+  // It can't be emptied by mistake.
+  await press(page(app), "Change the idea: Colder");
+  await type(field(), " ");
+  await key("Enter");
+  await until(() => field() === null, "the field to close");
+  expect(ways(app)).toEqual(["Colder", "Ask c"]);
+
+  await press(page(app), "Delete the idea: Colder");
+  await until(() => ways(app).length === 1, "the delete");
+  // The writer stays where the list is.
+  expect(outlined(app).current).toBe("a");
+  await until(
+    () => document.activeElement?.className === "tree-next",
+    "the focus",
+  );
+  await key("z", { ctrlKey: true });
+  await until(() => ways(app).length === 2, "the undo");
+  expect(outlined(app).current).toBe("a");
+  expect(received).toHaveLength(0);
 });
 
-test("the box's button says when it adds beside what follows, and waits while the request is changed", async () => {
-  await given(node("a", null), node("b", "a"));
+test("an idea that can't be saved goes back in the field", async () => {
+  await given(node("a", null));
   const app = await open("/tree/t");
-  await act(async () => app.services.trees.go("t", "a"));
-  await until(() => find(page(app), "Another way") !== undefined, "the fork");
-  await press(page(app), "Change what you asked: Ask a");
-  const send = find(page(app), "Another way") as HTMLButtonElement;
-  expect(send.disabled).toBe(true);
-  await press(page(app), "Cancel");
-  expect(send.disabled).toBe(false);
+  const whole = storage as { batch: StorageAdapter["batch"] };
+  const { batch } = storage;
+  whole.batch = () =>
+    errAsync({
+      kind: "failure",
+      operation: "save",
+      message: "disk",
+      cause: null,
+    });
+  await type(box(app), "A thief.");
+  await act(async () => box(app)?.focus());
+  await key("Enter");
+  await until(() => toast(app) !== null, "why not");
+  whole.batch = batch;
+  expect(box(app)?.value).toBe("A thief.");
+  expect(ways(app)).toEqual([]);
 });
 
 test("a double-click opens the text at the word it picked", async () => {
@@ -457,23 +533,9 @@ test("a double-click opens the text at the word it picked", async () => {
   expect(field.value.slice(field.selectionStart)).toBe("bell stopped.");
 });
 
-test("a starter fills the box to be finished, and never replaces the writer's words", async () => {
-  const app = await open();
-  await newTree(app);
-  await press(page(app), "A place");
-  expect(box(app)?.value).toBe("A place where ");
-  expect(document.activeElement).toBe(box(app));
-  await press(page(app), "Ten premises");
-  expect(box(app)?.value).toBe("Ten story premises about ");
-  await type(box(app), "Ten story premises about salt");
-  expect(find(page(app), "A place")?.disabled).toBe(true);
-  expect(received).toHaveLength(0);
-  await type(box(app), "");
-});
-
 test("going on from an earlier piece sends its ancestors and nothing from other branches", async () => {
   const app = await open();
-  await newTree(app);
+  const tree = await newTree(app);
   await write(app, "A city.", "Drowned.");
   await write(app, "A queen.", "She sank it.");
   await write(app, "Her end.", "By salt.");
@@ -482,7 +544,7 @@ test("going on from an earlier piece sends its ancestors and nothing from other 
   await press(page(app), "Follows A city.");
   expect(reads(app)).toEqual(["A city.", "Drowned."]);
   // What already goes on from here is one press away.
-  expect(page(app).querySelector(".tree-next")?.textContent).toBe("A queen.");
+  expect(ways(app)).toEqual(["A queen."]);
   await write(app, "A thief.", "He sold it.");
   expect(lastSent()).toEqual([
     ["user", "A city."],
@@ -491,63 +553,48 @@ test("going on from an earlier piece sends its ancestors and nothing from other 
   ]);
   expect(way(app)).toEqual(["A city.", "A thief."]);
 
-  // Moving between the versions shows each, keeping the focus.
-  const count = () => page(app).querySelector(".tree-switch")?.textContent;
-  expect(count()).toBe("Version 2 of 2");
-  await press(page(app), "Previous version");
-  expect(reads(app)?.[0]).toBe("A queen.");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Previous version",
-  );
-  expect(document.activeElement?.getAttribute("aria-disabled")).toBe("true");
-  await press(page(app), "Previous version");
-  expect(reads(app)?.[0]).toBe("A queen.");
-  await press(page(app), "Next version");
-  expect(reads(app)?.[0]).toBe("A thief.");
+  // Another idea is another way on, not another version of this one.
+  expect(page(app).querySelector(".tree-switch")).toBeNull();
+  await press(page(app), "Follows A city.");
+  expect(ways(app)).toEqual(["A queen.", "A thief."]);
 
-  // Another first piece starts from nothing.
+  // Another first page starts from nothing.
   await press(page(app), "New start");
   expect(piece(app)).toBeNull();
   await write(app, "A desert.", "Dry.");
   expect(lastSent()).toEqual([["user", "A desert."]]);
-  expect(count()).toBe("Start 2 of 2");
+  await act(async () => app.services.trees.go(tree, null));
+  expect(ways(app)).toEqual(["A city.", "A desert."]);
 });
 
 // ------------------------------------------------------ what the model is told
 
-test("one dialog has the instructions, the next request and the one that was sent", async () => {
+test("the Writing model's guidance goes with every page, and the page says what was sent", async () => {
+  settings.set(
+    "worldcrafter:w:backend-profile",
+    JSON.stringify({ ...PROFILE, guidance: "Only haiku." }),
+  );
   const app = await open();
   await newTree(app);
-  await press(page(app), "Instructions");
-  const prompt = dialog(app)?.querySelector("textarea") ?? null;
-  expect(prompt?.value).toContain("Write the thing it asks for");
-  await type(prompt, "Only haiku.");
-  await press(dialog(app) as Element, "Close");
-  expect(dialog(app)).toBeNull();
   await write(app, "A city.", "Drowned.");
-  expect(received[0]?.messages?.[0]).toEqual({
-    role: "system",
-    content: "Only haiku.",
-  });
+  const system = received[0]?.messages?.[0];
+  expect(system?.role).toBe("system");
+  expect(system?.content).toContain("Write the thing it asks for");
+  expect(system?.content).toEndWith("Only haiku.");
 
-  await press(page(app), "Instructions");
-  await press(dialog(app) as Element, "Restore the original");
-  expect(app.services.trees.prompt.get()).toContain(
-    "Write the thing it asks for",
-  );
-  await press(dialog(app) as Element, "Close");
+  await press(page(app), "More");
+  // Its first item, as this has no styles to hide what the toolbar shows.
+  expect(document.activeElement?.textContent).toBe("Copy the text");
+  await key("ArrowDown");
+  expect(document.activeElement?.textContent).toBe("What was sent");
+  await key("ArrowUp");
+  await key("ArrowUp");
+  expect(document.activeElement?.textContent).toBe("Delete");
+  await key("Escape");
+  expect(find(page(app), "What was sent")).toBeUndefined();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
 
-  // The next one, before it goes.
-  await type(box(app), "A queen.");
-  await press(page(app), "Instructions");
-  await press(dialog(app) as Element, "Next request");
-  expect(dialog(app)?.textContent).toContain("Drowned.");
-  expect(dialog(app)?.textContent).toContain("A queen.");
-  await press(dialog(app) as Element, "Close");
-  await type(box(app), "");
-
-  // And the open piece's own, as it was sent then.
-  await press(page(app), "What was sent");
+  await openSent(app);
   const parts = () => dialog(app)?.querySelector(".context-viewer");
   await until(() => Boolean(parts()), "the request");
   for (const part of ["Only haiku.", "A city.", "stub-model"])
@@ -555,6 +602,8 @@ test("one dialog has the instructions, the next request and the one that was sen
   // Keys pressed in it are not the page's.
   await key("z", { ctrlKey: true });
   expect(rows(app)).toHaveLength(1);
+  await press(dialog(app) as Element, "Close");
+  expect(dialog(app)).toBeNull();
 });
 
 test("a story too long for the model says what is left out before and after it is sent", async () => {
@@ -572,20 +621,15 @@ test("a story too long for the model says what is left out before and after it i
   );
   const app = await open("/tree/t");
   await type(box(app), "Go on.");
-  await until(
-    () => page(app).querySelector(".tree-composer [data-left-out]") !== null,
-    "the warning",
-  );
-  await press(page(app), "See what is left out");
-  await until(() => dialog(app) !== null, "the next request");
-  expect(dialog(app)?.textContent).toContain("Left out: “Ask b”, “Ask c”");
-  await press(dialog(app) as Element, "Close");
+  const hint = () => page(app).querySelector(".tree-next [data-left-out]");
+  await until(() => hint() !== null, "the warning");
+  expect(hint()?.textContent).toContain("2 pages of it won’t be sent in full");
   await press(page(app), "Write");
   await idle(app);
-  await press(page(app), "What was sent");
+  await openSent(app);
   const sent = () => dialog(app)?.querySelector("[data-left-out]")?.textContent;
   await until(() => sent() !== undefined, "the stored request");
-  expect(sent()).toContain("“Ask b”");
+  expect(sent()).toContain("Left out: “Ask b”, “Ask c”");
 });
 
 test("a Writing model set to raw completion is sent the path as a document", async () => {
@@ -604,6 +648,145 @@ test("a Writing model set to raw completion is sent the path as a document", asy
   );
 });
 
+// -------------------------------------------------------------- suggestions
+
+const IDEAS_PROFILE = { ...PROFILE, model: "ideas-model" };
+const withIdeas = () =>
+  settings.set(
+    "worldcrafter:w:backend-profile:ideas",
+    JSON.stringify(IDEAS_PROFILE),
+  );
+const suggested = (app: App) =>
+  until(
+    () =>
+      app.services.trees.suggestions.get().get("t")?.state !== "asking" &&
+      page(app).querySelector(".tree-offered") !== null,
+    "the suggestions",
+  );
+
+test("suggestions come from the Brainstorm model and are nobody's until kept", async () => {
+  withIdeas();
+  await given(node("a", null), idea("b", "a"));
+  settings.set("worldcrafter:w:tree-places", JSON.stringify([["t", "a"]]));
+  const app = await open("/tree/t");
+  says("- A thief comes.\n- The tide turns.\n- A bell cracks.\n");
+  await press(page(app), "Suggest");
+  await suggested(app);
+  expect(offered(app)).toEqual([
+    "A thief comes.",
+    "The tide turns.",
+    "A bell cracks.",
+  ]);
+  expect((received[0] as { model?: string }).model).toBe("ideas-model");
+  // It knows the page and what is already in the list.
+  expect(lastSent()?.slice(0, 2)).toEqual([
+    ["user", "Ask a"],
+    ["assistant", "Text a."],
+  ]);
+  expect(lastSent()?.at(-1)?.[1]).toContain("- Ask b");
+  // Nothing is stored, and the outline has none of them.
+  expect((await stored("t")).nodes).toHaveLength(2);
+  expect(rows(app)).toHaveLength(2);
+
+  await press(page(app), "Keep: The tide turns.");
+  await until(() => ways(app).length === 2, "the idea");
+  expect(ways(app)).toEqual(["Ask b", "The tide turns."]);
+  expect(offered(app)).toEqual(["A thief comes.", "A bell cracks."]);
+  expect((await stored("t")).nodes.at(-1)).toMatchObject({
+    parent: "a",
+    direction: "The tide turns.",
+    text: "",
+  });
+
+  // Asking again passes over the ones left.
+  says("A storm.\nThe tide turns.");
+  await press(page(app), "Suggest others");
+  await until(() => received.length === 2, "the request");
+  await suggested(app);
+  const last = lastSent()?.at(-1)?.[1] ?? "";
+  const [taken, passed] = last.split("I passed over these");
+  expect(taken).toContain("- The tide turns.");
+  expect(passed).toContain("- A thief comes.");
+  expect(passed).toContain("- A bell cracks.");
+  // One the writer has already is not offered twice.
+  expect(offered(app)).toEqual(["A storm."]);
+
+  // Going anywhere else forgets them.
+  await openRow(app, "b");
+  await openRow(app, "a");
+  expect(offered(app)).toEqual([]);
+  expect(find(page(app), "Suggest")).toBeDefined();
+});
+
+test("writing a suggestion keeps it and drops the rest", async () => {
+  withIdeas();
+  await given(node("a", null));
+  const app = await open("/tree/t");
+  says("A thief comes.\nThe tide turns.");
+  await press(page(app), "Suggest");
+  await suggested(app);
+  says("She wore grey.");
+  await press(page(app), "Write: A thief comes.");
+  await idle(app);
+  expect(reads(app)).toEqual(["A thief comes.", "She wore grey."]);
+  expect(offered(app)).toEqual([]);
+  expect((received[1] as { model?: string }).model).toBe("stub-model");
+  expect((await stored("t")).nodes).toHaveLength(2);
+});
+
+test("suggestions can be stopped, fail in place, and go with the page", async () => {
+  withIdeas();
+  await given(node("a", null));
+  const app = await open("/tree/t");
+  says("A thief comes.\nThe tide tu", { hold: true });
+  await press(page(app), "Suggest");
+  await until(() => offered(app).length === 1, "the first idea");
+  await press(page(app), "Stop");
+  await suggested(app);
+  // Stop took over the focus from Suggest, and keeps it as it changes.
+  expect(document.activeElement).toBe(
+    find(page(app), "Suggest others") as Element,
+  );
+  // The half of an idea that came is not one.
+  expect(offered(app)).toEqual(["A thief comes."]);
+
+  fails("The model is asleep");
+  await press(page(app), "Suggest others");
+  await until(() => received.length === 2, "the request");
+  await suggested(app);
+  expect(
+    page(app).querySelector(".tree-offered [role=alert]")?.textContent,
+  ).toContain("The model is asleep");
+  says("```\n```");
+  await press(page(app), "Suggest others");
+  await until(() => received.length === 3, "the request");
+  await suggested(app);
+  expect(
+    page(app).querySelector(".tree-offered [role=alert]")?.textContent,
+  ).toContain("The model returned no ideas");
+
+  // Leaving the tree stops one on its way, and holds nothing up.
+  says("A storm.\n", { hold: true });
+  await press(page(app), "Suggest others");
+  await until(() => offered(app).length === 1, "an idea");
+  expect(preventDeparture(app.services, "leaving this world")).toBeNull();
+  await act(async () => app.router.navigate({ to: "/trash" }));
+  expect(app.services.trees.suggestions.get().size).toBe(0);
+  expect((await stored("t")).nodes).toHaveLength(1);
+});
+
+test("without a Brainstorm model, Suggest says where to choose one", async () => {
+  settings.clear();
+  await given(node("a", null));
+  const app = await open("/tree/t");
+  await press(page(app), "Suggest");
+  expect(toast(app)?.textContent).toContain("Brainstorm model");
+  expect(
+    toast(app)?.querySelector('a[href="/settings?section=ideas"]'),
+  ).not.toBeNull();
+  expect(received).toHaveLength(0);
+});
+
 // ---------------------------------------------------- stop, failure, reload
 
 test("Stop and Escape keep what arrived, here and after a reload", async () => {
@@ -617,7 +800,6 @@ test("Stop and Escape keep what arrived, here and after a reload", async () => {
   says("Nobody", { hold: true });
   await ask(app, "Who rings them?");
   await until(() => reads(app)?.[1] === "Nobody", "the text");
-  await act(async () => box(app)?.focus());
   await key("Escape");
   await idle(app);
   expect(reads(app)).toEqual(["Who rings them?", "Nobody"]);
@@ -628,11 +810,11 @@ test("Stop and Escape keep what arrived, here and after a reload", async () => {
   await app.close();
   const again = await open(`/tree/${tree}`);
   expect(reads(again)).toEqual(["A drowned city.", "The bells ring"]);
-  await press(page(again), "Who rings them?");
+  await click(page(again).querySelector(".tree-next .tree-way"));
   expect(reads(again)).toEqual(["Who rings them?", "Nobody"]);
 });
 
-test("a failure keeps the prompt and Try again writes it in place", async () => {
+test("a failure keeps the idea and Try again writes it in place", async () => {
   const app = await open();
   const tree = await newTree(app);
   fails("The model is asleep");
@@ -649,12 +831,15 @@ test("a failure keeps the prompt and Try again writes it in place", async () => 
   // Even after a reload.
   await app.close();
   const again = await open(`/tree/${tree}`);
-  expect(page(again).textContent).toContain("Nothing was written for this yet");
-  // Changing the prompt has nothing to keep either.
-  await press(page(again), "Change what you asked: A drowned city.");
+  // It is an idea again, which changes where it stands.
+  await openRow(again, rows(again)[0]?.dataset.id ?? "");
+  await press(page(again), "Change this idea: A drowned city.");
   await type(page(again).querySelector(".tree-asking textarea"), "A city.");
-  says("The bells.");
   await key("Enter");
+  await until(() => reads(again)?.[0] === "A city.", "the change");
+  expect(received).toHaveLength(1);
+  says("The bells.");
+  await press(page(again), "Write");
   await idle(again);
   expect(reads(again)).toEqual(["A city.", "The bells."]);
   expect((await stored(tree)).nodes).toHaveLength(1);
@@ -723,7 +908,7 @@ test("text that can't be saved stays on the page until it is", async () => {
   expect(preventDeparture(app.services, "leaving this world")).toBeNull();
 });
 
-test("without a Writing model the words stay and the page says what to do", async () => {
+test("without a Writing model the words stay, the page says what to do, and ideas are still saved", async () => {
   settings.clear();
   const app = await open();
   const tree = await newTree(app);
@@ -734,20 +919,23 @@ test("without a Writing model the words stay and the page says what to do", asyn
     toast(app)?.querySelector('a[href="/settings?section=writing"]'),
   ).not.toBeNull();
   expect((await stored(tree)).nodes).toEqual([]);
+  // Having ideas needs no model.
+  await press(page(app), "Save");
+  await until(() => ways(app).length === 1, "the idea");
 });
 
-test("a piece above being written again is stopped with Escape, and said aloud", async () => {
-  await given({ ...node("a", null), text: "" } as TreeCommand, node("b", "a"));
+test("a page above being written is stopped with Escape, and said aloud", async () => {
+  await given(idea("a", null), node("b", "a"));
   const app = await open("/tree/t");
   await openRow(app, "a");
   says("The bells", { hold: true });
-  await press(page(app), "Try again");
+  await press(page(app), "Write");
   await until(() => reads(app)?.[1] === "The bells", "the text");
   await openRow(app, "b");
   const said = () =>
     app.view.querySelector("[data-writing-status]")?.textContent;
   expect(said()).toBe("Writing.");
-  await act(async () => box(app)?.focus());
+  await act(async () => rowOf(app, "b").focus());
   await key("Escape");
   await idle(app);
   expect(said()).toBe("The writing has stopped.");
@@ -755,7 +943,7 @@ test("a piece above being written again is stopped with Escape, and said aloud",
 });
 
 test("an open request is read again when a retry stores a new one, not for every word", async () => {
-  await given({ ...node("a", null), text: "" } as TreeCommand);
+  await given(idea("a", null));
   const app = await open("/tree/t");
   let loads = 0;
   const { requests } = storage;
@@ -764,7 +952,8 @@ test("an open request is read again when a retry stores a new one, not for every
     loads++;
     return load(id);
   };
-  await press(page(app), "What was sent");
+  await openRow(app, "a");
+  await openSent(app);
   await until(
     () => dialog(app)?.textContent?.includes("No model wrote this") ?? false,
     "the answer",
@@ -808,11 +997,9 @@ test("an edit is saved by leaving it, is what later requests use, and can be und
   // Sending from an open edit sends what it says.
   await press(page(app), "Edit");
   await type(editor(app), "Mine again.");
-  await act(async () =>
-    app.services.trees.setDraft("t", { text: "Go on.", own: false }),
-  );
+  await act(async () => app.services.trees.setDraft("t", "Go on."));
   says("Done.");
-  await act(async () => app.services.trees.send("t"));
+  await act(async () => app.services.trees.writeDraft("t"));
   await idle(app);
   expect(lastSent()).toEqual([
     ["user", "Ask a"],
@@ -821,26 +1008,27 @@ test("an edit is saved by leaving it, is what later requests use, and can be und
   ]);
 });
 
-test("a piece written by hand needs no model, and Enter is a new line in it", async () => {
-  await given(node("a", null));
+test("an idea's page is typed by hand, and needs no model", async () => {
+  await given(node("a", null), idea("b", "a"));
+  settings.set("worldcrafter:w:tree-places", JSON.stringify([["t", "a"]]));
   const app = await open("/tree/t");
-  await type(box(app), "And this.");
-  await press(page(app), "Write it myself");
-  // What was typed comes along.
-  expect(box(app)?.value).toBe("And this.");
-  await act(async () => box(app)?.focus());
-  await key("Enter");
-  expect(await texts()).toHaveLength(1);
+  await click(page(app).querySelector(".tree-way-open"));
+  expect(reads(app)).toEqual(["Ask b", ""]);
+  // Nothing follows an idea until it is a page.
+  expect(box(app)).toBeNull();
+  await press(page(app), "Or type this page yourself…");
+  expect(document.activeElement).toBe(editor(app));
+  await type(editor(app), "And this.");
   await key("Enter", { ctrlKey: true });
-  await until(() => rows(app).length === 2, "the piece");
-  expect(reads(app)).toEqual(["", "And this."]);
+  await until(() => editor(app) === null, "the save");
+  expect(reads(app)).toEqual(["Ask b", "And this."]);
   expect(received).toHaveLength(0);
-  // Nothing was asked, so there is nothing to ask again.
-  expect(find(page(app), "Regenerate")).toBeUndefined();
   await write(app, "Go on.", "Done.");
   expect(lastSent()).toEqual([
     ["user", "Ask a"],
-    ["assistant", "Text a.\n\nAnd this."],
+    ["assistant", "Text a."],
+    ["user", "Ask b"],
+    ["assistant", "And this."],
     ["user", "Go on."],
   ]);
 });
@@ -865,12 +1053,13 @@ test("an edit that can't be saved stays open, and holds back what would use it",
     "the problem",
   );
   expect(editor(app)?.value).toBe("Mine now.");
-  await press(page(app), "Continue");
+  await ask(app, "Go on.");
   await until(() => toast(app) !== null, "why not");
   expect(toast(app)?.textContent).toContain("Your edit isn't saved yet");
   expect(received).toHaveLength(0);
+  await type(box(app), "");
   expect(preventDeparture(app.services, "leaving this world")).toContain(
-    "Save or discard the edited piece",
+    "Save or discard the edited page",
   );
   whole.batch = batch;
   await press(page(app), "Save again");
@@ -880,7 +1069,7 @@ test("an edit that can't be saved stays open, and holds back what would use it",
 
 // -------------------------------------------------------------- two devices
 
-test("a piece edited on two devices shows both; either can be kept", async () => {
+test("a page edited on two devices shows both; either can be kept", async () => {
   await given(node("a", null), node("b", "a"));
   await lostEdit(nodeRecordId("t", "a"), { text: "From the phone." });
   await lostEdit(nodeRecordId("t", "b"), { text: "Also phone." }, "t/copy/2");
@@ -930,9 +1119,6 @@ test("a recovered branch opens like any first node and says why", async () => {
   (await storage.treeRecords.delete(nodeRecordId("t", "b")))._unsafeUnwrap();
   const app = await open("/tree/t");
   expect(reads(app)).toEqual(["Ask c", "Text c."]);
-  expect(page(app).querySelector(".tree-switch")?.textContent).toBe(
-    "Start 2 of 2",
-  );
   expect(piece(app)?.textContent).toContain(
     "The part it continued from hasn’t reached this device",
   );
@@ -998,24 +1184,19 @@ test("a read-only tab reads a tree and offers no change", async () => {
   await lostEdit(nodeRecordId("t", "b"), { text: "Phone." });
   const app = await open("/tree/t", true);
   expect(reads(app)?.[0]).toBe("Ask b");
-  await press(page(app), "Previous start");
+  await openRow(app, "a");
   expect(reads(app)).toEqual(["Ask a", "Text a."]);
   const names = [
     ...app.view.querySelectorAll(".story-tree button, #sidebar-trees button"),
   ].map((b) => b.getAttribute("aria-label") ?? b.textContent);
-  expect(names).toEqual([
-    "Pieces",
-    "Previous start",
-    "Next start",
-    "Copy",
-    "What was sent",
-    "Go to Ask b",
-  ]);
+  expect(names).toEqual(["Pages", "Copy", "More", "Go to Ask b"]);
   expect(page(app).querySelector("textarea")).toBeNull();
   await act(async () => rowOf(app, "a").focus());
   await key("Delete");
   await key("F2");
-  await app.services.trees.send("t");
+  await app.services.trees.addIdea("t");
+  await app.services.trees.writeDraft("t");
+  await app.services.trees.suggest("t");
   await app.services.trees.regenerate("t", "a");
   await app.services.trees.undo("t");
   expect(received).toHaveLength(0);
@@ -1058,7 +1239,7 @@ test("a second removed tree opens the fold the writer closed after the first", a
   expect(fold()?.open).toBe(true);
 });
 
-test("leaving waits for writing and for words not sent, and closing the tab stops nothing", async () => {
+test("leaving waits for writing and for an idea not saved, and closing the tab stops nothing", async () => {
   const app = await open();
   await newTree(app);
   const blocked = () => preventDeparture(app.services, "leaving this world");
@@ -1073,7 +1254,7 @@ test("leaving waits for writing and for words not sent, and closing the tab stop
   expect(unload()).toBe(false);
 
   await type(box(app), "A drowned city.");
-  expect(blocked()).toContain("Send or clear what you typed");
+  expect(blocked()).toContain("Save or clear the idea you typed");
   const release = says("The bells.", { hold: true });
   await press(page(app), "Write");
   await until(() => received.length === 1, "the request");
@@ -1100,7 +1281,7 @@ test("two presses of Write send once", async () => {
   await type(box(app), "A city.");
   const { trees } = app.services;
   await act(async () => {
-    await Promise.all([trees.send(tree), trees.send(tree)]);
+    await Promise.all([trees.writeDraft(tree), trees.writeDraft(tree)]);
   });
   await idle(app);
   expect(received).toHaveLength(1);
@@ -1109,7 +1290,7 @@ test("two presses of Write send once", async () => {
 
 // --------------------------------------------------------------- the outline
 
-test("the outline and the page agree on the open piece, by pointer and by keyboard", async () => {
+test("the outline and the page agree on the open page, by pointer and by keyboard", async () => {
   await given(...FORKED);
   const app = await open("/tree/t");
   expect(outlined(app)).toEqual({
@@ -1143,7 +1324,7 @@ test("the outline and the page agree on the open piece, by pointer and by keyboa
   }
 
   // In a narrow pane the two take turns: a press on a row reads it.
-  await press(page(app), "Pieces");
+  await press(page(app), "Pages");
   expect(page(app).dataset.view).toBe("outline");
   await act(async () => rowOf(app, "a").focus());
   await key("ArrowDown");
@@ -1152,7 +1333,7 @@ test("the outline and the page agree on the open piece, by pointer and by keyboa
   expect(page(app).dataset.view).toBe("piece");
 });
 
-test("a fold says what it hides, is remembered, and opens for a piece inside it", async () => {
+test("a fold says what it hides, is remembered, and opens for a page inside it", async () => {
   await given(...FORKED);
   const app = await open("/tree/t");
   await openRow(app, "d");
@@ -1164,7 +1345,7 @@ test("a fold says what it hides, is remembered, and opens for a piece inside it"
   });
   expect(reads(app)?.[0]).toBe("Ask d");
   expect(rowOf(app, "b").getAttribute("aria-label")).toBe(
-    "Ask b. 1 piece folded away",
+    "Ask b. 1 page folded away",
   );
   expect(rowOf(app, "b").tabIndex).toBe(0);
   await app.close();
@@ -1191,10 +1372,10 @@ test("deleting is one press, says what went, and is undone by button, by key, or
   await press(page(app), "Delete");
   await until(() => toast(app) !== null, "the delete");
   expect(toast(app)?.textContent).toContain(
-    "Deleted “Ask b” and 1 piece after it.",
+    "Deleted “Ask b” and 1 page after it.",
   );
-  // The writer goes to the version beside it.
-  expect(outlined(app)).toEqual({ shown: ["a", "c", "e"], current: "c" });
+  // The writer goes to the page before it.
+  expect(outlined(app)).toEqual({ shown: ["a", "c", "e"], current: "a" });
   await press(toast(app) as Element, "Undo");
   await until(() => toast(app) === null, "the undo");
   expect(outlined(app)).toEqual({
@@ -1205,9 +1386,11 @@ test("deleting is one press, says what went, and is undone by button, by key, or
   // By keyboard, twice over: each undo takes back the last one.
   await act(async () => rowOf(app, "b").focus());
   await key("Delete");
-  await until(() => document.activeElement === rowOf(app, "c"), "the focus");
+  await until(() => document.activeElement === rowOf(app, "a"), "the focus");
+  await openRow(app, "c");
+  await act(async () => rowOf(app, "c").focus());
   await key("Delete");
-  await until(() => outlined(app).current === "a", "the piece above");
+  await until(() => outlined(app).current === "a", "the page above");
   await until(() => document.activeElement === rowOf(app, "a"), "the focus");
   expect(outlined(app).shown).toEqual(["a", "e"]);
   await key("z", { ctrlKey: true });
@@ -1231,7 +1414,7 @@ test("deleting is one press, says what went, and is undone by button, by key, or
   expect(page(again).querySelector(".tree-deleted summary")?.textContent).toBe(
     "Deleted (1)",
   );
-  await press(page(again), "Restore Ask b, 2 pieces");
+  await press(page(again), "Restore Ask b, 2 pages");
   await until(() => outlined(again).current === "b", "the restore");
   expect(page(again).querySelector(".tree-deleted")).toBeNull();
   expect((await stored("t")).nodes).toEqual(before);
@@ -1243,7 +1426,7 @@ test("restoring a branch by hand leaves Undo nothing stale to do", async () => {
   await openRow(app, "b");
   await press(page(app), "Delete");
   await until(() => toast(app) !== null, "the delete");
-  await press(page(app), "Restore Ask b, 2 pieces");
+  await press(page(app), "Restore Ask b, 2 pages");
   await until(() => toast(app) === null, "the restore");
   expect(find(page(app), "Nothing to undo")).toBeDefined();
 });
@@ -1271,7 +1454,7 @@ test("a failed undo is kept to try again, and one that can't work is dropped", a
   whole.batch = batch;
   expect(toast(app)?.textContent).toContain("Not undone.");
   expect(find(toast(app) as Element, "Undo")).toBeDefined();
-  // Another tab changes the piece, so putting the old text back would lose that.
+  // Another tab changes the page, so putting the old text back would lose that.
   await runTreeCommand(storage, {
     type: "editNode",
     tree: "t",
@@ -1338,8 +1521,8 @@ test("undo takes back a new title, and an edit that is still open", async () => 
   await until(() => outlined(app).shown.includes("e"), "the delete");
 });
 
-test("an edit that couldn't be saved is said on every piece, with the way back", async () => {
-  await given(...FORKED, { ...node("f", "c"), text: "" } as TreeCommand);
+test("an edit that couldn't be saved is said on every page, with the way back", async () => {
+  await given(...FORKED, idea("f", "c"));
   const app = await open("/tree/t");
   const { trees } = app.services;
   await openRow(app, "f");
@@ -1385,7 +1568,7 @@ test("a deleted branch says a second text is waiting in it", async () => {
   expect(list?.textContent).toContain(
     "Part of it was edited on two devices. Both texts are kept",
   );
-  await press(page(app), "Restore Ask b, 2 pieces");
+  await press(page(app), "Restore Ask b, 2 pages");
   await until(() => outlined(app).shown.includes("d"), "the restore");
   await openRow(app, "d");
   expect(page(app).querySelector(".tree-kept")?.textContent).toContain(
@@ -1412,7 +1595,7 @@ test("deleting stops what is being written there and saves an open edit first", 
   await until(() => reads(app)?.[1] === "The bells", "the text");
   await act(async () => void (await app.services.trees.prune("t", "c")));
   await idle(app);
-  expect(outlined(app)).toEqual({ shown: ["a", "b", "d", "e"], current: "b" });
+  expect(outlined(app)).toEqual({ shown: ["a", "b", "d", "e"], current: "a" });
   const kept = (await stored("t")).nodes.find((n) => n.direction === "Go on.");
   expect(kept).toMatchObject({ text: "The bells", prunedBy: "c" });
 });
@@ -1430,17 +1613,39 @@ test("Regenerate is one press, and writes a version beside the old one", async (
     ["user", "Ask b"],
   ]);
   expect(reads(app)).toEqual(["Ask b", "Another b."]);
-  // Two answers to one prompt are told apart by how they start.
+  // Two pages of one idea are told apart by how they start.
   expect(rowOf(app, "b").getAttribute("aria-label")).toBe("Text b.");
 
-  // Pressing the prompt changes it first.
+  // Moving between the versions shows each, keeping the focus.
+  const count = () => page(app).querySelector(".tree-switch")?.textContent;
+  expect(count()).toBe("Version 2 of 2");
+  await press(page(app), "Previous version");
+  expect(reads(app)?.[1]).toBe("Text b.");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Previous version",
+  );
+  expect(document.activeElement?.getAttribute("aria-disabled")).toBe("true");
+  await press(page(app), "Previous version");
+  expect(reads(app)?.[1]).toBe("Text b.");
+  await press(page(app), "Next version");
+  expect(reads(app)?.[1]).toBe("Another b.");
+  // The page before lists the idea once, and opens its newest.
+  await press(page(app), "Follows Ask a");
+  expect(ways(app)).toEqual(["Ask b", "Ask c"]);
+  expect(page(app).querySelector(".tree-next small")?.textContent).toBe(
+    "2 versions",
+  );
+  await click(page(app).querySelector(".tree-next .tree-way"));
+  expect(reads(app)?.[1]).toBe("Another b.");
+
+  // Pressing the idea changes it first, and writes a page of its own.
   const field = () =>
     page(app).querySelector<HTMLTextAreaElement>(".tree-asking textarea");
-  await press(page(app), "Change what you asked: Ask b");
+  await press(page(app), "Change the idea and write it: Ask b");
   expect(document.activeElement).toBe(field());
   await type(field(), "Ask b, colder");
   expect(preventDeparture(app.services, "leaving this world")).toContain(
-    "Send or cancel the prompt you changed",
+    "Write or cancel the idea you changed",
   );
   says("Cold b.");
   await key("Enter");
@@ -1461,7 +1666,7 @@ test("Regenerate is one press, and writes a version beside the old one", async (
   expect(all.find((n) => n.id === "d")?.parent).toBe("b");
 });
 
-test("a piece is renamed in its row, and goes back to its own name when emptied", async () => {
+test("a page is renamed in its row, and goes back to its own name when emptied", async () => {
   await given(...FORKED);
   const app = await open("/tree/t");
   const field = () =>
