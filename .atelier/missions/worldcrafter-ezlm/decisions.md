@@ -34,7 +34,7 @@ The parts are those of `splitRecord` (`app/src/storage/change-log.ts`): a paragr
 
 The second device keeps its own text because that is the text in front of the writer.
 
-A conflict is a record with both texts, written by the combining device, so every device shows it. It ends only when someone takes the other text or dismisses it. Editing the part again doesn't end it: the writer is often still typing in that paragraph when the conflict arrives, and the next save would end it before anyone had seen it.
+A conflict is a record with both texts, written by the combining device, so every device shows it. It ends only when someone takes the other text or dismisses it. Editing the part again doesn't end it: the writer is often still typing in that paragraph when the conflict arrives, and the next save would end it before anyone had seen it. If one device takes the other text while another dismisses the conflict, taking wins: it was done with both texts in view, so nothing is lost. If two devices take different texts, that is a new clash on the same part.
 
 ## 4. Who writes the server's current records?
 

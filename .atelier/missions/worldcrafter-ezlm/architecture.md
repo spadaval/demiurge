@@ -16,10 +16,10 @@ Names are a sketch. worldcrafter-jy7w owns the tables and the protocol.
 
 ## A sync
 
-1. Pull everything after the revision this device last agreed with.
+1. Pull everything after the revision this device last agreed with. First look for this device's own entries in it. If they are there, an earlier push landed and its answer was lost: those entries are sent, and the agreed state becomes that push's. Only what came after it is new.
 2. If this device has unsent entries, combine (decision 3) and rebase them on what arrived. Apply the result here in one IndexedDB transaction with the received entries and the new agreed revision.
 3. Push the unsent entries and the current records they touched, naming the revision they were built on.
-4. If the server has moved, go back to 1. If the answer is lost, pull: finding its own entries there tells the device that the push landed. An entry is named by `device` and `seq`, so nothing lands twice.
+4. If the server has moved, or the answer is lost, go back to 1. An entry is named by `device` and `seq`, so nothing lands twice.
 
 **Two facts are stored, and they move at different times.** The *agreed revision* is the newest server revision whose changes are in this device's records. It moves in step 2, in the transaction that applies them, whether or not the push that follows lands. *Sent up to* is the last of this device's entries known to be on the server. It moves only when a push is known to have landed, which also moves the agreed revision to that push.
 
@@ -27,16 +27,18 @@ The agreed revision must not wait for the push. Say device A edits a paragraph, 
 
 Editing can go on between 2 and 4. Entries made meanwhile are unsent and go next time, so what a push contains is fixed when it is built.
 
-**Combining rebases the unsent entries.** Nobody else has seen them, so they can still change. One function, `merge(agreed, server, local)`, follows decision 3 and returns a world the app can load. Take the states this device went through while unsent: the agreed state, then the state after each unsent entry. Merge each of them with the server's state. The first gives the server's state itself and the last gives the combined world. Each rebased entry is the difference between two neighbouring merged states. It keeps its name, time, `who`, `why` and change ID.
+**Combining rebases the unsent entries.** Nobody else has seen them, so they can still change. One function, `merge(agreed, server, local)`, follows decision 3 and returns a world the app can load. It adds no conflicts to that world. Take the states this device went through while unsent: the agreed state, then the state after each unsent entry. Merge each of them with the server's state. The first gives the server's state itself and the last gives the combined world. Each rebased entry is the difference between two neighbouring merged states. It keeps its name, time, `who`, `why` and change ID. (After a copied profile, entries get their new names first and are rebased then.)
 
 - Every state in the history is one the app can load, and each `before` is what really stood there. Undoing the later of two clashing edits brings back the other device's text. Left as they were written, the entries would bring back text from before both edits, and an edit to a document deleted elsewhere would replay as a document with one paragraph.
-- A refused push leaves nothing behind. The next round rebases the same entries again, from the state they now stand on.
+- A refused push leaves no extra entry that corrects another. The next round rebases the same entries again, from the state they now stand on.
 - An undone edit stays undone without touching the other device's change, because the merge compares whole states and not single entries.
 - Entries on records nobody else changed come out as they were, so the work is small. An entry left with no difference stays, empty, so that its name isn't missing.
-- Rebasing happens only after a pull has shown that the server moved on without these entries. A push built on the old revision can then no longer land, so an entry can't be on the server in one form and here in another.
+- Only entries that step 1 didn't find on the server are rebased, and only when the server has moved. A push built on the old revision can then no longer land, so an entry can't be on the server in one form and here in another.
 - An entry is permanent once it is on the server. `docs/rebuild/history.md` calls every entry permanent and needs that correction. The rows found by an entry's subjects are written again with it.
 
-**A conflict is a record.** It lives in a logged collection and travels like any other record, so a new device has it with the first download, a dismissal reaches every device, and nothing has to search the log for it. The combining device writes new conflicts in one entry of its own after the rebased ones.
+**A conflict is a record.** It lives in a logged collection and travels like any other record, so a new device has it with the first download, a dismissal reaches every device, and nothing has to search the log for it. The combining device compares only the last merge for conflicts, and writes them in one entry of its own after the rebased ones.
+
+Each part has at most one open conflict, which lists the other texts. A new clash adds the server's text and takes out the agreed text if it is listed, because whoever wrote the server's text had that one in view. So when a push is refused and the other device has edited the paragraph again, the conflict offers its newest text only. When what arrived was about something else, the conflict stays as it was. It must not be dropped and worked out again on a retry: by then the agreed state holds the other text, and the comparison no longer finds the clash.
 
 **Agreed state.** Combining compares three states: the server's at the agreed revision, the server's now, and the local one. Sync keeps the first as its own copy of the records, written in the same transaction that moves the agreed revision. That costs the size of the current records, which is small beside the log. The records of a push are kept until its answer is known, because they become the agreed state if it landed.
 
@@ -51,7 +53,7 @@ Combining can't read the agreed state with `worldAt` or `recordAt`. On worldcraf
 - **What the app can load.** `storyFromRecords` accepts dangling references, scenes missing from `sceneOrder` and a populated v2 container whose parent is missing. It refuses duplicate singletons, mismatched Trash records and unknown kinds. A combined world must pass it before it is written. `undo/references.ts` on worldcrafter-cphx knows what refers to what.
 - **`sceneOrder` is one record** whose `data` is a list, so it is one part and not split by field. Two devices that each add a scene both change it. It needs the list rule.
 - **Blocks move between lists.** Accepting AI text moves blocks from `children:<segment>` to `order`. If the other device edited one meanwhile, it must end up in exactly one place.
-- **Starts.** A `start` entry has no records of its own. The whole world it starts from is in `historyStates`, by `device` and `seq`. Turning sync on has to send that too, or no other device can replay the log. The old Versions screen can also make a start in a version that already syncs (`planCheckout`), which has to travel as a difference or as a new whole state.
+- **Starts.** A `start` entry has no records of its own. The whole world it starts from is in `historyStates`, by `device` and `seq`. Turning sync on has to send that too, or no other device can replay the log. The old Versions screen can also make a start in a version that already syncs (`planCheckout`), which worldcrafter-9xrl settles. In a world that syncs, a file or an earlier state put into the current version is recorded as its differences (`planCheckout` does this for a restore) and never as a new `start`. It is then rebased like any other change: what another device wrote meanwhile stays, or is listed.
 - **Messages of a discussion** are keyed by number (`<topic>/message/000003`) and the topic counts them, so two devices that both reply write the same key. They are a list, not a clash (decision 3).
 - **Who owns a world.** `worker/access.ts` accepts a token with neither email nor `sub` as the subject `""`. All such tokens would share their worlds.
 - **Unknown kinds.** A device on an older build can receive records it doesn't know. It must keep them unchanged. If it can't load the world, it says to reload and pushes nothing.
