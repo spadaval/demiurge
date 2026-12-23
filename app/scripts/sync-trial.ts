@@ -8,9 +8,10 @@
  * The same numbers give the same steps on any machine. A failure prints its
  * seed and the shortest steps that still fail, and exits with 1.
  */
+
+import { TRIAL_STORAGES } from "../src/storage/trial-storage";
 import { storedTrials } from "../src/sync/combine/stored-trial";
 import { DELETIONS } from "../src/sync/combine/trial-steps";
-import { TRIAL_STORAGES } from "../src/sync/combine/trial-storage";
 
 const args = process.argv.slice(2);
 const only = args.at(-1) === "deletions" ? DELETIONS : undefined;

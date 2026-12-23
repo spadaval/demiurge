@@ -1,10 +1,20 @@
-/** The storages the runs of `stored-trial.ts` are made on. */
+/** The storages that sync's three-device runs use (`sync/combine/stored-trial.ts`). */
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
-import { openIndexedDbStorage } from "../../storage/indexeddb";
-import { createMemoryStorage } from "../../storage/memory";
+import { openIndexedDbStorage } from "./indexeddb";
+import { createMemoryStorage } from "./memory";
 // `bun test` loads it for every test; the script has only this.
-import "../../storage/test-key-range";
-import type { TrialStorage } from "./stored-trial";
+import "./test-key-range";
+import type { StorageAdapter } from "./types";
+
+export interface TrialStorage {
+  /** Storage as a new browser profile has it. */
+  open(): Promise<StorageAdapter>;
+  /**
+   * Makes the transaction that asks for the `nth` change from now fail there.
+   * Returns how to call that off. Absent where a write is never half done.
+   */
+  readonly tear?: (nth: number) => () => void;
+}
 
 /** Counts down the changes left until a transaction fails; 0 for never. */
 let left = 0;

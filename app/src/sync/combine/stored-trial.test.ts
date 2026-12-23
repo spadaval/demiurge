@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { SyncWrite } from "../../storage/sync-store";
+import { TRIAL_STORAGES } from "../../storage/trial-storage";
 import { storedFailureOf, storedTrials } from "./stored-trial";
 import { DELETIONS, stepsFrom } from "./trial-steps";
-import { TRIAL_STORAGES } from "./trial-storage";
 
 /** The first seed that needs what `outlived` remembers. */
 const NEEDS_OUTLIVED = 3058;

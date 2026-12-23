@@ -9,6 +9,7 @@ import { clearOldHistory } from "../../app/old-history";
 import { PROVENANCE } from "../../generate/provenance";
 import { stateOf } from "../../storage/change-log";
 import { recordedAs } from "../../storage/origin";
+import { TRIAL_STORAGES } from "../../storage/trial-storage";
 import type { StorageAdapter, StoredTalkRecord } from "../../storage/types";
 import { readTopic } from "../../talk/records";
 import { undoChange } from "../../undo/undo";
@@ -20,7 +21,6 @@ import { createFetchTransport } from "../transport";
 import { readConflict } from "./conflicts";
 import { combinedProblem } from "./loads";
 import { writesBetween } from "./stored-trial";
-import { TRIAL_STORAGES } from "./trial-storage";
 import {
   baseWorld,
   edited,

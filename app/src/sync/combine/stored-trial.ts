@@ -18,6 +18,7 @@ import type { HistoryEntry } from "../../storage/change-log";
 import { stateOf } from "../../storage/change-log";
 import { recordedAs } from "../../storage/origin";
 import type { SyncWrite } from "../../storage/sync-store";
+import type { TrialStorage } from "../../storage/trial-storage";
 import type {
   BatchWrite,
   StorageAdapter,
@@ -69,16 +70,6 @@ import {
   type World,
   worldOf,
 } from "./world";
-
-export interface TrialStorage {
-  /** Storage as a new browser profile has it. */
-  open(): Promise<StorageAdapter>;
-  /**
-   * Makes the transaction that asks for the `nth` change from now fail there.
-   * Returns how to call that off. Absent where a write is never half done.
-   */
-  readonly tear?: (nth: number) => () => void;
-}
 
 export interface TrialOptions {
   readonly on: TrialStorage;
