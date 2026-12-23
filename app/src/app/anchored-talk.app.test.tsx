@@ -876,6 +876,8 @@ test("a held first save keeps the sending subject and never pulls focus back fro
     await act(() => workspace.commands.focusPane(left.id));
     release();
     await until(() => services.talk.running.get().size === 0);
+    // Long enough for a focus that was lost to be put somewhere.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(workspace.tabs.get().activePaneId).toBe(left.id);
     expect(workspace.tabs.get().panes[0]?.active).toBe("doc-storm-night");
     expect(workspace.tabs.get().panes[1]?.active).toBe(

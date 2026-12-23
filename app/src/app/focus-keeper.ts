@@ -47,6 +47,8 @@ const visible = (element: Element) =>
 export function nearest({ around }: Place): HTMLElement | null {
   for (const { parent, next } of around) {
     if (!parent.isConnected) continue;
+    // The writer has gone on to another pane; focus here would bring them back.
+    if (parent.closest('.pane[data-focused="false"]')) return null;
     const controls = [...parent.querySelectorAll<HTMLElement>(CONTROLS)].filter(
       visible,
     );
