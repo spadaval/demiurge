@@ -123,6 +123,9 @@ const ENTER = `${key("Enter")} await wait(400);`;
 /** From here on the browser has no room for another write. */
 const REFUSE = `IDBObjectStore.prototype.put = () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };`;
 
+/** The demo's scene with beats, some written and some not. */
+const BEATS = "/doc/scene-4-2";
+
 const SHOTS: readonly Shot[] = [
   { name: "home", at: "/overview" },
   { name: "scene", at: "/" },
@@ -171,21 +174,27 @@ const SHOTS: readonly Shot[] = [
     act: `document.querySelector(".writing-count summary").click();`,
     still: true,
   },
-  { name: "split", at: "/", query: "&split" },
-  { name: "outline-tool", at: "/", act: tool("Outline"), still: true },
+  { name: "scene-beats", at: BEATS, act: press("Beats") },
+  { name: "scene-text", at: BEATS, act: press("Text") },
   {
-    name: "outline-beat",
-    at: "/",
-    act: `${tool("Outline")} await press("Add beat");`,
+    name: "beat",
+    at: BEATS,
+    act: `document.querySelector(".beat textarea").focus(); await wait(300);`,
     still: true,
   },
   {
-    name: "outline-branch",
-    at: "/",
-    act: `await select(1, 4, 60); await press("Branch"); await wait(300);`,
+    name: "reference",
+    at: BEATS,
+    act: `document.querySelector(".prose [data-entry]").click(); await wait(400);`,
+    still: true,
   },
   { name: "history", at: "/", act: press("History") },
-  { name: "write-tool", at: "/", act: tool("Write"), still: true },
+  {
+    name: "write-caret",
+    at: "/",
+    act: `await caret(1); await wait(900); await press("Write…"); await wait(300);`,
+    still: true,
+  },
   {
     name: "write-selection",
     at: "/",
@@ -205,11 +214,11 @@ const SHOTS: readonly Shot[] = [
     act: `await select(1, 4, 60); await press("Cite"); await wait(300);`,
     still: true,
   },
-  { name: "bookkeeping-tool", at: "/", act: tool("Bookkeeping"), still: true },
+  { name: "check-scene", at: "/", act: tool("Check scene"), still: true },
   {
     name: "article-tool",
     at: "/world?at=actor:ardelia",
-    act: tool("Outline"),
+    act: tool("Links"),
     still: true,
   },
   { name: "talk", at: "/talk" },
@@ -279,11 +288,6 @@ const SHOTS: readonly Shot[] = [
     name: "article-row-menu",
     at: "/world?at=actor:ardelia",
     act: press("More actions for Ardelia is Aldric's sister."),
-  },
-  {
-    name: "article-split",
-    at: "/world?at=actor:ardelia",
-    query: "&split",
   },
   { name: "event", at: "/world?at=event:sealing" },
   { name: "drive", at: "/world?at=drive:keep-shut" },

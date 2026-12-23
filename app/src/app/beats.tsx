@@ -182,6 +182,7 @@ export function Beats({
     const base = box.getBoundingClientRect().top;
     const beside =
       getComputedStyle(box).getPropertyValue("--beats-beside").trim() === "1";
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     const elementOf = (id: string) => {
       const node = editor.children.find((block) => block.id === id);
       try {
@@ -204,7 +205,14 @@ export function Beats({
       const slotted = box.querySelector<HTMLElement>(
         `[data-ghost="${CSS.escape(item.id)}"]`,
       );
-      const now = card.offsetHeight;
+      // Controls that wait for the pointer show over what is below.
+      const waiting =
+        item.id !== active && !coarse && card.hasAttribute("data-written")
+          ? (card.querySelector<HTMLElement>(
+              ".beat-controls:not(:has(.beat-progress))",
+            )?.offsetHeight ?? 0)
+          : 0;
+      const now = card.offsetHeight - (beside ? waiting : 0);
       if (item.id !== active || !resting.current.has(item.id))
         resting.current.set(item.id, now);
       const quiet = resting.current.get(item.id) ?? now;
@@ -255,7 +263,7 @@ export function Beats({
       restingClear =
         (beside ? Math.max(top, restingClear) : top) + quiet + BEAT_GAP;
       const at = beside ? Math.max(top, clear) : top;
-      clear = at + card.offsetHeight + BEAT_GAP;
+      clear = at + now + BEAT_GAP;
       tops.set(item.id, at);
     }
     const prose = box.parentElement?.querySelector(".prose");
@@ -636,7 +644,7 @@ export function Beats({
           }
           onKeyDown={(event) => void keys(item)(event)}
         />
-        {field("holdsBack", "Keep hidden", "what the reader mustn’t learn yet")}
+        {field("holdsBack", "Keep hidden", "nothing yet")}
         {field("summary", "Detail", "")}
         {field("purpose", "Purpose", "")}
         {field("learns", "Reader learns", "")}
@@ -780,7 +788,7 @@ export function Beats({
     block.status === "ready" &&
     (state.anchors[block.id] ?? null) !== null
       ? [
-          `.sheet > .prose > [data-block-id="${CSS.escape(block.id)}"] { padding-block: 0; > .ai-segment-label { display: none } }`,
+          `.sheet > .prose > [data-block-id="${CSS.escape(block.id)}"] { padding-block: 0; background: none; > .ai-segment-label { display: none } }`,
         ]
       : [],
   );

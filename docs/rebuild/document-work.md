@@ -1,13 +1,17 @@
 # Return to unfinished document work
 
-Write and Bookkeeping belong to the current world, checked-out version
+Write, a scene's beats and Check scene (`bookkeeping` in the code) belong to the current world, checked-out version
 and document, not the mounted toolbar. `createDocumentWork` lives in `AppServices`; each tool
 owns a separate typed slot. The registry stores data and operation counts. A
 request or mutation holds the workspace's existing session. Idle directions,
 previews and errors release that hold, so closing every view disposes the editor
 and reopening loads one session without sending again. The existing shell still
-chooses one live editor and mirrors any second view. First-article editor adoption
-and the reserved toolbar/save-status space are unchanged.
+has one live editor. First-article editor adoption is unchanged.
+
+A scene's beats have three slots, all shown in the margin: `beat` for what is
+being typed, `drafting` for the model's draft of one beat, which is Write's own
+state and checks (`writing-work.ts`), and `beat-suggestions`. A finished draft goes
+into the text at once; it stays in its slot only when it could not be placed.
 
 A slot declares pending work and active operations independently. World home lists
 pending slots with the current owner title and opens their tool directly, using
@@ -148,7 +152,7 @@ branch annotations disable Review and Apply, including re-review recovery button
 A loading branch list never counts as an empty list. Collection checks readiness
 before capturing its source and again in the held session. Apply checks it at the
 guarded write boundary and on reconnect. Loading has a wait message; failed or
-unreadable branches direct the writer to reopen or resolve Outline.
+unreadable branches direct the writer to the notice above the beats.
 Neither is called a prose edit. The same review remains usable if the same
 alternatives become ready; changed alternatives still require another review.
 

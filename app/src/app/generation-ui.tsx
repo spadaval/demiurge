@@ -105,7 +105,7 @@ export function InlineGenerate({
   documentId: string;
   readOnly: boolean;
 }) {
-  const { generation } = useServices();
+  const { generation, documentWork } = useServices();
   const editor = useEditorRef();
   const [editorFocused, setEditorFocused] = useState(false);
   const version = useEditorVersion();
@@ -220,6 +220,17 @@ export function InlineGenerate({
             <span className="inline-generate-key" aria-hidden="true">
               {hint}
             </span>
+          </button>
+          <button
+            type="button"
+            tabIndex={shown ? undefined : -1}
+            title="Write & revise, beside the text"
+            onMouseDown={keepCaret}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onClick={() => documentWork.open(documentId, "writing", "direct")}
+          >
+            Write…
           </button>
           <button
             type="button"

@@ -271,18 +271,18 @@ Space comes from 2, 4, 8, 12, 16, 24, 32, 48 and 64. A gap from this list always
 
 The window is the sidebar (272px) and one or more panes. A pane has a tab strip (44px), its page, and a foot for notices.
 
-- **Every page starts at the same left edge**, 96px into the pane, and 56px down. Prose is 640px wide. Lists and records may use 960px.
+- **Writing is in the middle.** Prose is 640px wide and centred, in a scene and in an article. Lists, records and planning pages start 96px into the page and may use 960px. Every page starts 56px down.
 - **Fills hang outside the text edge.** A field's or a hovered row's padding goes into the margin, so words stay aligned whether or not a box shows.
-- **The writing page** has four columns: margin (speaker cues), prose, a 40px gutter and a 340px notes column. The notes column is kept even when it is empty.
+- **The writing page** has three columns: what is planned on the left ([beats](#beats)), the text, and what it is checked against on the right (notes, Links, an article). The side columns share what the prose leaves, are kept when they are empty, and never move the text.
+- **A bar along the foot** of a document holds what is about the whole of it. See [the bar and the right column](#the-bar-and-the-right-column).
 
 **A pane's own width decides its columns**, through container queries on `pane`. The window's width can't, because two panes share it.
 
 | Pane width | What changes |
 | --- | --- |
-| 1140px and more | The full grid |
-| Below 1140px | The margin is 72px and the notes column 220 to 300px |
-| Below 1060px | The document tools become a bar along the bottom, with a sheet above it |
-| Below 960px | One column with a 24px margin. Cues sit above their paragraph and notes follow the prose |
+| 1080px and more | The three columns |
+| Below 1080px | One column. Each beat stands above its text, notes follow the prose, and what the bar opens is a sheet above it |
+| Below 960px | A 24px margin |
 | 720px and below | The tab strip's controls fold into one "⋯" |
 | 540px and below | A 16px margin, one tab, and a list of the others |
 
@@ -372,12 +372,13 @@ Prefer Undo to a question. Ask only when an action takes something the writer ma
 
 Layers mark what the world knows about a scene: speakers, story time, subtext, world and notes. The "Layers" button in the tab strip opens a popover of switches, and `L` opens it when the writer isn't typing. Subtext is turned on for one scene at a time, because its guesses are not yet known to be accurate.
 
-- Every mark is always in the page. A `data-layer-*` attribute on the sheet shows it. A speaker's name stands in the margin, a time phrase has a band behind its lower half, an implied passage has dots under it, and a name has a line.
+- Every mark is always in the page. A `data-layer-*` attribute on the sheet shows it. A speaker's name stands in the gap above what they say, a time phrase has a band behind its lower half, an implied passage has dots under it, and a name has a line in the colour of its kind. A scene shown with its beats has the names' lines without the layer, and pressing a name opens its article on the right.
 - **Gloss notes** are lettered. A small letter follows the words, and the note stands level with them in the notes column, joined by a line in the gutter. They have no boxes, so they read as notes on the text.
 - **AI-made text** has a faint wash and a vermilion left edge, with a caption naming the model and offering Request, Regenerate and Accept. It reaches 16px past the prose on both sides, so its lines don't rewrap when it is accepted.
   - Once a place has more than one result, "Version 2 of 3" stands between two arrows before Request, in neutral ink, because it says which text this is and not who wrote it. At either end the arrow is `aria-disabled`, so it keeps focus.
   - Each version is a block of its own. After an arrow or Regenerate, focus goes to the same action on the text that took its place, unless it has moved elsewhere. While the new text is written, focus is on the caption, one Tab before Stop.
-  - Accept puts the caret after the accepted words, and a notice says where the other versions are: under Alternatives in Outline, titled "AI text". None of them is offered as the original, since none is the writer's.
+  - Accept puts the caret after the accepted words, and the other versions are under Earlier versions. None of them is offered as the original, since none is the writer's.
+  - Beside the beat it is for, it has the edge alone: the beat has its actions, and a scene drafted throughout would be all wash.
 - **The agent's mark** (`agent-mark-view.tsx`) is a 2px `ink-3` rule in the margin beside a paragraph an agent wrote or changed. The text is the writer's manuscript, changed because they asked, so it takes no vermilion. It goes when the paragraph is edited, the change is undone or it is dismissed.
   - Pressing it opens a card with what was asked, "Open the request" and "Dismiss". Below 960px there is no margin to press, so the words "Agent’s edit" stand in the gap above the paragraph.
   - The marks are one tab stop before the prose. ↑ and ↓ move between them, and dismissing one moves focus to the next. A read-only tab shows them without Dismiss.
@@ -386,13 +387,31 @@ Layers mark what the world knows about a scene: speakers, story time, subtext, w
 
 A `.ref` is ink with a quiet underline. Use it for a link to a record in text. A name in a list is a plain link, because the row already says that it opens. Never show a record's ID.
 
-### Inline Generate and Prompt
+### Beats
 
-"Generate next" and "Prompt" appear in the gap under the caret's paragraph after it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
+A beat is one sentence saying what happens. Its text is a draft of it, so the plan is what the writer keeps and the prose can be tried again (`beats.tsx`).
 
-- ⌘↵ or Ctrl+Enter generates at once. Prompt opens the [request slip](#agent-slip) first. With no model, both lead to Settings.
-- Selecting prose shows a toolbar above it with Discuss, Rewrite, Branch and Cite. It sits below the selection on touch, where the system's own menu is above. It waits until the pointer is released.
-- **Document tools** (Outline, Write, Links and Bookkeeping) stand on the title's line, in the notes column. One opens at a time and covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md). Two icons after them lead to [History](#history) and the paragraph's, and are all that a read-only document keeps.
+- A beat with text hangs in the left margin, level with its first line. One without text stands where its text will go, beside "Not written yet. Type here, or draft it."
+- At rest a beat is its sentence, in `ink-3`. The one in use, or whose text has the caret, is amber and shows the rest: Keep hidden (what the reader mustn't learn yet), Redraft, the switch between drafts, and "Add a note…", which asks for another draft.
+- **Drafting** puts the text in the page at once. A new draft replaces the text when it is complete, and the old text stays one press of ‹ away. A draft that fails or is stopped changes nothing.
+- Editing or moving a beat that has text says "The text may not match this now." "It's fine" settles it. Nothing is rewritten unasked.
+- Enter adds the next beat, Ctrl or ⌘+Enter drafts, Alt+↑ or Alt+↓ moves the beat with its text, Escape puts the sentence back, and Backspace in an empty one removes it. "+ Beat here" starts one at the paragraph under the pointer, and Beat in the selection's toolbar does the same.
+- "Suggest beats" reads a scene written without any. Nothing is saved until Keep.
+- The bar's **Beats, Both and Text** choose what the page shows. Text is the prose alone, without the names' lines.
+- Only scenes have beats. An article is one text.
+
+### The bar and the right column
+
+- At the left are whether the writing is saved, as one mark, and its word count. A failed save is said in words. At the right are Check scene, Links and the ways into [History](#history). Earlier versions is there while some passage has any that aren't a beat's drafts, and Write while it holds unfinished work.
+- One thing is open on the right at a time, and it covers the notes. A dot means work is waiting in it, and closing it keeps that work. See [document work](docs/rebuild/document-work.md).
+- An article opened from its name in the text shows its kind, its summary or first paragraph, its facts and its scenes. It is changed on its own page.
+
+### Inline Generate, Write and Prompt
+
+"Generate next", "Write…" and "Prompt" appear in the gap under the caret's paragraph after it has rested for 600ms. They hide while the writer types, selects or generates. Generation starts where the text will go, so there is no button for it in the tab strip.
+
+- ⌘↵ or Ctrl+Enter generates at once. Write opens Write & revise on the right. Prompt opens the [request slip](#agent-slip) first. With no model, both lead to Settings.
+- Selecting prose shows a toolbar above it with Discuss, Rewrite, Beat and Cite. It sits below the selection on touch, where the system's own menu is above. It waits until the pointer is released.
 - **A comparison** (`text-comparison.tsx`) shows both versions whole, one above the other. Removals are struck through and additions double-underlined, with a list in words for screen readers. A stale draft can be copied or discarded but not used.
 
 ### Sidebar
@@ -418,7 +437,7 @@ Home shows the world's name and summary, and one primary button that continues t
 ### Books, chapters, folders and articles
 
 - A book or chapter shows its synopsis and contents, and a folder its description and contents. Settings that most writers leave alone are folded or in the "⋯" menu.
-- An article has its prose at the left and its facts beside it. A "+" on a heading adds to that part.
+- An article has its prose in the middle and its facts at the right. A "+" on a heading adds to that part.
 - A new scene or article is saved first, then opens with its title selected. If the writer has gone elsewhere meanwhile, offer the new page and don't take them to it.
 - Opening a planned scene or an article writes nothing. The document is created by Start writing, or by the first words of an article.
 - The scene count and word count are in the page's one meta line. Say so when a count is approximate or some writing can't be read, and don't show a number that may be wrong.

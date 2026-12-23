@@ -47,6 +47,14 @@
   color: var(--ink-3);
 }
 
+.beat:hover {
+  z-index: 1;
+}
+
+.beat:hover > .beat-controls {
+  background: var(--ground);
+}
+
 .beat:hover > .beat-name {
   color: var(--ink-2);
 }
