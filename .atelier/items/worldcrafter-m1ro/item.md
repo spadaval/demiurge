@@ -33,4 +33,4 @@ A writer can answer "what did this say before, and where did it come from?" for 
 
 ## Scope
 
-In: the history of one document or paragraph. Out: the history of the whole world, which is worldcrafter-0e3x. History here reaches back to when recording began, and further once worldcrafter-0e3x runs the conversion.
+In: the history of one document or paragraph. Out: the history of the whole world, which is worldcrafter-0e3x. History here reaches back to when recording began. Nothing older is kept (decision 7).
