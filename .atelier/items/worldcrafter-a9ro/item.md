@@ -50,3 +50,4 @@ Changing a model from a half-written page now takes `Ctrl+,`, two presses and Es
 
 - 1-bf7b.1: fixed in 8eb145579a761cfc03af680ea27d08b6f3a795ec
 - 1-bf7b.2: fixed in 8eb145579a761cfc03af680ea27d08b6f3a795ec
+- 2-ci2s.2: fixed in 538e2173e48ab679bbeadb5d7f0e343a807bac2b
