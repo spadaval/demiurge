@@ -27,6 +27,7 @@ import { refLabel } from "~/story/touches";
 import type { DocumentSession } from "~/workspace/document-session";
 import { worldTab } from "~/workspace/tabs";
 import type { CommandError, Workspace } from "~/workspace/workspace";
+import { AgentMarks } from "./agent-mark-view";
 import {
   type ArticleSubject,
   articleDraftKey,
@@ -265,7 +266,11 @@ function HeldProse({
       <p className="article-status">
         <SaveStatusLine session={held.session} />
       </p>
-      <ProseEditor editor={held.session.editor} readOnly />
+      <ProseEditor
+        documentId={documentId}
+        editor={held.session.editor}
+        readOnly
+      />
     </>
   ) : (
     <ProseMirror session={held.session} />
@@ -381,10 +386,12 @@ function WritableProse({
 
 function ProseEditor({
   session,
+  documentId = session?.documentId,
   editor,
   readOnly,
 }: {
   session?: DocumentSession | null;
+  documentId?: string | undefined;
   editor: DocumentEditor;
   readOnly: boolean;
 }) {
@@ -392,6 +399,7 @@ function ProseEditor({
     <Plate editor={editor} readOnly={readOnly}>
       {!readOnly && <DocumentTools session={session ?? null} />}
       {session && <ArticleRequest session={session} />}
+      {documentId !== undefined && <AgentMarks documentId={documentId} />}
       <SegmentActionsContext
         value={(segment) =>
           session && !readOnly ? (

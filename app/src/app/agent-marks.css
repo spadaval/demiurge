@@ -1,0 +1,171 @@
+/* The agent's mark (DESIGN.md): a rule beside each paragraph an agent last
+   wrote. A zero-height box over the prose holds them, so a line never moves. */
+.agent-marks-anchor {
+  grid-column: 2;
+  grid-row: 2;
+  position: relative;
+  z-index: 3;
+  align-self: start;
+  height: 0;
+  min-width: 0;
+}
+
+.agent-marks:focus {
+  outline: none;
+}
+
+.agent-mark {
+  position: absolute;
+  width: 0;
+  pointer-events: none;
+}
+
+.agent-mark[data-open="true"] {
+  z-index: 1;
+}
+
+.agent-mark::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: -12px;
+  width: 2px;
+  background: var(--ink-3);
+}
+
+/* The strip of margin the rule stands in opens it. */
+.agent-mark-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.agent-mark:has(.agent-mark-button:is(:hover, :focus-visible))::before,
+.agent-mark[data-open="true"]::before {
+  background: var(--ink);
+}
+
+.agent-mark-label {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  font: 500 12.5px / 18px var(--font-apparatus);
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.agent-mark-card {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 340px;
+  max-width: calc(100cqw - 40px);
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  background: var(--raised);
+  font: 400 13.5px / 1.45 var(--font-apparatus);
+  color: var(--ink-2);
+  pointer-events: auto;
+}
+
+.agent-mark-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-mark-card .agent-mark-said {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 6px;
+  font: 400 16px / 1.45 var(--font-prose);
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.agent-mark-card .agent-mark-gone {
+  margin-top: 6px;
+}
+
+.agent-mark-card .agent-mark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .agent-mark-button {
+    width: 44px;
+  }
+
+  /* A one-line paragraph is shorter than a finger. */
+  .agent-mark-button::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
+  }
+
+  .agent-mark-card .agent-mark-actions {
+    margin-top: 0;
+  }
+
+  .agent-mark-card .text-action {
+    min-width: 44px;
+    min-height: 44px;
+    text-align: left;
+  }
+}
+
+/* No margin: the words that open it stand in the gap above, as cues do. */
+@container pane (max-width: 959px) {
+  .agent-marks-anchor {
+    grid-column: 1;
+  }
+
+  .agent-mark-button {
+    top: -22px;
+    right: auto;
+    left: 0;
+    width: auto;
+    min-width: 44px;
+    height: 18px;
+    text-align: left;
+  }
+
+  [data-layer-speakers] .agent-mark-button {
+    left: var(--cue);
+  }
+
+  .agent-mark-button::after {
+    content: "";
+    position: absolute;
+    inset: -13px 0;
+    height: auto;
+    transform: none;
+  }
+
+  .agent-mark-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .agent-mark-button:hover .agent-mark-label {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
