@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import {
   COMPARISON_LIMITS,
   compareText,
@@ -89,25 +90,29 @@ for (const setup of [
   "delete Intl.Segmenter",
   "Intl.Segmenter = class { constructor() { throw new RangeError() } }",
 ]) {
-  test(`a review opens without word segmentation: ${setup}`, () => {
-    const child = Bun.spawnSync(
-      [
-        process.execPath,
-        "--eval",
-        `
+  test(
+    `a review opens without word segmentation: ${setup}`,
+    () => {
+      const child = Bun.spawnSync(
+        [
+          process.execPath,
+          "--eval",
+          `
           ${setup};
           const { compareText } = await import("./compare-text.ts");
           console.log(JSON.stringify(compareText("rain  here", "snow  here")));
         `,
-      ],
-      { cwd: import.meta.dir },
-    );
-    expect(child.stderr.toString()).toBe("");
-    expect(child.exitCode).toBe(0);
-    expect(JSON.parse(child.stdout.toString())).toEqual({
-      before: [{ text: "rain  here", changed: true }],
-      after: [{ text: "snow  here", changed: true }],
-      fallback: "segmenter",
-    });
-  });
+        ],
+        { cwd: import.meta.dir },
+      );
+      expect(child.stderr.toString()).toBe("");
+      expect(child.exitCode).toBe(0);
+      expect(JSON.parse(child.stdout.toString())).toEqual({
+        before: [{ text: "rain  here", changed: true }],
+        after: [{ text: "snow  here", changed: true }],
+        fallback: "segmenter",
+      });
+    },
+    SPAWN_TIMEOUT_MS,
+  );
 }

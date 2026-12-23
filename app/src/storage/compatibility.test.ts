@@ -11,6 +11,7 @@ import { draft, Repository } from "~/history/repository";
 import { loadStory } from "~/story/store";
 import { parseStory, serializeStory } from "~/story/story";
 import { executeStoryTool } from "~/story/tools";
+import { SPAWN_TIMEOUT_MS } from "~/test/spawn";
 import {
   openIndexedDbStorage,
   openRevisionStorage,
@@ -214,47 +215,52 @@ test("agent commands can query and edit a pinned legacy world without dropping p
   ]);
 });
 
-test("the CLI reads and saves the original lighthouse story file", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "demiurge-compatibility-"));
-  try {
-    const path = join(dir, "story.json");
-    await copyFile(
-      new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
-      path,
-    );
-    const original = await Bun.file(path).text();
-    const script = new URL("../../scripts/story.ts", import.meta.url).pathname;
-    for (const args of [
-      ["reader-order"],
-      ["update-scene", "arrival", "--summary", "Still arrives at dusk."],
-    ]) {
-      const run = Bun.spawnSync(["bun", script, path, ...args]);
-      expect({ code: run.exitCode, error: run.stderr.toString() }).toEqual({
-        code: 0,
-        error: "",
-      });
-      if (args[0] === "reader-order")
-        expect(await Bun.file(path).text()).toBe(original);
+test(
+  "the CLI reads and saves the original lighthouse story file",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "demiurge-compatibility-"));
+    try {
+      const path = join(dir, "story.json");
+      await copyFile(
+        new URL("../story/fixtures/lighthouse.story.json", import.meta.url),
+        path,
+      );
+      const original = await Bun.file(path).text();
+      const script = new URL("../../scripts/story.ts", import.meta.url)
+        .pathname;
+      for (const args of [
+        ["reader-order"],
+        ["update-scene", "arrival", "--summary", "Still arrives at dusk."],
+      ]) {
+        const run = Bun.spawnSync(["bun", script, path, ...args]);
+        expect({ code: run.exitCode, error: run.stderr.toString() }).toEqual({
+          code: 0,
+          error: "",
+        });
+        if (args[0] === "reader-order")
+          expect(await Bun.file(path).text()).toBe(original);
+      }
+      const saved = parseStory(await Bun.file(path).text())._unsafeUnwrap();
+      expect(saved.scenes.map((s) => s.id)).toEqual(
+        baselineStory.scenes.map((s) => s.id),
+      );
+      expect(saved.scenes[0]?.summary).toBe("Still arrives at dusk.");
+      expect(saved.createdAt).toBeUndefined();
+      expect(saved.scenes.every((scene) => scene.createdAt === undefined)).toBe(
+        true,
+      );
+      expect(saved.scenes[0]?.updatedAt).toBeNumber();
+      expect(saved.updatedAt).toBeUndefined();
+      expect(saved.scenes.slice(1)).toEqual(baselineStory.scenes.slice(1));
+      expect(serializeStory({ ...saved, scenes: baselineStory.scenes })).toBe(
+        serializeStory(baselineStory),
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-    const saved = parseStory(await Bun.file(path).text())._unsafeUnwrap();
-    expect(saved.scenes.map((s) => s.id)).toEqual(
-      baselineStory.scenes.map((s) => s.id),
-    );
-    expect(saved.scenes[0]?.summary).toBe("Still arrives at dusk.");
-    expect(saved.createdAt).toBeUndefined();
-    expect(saved.scenes.every((scene) => scene.createdAt === undefined)).toBe(
-      true,
-    );
-    expect(saved.scenes[0]?.updatedAt).toBeNumber();
-    expect(saved.updatedAt).toBeUndefined();
-    expect(saved.scenes.slice(1)).toEqual(baselineStory.scenes.slice(1));
-    expect(serializeStory({ ...saved, scenes: baselineStory.scenes })).toBe(
-      serializeStory(baselineStory),
-    );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
+  },
+  SPAWN_TIMEOUT_MS,
+);
 
 test("demo worlds remain isolated in memory and never enter the registry", async () => {
   const first = await seedDemoWorld("default", { allLayers: false });

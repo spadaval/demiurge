@@ -1,0 +1,17 @@
+# Lead's notes
+
+## 2026-12-23: worldcrafter-dpeh split out of worldcrafter-tpzx
+
+The planner asked for the three-device property test early, because the rebase rule's present wording is newer than both plan reviews. worldcrafter-tpzx can't start until worldcrafter-jy7w and worldcrafter-cphx land. So the rule itself, as pure functions with a simulated server and devices, is now worldcrafter-dpeh, which needs neither and edits no shared file. worldcrafter-tpzx keeps storage, the real undo and the stored conflict format, and is blocked by it.
+
+## 2026-12-23: shared files, agreed with worldcrafter-cele's lead
+
+- worldcrafter-cphx lands first. worldcrafter-jy7w builds in parallel and only adds to the shared storage files: stores for sync's own state, a write for received entries, and the removal of `who: "device"`. It leaves the existing readers and the recording in `putLive` and `putTombstone` alone.
+- worldcrafter-jy7w raises `DB_VERSION` from 11 to 12, with the upgrade tested on a fixture world made by the live build. worldcrafter-cphx stays at 11. worldcrafter-0e3x and worldcrafter-mnhn take the next number after master's when they merge.
+- worldcrafter-cphx adds eight batch write kinds, so one batch can write every synced collection, and `Workspace.writeOutside`. Sync uses both once they are on master.
+- Asked of this mission: a rebased entry must still describe what its change did to each part, as a tested property. It is a Ready for review line of worldcrafter-dpeh.
+- Write to that lead before worldcrafter-avfl (`workspace.ts`, `document-session.ts`) and worldcrafter-m2op (the history readers) start.
+
+## 2026-12-23: the check fails under load
+
+`bun run check` failed three times on unchanged or test-only trees while other threads' checks held the load average between 12 and 26 on 12 cores. worldcrafter-tvir gives tests that start a child process 30 seconds. `src/agent/runner.test.ts` "drops the model call in flight" also failed once: it sleeps 5 ms and expects a stream to have delivered a delta by then.
