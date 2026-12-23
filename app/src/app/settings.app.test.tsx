@@ -742,6 +742,39 @@ test("an unusable field holds up no other field, and stays said while another is
   expect(saved()?.contextTokens).toBe(16384);
 });
 
+test("an unusable context window holds up no other field, nor a test of the connection", async () => {
+  const { services } = await render("/settings?section=writing", {
+    settings: withProfile(),
+  });
+  const writing = section("writing");
+  const saved = () => services.generation.profile.get();
+  const alerts = () =>
+    [...(writing?.querySelectorAll("[role=alert]") ?? [])].map(
+      ({ textContent }) => textContent,
+    );
+  await type(field("Context window", writing), "500");
+  await leave(field("Context window", writing));
+  expect(alerts()).toEqual([expect.stringContaining("at least 1,024")]);
+  await type(field("Temperature", writing), "0.5");
+  await leave(field("Temperature", writing));
+  await choose(writing?.querySelector("select"), "completion");
+  await leave(writing?.querySelector("select") ?? null);
+  await type(field("Sampler JSON", writing), '{"top_p":0.9}');
+  await leave(field("Sampler JSON", writing));
+  expect(saved()?.sampler).toEqual({ temperature: 0.5, top_p: 0.9 });
+  expect(saved()?.layout).toBe("completion");
+  expect(saved()?.contextTokens).toBeUndefined();
+  expect(field("Context window", writing)?.value).toBe("500");
+  // What is saved is what is tested. The fake server only knows chat.
+  await choose(writing?.querySelector("select"), "chat");
+  await click(button("Test connection", writing));
+  await until(
+    () => (writing?.textContent ?? "").includes("Connected."),
+    "the test",
+  );
+  expect(alerts()).toEqual([expect.stringContaining("at least 1,024")]);
+});
+
 test("Import JSON… leaves the live app for the import page", async () => {
   const { imports } = await render("/settings");
   await click(button("Import JSON…", section("file")));
