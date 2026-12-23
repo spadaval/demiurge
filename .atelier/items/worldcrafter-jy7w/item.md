@@ -65,6 +65,14 @@ All five were real and are fixed, each with a test that fails without its fix.
 4. **Received entries dropped.** `whenAll` skipped its work when there was nothing to wait for, and now does it at once. Both adapters also check received entries whole before storing any (`checkReceived`). That refuses more than the finding named: a `start` without its state, a state without its start, another device's entry, and an entry twice.
 5. **`fetchLog` stalling.** Its cap counts what was stored, not requests, so every call gets further.
 
+### Merged with worldcrafter-cphx after approval
+
+Undo imported `canonicalJson` and `hashRecord` from `sync/state`, which this item removed, so the merged tree did not type-check. `c6841ff5` points `undo/plan.ts` and `undo/undo.ts` at `storage/canonical.ts`, where the same functions now are. Git merged every file by itself, no conflict was resolved by hand, and nothing else on `master` uses what this item removed.
+
+`bun run check` passes on the merged tree: 4,840 tests in 190 files. A throwaway test also sent worldcrafter-cphx's eight batch kinds, an undo and a redo from one device to another, on memory, IndexedDB and a world upgraded from version 11. Both devices held the same records after each sync.
+
+**For whoever applies received changes in the app:** a sync that lands between an undo's read and its write is overwritten by the undo. An undo waits in up to five queues (trees, outlines, timelines, World entries, story), so applying has to hold all five, and not only the story's as `architecture.md` says. Nothing in the app syncs yet, so no writing is at risk today.
+
 ### Know before merging
 
 - **The inference proxy now refuses a token without an email too.** The Worker checks Access once for sync and the proxy, so a service token can no longer use the proxy. Nothing is configured to do so today.
@@ -83,7 +91,7 @@ I ran the Worker's code, the migration and the client by hand against D1 in `wor
 
 ### Changes to the files shared with worldcrafter-cele
 
-`master` had nothing from worldcrafter-cphx when I submitted either round, so there were no conflicts to resolve.
+`master` had nothing from worldcrafter-cphx when I submitted either round. It was merged in after approval, without a conflict.
 
 Three of these go further than adding. In `indexeddb-history.ts` the readers now look an entry up through `lineSpans`, because a device that took a new ID has its log under two. For a log with one ID, which is every log today, they ask for the same entries as before. In the same file one helper is renamed, and `whenAll` now runs its work when it is given no requests, which none of the callers from before this item do. The existing storage contract tests pass, changed only where they used `who: "device"`.
 
