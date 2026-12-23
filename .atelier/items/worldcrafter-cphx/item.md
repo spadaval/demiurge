@@ -43,6 +43,14 @@ In: undoing one change, writing to an open document from outside its editor, and
 
 Any recorded change can now be taken back while everything written since stays, including in scenes that are open. Under each agent turn that changed something, one line says what, with Show and Undo.
 
+### After round 2: the approval's condition
+
+When a Redo, or an Undo after a Redo, could change nothing because everything had changed since, the line said so but hid the older text, Copy and Put back. It now shows them, for the change that was actually tried. Two tests in `app/run-change.app.test.tsx` cover both orders and fail on the round 2 code.
+
+What stayed is now also described from the entries of the change being taken back, not always the agent run's. An undo can touch a record its run didn't, such as an annotation written since. That part has no test of its own.
+
+As before, what a Redo or Undo that changed nothing left is kept only until the page reloads. The line then goes back to what the last stored undo left.
+
 ### Round 2: what the review found
 
 All five fix-now findings were real. The code is in `a2250600`, and each has tests that fail on the round 1 code.

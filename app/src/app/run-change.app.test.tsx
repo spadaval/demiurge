@@ -285,6 +285,49 @@ test("says so when all of it has changed since", async () => {
   expect(buttons()).toEqual(["Show", "Undo", "Copy", "Put back"]);
 });
 
+test("gives the agent's text back when a redo can bring nothing back", async () => {
+  await ask({ name: "updateActor", args: { id: "mara", name: "Marah" } });
+  await until(() => line() !== "", "the line");
+  await press("Undo");
+  await until(() => buttons().includes("Redo"), "the undo");
+  await edit({ type: "updateActor", id: "mara", name: "Maren" });
+  await press("Redo");
+  await until(
+    () => (texts(".run-change-note")[0] ?? "").startsWith("Nothing"),
+    "the note",
+  );
+  expect(texts(".run-change-note")).toEqual([
+    "Nothing could be brought back: all of it has changed since.",
+  ]);
+  const stays = () => texts(".run-change-stays > li");
+  expect(stays()).toHaveLength(1);
+  expect(stays()[0]).toContain("Maren, name: changed since.");
+  expect(texts(".run-change-older")).toEqual(["Marah"]);
+  expect(buttons()).toEqual(["Show", "Redo", "Copy", "Put back"]);
+  await press("Put back");
+  await until(() => stays().length === 0, "the agent's text");
+  expect((await mara())?.name).toBe("Marah");
+});
+
+test("gives the first text back when an undo after a redo can undo nothing", async () => {
+  await ask({ name: "updateActor", args: { id: "mara", name: "Marah" } });
+  await until(() => line() !== "", "the line");
+  await press("Undo");
+  await until(() => buttons().includes("Redo"), "the undo");
+  await press("Redo");
+  await until(() => buttons().includes("Undo"), "the redo");
+  await edit({ type: "updateActor", id: "mara", name: "Maren" });
+  await press("Undo");
+  await until(
+    () => (texts(".run-change-note")[0] ?? "").startsWith("Nothing"),
+    "the note",
+  );
+  expect(texts(".run-change-older")).toEqual(["Mara"]);
+  await press("Put back");
+  await until(() => texts(".run-change-stays > li").length === 0, "the text");
+  expect((await mara())?.name).toBe("Mara");
+});
+
 test("puts an older order back without losing what was added", async () => {
   await ask({ name: "moveScene", args: { id: "storm-night", position: 1 } });
   await until(() => line() !== "", "the line");

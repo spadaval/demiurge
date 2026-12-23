@@ -29,6 +29,7 @@ import {
   loadStayed,
   type UndoError,
   type Undone,
+  type UndoState,
   undoState,
   type Written,
 } from "~/undo/undo";
@@ -135,8 +136,14 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
   const runs = createStore<ReadonlyMap<string, RunView | null>>(new Map());
   const notes = createStore<ReadonlyMap<string, RunNote>>(new Map());
   const working = createStore<string | null>(null);
-  /** What a run's undo left when it could undo nothing, so none was stored. */
-  const untouched = new Map<string, readonly StayedPart[]>();
+  /**
+   * What the last Undo or Redo of a run left when it could change nothing, so
+   * no report of it was stored, and the change it tried to take back.
+   */
+  const untouched = new Map<
+    string,
+    { readonly of: string; readonly stayed: readonly StayedPart[] }
+  >();
   const reads = new Map<string, number>();
 
   const setNote = (change: string, note: RunNote | null) => {
@@ -144,6 +151,29 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     if (note === null) next.delete(change);
     else next.set(change, note);
     notes.set(next);
+  };
+
+  /** What the last Undo or Redo of a run left, and the change it was of. */
+  const leftBy = async (
+    change: string,
+    state: UndoState,
+    next: string,
+  ): Promise<{ of: string; stayed: readonly StayedPart[] }> => {
+    // It says what the button would still run into, so it goes first.
+    const nothing = untouched.get(change);
+    if (nothing?.of === next) return nothing;
+    if (state.latest === null) return { of: change, stayed: [] };
+    if (state.undone)
+      return {
+        of: change,
+        stayed: unwrap(await loadStayed(storage, state.latest)),
+      };
+    // An undo that was itself undone left what couldn't be brought again.
+    const again = unwrap(await undoState(storage, state.latest)).latest;
+    return {
+      of: state.latest,
+      stayed: again === null ? [] : unwrap(await loadStayed(storage, again)),
+    };
   };
 
   const read = async (change: string): Promise<RunView | null> => {
@@ -158,35 +188,30 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
     const annotated = await loadAnnotated(storage, entries);
     const shown = describeChange(entries, names, annotated);
     if (shown === null) return null;
-    // An undo that was itself undone left what couldn't be brought again.
-    const again =
-      state.latest === null || state.undone
-        ? null
-        : unwrap(await undoState(storage, state.latest)).latest;
-    const [of, by] = state.undone
-      ? [change, state.latest]
-      : [state.latest, again];
-    const left =
-      of === null || by === null
-        ? ([change, withOlder(entries, untouched.get(change) ?? [])] as const)
-        : ([of, unwrap(await loadStayed(storage, by))] as const);
+    const next = state.undone && state.latest !== null ? state.latest : change;
+    const { of, stayed } = await leftBy(change, state, next);
+    // An undo can touch records its run didn't, so its own entries name them.
+    const undoneEntries =
+      of === change ? entries : unwrap(await storage.history.entries(of));
+    const undoneAnnotated =
+      of === change ? annotated : await loadAnnotated(storage, undoneEntries);
     const stays: StayView[] = [];
-    for (const stay of left[1]) {
+    for (const stay of withOlder(undoneEntries, stayed)) {
       const current = unwrap(await loadCurrent(storage, stay));
       if (isBack(stay, current)) continue;
       stays.push({
         key: `${stay.collection}/${stay.key}/${stay.part ?? ""}`,
-        shown: describeStay(stay, entries, names, annotated),
+        shown: describeStay(stay, undoneEntries, names, undoneAnnotated),
         canPutBack: canPutBack(stay, current),
         stay,
-        of: left[0],
+        of,
       });
     }
     return {
       change,
       shown,
       undone: state.undone,
-      next: state.undone && state.latest !== null ? state.latest : change,
+      next,
       stays,
     };
   };
@@ -375,10 +400,10 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
         () => undoInWorkspace(workspace, storage, view.next, options),
         ({ outcome, stayed }) => {
           if (outcome === "nothing")
-            untouched.set(
-              change,
-              stayed.map(({ older: _, ...part }) => part),
-            );
+            untouched.set(change, {
+              of: view.next,
+              stayed: stayed.map(({ older: _, ...part }) => part),
+            });
           else untouched.delete(change);
           return outcome === "nothing"
             ? view.undone
