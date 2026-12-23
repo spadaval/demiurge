@@ -52,10 +52,12 @@ export function useTopicRuns({ topic, messages, stop }: TopicView) {
 export function RunChange({
   change,
   running,
+  label = "What this turn changed",
 }: {
   change: string;
   /** Its conversation has a turn running, which may be adding to it. */
   running: boolean;
+  label?: string;
 }) {
   const { undo } = useServices();
   const view = useStore(undo.runs).get(change);
@@ -66,7 +68,7 @@ export function RunChange({
   if (!view && note?.kind !== "problem") return null;
   const busy = running || working !== null;
   return (
-    <section className="run-change" aria-label="What this turn changed">
+    <section className="run-change" aria-label={label}>
       {view && (
         <p className="run-change-line">
           <span id={id}>{lineOf(view)}</span>
@@ -111,14 +113,38 @@ export function RunChange({
           ))}
         </ul>
       )}
-      {view && shown && (
-        <ul className="run-change-records" aria-label="Before and after">
-          {view.shown.records.map((record) => (
-            <RecordChange key={record.key} record={record} />
-          ))}
-        </ul>
-      )}
+      {view && shown && <RecordChanges records={view.shown.records} />}
     </section>
+  );
+}
+
+/** A change to the whole world can have thousands, and a page can't. */
+const RECORDS = 40;
+
+export function RecordChanges({
+  records,
+}: {
+  records: readonly ShownRecord[];
+}) {
+  const [count, setCount] = useState(RECORDS);
+  const left = records.length - count;
+  return (
+    <>
+      <ul className="run-change-records" aria-label="Before and after">
+        {records.slice(0, count).map((record) => (
+          <RecordChange key={record.key} record={record} />
+        ))}
+      </ul>
+      {left > 0 && (
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => setCount(count + RECORDS)}
+        >
+          Show {Math.min(left, RECORDS)} more of {left}
+        </button>
+      )}
+    </>
   );
 }
 

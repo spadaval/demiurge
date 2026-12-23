@@ -35,12 +35,15 @@ import {
   type Written,
 } from "~/undo/undo";
 import {
+  makeMainInWorkspace,
   type OpenUndoError,
   type OpenUndoOptions,
   putBackInWorkspace,
   restoreInWorkspace,
+  restoreWorldInWorkspace,
   undoInWorkspace,
 } from "~/undo/workspace";
+import { countFromHere, type WorldMoment } from "~/undo/world";
 import { createStore, type Store } from "~/workspace/store";
 import type { Workspace } from "~/workspace/workspace";
 import type { ArticleDrafts, ArticleSubject } from "./article-drafts";
@@ -114,6 +117,12 @@ export interface AppUndo {
     block: string,
     change: string,
   ): Promise<string | null>;
+  /**
+   * Takes the whole world back to a moment, or makes a version Main's text.
+   * Gives the change it made, or null, and leaves its note under `WORLD_KEY`.
+   */
+  restoreWorld(moment: WorldMoment): Promise<string | null>;
+  makeMain(id: string): Promise<string | null>;
   /** Drops the note kept under `key`. */
   forget(key: string): void;
   /** Takes back what one of the two above did, or does it again. */
@@ -122,6 +131,9 @@ export interface AppUndo {
 
 /** Where `notes` has what History last did to a document. */
 export const historyKey = (document: string) => `history/${document}`;
+
+/** Where `notes` has what Versions last did to the whole world. */
+export const WORLD_KEY = "world";
 
 export interface RunNote {
   readonly kind: "done" | "problem";
@@ -249,7 +261,7 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
       if (reads.get(change) === turn)
         setNote(change, {
           kind: "problem",
-          text: `What this turn changed couldn't be read. ${describeStorageError(cause.error)}`,
+          text: `What this changed couldn't be read. ${describeStorageError(cause.error)}`,
         });
       return;
     }
@@ -521,6 +533,30 @@ export function createAppUndo(input: AppUndoInput): AppUndo {
           ),
         "Done. The text is as it was before.",
       ),
+    restoreWorld: (moment) =>
+      run(
+        WORLD_KEY,
+        () => restoreWorldInWorkspace(workspace, storage, moment, options),
+        ({ outcome }) =>
+          outcome === "already"
+            ? "The world already says that."
+            : "The world is as it was then. Undo is beside this change.",
+        async () => {},
+      ),
+    async makeMain(id) {
+      const change = await run(
+        WORLD_KEY,
+        () => makeMainInWorkspace(workspace, storage, id, options),
+        ({ outcome }) =>
+          outcome === "already"
+            ? "Main says the same as that version already."
+            : "Main now says what that version does. Undo is beside this change.",
+        async () => {},
+      );
+      // Only what the next one says it counts depends on this.
+      if (change !== null) await countFromHere(storage, id);
+      return change;
+    },
     forget: (key) => {
       if (working.get() !== key) setNote(key, null);
     },
@@ -536,19 +572,19 @@ const errBlocked = (message: string): Result<void, UndoError> =>
 const isOrder = ({ collection, key, part }: Stayed) =>
   part !== null && isListPart(collection, key, part);
 
-class ReadProblem extends Error {
+export class ReadProblem extends Error {
   constructor(readonly error: StorageError) {
     super(error.kind);
   }
 }
-const unwrap = <T>(result: Result<T, StorageError>): T => {
+export const unwrap = <T>(result: Result<T, StorageError>): T => {
   if (result.isErr()) throw new ReadProblem(result.error);
   return result.value;
 };
 
 /** The document each annotation in a change is about, while it exists. */
-async function loadAnnotated(
-  storage: StorageAdapter,
+export async function loadAnnotated(
+  storage: Pick<StorageAdapter, "annotations">,
   entries: readonly HistoryEntry[],
 ): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();

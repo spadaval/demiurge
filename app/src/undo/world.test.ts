@@ -26,7 +26,7 @@ import {
 import { missingBlocks } from "./passages";
 import { undoable } from "./plan";
 import { undoChange } from "./undo";
-import { gainedTalk, restoreWorld, useAsMain } from "./world";
+import { gainedTalk, makeMain, restoreWorld } from "./world";
 
 const p = (id: string, text: string) => ({
   type: "p",
@@ -321,14 +321,14 @@ test("a version becomes Main's text as one change, and undoing it keeps later wo
   await it.open("v");
   await it.write("d", p("a", "One"), p("b", "The version's"));
   const theirs = await it.state();
-  expect((await useAsMain(it.storage, "v")).isErr()).toBe(true);
+  expect((await makeMain(it.storage, "v")).isErr()).toBe(true);
   await it.open("main");
   expect(said(await it.state())).toEqual(said(ofMain));
-  const done = (await useAsMain(it.storage, "v"))._unsafeUnwrap();
+  const done = (await makeMain(it.storage, "v"))._unsafeUnwrap();
   expect(said(await it.state())).toEqual(said(theirs));
   // The version is untouched, and using it again changes nothing.
   expect(said(await it.state("v"))).toEqual(said(theirs));
-  expect((await useAsMain(it.storage, "v"))._unsafeUnwrap().outcome).toBe(
+  expect((await makeMain(it.storage, "v"))._unsafeUnwrap().outcome).toBe(
     "already",
   );
   await it.write("d", p("a", "One"), p("b", "The version's"), p("n", "Later"));

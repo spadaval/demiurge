@@ -8,7 +8,6 @@ import type { StorageAdapter } from "~/storage/types";
 import {
   openWorldRegistry,
   type WorldRegistry,
-  worldDatabaseName,
 } from "~/storage/world-registry";
 import { createStorageConnection } from "~/workspace/connection";
 import { requestPersistentStorage } from "~/workspace/persistence";
@@ -149,12 +148,7 @@ async function openWorld(root: HTMLElement): Promise<Opened | null> {
       current: { id: world.id, role },
       locks: navigator.locks,
     }),
-    history: await openHistory(
-      worldDatabaseName(world.id),
-      storage,
-      role,
-      world.id,
-    ),
+    history: await openHistory(storage, role, world.id),
     storage,
     reopen,
     keyValue: window.localStorage,
@@ -238,7 +232,7 @@ async function start(root: HTMLElement) {
   const workspace = createWorkspace({
     worldId: opened.worldId,
     connection: createStorageConnection(opened.storage, opened.reopen),
-    tabStore: draftTabs(opened.keyValue, opened.history?.active),
+    tabStore: draftTabs(opened.keyValue, opened.history?.tabs),
     readOnly: environment.role === "reader",
   });
   await workspace.refreshDocuments();

@@ -7,7 +7,7 @@
  * Conversations, requests and agent sessions are never taken away: they are
  * what was said and asked, and the text may still name them.
  */
-import type { ResultAsync } from "neverthrow";
+import { err, ok, type Result, ResultAsync } from "neverthrow";
 import { branchesAnnotationId } from "../app/passages-model";
 import {
   joinRecord,
@@ -18,7 +18,11 @@ import {
 } from "../storage/change-log";
 import { syncedKey } from "../storage/internal";
 import { recordedAs } from "../storage/origin";
-import type { StorageAdapter, StoredTalkRecord } from "../storage/types";
+import type {
+  StorageAdapter,
+  StorageError,
+  StoredTalkRecord,
+} from "../storage/types";
 import { MAIN } from "../storage/versions";
 import { storyFromRecords } from "../story/store";
 import { trashedDocuments } from "../story/trash";
@@ -84,7 +88,7 @@ export const restoreWorld = (
  * Makes Main say what version `id` says now. Main has to be the open one.
  * Its own conversations stay, and it gains the version's.
  */
-export const useAsMain = (
+export const makeMain = (
   storage: StorageAdapter,
   id: string,
   hooks: UndoHooks = {},
@@ -112,6 +116,58 @@ export const useAsMain = (
     },
     hooks,
   );
+
+/** Main and the version agree as of now, so its changes count from here. */
+export const countFromHere = (
+  storage: StorageAdapter,
+  id: string,
+): ResultAsync<void, StorageError> =>
+  storage.sync
+    .place()
+    .andThen(({ last }) => storage.versions.edit(id, { base: last }));
+
+/** More of Main's changes than this are said to be many. */
+export const COUNTED = 100;
+
+/**
+ * How often Main has changed since entry `base`, up to `COUNTED` + 1. What the
+ * app did, switches, and what was only said in a conversation don't count:
+ * using a version as Main replaces none of those.
+ */
+export function mainChangesSince(
+  storage: Pick<StorageAdapter, "history">,
+  base: number,
+): ResultAsync<number, StorageError> {
+  const count = async (): Promise<Result<number, StorageError>> => {
+    let found = 0;
+    let before: number | undefined;
+    while (found <= COUNTED) {
+      const page = await storage.history.changes({
+        version: MAIN,
+        ...(before === undefined ? {} : { before }),
+      });
+      if (page.isErr()) return err(page.error);
+      for (const change of page.value.changes) {
+        if (change.lastSeq <= base) return ok(found);
+        if (change.who === "app") continue;
+        const entries = await storage.history.entries(change.id, MAIN);
+        if (entries.isErr()) return err(entries.error);
+        if (
+          entries.value.some(
+            ({ seq, records }) =>
+              seq > base &&
+              records.some(({ collection }) => undoable(collection)),
+          )
+        )
+          found++;
+      }
+      if (page.value.next === null) break;
+      before = page.value.next;
+    }
+    return ok(Math.min(found, COUNTED + 1));
+  };
+  return new ResultAsync(count());
+}
 
 interface Becoming<Target extends WorldState> {
   readonly label: string;

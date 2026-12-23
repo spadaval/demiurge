@@ -33,7 +33,7 @@ export function generating({
   return generation.isBusy() || talk.running.get().size > 0 || trees.isBusy();
 }
 
-/** Live checks are shared by checkout, departure and automatic checkpoints. */
+/** Live checks are shared by Versions and departure. */
 export function inFlightWork(services: Work): string | null {
   if (services.documentWork.busy())
     return "Finish or stop pending document work";
@@ -55,7 +55,10 @@ export function inFlightWork(services: Work): string | null {
 
 export function preventDeparture(
   services: AppServices,
-  destination: "switching versions" | "leaving this world",
+  destination:
+    | "switching versions"
+    | "changing the whole world"
+    | "leaving this world",
 ): string | null {
   if (generating(services))
     return `Finish or stop generation before ${destination}.`;
@@ -84,7 +87,7 @@ export function preventDeparture(
       (draft) => draft.text || draft.title || draft.renaming,
     )
   )
-    return `Send or clear unsent ${destination === "switching versions" ? "discussion" : "Talk"} drafts before ${destination}.`;
+    return `Send or clear unsent ${destination === "leaving this world" ? "Talk" : "discussion"} drafts before ${destination}.`;
   return null;
 }
 

@@ -360,10 +360,10 @@ export async function applyBookkeeping(
         valid,
         now(),
         () =>
-          services.history?.store
-            ? services.history.store
-                .state()
-                .map((s) => s.catalog.active === original.reviewScope)
+          services.history
+            ? services.bible.storage.sync
+                .place()
+                .map(({ version }) => version === original.reviewScope)
             : okAsync(true),
       );
       await services.bible.refresh();

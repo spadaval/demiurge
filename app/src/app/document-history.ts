@@ -111,6 +111,9 @@ const COMMANDS: Readonly<Record<string, string>> = {
   restoreVersion: "Restored a checkpoint of the world",
   adoptVersion: "Adopted a version of the world",
   restoreActivity: "Restored an earlier state of the world",
+  createVersion: "Started a version of the world",
+  restoreWorld: "Took the world back to an earlier moment",
+  useAsMain: "Used another version as Main",
 };
 
 /**
