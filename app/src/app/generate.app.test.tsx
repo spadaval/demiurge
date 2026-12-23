@@ -401,7 +401,7 @@ test("regenerate replaces the segment; its request can be seen again", async () 
   await click(button("Request", "section[data-ai-segment]"));
   await until(() => query(".request-slip") !== null, "the segment's request");
   expect(query(".request-slip")?.textContent).toContain(
-    "Sending it again replaces that text",
+    "Sending it again writes another version in its place",
   );
   scripts.push(stream("Third try."));
   await click(button("Send", ".request-slip"));
@@ -412,6 +412,101 @@ test("regenerate replaces the segment; its request can be seen again", async () 
     "the third output",
   );
   expect(plates()).toHaveLength(1);
+});
+
+test("each result stays one step away, by a switch in the caption that keeps focus", async () => {
+  await render(withProfile());
+  await caretInP2();
+  const caption = "section[data-ai-segment]";
+  const ready = (text: string) =>
+    until(
+      () =>
+        plateText(plates()[0]) === text &&
+        plates()[0]?.dataset.status === "ready",
+      text,
+    );
+  const named = (label: string) =>
+    query<HTMLButtonElement>(`${caption} button[aria-label="${label}"]`);
+  const shown = () => query(".ai-segment-versions")?.textContent;
+  const press = async (target: HTMLButtonElement | null) => {
+    target?.focus();
+    await click(target);
+  };
+  const focused = () =>
+    document.activeElement?.closest("section[data-ai-segment]") === plates()[0]
+      ? (document.activeElement?.getAttribute("aria-label") ??
+        document.activeElement?.textContent)
+      : null;
+
+  scripts.push(stream("First try."));
+  await click(query(".inline-generate button"));
+  await ready("First try.");
+  // With nothing to go back to, there is no switch.
+  expect(query(".ai-segment-versions")).toBeNull();
+
+  scripts.push(stream("Second try.", { pauseMs: 15 }));
+  await press(button("Regenerate", caption));
+  await until(() => button("Stop", caption) !== null, "Stop");
+  await until(() => focused() === "Stop", "focus on Stop");
+  await ready("Second try.");
+  expect(shown()).toBe("Version 2 of 2");
+  await until(() => focused() === "Regenerate", "focus on Regenerate");
+
+  await press(named("Previous version"));
+  await ready("First try.");
+  expect(shown()).toBe("Version 1 of 2");
+  await until(() => focused() === "Previous version", "focus on Previous");
+  // At the end it stays focused, says so and does nothing.
+  expect(named("Previous version")?.getAttribute("aria-disabled")).toBe("true");
+  await press(named("Previous version"));
+  expect(shown()).toBe("Version 1 of 2");
+
+  // Its undo and redo are the page's own.
+  const editor = workspace.session("doc1")?.editor;
+  await act(async () => editor?.undo());
+  await ready("Second try.");
+  expect(shown()).toBe("Version 2 of 2");
+  await press(named("Previous version"));
+  await ready("First try.");
+
+  scripts.push(stream("Third try."));
+  await click(button("Regenerate", caption));
+  await ready("Third try.");
+  expect(shown()).toBe("Version 3 of 3");
+
+  // Only what is on the page is stored as the document's text.
+  const text = JSON.stringify(await storedContent());
+  expect(text).toContain("Third try.");
+  expect(text).not.toMatch(/First|Second/);
+
+  // Accepted, it is ordinary text, and the notice says where the others are.
+  await click(button("Accept", caption));
+  await until(() => plates().length === 0, "the plate to go");
+  expect(container?.textContent).toContain(
+    "Accepted. The other 2 versions are under Alternatives in Outline & versions.",
+  );
+  await click(button("Outline & versions"));
+  const toggle = [
+    ...(container?.querySelectorAll<HTMLElement>(".passages-toggle") ?? []),
+  ].find((b) => b.textContent?.includes("Alternatives"));
+  if (toggle?.getAttribute("aria-expanded") !== "true")
+    await click(toggle ?? null);
+  await until(() => query(".passages-branch") !== null, "the alternatives");
+  const branch = ".passages-branch";
+  expect(query(branch)?.getAttribute("aria-label")).toBe("AI text");
+  // No version is the writer's original, so none is offered as one.
+  expect(button("Restore original", branch)).toBeNull();
+  expect(
+    [...(container?.querySelectorAll(".passages-version-label") ?? [])].map(
+      (label) => label.textContent,
+    ),
+  ).toEqual(["Version 1", "Version 2", "Version 3"]);
+  await click(button("Switch", ".passages-version[data-active=false]"));
+  await ready("First try.");
+  expect(shown()).toBe("Version 1 of 3");
+  await click(button("Keep active & close", branch));
+  await until(() => query(".ai-segment-versions") === null, "one version");
+  expect(plateText(plates()[0])).toBe("First try.");
 });
 
 test("when the text a request continues from is gone, the slip offers to put it together at the caret", async () => {

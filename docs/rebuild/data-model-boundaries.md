@@ -29,7 +29,7 @@ Rules:
 
 - **Content is only what the author would expect to see in an export.** If deleting the app would make a piece of data meaningless, it isn't content.
 - **Annotations never write to the tree.** They render through Plate's `decorate` (or overlays) and are anchored to stable block IDs. If an anchor goes stale, the annotation is dropped or re-resolved. The prose is never touched. This removes the class of bugs where entity reruns corrupted links.
-- **An AI segment is content plus a pointer.** The tree stores only `{ type: "ai_segment", id, status }` and its children. Prompt, source messages and token probabilities live in the sidecar under `id`. Accepting the segment unwraps the node and archives the sidecar record. That keeps the provenance philosophy without bloating the tree.
+- **An AI segment is content plus a pointer.** The tree stores only `{ type: "ai_segment", id, status }` and its children. Prompt, source messages and token probabilities live in the sidecar under `id`. Accepting the segment unwraps the node and leaves the sidecar record as it is. The record says how the text under that ID came to be, which stays true after accepting, deleting, undoing or regenerating, so none of them change it. Regenerating puts a new segment with its own ID in the same place, and the earlier one becomes a passage alternative.
 
 ## Boundary 2: a restricted content schema
 

@@ -13,6 +13,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { AiSegmentStatus } from "~/content/schema";
 import type { SectionSelection } from "~/context/builder";
@@ -23,6 +24,8 @@ import { ARIA_SHORTCUTS, shortcutLabel } from "~/generate/shortcuts";
 import { describeReadOnly } from "./environment";
 import type { Slip } from "./generation";
 import { useServices, useStore } from "./hooks";
+import { getPassagesController } from "./passages-controller";
+import { branchOfSegment } from "./passages-model";
 
 /**
  * What the writer can do to generate in a document, and why not, if they
@@ -250,23 +253,105 @@ export function SegmentActions({
   status: AiSegmentStatus;
 }) {
   const { generation, workspace } = useServices();
-  const active = useStore(generation.active(documentId));
+  const running = generation.active(documentId);
+  const active = useStore(running);
+  const here = useRef<HTMLSpanElement>(null);
+  const versions = useVersions(documentId, id);
+  /** The page as the action was pressed: the segment it was in may go. */
+  const page = () => here.current?.closest<HTMLElement>(".prose") ?? null;
+
+  const step = async (by: -1 | 1) => {
+    const prose = page();
+    const shown = await generation.showVersion(documentId, id, by);
+    if (shown !== null)
+      await keepFocus(prose, [shown], by < 0 ? "Previous" : "Next");
+  };
+  const regenerate = async () => {
+    const prose = page();
+    let placed: string | null = null;
+    const stopWatching = running.subscribe(() => {
+      const next = running.get()?.segmentId ?? null;
+      if (next === null || next === placed) return;
+      placed = next;
+      void keepFocus(prose, [next], "Stop");
+    });
+    await generation.regenerate(documentId, id);
+    stopWatching();
+    // Without a result this segment is back.
+    await keepFocus(prose, [placed ?? id, id], "Regenerate");
+  };
   return (
-    <SegmentControls
-      disabledReason={
-        workspace.readOnly
-          ? "This tab is read-only."
-          : "Another generation is running in this document."
-      }
-      status={status}
-      // One generation at a time: the others wait for it.
-      disabled={active !== null || workspace.readOnly}
-      onAccept={() => void generation.accept(documentId, id)}
-      onRegenerate={() => void generation.regenerate(documentId, id)}
-      onStop={() => void generation.stop(documentId)}
-      onShowRequest={() => void generation.showSegmentRequest(documentId, id)}
-    />
+    <span ref={here}>
+      <SegmentControls
+        versions={versions && { ...versions, onStep: (by) => void step(by) }}
+        disabledReason={
+          workspace.readOnly
+            ? "This tab is read-only."
+            : "Another generation is running in this document."
+        }
+        status={status}
+        // One generation at a time: the others wait for it.
+        disabled={active !== null || workspace.readOnly}
+        onAccept={() => void generation.accept(documentId, id)}
+        onRegenerate={() => void regenerate()}
+        onStop={() => void generation.stop(documentId)}
+        onShowRequest={() => void generation.showSegmentRequest(documentId, id)}
+      />
+    </span>
   );
+}
+
+/** Which of its versions a segment shows, when it has others. */
+function useVersions(documentId: string, segmentId: string) {
+  const { workspace } = useServices();
+  const session = workspace.session(documentId);
+  const state = session ? getPassagesController(session).state : null;
+  // A string, so that typing anywhere in the document re-renders nothing.
+  const said = useSyncExternalStore(state?.subscribe ?? never, () => {
+    const branch = state && branchOfSegment(state.get().branches, segmentId);
+    if (!branch || branch.versions.length < 2) return "";
+    const at = branch.versions.findIndex(
+      ({ id }) => id === branch.activeVersionId,
+    );
+    return `${at + 1}/${branch.versions.length}`;
+  });
+  if (said === "") return undefined;
+  const [at = 1, count = 1] = said.split("/").map(Number);
+  return { at, count };
+}
+const never = () => () => {};
+
+/**
+ * Each version is a segment of its own, so an action that shows another takes
+ * its button off the page. This focuses the same one on what is there now, the
+ * first of `segmentIds` that is, unless focus has gone somewhere else meanwhile.
+ */
+async function keepFocus(
+  prose: HTMLElement | null,
+  segmentIds: readonly string[],
+  name: string,
+) {
+  const find = () =>
+    segmentIds
+      .flatMap((id) => [
+        ...(prose?.querySelectorAll<HTMLButtonElement>(
+          `[data-ai-segment="${CSS.escape(id)}"] .ai-segment-controls button`,
+        ) ?? []),
+      ])
+      .find((button) =>
+        (button.getAttribute("aria-label") ?? button.textContent)?.startsWith(
+          name,
+        ),
+      );
+  // React draws it a moment after the document changes, or never, if the
+  // segment is already gone again.
+  for (let i = 0; i < 10; i++) {
+    await new Promise((resolve) => setTimeout(resolve, i * 5));
+    const { activeElement } = document;
+    if (activeElement?.isConnected && activeElement !== document.body) return;
+    const button = find();
+    if (button) return button.focus({ preventScroll: true });
+  }
 }
 
 /**
@@ -344,7 +429,7 @@ export function RequestSlip({
       </header>
       <p className="request-slip-where">
         {slip.replaces
-          ? "This made the AI text beside it. Sending it again replaces that text."
+          ? "This made the AI text beside it. Sending it again writes another version in its place."
           : placeGone
             ? "The text this request continues from is no longer in the document."
             : after === null

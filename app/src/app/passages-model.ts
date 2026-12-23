@@ -70,6 +70,8 @@ export type AlternativeSource =
       readonly kind: "rewrite";
       readonly model?: string;
       readonly prompt?: string;
+      /** The stored request that wrote it. */
+      readonly request?: string;
     };
 
 export interface BlockBranchScope {
@@ -168,7 +170,29 @@ export type PassageError =
   | { readonly kind: "empty_target"; readonly reason: string }
   | { readonly kind: "anchor_not_found"; readonly reason: string }
   | { readonly kind: "original_protected"; readonly reason: string }
+  /** A model is writing in the passage, so it can't be swapped or closed. */
+  | { readonly kind: "generating"; readonly reason: string }
   | { readonly kind: "storage"; readonly message: string };
+
+export function describePassageError(error: PassageError): string {
+  switch (error.kind) {
+    case "read_only":
+      return "This document is read-only.";
+    case "unreadable_data":
+      return `Stored passage data could not be read: ${error.reason}`;
+    case "invalid_beat":
+    case "invalid_order":
+    case "empty_target":
+    case "anchor_not_found":
+    case "original_protected":
+    case "generating":
+      return error.reason;
+    case "not_found":
+      return `Could not find ${error.entity} "${error.id}".`;
+    case "storage":
+      return `Could not save passage data: ${error.message}`;
+  }
+}
 
 export const EMPTY_BEATS: BeatsData = {
   version: PASSAGES_SCHEMA_VERSION,
@@ -320,6 +344,26 @@ export function topBlockText(block: TopBlock): string {
       return inlinesText(block.children);
   }
 }
+
+/**
+ * Whether a branch keeps its first text as an Original that can't change. One
+ * a regeneration made doesn't: each of its versions is a result, to be edited
+ * or discarded like the rest.
+ */
+export const hasOriginal = (branch: PassageBranch): boolean =>
+  branch.versions.some((version) => version.isOriginal);
+
+/** The branch whose live text is exactly AI segment `id`. */
+export const branchOfSegment = (
+  branches: readonly PassageBranch[],
+  id: string,
+): Extract<PassageBranch, { kind: "blocks" }> | undefined =>
+  branches.find(
+    (branch): branch is Extract<PassageBranch, { kind: "blocks" }> =>
+      branch.kind === "blocks" &&
+      branch.scope.blockIds.length === 1 &&
+      branch.scope.blockIds[0] === id,
+  );
 
 /** Plain text preview of a branch version. */
 export function versionPlainText(version: BranchVersion): string {
@@ -547,17 +591,21 @@ export function parseTextToInlines(text: string): Inline[] {
   return normalizeInlines(combined);
 }
 
-/** Deep-clones `TopBlock[]` assigning fresh IDs to every block and child block. */
+/**
+ * Deep-clones `TopBlock[]` assigning fresh IDs to every block and child block.
+ * `segmentId` gives an AI segment's, which its request is found by.
+ */
 export function cloneBlocksWithFreshIds(
   blocks: readonly TopBlock[],
   makeId: () => string,
+  segmentId: (old: string) => string = makeId,
 ): TopBlock[] {
   return blocks.map((block): TopBlock => {
     const copy = structuredClone(block);
     if (copy.type === "ai_segment") {
       return {
         ...copy,
-        id: makeId(),
+        id: segmentId(copy.id),
         children: copy.children.map(
           (child): Block => ({
             ...child,
@@ -597,10 +645,16 @@ function parseSource(value: unknown): Result<AlternativeSource, string> {
     if (value.prompt !== undefined && prompt === null) {
       return err("rewrite source prompt must be a string");
     }
+    const request =
+      value.request === undefined ? undefined : asString(value.request);
+    if (request === null) {
+      return err("rewrite source request must be a string");
+    }
     return ok({
       kind: "rewrite",
       ...(model !== undefined && model !== null ? { model } : {}),
       ...(prompt !== undefined && prompt !== null ? { prompt } : {}),
+      ...(request !== undefined ? { request } : {}),
     });
   }
   return err(`unknown alternative source kind "${String(value.kind)}"`);

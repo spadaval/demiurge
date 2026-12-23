@@ -438,7 +438,12 @@ export function WritingTools({
       >
         {history ? "Hide earlier attempts" : "Earlier regenerations"}
       </button>
-      {history?.length === 0 && <small>No regenerated passages yet.</small>}
+      {history?.length === 0 && (
+        <small>
+          None from before. Regenerating now keeps each version with the AI text
+          itself.
+        </small>
+      )}
       {history?.map((blocks) => (
         <article key={blocks.map((b) => b.id).join("/")}>
           <p className="writing-output">

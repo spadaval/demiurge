@@ -1871,7 +1871,7 @@ a {
 
 .ai-segment-label {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
   margin-bottom: 4px;
   font: 600 12px / 1.5 var(--font-apparatus);
@@ -1883,7 +1883,7 @@ a {
 
 .ai-segment-actions {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 14px;
   margin-left: auto;
   white-space: nowrap;
@@ -1892,6 +1892,7 @@ a {
 /* The segment's actions: one-click text actions in ink, as in the gloss. */
 .ai-segment-controls {
   display: inline-flex;
+  align-items: center;
   gap: 14px;
 }
 
@@ -1906,7 +1907,7 @@ a {
   cursor: pointer;
 }
 
-.ai-segment-controls button::after {
+.ai-segment-controls > button::after {
   content: " ›";
   color: var(--ink-3);
 }
@@ -1917,10 +1918,45 @@ a {
   text-underline-offset: 3px;
 }
 
-/* Waiting for another generation, or read-only. */
-.ai-segment-controls button:disabled {
+/* Waiting for another generation, or read-only; or no version further on. */
+.ai-segment-controls button:is(:disabled, [aria-disabled="true"]) {
   color: var(--ink-3);
   cursor: default;
+}
+
+/* Earlier results of the same place, one step away. */
+.ai-segment-versions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-segment-versions button {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+@media (max-width: 860px), (any-pointer: coarse) {
+  .ai-segment-controls {
+    flex-wrap: wrap;
+    column-gap: 14px;
+    row-gap: 0;
+  }
+
+  .ai-segment-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* The arrow lines up with the text; its target reaches past it. */
+  .ai-segment-versions {
+    margin-left: -14px;
+  }
 }
 
 .ai-segment[data-status="generating"] .ai-segment-source {

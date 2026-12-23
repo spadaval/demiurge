@@ -605,6 +605,7 @@ export async function applyWriting(
               draft.fingerprint,
           text: draft.text,
           label: draft.job,
+          request: draft.record.id,
           ...(draft.model ? { model: draft.model } : {}),
         });
         updateWriting(slot, {
@@ -666,7 +667,6 @@ export async function applyWriting(
           logprobs: null,
           startedAt: draft.started,
           finishedAt: draft.finished,
-          replaces: null,
         },
         Date.now(),
       );

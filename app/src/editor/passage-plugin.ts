@@ -32,6 +32,11 @@ export type PassageTransition =
       readonly afterLabel?: string;
       readonly beforeScope: unknown;
       readonly afterScope: unknown;
+    }
+  /** A regeneration's result came or went, and its alternatives with it. */
+  | {
+      readonly kind: "result";
+      readonly replay: (direction: "undo" | "redo") => void;
     };
 
 /** The two sides of an Enter or Backspace, in document order. */
@@ -39,7 +44,9 @@ export type Paragraph = { readonly id: string; readonly text: string };
 export type BoundaryChange =
   | { kind: "split"; whole: Paragraph; left: Paragraph; right: Paragraph }
   | { kind: "merge"; whole: Paragraph; left: Paragraph; right: Paragraph }
-  | { kind: "remove_empty"; blockId: string };
+  | { kind: "remove_empty"; blockId: string }
+  /** A block left its container (accepting AI text) and stands before it. */
+  | { kind: "lift"; blockId: string; container: string };
 
 /** Opaque scope state, resolved by the controller even if its read is held. */
 export type PassageScopeSnapshot = object;
@@ -278,15 +285,20 @@ export const PassagePlugin = createSlatePlugin({
       ) {
         const parentIndex = operation.path[0];
         const destIndex = operation.newPath[0];
-        let parentId: string | null = null;
-        if (parentIndex !== undefined && hooks.hasAnchors()) {
-          parentId = topBlockId(editor, parentIndex);
-        }
+        const parentId =
+          parentIndex === undefined ? null : topBlockId(editor, parentIndex);
         lastRemoved = null;
         apply(operation);
-        if (destIndex !== undefined && hooks.hasAnchors()) {
-          const liftedId = topBlockId(editor, destIndex);
-          if (liftedId !== null) hooks.inheritAnchor(liftedId, parentId);
+        const liftedId =
+          destIndex === undefined ? null : topBlockId(editor, destIndex);
+        if (liftedId !== null) {
+          if (hooks.hasAnchors()) hooks.inheritAnchor(liftedId, parentId);
+          if (parentId !== null)
+            hooks.onBoundary?.({
+              kind: "lift",
+              blockId: liftedId,
+              container: parentId,
+            });
         }
         return;
       }
