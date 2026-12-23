@@ -297,7 +297,7 @@ export function chronology(
 }
 
 export type SceneMove = {
-  readonly command: Extract<StoryCommand, { type: "moveScene" }>;
+  readonly command: Extract<StoryCommand, { type: "arrangeManuscript" }>;
   /** What it does, in the past tense. */
   readonly done: string;
 };
@@ -310,7 +310,7 @@ const sceneMove = (
   done: string,
 ): SceneMove | null => {
   const command = commands?.[0];
-  return command?.type === "moveScene" ? { command, done } : null;
+  return command?.type === "arrangeManuscript" ? { command, done } : null;
 };
 
 /**
@@ -346,12 +346,12 @@ export function stepScene(
     "",
   );
   if (!move) return null;
-  const { bookId, chapterId, index } = move.command;
+  const to = move.command.to.scenes.find((s) => s.id === id);
   const crosses =
-    (chapterId ?? undefined) !== scene.chapterId ||
-    (bookId ?? undefined) !== scene.bookId;
-  const chapter = story.chapters.find((c) => c.id === chapterId);
-  const passed = story.scenes[index];
+    (to?.chapterId ?? undefined) !== scene.chapterId ||
+    (to?.bookId ?? undefined) !== scene.bookId;
+  const chapter = story.chapters.find((c) => c.id === to?.chapterId);
+  const passed = story.scenes[story.scenes.indexOf(scene) + by];
   const where = crosses
     ? `into ${chapter ? chapter.title.trim() || "an untitled chapter" : "no chapter"}`
     : `${by === 1 ? "after" : "before"} ${passed ? sceneName(passed) : "the scenes around it"}`;

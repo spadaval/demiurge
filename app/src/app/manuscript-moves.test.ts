@@ -1,9 +1,17 @@
 import { expect, test } from "bun:test";
+import {
+  type ManuscriptNode,
+  manuscriptTree,
+  withoutScenes,
+  withTree,
+} from "~/story/arrangement";
 import { applyStoryCommands, type StoryCommand } from "~/story/commands";
 import { containerProblem, siblingsInOrder } from "~/story/containers";
 import { newStory, type Story } from "~/story/story";
+import { activeStory, canonicalStory } from "~/story/trash";
 import {
   addContainer,
+  type Direction,
   placeContainer,
   placeScene,
   step,
@@ -216,4 +224,241 @@ test("new chapters and books go to the end, or directly after another", () => {
   expect(add(book("N"), { after: "One" })).toBe(
     "One[I(a b) II() III(c)] N[] Two[V(d) e] Three[]",
   );
+});
+
+test("a scene leaving a chapter goes above its heading, and on to the top", () => {
+  let story = build("a X(b) c");
+  for (const outline of ["a b X() c", "b a X() c"]) {
+    story = run(story, step(story, scene("b"), "up"));
+    expect(show(story)).toBe(outline);
+  }
+  expect(step(story, scene("b"), "up")).toBeNull();
+  for (const outline of ["a b X() c", "a X(b) c", "a X() b c", "a X() c b"]) {
+    story = run(story, step(story, scene("b"), "down"));
+    expect(show(story)).toBe(outline);
+  }
+  expect(step(story, scene("b"), "down")).toBeNull();
+  // The headings of a book emptied with it are left behind too.
+  story = build("a One[X(b)] c");
+  expect(show(run(story, step(story, scene("b"), "up")))).toBe(
+    "a b One[X()] c",
+  );
+});
+
+test("a move is refused on a manuscript other than the one it was planned on", () => {
+  const story = build("a X(b) c");
+  const planned = step(story, scene("b"), "up") ?? [];
+  const meanwhile = run(story, step(story, scene("c"), "up"));
+  expect(applyStoryCommands(meanwhile, planned).isErr()).toBe(true);
+});
+
+/** The same numbers for a seed on every run (mulberry32). */
+function random(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A story of random shape, and the units in it. Odd seeds trash some scenes. */
+function randomStory(seed: number) {
+  const next = random(seed);
+  const upTo = (n: number) => Math.floor(next() * n);
+  const units: Unit[] = [];
+  const made = (
+    kind: Unit["kind"],
+    children: () => ManuscriptNode[] = () => [],
+  ): ManuscriptNode => {
+    const unit = { kind, id: `${kind[0]}${units.length}` };
+    units.push(unit);
+    return { ...unit, children: children() };
+  };
+  const several = (n: number, one: () => ManuscriptNode) =>
+    Array.from({ length: upTo(n) }, one);
+  const newScene = () => made("scene");
+  const newChapter = () => made("chapter", () => several(4, newScene));
+  const tree = several(6, () => {
+    const which = next();
+    if (which < 0.35) return newScene();
+    if (which < 0.65) return newChapter();
+    return made("book", () =>
+      several(4, () => (next() < 0.35 ? newScene() : newChapter())),
+    );
+  });
+  const loose = run(
+    newStory(""),
+    units.map(
+      ({ kind, id }): StoryCommand =>
+        kind === "scene"
+          ? { type: "addScene", id, title: id, summary: "" }
+          : kind === "book"
+            ? { type: "addBook", id, title: id }
+            : { type: "addChapter", id, title: id, bookId: null },
+    ),
+  );
+  const story = withTree(loose, tree);
+  if (!story) throw Error(`No story for seed ${seed}`);
+  const trashed = units.filter(
+    ({ kind }) => kind === "scene" && seed % 2 === 1 && next() < 0.4,
+  );
+  return {
+    story: run(
+      story,
+      trashed.map(({ id }) => ({ type: "removeScene", id })),
+    ),
+    units: units.filter((unit) => !trashed.includes(unit)),
+  };
+}
+
+/** The order the writer sees; checked to be the stored one without Trash. */
+function seen(story: Story): string {
+  const active = activeStory(story);
+  const text = show(active);
+  expect(JSON.stringify(manuscriptTree(active))).toBe(
+    JSON.stringify(
+      withoutScenes(
+        manuscriptTree(story),
+        new Set(active.scenes.map((s) => s.id)),
+      ),
+    ),
+  );
+  return text;
+}
+
+/** Scenes, headings and their ends in reading order; a book's own scene too. */
+const tokens = (text: string) => text.match(/\w+[[(]?|[\])]/g) ?? [];
+
+test("over random manuscripts, half with scenes in Trash, a key held down reaches the end and loses nothing", () => {
+  for (let seed = 0; seed < 80; seed++) {
+    const { story, units } = randomStory(seed);
+    const ids = story.scenes.map((s) => s.id).sort();
+    for (const unit of units)
+      for (const direction of ["up", "down"] as Direction[]) {
+        const where = `seed ${seed}, ${unit.id} ${direction}, ${seen(story)}`;
+        const name = (text: string) =>
+          tokens(text).findIndex((t) => t.replace(/[[(]$/, "") === unit.id);
+        let now = story;
+        let steps = 0;
+        for (;;) {
+          // The sidebar plans on what it shows; that must not matter.
+          const planned = step(activeStory(now), unit, direction);
+          if (planned === null) break;
+          expect(planned.length, where).toBe(1);
+          const [command] = planned;
+          if (command?.type !== "arrangeManuscript") throw Error(where);
+          const before = seen(now);
+          const next = run(now, planned);
+          const after = seen(next);
+          // Planned is stored, canonically and as shown.
+          expect(
+            next.scenes.map((s) => s.id),
+            where,
+          ).toEqual(command.to.scenes.map((s) => s.id));
+          expect(next.scenes.map((s) => s.id).sort(), where).toEqual(ids);
+          expect(containerProblem(next), where).toBeUndefined();
+          expect(next.trash, where).toEqual(story.trash);
+          // Always onward, so no state can come round again.
+          if (direction === "down")
+            expect(name(after), where).toBeGreaterThan(name(before));
+          else expect(name(after), where).toBeLessThan(name(before));
+          // And back, unless the loose run it left had nothing else in it.
+          const back = step(next, unit, direction === "up" ? "down" : "up");
+          const returned = back === null ? null : seen(run(next, back));
+          if (returned !== before)
+            expect(leftNothing(now, unit), where).toBe(true);
+          now = next;
+          if (++steps > 100) throw Error(`Never ends: ${where}`);
+        }
+        expect(atEnd(now, unit, direction), `${where} → ${seen(now)}`).toBe(
+          true,
+        );
+      }
+  }
+});
+
+/** Whether a scene stands alone between headings, so its place goes with it. */
+function leftNothing(story: Story, unit: Unit): boolean {
+  if (unit.kind !== "scene") return false;
+  const active = activeStory(story);
+  const at = active.scenes.find((s) => s.id === unit.id);
+  if (!at || at.chapterId !== undefined) return false;
+  const list = siblingsInOrder(active, at.bookId);
+  const i = list.findIndex((s) => s.id === unit.id);
+  return list[i - 1]?.kind !== "scene" && list[i + 1]?.kind !== "scene";
+}
+
+/** No place is left that way: nothing beyond it but what holds it. */
+function atEnd(story: Story, unit: Unit, direction: Direction): boolean {
+  const active = activeStory(canonicalStory(story));
+  const edge = direction === "up" ? 0 : -1;
+  const isEdge = (list: readonly { id: string }[], id: string | undefined) =>
+    list.at(edge)?.id === id;
+  if (unit.kind === "book") return isEdge(siblingsInOrder(active), unit.id);
+  if (unit.kind === "chapter") {
+    const bookId = active.chapters.find((c) => c.id === unit.id)?.bookId;
+    return (
+      isEdge(siblingsInOrder(active, bookId), unit.id) &&
+      (bookId === undefined ||
+        isEdge(
+          siblingsInOrder(active).filter((u) => u.kind === "book"),
+          bookId,
+        ))
+    );
+  }
+  const beyond = tokens(show(active)).filter((t) => !/^[\])]$/.test(t));
+  const at = beyond.indexOf(unit.id);
+  // Only headings that hold it can come before it, and nothing after it.
+  return direction === "down"
+    ? at === beyond.length - 1
+    : beyond.slice(0, at).every((t) => /[[(]$/.test(t)) &&
+        active.scenes[0]?.id === unit.id;
+}
+
+test("over random manuscripts, a drop puts a unit where the line shows or refuses", () => {
+  for (let seed = 0; seed < 80; seed++) {
+    const { story, units } = randomStory(seed);
+    for (const unit of units)
+      for (const target of units)
+        for (const drop of ["before", "after"] as const) {
+          const planned =
+            unit.kind === "scene"
+              ? target.kind === "scene"
+                ? placeScene(story, unit.id, { beside: target.id, drop })
+                : null
+              : placeContainer(
+                  story,
+                  { ...unit, kind: unit.kind },
+                  target,
+                  drop,
+                );
+          if (planned === null) continue;
+          const next = run(story, planned);
+          const text = seen(next);
+          const parent = (id: string) =>
+            [undefined, ...activeStory(next).books.map((b) => b.id)]
+              .map((b) => siblingsInOrder(activeStory(next), b))
+              .concat([
+                ...activeStory(next).chapters.map((c) =>
+                  activeStory(next)
+                    .scenes.filter((s) => s.chapterId === c.id)
+                    .map((s) => ({
+                      kind: "scene" as const,
+                      id: s.id,
+                      position: 0,
+                      order: 0,
+                      empty: false,
+                    })),
+                ),
+              ])
+              .find((list) => list.some((u) => u.id === id)) ?? [];
+          const list = parent(target.id).map((u) => u.id);
+          expect(
+            list[list.indexOf(target.id) + (drop === "after" ? 1 : -1)],
+            `seed ${seed}: ${unit.id} ${drop} ${target.id} → ${text}`,
+          ).toBe(unit.id);
+        }
+  }
 });

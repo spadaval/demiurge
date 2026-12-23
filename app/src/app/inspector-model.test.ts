@@ -60,12 +60,11 @@ test("a scene moved beside another takes its chapter, and one already there stay
   const [first, second] = story.scenes;
   const last = story.scenes.at(-1);
   if (!first || !second || !last) throw new Error("no scenes");
-  expect(
-    moveSceneBeside(story, first.id, last.id, true)?.command,
-  ).toMatchObject({
+  const command = moveSceneBeside(story, first.id, last.id, true)?.command;
+  expect(command?.to.scenes.at(-1)).toEqual({
     id: first.id,
-    bookId: last.bookId,
-    chapterId: last.chapterId,
+    bookId: last.bookId ?? null,
+    chapterId: last.chapterId ?? null,
   });
   expect(moveSceneBeside(story, first.id, first.id, true)).toBeNull();
 });
