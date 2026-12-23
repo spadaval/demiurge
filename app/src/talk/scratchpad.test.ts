@@ -506,13 +506,18 @@ test("Versions restores the saved excerpt and its history alongside earlier Scra
     })
   )._unsafeUnwrap();
   (await env.service().send(spec.id, "Later version question"))._unsafeUnwrap();
+  const later = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+  expect(later.messages).toHaveLength(4);
   const second = (await repo.checkpoint())._unsafeUnwrap();
-  (
+  const restored = (
     await repo.checkout({
       ...second,
       action: { kind: "restore", oid: original },
     })
   )._unsafeUnwrap();
+  // Opening it records the answers its session holds, and the later one is no
+  // part of the topic this version has.
+  (await env.service().load(spec.id))._unsafeUnwrap();
   const log = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
   expect(log.topic.scope).toEqual(scope);
   expect(log.messages).toHaveLength(2);
@@ -525,6 +530,30 @@ test("Versions restores the saved excerpt and its history alongside earlier Scra
     await env.service().send(spec.id, "Continue restored excerpt")
   )._unsafeUnwrap();
   expect(env.requests.at(-1)).not.toContain("OUTSIDE");
+  expect(env.requests.at(-1)).not.toContain("Later version question");
+  expect(env.requests.at(-1)).toContain(spec.message);
+  const continued = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+  expect(continued.messages.map(({ body }) => body).slice(2)).toEqual([
+    "Continue restored excerpt",
+    expect.any(String),
+  ]);
+  expect(continued.topic.session).not.toBe(later.topic.session);
+
+  // The later version still has its own turns, and its session goes on.
+  const third = (await repo.checkpoint())._unsafeUnwrap();
+  expect(draft(third.catalog).head).not.toBe(draft(restored.catalog).head);
+  (
+    await repo.checkout({
+      ...third,
+      action: { kind: "restore", oid: draft(second.catalog).head },
+    })
+  )._unsafeUnwrap();
+  (await env.service().send(spec.id, "Back to the later one"))._unsafeUnwrap();
+  expect(env.requests.at(-1)).toContain("Later version question");
+  expect(env.requests.at(-1)).not.toContain("Continue restored excerpt");
+  const back = (await loadTopic(env.storage, spec.id))._unsafeUnwrap();
+  expect(back.topic.session).toBe(later.topic.session);
+  expect(back.messages).toHaveLength(6);
   env.storage.close();
   store.close();
 });

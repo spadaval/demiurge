@@ -1,5 +1,16 @@
 import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import {
+  APP_ORIGIN,
+  annotationDocument,
+  type ChangeOrigin,
+  diffRecord,
+  isLinked,
+  type LinkChange,
+  type LoggedCollectionName,
+  type RecordChange,
+  stateOf,
+} from "./change-log";
+import {
   batchContext,
   type FailureContext,
   failure,
@@ -7,11 +18,14 @@ import {
   restoreContext,
   snapshotInfo,
   syncedKey,
+  touchedBy,
 } from "./internal";
+import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
 import type {
   AgentRecordCollection,
   AnnotationCollection,
   AnnotationRecord,
+  BatchWrite,
   Collection,
   NewSnapshot,
   Snapshot,
@@ -100,15 +114,82 @@ export function createMemoryStorage(): StorageAdapter {
     tombstonesOf(collection).set(key, deletedAt);
   };
 
+  const history = createMemoryHistory();
+  /**
+   * Runs `write`, which saves or deletes `touched`, and records what it
+   * changed. If either throws, both are undone.
+   */
+  function recorded<T>(
+    touched: ReadonlyMap<SyncedCollectionName, ReadonlySet<string>>,
+    origin: ChangeOrigin = APP_ORIGIN,
+    write: () => T,
+  ): T {
+    const at = Date.now();
+    const before = [...touched].flatMap(([collection, keys]) =>
+      [...keys].map((key) => ({
+        collection,
+        key,
+        record: maps[collection].get(key),
+        deletedAt: tombstonesOf(collection).get(key),
+      })),
+    );
+    const heldSnapshots = new Map(snapshotRecords);
+    const heldSnapshotId = nextSnapshotId;
+    try {
+      const result = write();
+      const records: RecordChange[] = [];
+      const links: LinkChange[] = [];
+      const documents = new Map<string, string | undefined>();
+      for (const { collection, key, record } of before) {
+        const now = maps[collection].get(key);
+        if (isLinked(collection, key)) {
+          if (now) links.push({ collection, key });
+          else if (record) links.push({ collection, key, deleted: true });
+          continue;
+        }
+        // `isLinked` is true of every request, so this is a logged collection.
+        const name = collection as LoggedCollectionName;
+        const change = diffRecord(name, key, record, now);
+        if (change) records.push(change);
+        if (name === "annotations")
+          documents.set(key, annotationDocument(record, now));
+      }
+      if (records.length > 0 || links.length > 0)
+        history.add(
+          { kind: "edit", at, version: MEMORY_VERSION, records, links },
+          origin,
+          (annotation) => documents.get(annotation),
+        );
+      return result;
+    } catch (cause) {
+      for (const { collection, key, record, deletedAt } of before) {
+        const map: Map<string, unknown> = maps[collection];
+        if (record === undefined) map.delete(key);
+        else map.set(key, record);
+        if (deletedAt === undefined) tombstonesOf(collection).delete(key);
+        else tombstonesOf(collection).set(key, deletedAt);
+      }
+      snapshotRecords.clear();
+      for (const [id, snapshot] of heldSnapshots)
+        snapshotRecords.set(id, snapshot);
+      nextSnapshotId = heldSnapshotId;
+      throw cause;
+    }
+  }
+
   function keyed<T>(
     collection: SyncedCollectionName,
     keyOf: (record: T) => string,
     records = new Map<string, T>(),
   ): Collection<T> {
     return {
-      save: (record) =>
+      save: (record, origin) =>
         run({ operation: "save", collection, id: keyOf(record) }, () => {
-          put(collection, records, keyOf(record), structuredClone(record));
+          const key = keyOf(record);
+          const copy = structuredClone(record);
+          recorded(new Map([[collection, new Set([key])]]), origin, () =>
+            put(collection, records, key, copy),
+          );
         }),
       load: (key) =>
         run({ operation: "load", collection, id: key }, () =>
@@ -122,9 +203,11 @@ export function createMemoryStorage(): StorageAdapter {
         run({ operation: "list", collection }, () =>
           structuredClone(sorted(records)),
         ),
-      delete: (key) =>
+      delete: (key, origin) =>
         run({ operation: "delete", collection, id: key }, () => {
-          remove(collection, records, key, Date.now());
+          recorded(new Map([[collection, new Set([key])]]), origin, () =>
+            remove(collection, records, key, Date.now()),
+          );
         }),
       listTombstones: () =>
         run({ operation: "list", collection }, () =>
@@ -253,6 +336,9 @@ export function createMemoryStorage(): StorageAdapter {
       ),
   };
 
+  const read = <T>(work: () => T) =>
+    run({ operation: "list" }, () => structuredClone(work()));
+
   return {
     documents: keyed("documents", (record) => record.id, documentRecords),
     worldEntries: keyed(
@@ -287,14 +373,14 @@ export function createMemoryStorage(): StorageAdapter {
           worldEntries: sorted(worldEntryRecords),
         }),
       ),
-    batch: (writes) =>
+    batch: (writes, origin) =>
       run(batchContext(writes), () => {
         // Copy every value before changing anything, so a value that can't
         // be stored fails the batch with nothing written.
         const copies = structuredClone(writes);
         const saved: SnapshotInfo[] = [];
         const now = Date.now();
-        for (const write of copies) {
+        const apply = (write: BatchWrite) => {
           switch (write.kind) {
             case "saveDocument":
               put("documents", documentRecords, write.record.id, write.record);
@@ -334,7 +420,8 @@ export function createMemoryStorage(): StorageAdapter {
               remove("treeRecords", treeRecordMap, write.id, now);
               break;
           }
-        }
+        };
+        recorded(touchedBy(copies), origin, () => copies.forEach(apply));
         return saved;
       }),
     dump: () =>
@@ -353,7 +440,7 @@ export function createMemoryStorage(): StorageAdapter {
           treeRecords: sorted(treeRecordMap),
         } satisfies WorldRecords),
       ),
-    restore: (records, options = {}) => {
+    restore: (records, options = {}, origin = APP_ORIGIN) => {
       const holding = (): CollectionName | undefined => {
         const size = (name: CollectionName) =>
           name === "snapshots" ? snapshotRecords.size : maps[name].size;
@@ -394,7 +481,36 @@ export function createMemoryStorage(): StorageAdapter {
           snapshotRecords.set(snapshot.id, snapshot);
           nextSnapshotId = Math.max(nextSnapshotId, snapshot.id + 1);
         }
+        const newest = Math.max(...copy.snapshots.map(({ id }) => id));
+        history.add(
+          {
+            kind: "start",
+            reason: "file",
+            mark: {
+              head: null,
+              exact: false,
+              snapshot: copy.snapshots.length > 0 ? newest : null,
+            },
+            at: now,
+            version: MEMORY_VERSION,
+            records: [],
+            links: [],
+          },
+          origin,
+          () => undefined,
+          stateOf(copy),
+        );
       });
+    },
+    history: {
+      changes: (query = {}) => read(() => history.changes(query)),
+      entries: (change, version) =>
+        read(() => history.entries(change, version)),
+      log: (options) => read(() => history.log(options)),
+      starts: () => read(() => history.starts()),
+      worldAt: (options = {}) => read(() => history.worldAt(options)),
+      recordAt: (entry, collection, key) =>
+        read(() => history.recordAt(entry, collection, key)),
     },
     close: () => {
       closed = true;

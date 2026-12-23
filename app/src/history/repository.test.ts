@@ -198,7 +198,10 @@ test("a stale view, changed Main or failed transaction never overwrites prose", 
   };
   expect(
     (
-      await store.publish(changed, changed.catalog, new Map(), "failed", broken)
+      await store.publish(changed, changed.catalog, new Map(), "failed", {
+        kind: "restore",
+        records: broken,
+      })
     ).isErr(),
   ).toBe(true);
   expect((await storage.dump())._unsafeUnwrap()).toEqual(records);

@@ -55,9 +55,12 @@ import {
   createAgentRunner,
   type RunOptions,
   type RunOutcome,
+  runOrigin,
 } from "../agent/runner";
 import { mergeSampler } from "../llm/client";
 import type { ChatMessage, Fetch, Sampler } from "../llm/types";
+import type { ChangeOrigin } from "../storage/change-log";
+import { recordedAs, rootStorage } from "../storage/origin";
 import type { StorageAdapter, StorageError } from "../storage/types";
 import { parseRef } from "../story/refs";
 import { loadStory, type StoryStoreError } from "../story/store";
@@ -72,7 +75,6 @@ import {
   messageRecordId,
   saveTalk,
   TALK_RECORD_VERSION,
-  type TalkAuthor,
   type TalkMessage,
   type TalkRecordError,
   type Topic,
@@ -171,6 +173,21 @@ function wrongConversation(): TalkError {
     message:
       "The saved conversation belongs to a different subject or excerpt. Start a separate discussion.",
   };
+}
+
+/**
+ * True when `session` went on after the point `topic` is at: Versions brought
+ * back an earlier topic, while agent sessions stay as they are
+ * (docs/rebuild/history.md). Its later turns are no part of this topic. A
+ * turn saves its question with the topic before it runs, so a run whose
+ * question the topic lacks can only come from there.
+ */
+function outgrown(topic: Topic, session: AgentSession): boolean {
+  const question = session.runs.at(-1)?.messageId;
+  return (
+    question !== undefined &&
+    question > messageRecordId(topic.id, topic.messages)
+  );
 }
 
 function providerHistory(session: AgentSession | null) {
@@ -389,8 +406,8 @@ export function createTalk(options: TalkOptions): Talk {
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => crypto.randomUUID());
   const defaults = options.defaults ?? memoryDefaults();
-  const running = adapterRuns.get(storage) ?? new Set<string>();
-  adapterRuns.set(storage, running);
+  const running = adapterRuns.get(rootStorage(storage)) ?? new Set<string>();
+  adapterRuns.set(rootStorage(storage), running);
 
   /** Runs `work` unless a turn of `id` is running. */
   function exclusive<T>(
@@ -433,6 +450,7 @@ export function createTalk(options: TalkOptions): Talk {
     if (!session) return ok({ stop: null });
     if (scratchpadScopeMismatch(topic.scope, session.scope))
       return err(wrongConversation());
+    if (outgrown(topic, session)) return ok({ stop: null });
     const state: SessionState = { stop: null };
     if (topic.scope.kind === "scratchpad")
       state.scratchpad = {
@@ -455,8 +473,9 @@ export function createTalk(options: TalkOptions): Talk {
   }
 
   const queues =
-    adapterQueues.get(storage) ?? new Map<string, Promise<unknown>>();
-  adapterQueues.set(storage, queues);
+    adapterQueues.get(rootStorage(storage)) ??
+    new Map<string, Promise<unknown>>();
+  adapterQueues.set(rootStorage(storage), queues);
 
   /**
    * Runs `work` after every earlier write of topic `id` has finished, so two
@@ -487,6 +506,8 @@ export function createTalk(options: TalkOptions): Talk {
     change: (
       stored: Topic | null,
     ) => Result<{ topic: Topic; messages: TalkMessage[] } | null, TalkError>,
+    /** Who changes it; the writer unless said. */
+    by: ChangeOrigin = { who: "writer" },
   ): Promise<Result<Topic | null, TalkError>> {
     return serial(id, async () => {
       const stored = await loadTopicRecord(storage, id);
@@ -495,7 +516,19 @@ export function createTalk(options: TalkOptions): Talk {
       if (changed.isErr()) return err(changed.error);
       if (changed.value === null) return ok(stored.value);
       const { topic, messages } = changed.value;
-      const saved = await saveTalk(storage, topic, messages);
+      const { session } = topic;
+      const saved = await saveTalk(
+        recordedAs(storage, {
+          ...by,
+          why: {
+            topic: id,
+            ...(session === null ? {} : { session }),
+            ...by.why,
+          },
+        }),
+        topic,
+        messages,
+      );
       return saved.isErr() ? err(saved.error) : ok(topic);
     });
   }
@@ -555,7 +588,11 @@ export function createTalk(options: TalkOptions): Talk {
     }
     const stored = await loadTopicRecord(storage, topicId);
     if (stored.isErr()) return err(stored.error);
-    if (stored.value === null || stored.value.answered >= run) {
+    if (
+      stored.value === null ||
+      stored.value.answered >= run ||
+      outgrown(stored.value, session)
+    ) {
       return ok(undefined);
     }
     // A partially restored topic must not absorb a reply from a different excerpt.
@@ -588,31 +625,36 @@ export function createTalk(options: TalkOptions): Talk {
       trace: steps.value.map((step) => stepRecordId(session.id, step.index)),
     };
     const at = now();
-    const done = await commit(topicId, (topic) => {
-      // Recorded meanwhile, by another command.
-      if (topic === null || topic.answered >= run) return ok(null);
-      if (scratchpadScopeMismatch(topic.scope, session.scope))
-        return err(wrongConversation());
-      const index = topic.messages + 1;
-      const message: TalkMessage = {
-        version: TALK_RECORD_VERSION,
-        id: messageRecordId(topicId, index),
-        topic: topicId,
-        index,
-        author,
-        body: runText(steps.value),
-        ...(session.runs.at(-1)?.endedByRemoval
-          ? { endedByRemoval: true }
-          : {}),
-        calls: steps.value.flatMap((step) => step.calls.map(turnCall)),
-        createdAt: at,
-      };
-      const { pending: _pending, ...answered } = topic;
-      return ok({
-        topic: { ...answered, messages: index, answered: run, updatedAt: at },
-        messages: [message],
-      });
-    });
+    const done = await commit(
+      topicId,
+      (topic) => {
+        // Recorded meanwhile, by another command.
+        if (topic === null || topic.answered >= run) return ok(null);
+        if (scratchpadScopeMismatch(topic.scope, session.scope))
+          return err(wrongConversation());
+        const index = topic.messages + 1;
+        const message: TalkMessage = {
+          version: TALK_RECORD_VERSION,
+          id: messageRecordId(topicId, index),
+          topic: topicId,
+          index,
+          author,
+          body: runText(steps.value),
+          ...(session.runs.at(-1)?.endedByRemoval
+            ? { endedByRemoval: true }
+            : {}),
+          calls: steps.value.flatMap((step) => step.calls.map(turnCall)),
+          createdAt: at,
+        };
+        const { pending: _pending, ...answered } = topic;
+        return ok({
+          topic: { ...answered, messages: index, answered: run, updatedAt: at },
+          messages: [message],
+        });
+        // The answer is part of the run that gave it.
+      },
+      runOrigin(sessionId, run),
+    );
     return done.map(() => undefined);
   }
 
@@ -925,6 +967,54 @@ export function createTalk(options: TalkOptions): Talk {
     return ok(undefined);
   }
 
+  /**
+   * Topic `id`, with a session it can go on in. One whose session went on in
+   * another version gets a session of its own, which takes up the topic's
+   * messages. The other is left as it is, with that version's turns.
+   */
+  async function rejoin(id: string): Promise<Result<Topic, TalkError>> {
+    const log = await loadTopic(storage, id);
+    if (log.isErr()) return err(log.error);
+    const { topic, messages } = log.value;
+    if (topic.session === null) return ok(topic);
+    const loaded = await loadSession(topic.session);
+    if (loaded.isErr()) return err(loaded.error);
+    const old = loaded.value;
+    if (old === null || !outgrown(topic, old)) return ok(topic);
+    const model = modelNow();
+    if (model.isErr()) return err(model.error);
+    const { pending } = topic;
+    const started = await runner(model.value).start({
+      id: `${topicSessionId(id)}-${newId()}`,
+      role: old.role,
+      scope: old.scope,
+      systemPrompt: old.systemPrompt,
+      ...(old.model === undefined ? {} : { model: old.model }),
+      ...(old.sampler === undefined ? {} : { sampler: old.sampler }),
+      // A question still waiting for its answer is sent again as a turn.
+      history: history(messages.filter(({ id }) => id !== pending?.messageId)),
+    });
+    if (started.isErr()) return err(started.error);
+    const next: Topic = {
+      ...topic,
+      session: started.value.id,
+      answered: 0,
+      ...(pending ? { pending: { ...pending, run: 1 } } : {}),
+    };
+    const saved = await commit(
+      id,
+      (stored) =>
+        stored?.session === topic.session && stored.messages === topic.messages
+          ? ok({ topic: next, messages: [] })
+          : err({
+              kind: "invalid_scope",
+              message: "This discussion changed. Open it again and retry.",
+            }),
+      { who: "app", label: "rejoinTopic" },
+    );
+    return saved.isErr() ? err(saved.error) : ok(next);
+  }
+
   /** Identity and run position, rather than text equality, decide what remains to do. */
   async function recover(
     id: string,
@@ -938,9 +1028,8 @@ export function createTalk(options: TalkOptions): Talk {
     // Attaching a finished answer is entirely local, including when no provider is configured.
     const reconciled = await reconcile(topic, model);
     if (reconciled.isErr()) return err(reconciled.error);
-    const current = await loadTopicRecord(storage, id);
+    const current = await rejoin(id);
     if (current.isErr()) return err(current.error);
-    if (!current.value) return err({ kind: "no_topic", id });
     const loaded = await loadSession(
       current.value.session ?? topicSessionId(id),
     );
@@ -1183,10 +1272,9 @@ export function createTalk(options: TalkOptions): Talk {
         // An answer a failed save left out goes in before the next message.
         const reconciled = await reconcile(loaded.value, model.value);
         if (reconciled.isErr()) return err(reconciled.error);
-        const stored = await loadTopicRecord(storage, id);
+        const stored = await rejoin(id);
         if (stored.isErr()) return err(stored.error);
         const topic = stored.value;
-        if (topic === null) return err({ kind: "no_topic", id });
         if (topic.status !== "open") {
           return err({ kind: "topic_closed", id, status: topic.status });
         }
@@ -1289,6 +1377,17 @@ export function createTalk(options: TalkOptions): Talk {
                 };
             }
           }
+          // Sending would first give it a session of its own (`rejoin`).
+          let past = providerHistory(session.value);
+          if (
+            stored.value &&
+            session.value &&
+            outgrown(stored.value, session.value)
+          ) {
+            const log = await loadTopic(storage, id);
+            if (log.isErr()) return err(log.error);
+            past = history(log.value.messages);
+          }
           const prepared = await optionsForContext(topic.scope);
           if (prepared.isErr()) return err(prepared.error);
           const packet = await buildContextPacket(storage, scope);
@@ -1300,7 +1399,7 @@ export function createTalk(options: TalkOptions): Talk {
             sampler: start.sampler ?? {},
             profileSampler: mergeSampler(profile.sampler, bound ?? {}),
             packet: packet.value,
-            history: providerHistory(session.value),
+            history: past,
           });
         })(),
       ),
@@ -1318,7 +1417,7 @@ export function createTalk(options: TalkOptions): Talk {
             return err({ kind: "invalid_scope", message: problem });
           }
           const at = now();
-          const author: TalkAuthor = spec.author;
+          const { author } = spec;
           const topic: Topic = {
             version: topicVersion(spec.scope),
             id,
@@ -1343,10 +1442,18 @@ export function createTalk(options: TalkOptions): Talk {
             calls: spec.calls ?? [],
             createdAt: at,
           };
-          const saved = await commit(id, (stored) =>
-            stored === null
-              ? ok({ topic, messages: [message] })
-              : err({ kind: "topic_exists", id }),
+          const saved = await commit(
+            id,
+            (stored) =>
+              stored === null
+                ? ok({ topic, messages: [message] })
+                : err({ kind: "topic_exists", id }),
+            {
+              who: "agent",
+              ...(author.session === null
+                ? {}
+                : { why: { session: author.session } }),
+            },
           );
           if (saved.isErr()) return err(saved.error);
           return ok({ topic, messages: [message] });

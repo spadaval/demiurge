@@ -23,6 +23,8 @@
  */
 
 import { err, ok, type Result, ResultAsync } from "neverthrow";
+import { newChangeId } from "~/storage/change-log";
+import { recordedAs } from "~/storage/origin";
 import type {
   Collection,
   StorageAdapter,
@@ -211,11 +213,16 @@ export function syncWorld(
 }
 
 async function runSync({
-  storage,
+  storage: base,
   transport,
   state: stateStore,
   deviceId,
 }: SyncOptions): Promise<Result<SyncReport, SyncError>> {
+  // One sync brings many records; together they are one change.
+  const storage = recordedAs(base, {
+    who: "device",
+    change: `sync:${newChangeId()}`,
+  });
   let state: SyncState = stateStore.load();
   const records: Record<string, RecordSyncState> = { ...state.records };
   let pulled = 0;

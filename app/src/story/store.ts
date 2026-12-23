@@ -43,6 +43,7 @@ import {
   ResultAsync,
 } from "neverthrow";
 import { failure } from "../storage/internal";
+import { rootStorage } from "../storage/origin";
 import { createCommandQueue } from "../storage/queue";
 import type {
   BatchWrite,
@@ -756,7 +757,7 @@ type TrashGuard = (
 ) => ResultAsync<PreparedRemoval, StoryStoreError>;
 const trashGuards = new WeakMap<StorageAdapter, TrashGuard>();
 export function registerTrashGuard(storage: StorageAdapter, guard: TrashGuard) {
-  trashGuards.set(storage, guard);
+  trashGuards.set(rootStorage(storage), guard);
 }
 
 function prepareRemoval(storage: StorageAdapter, command: StoryCommand) {
@@ -766,7 +767,7 @@ function prepareRemoval(storage: StorageAdapter, command: StoryCommand) {
     command.type === "removeObject" ||
     command.type === "removeEntity" ||
     command.type === "removeDocument"
-      ? trashGuards.get(storage)
+      ? trashGuards.get(rootStorage(storage))
       : undefined;
   const prepare = guard
     ? guard(command)

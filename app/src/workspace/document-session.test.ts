@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { errAsync, okAsync, type ResultAsync } from "neverthrow";
+import type { ChangeOrigin } from "~/storage/change-log";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type {
@@ -9,6 +10,7 @@ import type {
   StorageError,
   StoredDocument,
 } from "~/storage/types";
+import { blockHistory, changesOf, namesOf } from "~/test/change-log";
 import { createStorageConnection } from "./connection";
 import {
   type DocumentSession,
@@ -515,5 +517,177 @@ describe("document session", () => {
       await open({ ...sessionOptions(storage), readOnly: true });
       expect(await contents(storage)).toEqual([]);
     });
+  });
+});
+
+describe("who an open document's saves name", () => {
+  const setup = async (content?: JsonValue) => {
+    const storage = createMemoryStorage();
+    (await storage.documents.save(document(content)))._unsafeUnwrap();
+    return { storage, session: await open(sessionOptions(storage)) };
+  };
+  const type = (session: DocumentSession, path: number[], text: string) => {
+    session.editor.tf.insertText(text, {
+      at: session.editor.api.end(path) ?? path,
+    });
+  };
+  const GENERATION: ChangeOrigin = {
+    who: "generation",
+    change: "generation:seg",
+    why: { request: "r1" },
+  };
+  /** What was logged after the document was first stored. */
+  const since = async (storage: StorageAdapter) =>
+    (await namesOf(storage, { document: "doc1" })).slice(1);
+
+  test("typing is one change of the writer's, until the document closes", async () => {
+    const { storage, session } = await setup();
+    type(session, [1], " One.");
+    await session.flush();
+    type(session, [1], " Two.");
+    await session.flush();
+    expect(await since(storage)).toEqual(["writer"]);
+    session.dispose();
+    const again = await open(sessionOptions(storage));
+    type(again, [1], " Three.");
+    await again.flush();
+    expect(await since(storage)).toEqual(["writer", "writer"]);
+    expect(await blockHistory(storage, "doc1", "p1")).toEqual([
+      "app: Mara walked.",
+      "writer: Mara walked. One.",
+      "writer: Mara walked. One. Two.",
+      "writer: Mara walked. One. Two. Three.",
+    ]);
+  });
+
+  test("a command is a change of its own, apart from typing not yet saved", async () => {
+    const { storage, session } = await setup();
+    type(session, [1], " Typed.");
+    session.mark();
+    session.editor.tf.removeNodes({ at: [5] });
+    await session.saveWith(
+      { snapshot: "accepted_ai_change" },
+      { who: "writer", label: "aCommand" },
+    );
+    const changes = (await changesOf(storage, { document: "doc1" })).slice(1);
+    expect(changes.map(({ label }) => label)).toEqual([null, "aCommand"]);
+    expect(await blockHistory(storage, "doc1", "s1")).toEqual([
+      "app: The road bent.",
+      "writer: -",
+    ]);
+    const entries = (await storage.history.log())._unsafeUnwrap();
+    const command = entries.filter(({ change }) => change === changes[1]?.id);
+    expect(
+      command.flatMap(({ records }) =>
+        records.flatMap(({ parts }) => parts.map(({ part }) => part)),
+      ),
+    ).not.toContain("block:p1");
+  });
+
+  test("while a generation streams, its segment is its own and the rest is the writer's", async () => {
+    const { storage, session } = await setup();
+    const end = session.generating({
+      segmentId: "seg",
+      replaces: null,
+      origin: GENERATION,
+    });
+    type(session, [5, 0], " It rained.");
+    type(session, [1], " Typed.");
+    await session.flush();
+    type(session, [5, 0], " It poured.");
+    await session.flush();
+    end();
+    type(session, [5, 0], " By hand.");
+    await session.flush();
+    expect(await blockHistory(storage, "doc1", "s1")).toEqual([
+      "app: The road bent.",
+      "generation: The road bent. It rained.",
+      "generation: The road bent. It rained. It poured.",
+      "writer: The road bent. It rained. It poured. By hand.",
+    ]);
+    expect(await blockHistory(storage, "doc1", "p1")).toEqual([
+      "app: Mara walked.",
+      "writer: Mara walked. Typed.",
+    ]);
+    // Three saves of one generation are one change, linked to its request.
+    const generated = (await changesOf(storage)).filter(
+      ({ who }) => who === "generation",
+    );
+    expect(generated).toHaveLength(1);
+    expect(generated[0]).toMatchObject({ why: { request: "r1" }, entries: 2 });
+  });
+
+  test("typing while a generation has nothing new to save is one write", async () => {
+    const storage = createMemoryStorage();
+    (await storage.documents.save(document()))._unsafeUnwrap();
+    let saves = 0;
+    const session = await open({
+      ...sessionOptions(storage),
+      onSaved: () => saves++,
+    });
+    const end = session.generating({
+      segmentId: "seg",
+      replaces: null,
+      origin: GENERATION,
+    });
+    type(session, [1], " Typed.");
+    await session.flush();
+    end();
+    expect(saves).toBe(1);
+    expect(await since(storage)).toEqual(["writer"]);
+  });
+
+  test("what loading repaired is the app's, and typing over it isn't", async () => {
+    const { storage, session } = await setup([
+      { type: "p", id: "a", children: [{ text: "one" }] },
+      { type: "p", id: "a", children: [{ text: "two" }] },
+    ]);
+    type(session, [0], " typed");
+    expect(await session.flush()).toEqual({ kind: "saved" });
+    expect(await since(storage)).toEqual(["app repairDocument", "writer"]);
+    expect<unknown>(
+      (await storage.documents.load("doc1"))._unsafeUnwrap().content,
+    ).toEqual(session.editor.children);
+  });
+
+  test("a failed save keeps who made what for the retry", async () => {
+    const storage = createMemoryStorage();
+    (await storage.documents.save(document()))._unsafeUnwrap();
+    let fail = true;
+    const save: StorageAdapter["documents"]["save"] = (record, origin) =>
+      fail
+        ? errAsync({
+            kind: "failure",
+            operation: "save",
+            message: "no",
+            cause: null,
+          })
+        : storage.documents.save(record, origin);
+    const flaky: StorageAdapter = {
+      ...storage,
+      documents: { ...storage.documents, save },
+      // The retry reopens storage, which would close it for good.
+      close: () => undefined,
+    };
+    const session = await open(sessionOptions(flaky, () => okAsync(flaky)));
+    type(session, [1], " Typed.");
+    session.mark();
+    type(session, [0], " (command)");
+    expect(
+      await session.saveWith({}, { who: "writer", label: "aCommand" }),
+    ).toMatchObject({ kind: "failed" });
+    type(session, [1], " More.");
+    fail = false;
+    expect(await session.flush()).toEqual({ kind: "saved" });
+    expect(await since(storage)).toEqual([
+      "writer",
+      "writer aCommand",
+      "writer",
+    ]);
+    expect(await blockHistory(storage, "doc1", "p1")).toEqual([
+      "app: Mara walked.",
+      "writer: Mara walked. Typed.",
+      "writer: Mara walked. Typed. More.",
+    ]);
   });
 });

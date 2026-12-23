@@ -13,6 +13,8 @@ import { llmReason } from "~/generate/describe";
 import { labelOf, type ProfileStore } from "~/generate/profile";
 import { send } from "~/llm/client";
 import type { BackendProfile, Fetch } from "~/llm/types";
+import { type ChangeOrigin, newChangeId } from "~/storage/change-log";
+import { recordedAs } from "~/storage/origin";
 import type { StorageAdapter } from "~/storage/types";
 import {
   branchSizes,
@@ -343,8 +345,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
   /** Runs one command and shows the tree as it is after it. */
   const run = async (
     command: TreeCommand,
+    by: ChangeOrigin = { who: "writer", label: command.type },
   ): Promise<Result<StoryTree, TreeStoreError>> => {
-    const result = await saves.track(runTreeCommand(storage, command));
+    const result = await saves.track(
+      runTreeCommand(recordedAs(storage, by), command),
+    );
     commands++;
     const current = state.get();
     if (result.isErr()) {
@@ -375,8 +380,11 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     return reading;
   }
 
-  const outcome = async (command: TreeCommand): Promise<string | null> =>
-    (await run(command)).match(() => null, describeTreeError);
+  const outcome = async (
+    command: TreeCommand,
+    by?: ChangeOrigin,
+  ): Promise<string | null> =>
+    (await run(command, by)).match(() => null, describeTreeError);
 
   const tell = (tree: string, notice: TreeNotice | null) =>
     put(notices, tree, notice);
@@ -450,6 +458,9 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     return null;
   };
 
+  /** What each node was last written as, for text saved by hand later. */
+  const origins = new Map<string, ChangeOrigin>();
+
   /** Asks for the text of `node`, which is stored with none yet. */
   const write = (
     tree: string,
@@ -459,6 +470,13 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     target: BackendProfile,
   ): Promise<void> => {
     const abort = new AbortController();
+    // Asking again for the same node is another change.
+    const by: ChangeOrigin = {
+      who: "generation",
+      change: `generation:${newChangeId()}`,
+      why: { request: treeRequestId(tree, node) },
+    };
+    origins.set(node, by);
     const show = (change: Partial<NodeRun>) =>
       put(runs, node, {
         tree,
@@ -472,7 +490,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     put(runs, node, null);
     show({});
     const ended = (async () => {
-      const kept = await storage.requests.save({
+      const kept = await recordedAs(storage, by).requests.save({
         id: treeRequestId(tree, node),
         documentId: null,
         createdAt: Date.now(),
@@ -492,13 +510,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       let lastSave = Date.now();
       let saving: Promise<unknown> | null = null;
       const save = async (next: string) => {
-        const result = await run({
-          type: "editNode",
-          tree,
-          node,
-          expected: { direction, text: saved },
-          text: next,
-        });
+        const result = await run(
+          {
+            type: "editNode",
+            tree,
+            node,
+            expected: { direction, text: saved },
+            text: next,
+          },
+          by,
+        );
         if (result.isOk()) saved = next;
         return result;
       };
@@ -524,7 +545,7 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
         if (last.isErr()) {
           const beside =
             last.error.kind === "stale_edit" &&
-            (await addBeside(tree, node, direction, final));
+            (await addBeside(tree, node, direction, final, by));
           if (beside) {
             tell(tree, {
               kind: "info",
@@ -574,18 +595,22 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
     node: string,
     direction: string,
     text: string,
+    by?: ChangeOrigin,
   ): Promise<string | null> => {
     const old = treeOf(tree)?.nodes.find(({ id }) => id === node);
     if (!old) return null;
     const beside = newTreeId();
-    const added = await run({
-      type: "addNode",
-      tree,
-      node: beside,
-      parent: old.parent,
-      direction,
-      text,
-    });
+    const added = await run(
+      {
+        type: "addNode",
+        tree,
+        node: beside,
+        parent: old.parent,
+        direction,
+        text,
+      },
+      by,
+    );
     return added.isOk() ? beside : null;
   };
 
@@ -918,13 +943,16 @@ export function createAppTrees(options: AppTreesOptions): AppTrees {
       );
       if (current?.state !== "unsaved" || !stored) return;
       const { direction, text } = stored;
-      const problem = await outcome({
-        type: "editNode",
-        tree: current.tree,
-        node,
-        expected: { direction, text },
-        text: current.text,
-      });
+      const problem = await outcome(
+        {
+          type: "editNode",
+          tree: current.tree,
+          node,
+          expected: { direction, text },
+          text: current.text,
+        },
+        origins.get(node),
+      );
       put(
         runs,
         node,

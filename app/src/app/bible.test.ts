@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ninefoldStory } from "~/demo/ninefold-story";
 import { createMemoryStorage } from "~/storage/memory";
 import { saveStory } from "~/story/store";
+import { changesOf } from "~/test/change-log";
 import { type BibleState, createBible } from "./bible";
 
 /** Waits until the bible's state passes `check`. */
@@ -96,4 +97,24 @@ test("queued edits stay pending until the last command settles, even after a ref
   expect(bible.edits.pending()).toBe(true);
   expect((await duplicate)._unsafeUnwrap().ok).toBe(false);
   expect(bible.edits.pending()).toBe(false);
+});
+
+test("a command is a change of the writer's, named for what it did", async () => {
+  const storage = createMemoryStorage();
+  const bible = createBible(storage);
+  await bible.refresh();
+  for (const id of ["brine", "kesh"])
+    await bible.execute({
+      type: "addActor",
+      id,
+      kind: "person",
+      name: id,
+      notes: "",
+    });
+  expect(
+    (await changesOf(storage)).map(({ who, label }) => [who, label]),
+  ).toEqual([
+    ["writer", "addActor"],
+    ["writer", "addActor"],
+  ]);
 });

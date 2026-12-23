@@ -19,3 +19,17 @@ at `936ca4a`, whose check passed 2,175 tests in 113 files.
 `compatibility.test.ts` pins the four artifacts' SHA-256 checksums and reads
 rather than regenerates them. Keep these files unchanged when evolving the
 serializer. Test new formats with additional fixtures.
+
+# A world with versions, from the build before the change log
+
+`world-v10.json` is every store of an IndexedDB world as the build at
+`2d6935f1` (`DB_VERSION` 10) left it. It was made for `worldcrafter-psh6` by
+running that commit's own storage, story commands and Versions code on the
+Lighthouse world, not by the code that now upgrades it. Values that are bytes
+are kept as `{ "base64": … }`.
+
+It has three versions: Main (open, with one edit since its last checkpoint),
+"She stays" (edited, and proposed) and "Untouched" (never opened). Main has a
+request, an agent session, a talk topic, a tree node and a pending AI segment;
+"She stays" has a request and a session that only its checkpoint in Git holds.
+`history-upgrade.test.ts` loads it. Keep it unchanged.

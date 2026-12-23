@@ -42,6 +42,7 @@ The application is `app/`, and its commands run from there with bun, after a `bu
 - `bun run build` type-checks and writes the static web app to `app/dist/` for any static server.
 - `bun scripts/story.ts --help` runs the story CLI.
 - `bun run check:story-trees` and `bun run check:first-prose` try the built app in headless Chrome. Run `bun run build` first, and run the matching one after changing that page's layout or input handling.
+- `bun run measure:history` measures the change log's size and what it adds to a save, for the figures in `docs/rebuild/history.md`. Run it after changing the log's format or how it is written.
 
 The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` turns off Git deployments for a leftover Vercel project that is still connected to the GitHub repo: it built the old root app, and since that app was removed every push failed a Production deployment there.
 
@@ -49,6 +50,7 @@ The app is hosted on Cloudflare (`app/wrangler.jsonc`). The root `vercel.json` t
 - **Stack**: React 19 and TypeScript, built with Vite, routed with TanStack Router (`app/src/app/router.tsx`). Styling is plain CSS in `app/src/app/styles.css`; the design system is in `DESIGN.md`.
 - **Editor**: Plate (`platejs`, on Slate), configured in `app/src/editor/`. The content schema and its Markdown projection are in `app/src/content/`.
 - **Storage**: everything persistent goes through the `StorageAdapter` in `app/src/storage/` (IndexedDB in the browser, in-memory in tests). Biome refuses `indexedDB` anywhere else. Small per-world UI state uses a key-value store passed in (localStorage in the browser), as `app/src/workspace/tabs.ts` does.
+- **Change log**: storage records every write in the write's own transaction (`docs/rebuild/history.md`, "The change log"). Pass `recordedAs(storage, origin)` (`app/src/storage/origin.ts`) to say who writes and why. A write without it is recorded as the app's.
 - **Errors**: `neverthrow` `Result`s for expected failures; a thrown error means a bug.
 - **Tests**: `bun test`, with happy-dom and fake-indexeddb for browser APIs (`app/src/test/`). Tests sit next to the code as `*.test.ts(x)`.
 

@@ -125,6 +125,20 @@ export function batchContext(writes: readonly BatchWrite[]): FailureContext {
   }
 }
 
+/** The records a batch saves or deletes; its snapshots have no key yet. */
+export function touchedBy(
+  writes: readonly BatchWrite[],
+): Map<SyncedCollectionName, Set<string>> {
+  const touched = new Map<SyncedCollectionName, Set<string>>();
+  for (const write of writes) {
+    const { collection, id } = batchContext([write]);
+    if (collection === undefined || collection === "snapshots") continue;
+    const keys = touched.get(collection) ?? new Set();
+    touched.set(collection, keys.add(String(id)));
+  }
+  return touched;
+}
+
 /** Where a restore failure is reported: the first collection with a record. */
 export function restoreContext(records: WorldRecords): FailureContext {
   const collection = COLLECTION_NAMES.find((name) => records[name].length > 0);

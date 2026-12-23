@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import { brokenLinks, changesOf } from "~/test/change-log";
 import { pathTo } from "~/trees/path";
 import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
@@ -109,6 +110,8 @@ beforeEach(() => {
   ]);
 });
 afterEach(async () => {
+  // Every link the log records must lead to something stored.
+  expect(await brokenLinks(storage)).toEqual([]);
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -394,6 +397,13 @@ test("a new tree is a focused box; a prompt streams into a piece and the box is 
     ["assistant", "The bells ring **under** the water.\n\nStill."],
     ["user", "Who rings them?"],
   ]);
+  // The log has the model's text as the model's, linked to its request.
+  const written = (await changesOf(storage)).filter(
+    ({ who }) => who === "generation",
+  );
+  expect(written).toHaveLength(2);
+  for (const { why } of written)
+    expect((await storage.requests.load(why.request ?? "")).isOk()).toBe(true);
   // An untitled tree goes by what it was first asked for.
   expect(app.view.querySelector(".tree-rows")?.textContent).toContain(
     "A drowned city.",
