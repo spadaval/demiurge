@@ -1,11 +1,6 @@
 import { expect, test } from "bun:test";
 import { ninefoldStory } from "~/demo/ninefold-story";
-import {
-  chronology,
-  momentInYear,
-  moveSceneBeside,
-  sceneRows,
-} from "./inspector-model";
+import { chronology, momentInYear, sceneRows } from "./inspector-model";
 
 test("the time axis keeps story order, and a long gap doesn't flatten the rest", () => {
   const story = ninefoldStory();
@@ -53,18 +48,4 @@ test("a moment leaves out its year, and says nothing when that is all it has", (
   expect(at(1204, 1205)).toBeNull();
   // A span over several years keeps them.
   expect(at(1201, 1204)).toContain("1201");
-});
-
-test("a scene moved beside another takes its chapter, and one already there stays", () => {
-  const story = ninefoldStory();
-  const [first, second] = story.scenes;
-  const last = story.scenes.at(-1);
-  if (!first || !second || !last) throw new Error("no scenes");
-  const command = moveSceneBeside(story, first.id, last.id, true)?.command;
-  expect(command?.to.scenes.at(-1)).toEqual({
-    id: first.id,
-    bookId: last.bookId ?? null,
-    chapterId: last.chapterId ?? null,
-  });
-  expect(moveSceneBeside(story, first.id, first.id, true)).toBeNull();
 });

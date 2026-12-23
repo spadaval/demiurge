@@ -127,7 +127,7 @@ function WorldFileSettings() {
     <>
       <h2 className="section-title">Manuscript</h2>
       <div className="settings-card settings-download">
-        <ManuscriptDownload />
+        <ManuscriptDownload inSettings />
       </div>
       <h2 className="section-title">Backup</h2>
       <div className="settings-card">

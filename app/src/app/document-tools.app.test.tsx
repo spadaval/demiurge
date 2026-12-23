@@ -192,6 +192,51 @@ test("one tool is open at a time, off the scrolling page, and Escape or its butt
   expect(openTool()).toBeNull();
 });
 
+test("Escape closes the tools from the prose or from nowhere, and leaves the caret where it is", async () => {
+  await click("Outline", ".document-toolbar");
+  const prose = query(".prose");
+  await act(async () => prose?.focus());
+  await press(prose, { key: "Escape" });
+  expect(openTool()).toBeNull();
+  expect(document.activeElement).toBe(prose);
+
+  await click("Outline", ".document-toolbar");
+  await act(async () => prose?.blur());
+  expect(document.activeElement).toBe(document.body);
+  await press(document.body, { key: "Escape" });
+  expect(openTool()).toBeNull();
+  expect(document.activeElement).toBe(button("Outline", ".document-toolbar"));
+});
+
+test("Escape puts a typed title back before it closes the tools", async () => {
+  await click("Outline", ".document-toolbar");
+  const title = query<HTMLInputElement>(".title-field");
+  if (!title) throw new Error("no title");
+  const stored = title.value;
+  await act(async () => title.focus());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(title, "Another name");
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(title, { key: "Escape" });
+  expect(title.value).toBe(stored);
+  expect(openTool()).toBe("Outline");
+  await press(title, { key: "Escape" });
+  expect(openTool()).toBeNull();
+});
+
+test("closing the request gives the prose the focus", async () => {
+  await act(async () => services.generation.openRequest("doc1"));
+  await until(() => query(".request-slip") !== null, "the request");
+  await act(async () => query(".request-slip-close")?.focus());
+  await click("Close", ".request-slip");
+  expect(query(".request-slip")).toBeNull();
+  expect(document.activeElement).toBe(query(".prose"));
+});
+
 test("a request takes the tool's place, and the shortcut shows a covered request before it sends it", async () => {
   await click("Outline", ".document-toolbar");
   await act(async () => services.generation.openRequest("doc1"));
@@ -241,14 +286,53 @@ test("the selection toolbar opens the tool for the words selected, then gets out
   expect(query(".sources form .excerpt")?.textContent).toContain("Night");
 });
 
-test("Branch on the selection toolbar writes one alternative and opens it to edit", async () => {
+test("a cancelled Branch leaves nothing, and a saved one is the alternative in the text", async () => {
+  const branches = () => getPassagesController(session()).state.get().branches;
+  const prose = () => JSON.stringify(session().editor.children);
+  const before = prose();
   await selectWord();
   await click("Branch", ".selection-toolbar");
   await until(() => query(".passages-alt-editor") !== null, "the alternative");
   expect(openTool()).toBe("Outline");
-  const { branches } = getPassagesController(session()).state.get();
-  expect(branches.map((b) => b.versions.length)).toEqual([2]);
   expect(services.documentWork.requested.get()).toBeNull();
+  expect(branches()).toEqual([]);
+  await click("Cancel", ".passages-alt-editor");
+  expect(query(".passages-alt-editor")).toBeNull();
+  expect(branches()).toEqual([]);
+  expect(prose()).toBe(before);
+
+  await click("Branch selection", ".passages");
+  await until(() => query(".passages-alt-editor") !== null, "it again");
+  expect(prose()).toBe(before);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(() => branches().length === 1, "the branch");
+  expect(branches()[0]?.versions.map((v) => v.label)).toEqual([
+    "Original",
+    "Alternative 1",
+  ]);
+  expect(branches()[0]?.activeVersionId).toBe(
+    branches()[0]?.versions[1]?.id ?? "",
+  );
+});
+
+test("a branch whose words moved while it was written is refused, not put over others", async () => {
+  await selectWord();
+  await click("Branch", ".selection-toolbar");
+  await until(() => query(".passages-alt-editor") !== null, "the alternative");
+  await act(async () =>
+    session().editor.tf.insertText("Late. ", {
+      at: { path: [0, 0], offset: 0 },
+    }),
+  );
+  const before = JSON.stringify(session().editor.children);
+  await click("Save alternative", ".passages-alt-editor");
+  await until(
+    () => container.textContent?.includes("The passage changed") === true,
+    "the reason",
+  );
+  expect(query(".passages-alt-editor")).not.toBeNull();
+  expect(JSON.stringify(session().editor.children)).toBe(before);
+  expect(getPassagesController(session()).state.get().branches).toEqual([]);
 });
 
 test("a removed beat comes back with Undo, in its place and on its prose", async () => {

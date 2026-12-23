@@ -8,6 +8,8 @@ import { createContext, use } from "react";
 import { useWorkspace } from "./hooks";
 
 export interface Beside {
+  /** There is a pane to the side, or room for one. */
+  readonly side: boolean;
   /**
    * Opens `tab` beside pane `paneId` (`openToSide`), or with `same`, in that
    * pane itself.

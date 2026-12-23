@@ -136,6 +136,8 @@ export interface AppTalk {
    */
   readonly unsent: Store<ReadonlyMap<string, Unsent>>;
   setUnsent(id: string, change: Partial<Unsent>): void;
+  /** The discussion whose reply takes focus as its page opens. */
+  readonly replyFocus: WritableStore<string | null>;
   /** Each opened topic as last loaded. */
   readonly views: Store<ReadonlyMap<string, TopicView>>;
   readonly running: Store<ReadonlyMap<string, RunningTurn>>;
@@ -174,6 +176,8 @@ export interface AppTalk {
   stop(id: string): void;
   /** Resolves to why it was refused, or null. */
   rename(id: string, title: string): Promise<string | null>;
+  /** Whether a new title for `id` has yet to be saved or refused. */
+  savingTitle(id: string): boolean;
   setStatus(id: string, status: TopicStatus): Promise<void>;
   dismissError(id: string): void;
   /**
@@ -656,6 +660,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
     },
     unsent,
     setUnsent,
+    replyFocus: createStore<string | null>(null),
     async start(id, title, message, onStored) {
       if (running.get().has(id)) return false;
       const scope = drafts.get().get(id);
@@ -787,6 +792,7 @@ export function createAppTalk(options: AppTalkOptions): AppTalk {
         release();
       }
     },
+    savingTitle: (id) => savingTitles.has(id),
     dismissError: (id) => setIn(errors, id, undefined),
     slips,
     showSlip(id, slip) {

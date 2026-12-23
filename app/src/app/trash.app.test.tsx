@@ -480,7 +480,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
   await until(() => rows(view).length === 5, "the list");
   expect(rows(view)).toEqual([
     "Draft Loose notes",
-    "Character Mara",
+    "Person Mara",
     "Place Saltcombe",
     "Draft Unknown draft",
     "Scene Unknown scene",
@@ -561,7 +561,7 @@ test("the Trash sheet keeps its saved tab and covers loading, failure, missing o
 });
 
 for (const [subject, name, label] of [
-  [MARA, "Mara", "Character"],
+  [MARA, "Mara", "Person"],
   [GUILD, "Salt Guild", "Organization"],
   [LAMP, "Brass lamp", "Object"],
   [PLACE, "Saltcombe", "Place"],

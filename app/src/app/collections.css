@@ -507,24 +507,3 @@ output.trash-moved {
 .article-status:empty {
   display: none;
 }
-
-.article-create {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.article-choices {
-  flex-basis: 100%;
-  display: grid;
-  gap: 8px;
-  padding: 8px;
-  border-radius: var(--radius);
-  background: var(--raised);
-}
-
-.article-kind-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}

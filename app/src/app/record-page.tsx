@@ -51,6 +51,7 @@ import { MenuButton, menuItems, SEPARATOR } from "./menu";
 import { RELATION_WORDS, TURN_WORDS } from "./planning-cast";
 import { Candidates, Superseded, useCandidate } from "./planning-questions";
 import { SceneCheck } from "./scene-check";
+import { linkWords } from "./story-words";
 import { WritingCount } from "./writing-count";
 
 /** A page with nothing to show but where its record went. */
@@ -419,7 +420,9 @@ function Touches({ title, list }: { title: string; list: TouchList }) {
                 {touches.map((t) => (
                   <li key={formatRef(t.ref)}>
                     <RecordRef subject={t.ref} />
-                    <span className="row-note">{t.how.join("; ")}</span>
+                    <span className="row-note">
+                      {t.how.map(linkWords).join("; ")}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -525,7 +528,7 @@ function Viewpoint({ scene }: { scene: string }) {
     >
       <option value="">Not set</option>
       {people.length > 0 && (
-        <optgroup label="Characters">{people.map(option)}</optgroup>
+        <optgroup label="People">{people.map(option)}</optgroup>
       )}
       {groups.length > 0 && (
         <optgroup label="Organizations">{groups.map(option)}</optgroup>

@@ -13,6 +13,7 @@ import { textBlocks } from "~/editor/layer-plugin";
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import type { SceneBacklinkKind } from "~/story/queries";
 import { formatRef } from "~/story/refs";
+import { numberedScene, storyNumbers } from "~/story/scene-numbers";
 import { sceneOfDocument } from "~/story/scenes";
 import { articleOfDocument } from "~/story/store";
 import type { Story } from "~/story/story";
@@ -306,6 +307,7 @@ export function Sources({ session }: { session: DocumentSession }) {
     useState<ArticleLinkKind>("actor");
 
   const scenes = story?.scenes ?? [];
+  const numbers = story && storyNumbers(story).scenes;
   const chosenScene = scenes.find((s) => s.id === pickSceneId) ?? scenes[0];
   const articleKinds = article ? availableLinkKinds(article.ref.kind) : [];
   const effectiveSceneLinkKind: ArticleLinkKind =
@@ -405,7 +407,7 @@ export function Sources({ session }: { session: DocumentSession }) {
       source = { kind: "url", url: normalized };
     } else if (draft.sourceMode === "internal") {
       if (draft.internalRef.trim() === "") {
-        setDraftError("Choose a Wiki article or scene.");
+        setDraftError("Choose an article or scene.");
         return;
       }
       source = { kind: "internal", ref: draft.internalRef };
@@ -649,7 +651,7 @@ export function Sources({ session }: { session: DocumentSession }) {
               }}
             >
               <select
-                aria-label="Wiki article"
+                aria-label="Article"
                 value={chosenArticle.key}
                 onChange={(event) => {
                   const next = allArticles.find(
@@ -771,9 +773,9 @@ export function Sources({ session }: { session: DocumentSession }) {
                 value={chosenScene.id}
                 onChange={(event) => setPickSceneId(event.target.value)}
               >
-                {scenes.map((item, idx) => (
+                {scenes.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {idx + 1} {item.title.trim() || item.id}
+                    {numberedScene(story, item)}
                   </option>
                 ))}
               </select>
@@ -821,7 +823,8 @@ export function Sources({ session }: { session: DocumentSession }) {
                 const tab = documentId ?? worldTab(refKey);
                 const title = (
                   <>
-                    <span className="count">{item.index + 1}</span> {item.title}
+                    <span className="count">{numbers?.get(item.id)}</span>{" "}
+                    {item.title}
                   </>
                 );
                 return row(

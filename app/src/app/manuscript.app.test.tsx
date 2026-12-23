@@ -184,7 +184,7 @@ test("a New scene that can't be stored leaves neither a document nor a scene", a
   await act(async () => button(view, "New scene").click());
   await until(() => view.querySelector(".notice-error") !== null);
   expect(view.querySelector(".notice-error")?.textContent).toContain(
-    "The disk is full",
+    "out of space",
   );
   expect((await storage.documents.list())._unsafeUnwrap()).toEqual([]);
   expect((await loadStory(storage))._unsafeUnwrap().scenes).toEqual([]);
@@ -461,7 +461,7 @@ test("a rename the bible can't save is shown, and no view takes the name", async
   await typeTitle(view, "The storm");
   await until(() => view.querySelector(".save-problem") !== null);
   expect(view.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved. The bible can't be saved",
+    "Not renamed. The bible can't be saved",
   );
   // The field keeps what was typed, beside the alert; nothing else takes it.
   const { field: _, ...shown } = await shownNames(view, adapter);
@@ -655,7 +655,7 @@ const titleIn = (pane: HTMLElement) =>
 
 /** Splits the open scene: the right pane edits it, the left mirrors it. */
 async function splitScene(view: HTMLElement) {
-  await act(async () => button(view, "Split right").click());
+  await act(async () => button(view, "Open to the side").click());
   await until(() => {
     const right = panes(view)[1];
     return right !== undefined && titleIn(right) !== null;
@@ -727,7 +727,7 @@ test("a title typed but not left, whose rename fails, survives moving the editor
   const field = titleIn(left);
   expect(field?.value).toBe("Lost on moving");
   expect(left.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved. The bible can't be saved",
+    "Not renamed. The bible can't be saved",
   );
   expect((await story(storage)).scenes[0]?.title).toBe("Untitled");
 
@@ -758,7 +758,7 @@ test("a refused title already shown survives moving the editor, with its problem
   await settle();
   expect(titleIn(left)?.value).toBe("Rejected title");
   expect(left.querySelector(".save-problem")?.textContent).toContain(
-    "The name was not saved.",
+    "Not renamed.",
   );
 
   // Leaving the field sends it again, unchanged.

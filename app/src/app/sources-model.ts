@@ -30,6 +30,7 @@ import type {
 import type { ArticleRef, StoryCommand } from "~/story/commands";
 import { entityBacklinks, type SceneBacklink } from "~/story/queries";
 import { formatRef, parseRef } from "~/story/refs";
+import { numberedScene } from "~/story/scene-numbers";
 import {
   type Article,
   type Ref,
@@ -319,7 +320,7 @@ function kindLabelOf(story: Story, ref: ArticleRef): string {
   if (ref.kind === "actor") {
     return story.actors.find((a) => a.id === ref.id)?.kind === "organization"
       ? "Organization"
-      : "Character";
+      : "Person";
   }
   if (ref.kind === "object") return "Object";
   const entity = story.entities.find((e) => e.id === ref.id);
@@ -390,10 +391,10 @@ export function listInternalSources(
     group: "Wiki",
     kindLabel: article.kindLabel,
   }));
-  const scenes: InternalSourceOption[] = story.scenes.map((scene, index) => ({
+  const scenes: InternalSourceOption[] = story.scenes.map((scene) => ({
     ref: { kind: "scene", id: scene.id },
     key: formatRef({ kind: "scene", id: scene.id }),
-    label: `${index + 1} ${scene.title.trim() || scene.id}`,
+    label: numberedScene(story, scene),
     group: "Scenes",
     kindLabel: "Scene",
   }));
@@ -415,12 +416,11 @@ export function resolveInternalSource(
   const resolved = resolveRef(story, parsed.value);
   if (!refExists(story, resolved)) return null;
   if (resolved.kind === "scene") {
-    const index = story.scenes.findIndex((s) => s.id === resolved.id);
-    const scene = index === -1 ? undefined : story.scenes[index];
+    const scene = story.scenes.find((s) => s.id === resolved.id);
     if (!scene) return null;
     return {
       ref: resolved,
-      label: `${index + 1} ${scene.title.trim() || scene.id}`,
+      label: numberedScene(story, scene),
       ...(scene.documentId === undefined
         ? {}
         : { documentId: scene.documentId }),

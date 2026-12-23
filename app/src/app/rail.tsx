@@ -83,7 +83,7 @@ export function Rail({
           <WorldSwitcher />
           <button
             type="button"
-            className="icon-button"
+            className="icon-button rail-hide"
             aria-label="Hide the sidebar"
             title={`Hide the sidebar (${keys("⌘B", "Ctrl+B")})`}
             aria-keyshortcuts="Meta+B Control+B"

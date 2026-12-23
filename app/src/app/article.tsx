@@ -37,6 +37,7 @@ import {
 import { articleRecord } from "./articles";
 import { DocumentTools } from "./document-tools";
 import { type DraftKey, documentDraftKey } from "./draft-key";
+import { DraftTitle } from "./draft-title";
 import { describeCommandError } from "./environment";
 import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
@@ -71,7 +72,8 @@ export function editorKeyOf(
 
 /** The article's name, as its title field; it renames the record. */
 export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
-  const { bible, manuscript, titleDrafts, workspace, articles } = useServices();
+  const { articleDrafts, articles, bible, manuscript, titleDrafts, workspace } =
+    useServices();
   const title = useRef<HTMLInputElement>(null);
   const focus = useStore(articles.titleFocus);
   const panes = useStore(workspace.tabs);
@@ -93,38 +95,30 @@ export function ArticleTitle({ subject }: { subject: ArticleSubject }) {
   const state = useStore(bible.state);
   const name = state.kind === "ready" ? refLabel(state.story, subject) : "";
   const draft = titleDrafts.of(articleDraftKey(subject));
-  const { text, problem } = useStore(draft.state);
   const suspended = useSuspended([articleDraftKey(subject)]);
-  // Each read of the bible, even one showing the same name.
-  useEffect(() => draft.observe(state), [draft, state]);
-  const commit = () =>
-    draft.commit((title) => manuscript.renameArticle(subject, title));
-  const latestCommit = useRef(commit);
-  latestCommit.current = commit;
-  useEffect(() => () => latestCommit.current(), []);
+  const editor = () => {
+    const documentId =
+      (state.kind === "ready"
+        ? articleDocument(state.story, subject)
+        : undefined) ??
+      pendingArticleDocument(articleDrafts.links.get(), subject);
+    return (
+      (documentId === undefined
+        ? undefined
+        : (workspace.session(documentId)?.editor ??
+          articleDrafts.pending(documentId))) ?? articleDrafts.existing(subject)
+    );
+  };
   return (
-    <>
-      <input
-        ref={title}
-        className="page-title sheet-title article-title"
-        aria-label="Title"
-        value={text ?? name}
-        readOnly={workspace.readOnly || suspended}
-        onChange={(event) => draft.type(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
-      {problem !== null && (
-        <p className="save-problem" role="alert">
-          The name was not saved. {describeCommandError(problem)}
-        </p>
-      )}
-    </>
+    <DraftTitle
+      ref={title}
+      draft={draft}
+      name={name}
+      className="page-title sheet-title article-title"
+      readOnly={workspace.readOnly || suspended}
+      rename={(title) => manuscript.renameArticle(subject, title)}
+      prose={editor}
+    />
   );
 }
 

@@ -132,6 +132,9 @@
 }
 
 .context-viewer-bible-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
   font-weight: 600;
   color: var(--ink);
 }
@@ -190,6 +193,7 @@
 
 .context-viewer-part-size {
   flex: none;
+  font-weight: 400;
   margin-left: 8px;
   font-size: var(--text-xs);
   text-align: right;

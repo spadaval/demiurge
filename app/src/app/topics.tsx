@@ -37,7 +37,7 @@ import type { TopicView, TurnStop } from "~/talk/talk";
 import { activeTab, type PanesState } from "~/workspace/tabs";
 import { useShowTopic } from "./anchored-talk";
 import { isArticleSubject } from "./article-drafts";
-import { PaneIdContext, useOpenBeside } from "./beside";
+import { PaneIdContext } from "./beside";
 import { ComposerBox } from "./composer";
 import { useServices, useStore } from "./hooks";
 import { useRowRename } from "./inline-rename";
@@ -48,6 +48,7 @@ import { useRow } from "./row";
 import { ScratchpadInputPreview } from "./scratchpad-input-preview";
 import { isDiscussionsTab, talkTab, topicTab } from "./tab-routes";
 import { type NextTurn, nextEdited, type RunningTurn } from "./talk";
+import { useTitleKeys } from "./title-keys";
 import { when } from "./when";
 
 // ------------------------------------------------------------------ shared
@@ -601,32 +602,52 @@ function promptFor(scope: TopicScope, started: boolean): string {
 }
 
 function TopicTitleField({
-  value,
-  onChange,
-  onCommit,
-  readOnly,
+  topic,
+  typed,
 }: {
-  value: string;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  readOnly: boolean;
+  topic: Topic;
+  /** What is typed; null while the stored title shows. */
+  typed: string | null;
 }) {
+  const { talk } = useServices();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const type = (title: string) =>
+    talk.setUnsent(topic.id, { title, renaming: true });
+  const keys = useTitleKeys({
+    text: typed,
+    stored: topic.title,
+    saving: () => talk.savingTitle(topic.id),
+    type,
+    discard: () => talk.setUnsent(topic.id, { title: "", renaming: false }),
+    save: () => {
+      const title = (typed ?? "").trim();
+      // Saved, it is let go only if it is what is still typed.
+      type(title);
+      void talk.rename(topic.id, title);
+    },
+    next: () => {
+      const reply = field.current
+        ?.closest(".topic-page")
+        ?.querySelector<HTMLElement>(".composer textarea");
+      if (reply) reply.focus();
+      else field.current?.blur();
+      return reply !== undefined;
+    },
+  });
   return (
     // A textarea, so a long title wraps instead of running out of its field.
     <textarea
+      ref={field}
       className="page-title bare-field topic-title-field"
       aria-label="Title"
       placeholder="Untitled discussion"
       rows={1}
-      value={value}
-      readOnly={readOnly}
-      onChange={(event) => onChange(event.target.value.replace(/\n+/g, " "))}
-      onBlur={onCommit}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        event.currentTarget.blur();
-      }}
+      value={typed ?? topic.title}
+      readOnly={talk.readOnly}
+      onChange={(event) => type(event.target.value.replace(/\n+/g, " "))}
+      onFocus={keys.onFocus}
+      onBlur={keys.onBlur}
+      onKeyDown={keys.onKeyDown}
     />
   );
 }
@@ -635,7 +656,6 @@ function TopicTitleField({
 function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
   const { talk, workspace } = useServices();
   const paneId = use(PaneIdContext);
-  const openBeside = useOpenBeside();
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -649,12 +669,15 @@ function DraftSheet({ id, scope }: { id: string; scope: TopicScope }) {
       (paneId !== undefined && workspace.tabs.get().activePaneId !== paneId)
     )
       return;
-    workspace.commands.keepTab(
+    const active = document.activeElement;
+    if (!active || active === document.body || sheet.current?.contains(active))
+      talk.replyFocus.set(id);
+    // The draft is the discussion now, so its tab is too.
+    workspace.commands.replaceTab(
       composerTab(workspace.tabs.get(), scope, paneId),
+      topicTab(id),
       paneId,
     );
-    openBeside(topicTab(id), true);
-    workspace.commands.keepTab(topicTab(id), paneId);
   };
   const running = useStore(talk.running).get(id);
   const label = useModelLabel();
@@ -706,15 +729,12 @@ function TopicSheet({ view }: { view: TopicView }) {
   const running = useStore(talk.running).get(topic.id);
   const unsent = useStore(talk.unsent).get(topic.id);
   const sheet = useNewTurnInView(running !== undefined);
-  const title = unsent?.renaming ? unsent.title : topic.title;
-  const setTitle = (value: string) =>
-    talk.setUnsent(topic.id, { title: value, renaming: true });
   const open = topic.status === "open";
-  const commit = () => {
-    if (title.trim() !== topic.title) void talk.rename(topic.id, title);
-    else if (unsent?.renaming)
-      talk.setUnsent(topic.id, { title: "", renaming: false });
-  };
+  // The draft this was is gone, and focus with it: carry on where it was.
+  const [replies] = useState(() => talk.replyFocus.get() === topic.id);
+  useEffect(() => {
+    if (replies) talk.replyFocus.set(null);
+  }, [replies, talk]);
   return (
     <article className="page-sheet topic-page" aria-label={topic.title}>
       <div className="topic-sheet" ref={sheet}>
@@ -723,10 +743,8 @@ function TopicSheet({ view }: { view: TopicView }) {
             <div className="topic-title-row">
               {open ? (
                 <TopicTitleField
-                  value={title}
-                  onChange={setTitle}
-                  onCommit={commit}
-                  readOnly={talk.readOnly}
+                  topic={topic}
+                  typed={unsent?.renaming ? unsent.title : null}
                 />
               ) : (
                 <h1 className="page-title">{topic.title}</h1>
@@ -778,6 +796,7 @@ function TopicSheet({ view }: { view: TopicView }) {
           <Composer
             id={topic.id}
             scope={topic.scope}
+            autoFocus={replies}
             send={(text) => talk.send(topic.id, text)}
           />
         ) : (
@@ -1164,18 +1183,15 @@ function StoppedTurn({ id, stop }: { id: string; stop: TurnStop }) {
   const { talk } = useServices();
   const [text, action] =
     stop.reason === "unanswered"
-      ? [
-          "Your message is saved without an answer. Retry its saved turn.",
-          "Try again",
-        ]
+      ? ["Your message is saved, but it has no answer yet.", "Try again"]
       : stop.reason === "model_error"
         ? [
             `The model call failed: ${stop.error ?? "no reason given"}.`,
             "Try again",
           ]
         : stop.reason === "step_limit"
-          ? ["The model made as many calls as one turn may.", "Go on"]
-          : ["The turn stopped before the model answered.", "Go on"];
+          ? ["The model took as many steps as one answer may.", "Go on"]
+          : ["This stopped before the model answered.", "Go on"];
   return (
     <li className="turn-entry">
       <div className="turn turn-model">
@@ -1260,13 +1276,13 @@ function Composer({
   const blocked = talk.readOnly
     ? "This tab is read-only."
     : running
-      ? "A turn is running."
+      ? "Wait for the answer, or stop it."
       : pending
-        ? "Try the saved turn again before sending a new message."
+        ? "Send the last message again first."
         : text.trim() === ""
           ? "Write something first."
           : edits?.isErr()
-            ? "Fix the next turn's request first."
+            ? "Fix what the model will see first."
             : null;
   // Only once there is something to lose: words, a chosen excerpt, or edits.
   const discards =
@@ -1292,11 +1308,11 @@ function Composer({
               : profile
                 ? savedModel || profile.model || "Server default"
                 : "Not set up"}{" "}
-            · {profile?.label ?? profile?.name ?? "Agent & Talk"}
+            · {profile?.label ?? profile?.name ?? "No model"}
           </p>
           {!view && <p>There is no earlier conversation.</p>}
           <details>
-            <summary>History accompanying sends</summary>
+            <summary>What was said before</summary>
             <pre>
               {JSON.stringify(view?.scratchpad?.history ?? [], null, 2)}
             </pre>
@@ -1335,7 +1351,7 @@ function Composer({
               to="/settings"
               search={{ section: "defaults" }}
             >
-              Set up Agent &amp; Talk
+              Set up a model
             </Link>
           ) : (
             <NextTurnAction

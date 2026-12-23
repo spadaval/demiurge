@@ -75,8 +75,6 @@ export interface BibleNote {
 /** What the bible says about the scene whose prose is one document. */
 export interface BibleScene {
   readonly sceneId: string;
-  /** In telling order, from 1. */
-  readonly position: number;
   /** When the scene is (its latest placed event); null when unplaced. */
   readonly stamp: BibleStamp | null;
   readonly notes: readonly BibleNote[];
@@ -121,7 +119,6 @@ function computeScene(story: Story, documentId: string): BibleScene | null {
   const now = sceneNow(story, scene);
   return {
     sceneId: scene.id,
-    position: index + 1,
     stamp: now === undefined ? null : stampOf(story, now),
     notes: [
       ...sinceNotes(story, index),

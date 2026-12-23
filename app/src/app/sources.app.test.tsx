@@ -305,7 +305,7 @@ describe("<Sources /> scene ↔ Wiki linking, suggestions, and live backlinks", 
     await clickButton(scenePanel, "Link an article");
     setInput(
       scenePanel.querySelector<HTMLSelectElement>(
-        'select[aria-label="Wiki article"]',
+        'select[aria-label="Article"]',
       ),
       "object:lamp",
     );

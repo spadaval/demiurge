@@ -56,6 +56,7 @@ import {
   useMenu,
 } from "./menu";
 import {
+  type AlternativeDraft,
   beatAnchoredBlocks,
   describeSelectionTarget,
   getPassagesController,
@@ -71,9 +72,7 @@ import {
   type Beat,
   type BeatInput,
   type BeatPatch,
-  type BlockBranchVersion,
   type BranchVersion,
-  type InlineBranchVersion,
   isInlineLink,
   isTextTopBlock,
   normalizeInlines,
@@ -149,6 +148,7 @@ export function Passages({
     readonly branchId: string;
     readonly versionId: string;
   } | null>(null);
+  const [draft, setDraft] = useState<AlternativeDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
     readonly text: string;
@@ -199,39 +199,58 @@ export function Passages({
     }
   };
 
-  const handleBranchSelection = async () => {
+  /** Opens an alternative to write. It is made when it is saved. */
+  const startDraft = async (target: RewriteTarget) => {
     setNotice(null);
-    const res = await controller.branchSelection({ activate: true });
+    // One at a time, and never over words not saved yet.
+    if (draft !== null) {
+      setNotice("Save or cancel the alternative you’re writing first.");
+      return;
+    }
+    const res = await controller.draftAlternative(target);
     if (res.isErr()) {
       setNotice(describePassageError(res.error));
       return;
     }
-    setEditingVersion({
-      branchId: res.value.branchId,
-      versionId: res.value.versionId,
-    });
+    setDraft(res.value);
   };
-
-  const handleBranchBeat = async (beatId: string) => {
-    setNotice(null);
-    const res = await controller.branchBeat(beatId, { activate: true });
-    if (res.isErr()) {
-      setNotice(describePassageError(res.error));
-      return;
-    }
-    setEditingVersion({
-      branchId: res.value.branchId,
-      versionId: res.value.versionId,
+  const root = useRef<HTMLElement>(null);
+  /** The editor that had the focus is gone: back to the tool's button. */
+  const settleFocus = () =>
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      root.current
+        ?.closest(".document-tools")
+        ?.querySelector<HTMLElement>('.document-toolbar [aria-expanded="true"]')
+        ?.focus();
     });
-  };
+  const draftEditor = draft && (
+    <AlternativeEditor
+      version={draft.version}
+      onCancel={() => {
+        setDraft(null);
+        setNotice(null);
+        settleFocus();
+      }}
+      onSave={async (input) => {
+        if (await runAction(() => controller.saveDraft(draft, input))) {
+          setDraft(null);
+          settleFocus();
+        }
+      }}
+    />
+  );
+  const draftIn =
+    draft?.target.kind === "branch" ? draft.target.branchId : null;
 
   const beatNamesById = useMemo(
     () => new Map(state.beats.map((beat) => [beat.id, beat.name])),
     [state.beats],
   );
 
-  const branch = useRef({ now: handleBranchSelection, onBranch });
-  branch.current = { now: handleBranchSelection, onBranch };
+  const branchSelection = () => startDraft({ kind: "selection" });
+  const branch = useRef({ now: branchSelection, onBranch });
+  branch.current = { now: branchSelection, onBranch };
   useEffect(() => {
     if (!branching) return;
     branch.current.onBranch?.();
@@ -261,12 +280,6 @@ export function Passages({
         run: () => controller.restoreAlternative(branch.id, version, index),
       });
   };
-  const addAlternative = async (branchId: string) => {
-    setNotice(null);
-    const res = await controller.addAlternative(branchId, { activate: false });
-    if (res.isErr()) return setNotice(describePassageError(res.error));
-    setEditingVersion({ branchId, versionId: res.value.versionId });
-  };
 
   const beatMenu = (beat: Beat, index: number): MenuItem[] =>
     menuItems(
@@ -287,7 +300,7 @@ export function Passages({
       beatAnchoredBlocks(state, beat.id).length > 0 && {
         label: "Branch its prose",
         icon: Columns2,
-        run: () => void handleBranchBeat(beat.id),
+        run: () => void startDraft({ kind: "beat", beatId: beat.id }),
       },
       SEPARATOR,
       {
@@ -581,170 +594,182 @@ export function Passages({
                   : "Select prose to write another version of it"
               }
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void handleBranchSelection()}
+              onClick={() => void branchSelection()}
             >
               <Plus size={16} aria-hidden="true" />
             </button>
           )}
         </div>
 
-        {branchesCount === 0 ? (
-          <p className="tool-empty">
-            No alternatives yet. Select prose to branch it.
-          </p>
-        ) : (
-          state.branches.map((branch) => {
-            const scopeTitle = describeBranchScope(branch, beatNamesById);
-            return (
-              <article
-                key={branch.id}
-                className="passages-branch"
-                data-branch-id={branch.id}
-                aria-label={scopeTitle}
-              >
-                <header className="tool-row">
-                  <h4 className="tool-row-main">{scopeTitle}</h4>
-                  {!readOnly && (
-                    <MenuButton
-                      label={`Actions for ${scopeTitle}`}
-                      items={() => [
-                        {
-                          label: "New alternative",
-                          icon: Plus,
-                          run: () => void addAlternative(branch.id),
-                        },
-                        SEPARATOR,
-                        {
-                          label: "Keep the current version only",
-                          icon: Check,
-                          danger: true,
-                          run: () => setClosingBranch(branch.id),
-                        },
-                      ]}
-                    />
+        {draftIn === null && draftEditor}
+        {branchesCount === 0
+          ? draft === null && (
+              <p className="tool-empty">
+                No alternatives yet. Select prose to branch it.
+              </p>
+            )
+          : state.branches.map((branch) => {
+              const scopeTitle = describeBranchScope(branch, beatNamesById);
+              return (
+                <article
+                  key={branch.id}
+                  className="passages-branch"
+                  data-branch-id={branch.id}
+                  aria-label={scopeTitle}
+                >
+                  <header className="tool-row">
+                    <h4 className="tool-row-main">{scopeTitle}</h4>
+                    {!readOnly && (
+                      <MenuButton
+                        label={`Actions for ${scopeTitle}`}
+                        items={() => [
+                          {
+                            label: "New alternative",
+                            icon: Plus,
+                            run: () =>
+                              void startDraft({
+                                kind: "branch",
+                                branchId: branch.id,
+                              }),
+                          },
+                          SEPARATOR,
+                          {
+                            label: "Keep the current version only",
+                            icon: Check,
+                            danger: true,
+                            run: () => setClosingBranch(branch.id),
+                          },
+                        ]}
+                      />
+                    )}
+                  </header>
+                  {closingBranch === branch.id && (
+                    <fieldset className="tool-confirm">
+                      <p>Let the other versions go? This can’t be undone.</p>
+                      <div className="actions">
+                        <button
+                          type="button"
+                          className="button button-small button-danger-solid"
+                          // biome-ignore lint/a11y/noAutofocus: the confirmation replaces the menu that had focus
+                          autoFocus
+                          onClick={() => {
+                            setClosingBranch(null);
+                            if (editingVersion?.branchId === branch.id)
+                              setEditingVersion(null);
+                            void runAction(() =>
+                              controller.removeBranch(branch.id),
+                            );
+                          }}
+                        >
+                          Let them go
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-small button-ghost"
+                          onClick={() => setClosingBranch(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </fieldset>
                   )}
-                </header>
-                {closingBranch === branch.id && (
-                  <fieldset className="tool-confirm">
-                    <p>Let the other versions go? This can’t be undone.</p>
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="button button-small button-danger-solid"
-                        // biome-ignore lint/a11y/noAutofocus: the confirmation replaces the menu that had focus
-                        autoFocus
-                        onClick={() => {
-                          setClosingBranch(null);
-                          if (editingVersion?.branchId === branch.id)
-                            setEditingVersion(null);
-                          void runAction(() =>
-                            controller.removeBranch(branch.id),
-                          );
-                        }}
-                      >
-                        Let them go
-                      </button>
-                      <button
-                        type="button"
-                        className="button button-small button-ghost"
-                        onClick={() => setClosingBranch(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </fieldset>
-                )}
 
-                <ul className="passages-versions">
-                  {branch.versions.map((version, index) => {
-                    const isActive = branch.activeVersionId === version.id;
-                    const isEditing =
-                      editingVersion?.branchId === branch.id &&
-                      editingVersion.versionId === version.id;
-                    return (
-                      <li
-                        key={version.id}
-                        data-version-id={version.id}
-                        data-active={isActive ? "true" : "false"}
-                        {...(readOnly
-                          ? {}
-                          : menu.context(version.label, () =>
-                              versionMenu(branch, version, index),
-                            ))}
-                      >
-                        <div className="tool-row">
-                          <span className="tool-row-main">
-                            <span className="passages-version-label">
-                              {version.label}
-                            </span>
-                            {isActive && (
-                              <span className="passages-version-state">
-                                In the text
+                  <ul className="passages-versions">
+                    {branch.versions.map((version, index) => {
+                      const isActive = branch.activeVersionId === version.id;
+                      const isEditing =
+                        editingVersion?.branchId === branch.id &&
+                        editingVersion.versionId === version.id;
+                      return (
+                        <li
+                          key={version.id}
+                          data-version-id={version.id}
+                          data-active={isActive ? "true" : "false"}
+                          {...(readOnly
+                            ? {}
+                            : menu.context(version.label, () =>
+                                versionMenu(branch, version, index),
+                              ))}
+                        >
+                          <div className="tool-row">
+                            <span className="tool-row-main">
+                              <span className="passages-version-label">
+                                {version.label}
                               </span>
+                              {isActive && (
+                                <span className="passages-version-state">
+                                  In the text
+                                </span>
+                              )}
+                            </span>
+                            {!readOnly && !isActive && (
+                              <button
+                                type="button"
+                                className="button button-ghost button-small"
+                                onClick={() =>
+                                  void runAction(() =>
+                                    controller.switchAlternative(
+                                      branch.id,
+                                      version.id,
+                                    ),
+                                  )
+                                }
+                              >
+                                {version.isOriginal ? "Restore" : "Switch"}
+                              </button>
                             )}
-                          </span>
-                          {!readOnly && !isActive && (
-                            <button
-                              type="button"
-                              className="button button-ghost button-small"
-                              onClick={() =>
-                                void runAction(() =>
-                                  controller.switchAlternative(
+                            {!readOnly && !version.isOriginal && (
+                              <MenuButton
+                                label={`Actions for ${version.label}`}
+                                items={() =>
+                                  versionMenu(branch, version, index)
+                                }
+                              />
+                            )}
+                          </div>
+                          {version.source.kind === "rewrite" && (
+                            <p className="passages-version-source">
+                              {version.source.model
+                                ? `AI · ${version.source.model}`
+                                : "AI rewrite"}
+                              {version.source.prompt
+                                ? `: ${version.source.prompt}`
+                                : ""}
+                            </p>
+                          )}
+                          {isEditing && !version.isOriginal ? (
+                            <AlternativeEditor
+                              version={version}
+                              onCancel={() => {
+                                setEditingVersion(null);
+                                settleFocus();
+                              }}
+                              onSave={async (input) => {
+                                const ok = await runAction(() =>
+                                  controller.updateAlternative(
                                     branch.id,
                                     version.id,
+                                    input,
                                   ),
-                                )
-                              }
-                            >
-                              {version.isOriginal ? "Restore" : "Switch"}
-                            </button>
-                          )}
-                          {!readOnly && !version.isOriginal && (
-                            <MenuButton
-                              label={`Actions for ${version.label}`}
-                              items={() => versionMenu(branch, version, index)}
+                                );
+                                if (!ok) return;
+                                setEditingVersion(null);
+                                settleFocus();
+                              }}
                             />
+                          ) : (
+                            <div className="passages-excerpt">
+                              <FormattedVersion version={version} />
+                            </div>
                           )}
-                        </div>
-                        {version.source.kind === "rewrite" && (
-                          <p className="passages-version-source">
-                            {version.source.model
-                              ? `AI · ${version.source.model}`
-                              : "AI rewrite"}
-                            {version.source.prompt
-                              ? `: ${version.source.prompt}`
-                              : ""}
-                          </p>
-                        )}
-                        {isEditing && !version.isOriginal ? (
-                          <AlternativeEditor
-                            branch={branch}
-                            version={version}
-                            onCancel={() => setEditingVersion(null)}
-                            onSave={async (input) => {
-                              const ok = await runAction(() =>
-                                controller.updateAlternative(
-                                  branch.id,
-                                  version.id,
-                                  input,
-                                ),
-                              );
-                              if (ok) setEditingVersion(null);
-                            }}
-                          />
-                        ) : (
-                          <div className="passages-excerpt">
-                            <FormattedVersion version={version} />
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </article>
-            );
-          })
-        )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {draftIn === branch.id && draftEditor}
+                </article>
+              );
+            })}
       </section>
 
       {undo && (
@@ -956,12 +981,10 @@ const MARKS = [
  * touching the original version or losing any marks, links, or block types.
  */
 function AlternativeEditor({
-  branch,
   version,
   onSave,
   onCancel,
 }: {
-  readonly branch: PassageBranch;
   readonly version: BranchVersion;
   readonly onSave: (input: {
     readonly label: string;
@@ -977,21 +1000,17 @@ function AlternativeEditor({
   const [label, setLabel] = useState(opened.label);
   const editor = useMemo(() => {
     const initialValue: Value =
-      branch.kind === "blocks"
-        ? (structuredClone(
-            (opened as BlockBranchVersion).blocks,
-          ) as unknown as Value)
+      "blocks" in opened
+        ? (structuredClone(opened.blocks) as unknown as Value)
         : ([
             {
               type: "p",
               id: "alt_inline_edit",
-              children: structuredClone(
-                (opened as InlineBranchVersion).inlines,
-              ),
+              children: structuredClone(opened.inlines),
             },
           ] as unknown as Value);
     return createDocumentEditor(initialValue, { readOnly: false });
-  }, [branch.kind, opened]);
+  }, [opened]);
 
   const original = useMemo(() => JSON.stringify(editor.children), [editor]);
   useReloadGuard(() =>
@@ -1008,7 +1027,7 @@ function AlternativeEditor({
     if (stale) return;
     const validated = validateDocument(canonicalize(editor.children));
     if (validated.isErr()) return;
-    if (branch.kind === "blocks") {
+    if ("blocks" in opened) {
       void onSave({ label, blocks: validated.value });
       return;
     }

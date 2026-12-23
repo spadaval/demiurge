@@ -311,7 +311,7 @@ test("failed saves keep typed fields, refuse departure, and retry without changi
   await type(control(page(), "Description"), "Kept words");
   fail = true;
   await save("Description");
-  expect(page().textContent).toContain("Disk full");
+  expect(page().textContent).toContain("out of space");
   expect(preventSwitch(f.services)).toContain("folder fields");
   let left = false;
   await act(async () => {
@@ -393,7 +393,7 @@ test("a held folder save cannot replace newer typing or edits on another folder"
 test("nested defaults inherit, clear and keep article creation at the chosen destination", async () => {
   const f = await render({ path: "/folder?id=lost%3Amaps" });
   const chosen = (text: string) =>
-    pick("Actions for Maps", "New articles here are…", text);
+    pick("Actions for Maps", "Default article kind", text);
   await chosen("Object");
   await until(() => !f.services.folders.hasPending());
   // Saved, so nothing about it stays on the page.
@@ -431,7 +431,7 @@ test("create a child folder directly, focus its title, then preserve destination
   expect(document.activeElement).toBe(control(page(), "Folder name"));
   expect(view.querySelector(".rail .inline-rename")).toBeNull();
   await type(control(page(), "Folder name"), "A new folder");
-  await save("Folder name");
+  await act(async () => control(page(), "Folder name").blur());
   await openMenu(page(), "Actions for A new folder");
   await chooseMenuItem("Move to folder");
   // It can't go inside itself.
@@ -541,9 +541,7 @@ test("folder creation retries a failed write once and a held create stays in its
   await act(async () => f.router.navigate(tabRoute(folderTab("other"))));
   fail = true;
   await act(async () => f.services.folders.create(ID, first));
-  expect(f.services.folders.creation.get().problem).toContain(
-    "Folder disk full",
-  );
+  expect(f.services.folders.creation.get().problem).toContain("out of space");
   expect((await loadStory(base))._unsafeUnwrap().folders).toHaveLength(3);
   fail = false;
   hold = true;
@@ -822,8 +820,8 @@ test("a failed change of the default kind stays on the page until it is saved", 
     },
   });
   fail = true;
-  await pick("Actions for Maps", "New articles here are…", "Object");
-  expect(page().textContent).toContain("Disk full");
+  await pick("Actions for Maps", "Default article kind", "Object");
+  expect(page().textContent).toContain("out of space");
   expect(preventSwitch(f.services)).toContain("folder fields");
   expect(control<HTMLSelectElement>(page(), "Default article kind").value).toBe(
     "object",

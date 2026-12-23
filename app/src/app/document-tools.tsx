@@ -61,24 +61,49 @@ export function DocumentTools({
     if (slipHere) setActive(null);
   }, [slipHere, setActive]);
   const [visited, setVisited] = useState<number[]>([]);
-  if (session?.readOnly) return null;
   const close = () => {
     const button = bar.current?.querySelectorAll("button")[active ?? 0];
+    const at = document.activeElement;
     setActive(null);
-    button?.focus();
+    // Someone writing beside the open tool stays in the prose.
+    if (at === document.body || at?.closest(".document-tools")) button?.focus();
   };
+  // Escape closes them from anywhere in the pane, once nothing nearer has
+  // taken it: a menu, a name being typed, a request, a generation.
+  const onEscape = useRef((_: KeyboardEvent) => {});
+  onEscape.current = (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+      return;
+    const pane = bar.current?.closest(".pane");
+    const at = event.target;
+    const here =
+      at === document.body
+        ? pane?.getAttribute("data-focused") !== "false"
+        : at instanceof Node && pane?.contains(at) !== false;
+    if (
+      !here ||
+      session === null ||
+      generation.active(session.documentId).get() !== null ||
+      document.querySelector("dialog[open], [role=menu]")
+    )
+      return;
+    event.preventDefault();
+    close();
+  };
+  const open = active !== null;
+  useEffect(() => {
+    if (!open) return;
+    const listen = (event: KeyboardEvent) => onEscape.current(event);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, [open]);
+  if (session?.readOnly) return null;
   return (
     <OnPageFrame>
       <aside
         className="document-tools"
         aria-label="Tools"
         data-open={active === null ? undefined : ""}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          if (active === null || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          close();
-        }}
       >
         <div className="document-toolbar" ref={bar}>
           {TOOLS.map(({ title, icon: Icon, work }, i) => {

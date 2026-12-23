@@ -16,11 +16,16 @@ const isFull = (message: string, cause: unknown) =>
 /**
  * Says what went wrong and what to do, as sentences. `read_only` is a
  * refusal in a read-only tab: neither a failure nor a missing record, and
- * never retried.
+ * never retried. `next` is what to do about it, where trying again isn't it;
+ * null when it is being done already.
  */
 export function describeStorageError(
   error: StorageError | { readonly kind: "read_only" },
+  next: string | null = "try again",
 ): string {
+  const then = next === null ? "" : `, then ${next}`;
+  const now =
+    next === null ? "" : ` ${next.charAt(0).toUpperCase()}${next.slice(1)}.`;
   switch (error.kind) {
     case "ownership_conflict":
       return error.message;
@@ -32,7 +37,7 @@ export function describeStorageError(
       return "This tab is read-only because Demiurge is open in another tab.";
     case "failure":
       if (isFull(error.message, error.cause))
-        return "This browser is out of space. Free some up on this device, then try again.";
+        return `This browser is out of space. Free some up on this device${then}.`;
       // Written for the writer by whoever wrapped it.
       if (!RAW.test(error.message))
         return /[.!?]$/.test(error.message)
@@ -43,10 +48,10 @@ export function describeStorageError(
           return "This browser couldn’t open the world’s storage. Reload to try again.";
         case "load":
         case "list":
-          return "This browser couldn’t read it. Try again.";
+          return `This browser couldn’t read it.${now}`;
         case "save":
         case "delete":
-          return "This browser couldn’t save it. Try again.";
+          return `This browser couldn’t save it.${now}`;
       }
   }
 }

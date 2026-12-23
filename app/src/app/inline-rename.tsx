@@ -120,7 +120,8 @@ export function InlineRename({
         value={text}
         readOnly={saving}
         onChange={(event) => draft.type(event.target.value)}
-        // A refused name waits, with its reason, for Enter or new words.
+        // A refused name waits, with its reason, for Enter or new words: the
+        // refusal put focus back here, and leaving again must be possible.
         onBlur={() => {
           if (draft.state.get().problem === null) void save();
         }}

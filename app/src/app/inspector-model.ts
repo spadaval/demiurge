@@ -5,7 +5,6 @@
  * functions of a `Story`; `./inspector.tsx` sets them.
  */
 
-import type { StoryCommand } from "~/story/commands";
 import type { Contradiction } from "~/story/contradictions";
 import { eventsInStoryOrder } from "~/story/order";
 import { formatRef, parseRef } from "~/story/refs";
@@ -21,7 +20,6 @@ import {
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
 import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
-import { placeScene, step } from "./manuscript-moves";
 
 export const INSPECTOR_VIEWS = [
   { id: "cast", title: "Cast & motivations" },
@@ -205,8 +203,6 @@ export function eventRows(
 
 export type SceneRowData = {
   readonly scene: Scene;
-  /** From 1, in telling order. */
-  readonly position: number;
   readonly time: Position | undefined;
   /** Earlier on the world clock than the last placed scene before it. */
   readonly flashback: boolean;
@@ -214,14 +210,14 @@ export type SceneRowData = {
 
 export function sceneRows(story: Story): SceneRowData[] {
   let previous: Position | undefined;
-  return story.scenes.map((scene, index) => {
+  return story.scenes.map((scene) => {
     const time = scenePosition(story, scene);
     const flashback =
       time !== undefined &&
       previous !== undefined &&
       time.end <= previous.start;
     if (time !== undefined) previous = time;
-    return { scene, position: index + 1, time, flashback };
+    return { scene, time, flashback };
   });
 }
 
@@ -294,68 +290,6 @@ export function chronology(
     at: rows.map((r) => (r.time ? (place.get(r.time.start) ?? null) : null)),
     ticks,
   };
-}
-
-export type SceneMove = {
-  readonly command: Extract<StoryCommand, { type: "arrangeManuscript" }>;
-  /** What it does, in the past tense. */
-  readonly done: string;
-};
-
-const sceneName = (scene: Scene) => `“${scene.title.trim() || "Untitled"}”`;
-
-/** The one command of a scene's move; null when it changes nothing. */
-const sceneMove = (
-  commands: readonly StoryCommand[] | null,
-  done: string,
-): SceneMove | null => {
-  const command = commands?.[0];
-  return command?.type === "arrangeManuscript" ? { command, done } : null;
-};
-
-/**
- * Moves a scene right before or after another, into that scene's book and
- * chapter, as the sidebar does (`manuscript-moves.ts`). Null when it is there
- * already.
- */
-export function moveSceneBeside(
-  story: Story,
-  id: string,
-  target: string,
-  after: boolean,
-): SceneMove | null {
-  const scene = story.scenes.find((s) => s.id === id);
-  const beside = story.scenes.find((s) => s.id === target);
-  if (!scene || !beside || scene === beside) return null;
-  return sceneMove(
-    placeScene(story, id, { beside: target, drop: after ? "after" : "before" }),
-    `Moved ${sceneName(scene)} ${after ? "after" : "before"} ${sceneName(beside)}.`,
-  );
-}
-
-/** One step earlier or later: the sidebar's Alt+↑/↓, and what it did. */
-export function stepScene(
-  story: Story,
-  id: string,
-  by: -1 | 1,
-): SceneMove | null {
-  const scene = story.scenes.find((s) => s.id === id);
-  if (!scene) return null;
-  const move = sceneMove(
-    step(story, { kind: "scene", id }, by === 1 ? "down" : "up"),
-    "",
-  );
-  if (!move) return null;
-  const to = move.command.to.scenes.find((s) => s.id === id);
-  const crosses =
-    (to?.chapterId ?? undefined) !== scene.chapterId ||
-    (to?.bookId ?? undefined) !== scene.bookId;
-  const chapter = story.chapters.find((c) => c.id === to?.chapterId);
-  const passed = story.scenes[story.scenes.indexOf(scene) + by];
-  const where = crosses
-    ? `into ${chapter ? chapter.title.trim() || "an untitled chapter" : "no chapter"}`
-    : `${by === 1 ? "after" : "before"} ${passed ? sceneName(passed) : "the scenes around it"}`;
-  return { ...move, done: `Moved ${sceneName(scene)} ${where}.` };
 }
 
 export type ReaderQuestionRow = {

@@ -9,14 +9,9 @@ import { type ReactNode, useId, useState } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { membershipsInStoryOrder } from "~/story/order";
-import { entityBacklinks, type SceneBacklinkKind } from "~/story/queries";
+import { entityBacklinks } from "~/story/queries";
 import { formatRef } from "~/story/refs";
-import {
-  type Actor,
-  type Count,
-  type Ref,
-  SCENE_LINK_WORDS,
-} from "~/story/story";
+import type { Actor, Count, Ref } from "~/story/story";
 import { refLabel } from "~/story/touches";
 import { RecordTalk } from "./anchored-talk";
 import {
@@ -44,6 +39,7 @@ import {
 } from "./inspector-parts";
 import { MenuButton, type MenuItem, menuItems, SEPARATOR } from "./menu";
 import { AddMotivation } from "./planning-cast";
+import { SCENE_ROLES } from "./story-words";
 
 export function ArticlePage({
   subject,
@@ -522,15 +518,6 @@ function Aliases({
 
 // ── In the manuscript ────────────────────────────────────────────────────
 
-/** What the article is to a scene that links it. */
-const ROLES: Record<SceneBacklinkKind, string> = {
-  actor: "present",
-  viewpoint: "viewpoint",
-  depicts: "depicted",
-  pressures: "under pressure",
-  ...SCENE_LINK_WORDS,
-};
-
 function InManuscript({ subject }: { subject: ArticleSubject }) {
   const { story, sceneNumbers } = useInspector();
   const menu = useRecordMenu();
@@ -561,7 +548,7 @@ function InManuscript({ subject }: { subject: ArticleSubject }) {
                 {name}
               </RecordRef>
               <span className="row-note article-role">
-                {roles.map((link) => ROLES[link]).join(", ")}
+                {roles.map((link) => SCENE_ROLES[link]).join(", ")}
               </span>
               <span className="article-year row-end">
                 <SceneYear scene={id} />

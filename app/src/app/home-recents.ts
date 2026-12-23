@@ -70,17 +70,21 @@ export function homeRecents(
     if (entry === null || (!entry && owned.has(document.id))) continue;
     const owner = entry && "record" in entry ? entry : undefined;
     const scene = entry && !("record" in entry) ? entry : undefined;
-    const updatedAt = Math.max(
-      document.updatedAt,
-      scene?.updatedAt ?? 0,
-      owner?.record.updatedAt ?? 0,
-    );
-    if (owner) times.set(owner, Math.max(times.get(owner) ?? 0, updatedAt));
+    if (owner)
+      times.set(
+        owner,
+        Math.max(
+          times.get(owner) ?? 0,
+          document.updatedAt,
+          owner.record.updatedAt ?? 0,
+        ),
+      );
     writing.push({
       ...document,
       title: scene?.title ?? owner?.record.name ?? document.title,
       kind: scene ? "Scene" : owner ? "Article" : "Draft",
-      updatedAt,
+      // When it was last written: moving or renaming its record isn't that.
+      updatedAt: document.updatedAt,
       ...(owner ? { article: { kind: owner.kind, id: owner.record.id } } : {}),
     });
   }

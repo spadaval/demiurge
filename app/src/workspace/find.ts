@@ -109,7 +109,7 @@ function locationOf(
   };
   const prefix =
     page.kind === "scene"
-      ? `Scene ${page.index + 1}`
+      ? `Scene ${page.number}`
       : page.kind === "article"
         ? `Wiki ${page.articleKind} ${ordinal("article", order)}`
         : `${page.kind[0]?.toUpperCase()}${page.kind.slice(1)} ${ordinal(page.kind, order)}`;

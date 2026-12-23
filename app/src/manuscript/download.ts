@@ -46,7 +46,7 @@ export function manuscriptMarkdown(writing: SavedWriting) {
     level: number,
   ) => exportReadableMarkdownHeading(titleOf(page), level);
   for (const scene of writing.scenes) {
-    const label = `${titleOf(scene)} (position ${scene.index + 1} in reading order)`;
+    const label = `${titleOf(scene)} (scene ${scene.number})`;
     if (used.has(scene.id))
       return err([
         "The manuscript contains a repeated scene identity. Try the download again.",

@@ -268,7 +268,7 @@ export function trashEntries(
             marker.kind === "actor"
               ? actor?.kind === "organization"
                 ? "Organization"
-                : "Character"
+                : "Person"
               : marker.kind === "object"
                 ? "Object"
                 : entity

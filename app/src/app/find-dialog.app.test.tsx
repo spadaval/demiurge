@@ -344,7 +344,7 @@ function pane(view: ParentNode, id: string) {
 
 async function beside(method: "control" | "command" | "click" | "button") {
   await act(async () => {
-    if (method === "button") button(dialog(), "Open beside").click();
+    if (method === "button") button(dialog(), "Open to the side").click();
     else if (method === "click")
       rows()[0]?.dispatchEvent(
         new MouseEvent("click", { bubbles: true, ctrlKey: true }),
@@ -372,11 +372,11 @@ for (const reader of [false, true])
       });
       if (source === "split" || source === "three") {
         await act(async () =>
-          button(pane(f.view, "p1"), "Split right").click(),
+          button(pane(f.view, "p1"), "Open to the side").click(),
         );
         if (source === "three")
           await act(async () =>
-            button(pane(f.view, "p2"), "Split right").click(),
+            button(pane(f.view, "p2"), "Open to the side").click(),
           );
         await choose("Storm season");
       }
@@ -474,7 +474,7 @@ test("beside preserves just-edited prose and the original session", async () => 
 
 test("virtual Find clicks bind navigation and cancel focus to the button's pane", async () => {
   const f = await fixture();
-  await act(async () => button(f.view, "Split right").click());
+  await act(async () => button(f.view, "Open to the side").click());
   await choose("Fiore");
   const target = button(pane(f.view, "p1"), "Find");
   expect(f.workspace.tabs.get().activePaneId).toBe("p2");
@@ -496,7 +496,7 @@ test("virtual Find clicks bind navigation and cancel focus to the button's pane"
 for (const hit of ["Loose needle", "Fiore"])
   test(`Back after a virtual Find click for ${hit} returns to the invoking pane's page`, async () => {
     const f = await fixture();
-    await act(async () => button(f.view, "Split right").click());
+    await act(async () => button(f.view, "Open to the side").click());
     await choose("Fiore");
     const right = paneTabs(required(f.workspace.tabs.get().panes[1]));
     const length = f.history.length;
@@ -591,7 +591,7 @@ for (const value of ["Enter", " "])
 for (const pinned of [false, true])
   test(`beside respects an existing destination ${pinned ? "pinned tab" : "preview"}`, async () => {
     const f = await fixture({ path: "/doc/ten" });
-    await act(async () => button(f.view, "Split right").click());
+    await act(async () => button(f.view, "Open to the side").click());
     await choose("Loose needle");
     await act(async () => {
       if (pinned) f.workspace.commands.keepTab("draft");
@@ -613,13 +613,13 @@ for (const pinned of [false, true])
 
 test("a delayed side-open preserves the source's current page and other pane focus changes", async () => {
   const f = await fixture();
-  await act(async () => button(f.view, "Split right").click());
+  await act(async () => button(f.view, "Open to the side").click());
   await act(async () => f.workspace.commands.focusPane("p1"));
   await open();
   await query("Fiore");
   const hold = f.hold();
   await act(async () => {
-    button(dialog(), "Open beside").click();
+    button(dialog(), "Open to the side").click();
     await hold.started;
   });
   await act(async () => {
@@ -1039,7 +1039,7 @@ test("a held side-open uses the later merged layout and retains Back and Forward
     window.matchMedia = matchMedia;
   });
   const f = await fixture();
-  await act(async () => button(f.view, "Split right").click());
+  await act(async () => button(f.view, "Open to the side").click());
   expect(f.workspace.tabs.get().panes).toHaveLength(2);
   const rightId = f.workspace.tabs.get().activePaneId;
   await choose("boolean address");
@@ -1053,7 +1053,7 @@ test("a held side-open uses the later merged layout and retains Back and Forward
   const before = f.workspace.tabs.get();
   const length = f.history.length;
   await act(async () => {
-    button(dialog(), "Open beside").click();
+    button(dialog(), "Open to the side").click();
     await hold.started;
   });
   await act(async () => viewport(320));

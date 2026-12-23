@@ -838,9 +838,7 @@ for (const width of [320, 860, 1600]) {
         ?.value,
     ).toBe("Renamed after send");
     const history = [...reopened.view.querySelectorAll("details")].find(
-      (d) =>
-        d.querySelector("summary")?.textContent ===
-        "History accompanying sends",
+      (d) => d.querySelector("summary")?.textContent === "What was said before",
     );
     expect(history?.textContent).toContain("Read selection");
     expect(history?.textContent).toContain("Ready");

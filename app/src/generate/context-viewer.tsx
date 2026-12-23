@@ -345,13 +345,12 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
         </p>
       ) : null}
       <details className="context-viewer-priority">
-        <summary>Selection and budget order</summary>
+        <summary>What was included</summary>
         <p>
-          Fixed instructions and the minimum story window come first, then
-          pinned bible sections, manually pinned cards, other included bible
-          sections and story window growth. Automatic scene links compete next,
-          then mentions nearest the cursor. Cards below remain in selection
-          priority order; the exact messages or prompt show their final order.
+          The instructions and the text just before the cursor always go in.
+          Then, until the budget is full: what you pinned, the rest of the story
+          bible with more of the text, what the scene links to, and the names
+          nearest the cursor.
         </p>
       </details>
       {!breakdown.bible ? (
@@ -360,33 +359,41 @@ function Breakdown({ breakdown }: { breakdown: ContextBreakdown }) {
         </p>
       ) : null}
       {cards.length > 0 ? (
-        <ul className="context-viewer-cards" aria-label="World cards">
-          {cards.map((card) => (
-            <li key={card.entry} data-included={String(card.included)}>
-              <details>
-                <summary>
-                  <span className="context-viewer-part-label">
-                    {card.title}
-                  </span>
-                  <span className="context-viewer-part-size">
-                    <span className="visually-hidden"> · </span>
-                    {count(card.size)}{" "}
-                    <span className="visually-hidden">{budget.unit}</span>
-                    {card.included && (
-                      <span className="visually-hidden"> · included</span>
-                    )}
-                  </span>
-                  <span className="context-viewer-part-why">
-                    <span className="visually-hidden"> · </span>
-                    {cardReasons(card)}
-                    {!card.included && " · left out to fit the budget"}
-                  </span>
-                </summary>
-                <div className="context-viewer-sent">{card.text}</div>
-              </details>
-            </li>
-          ))}
-        </ul>
+        <>
+          <p className="context-viewer-bible-head">
+            World{" "}
+            <span className="context-viewer-part-size" aria-hidden="true">
+              {budget.unit}
+            </span>
+          </p>
+          <ul className="context-viewer-cards" aria-label="World cards">
+            {cards.map((card) => (
+              <li key={card.entry} data-included={String(card.included)}>
+                <details>
+                  <summary>
+                    <span className="context-viewer-part-label">
+                      {card.title}
+                    </span>
+                    <span className="context-viewer-part-size">
+                      <span className="visually-hidden"> · </span>
+                      {count(card.size)}{" "}
+                      <span className="visually-hidden">{budget.unit}</span>
+                      {card.included && (
+                        <span className="visually-hidden"> · included</span>
+                      )}
+                    </span>
+                    <span className="context-viewer-part-why">
+                      <span className="visually-hidden"> · </span>
+                      {cardReasons(card)}
+                      {!card.included && " · left out to fit the budget"}
+                    </span>
+                  </summary>
+                  <div className="context-viewer-sent">{card.text}</div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
     </div>
   );
@@ -443,7 +450,12 @@ function BibleSections({
     });
   return (
     <div className="context-viewer-bible">
-      <p className="context-viewer-bible-head">Story bible</p>
+      <p className="context-viewer-bible-head">
+        Story bible{" "}
+        <span className="context-viewer-part-size" aria-hidden="true">
+          {unit}
+        </span>
+      </p>
       {edited && onSelect && (
         <p className="context-viewer-note">
           Changing sections rebuilds the request. Send your edit or choose

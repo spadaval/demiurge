@@ -9,6 +9,7 @@ import {
   siblingsInOrder,
 } from "~/story/containers";
 import { sceneNow } from "~/story/learning";
+import { storyNumbers } from "~/story/scene-numbers";
 import { sceneOfDocument } from "~/story/scenes";
 import { isScratchpadId } from "~/story/scratchpad-id";
 import {
@@ -408,11 +409,8 @@ export function manuscriptView(
   const allScenes = new Map<string, SceneRow>();
   const scenes = new Map<string, SceneRow>();
   let previous: Position | null = null;
+  const numbers = storyNumbers(story);
   const books = groups.map((group): ManuscriptBook => {
-    const chaptered = group.nodes.some((n) => n.kind === "chapter");
-    let chapter = 0;
-    let inChapter = 0;
-    let direct = false;
     const rows: SceneRow[] = [];
     const row = (id: string): SceneRow => {
       const scene = story.scenes.find((s) => s.id === id);
@@ -424,9 +422,7 @@ export function manuscriptView(
         ...(scene.documentId && !isScratchpadId(scene.documentId)
           ? { documentId: scene.documentId }
           : {}),
-        position: chaptered
-          ? `${chapter}.${++inChapter}`
-          : String(rows.length + 1),
+        position: numbers.scenes.get(id) ?? "",
         bookTitle: group.title ?? "",
         chapterTitle:
           story.chapters.find((c) => c.id === scene.chapterId)?.title ?? "",
@@ -442,23 +438,15 @@ export function manuscriptView(
     };
     const entries = group.nodes.map((node): ManuscriptEntry => {
       if (node.kind === "chapter") {
-        chapter++;
-        inChapter = 0;
-        direct = false;
         return {
           kind: "chapter",
-          position: String(chapter),
+          position: numbers.chapters.get(node.id) ?? "",
           id: node.id,
           title: story.chapters.find((c) => c.id === node.id)?.title ?? "",
           scenes: story.scenes
             .filter((s) => s.chapterId === node.id)
             .map((s) => row(s.id)),
         };
-      }
-      if (!direct) {
-        chapter++;
-        inChapter = 0;
-        direct = true;
       }
       return row(node.id);
     });

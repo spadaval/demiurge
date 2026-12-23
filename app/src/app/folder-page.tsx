@@ -6,7 +6,7 @@ import { wikiTree } from "~/story/wiki";
 import { paneOf } from "~/workspace/tabs";
 import { ArticleCreationProblem } from "./article-create";
 import { useServices, useStore } from "./hooks";
-import { MenuButton, menuItems, SEPARATOR } from "./menu";
+import { MenuButton, type MenuItem, SEPARATOR } from "./menu";
 import { useNewItems, useObjectMenu } from "./object-menus";
 import { ObjectRow } from "./object-row";
 import { PageFieldEditor } from "./page-field-editor";
@@ -134,28 +134,28 @@ export function FolderPage({
   };
   const total = children.length + articles.length;
   const actions = () =>
-    menuItems(
-      ...menuOf({ kind: "folder", id }, { at: "page" }),
-      SEPARATOR,
-      !workspace.readOnly && {
-        kind: "more",
-        label: "New articles here are…",
-        icon: thingIcons.article,
-        items: [
-          {
-            label: "Chosen by the folder above",
-            checked: folder.defaultKind === undefined,
-            run: () => setKind(""),
-          },
-          SEPARATOR,
-          ...ARTICLE_KINDS.map(({ kind, label }) => ({
-            label,
-            checked: folder.defaultKind === kind,
-            run: () => setKind(kind),
-          })),
-        ],
-      },
+    menuOf(
+      { kind: "folder", id },
+      { at: "page", more: workspace.readOnly ? [] : [kindMenu] },
     );
+  const kindMenu: MenuItem = {
+    kind: "more",
+    label: "Default article kind",
+    icon: thingIcons.article,
+    items: [
+      {
+        label: "Chosen by the folder above",
+        checked: folder.defaultKind === undefined,
+        run: () => setKind(""),
+      },
+      SEPARATOR,
+      ...ARTICLE_KINDS.map(({ kind, label }) => ({
+        label,
+        checked: folder.defaultKind === kind,
+        run: () => setKind(kind),
+      })),
+    ],
+  };
   return (
     <article className="page-sheet collection-page" aria-label="Wiki folder">
       <header className="page-head">
@@ -214,7 +214,14 @@ export function FolderPage({
       <ArticleCreationProblem />
       {creating.problem && (
         <p role="alert" className="save-problem">
-          Folder not created. {creating.problem} Try New folder again.
+          Folder not created. {creating.problem}{" "}
+          <button
+            type="button"
+            className="text-action"
+            onClick={() => void folders.create(id, paneId)}
+          >
+            Try again
+          </button>
         </p>
       )}
       {retry || (

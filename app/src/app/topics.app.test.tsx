@@ -503,7 +503,7 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
   const router = await render(`/topic/${topic.id}`, keyValueStore());
   await until(() => query(".composer") !== null);
   await type(query<HTMLTextAreaElement>(".composer textarea"), "Which is it?");
-  await click(control("Set up Agent & Talk", ".composer"));
+  await click(control("Set up a model", ".composer"));
   await until(() => router.state.location.pathname === "/settings");
   expect(router.state.location.search).toEqual({ section: "defaults" });
   await act(async () => {
@@ -518,7 +518,7 @@ test("Talk links straight to agent setup and keeps the unsent message", async ()
     "Which is it?",
   );
   expect(control("Context", ".composer")).not.toBeNull();
-  expect(control("Set up Agent & Talk", ".composer")).toBeNull();
+  expect(control("Set up a model", ".composer")).toBeNull();
 });
 
 test("unsent writing survives moving to another tab and back", async () => {
@@ -858,7 +858,7 @@ test("Context opens the next turn's slip; the composer's Send sends its edits", 
   );
   await type(sampler(), "{");
   expect(send()?.disabled).toBe(true);
-  expect(send()?.title).toBe("Fix the next turn's request first.");
+  expect(send()?.title).toBe("Fix what the model will see first.");
 
   // A sampler for this session and an edited packet, sent with the message.
   await type(sampler(), '{ "temperature": 0.9 }');
@@ -1418,7 +1418,8 @@ test("a first question can be renamed while waiting and after its answer without
   if (!topic) throw Error("No saved question");
   const originalRoute = router.state.location.pathname;
   expect(originalRoute).toBe(`/topic/${topic.id}`);
-  expect(openTabs(workspace.tabs.get())).toContain("sheet:talk/world");
+  // The tab it was written in is the discussion now.
+  expect(openTabs(workspace.tabs.get())).toEqual([`sheet:topic/${topic.id}`]);
   const rename = async (value: string) => {
     const title = query<HTMLInputElement>(".topic-title-field");
     await type(title, value);
@@ -1644,12 +1645,16 @@ test("a failed rename remains editable when closing the topic", async () => {
   await render(`/topic/${topic.id}`);
   await until(() => query(".topic-title-field") !== null);
   const title = query<HTMLInputElement>(".topic-title-field");
-  await type(title, "");
-  await act(() => {
-    title?.focus();
-    title?.blur();
-  });
-  await until(() => text(".topic-error").includes("Name this topic"));
+  const { batch } = storage;
+  storage.batch = () =>
+    errAsync({
+      kind: "ownership_conflict",
+      message: "Another record holds that name.",
+    });
+  await act(() => title?.focus());
+  await type(title, "Refused name");
+  await act(() => title?.blur());
+  await until(() => text(".topic-error").includes("Another record holds"));
   for (const action of ["Resolve", "Archive"]) {
     if (action === "Resolve") await click(control(action, ".topic-head"));
     else await archive(topic.id);
@@ -1657,11 +1662,10 @@ test("a failed rename remains editable when closing the topic", async () => {
     expect(query(".topic-title-field")).toBe(title);
     expect(preventDeparture(services, "leaving this world")).not.toBeNull();
   }
+  storage.batch = batch;
+  await act(() => title?.focus());
   await type(title, "New name");
-  await act(() => {
-    title?.focus();
-    title?.blur();
-  });
+  await act(() => title?.blur());
   await until(() => !services.talk.unsent.get().get(topic.id)?.renaming);
   expect(query(".topic-error")).toBeNull();
   await archive(topic.id);
@@ -1781,7 +1785,7 @@ test("a queued close keeps a failed rename and newer writing available", async (
   await app.open(id);
   app.setUnsent(id, { title: "", renaming: true });
   await Promise.all([app.rename(id, ""), app.setStatus(id, "resolved")]);
-  expect(app.errors.get().get(id)).toContain("Name this topic");
+  expect(app.errors.get().get(id)).toContain("Name this discussion");
   expect(app.views.get().get(id)?.topic.status).toBe("open");
   const batch = storage.batch;
   storage.batch = () =>
@@ -1955,8 +1959,13 @@ for (const path of ["/talk", "/topics", "/topics/closed", "/inbox"] as const) {
     stub.script(streamed(["A durable answer."]));
     await click(send());
     await until(() => turns().length === 2 && !query("[aria-busy]"));
-    expect(openTabs(workspace.tabs.get())).toContain(tab);
-    expect(openTabs(workspace.tabs.get())).toHaveLength(2);
+    // The tab it was written in is the discussion now, and it isn't a draft.
+    const [topic] = (await listTopics(storage))._unsafeUnwrap();
+    expect([...openTabs(workspace.tabs.get())].sort()).toEqual(
+      ["sheet:overview", `sheet:topic/${topic?.id}`].sort(),
+    );
+    await until(() => document.activeElement?.closest(".composer") !== null);
+    expect(document.activeElement).toBe(query(".composer textarea"));
   });
 }
 

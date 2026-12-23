@@ -237,9 +237,9 @@ describe("the World inspector", () => {
     const { view } = await render(await setup(), "/world?at=cast");
     expect(title(view)).toBe("Cast & motivations");
     expect(view.querySelector(".report-summary")?.textContent).toBe(
-      "2 characters · 1 organization · 3 motivations",
+      "2 people · 1 organization · 3 motivations",
     );
-    expect(rows(view, "Characters")).toEqual([
+    expect(rows(view, "People")).toEqual([
       "Ivo",
       "Mara",
       "Keep the lamp litShips founder on the reef · Rations the oilfrom The storm · opposes Sell the light to the crown · flips into Leave the island at The wreck",
@@ -307,9 +307,7 @@ describe("the World inspector", () => {
   test("an actor's article holds its prose, and links the groups it joins", async () => {
     const { view, router } = await render(await setup(), "/world?at=actor:ivo");
     expect(title(view)).toBe("Ivo");
-    expect(view.querySelector(".inspector-kind")?.textContent).toBe(
-      "Character",
-    );
+    expect(view.querySelector(".inspector-kind")?.textContent).toBe("Person");
     expect(infobox(view, "Belongs to")).toEqual([
       "Kestrel Guildfrom The storm · until The wreck",
     ]);
@@ -583,12 +581,8 @@ describe("the World inspector, in review", () => {
       })
     )._unsafeUnwrap();
     await act(() => services.bible.refresh());
-    expect(notice()?.textContent).toContain(
-      "The story bible could not be read",
-    );
-    expect(notice()?.textContent).toContain(
-      "The World inspector shows the bible as last read.",
-    );
+    expect(notice()?.textContent).toContain("The world could not be read");
+    expect(notice()?.textContent).toContain("Showing the world as last read.");
     // The last good read stays on the sheet.
     expect(title(view)).toBe("Cast & motivations");
 
@@ -754,7 +748,7 @@ describe("direct edits in the World inspector", () => {
         new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }),
       );
     });
-    await until(() => report(view) !== "");
+    await until(() => document.querySelector(".toast") !== null);
     await settle();
   }
 
@@ -766,9 +760,18 @@ describe("direct edits in the World inspector", () => {
       "arrival",
       "confession",
     ]);
-    expect(report(view)).toStartWith(
-      "Moved “The night the light failed” before “Arrival”.",
+    const toast = document.querySelector(".toast");
+    expect(toast?.textContent).toContain("Moved “The night the light failed”");
+    const undo = [...(toast?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent === "Undo",
     );
+    await act(async () => undo?.click());
+    await until(() => document.querySelector(".toast") === null);
+    expect((await stored()).scenes.map((s) => s.id)).toEqual([
+      "arrival",
+      "storm-night",
+      "confession",
+    ]);
   });
 
   test("a scene at its chapter's edge joins the next chapter, and carries no chapter with it", async () => {
@@ -900,24 +903,17 @@ describe("direct edits in the World inspector", () => {
         (g) => g.textContent,
       );
     expect(gaps()).toEqual([
-      "Nobody holds the drive “Leave the island” yet.",
-      "Nothing opposes the drive “Leave the island” yet.",
+      "Nobody has this motivation yet.",
+      "Nothing opposes it yet.",
     ]);
-    await choose(
-      view,
-      "Nothing opposes the drive “Leave the island” yet.",
-      "Leave it on purpose…",
-    );
+    await choose(view, "Nothing opposes it yet.", "Leave it on purpose…");
     await type(
-      field(
-        view,
-        "Why is it fine that nothing opposes the drive “Leave the island” yet?",
-      ),
+      field(view, "Nothing opposes it yet. Why is that fine?"),
       "Only the sea is against it.",
     );
     await edit(view, button(view, "Keep"));
     expect(gaps()).toEqual([
-      "Nobody holds the drive “Leave the island” yet.",
+      "Nobody has this motivation yet.",
       "Left on purpose: Only the sea is against it.",
     ]);
     const marked = (await stored()).deliberateGaps;
@@ -926,13 +922,13 @@ describe("direct edits in the World inspector", () => {
     await choose(
       view,
       "Left on purpose: Only the sea is against it.",
-      "List it as a gap again",
+      "List it again",
     );
     await until(() => report(view).startsWith("Listed"));
     await settle();
     expect(gaps()).toEqual([
-      "Nobody holds the drive “Leave the island” yet.",
-      "Nothing opposes the drive “Leave the island” yet.",
+      "Nobody has this motivation yet.",
+      "Nothing opposes it yet.",
     ]);
   });
 

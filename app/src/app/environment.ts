@@ -38,7 +38,7 @@ export function describeCommandError(error: CommandError): string {
 export function describeReadOnly(reason: ReadOnlyReason): string {
   return reason.kind === "other_tab"
     ? "This tab is read-only because Demiurge is open in another tab."
-    : `This document is read-only: Demiurge couldn't save a copy of it before editing. ${describeStorageError(reason.error)} Then close and reopen it.`;
+    : `This document is read-only: Demiurge couldn't save a copy of it before editing. ${describeStorageError(reason.error, "close and reopen it")}`;
 }
 
 export function describeSaveStatus(status: SaveStatus): string {
@@ -62,6 +62,6 @@ export function describeSaveStatus(status: SaveStatus): string {
     case "failed":
       return status.error.kind === "read_only"
         ? `Not saved: ${describeStorageError(status.error)}`
-        : `Not saved: ${describeStorageError(status.error)} Retrying.`;
+        : `Not saved: ${describeStorageError(status.error, null)} Retrying.`;
   }
 }

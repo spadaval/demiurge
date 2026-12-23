@@ -286,7 +286,7 @@ test("a place's article: write prose, reload, edit a fact, follow a backlink and
   // the scene's prose.
   const backlinks = again.view.querySelector(".article-backlinks");
   expect(backlinks?.querySelector(".article-scenes li")?.textContent).toBe(
-    "1Untitledplants",
+    "1Untitledplanted here",
   );
   await act(async () => link(backlinks as HTMLElement, "Untitled").click());
   await until(
@@ -2204,7 +2204,7 @@ test("a merge redirect still opens its heir and leaves the former article summar
     { kind: "entity", from: PLACE.id, to: "heir" },
   ]);
 });
-test("Add character after leaving a pending organization creates a new person", async () => {
+test("Add person after leaving a pending organization creates a new person", async () => {
   const memory = createMemoryStorage();
   const { view, services, router } = await renderWorld(memory);
   const batch = memory.batch;
@@ -2227,7 +2227,7 @@ test("Add character after leaving a pending organization creates a new person", 
   memory.batch = batch;
   const organization = services.articles.creation.get().saved;
   expect(organization).not.toBeNull();
-  await act(async () => button(view, "Add character").click());
+  await act(async () => button(view, "Add person").click());
   const story = (await loadStory(memory))._unsafeUnwrap();
   expect(story.actors).toHaveLength(2);
   expect(story.actors.find((a) => a.id === organization?.id)?.kind).toBe(

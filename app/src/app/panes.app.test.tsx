@@ -1,5 +1,5 @@
 /**
- * The split-pane shell (DESIGN.md, Panes) rendered: Split right, focus,
+ * The split-pane shell (DESIGN.md, Panes) rendered: Open to the side, focus,
  * one session for a document in two panes, resizing, closing a pane,
  * reload, and merging when the panes don't fit.
  */
@@ -314,7 +314,7 @@ test("a merged strip keeps previews from either pane by keyboard or page interac
   expect(view.querySelector(".tab[data-preview]")).toBeNull();
 });
 
-test("Split right opens the sheet again beside it; one pane edits, the other mirrors the one session", async () => {
+test("Open to the side opens the sheet again beside it; one pane edits, the other mirrors the one session", async () => {
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view, router } = await render(workspace, "/doc/doc1");
   expect(panes(view)).toHaveLength(1);
@@ -437,7 +437,7 @@ test("when the panes don't fit they merge into one strip, and come back when the
   expect(panes(wide)).toHaveLength(2);
 });
 
-test("Split right is disabled when another pane wouldn't fit", async () => {
+test("Open to the side is disabled when another pane wouldn't fit", async () => {
   mainWidth = 1000;
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view } = await render(workspace, "/doc/doc1");
@@ -577,7 +577,7 @@ test("Settings open in two panes: each form has its own IDs, and saves never und
   expect(services.generation.profile.get()?.apiKey).toBeUndefined();
 });
 
-test("Split right saves sizes that keep every pane at 420px or more", async () => {
+test("Open to the side saves sizes that keep every pane at 420px or more", async () => {
   mainWidth = 2000;
   const workspace = await open(await storageWithDocuments(), keyValue());
   const { view } = await render(workspace, "/doc/doc1");

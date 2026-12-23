@@ -76,7 +76,7 @@ test("a bible that doesn't load says why", async () => {
   const state = bible.state.get();
   expect(state.kind).toBe("error");
   expect(state.kind === "error" && state.message).toStartWith(
-    "The story bible could not be read",
+    "The world could not be read",
   );
 });
 

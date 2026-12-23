@@ -30,7 +30,7 @@ test("missing records and failures keep their own messages", () => {
       kind: "failed",
       error: { kind: "not_found", collection: "documents", id: "doc1" },
     }),
-  ).toBe("Not saved: That document no longer exists (doc1). Retrying.");
+  ).toBe("Not saved: That document no longer exists. Retrying.");
   expect(
     describeSaveStatus({
       kind: "failed",
@@ -41,7 +41,9 @@ test("missing records and failures keep their own messages", () => {
         cause: null,
       },
     }),
-  ).toBe("Not saved: Quota exceeded. Retrying.");
+  ).toBe(
+    "Not saved: This browser is out of space. Free some up on this device. Retrying.",
+  );
 });
 
 test("a document read-only for want of a snapshot says why and what to do", () => {
@@ -56,7 +58,7 @@ test("a document read-only for want of a snapshot says why and what to do", () =
     },
   } as const;
   const text =
-    "This document is read-only: Demiurge couldn't save a copy of it before editing. QuotaExceededError. Free up disk space, then close and reopen it.";
+    "This document is read-only: Demiurge couldn't save a copy of it before editing. This browser is out of space. Free some up on this device, then close and reopen it.";
   expect(describeReadOnly(reason)).toBe(text);
   expect(describeSaveStatus({ kind: "read_only", reason })).toBe(text);
   expect(

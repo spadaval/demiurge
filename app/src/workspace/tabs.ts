@@ -443,7 +443,7 @@ export function transferTab(
 
 /**
  * Opens a pane's active tab again in a new pane to its right, which takes
- * half the pane's width and the focus (DESIGN.md, "Split right"). A pane
+ * half the pane's width and the focus (DESIGN.md, "Open to the side"). A pane
  * with no active tab doesn't split.
  */
 export function splitRight(state: PanesState, paneId?: string): PanesState {

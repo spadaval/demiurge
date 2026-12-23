@@ -14,6 +14,7 @@ import {
 import type { Contradiction } from "~/story/contradictions";
 import { formatRef } from "~/story/refs";
 import { describePosition } from "~/story/render";
+import { numberedScene } from "~/story/scene-numbers";
 import {
   type Membership,
   type Ref,
@@ -34,7 +35,7 @@ import {
   positionYear,
   scenePosition,
 } from "./inspector-model";
-import { manuscriptView, type SceneRow } from "./manuscript";
+import type { SceneRow } from "./manuscript";
 import {
   MenuButton,
   type MenuItem,
@@ -73,7 +74,7 @@ export const drive = (id: string): Ref => ({ kind: "drive", id });
 export const sameRef = (a: Ref, b: Ref) => formatRef(a) === formatRef(b);
 
 const KIND_LABELS: Record<Ref["kind"], string> = {
-  actor: "Character",
+  actor: "Person",
   drive: "Motivation",
   fact: "Fact",
   readerQuestion: "Reader question",
@@ -113,13 +114,14 @@ export function articleKindLabel(story: Story, ref: Ref): string {
   if (ref.kind !== "actor") return KIND_LABELS[ref.kind];
   return story.actors.find((a) => a.id === ref.id)?.kind === "organization"
     ? "Organization"
-    : "Character";
+    : "Person";
 }
 
 /** A record's name as its tab says it: a scene with its position. */
 export function recordName(story: Story, ref: Ref): string {
   if (ref.kind === "scene") {
-    return `${manuscriptView(story, { position: () => undefined }).allScenes.get(ref.id)?.position ?? ""} ${refLabel(story, ref)}`;
+    const scene = story.scenes.find((s) => s.id === ref.id);
+    return scene ? numberedScene(story, scene) : refLabel(story, ref);
   }
   return refLabel(story, ref);
 }

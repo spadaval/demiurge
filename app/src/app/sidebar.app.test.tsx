@@ -635,7 +635,7 @@ test("create a character and a motivation from planning, then file the Wiki entr
   const { view, storage, router } = await renderWorld();
   await click(placeRow(view, "Cast"));
   await until(() => view.querySelector(".report-start") !== null);
-  await click(control(view, "Add character", ".report-start"));
+  await click(control(view, "Add person", ".report-start"));
   const write = async (selector: string, text: string) => {
     const field = findElement(view, selector);
     await act(async () => {
@@ -918,7 +918,7 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
   await rowMenu(view, "I", "Delete chapter…");
   await click(control(required(dialog() ?? undefined), "Delete chapter"));
   await until(() => !manuscript(view).includes("  I"));
-  expect(manuscript(view)).toEqual(["Book", "  1.1 Storm, planned", "  II"]);
+  expect(manuscript(view)).toEqual(["Book", "  1 Storm, planned", "  II"]);
   // Its page is gone from the tabs too.
   expect(openTabs(services.workspace.tabs.get()).join()).not.toContain("one");
   const toast = required(
