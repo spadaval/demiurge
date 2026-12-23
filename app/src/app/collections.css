@@ -496,7 +496,3 @@
   position: relative;
   min-height: 3.2em;
 }
-
-.article-status:empty {
-  display: none;
-}

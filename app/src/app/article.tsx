@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { activeStory, inTrash } from "~/story/trash";
 /**
  * A World Wiki article's own parts (architecture §1 and §5 of mission
@@ -43,7 +42,7 @@ import { RequestSlip, SegmentActions } from "./generation-ui";
 import { useServices, useStore } from "./hooks";
 import { PageFieldEditor } from "./page-field-editor";
 import { OnPageFrame } from "./page-frame";
-import { SaveProblem, SaveStatusLine } from "./save-status";
+import { SaveProblem } from "./save-status";
 import { useSuspended } from "./trash-page";
 
 export { type ArticleSubject, articleDraftKey, isArticleSubject };
@@ -132,14 +131,7 @@ export function ArticleSummary({ subject }: { subject: ArticleSubject }) {
 }
 
 /** The article's prose. */
-export function ArticleProse({
-  subject,
-  meta,
-}: {
-  subject: ArticleSubject;
-  /** The page's meta line, which says whether the prose is saved. */
-  meta: HTMLElement | null;
-}) {
+export function ArticleProse({ subject }: { subject: ArticleSubject }) {
   const { articleDrafts, bible, workspace } = useServices();
   const state = useStore(bible.state);
   const links = useStore(articleDrafts.links);
@@ -157,14 +149,13 @@ export function ArticleProse({
         key={articleDraftKey(subject)}
         subject={subject}
         documentId={documentId}
-        meta={meta}
       />
     );
   }
   if (documentId !== undefined) {
     return (
       <div className="article-prose">
-        <HeldProse key={documentId} documentId={documentId} meta={meta} />
+        <HeldProse key={documentId} documentId={documentId} />
       </div>
     );
   }
@@ -211,45 +202,13 @@ function useHeld(workspace: Workspace, documentId: string | undefined): Held {
 }
 
 /** An article document's prose in a read-only tab. */
-function HeldProse({
-  documentId,
-  meta,
-}: {
-  documentId: string;
-  meta: HTMLElement | null;
-}) {
+function HeldProse({ documentId }: { documentId: string }) {
   const { workspace } = useServices();
   const held = useHeld(workspace, documentId);
   if (held.kind === "none" || held.kind === "loading") return null;
   if (held.kind === "error") return <HoldProblem error={held.error} />;
   return (
-    <>
-      <ArticleStatus session={held.session} meta={meta} />
-      <ProseEditor
-        session={held.session}
-        editor={held.session.editor}
-        readOnly
-      />
-    </>
-  );
-}
-
-/** The prose's save state, in the page's meta line. */
-function ArticleStatus({
-  session,
-  meta,
-}: {
-  session: DocumentSession | null;
-  meta: HTMLElement | null;
-}) {
-  return (
-    meta &&
-    createPortal(
-      <span className="article-status">
-        {session !== null && <SaveStatusLine session={session} />}
-      </span>,
-      meta,
-    )
+    <ProseEditor session={held.session} editor={held.session.editor} readOnly />
   );
 }
 
@@ -277,11 +236,9 @@ function HoldProblem({ error }: { error: CommandError }) {
 function WritableProse({
   subject,
   documentId,
-  meta,
 }: {
   subject: ArticleSubject;
   documentId: string | undefined;
-  meta: HTMLElement | null;
 }) {
   const { articleDrafts, workspace } = useServices();
   /**
@@ -332,7 +289,6 @@ function WritableProse({
   const editor = session?.editor ?? draft;
   return (
     <div className="article-prose">
-      <ArticleStatus session={session} meta={meta} />
       {editor !== undefined && (
         <ProseEditor
           key={editor.id}

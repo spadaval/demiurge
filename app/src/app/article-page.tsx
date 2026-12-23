@@ -6,7 +6,7 @@
 
 import { PenLine, Plus, Trash2 } from "lucide-react";
 import { nanoid } from "platejs";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import type { StoryCommand } from "~/story/commands";
 import { countSeries, seriesTexts } from "~/story/counts";
 import { membershipsInStoryOrder } from "~/story/order";
@@ -47,8 +47,6 @@ export function ArticlePage({ subject }: { subject: ArticleSubject }) {
   const { story } = useInspector();
   const { writable } = useBibleEdits();
   const menu = useRecordMenu();
-  /** The line under the title, where the prose says whether it is saved. */
-  const [meta, setMeta] = useState<HTMLElement | null>(null);
   return (
     <div className="page-sheet page-sheet-wide article-page">
       <header className="article-head inspector-head">
@@ -60,7 +58,7 @@ export function ArticlePage({ subject }: { subject: ArticleSubject }) {
               items={() => menu(subject, { at: "page" })}
             />
           )}
-          <div className="page-meta document-meta" ref={setMeta}>
+          <div className="page-meta document-meta">
             <span className="inspector-kind">
               {articleKindLabel(story, subject)}
             </span>
@@ -68,7 +66,7 @@ export function ArticlePage({ subject }: { subject: ArticleSubject }) {
         </div>
         <ArticleSummary subject={subject} />
       </header>
-      <ArticleProse subject={subject} meta={meta} />
+      <ArticleProse subject={subject} />
       {/* Keyed, so a form half written doesn't carry to the next article. */}
       <Infobox key={formatRef(subject)} subject={subject} />
       <div className="article-foot">

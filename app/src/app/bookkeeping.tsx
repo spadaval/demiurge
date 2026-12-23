@@ -198,12 +198,12 @@ export function Bookkeeping(props: BookkeepingProps) {
     }).length ?? 0;
   if (availability !== "available")
     return (
-      <section className="bookkeeping tool" aria-label="Bookkeeping">
-        <ToolTitle>Bookkeeping</ToolTitle>
+      <section className="bookkeeping tool" aria-label="Check scene">
+        <ToolTitle>Check scene</ToolTitle>
         <p>
           {availability === "trash"
-            ? "Restore the source from Trash, then re-review before applying."
-            : "The source is unavailable. Discard this orphaned review."}
+            ? "Restore the source from Trash, then check again before applying."
+            : "The source is unavailable. Discard this check."}
         </p>
         <button
           type="button"
@@ -211,7 +211,7 @@ export function Bookkeeping(props: BookkeepingProps) {
           disabled={slot.busy()}
           onClick={clearReview}
         >
-          Discard Bookkeeping
+          Discard the check
         </button>
       </section>
     );
@@ -232,22 +232,27 @@ export function Bookkeeping(props: BookkeepingProps) {
       if (pendingCount > 0) {
         return `${labelOf(profile)} · ${pendingCount} to review`;
       }
-      return `${labelOf(profile)} · reviewed`;
+      return `${labelOf(profile)} · checked`;
     }
     return labelOf(profile);
   })();
 
-  const reviewButtonLabel = isStale || review !== null ? "Re-review" : "Review";
+  const reviewButtonLabel =
+    isStale || review !== null ? "Check again" : "Check";
 
   return (
     <section
       className="bookkeeping tool"
-      aria-label="Bookkeeping"
+      aria-label="Check scene"
       tabIndex={-1}
       data-work="bookkeeping"
       data-stale={isStale ? "true" : undefined}
     >
-      <ToolTitle>Bookkeeping</ToolTitle>
+      <ToolTitle>Check scene</ToolTitle>
+      <p>
+        Reads this text and suggests what to record in the World: new facts,
+        people and changes.
+      </p>
       <p className="bookkeeping-meta" data-stale={isStale ? "true" : undefined}>
         {metaText}
       </p>
@@ -258,8 +263,8 @@ export function Bookkeeping(props: BookkeepingProps) {
             data-active={autoEnabled ? "true" : undefined}
             title={
               autoExhausted
-                ? `Automatic review limit reached (${autoRunsUsed}/${maxAutoRuns} this session). Use Review manually.`
-                : "Opt in to review automatically after you pause writing."
+                ? `Automatic check limit reached (${autoRunsUsed}/${maxAutoRuns} this session). Press Check instead.`
+                : "Check by itself after you pause writing."
             }
           >
             <input
@@ -268,7 +273,7 @@ export function Bookkeeping(props: BookkeepingProps) {
               onChange={(event) => setAutoEnabled(event.target.checked)}
             />
             <span>
-              Auto on idle
+              When I pause
               {autoEnabled || autoRunsUsed > 0
                 ? ` (${autoRunsUsed}/${maxAutoRuns})`
                 : ""}
@@ -295,9 +300,9 @@ export function Bookkeeping(props: BookkeepingProps) {
             disabled={!canReview}
             title={
               profile === null
-                ? "Configure an agent model in Settings to run bookkeeping."
+                ? "Configure an agent model in Settings to check it."
                 : liveSnapshot.prose === ""
-                  ? "Write some prose before running bookkeeping."
+                  ? "Write some prose before checking it."
                   : undefined
             }
             onClick={() => void startReview("manual")}
@@ -334,10 +339,10 @@ export function Bookkeeping(props: BookkeepingProps) {
         <output className="tool-problem bookkeeping-notice">
           <span>
             {proseChanged
-              ? "Prose changed since this review. Re-review before applying changes."
+              ? "Prose changed since this check. Check again before applying changes."
               : removed
-                ? "The source was removed or restored. Re-review before applying changes."
-                : "The page returned from the browser cache. Re-review before applying changes."}
+                ? "The source was removed or restored. Check again before applying changes."
+                : "The page returned from the browser cache. Check again before applying changes."}
           </span>
         </output>
       )}
@@ -384,7 +389,7 @@ export function Bookkeeping(props: BookkeepingProps) {
                         : review.subject.currentSummary
                     }
                     after={suggestion.text}
-                    beforeLabel="Current at review"
+                    beforeLabel="When it was checked"
                     afterLabel="Suggested summary"
                     stale={isStale}
                   />
@@ -413,7 +418,7 @@ export function Bookkeeping(props: BookkeepingProps) {
                         disabled={applyDisabled}
                         title={
                           isStale
-                            ? "Re-review current prose before applying."
+                            ? "Check again before applying."
                             : readOnly
                               ? "This tab is read-only."
                               : undefined
@@ -457,7 +462,7 @@ export function Bookkeeping(props: BookkeepingProps) {
         <div className="bookkeeping-empty">
           <span>
             {review.suggestions.length === 0
-              ? review.note || "No bookkeeping changes suggested."
+              ? review.note || "Nothing to record."
               : "All suggestions handled."}
           </span>
           <button
