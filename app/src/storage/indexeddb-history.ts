@@ -122,7 +122,7 @@ export const onSuccess = (
   };
 };
 
-/** Calls `work` once every request in `requests` has succeeded. */
+/** Calls `work` once every request in `requests` has succeeded: now, if none. */
 export const whenAll = (
   requests: readonly IDBRequest[],
   abort: Abort,
@@ -130,7 +130,12 @@ export const whenAll = (
 ) => {
   // A transaction's requests succeed in the order they were made.
   const last = requests.at(-1);
-  if (last) onSuccess(last, abort, work);
+  if (last) return onSuccess(last, abort, work);
+  try {
+    work();
+  } catch (cause) {
+    abort(cause);
+  }
 };
 
 export const readState = (tx: IDBTransaction) => {
@@ -698,12 +703,16 @@ export const readRecordAt =
       const entry = at.result as HistoryEntry | undefined;
       if (!entry) return;
       const { version } = entry;
-      // Under an ID other than this device's own, a log is all in one place.
-      const spans =
-        device === (log.result as LogRow).device
-          ? lineSpans(log.result as LogRow)
-          : lineSpans({ device });
-      findStart(tx, abort, [device, version, seq], (from) => {
+      // An entry of this device's log is found by its newest ID, whichever it
+      // is under itself. Any other log is all in one place.
+      const line = lineSpans(log.result as LogRow);
+      const own = line.some(
+        (span) =>
+          span.device === device && seq >= span.first && seq <= span.last,
+      );
+      const by = own ? (log.result as LogRow).device : device;
+      const spans = own ? line : lineSpans({ device });
+      findStart(tx, abort, [by, version, seq], (from) => {
         start = from;
         state = tx
           .objectStore(STATES)
@@ -713,8 +722,8 @@ export const readRecordAt =
           .index(BY_LAST)
           .getAll(
             IDBKeyRange.bound(
-              [device, version, recordSubject(collection, key), start],
-              [device, version, recordSubject(collection, key), []],
+              [by, version, recordSubject(collection, key), start],
+              [by, version, recordSubject(collection, key), []],
             ),
           );
         onSuccess(touches, abort, () => {

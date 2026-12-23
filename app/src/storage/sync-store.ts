@@ -196,6 +196,29 @@ export const sameState = (
   b: SyncState | null,
 ): boolean => JSON.stringify(a ?? null) === JSON.stringify(b);
 
+/**
+ * Throws, to fail the write it is part of, unless `received` is complete: an
+ * entry stored without its change or its start's state could never be read.
+ */
+export function checkReceived(received: ReceivedEntries): void {
+  const { device, entries, changes, starts } = received;
+  const problem = (seq: number, what: string) =>
+    new Error(`entry ${device}/${seq} ${what}`);
+  const seen = new Set<number>();
+  for (const { device: by, seq, kind, version, change } of entries) {
+    if (by !== device) throw problem(seq, `is of device ${by}`);
+    if (seen.has(seq)) throw problem(seq, "arrived twice");
+    seen.add(seq);
+    if (!changes.some((c) => c.id === change && c.version === version))
+      throw problem(seq, "has no change");
+    if (kind === "start" && !starts.some((start) => start.seq === seq))
+      throw problem(seq, "is a start without its state");
+  }
+  for (const { seq } of starts)
+    if (!entries.some((entry) => entry.seq === seq && entry.kind === "start"))
+      throw problem(seq, "has a state and isn't a start");
+}
+
 /** The document an entry itself says an annotation is about. */
 export function documentInParts({
   parts,

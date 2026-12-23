@@ -74,7 +74,71 @@ const contents = (db: ReturnType<typeof sqliteD1>) =>
     db.sqlite.query(`SELECT * FROM ${table}`).all(),
   );
 
+/** `db`, where `meanwhile` runs once, before batch number `at` from now. */
+function interrupted(
+  db: ReturnType<typeof sqliteD1>,
+  at: number,
+  meanwhile: () => Promise<unknown>,
+): D1Database {
+  let batches = 0;
+  return {
+    prepare: db.prepare,
+    async batch(statements) {
+      batches += 1;
+      if (batches === at) await meanwhile();
+      return db.batch(statements);
+    },
+  };
+}
+
 describe("worlds on the server", () => {
+  test("a push during any read leaves an answer that was true at one moment", async () => {
+    const long = `"${"x".repeat(ROW_LENGTH)}"`;
+    for (let at = 1; at <= 4; at += 1) {
+      const db = sqliteD1();
+      const { call } = server(db);
+      const push = (world: string) =>
+        call(
+          "push",
+          pushOf(world, 1, 2, {
+            records: [
+              { collection: "storyRecords", key: "k", json: long },
+              { collection: "storyRecords", key: "new", json: "2" },
+            ],
+          }),
+        );
+      const during = async <Op extends SyncOperation>(
+        operation: Op,
+        request: (world: string) => SyncRequest<Op>,
+      ): Promise<SyncResponse<Op>> => {
+        const world = await worldOf(call, `${operation} ${at}`);
+        const slow = server(interrupted(db, at, () => push(world)));
+        return (await slow.call(operation, request(world))).body;
+      };
+      const records = await during("records", (world) => ({
+        world,
+        version: "main",
+        after: null,
+      }));
+      expect(records.more).toBe(false);
+      expect(records.rows.map(({ key, part }) => `${key}/${part}`)).toEqual(
+        records.rev === 1 ? ["k/0"] : ["k/0", "k/1", "new/0"],
+      );
+      const status = await during("status", (world) => ({
+        world,
+        device: "laptop",
+      }));
+      expect(status.held).toBe(status.rev);
+      const pulled = await during("pull", (world) => ({
+        world,
+        after: { rev: 1, part: -1 },
+        through: null,
+      }));
+      expect([1, 2]).toContain(pulled.rows.length);
+      expect(pulled.more).toBe(false);
+    }
+  });
+
   test("many worlds live in one database, each apart", async () => {
     const { call } = server();
     const [one, two] = [await worldOf(call, "a"), await worldOf(call, "b")];

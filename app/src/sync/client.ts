@@ -37,7 +37,12 @@ import {
   type SyncMovedError,
   type SyncState,
 } from "~/storage/sync-store";
-import type { JsonValue, StorageAdapter, StorageError } from "~/storage/types";
+import type {
+  AnnotationRecord,
+  JsonValue,
+  StorageAdapter,
+  StorageError,
+} from "~/storage/types";
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
 import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
 import {
@@ -255,10 +260,20 @@ function packed(
           Object.hasOwn(about, key)
         )
           continue;
-        const annotation = yield* stored(
+        // This device's own log knows one it made, even if it's gone since.
+        // One another device made was in the records they last agreed on.
+        const own = yield* stored(
           storage.history.recordAt({ device, seq }, "annotations", key),
         );
-        if (annotation) about[key] = annotation.documentId;
+        const [agreed] = own?.documentId
+          ? []
+          : yield* stored(
+              storage.sync.agreed([{ collection: "annotations", key }]),
+            );
+        const documentId =
+          own?.documentId ??
+          (agreed?.record as AnnotationRecord | undefined)?.documentId;
+        if (documentId !== undefined) about[key] = documentId;
       }
     const details = yield* stored(storage.sync.details(entries));
     return ok({ ...details, device: entries[0]?.device ?? "", entries, about });
@@ -729,11 +744,13 @@ export function openWorld(
   return queued(connection, () =>
     safeTry(async function* () {
       const place = yield* onMain(storage);
+      const { rev, rows } = yield* currentRecords(connection, world);
+      // Asked after the records: what comes under this device's ID later than
+      // this is after `rev` too, and the next pull brings it.
       const { held } = yield* transport.send("status", {
         world,
         device: place.device,
       });
-      const { rev, rows } = yield* currentRecords(connection, world);
       const records: HeldRecord[] = [];
       for (const { collection, body } of rows) {
         const name = LOGGED_COLLECTIONS.find((known) => known === collection);
@@ -807,7 +824,9 @@ function currentRecords(
 /**
  * Brings the log from before this device opened the world, oldest first, and
  * keeps each page as it comes, so that it can stop anywhere and go on later.
- * Resolves with whether all of it is here. `pages` stops it sooner.
+ * Resolves with whether all of it is here. `pages` stops it sooner: after that
+ * many have been stored. A bundle longer than a page counts once, when all of
+ * it has come, because nothing of it can be kept before.
  */
 export function fetchLog(
   connection: Connection,
@@ -818,7 +837,7 @@ export function fetchLog(
     let joiner = createJoiner<BundleRow>();
     /** Null to start from what is stored. */
     let after: BundleCursor | null = null;
-    for (let page = 0; page < pages; page += 1) {
+    for (let kept = 0; kept < pages; ) {
       // Syncs can run between pages, so each starts from the stored state.
       const state = yield* stored(storage.sync.state());
       if (state === null || state.world === null)
@@ -838,7 +857,7 @@ export function fetchLog(
       const { arrived, more } = pulled;
       const last = arrived.at(-1)?.rev ?? next - 1;
       if (arrived.length === 0 && more) continue;
-      const kept = yield* queued(connection, () =>
+      const landed = yield* queued(connection, () =>
         stored(storage.sync.state()).andThen((from) => {
           // Another call has been here meanwhile.
           if (from?.log?.next !== next) return ok(false);
@@ -852,8 +871,9 @@ export function fetchLog(
           ).map(() => true);
         }),
       );
-      if (!kept) after = null;
+      if (!landed) after = null;
       else if (!more) return ok(true);
+      else kept += 1;
     }
     return ok(false);
   });

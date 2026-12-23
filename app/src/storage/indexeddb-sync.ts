@@ -40,6 +40,7 @@ import {
 } from "./indexeddb-history";
 import { syncedKey } from "./internal";
 import {
+  checkReceived,
   documentsIn,
   type EntryDetails,
   type LogPlace,
@@ -324,13 +325,11 @@ export const writeSync =
 function receive(
   tx: IDBTransaction,
   abort: Abort,
-  { device, entries, changes, starts, about }: ReceivedEntries,
+  received: ReceivedEntries,
   done: () => void,
 ): void {
-  if (entries.length === 0) {
-    done();
-    return;
-  }
+  checkReceived(received);
+  const { device, entries, changes, starts, about } = received;
   const store = tx.objectStore(CHANGES);
   const made = new Map(changes.map((c) => [`${c.version}\n${c.id}`, c]));
   const held = changes.map((change) =>
@@ -351,8 +350,7 @@ function receive(
     for (const entry of entries) {
       const { seq, version, change } = entry;
       const id = `${version}\n${change}`;
-      const of = made.get(id);
-      if (!of) throw new Error(`entry ${device}/${seq} has no change`);
+      const of = made.get(id) as ChangeMade;
       tx.objectStore(ENTRIES).add(entry);
       const added = receiveEntry(entry, of, now.get(id), (key) => about[key]);
       now.set(id, added.change);
@@ -381,8 +379,7 @@ function receive(
       });
     }
     for (const { seq, state } of starts) {
-      const start = entries.find((entry) => entry.seq === seq);
-      if (!start) throw new Error(`start ${device}/${seq} has no entry`);
+      const start = entries.find((entry) => entry.seq === seq) as HistoryEntry;
       tx.objectStore(META).put(true, ["start", device, start.version, seq]);
       putState(tx.objectStore(STATES), state, device, seq);
     }
@@ -431,8 +428,10 @@ export const renameDevice =
       for (const key of starts.result as [string, string, string, number][]) {
         const [, , version, seq] = key;
         meta.put(true, ["start", device, version, seq]);
-        if (seq <= after) continue;
+        // It stays with the ID its entry is under, or an earlier one's.
+        if (seq >= from && seq <= after) continue;
         meta.delete(key);
+        if (seq < from) continue;
         const state = tx.objectStore(STATES).getAll(within(was, seq));
         onSuccess(state, abort, () => {
           tx.objectStore(STATES).delete(within(was, seq));

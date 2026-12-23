@@ -28,6 +28,8 @@ The server takes a push only if its revision is still the newest and its first e
 
 D1 has no transaction that lasts over several round trips. Both conditions are therefore part of the SQL batch that writes the push: when one fails, the new row's revision is null, the column refuses it, and D1 takes the whole batch back.
 
+For the same reason, everything one answer says is read in one batch. Read in two, a push landing between them could leave a record out of a page without anyone noticing.
+
 The records a device sends and those it applies are both worked out by replaying log entries over the records it last agreed on (`advance` in `client.ts`). That is why the log and the records can't come to say different things.
 
 **When an answer is lost**, the device doesn't know if its push landed, and doesn't guess. The next pull brings the push back, the device recognises its own entries, and counts them as sent. Until then nothing it keeps has moved.
@@ -70,7 +72,7 @@ Copying a browser profile gives two devices one ID, and both number their next e
 
 If both profiles have unsent work, the new ID is all that changes, and the sync then stops as it does for any two devices.
 
-A browser that opens a world whose entries on the server already carry its ID, for example after its storage was cleared, also takes a new ID for that world.
+A browser that opens a world whose entries on the server already carry its ID, for example after its storage was cleared, also takes a new ID for that world. It asks what the server holds after it has read the records, so that a push under its ID in between can't be missed.
 
 ## On the server
 

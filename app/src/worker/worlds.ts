@@ -129,18 +129,50 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
     });
 
   /**
-   * How many of the rows whose sizes are `sizes` make a page. Sizes are read
-   * first, so that the database never reads bodies the page has no room for.
+   * One page of the rows of `table` that `where` picks, in the order of `key`,
+   * and whether there are more. Everything the answer says has to come from one
+   * batch: between two, a push can change what the first one read. So SQL
+   * works out what fits, from the sizes alone, and reads only those bodies.
    */
-  const fitting = (sizes: readonly { size: number }[]) => {
-    let length = 0;
-    let rows = 0;
-    for (const { size } of sizes.slice(0, PAGE_ROWS)) {
-      length += size;
-      if (rows > 0 && length > PAGE_LENGTH) break;
-      rows += 1;
-    }
-    return rows;
+  const page = async <Row, Also = never>(
+    options: {
+      readonly table: string;
+      readonly key: string;
+      readonly where: string;
+      /** The rows of the page, given its keys as `page`; ends in a `WHERE`. */
+      readonly select: string;
+      readonly values: readonly (string | number)[];
+    },
+    ...also: D1Statement[]
+  ): Promise<{ rows: Row[]; more: boolean; also: Also[] }> => {
+    const { table, key, where, select, values } = options;
+    const [rows, count, ...rest] = await run(
+      sql(
+        `WITH sized AS (
+           SELECT ${key}, size FROM ${table} WHERE ${where}
+           ORDER BY ${key} LIMIT ${PAGE_ROWS}
+         ), page AS (
+           SELECT ${key}, ROW_NUMBER() OVER (ORDER BY ${key}) AS place,
+             SUM(size) OVER (ORDER BY ${key}) AS length FROM sized
+         )
+         ${select} AND (page.place = 1 OR page.length <= ${PAGE_LENGTH})
+         ORDER BY page.place`,
+        ...values,
+      ),
+      sql(
+        `SELECT COUNT(*) AS found FROM (
+           SELECT 1 FROM ${table} WHERE ${where} LIMIT ${PAGE_ROWS + 1}
+         )`,
+        ...values,
+      ),
+      ...also,
+    );
+    const [{ found }] = count as [{ found: number }];
+    return {
+      rows: rows as Row[],
+      more: (rows as Row[]).length < found,
+      also: rest.map(([first]) => first as Also),
+    };
   };
 
   return {
@@ -181,16 +213,20 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
     },
 
     async status({ world, device }) {
-      const { rev, finished } = await find(world);
-      const [last] = await read<{ held: number }>(
+      // One statement, so that `held` is as `rev` left it.
+      const [found] = await read<SyncResponse<"status">>(
         sql(
-          `SELECT COALESCE(MAX(last), 0) AS held FROM pushes
-           WHERE world = ?1 AND device = ?2`,
+          `SELECT rev, finished, (
+             SELECT COALESCE(MAX(last), 0) FROM pushes
+             WHERE world = ?1 AND device = ?3
+           ) AS held FROM worlds WHERE world = ?1 AND owner = ?2`,
           world,
+          owner,
           device,
         ),
       );
-      return { rev, finished, held: last?.held ?? 0 };
+      if (!found) throw unknownWorld();
+      return found;
     },
 
     async push(request) {
@@ -314,69 +350,45 @@ function open(db: D1Database, owner: string, now: () => number): Handlers {
 
     async pull({ world, after, through }) {
       await findFinished(world);
-      const place = [
-        world,
-        after.rev,
-        after.part,
-        through ?? Number.MAX_SAFE_INTEGER,
-      ];
-      const sizes = await read<{ rev: number; part: number; size: number }>(
-        sql(
-          `SELECT rev, part, size FROM bundles
-           WHERE world = ?1 AND (rev, part) > (?2, ?3) AND rev <= ?4
-           ORDER BY rev, part LIMIT ${PAGE_ROWS + 1}`,
-          ...place,
-        ),
-      );
-      const rows = fitting(sizes);
-      if (rows === 0) return { rows: [], more: false };
-      return {
-        // Bundles never change, so these are the rows whose sizes were read.
-        rows: await read<BundleRow>(
-          sql(
-            `SELECT b.rev, b.part, b.body, p.device, p.first, p.last
-             FROM bundles b JOIN pushes p ON p.world = b.world AND p.rev = b.rev
-             WHERE b.world = ?1 AND (b.rev, b.part) > (?2, ?3) AND b.rev <= ?4
-             ORDER BY b.rev, b.part LIMIT ?5`,
-            ...place,
-            rows,
-          ),
-        ),
-        more: rows < sizes.length,
-      };
+      const { rows, more } = await page<BundleRow>({
+        table: "bundles",
+        key: "rev, part",
+        where: "world = ?1 AND (rev, part) > (?2, ?3) AND rev <= ?4",
+        select: `SELECT rev, part, b.body, p.device, p.first, p.last FROM page
+          JOIN bundles b USING (rev, part) JOIN pushes p USING (world, rev)
+          WHERE world = ?1`,
+        values: [
+          world,
+          after.rev,
+          after.part,
+          through ?? Number.MAX_SAFE_INTEGER,
+        ],
+      });
+      return { rows, more };
     },
 
     async records({ world, version, after }) {
       await findFinished(world);
-      const from = [
-        world,
-        version,
-        after?.collection ?? "",
-        after?.key ?? "",
-        after?.part ?? -1,
-      ];
-      const where = `FROM records WHERE world = ?1 AND version = ?2
-        AND (collection, key, part) > (?3, ?4, ?5)
-        ORDER BY collection, key, part`;
-      const sizes = await read<{ size: number }>(
-        sql(`SELECT size ${where} LIMIT ${PAGE_ROWS + 1}`, ...from),
-      );
-      const rows = fitting(sizes);
-      // Read together, so that the rows are what `rev` left. A push since the
-      // sizes were read moved it, and then the device starts again.
-      const [page, at] = await run(
-        sql(
-          `SELECT collection, key, part, body ${where} LIMIT ?6`,
-          ...from,
-          rows,
-        ),
+      const { rows, more, also } = await page<RecordRow, { rev: number }>(
+        {
+          table: "records",
+          key: "collection, key, part",
+          where: `world = ?1 AND version = ?2
+            AND (collection, key, part) > (?3, ?4, ?5)`,
+          select: `SELECT collection, key, part, r.body FROM page
+            JOIN records r USING (collection, key, part)
+            WHERE r.world = ?1 AND r.version = ?2`,
+          values: [
+            world,
+            version,
+            after?.collection ?? "",
+            after?.key ?? "",
+            after?.part ?? -1,
+          ],
+        },
         sql("SELECT rev FROM worlds WHERE world = ?1", world),
       );
-      return {
-        rev: (at as { rev: number }[])[0]?.rev ?? 0,
-        rows: page as RecordRow[],
-        more: rows < sizes.length,
-      };
+      return { rev: also[0]?.rev ?? 0, rows, more };
     },
   };
 }

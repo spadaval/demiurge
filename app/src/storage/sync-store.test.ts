@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import type { ResultAsync } from "neverthrow";
 import {
   type ChangeMade,
+  documentSubject,
   EMPTY_STATE,
   type HistoryChange,
   type HistoryEntry,
@@ -11,6 +12,7 @@ import {
   receiveEntry,
   stateOf,
 } from "./change-log";
+import { FIXTURE_NAME, readStores } from "./fixtures/old-world";
 import { openIndexedDbStorage } from "./indexeddb";
 import { createMemoryStorage } from "./memory";
 import type { ReceivedEntries, RecordWrite, SyncState } from "./sync-store";
@@ -99,6 +101,12 @@ const received = (
   starts: [],
   about,
 });
+const phoneStart: HistoryEntry = {
+  ...theirs(1, "run", "probe/9", []),
+  kind: "start",
+  reason: "created",
+  mark: { head: null, exact: false, snapshot: null },
+};
 const write = (id: string, record: JsonValue | null): RecordWrite => ({
   collection: "storyRecords",
   key: id,
@@ -242,7 +250,39 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       [write("probe/1", null)],
       [theirs(1, "run", "probe/1"), theirs(2, "lost", "probe/1")],
     ],
-  ])("nothing lands when a write fails on %s", async (_, records, entries) => {
+    [
+      "an entry without any change",
+      [write("probe/1", null)],
+      [theirs(1, "run", "probe/1")],
+      { changes: [] },
+    ],
+    ["a start without its state", [write("probe/1", null)], [phoneStart]],
+    [
+      "a state without its start",
+      [write("probe/1", null)],
+      [theirs(1, "run", "probe/1")],
+      { starts: [{ seq: 1, state: EMPTY_STATE }] },
+    ],
+    [
+      "an entry of a third device",
+      [write("probe/1", null)],
+      [{ ...theirs(1, "run", "probe/1"), device: "tablet" }],
+    ],
+    [
+      "the same entry twice",
+      [write("probe/1", null)],
+      [theirs(1, "run", "probe/1"), theirs(1, "run", "probe/2")],
+    ],
+  ] as [
+    string,
+    RecordWrite[],
+    HistoryEntry[],
+    Partial<ReceivedEntries>?,
+  ][])("nothing lands when a write fails on %s", async (_, ...[
+    records,
+    entries,
+    more,
+  ]) => {
     const { storage, state } = await syncing();
     const before = await everything(storage);
     const result = await storage.sync.write({
@@ -250,11 +290,25 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       to: { ...state, agreed: 2 },
       agreed: records,
       live: { last: 3, records },
-      received: [{ ...received(entries), changes: [made("run")] }],
+      received: [{ ...received(entries), changes: [made("run")], ...more }],
       revisions: [{ rev: 2, device: "phone", first: 1, last: 1 }],
     });
     expect(result._unsafeUnwrapErr().kind).toBe("failure");
     expect(await everything(storage)).toEqual(before);
+  });
+
+  test("a push with nothing new for this device doesn't hide the one after it", async () => {
+    const { storage, state } = await syncing();
+    await value(
+      storage.sync.write({
+        from: state,
+        to: { ...state, agreed: 3 },
+        received: [received([]), received([theirs(1, "run", "probe/1")])],
+      }),
+    );
+    expect(
+      await value(storage.sync.entries({ device: "phone", first: 1, last: 9 })),
+    ).toHaveLength(1);
   });
 
   test("a write worked out before this device wrote again changes nothing", async () => {
@@ -507,6 +561,102 @@ describe.each(ADAPTERS)("what sync keeps, in %s", (_, open) => {
       ).isErr(),
     ).toBe(true);
   });
+});
+
+test("a received edit of an annotation can be found by its document", async () => {
+  const factory = new IDBFactory();
+  const storage = await value(
+    openIndexedDbStorage({ name: FIXTURE_NAME, factory }),
+  );
+  const begun = await value(storage.sync.begin("token", "World"));
+  const edit: RecordChange = {
+    collection: "annotations",
+    key: "n",
+    before: 1,
+    after: 2,
+    parts: [
+      { part: "field:data", before: { text: "a" }, after: { text: "b" } },
+    ],
+  };
+  await value(
+    storage.sync.write({
+      from: begun,
+      to: { ...begun, agreed: 1 },
+      received: [received([theirs(1, "run", "", [edit])], { n: "d" })],
+    }),
+  );
+  const { stores } = await readStores(factory);
+  expect(JSON.stringify(stores.historyTouches)).toContain(
+    JSON.stringify(documentSubject("d")),
+  );
+});
+
+test("every record reads as it was after each entry, however often the ID changed", async () => {
+  for (const [, open] of ADAPTERS) {
+    const storage = await open();
+    const save = async (from: number, to: number) => {
+      for (let n = from; n <= to; n += 1)
+        await value(
+          storage.documents.save(
+            {
+              ...doc("d", `words ${n}`, n),
+              // Only the first entry gives the title.
+              title: "Tides",
+            },
+            { who: "writer", change: `c${n >> 1}` },
+          ),
+        );
+    };
+    await save(2, 9);
+    const read = async () => {
+      const log = await value(storage.history.log());
+      return Promise.all(
+        log.map(async ({ device, seq }) => [
+          seq,
+          await value(
+            storage.history.recordAt({ device, seq }, "documents", "d"),
+          ),
+        ]),
+      );
+    };
+    const before = await read();
+    expect(before[4]).toEqual([
+      5,
+      { ...doc("d", "words 5", 5), title: "Tides" },
+    ]);
+    // Two that keep entries, one that keeps none, and one more that does.
+    for (const [device, after] of [
+      ["second", 3],
+      ["third", 6],
+      ["fourth", 6],
+      ["fifth", 8],
+    ] as const) {
+      const { device: was } = await value(storage.sync.place());
+      await value(storage.sync.rename({ was, device, after }));
+      expect(await read()).toEqual(before);
+    }
+    // What another copy wrote after "second" can't be read alone: this
+    // device doesn't know what it followed. It says so.
+    const begun = await value(storage.sync.begin("token", "World"));
+    const entry = { ...theirs(7, "x", "probe/1"), device: "second" };
+    await value(
+      storage.sync.write({
+        from: begun,
+        to: { ...begun, agreed: 1 },
+        received: [{ ...received([entry]), device: "second" }],
+      }),
+    );
+    expect(
+      await value(
+        storage.history.recordAt(
+          { device: "second", seq: 7 },
+          "documents",
+          "d",
+        ),
+      ),
+    ).toBeNull();
+    expect(await read()).toEqual(before);
+  }
 });
 
 test("a change is the same whatever order its entries arrive in", () => {

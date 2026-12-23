@@ -25,7 +25,7 @@ import {
 import { createMemoryStorage } from "../storage/memory";
 import type { JsonValue, StorageAdapter } from "../storage/types";
 import { inProcessWorker, sqliteD1 } from "../worker/testing";
-import { encodeBundle } from "./bundle";
+import { decodeBundle, encodeBundle } from "./bundle";
 import { fetchLog, listWorlds, openWorld, syncWorld, turnOn } from "./client";
 import { createFetchTransport, type SyncTransport } from "./transport";
 
@@ -353,7 +353,8 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
     const kept = [];
     let done = false;
     for (let i = 0; !done && i < 40; i += 1) {
-      done = await value(fetchLog(phone, 2));
+      // One at a time, though no bundle here fits a page.
+      done = await value(fetchLog(phone, 1));
       kept.push((await value(phone.storage.sync.revisions())).length);
       // A device can close here; a sync can run here.
       if (i === 1) {
@@ -710,6 +711,103 @@ describe.each(ADAPTERS)("syncing between devices on %s", (_, open) => {
         (agreed ?? 0) + 1,
       );
     expect(await failed(syncWorld(laptop))).toEqual({ kind: "newer_app" });
+  });
+
+  test("a device that shares this one's ID and pushes while the world opens is noticed", async () => {
+    const { from, laptop, world } = await together();
+    for (const during of ["status", "records"]) {
+      const storage = await open();
+      const { device } = await value(storage.sync.place());
+      const { agreed } = (await value(laptop.storage.sync.state())) ?? {};
+      let pushed = false;
+      const slow = from.connect(async (operation) => {
+        if (operation !== during || pushed) return null;
+        pushed = true;
+        await value(
+          from.transport.send("push", {
+            world,
+            base: agreed ?? 0,
+            device,
+            follows: null,
+            first: 1,
+            last: 1,
+            version: "main",
+            bundle: await encodeBundle({
+              device,
+              entries: [
+                {
+                  kind: "edit",
+                  device,
+                  seq: 1,
+                  at: 5,
+                  version: "main",
+                  change: "c",
+                  links: [],
+                  records: [],
+                },
+              ],
+              changes: [
+                {
+                  id: "c",
+                  version: "main",
+                  who: "writer",
+                  why: {},
+                  label: null,
+                  burst: null,
+                },
+              ],
+              starts: [],
+              about: {},
+            }),
+            records: [],
+          }),
+        );
+        return null;
+      });
+      const phone = { storage, transport: slow.transport };
+      await value(openWorld({ ...phone, world }));
+      expect(pushed).toBe(true);
+      await value(syncWorld(phone));
+      await value(storage.storyRecords.save(probe(during, "mine"), writer));
+      // Without an ID of its own it could never send this.
+      expect((await value(syncWorld(phone))).sent).toBe(1);
+      await value(syncWorld(laptop));
+    }
+  });
+
+  test("an edit to another device's annotation says which document it is about", async () => {
+    const { from, laptop, phone } = await together();
+    const annotate = (at: StorageAdapter, words: string, updatedAt: number) =>
+      value(
+        at.annotations.save(
+          {
+            id: "theirs",
+            documentId: "one",
+            kind: "note",
+            data: { text: words },
+            updatedAt,
+          },
+          writer,
+        ),
+      );
+    await annotate(phone.storage, "made", 1);
+    await value(syncWorld(phone));
+    await value(syncWorld(laptop));
+    const sent: string[] = [];
+    const listening: SyncTransport = {
+      send: (operation, request) => {
+        if ("bundle" in request) sent.push(request.bundle);
+        return from.transport.send(operation, request);
+      },
+    };
+    await annotate(laptop.storage, "edited", 2);
+    await annotate(laptop.storage, "edited again", 3);
+    await value(syncWorld({ storage: laptop.storage, transport: listening }));
+    const { device, last } = await value(laptop.storage.sync.place());
+    const bundle = await value(
+      decodeBundle(sent[0] ?? "", { rev: 1, device, first: last - 1, last }),
+    );
+    expect(bundle.about).toEqual({ theirs: "one" });
   });
 
   test("records that change while they download are fetched again", async () => {

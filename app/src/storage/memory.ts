@@ -24,6 +24,7 @@ import {
 } from "./internal";
 import { createMemoryHistory, MEMORY_VERSION } from "./memory-history";
 import {
+  checkReceived,
   type RecordKey,
   type RecordWrite,
   type StoredRevision,
@@ -441,12 +442,12 @@ export function createMemoryStorage(): StorageAdapter {
         write(
           input,
           ({ from, live, received = [] }) => {
-            for (const { entries, changes } of received)
-              for (const { change, version, seq } of entries)
-                if (
-                  !changes.some((c) => c.id === change && c.version === version)
-                )
-                  throw new Error(`entry ${seq} has no change`);
+            for (const part of received) {
+              checkReceived(part);
+              for (const { device, seq } of part.entries)
+                if (history.range({ device, first: seq, last: seq }).length > 0)
+                  throw new Error(`entry ${device}/${seq} is here already`);
+            }
             return (
               sameState(state, from) &&
               (!live || live.last === history.place().last)
