@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-yx9v
 title: The agent edits prose directly, and one Undo takes it back
-status: open
+status: building
 mission: worldcrafter-cele
 labels:
 - ai
@@ -12,7 +12,8 @@ labels:
 priority: high
 blocked_by:
 - worldcrafter-2zwj
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A31e28896-dc37-4481-b49c-86397fd85774%3Adelegate-task%3Afaa95675-b492-476c-815d-bdbdebf88bf2
 ready: null
 trivial: null
 caused_by: null
