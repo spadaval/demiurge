@@ -601,8 +601,10 @@ export interface Memory {
   /** What each side has deleted since they agreed, as it last stood. */
   readonly server: World;
   readonly local: World;
-  /** The conflicts each side ended when what they are about was gone. */
-  readonly ended: Readonly<Record<"server" | "local", ReadonlySet<RecordName>>>;
+  /** What each side dismissed when the record it is about was gone. */
+  readonly ended: Readonly<
+    Record<"server" | "local", ReadonlyMap<RecordName, readonly Text[]>>
+  >;
 }
 
 /** Notes in `last` what a change deletes, before it is gone. */
@@ -828,15 +830,19 @@ export function mergeCluster(
       readConflict(world.get(name))?.texts ?? [];
     // A side that deleted the record says what it said last: deleting it is not
     // taking a listed text off the list, for the record may yet be kept. Not if
-    // it ended the conflict after that, when nothing stood there any more.
-    const sideOf = (side: "server" | "local", world: World): Texts => ({
-      place:
-        placeOf(unit, world) ??
-        (gone && ended[side].has(name)
-          ? null
-          : (placeOf(unit, memory[side]) ?? placeOf(unit, outlived))),
-      listed: listedIn(world),
-    });
+    // it dismissed that text later, when it didn't stand there any more.
+    const sideOf = (side: "server" | "local", world: World): Texts => {
+      const last = placeOf(unit, memory[side]) ?? placeOf(unit, outlived);
+      const dismissed = (gone ? ended[side].get(name) : null) ?? [];
+      return {
+        place:
+          placeOf(unit, world) ??
+          (last && dismissed.some((text) => sameText(text, last))
+            ? null
+            : last),
+        listed: listedIn(world),
+      };
+    };
     const theirs = sideOf("server", server);
     const ours = sideOf("local", local);
     // That there was nothing there was agreed on too, whatever had been before.

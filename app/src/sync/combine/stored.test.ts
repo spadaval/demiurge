@@ -867,6 +867,22 @@ describe.each([
       await agree(b, a);
       expect(await a.listed()).toEqual([]);
     });
+    test("typed and deleted by both, where one dismissed another text", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.sync();
+      await a.save(block("b1", "A"));
+      await a.sync();
+      await a.save(withoutDocument);
+      await dismiss(a, "block:b1");
+      await a.sync();
+      await c.save(block("b1", "C"));
+      await c.save(withoutDocument);
+      await agree(c, a, b);
+      // "A" went with the document, and only "B" was dismissed.
+      expect(await a.listed()).toEqual([[B1, "A"]]);
+    });
     test("put back by both, typed in and deleted again by one", async () => {
       const { a, b, agree } = await setUp(open);
       const deletion = await a.save(withoutDocument);

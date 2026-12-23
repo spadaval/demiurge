@@ -17,6 +17,7 @@ import {
   conflictName,
   conflictRecord,
   type ListedText,
+  readConflict,
   sameText,
   type Text,
   type TextSource,
@@ -75,13 +76,13 @@ export function rebase(
     local: new Map<RecordName, Held>(),
   };
   const ended = {
-    server: new Set<RecordName>(),
-    local: new Set<RecordName>(),
+    server: new Map<RecordName, readonly Text[]>(),
+    local: new Map<RecordName, readonly Text[]>(),
   };
   const stepOn = (
     side: Map<RecordName, Held>,
     last: Map<RecordName, Held>,
-    ended: Set<RecordName>,
+    ended: Map<RecordName, readonly Text[]>,
   ) => {
     /** What was last said of records before they were made anew. */
     const earlier = new Map<RecordName, Held>();
@@ -98,7 +99,8 @@ export function rebase(
       put(side, name, after);
       const about = unitOfConflict(change.collection, change.key);
       if (about && after) ended.delete(name);
-      else if (about && placeOf(about, side) === null) ended.add(name);
+      else if (about && placeOf(about, side) === null)
+        ended.set(name, readConflict(before)?.texts ?? []);
     };
   };
   const server = new Map(agreed);

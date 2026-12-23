@@ -46,7 +46,7 @@ function merge(agreed: World, server: World, local: World) {
     outlived: new Map(),
     server: new Map(),
     local: new Map(),
-    ended: { server: new Set<never>(), local: new Set<never>() },
+    ended: { server: new Map(), local: new Map() },
   };
   const world = new Map(server);
   const conflicts: Conflict[] = [];
