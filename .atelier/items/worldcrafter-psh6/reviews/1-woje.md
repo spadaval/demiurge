@@ -55,6 +55,7 @@ This is a case the Versions screen already offers. Undo and paragraph history wo
 ## Finding 2: Useful: A switch can bring back a request or session this world already deleted
 
 Recommendation: defer
+Taken: worldcrafter-g3nh by mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735
 
 `installCheckout` keeps the live `requests` and `agentRecords` stores and then `putLive`s each record from the checkpoint whose key is missing (`getAllKeys` only). A tombstone is not a live key, so a request or session that was deleted here and still exists in the destination checkpoint is written back and its tombstone cleared.
 
