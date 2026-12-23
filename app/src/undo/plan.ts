@@ -291,6 +291,8 @@ function undoRecord(
   key: string,
   current: unknown,
   changes: readonly RecordChange[],
+  /** Blocks that have to stay at the top of the text (`planUndo`). */
+  used: ReadonlySet<string>,
 ) {
   let state: Parts | null =
     current === undefined ? null : new Map(splitRecord(collection, current));
@@ -337,8 +339,13 @@ function undoRecord(
     const returns = new Set<string>();
     const created = [...after.keys()].filter((item) => !before.has(item));
     const removed = [...before.keys()].filter((item) => !after.has(item));
+    const usedHere = (item: string) =>
+      now.get(item) === "order" && used.has(idOfItem(item));
     const moved = [...before.keys()].filter(
-      (item) => after.has(item) && after.get(item) !== before.get(item),
+      (item) =>
+        after.has(item) &&
+        after.get(item) !== before.get(item) &&
+        !usedHere(item),
     );
 
     for (const item of created) {
@@ -392,6 +399,16 @@ function undoRecord(
       if (!stays(item)) continue;
       const held = nestedList(item);
       const inside = held === null ? [] : list(parts.get(held));
+      if (usedHere(item)) {
+        keep(item);
+        // It is used with all it says.
+        for (const id of inside) {
+          const child = itemPart(held as string, id);
+          if (leaves.delete(child) && !returns.delete(child))
+            block(child, "needed");
+        }
+        continue;
+      }
       const rest = inside.filter(
         (id) => !leaves.has(itemPart(held as string, id)),
       );
@@ -652,6 +669,8 @@ export function planUndo(
   now: number,
   /** Records to leave as they are, and why. */
   keep: ReadonlyMap<RecordName, StayReason> = new Map(),
+  /** By document, the blocks that something written since uses. */
+  used: ReadonlyMap<RecordName, ReadonlySet<string>> = new Map(),
 ): UndoPlan {
   const records = new Map<RecordName, RecordPlan>();
   const stayed: Stayed[] = [];
@@ -660,7 +679,13 @@ export function planUndo(
     const held = current.get(name);
     const newestFirst = [...changes].reverse();
     const created = changes[0]?.before === null;
-    const undone = undoRecord(collection, key, held, newestFirst);
+    const undone = undoRecord(
+      collection,
+      key,
+      held,
+      newestFirst,
+      used.get(name) ?? NONE,
+    );
     const reason = keep.get(name);
     let next: unknown =
       undone.state === null

@@ -24,7 +24,8 @@ import { canonicalize } from "~/content/canonicalize";
 import { type ContentDocument, validateDocument } from "~/content/schema";
 import { createRequestStore } from "~/context/requests";
 import type { BackendProfile } from "~/llm/types";
-import type { HistoryChange } from "~/storage/change-log";
+import { canonicalJson } from "~/storage/canonical";
+import type { EntryRef, HistoryChange } from "~/storage/change-log";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
@@ -959,6 +960,214 @@ describe.each([
     expect(page()).toBe(`${BEFORE}|[Two.]`);
     expect(versions()).toBe("One., *Two.*");
     expect(await requestOf()).toBe(other);
+  });
+
+  /** The document's text and records, whenever each was saved. */
+  const everything = async () =>
+    canonicalJson(
+      JSON.parse(
+        JSON.stringify(
+          {
+            content: (await storage.documents.load(DOC))._unsafeUnwrap()
+              .content,
+            records: await records(),
+          },
+          (key, value) => (key === "updatedAt" ? undefined : value),
+        ),
+      ),
+    );
+  /** `passage: block` for what a scope names that the text doesn't have. */
+  const missing = (
+    content: unknown,
+    passages: readonly PassageBranch[],
+  ): string[] => {
+    const there = new Set((content as { id: string }[]).map(({ id }) => id));
+    return passages.flatMap(({ id, scope }) =>
+      (scope.kind === "blocks" ? scope.blockIds : [scope.blockId])
+        .filter((block) => !there.has(block))
+        .map((block) => `${id}: ${block}`),
+    );
+  };
+  const dangling = async () =>
+    missing(
+      (await storage.documents.load(DOC))._unsafeUnwrap().content,
+      await storedVersions(),
+    );
+  /** The same, right after an entry of the log. */
+  const danglingAt = async (entry: EntryRef) => {
+    const { history } = storage;
+    const [text, passages] = [
+      (await history.recordAt(entry, "documents", DOC))._unsafeUnwrap(),
+      (
+        await history.recordAt(entry, "annotations", branchesAnnotationId(DOC))
+      )._unsafeUnwrap(),
+    ];
+    return missing(
+      text?.content ?? [],
+      passages ? parseBranchesRecord(passages)._unsafeUnwrap().branches : [],
+    );
+  };
+
+  /** Things a writer does around regenerated text, in an order `seed` picks. */
+  const play = async (seed: number, steps: number) => {
+    let state = seed;
+    const pick = (n: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % n;
+    };
+    const controller = () => getPassagesController(session);
+    const some = <T>(items: readonly T[]) => items[pick(items.length)];
+    const top = () => some(live())?.id ?? "p1";
+    const did: string[] = [];
+    let texts = 0;
+    const deeds: Record<string, () => unknown> = {
+      write: async () => {
+        says(`Text ${++texts}.`);
+        const made = await generator.prepare({
+          after: top(),
+          profile: "local",
+          instruction: "Go on.",
+          pins: [],
+          layout: "chat",
+          budget: { limit: 100_000 },
+        });
+        if (made.isOk()) await generator.send(made.value.id);
+      },
+      regenerate: async () => {
+        const found = some(live().filter(({ type }) => type === "ai_segment"));
+        if (!found) return;
+        says(`Text ${++texts}.`);
+        await generator.regenerate(found.id);
+      },
+      type: () => {
+        const at = pick(session.editor.children.length);
+        const end = session.editor.api.end([at]);
+        if (end) session.editor.tf.insertText(` ${++texts}`, { at: end });
+      },
+      switch: async () => {
+        const branch = some(branches());
+        const version =
+          branch && some<{ readonly id: string }>(branch.versions);
+        if (version)
+          await controller().switchAlternative(branch.id, version.id);
+      },
+      discard: async () => {
+        const branch = some(branches());
+        const version =
+          branch && some<{ readonly id: string }>(branch.versions);
+        if (version)
+          await controller().deleteAlternative(branch.id, version.id);
+      },
+      branch: () =>
+        controller().branchBlocks([top()], {
+          text: `Text ${++texts}.`,
+          activate: pick(2) === 0,
+        }),
+      around: () => {
+        const ids = live().map(({ id }) => id);
+        const at = pick(ids.length);
+        return controller().branchBlocks(ids.slice(at, at + 2), {
+          activate: pick(2) === 0,
+        });
+      },
+      close: async () => {
+        const branch = some(branches());
+        if (branch) await controller().removeBranch(branch.id);
+      },
+      accept: async () => {
+        const found = some(live().filter(({ type }) => type === "ai_segment"));
+        if (found) await generator.accept(found.id);
+      },
+      remove: () => {
+        const at = pick(session.editor.children.length);
+        if (session.editor.children.length > 1)
+          session.editor.tf.removeNodes({ at: [at] });
+      },
+      undo,
+      redo,
+      save: () => session.flush(),
+    };
+    const names = Object.keys(deeds);
+    await write("One.");
+    for (let i = 0; i < steps; i++) {
+      const name = some(names) as string;
+      did.push(name);
+      replies = [];
+      await deeds[name]?.();
+      // The editor tells the page a moment after a change.
+      await Bun.sleep(0);
+    }
+    await session.flush();
+    session.dispose();
+    return did.join(" ");
+  };
+
+  const SEEDS = Array.from({ length: 25 }, (_, i) => i * 7919 + 11);
+
+  test.each(
+    SEEDS,
+  )("restoring any moment names only text that is there, and undoes exactly (%i)", async (seed) => {
+    const did = await play(seed, 14);
+    const before = await everything();
+    const log = (await storage.history.log({ limit: 10_000 }))._unsafeUnwrap();
+    const moments = log.filter(({ records }) =>
+      records.some(({ collection }) => collection === "documents"),
+    );
+    for (const entry of moments) {
+      const { change } = (
+        await restoreMoment(storage, { document: DOC, entry })
+      )._unsafeUnwrap();
+      if (change === null) continue;
+      expect([did, await dangling()]).toEqual([did, []]);
+      // Opened, each passage shows a version made of blocks on the page.
+      await openIt();
+      const ids = live().map(({ id }) => id);
+      for (const branch of branches()) {
+        const shown = branch.versions.find(
+          ({ id }) => id === branch.activeVersionId,
+        );
+        if (branch.kind !== "blocks" || !shown || !("blocks" in shown))
+          continue;
+        // A passage the writer took apart isn't read again.
+        const at = ids.indexOf(branch.scope.blockIds[0] ?? "");
+        if (branch.scope.blockIds.some((id, i) => ids[at + i] !== id)) continue;
+        expect([did, shown.blocks.map(({ id }) => id)]).toEqual([
+          did,
+          [...branch.scope.blockIds],
+        ]);
+      }
+      session.dispose();
+      const undone = (await undoChange(storage, change))._unsafeUnwrap();
+      expect(undone.stayed).toEqual([]);
+      expect([did, await everything()]).toEqual([did, before]);
+    }
+  });
+
+  test.each(
+    SEEDS,
+  )("undoing any change leaves no passage without its text, and redoes exactly (%i)", async (seed) => {
+    const did = await play(seed, 14);
+    const before = await everything();
+    const already = await dangling();
+    const log = (await storage.history.log({ limit: 10_000 }))._unsafeUnwrap();
+    for (const { id, who } of await changesOf(storage)) {
+      // The document's own making is the app's here.
+      if (who === "app") continue;
+      const { outcome, change } = (
+        await undoChange(storage, id)
+      )._unsafeUnwrap();
+      if (outcome !== "undone") continue;
+      const first = log.findIndex((entry) => entry.change === id);
+      const was = await danglingAt(log[first - 1] as EntryRef);
+      expect([
+        did,
+        (await dangling()).filter(
+          (each) => !already.includes(each) && !was.includes(each),
+        ),
+      ]).toEqual([did, []]);
+      (await undoChange(storage, change as string))._unsafeUnwrap();
+      expect([did, await everything()]).toEqual([did, before]);
+    }
   });
 });
 

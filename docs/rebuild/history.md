@@ -126,6 +126,7 @@ Stored requests and agent sessions are linked and never copied. A link must lead
 - **What later work names.** `RULES` in `references.ts` says what every field of a story record that could hold an ID is. It is checked against the record types, so adding such a field without classifying it fails the type check.
 - **What the story needs.** The story that would result is checked by the rules every story edit passes. Whatever would break it stays.
 - **One write.** The decision and the write are one step, in the queues every other command waits in, and everything goes in one storage transaction. A failure changes nothing.
+- **Passages keep their text.** When the writer has made versions of a paragraph since, undoing the change that wrote it leaves that paragraph, as "something written since uses it". A passage that undo would bring back without its text stays closed. What was so before the change is left so, as when the writer had deleted the paragraph.
 - **What undo leaves alone.** Requests, agent sessions and conversations stay as they were said.
 
 An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names the change it took back. So the log alone says whether a change is undone, undoing an undo is a redo, and undoing the same change twice writes nothing the second time. What stayed is saved with the undo, in an agent record under `undo-reports/`: which parts and why, but never what they said. An entry can be rewritten until a server has it, so nothing here keeps a copy of one. Everything finds a change by its ID and reads the log when it needs the text.
@@ -152,7 +153,8 @@ An undo is a change of its own, `undo/<n>/<change>`, whose `why.undoes` names th
 
 - The whole text goes back. A title goes back only with a loose document, since a scene's or article's name belongs to its story record.
 - A paragraph that comes back gets its beat back, if that beat still exists. AI text that comes back is waiting to be accepted again, with the record of its request.
-- Each passage points at the version that is in the text again, also at a moment before it had versions, as when a regeneration is taken back this way. No version is removed, and neither is a beat.
+- Each passage points at the version that is in the text again. One with no version in that text, as from before a regenerated text was first written, is closed: there is nothing to choose for. Undo brings it back, and so does restoring a later moment that had it. That also brings back a passage the writer closed since, because the log can't tell what they would want and a version too many is easier to discard than to find. No beat is removed, and no version of a passage that stays.
+- So after a restore of the whole text, no passage names a block that isn't in it (`undo/passages.ts`). Putting back one paragraph takes nothing out, so it leaves the passages as they are.
 - Writing in Trash or deleted is refused.
 
 With 5,000 changes to a scene of 200 paragraphs, `bun run check:history` measured 72 to 90 ms to open the list and 281 to 399 ms to show the newest text, on 2026-12-23 and the desktop below.

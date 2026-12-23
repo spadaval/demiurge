@@ -46,6 +46,14 @@ A scene, an article, a loose draft and the World Scratchpad now have a History t
 - **1-4969.1 (the condition)** holds, and went further than the text's heading and the row's detail. The leftover title also named the whole History page of a scene in Trash, a deleted scene's prose in Trash's "Deleted writing", and scenes in Undo's messages. A document a scene or an article has now goes by that record's name in all of them (`fcd2362d`).
 - **A regeneration and a version switch, checked against worldcrafter-2zwj.** Both read sensibly in a document's and a paragraph's history, after three changes. A regeneration was listed as "Wrote text" and is now "Regenerated AI text". A version switched to after it was accepted opened the request of the regeneration made from it, and now opens its own. Restoring a text from before the first regeneration left the versions pointing at text no longer on the page, and now moves them back.
 
+### After the second look at `fcd2362d`
+
+- **Restoring could leave a passage pointing at text that isn't there.** True, and in two more cases than the one reported: when the version the passage began with was discarded since, and when the moment itself had that state. Now a passage with no version in the restored text is closed (`app/src/undo/passages.ts`). It has nothing to choose for, and a switch would refuse anyway. Undoing the restore brings it back exactly, and so does restoring a later moment that had it.
+- **Going forward also brings back a passage the writer closed on purpose.** The log can't tell the two apart, and losing versions is worse than having to close them again.
+- **Undo of a plain change could do the same.** It happened in 55 places over 60 random histories. Undo now keeps a paragraph the writer has made versions of since, reported as "something written since uses it", and takes the rest back. It doesn't put back a passage whose text is gone, and neither does "Put back". This changes `planUndo` and `undoChange`, which worldcrafter-cphx built, so it deserves a reviewer's look.
+- **Left as they were:** a passage whose paragraph the writer had deleted before the undone change, since undo puts back what was there; and "Put back" of one paragraph, which takes nothing out.
+- **An older alternative of a few words inside a paragraph** is kept while its paragraph is there, but isn't pointed at another version. Switching it can then refuse, with a message.
+
 ### What was built
 
 - **Restoring** (`app/src/undo/undo.ts`, `restoreMoment`). It uses the write path worldcrafter-cphx built: `putBack` and `restoreMoment` now share one function, `rewrite`, and both reach open editors through `Workspace.writeOutside`. There is no second path.
@@ -74,7 +82,7 @@ A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine
 
 - **The document toolbar has six tools instead of four.** Tests in `scene-check.app.test.tsx` and `writing-count.app.test.tsx` counted four, or none in a read-only tab. I changed the numbers to six and two. What those tests guard, that the scene check adds no tool of its own, still holds. `DESIGN.md` no longer calls the toolbar unchanged.
 - **A command without wording is only "Edited".** `COMMANDS` words the ones that can touch a document. So nothing is presented as something it isn't, including a story tree's own undo, but a new command reads "Edited" until someone words it.
-- **Restoring keeps every alternative and beat made since,** because they are choices the writer still has. Each passage points at the version that is in the text again.
+- **Restoring keeps the alternatives and beats made since,** because they are choices the writer still has. Each passage points at the version that is in the text again, or is closed when that text has none.
 - **A scene's or article's title doesn't go back with its text.** The name belongs to the story record. A loose draft's title does go back.
 - **Edited sentences are marked by word, rewritten ones whole.** Below 30% shared words, word marks were unreadable in the first screenshots.
 - **Nothing asks first,** because Undo is beside each restore.
@@ -90,11 +98,12 @@ A scene of 200 paragraphs with 5,000 changes, in headless Chrome on this machine
 
 ### Validation
 
-With `master` merged at `7508a922`, after the fixes above:
+With `master` merged at `7508a922`, after all the fixes above:
 
-- `cd app && bun run check` passes as one command: 4,962 tests.
-- `bun run build`, `check:history`, `check:undo` and `check:regenerate` pass. History opened in 73 ms and the newest text in 271 ms.
-- The new tests were each run without their fix and failed. They are in `document-history.app.test.tsx`, `document-history.test.ts`, `run-change.app.test.tsx`, `regenerate.test.ts` (both storages) and `document-session.test.ts`.
+- `cd app && bun run check` passes as one command: 5,072 tests.
+- `bun run build`, `check:history`, `check:undo` and `check:regenerate` pass. History opened in 78 ms and the newest text in 282 ms.
+- Two property tests in `regenerate.test.ts` play 25 random histories of regenerating, switching, discarding, accepting and deleting on each storage. One restores every moment, checks every passage, opens the document, and undoes the restore to exactly what was there. The other undoes and redoes every change. I also ran 1,000 histories once, with no failure.
+- The new tests were run on the code before each fix and failed, except two that guard what already worked: a draft's own title, and a record of passages the app can't read.
 
 Before review, with `master` merged at `bdbd8b38`:
 

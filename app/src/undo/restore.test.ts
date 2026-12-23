@@ -15,7 +15,7 @@ import { addSceneWithDocument, executeStoryCommand } from "~/story/store";
 import { createConnectedStorage } from "~/workspace/connected-storage";
 import { createStorageConnection } from "~/workspace/connection";
 import { createWorkspace } from "~/workspace/workspace";
-import { type Moment, restoreMoment, undoChange } from "./undo";
+import { type Moment, putBack, restoreMoment, undoChange } from "./undo";
 import { restoreInWorkspace, undoInWorkspace } from "./workspace";
 
 const WRITER: ChangeOrigin = { who: "writer" };
@@ -246,6 +246,154 @@ describe.each([
     ).branches;
     expect(branch?.activeVersionId).toBe("v0");
     expect(branch?.versions.map(({ id }) => id)).toEqual(["v0", "v1", "v2"]);
+  });
+
+  /** One passage over `scope`; each version is `[id, ...its blocks]`. */
+  const passage = (
+    scope: readonly string[],
+    active: string,
+    ...versions: (readonly [string, ...JsonValue[]])[]
+  ) => ({
+    id: branchesAnnotationId("d"),
+    documentId: "d",
+    kind: "passage_branches",
+    data: {
+      version: 1,
+      branches: [
+        {
+          id: "b",
+          kind: "blocks",
+          scope: { kind: "blocks", blockIds: [...scope] },
+          originalVersionId: versions[0]?.[0] ?? "",
+          activeVersionId: active,
+          versions: versions.map(([id, ...blocks]) => ({
+            id,
+            label: id,
+            isOriginal: false,
+            blocks,
+            source: { kind: "rewrite" },
+            createdAt: 1,
+            updatedAt: 1,
+          })),
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    },
+    updatedAt: 1,
+  });
+  /** `b=v1[s1] of v0,v1`: the version shown, its scope, and all of them. */
+  const passages = ({ data }: AnnotationRecord) =>
+    (
+      data as unknown as {
+        branches: {
+          id: string;
+          activeVersionId: string;
+          originalVersionId: string;
+          scope: { blockIds: string[] };
+          versions: { id: string }[];
+        }[];
+      }
+    ).branches
+      .map(
+        (b) =>
+          `${b.id}=${b.activeVersionId}[${b.scope.blockIds}] of ${b.versions.map(({ id }) => id)}`,
+      )
+      .join(" ");
+  const ONE = segment("s0", p("x0", "One"));
+  const TWO = segment("s1", p("x1", "Two"));
+
+  test("closes the versions of a passage from before it had any text", async () => {
+    const { write, annotate, data, read, restore, undo } = await world();
+    const key = branchesAnnotationId("d");
+    const empty = await write([p("a", "Before")]);
+    await write([p("a", "Before"), ONE]);
+    await write([p("a", "Before"), TWO]);
+    const later = await annotate(
+      passage(["s1"], "v1", ["v0", ONE], ["v1", TWO]),
+    );
+    const was = await data(key);
+
+    const done = (await restore({ entry: empty }))._unsafeUnwrap();
+    expect(await read()).toBe("d| a:Before");
+    expect(passages(await data(key))).toBe("");
+    await undo(done.change);
+    expect(await read()).toBe("d| a:Before s1[x1:Two]");
+    expect((await data(key)).data).toEqual(was.data);
+
+    // Without the undo, going forward again finds them too.
+    (await restore({ entry: empty }))._unsafeUnwrap();
+    (await restore({ entry: later }))._unsafeUnwrap();
+    expect(await read()).toBe("d| a:Before s1[x1:Two]");
+    expect(passages(await data(key))).toBe("b=v1[s1] of v0,v1");
+  });
+
+  test("points at the older text though the version it began with is discarded", async () => {
+    const { write, annotate, data, restore } = await world();
+    const three = segment("s2", p("x2", "Three"));
+    await write([TWO]);
+    const entry = await annotate(
+      passage(["s1"], "v1", ["v0", ONE], ["v1", TWO]),
+    );
+    await write([three]);
+    await annotate(passage(["s2"], "v2", ["v1", TWO], ["v2", three]));
+    (await restore({ entry }))._unsafeUnwrap();
+    expect(passages(await data(branchesAnnotationId("d")))).toBe(
+      "b=v1[s1] of v1,v2",
+    );
+  });
+
+  test("a record of passages the app can't read stays as it is", async () => {
+    const { write, annotate, data, read, restore } = await world();
+    const entry = await write([p("a", "One")]);
+    await write([p("a", "Two")]);
+    const broken = { ...passage([], ""), data: { version: 1, branches: "?" } };
+    await annotate(broken);
+    (await restore({ entry }))._unsafeUnwrap();
+    expect(await read()).toBe("d| a:One");
+    expect((await data(broken.id)).data).toEqual(broken.data);
+  });
+
+  test("undoing a change keeps the text a passage was made of since", async () => {
+    const { write, annotate, data, read, undo } = await world();
+    const RUN: ChangeOrigin = { who: "agent", change: "run" };
+    await write([p("a", "One")]);
+    await write([p("a", "Two"), p("n", "New"), p("m", "More")], "d", RUN);
+    await annotate(passage(["n"], "v0", ["v0", p("n", "New")], ["v1", TWO]));
+    const undone = await undo("run");
+    // The rest of the run is taken back.
+    expect(await read()).toBe("d| a:One n:New");
+    expect(undone.stayed).toMatchObject([
+      { part: "block:n", reason: "needed" },
+    ]);
+    expect(passages(await data(branchesAnnotationId("d")))).toBe(
+      "b=v0[n] of v0,v1",
+    );
+  });
+
+  test("doesn't put a passage back over text that is gone", async () => {
+    const { storage, write, annotate, data } = await world();
+    const versions = [
+      ["v0", ONE],
+      ["v1", TWO],
+    ] as const;
+    await write([ONE]);
+    await annotate(passage(["s0"], "v0", ...versions));
+    await write([TWO]);
+    await annotate(passage(["s1"], "v1", ...versions));
+    const key = branchesAnnotationId("d");
+    const { changes } = (await storage.history.changes())._unsafeUnwrap();
+    const refused = await putBack(storage, changes[0]?.id ?? "", {
+      collection: "annotations",
+      key,
+      part: "branch:b",
+      reason: "changed",
+    });
+    expect(refused._unsafeUnwrapErr()).toEqual({
+      kind: "refused",
+      reason: "missing",
+    });
+    expect(passages(await data(key))).toBe("b=v1[s1] of v0,v1");
   });
 
   test("refuses for writing in Trash, and for what isn't there", async () => {

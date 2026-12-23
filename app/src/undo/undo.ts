@@ -66,6 +66,7 @@ import { timelineQueue } from "../time/store";
 import { parseTreeRecord } from "../trees/records";
 import { treeQueue } from "../trees/store";
 import { worldQueue } from "../world/store";
+import { idsIn, missingBlocks, type PartMap, readingsBack } from "./passages";
 import {
   changedRecords,
   isListPart,
@@ -572,6 +573,130 @@ function holdBack(plan: UndoPlan, world: World): Holds {
   return hidden;
 }
 
+/** One document's text and passages, around the change that is taken back. */
+interface Passages {
+  readonly text: { readonly name: RecordName; readonly now: unknown };
+  readonly branches: { readonly name: RecordName; readonly now: unknown };
+  /** What passages named that wasn't in the text, now and before the change. */
+  readonly missing: ReadonlySet<string>;
+}
+
+const missingIn = (branches: unknown, document: unknown) =>
+  missingBlocks(
+    splitRecord("annotations", branches),
+    splitRecord("documents", document),
+  );
+/** Each passage and block once: another passage may miss the same block. */
+const named = (missing: ReadonlyMap<string, readonly string[]>) =>
+  [...missing].flatMap(([branch, ids]) => ids.map((id) => `${branch}/${id}`));
+
+/** The passages of every document whose text or passages the change wrote. */
+async function readPassages(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+  world: World,
+): Promise<readonly Passages[]> {
+  const documents = new Set(
+    [...changedRecords(entries).values()].flatMap(([first]) => {
+      if (first?.collection === "documents") return [first.key];
+      if (first?.collection !== "annotations") return [];
+      const name = recordName("annotations", first.key);
+      const record = world.records.get(name) as AnnotationRecord | undefined;
+      const id = record?.documentId ?? documentIn(entries, first.key);
+      return id !== undefined && first.key === branchesAnnotationId(id)
+        ? [id]
+        : [];
+    }),
+  );
+  const found: Passages[] = [];
+  for (const id of documents) {
+    const key = branchesAnnotationId(id);
+    const text = await take(absent(storage.documents.load(id)));
+    const branches = await take(absent(storage.annotations.load(key)));
+    const before = async (
+      collection: "documents" | "annotations",
+      of: string,
+    ) =>
+      joinRecord(
+        collection,
+        of,
+        0,
+        await partsBeforeChange(storage, entries, collection, of),
+      );
+    found.push({
+      text: { name: recordName("documents", id), now: text },
+      branches: { name: recordName("annotations", key), now: branches },
+      missing: new Set([
+        ...named(missingIn(branches, text)),
+        ...named(
+          missingIn(
+            await before("annotations", key),
+            await before("documents", id),
+          ),
+        ),
+      ]),
+    });
+  }
+  return found;
+}
+
+/** What a record said right before a change, by its parts. */
+async function partsBeforeChange(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+  collection: "documents" | "annotations",
+  key: string,
+): Promise<PartMap> {
+  const [first] = entries;
+  if (!first) return new Map();
+  const parts = new Map(
+    splitRecord(
+      collection,
+      await take(storage.history.recordAt(first, collection, key)),
+    ),
+  );
+  for (const record of first.records)
+    if (record.collection === collection && record.key === key)
+      for (const { part, before } of record.parts)
+        if (before === undefined) parts.delete(part);
+        else parts.set(part, before);
+  return parts;
+}
+
+/**
+ * Holds back what would leave a passage naming text that isn't there: the
+ * text stays while a passage made of it since does, and a passage whose text
+ * is gone isn't put back. What was so already is left so. Whether it held
+ * anything that it hadn't yet.
+ */
+function holdPassages(
+  plan: UndoPlan,
+  passages: readonly Passages[],
+  keep: Holds,
+  used: Map<RecordName, Set<string>>,
+): boolean {
+  let more = false;
+  for (const { text, branches, missing } of passages) {
+    const next = plannedOr(plan, text.name, text.now);
+    const left = plannedOr(plan, branches.name, branches.now);
+    if (next === undefined || left === undefined) continue;
+    const there = new Set(idsIn(splitRecord("documents", text.now), "order"));
+    for (const each of named(missingIn(left, next))) {
+      if (missing.has(each)) continue;
+      const id = each.slice(each.indexOf("/") + 1);
+      const held = used.get(text.name) ?? new Set();
+      if (there.has(id) && !held.has(id)) {
+        used.set(text.name, held.add(id));
+        more = true;
+      } else if (!there.has(id) && !keep.has(branches.name)) {
+        keep.set(branches.name, "missing");
+        more = true;
+      }
+    }
+  }
+  return more;
+}
+
 // ------------------------------------------------------------------ Writing
 
 const recordWrites: {
@@ -841,14 +966,20 @@ export function undoChange(
         };
       const world = await readWorld(current, placesOf(entries));
       const keep: Holds = new Map();
+      const used = new Map<RecordName, Set<string>>();
+      const passages = await readPassages(current, entries, world);
       let plan: UndoPlan;
       for (;;) {
-        plan = settled(planUndo(entries, world.records, now, keep), blankId);
+        plan = settled(
+          planUndo(entries, world.records, now, keep, used),
+          blankId,
+        );
         const holds = [...holdBack(plan, world)].filter(
           ([name]) => !keep.has(name),
         );
-        if (holds.length === 0) break;
         for (const [name, reason] of holds) keep.set(name, reason);
+        if (holds.length > 0) continue;
+        if (!holdPassages(plan, passages, keep, used)) break;
       }
       const { stayed } = plan;
       const { writes, written } = await writesOf(plan, world, now);
@@ -1078,7 +1209,16 @@ export function putBack(
                 parted,
                 await placeOf(current, entries, key, part, parted),
               ) as Map<string, JsonValue>);
-        return new Map([[name, joinRecord(collection, key, now, parts)]]);
+        const next = joinRecord(collection, key, now, parts);
+        if (collection === "annotations") {
+          // An older passage may be of text that is gone since.
+          const { documentId } = held as AnnotationRecord;
+          const text = await take(absent(current.documents.load(documentId)));
+          const already = new Set(named(missingIn(held, text)));
+          if (named(missingIn(next, text)).some((each) => !already.has(each)))
+            throw new Halt<UndoError>({ kind: "refused", reason: "missing" });
+        }
+        return new Map([[name, next]]);
       },
     },
     hooks,
@@ -1095,19 +1235,12 @@ export interface Moment {
   readonly block?: string;
 }
 
-type PartMap = ReadonlyMap<string, JsonValue>;
-
 /** The parts of a document that are what it says, and not what it is called. */
 export const isContentPart = (part: string) =>
   part === "content" ||
   part === "order" ||
   part.startsWith("block:") ||
   part.startsWith("children:");
-
-const idsIn = (parts: PartMap, part: string): string[] => {
-  const ids = parts.get(part);
-  return Array.isArray(ids) ? ids.map(String) : [];
-};
 
 /**
  * Takes a document, or one paragraph, back to a moment, as one change that
@@ -1218,18 +1351,19 @@ export function restoreMoment(
         ) => {
           const name = recordName("annotations", id);
           const record = world.records.get(name);
-          if (record === undefined) return;
           // Empty when there was no such record yet.
           const older = await partsAt(current, "annotations", id);
           const was = splitRecord("annotations", record);
-          const changed = joinRecord("annotations", id, at, change(older, was));
+          const parts = change(older, was);
+          if (parts.size === 0) return;
+          const changed = joinRecord("annotations", id, at, parts);
           if (!sameRecord("annotations", record, changed))
             next.set(name, changed);
         };
         await annotation(beats, (older, was) => beatsBack(older, was, back));
         if (block === undefined)
           await annotation(branches, (older, was) =>
-            readingsBack(older, was, idsIn(parts, "order")),
+            readingsBack(older, was, parts),
           );
         // AI text that comes back is waiting again, so its record says so too.
         for (const id of back)
@@ -1256,58 +1390,6 @@ function beatsBack(
   }
   return parts;
 }
-
-/**
- * The alternatives as they are, each passage pointing at the version that is
- * in the text again. No version is taken away.
- */
-function readingsBack(
-  then: PartMap,
-  now: PartMap,
-  order: readonly string[],
-): PartMap {
-  const parts = new Map(now);
-  for (const id of idsIn(now, "branches")) {
-    const branch = now.get(`branch:${id}`);
-    if (!isFields(branch)) continue;
-    const versions = idsIn(now, `versions:${id}`);
-    const older = then.get(`branch:${id}`);
-    if (isFields(older)) {
-      const active = String(older.activeVersionId);
-      const reading = then.get(`version:${id}/${active}`);
-      if (
-        reading === undefined ||
-        !versions.includes(String(older.originalVersionId))
-      )
-        continue;
-      parts.set(`branch:${id}`, older);
-      parts.set(`version:${id}/${active}`, reading);
-      if (!versions.includes(active))
-        parts.set(`versions:${id}`, [...versions, active]);
-      continue;
-    }
-    // Made since: the text is what its first version was made from.
-    const first = String(branch.originalVersionId);
-    const reading = now.get(`version:${id}/${first}`);
-    if (branch.kind !== "blocks" || !isFields(reading)) continue;
-    const ids = (Array.isArray(reading.blocks) ? reading.blocks : []).map(
-      (block) => (isFields(block) ? String(block.id) : ""),
-    );
-    const at = order.indexOf(ids[0] ?? "");
-    if (at === -1 || ids.some((each, i) => order[at + i] !== each)) continue;
-    parts.set(`branch:${id}`, {
-      ...branch,
-      activeVersionId: first,
-      scope: { ...(isFields(branch.scope) ? branch.scope : {}), blockIds: ids },
-    });
-  }
-  return parts;
-}
-
-const isFields = (
-  value: unknown,
-): value is { readonly [key: string]: JsonValue } =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Where a paragraph that is gone was, before the change. */
 async function placeOf(
