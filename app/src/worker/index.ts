@@ -1,12 +1,12 @@
 /**
  * The Cloudflare Worker (`app/wrangler.jsonc`): serves the built app from
- * `./dist` and the sync API under `/api/sync/` (`src/sync/protocol.ts`).
- * Each world's records live in its own Durable Object (`SyncWorld`), which
- * runs one request at a time, so pushes to a world never interleave.
+ * `./dist` and the sync API under `/api/sync/` (`src/sync/protocol.ts`),
+ * which keeps every world in the D1 database bound as `DB` (`worlds.ts`).
+ * While none is bound, sync refuses every request.
  *
- * The sync API answers only requests that carry a valid Cloudflare Access
+ * The API answers only requests that carry a valid Cloudflare Access
  * token (`access.ts`). `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` name the Access
- * application; while either is unset the API refuses every request.
+ * application; while either is unset it refuses every request.
  *
  * Under `/api/llm/` it is also an optional inference proxy (`proxy.ts`) to
  * the model servers `LLM_UPSTREAMS` lists, behind the same Access check.
@@ -15,37 +15,20 @@
  */
 
 import { LLM_PROXY_PREFIX } from "../llm/proxy";
-import {
-  checkPullRequest,
-  checkPushRequest,
-  type ProtocolError,
-  SYNC_API_PREFIX,
-  WORLD_ID_PATTERN,
-} from "../sync/protocol";
+import { SYNC_API_PREFIX } from "../sync/protocol";
 import { type AccessVerifier, createAccessVerifier } from "./access";
-import { type Ledger, openLedger, type SqlRunner } from "./ledger";
 import { handleLlmProxy, type UpstreamFetch } from "./proxy";
+import { type D1Database, handleSync } from "./worlds";
 
 /** The parts of the Workers runtime types this Worker uses. */
 export interface Fetcher {
   fetch(request: Request): Promise<Response>;
 }
 
-export interface DurableObjectNamespace {
-  idFromName(name: string): unknown;
-  get(id: unknown): Fetcher;
-}
-
-export interface DurableObjectState {
-  readonly storage: {
-    readonly sql: SqlRunner;
-    transactionSync<T>(work: () => T): T;
-  };
-}
-
 export interface Env {
   readonly ASSETS: Fetcher;
-  readonly SYNC_WORLDS: DurableObjectNamespace;
+  /** The database of synced worlds. Bound when sync goes live. */
+  readonly DB?: D1Database;
   readonly ACCESS_TEAM_DOMAIN?: string;
   readonly ACCESS_AUD?: string;
   /**
@@ -56,34 +39,13 @@ export interface Env {
   readonly LLM_UPSTREAMS?: unknown;
 }
 
-type Operation = "pull" | "push";
-
-const json = (body: unknown, status = 200) => Response.json(body, { status });
-const refuse = (status: number, error: string) => json({ error }, status);
-
-/** `/api/sync/<worldId>/<pull|push>`, or null for any other path. */
-export function parseSyncPath(
-  pathname: string,
-): { worldId: string; operation: Operation } | null {
-  if (!pathname.startsWith(SYNC_API_PREFIX)) return null;
-  const [worldId, operation, ...rest] = pathname
-    .slice(SYNC_API_PREFIX.length)
-    .split("/");
-  if (
-    rest.length > 0 ||
-    worldId === undefined ||
-    !WORLD_ID_PATTERN.test(worldId) ||
-    (operation !== "pull" && operation !== "push")
-  ) {
-    return null;
-  }
-  return { worldId, operation };
-}
+const refuse = (status: number, error: string) =>
+  Response.json({ error }, { status });
 
 /**
  * Routes one request: static assets, or an API call checked against Access:
- * a sync call is handed to its world's Durable Object, and an inference call
- * to the proxy, which sends it on with `fetchUpstream`.
+ * a sync call goes to the database (`worlds.ts`), and an inference call to the
+ * proxy, which sends it on with `fetchUpstream`.
  */
 export async function handleRequest(
   request: Request,
@@ -109,59 +71,28 @@ export async function handleRequest(
       fetchUpstream,
     );
   }
-  const route = parseSyncPath(url.pathname);
-  if (route === null) return refuse(404, "no such sync route");
-  if (request.method !== "POST") return refuse(405, "use POST");
-  const world = env.SYNC_WORLDS.get(env.SYNC_WORLDS.idFromName(route.worldId));
-  return world.fetch(
-    new Request(`https://sync-world/${route.operation}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: await request.text(),
-    }),
+  if (!url.pathname.startsWith(SYNC_API_PREFIX))
+    return refuse(404, "no such API route");
+  if (env.DB === undefined) {
+    return refuse(503, "sync is not configured: bind a D1 database as DB");
+  }
+  return handleSync(
+    request,
+    url.pathname.slice(SYNC_API_PREFIX.length),
+    env.DB,
+    access.owner,
   );
 }
 
-const badRequest = (error: ProtocolError) =>
-  refuse(400, `${error.path}: ${error.reason}`);
-
-/** Answers one call to a world's ledger. */
-export async function handleLedgerRequest(
-  ledger: Ledger,
-  request: Request,
-): Promise<Response> {
-  const operation = new URL(request.url).pathname.slice(1);
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return refuse(400, "the body is not JSON");
-  }
-  if (operation === "pull") {
-    const pull = checkPullRequest(body);
-    return pull.isOk() ? json(ledger.pull(pull.value)) : badRequest(pull.error);
-  }
-  if (operation === "push") {
-    const push = checkPushRequest(body);
-    return push.isOk() ? json(ledger.push(push.value)) : badRequest(push.error);
-  }
-  return refuse(404, "no such operation");
-}
-
-/** One world's sync ledger, in a SQLite-backed Durable Object. */
+/**
+ * The Durable Object an earlier design kept each world in. Nothing calls it.
+ * It stays exported and bound, because removing the class deletes what it
+ * holds, and that this is nothing has to be checked first
+ * (`worldcrafter-zcsu`).
+ */
 export class SyncWorld {
-  private readonly ledger: Ledger;
-
-  constructor(ctx: DurableObjectState, _env: Env) {
-    this.ledger = openLedger({
-      sql: ctx.storage.sql,
-      transaction: (work) => ctx.storage.transactionSync(work),
-      now: Date.now,
-    });
-  }
-
-  fetch(request: Request): Promise<Response> {
-    return handleLedgerRequest(this.ledger, request);
+  fetch(): Response {
+    return refuse(410, "worlds are not kept here any more");
   }
 }
 

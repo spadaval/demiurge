@@ -50,7 +50,7 @@ Restoring a branch undoes only that prune. The branch stays hidden if a node abo
 | `parent_missing` | The node starts a recovered branch. It rejoins when the parent arrives. |
 | `cycle` | The oldest node in the loop starts a recovered branch, the same one on every device. |
 | `added_to_removed_tree`, `added_to_pruned_branch` | The node stays hidden with the rest, and is reported because whoever hid them never saw it. |
-| `edited_twice` | The first device to sync wins. The other device's writing is kept in a `copy` record that syncs too, so both devices show both. |
+| `edited_twice` | A `copy` record holds a second device's writing, and the page shows both. Nothing makes copies now: the sync that did is gone, and `worldcrafter-tpzx` will list conflicts another way. |
 | `tree_record_missing` | Nodes arrived before the tree's own record. The title is null, and renaming the tree makes a record. |
 
 The page shows an `edited_twice` copy under its node, and `settleCopy` dismisses it. A copy for a node in a pruned branch isn't shown while the branch stays pruned; the outline's Deleted list says that one is waiting there.
@@ -92,10 +92,10 @@ A frame at 60Hz is 17 ms. The script fails when opening takes over a second or a
 
 ## Unknown records
 
-A record of a kind, version or shape this build can't read is returned in `unread`. It is saved, exported and synced as it is, and a command that would replace it answers `unsupported_record`. If two devices change one, the losing version is kept as a `copy` like any other.
+A record of a kind, version or shape this build can't read is returned in `unread`. It is saved, exported and synced as it is, and a command that would replace it answers `unsupported_record`. How sync settles two devices changing one is up to `worldcrafter-tpzx`.
 
 ## Files and older builds
 
 - **World file and Git checkpoints:** version 7 when the world has any tree record, including a removed tree's. Builds from before trees refuse it. Without tree records the file has no `treeRecords` key and stays at version 3 to 6, with the same bytes as before.
 - **Database:** version 10 adds the `treeRecords` store, indexed by tree. An older tab closes its connection instead of writing.
-- **Sync:** a Worker or device from before trees refuses the whole message that holds a tree record. Deploy the Worker first, then reload every device.
+- **Sync:** the Worker stores tree records without reading them. A device from before trees doesn't know the collection, takes in nothing from that sync and says to reload.

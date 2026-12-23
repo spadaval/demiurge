@@ -5,107 +5,114 @@
  * sign-in page; that reads as `signed_out` rather than as a protocol error.
  */
 
-import { errAsync, okAsync, type Result, ResultAsync } from "neverthrow";
-import type { SyncError, SyncTransport } from "./client";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import {
-  checkPullResponse,
-  checkPushResponse,
+  checkResponse,
   type ProtocolError,
   SYNC_API_PREFIX,
-  WORLD_ID_PATTERN,
+  type SyncOperation,
+  type SyncRequest,
+  type SyncResponse,
 } from "./protocol";
+
+export type TransportError =
+  /** The Worker could not be reached, or its answer was lost. */
+  | { readonly kind: "network"; readonly message: string }
+  /** The Access session has ended; signing in again (a reload) fixes it. */
+  | { readonly kind: "signed_out" }
+  /** The write doesn't fit what the server holds. Nothing changed there. */
+  | { readonly kind: "refused"; readonly message: string }
+  | { readonly kind: "http"; readonly status: number; readonly message: string }
+  /** The Worker answered something that isn't the protocol. */
+  | { readonly kind: "protocol"; readonly error: ProtocolError };
+
+/** How a device reaches the Worker. */
+export interface SyncTransport {
+  send<Op extends SyncOperation>(
+    operation: Op,
+    request: SyncRequest<Op>,
+  ): ResultAsync<SyncResponse<Op>, TransportError>;
+}
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface FetchTransportOptions {
-  readonly worldId: string;
   readonly fetch: FetchLike;
   /** Prefixes the API path; empty for the page's own origin. */
   readonly origin?: string;
 }
 
+const messageOf = (cause: unknown) =>
+  cause instanceof Error ? cause.message : String(cause);
+
 export function createFetchTransport({
-  worldId,
   fetch,
   origin = "",
 }: FetchTransportOptions): SyncTransport {
-  if (!WORLD_ID_PATTERN.test(worldId)) {
-    throw new Error(`world ID ${JSON.stringify(worldId)} can't be synced`);
-  }
-  const post = <T>(
-    operation: "pull" | "push",
-    body: unknown,
-    check: (value: unknown) => Result<T, ProtocolError>,
-  ): ResultAsync<T, SyncError> =>
-    ResultAsync.fromPromise(
-      fetch(`${origin}${SYNC_API_PREFIX}${worldId}/${operation}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-        credentials: "same-origin",
-        redirect: "manual",
-      }),
-      (cause): SyncError => ({
-        kind: "network",
-        message: cause instanceof Error ? cause.message : String(cause),
-      }),
-    ).andThen((response) => {
-      if (
-        response.type === "opaqueredirect" ||
-        (response.status >= 300 && response.status < 400)
-      ) {
-        return errAsync<T, SyncError>({ kind: "signed_out" });
-      }
-      return ResultAsync.fromPromise(
-        response.text(),
-        (cause): SyncError => ({
-          kind: "network",
-          message: cause instanceof Error ? cause.message : String(cause),
+  const lost = (cause: unknown): TransportError => ({
+    kind: "network",
+    message: messageOf(cause),
+  });
+  return {
+    send: <Op extends SyncOperation>(operation: Op, body: SyncRequest<Op>) =>
+      ResultAsync.fromPromise(
+        fetch(`${origin}${SYNC_API_PREFIX}${operation}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          credentials: "same-origin",
+          redirect: "manual",
         }),
-      ).andThen((text) => {
-        let value: unknown;
-        try {
-          value = JSON.parse(text);
-        } catch {
-          value = undefined;
-        }
-        if (!response.ok) {
-          const message =
-            typeof value === "object" &&
-            value !== null &&
-            "error" in value &&
-            typeof value.error === "string"
-              ? value.error
-              : text.slice(0, 200);
-          return errAsync<T, SyncError>({
-            kind: "http",
-            status: response.status,
-            message,
+        lost,
+      ).andThen((response) => {
+        if (
+          response.type === "opaqueredirect" ||
+          (response.status >= 300 && response.status < 400)
+        ) {
+          return errAsync<SyncResponse<Op>, TransportError>({
+            kind: "signed_out",
           });
         }
-        if (value === undefined) {
-          // Access serves its sign-in page with 200 on some paths.
-          return errAsync<T, SyncError>(
-            response.headers.get("content-type")?.includes("text/html")
-              ? { kind: "signed_out" }
-              : {
-                  kind: "protocol",
-                  error: { path: "(root)", reason: "not JSON" },
-                },
-          );
-        }
-        const checked = check(value);
-        return checked.isOk()
-          ? okAsync<T, SyncError>(checked.value)
-          : errAsync<T, SyncError>({ kind: "protocol", error: checked.error });
-      });
-    });
-
-  return {
-    pull: (request) => post("pull", request, checkPullResponse),
-    push: (request) =>
-      post("push", request, (value) =>
-        checkPushResponse(value, request.changes),
-      ),
+        return ResultAsync.fromPromise(response.text(), lost).andThen(
+          (text): ResultAsync<SyncResponse<Op>, TransportError> => {
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              value = undefined;
+            }
+            if (!response.ok) {
+              const { status } = response;
+              const message =
+                typeof value === "object" &&
+                value !== null &&
+                "error" in value &&
+                typeof value.error === "string"
+                  ? value.error
+                  : text.slice(0, 200);
+              return errAsync(
+                status === 409
+                  ? { kind: "refused", message }
+                  : { kind: "http", status, message },
+              );
+            }
+            if (value === undefined) {
+              // Access serves its sign-in page with 200 on some paths.
+              return errAsync(
+                response.headers.get("content-type")?.includes("text/html")
+                  ? { kind: "signed_out" }
+                  : {
+                      kind: "protocol",
+                      error: { path: "(root)", reason: "not JSON" },
+                    },
+              );
+            }
+            const checked = checkResponse(operation, value);
+            return checked.isOk()
+              ? okAsync(checked.value)
+              : errAsync({ kind: "protocol", error: checked.error });
+          },
+        );
+      }),
   };
 }

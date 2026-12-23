@@ -1,6 +1,7 @@
 /** Resolve an identity before acquiring its writer lock or opening its data. */
 import { errAsync, okAsync, type ResultAsync } from "neverthrow";
 import { openIndexedDbStorage } from "~/storage/indexeddb";
+import { WORLD_ID_PATTERN } from "~/storage/limits";
 import type { StorageAdapter, StorageError } from "~/storage/types";
 import {
   DEFAULT_WORLD_ID,
@@ -8,8 +9,7 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
-import { WORLD_ID_PATTERN } from "~/sync/protocol";
-import { thisDevice } from "~/sync/state";
+import { thisDevice } from "~/sync/device";
 import type { WriterRole } from "~/workspace/writer-lock";
 
 export interface WorldUnavailable {

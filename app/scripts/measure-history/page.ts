@@ -169,10 +169,15 @@ async function world(name: string, days: number, words: readonly string[]) {
   return { storage, w };
 }
 
-/** Writes day `day` of the year in a world that holds the days before it. */
-async function writeDay(
+/**
+ * Writes day `day` of the year in a world that holds the days before it.
+ * `ready` is called before the day's first save, and `saved` after each.
+ */
+export async function writeDay(
   day: number,
   words: readonly string[],
+  ready?: (storage: StorageAdapter) => Promise<void>,
+  saved?: (storage: StorageAdapter) => Promise<void>,
 ): Promise<DayResult> {
   const name = `year-${day}`;
   const { storage, w } = await world(name, day, words);
@@ -185,6 +190,7 @@ async function writeDay(
   const content: Block[] = [w.block("")];
   await value(storage.documents.save(documentOf(id, content)));
   await value(repo.checkpoint());
+  await ready?.(storage);
   const before = await storeSizes(name);
 
   const times: number[] = [];
@@ -218,6 +224,7 @@ async function writeDay(
   const save = async (typed: number) => {
     await pass((typed / WORDS_A_MINUTE) * 60_000 + 600);
     times.push(await saveScene(storage, sitting, id, content));
+    await saved?.(storage);
     if (Date.now() - snapshotAt >= 5 * 60_000) await snapshot();
     // Now and then, a longer think.
     if (w.next() < 0.08) await pass(60_000 + w.next() * 180_000);
@@ -312,6 +319,4 @@ async function timeSaves(
 let clock = Date.UTC(2026, 0, 1);
 Date.now = () => clock;
 
-Object.assign(window, {
-  measureHistory: { writeDay, timeSaves },
-});
+Object.assign(window, { measured: { writeDay, timeSaves } });

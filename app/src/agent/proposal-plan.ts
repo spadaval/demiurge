@@ -2,6 +2,7 @@
 import { err, ok, type Result } from "neverthrow";
 import { parseToolArguments } from "../llm/parse";
 import type { JsonValue, ToolCall } from "../llm/types";
+import { MAX_KEY_LENGTH } from "../storage/limits";
 import { applyStoryCommands, type StoryCommand } from "../story/commands";
 import {
   canonical,
@@ -18,7 +19,6 @@ import {
 } from "../story/story";
 import { storyTool } from "../story/tools";
 import { activeStory, trashedDocuments } from "../story/trash";
-import { MAX_KEY_LENGTH } from "../sync/protocol";
 
 /** Deliberately bounded: prose, removal, restoration and bookkeeping need
  * their own review effects before they can join this contract. */

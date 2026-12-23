@@ -78,12 +78,26 @@ describe("Access verifier", () => {
     const { verify, fetched } = verifier();
     expect(await verify(request(await sign(claims())))).toEqual({
       ok: true,
-      subject: "writer@example.com",
+      owner: "writer@example.com",
     });
     expect(await verify(request(await sign(claims())))).toMatchObject({
       ok: true,
     });
     expect(fetched).toEqual([`https://${TEAM}/cdn-cgi/access/certs`]);
+  });
+
+  test("names the owner by the email in lower case, and refuses a token without one", async () => {
+    const verify = async (payload: Record<string, unknown>) =>
+      verifier().verify(request(await sign(payload)));
+    expect(await verify(claims({ email: "Writer@Example.com" }))).toEqual({
+      ok: true,
+      owner: "writer@example.com",
+    });
+    // A service token has a `common_name` and an empty `sub`.
+    for (const email of [undefined, "", " ", 7])
+      expect(
+        await verify(claims({ email, sub: "", common_name: "x" })),
+      ).toEqual({ ok: false, reason: "Access token without an email" });
   });
 
   test("refuses a request without a token", async () => {
