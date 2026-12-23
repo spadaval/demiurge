@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-a9ro
 title: Open Settings over the page, and apply changes as they are made
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
