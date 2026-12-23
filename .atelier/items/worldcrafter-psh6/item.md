@@ -105,3 +105,7 @@ The recorded review set one condition. A second reviewer opened the same round a
 Each new test except the bookkeeping one fails on the code before its fix. `cd app && bun run check` passes: 4,677 tests.
 
 The recorded review also deferred two findings, which I left: a switch can bring back a request or session deleted here, and a retried split save writes the writer's part again.
+
+### Responses
+
+- 1-woje.1: fixed in 40d435648b4433ed3c2e1935eec96bc8ba1d0c26
