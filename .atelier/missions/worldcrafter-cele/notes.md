@@ -9,3 +9,11 @@ Nobody reviewed the revised plan, so the lead checked it against master at `2d69
 - **What must match before deletion (decision 7, worldcrafter-x81a, worldcrafter-mnhn).** The rule didn't cover a version's own details, of which the starting moment is the one the checkpoints don't hold. It also checked once and deleted later, while snapshots are still being written. The check now records how far the old data went, and deletion waits if anything newer is there.
 
 worldcrafter-psh6 and worldcrafter-x81a also now name the live build as the source of their upgrade fixtures, because pushing deploys to Sumeet's worlds and a database upgrade can't be reverted.
+
+## 2026-12-22: worldcrafter-psh6 approved and held, worldcrafter-cphx started on top of it
+
+worldcrafter-psh6 is approved at `d643f869` and not merged. Its push deploys a database upgrade to Sumeet's worlds, and it waits for his word that a JSON backup exists. The merge waits too, because every thread shares this clone's master and any of them may push it.
+
+**Ruling:** worldcrafter-cphx starts now, past its block on worldcrafter-psh6, with the approved branch merged into its own. Its review reads the diff after worldcrafter-psh6 has landed on master.
+
+**Second review of worldcrafter-psh6.** Gemini 4 Neon's round 1 verdict was `changes`, and Atelier couldn't record it: both reviewers opened round 1 at once and Grok 4.6's `conditional` took the slot. The lead passed Gemini's four findings to the implementer by hand. Three held and were fixed in `40d43564`. The fourth, that bookkeeping links to a session nobody stores, was wrong: applying a suggestion saves a receipt under that session ID in the same transaction. Gemini checked `40d43564` afterwards and found it safe to merge. From here on, only one reviewer of an item runs `atelier review`, and a second reports its findings in its reply.
