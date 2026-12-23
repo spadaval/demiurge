@@ -800,12 +800,14 @@ export function mergeCluster(
       ),
       listed: readConflict(world.get(name))?.texts ?? [],
     });
-    const { outlived } = memory;
-    const theirs = sideOf(server, memory.server, outlived);
-    const ours = sideOf(local, memory.local, outlived);
+    // Where the record is gone now, a side that had none when they agreed
+    // didn't end a conflict on account of what stood in it before then.
+    const past = place === null ? [] : [memory.outlived];
+    const theirs = sideOf(server, memory.server, ...past);
+    const ours = sideOf(local, memory.local, ...past);
     const combined = combineTexts(
       // Whether something is there at all was agreed on, whatever it said.
-      sideOf(isWhole(unit) ? agreedOn : agreed, outlived),
+      sideOf(isWhole(unit) ? agreedOn : agreed, memory.outlived),
       theirs,
       ours,
       place,

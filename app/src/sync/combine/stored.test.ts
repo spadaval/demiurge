@@ -763,6 +763,28 @@ describe.each([
       await agree(b, a, c);
       expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
     });
+    test("a text dismissed once its document was gone doesn't come back", async () => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await b.save(block("b1", "B"));
+      await b.sync();
+      const edit = await c.save(block("b1", "C"));
+      await c.sync();
+      await c.undo(edit);
+      await c.save(withoutDocument);
+      await c.sync();
+      expect(await c.listed()).toEqual([[B1, "B"]]);
+      // A keeps the document, and "B" in it, until it deletes that too.
+      await a.save(title("title"));
+      await a.loses("before");
+      has(await a.says(), "B", "title");
+      await a.save(withoutDocument);
+      await dismiss(c, "block:b1");
+      await c.sync();
+      await a.sync();
+      await agree(a, b, c);
+      expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
+    });
     test("a passage deleted with what was typed in one of its alternatives", async () => {
       const { a, b, agree } = await setUp(open);
       await a.save(alternative("v2", "typed"));
