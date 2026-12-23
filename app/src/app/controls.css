@@ -256,6 +256,7 @@ select:focus-visible {
 
 /* A legend takes no part in the grid, so the gap is its own. */
 .field > legend {
+  padding: 0;
   margin-bottom: 4px;
 }
 
