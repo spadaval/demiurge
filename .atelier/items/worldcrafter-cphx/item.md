@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-cphx
 title: Undo any one change and keep everything written since
-status: in_review
+status: changes_requested
 mission: worldcrafter-cele
 labels: []
 priority: high
