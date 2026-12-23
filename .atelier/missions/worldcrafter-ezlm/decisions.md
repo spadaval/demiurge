@@ -90,4 +90,14 @@ The checks the reviewers asked for then found two more faults, fixed before the 
 
 Both choices the planner made on purpose held: an open conflict is updated on a retry and never dropped and worked out again, and a restore is recorded as differences and merged like other changes.
 
-Still open, for worldcrafter-tpzx (review finding `1-lkfs.3` of worldcrafter-dpeh): a device that undoes a deletion it has already synced gets its old paragraphs in place, with the other device's edits listed. Remembering what this device itself deleted would avoid that.
+The case this left open, a device that undoes a deletion it has already synced, is decision 13.
+
+## 13. Whose text is in place when a synced deletion is undone?
+
+**Decision (worldcrafter-tpzx, 2026-12-23):** the other device's. If this device deletes a document, syncs, and then undoes that while another device has edited the document, the edits stay in place, as they do when the deletion was never sent. The note that the document was deleted goes. A device finds what the document said before its own deletion in its log, so nothing new is stored.
+
+It covers whole records brought back by undo. Undoing the deletion of a single paragraph, and restoring an earlier state, still put this device's text in place and list the other's. Neither loses anything.
+
+## 14. What did the test on real storage change in the rule?
+
+**Decision (worldcrafter-tpzx, 2026-12-23):** a text that only ever stood in a record its own device then deleted is listed as a clash. Say one device types a paragraph and deletes the document, and sends both together, while another device edits the same paragraph. The document stays for the edit. Until now the typed text was dropped without a word, on the ground that its writer deleted it in full view. Undoing the deletion then couldn't bring it back, and it was lost. The random run found it (`DELETIONS`, seed 8 at 80 steps). The rule is `onto` in `app/src/sync/combine/merge.ts`.
