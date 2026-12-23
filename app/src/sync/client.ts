@@ -1,583 +1,880 @@
 /**
- * Syncs one world's `StorageAdapter` with the sync Worker
- * (`src/sync/protocol.ts`): pull every change since the cursor, then push
- * every record edited or deleted here since it last synced.
+ * Carries one world between a device and the server (`docs/rebuild/sync.md`):
  *
- * Which side wins. The server's revision is newer than this device's when
- * another device pushed since this one last synced the record; then:
- * - a record not edited here takes the server's revision;
- * - a document edited here also takes it, after its local content is saved
- *   as a `sync_conflict` snapshot, so neither device's prose is lost;
- * - a story-tree record edited here also takes it, and its local writing is
- *   kept beside it as a copy record, which syncs like any other
- *   (`src/trees/records.ts`);
- * - any other record edited here takes the server's revision, and the local
- *   edit is dropped (reported in `SyncReport.conflicts`).
- * A server delete is a revision like any other: a record edited here does
- * not come back, and only a save after the delete has synced recreates it.
- * Pull finds most of these. A push the Worker refuses as stale (another
- * device pushed between this pull and this push) is followed by a second
- * pull, which brings the newer revision and ends the same way.
+ * - `turnOn` makes the world on the server and sends all of it;
+ * - `openWorld` fills new storage with a world from the server, and
+ *   `fetchLog` then brings its log, a page at a time;
+ * - `syncWorld` takes in what other devices sent and sends what is new here.
  *
- * Client clocks decide nothing: `updatedAt` and `deletedAt` are data.
+ * Each can be called again after any error, and goes on from what landed. A
+ * network answer that was lost is looked up, never assumed. So far a sync
+ * stops with `both_changed` when this device and another both have something
+ * new (`worldcrafter-tpzx`).
+ *
+ * Nothing here knows of open editors. What calls it in the app has to save
+ * them first and show the result after.
  */
-
-import { err, ok, type Result, ResultAsync } from "neverthrow";
-import { newChangeId } from "~/storage/change-log";
-import { recordedAs } from "~/storage/origin";
+import { err, ok, Result, ResultAsync, safeTry } from "neverthrow";
+import { canonicalJson } from "~/storage/canonical";
+import {
+  createReplay,
+  EMPTY_STATE,
+  type HistoryEntry,
+  LOGGED_COLLECTIONS,
+  type LoggedCollectionName,
+  lineSpans,
+  newChangeId,
+  type WorldState,
+} from "~/storage/change-log";
+import { failure, syncedKey } from "~/storage/internal";
+import { createCommandQueue } from "~/storage/queue";
+import {
+  documentInParts,
+  type LogPlace,
+  type ReceivedEntries,
+  type RecordKey,
+  type RecordWrite,
+  type SyncMovedError,
+  type SyncState,
+} from "~/storage/sync-store";
 import type {
-  Collection,
+  AnnotationRecord,
+  JsonValue,
   StorageAdapter,
   StorageError,
-  SyncedCollectionName,
 } from "~/storage/types";
-import { SYNC_FIELDS } from "~/storage/types";
 import { checkStoredRecord, type WorldFileError } from "~/storage/world-file";
+import { type BundleError, decodeBundle, encodeBundle } from "./bundle";
 import {
-  hasScratchpadPurpose,
-  isScratchpadId,
-  SCRATCHPAD_ID,
-} from "../story/scratchpad-id";
-import { keptEdit } from "../trees/records";
-import {
-  MAX_PUSH_CHANGES,
-  type ProtocolError,
-  type PullRequest,
-  type PullResponse,
-  type PushChange,
-  type PushRequest,
-  type PushResponse,
-  type ServerChange,
-  SYNCED_COLLECTIONS,
-  type SyncedRecord,
+  type BundleCursor,
+  type BundleRow,
+  createJoiner,
+  type ListedWorld,
+  type RecordCursor,
+  type RecordRow,
+  type SentRecord,
 } from "./protocol";
-import {
-  DELETED_HASH,
-  hashRecord,
-  type RecordSyncState,
-  recordId,
-  type SyncState,
-  type SyncStateStore,
-} from "./state";
-
-/** How a device reaches the Worker. */
-export interface SyncTransport {
-  pull(request: PullRequest): ResultAsync<PullResponse, SyncError>;
-  push(request: PushRequest): ResultAsync<PushResponse, SyncError>;
-}
+import type { SyncTransport, TransportError } from "./transport";
 
 export type SyncError =
-  /** The Worker could not be reached. */
-  | { readonly kind: "network"; readonly message: string }
-  /** The Access session has ended; signing in again (a reload) fixes it. */
-  | { readonly kind: "signed_out" }
-  | { readonly kind: "http"; readonly status: number; readonly message: string }
-  /** The Worker answered something that isn't the protocol. */
-  | { readonly kind: "protocol"; readonly error: ProtocolError }
-  /** A record from the Worker doesn't have its collection's fields. */
-  | { readonly kind: "invalid_record"; readonly error: WorldFileError }
+  | TransportError
+  | BundleError
   | { readonly kind: "storage"; readonly error: StorageError }
-  /** Different owners used the reserved document ID. Neither local prose nor the server is overwritten. */
-  | { readonly kind: "ownership_collision"; readonly message: string }
-  /** The sync state could not be saved. */
-  | { readonly kind: "state"; readonly message: string };
-
-/** A record edited here that took another device's newer revision. */
-export interface SyncConflict {
-  readonly collection: SyncedCollectionName;
-  readonly key: string;
-  /** The server revision it took; `record` null when that was a delete. */
-  readonly serverRev: number;
-  readonly deleted: boolean;
-  /** The ID of the snapshot keeping the local prose, for documents. */
-  readonly snapshotId: number | null;
-  /** The key of the record keeping the local edit, for story trees. */
-  readonly copyKey: string | null;
-}
+  /** What arrived doesn't have a record's fields. None of it was stored. */
+  | { readonly kind: "invalid_record"; readonly error: WorldFileError }
+  /** Sync isn't on for this world. */
+  | { readonly kind: "not_syncing" }
+  /** Only Main syncs so far, and another version is open. */
+  | { readonly kind: "other_version"; readonly version: string }
+  /** This device and another both changed the world. Neither side moved. */
+  | { readonly kind: "both_changed" }
+  /** The storage a world was to be opened in already holds something. */
+  | { readonly kind: "not_empty" }
+  /** The world kept changing while it synced. Trying again is safe. */
+  | { readonly kind: "busy" };
 
 export interface SyncReport {
-  /** Server changes written here. */
-  readonly pulled: number;
-  /** Local changes the Worker took. */
-  readonly pushed: number;
-  readonly conflicts: readonly SyncConflict[];
-  /** Local changes the Worker could not keep, with why. */
-  readonly rejected: readonly {
-    readonly collection: SyncedCollectionName;
-    readonly key: string;
-    readonly reason: string;
-  }[];
+  /** Entries of other devices taken in. */
+  readonly received: number;
+  /** Entries of this device's now known to be on the server. */
+  readonly sent: number;
 }
 
-export interface SyncOptions {
+interface Connection {
   readonly storage: StorageAdapter;
   readonly transport: SyncTransport;
-  readonly state: SyncStateStore;
-  readonly deviceId: string;
 }
+
+/** The version that syncs, until `worldcrafter-9xrl`. */
+const MAIN = "main";
+/** Most characters of entries, as JSON, in one push of several. */
+const PUSH_LENGTH = 4_000_000;
+/** Most entries in one push. */
+const PUSH_ENTRIES = 500;
+/** Most characters of records in one part of the first upload, of several. */
+const UPLOAD_LENGTH = 1_000_000;
+const UPLOAD_RECORDS = 200;
+/** How often a sync starts over because something moved meanwhile. */
+const ROUNDS = 5;
+
+const serialised = createCommandQueue();
+/** Runs one step at a time for each world, so none works from an old state. */
+const queued = <T>(
+  { storage }: Connection,
+  work: () => ResultAsync<T, SyncError>,
+): ResultAsync<T, SyncError> =>
+  serialised<T, SyncError>(storage, work, (cause) =>
+    failure({ operation: "save" }, cause),
+  ).mapErr((error) =>
+    error.kind === "failure" ? { kind: "storage", error } : error,
+  );
+
+const stored = <T>(
+  result: ResultAsync<T, StorageError>,
+): ResultAsync<T, SyncError> =>
+  result.mapErr((error) => ({ kind: "storage", error }));
+
+/** A write of sync's. `sync_moved` becomes `moved`. */
+const written = <T>(
+  result: ResultAsync<T, StorageError | SyncMovedError>,
+  moved: SyncError = { kind: "busy" },
+): ResultAsync<T, SyncError> =>
+  result.mapErr((error) =>
+    error.kind === "sync_moved" ? moved : { kind: "storage", error },
+  );
+
+const placeAt = ({ collection, key }: RecordKey) => `${collection}/${key}`;
+
+type HeldRecord = { collection: LoggedCollectionName; record: JsonValue };
+
+/** Records as a state, as `createReplay` starts from. */
+function stateFrom(records: readonly HeldRecord[]): WorldState {
+  const state = Object.fromEntries(
+    LOGGED_COLLECTIONS.map((name): [string, JsonValue[]] => [name, []]),
+  );
+  for (const { collection, record } of records) state[collection]?.push(record);
+  // Storage or `checkStoredRecord` vouches for each record's shape.
+  return state as unknown as WorldState;
+}
+
+const keyed = (state: WorldState) =>
+  new Map(
+    LOGGED_COLLECTIONS.flatMap((collection) =>
+      state[collection].map((record) => {
+        const key = syncedKey(collection, record);
+        const write = {
+          collection,
+          key,
+          record: record as unknown as JsonValue,
+        };
+        return [placeAt(write), write] as const;
+      }),
+    ),
+  );
 
 /**
- * Most JSON characters one push carries, so the Worker holds a bounded
- * amount at once (as `MAX_PULL_BYTES` bounds a pull).
+ * What `parts`, in the server's order, make of the agreed records: every
+ * record they touched as they leave it. The log is the only source, for what
+ * is sent as much as for what arrives, so the records and the log can't come
+ * to say different things.
  */
-const MAX_PUSH_LENGTH = 8_000_000;
-
-type Local =
-  | {
-      readonly kind: "record";
-      readonly record: SyncedRecord;
-      readonly hash: string;
+function advance(
+  storage: StorageAdapter,
+  version: string,
+  parts: readonly Pick<ReceivedEntries, "entries" | "starts">[],
+): ResultAsync<RecordWrite[], SyncError> {
+  const steps = parts.flatMap(({ entries, starts }) =>
+    entries
+      .filter((entry) => entry.version === version)
+      .map((entry) => ({
+        entry,
+        state:
+          entry.kind === "start"
+            ? (starts.find(({ seq }) => seq === entry.seq)?.state ??
+              EMPTY_STATE)
+            : null,
+      })),
+  );
+  const touched = new Map<string, RecordKey & { deletedAt: number }>();
+  for (const { entry } of steps)
+    for (const { collection, key } of entry.records)
+      touched.set(placeAt({ collection, key }), {
+        collection,
+        key,
+        deletedAt: entry.at,
+      });
+  // A start replaces the whole version, so every record may have changed.
+  const from = steps.map(({ state }) => state !== null).lastIndexOf(true);
+  const start = steps[from];
+  return stored(
+    storage.sync.agreed(start ? undefined : [...touched.values()]),
+  ).map((agreed) => {
+    const replay = createReplay(start?.state ?? stateFrom(agreed));
+    for (const { entry } of steps.slice(from + 1)) replay.apply(entry);
+    const now = keyed(replay.state());
+    if (start) {
+      const deletedAt = start.entry.at;
+      for (const [place, { collection, key }] of [
+        ...keyed(stateFrom(agreed)),
+        ...now,
+      ])
+        if (!touched.has(place))
+          touched.set(place, { collection, key, deletedAt });
     }
-  | { readonly kind: "deleted"; readonly deletedAt: number }
-  | { readonly kind: "absent" };
-
-const hashOfLocal = (local: Local): string | null =>
-  local.kind === "record"
-    ? local.hash
-    : local.kind === "deleted"
-      ? DELETED_HASH
-      : null;
-
-/** The collection operations sync needs, for any synced collection. */
-type SyncCollection = Pick<
-  Collection<SyncedRecord>,
-  "load" | "list" | "delete" | "listTombstones"
->;
-
-const collectionOf = (
-  storage: StorageAdapter,
-  name: SyncedCollectionName,
-): SyncCollection => storage[name];
-
-/** Checks a record from the Worker and saves it to its collection. */
-function saveChecked(
-  storage: StorageAdapter,
-  collection: SyncedCollectionName,
-  value: SyncedRecord,
-): Result<ResultAsync<void, StorageError>, WorldFileError> {
-  const path = `${collection}.record`;
-  switch (collection) {
-    case "documents":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.documents.save(record),
-      );
-    case "worldEntries":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.worldEntries.save(record),
-      );
-    case "annotations":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.annotations.save(record),
-      );
-    case "requests":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.requests.save(record),
-      );
-    case "outlines":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.outlines.save(record),
-      );
-    case "timelines":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.timelines.save(record),
-      );
-    case "storyRecords":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.storyRecords.save(record),
-      );
-    case "agentRecords":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.agentRecords.save(record),
-      );
-    case "talkRecords":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.talkRecords.save(record),
-      );
-    case "treeRecords":
-      return checkStoredRecord(collection, value, path).map((record) =>
-        storage.treeRecords.save(record),
-      );
-  }
+    return [...touched].map(([place, write]) => ({
+      ...write,
+      record: now.get(place)?.record ?? null,
+    }));
+  });
 }
 
-const storageError = (error: StorageError): SyncError => ({
-  kind: "storage",
-  error,
+/** Refuses records this build's storage wouldn't have written. */
+const checkRecords = (
+  records: readonly { collection: LoggedCollectionName; record: unknown }[],
+): Result<void, SyncError> =>
+  Result.combine(
+    records.map(({ collection, record }) =>
+      record === null ? ok(null) : checkStoredRecord(collection, record),
+    ),
+  )
+    .map(() => undefined)
+    .mapErr((error) => ({ kind: "invalid_record", error }));
+
+// ------------------------------------------------------------------ Sending
+
+/** This device's next entries after `after`, enough for one push. */
+function nextEntries(
+  storage: StorageAdapter,
+  after: number,
+  through = Number.POSITIVE_INFINITY,
+): ResultAsync<HistoryEntry[], SyncError> {
+  return stored(storage.history.log({ after, limit: PUSH_ENTRIES })).map(
+    (entries) => {
+      let length = 0;
+      const end = entries.findIndex((entry, index) => {
+        length += JSON.stringify(entry).length;
+        return (
+          entry.seq > through ||
+          (index > 0 &&
+            (length > PUSH_LENGTH || entry.device !== entries[0]?.device))
+        );
+      });
+      return end === -1 ? entries : entries.slice(0, end);
+    },
+  );
+}
+
+/** `entries` with everything another device needs to keep them. */
+function packed(
+  storage: StorageAdapter,
+  entries: readonly HistoryEntry[],
+): ResultAsync<ReceivedEntries, SyncError> {
+  return safeTry(async function* () {
+    const about: Record<string, string> = {};
+    for (const { device, seq, records } of entries)
+      for (const change of records) {
+        const { collection, key } = change;
+        if (
+          collection !== "annotations" ||
+          documentInParts(change) !== undefined ||
+          Object.hasOwn(about, key)
+        )
+          continue;
+        // This device's own log knows one it made, even if it's gone since.
+        // One another device made was in the records they last agreed on.
+        const own = yield* stored(
+          storage.history.recordAt({ device, seq }, "annotations", key),
+        );
+        const [agreed] = own?.documentId
+          ? []
+          : yield* stored(
+              storage.sync.agreed([{ collection: "annotations", key }]),
+            );
+        const documentId =
+          own?.documentId ??
+          (agreed?.record as AnnotationRecord | undefined)?.documentId;
+        if (documentId !== undefined) about[key] = documentId;
+      }
+    const details = yield* stored(storage.sync.details(entries));
+    return ok({ ...details, device: entries[0]?.device ?? "", entries, about });
+  });
+}
+
+const sentRecords = (records: readonly RecordWrite[]): SentRecord[] =>
+  records.map(({ collection, key, record }) => ({
+    collection,
+    key,
+    json: record === null ? null : JSON.stringify(record),
+  }));
+
+/** Sends `part` as the revision after `base`. */
+function push(
+  { transport }: Connection,
+  state: SyncState & { readonly world: string },
+  base: number,
+  place: LogPlace,
+  part: ReceivedEntries,
+  records: readonly SentRecord[],
+): ResultAsync<{ rev: number }, SyncError> {
+  const first = part.entries[0]?.seq ?? 0;
+  const last = part.entries.at(-1)?.seq ?? 0;
+  const spans = lineSpans(place);
+  const own = spans.findIndex(({ device }) => device === part.device);
+  const before = spans[own - 1];
+  return new ResultAsync(
+    encodeBundle(part).then((bundle) => ok(bundle)),
+  ).andThen((bundle) =>
+    transport.send("push", {
+      world: state.world,
+      base,
+      device: part.device,
+      follows:
+        before && before.last > 0
+          ? { device: before.device, seq: before.last }
+          : null,
+      first,
+      last,
+      bundle,
+      version: state.version,
+      records,
+    }),
+  );
+}
+
+const revisionOf = (rev: number, part: ReceivedEntries) => ({
+  rev,
+  device: part.device,
+  first: part.entries[0]?.seq ?? 0,
+  last: part.entries.at(-1)?.seq ?? 0,
 });
 
-/** Pulls, then pushes, one world. */
-export function syncWorld(
-  options: SyncOptions,
-): ResultAsync<SyncReport, SyncError> {
-  return new ResultAsync(runSync(options));
-}
-
-async function runSync({
-  storage: base,
-  transport,
-  state: stateStore,
-  deviceId,
-}: SyncOptions): Promise<Result<SyncReport, SyncError>> {
-  // One sync brings many records; together they are one change.
-  const storage = recordedAs(base, {
-    who: "device",
-    change: `sync:${newChangeId()}`,
-  });
-  let state: SyncState = stateStore.load();
-  const records: Record<string, RecordSyncState> = { ...state.records };
-  let pulled = 0;
-  let pushed = 0;
-  const conflicts: SyncConflict[] = [];
-  const rejected: {
-    collection: SyncedCollectionName;
-    key: string;
-    reason: string;
-  }[] = [];
-
-  const persist = (cursor: number): Result<void, SyncError> => {
-    state = { cursor, records: { ...records } };
-    return stateStore
-      .save(state)
-      .mapErr((message): SyncError => ({ kind: "state", message }));
-  };
-
-  const loadLocal = async (
-    collection: SyncedCollectionName,
-    key: string,
-  ): Promise<Result<Local, SyncError>> => {
-    const loaded = await collectionOf(storage, collection).load(key);
-    if (loaded.isOk()) {
-      return ok({
-        kind: "record",
-        record: loaded.value,
-        hash: await hashRecord(loaded.value),
+/**
+ * The first upload: the log up to where it stood when sync was turned on,
+ * then the records as they were at that point, then the end, which shows the
+ * world to other devices. What the server already has is not sent again.
+ */
+function upload(
+  connection: Connection,
+  start: SyncState,
+): ResultAsync<SyncState, SyncError> {
+  const { storage, transport } = connection;
+  return safeTry(async function* () {
+    let state = start;
+    const through = state.upload?.through ?? 0;
+    if (state.world === null) {
+      const { world } = yield* transport.send("create", {
+        token: state.token ?? "",
+        name: state.upload?.name ?? "",
       });
+      const to = { ...state, world };
+      yield* written(storage.sync.write({ from: state, to }));
+      state = to;
     }
-    if (loaded.error.kind !== "not_found")
-      return err(storageError(loaded.error));
-    const tombstones = await collectionOf(storage, collection).listTombstones();
-    if (tombstones.isErr()) return err(storageError(tombstones.error));
-    const tombstone = tombstones.value.find((t) => t.key === key);
-    return ok(
-      tombstone
-        ? { kind: "deleted", deletedAt: tombstone.deletedAt }
-        : { kind: "absent" },
-    );
-  };
+    const synced = { ...state, world: state.world as string };
+    const { world, version } = synced;
+    const place = yield* stored(storage.sync.place());
+    const { device } = place;
+    const request = { world, device };
 
-  /**
-   * Writes the server's `change` here unless this device already has it,
-   * first keeping a document's local edit as a snapshot. Counts a conflict
-   * when the local record was edited since it last synced.
-   */
-  const adopt = async (
-    change: ServerChange,
-  ): Promise<Result<boolean, SyncError>> => {
-    const { collection, key } = change;
-    const id = recordId(collection, key);
-    const known = records[id];
-    if (known !== undefined && change.serverRev <= known.rev) return ok(false);
-    const serverHash =
-      change.record === null ? DELETED_HASH : await hashRecord(change.record);
-    const localResult = await loadLocal(collection, key);
-    if (localResult.isErr()) return err(localResult.error);
-    const local = localResult.value;
-    const collision: SyncError = {
-      kind: "ownership_collision",
-      message:
-        "Sync stopped because a change conflicts with the World Scratchpad. Local writing was kept. Export backups before resolving the collision.",
-    };
-    // Owner and document have independent revisions. Either can arrive
-    // first, including on separate pull pages after a later edit.
-    if (
-      collection === "storyRecords" &&
-      key === "scratchpad" &&
-      change.record !== null
-    ) {
-      const doc = await loadLocal("documents", SCRATCHPAD_ID);
-      if (doc.isErr()) return err(doc.error);
-      if (
-        doc.value.kind === "record" &&
-        !hasScratchpadPurpose(doc.value.record)
-      )
-        return err(collision);
-    }
-    if (collection === "documents" && isScratchpadId(key)) {
-      const pad = hasScratchpadPurpose(change.record);
-      if (local.kind === "record" && hasScratchpadPurpose(local.record) !== pad)
-        return err(collision);
-      if (!pad) {
-        const owner = await loadLocal("storyRecords", "scratchpad");
-        if (owner.isErr()) return err(owner.error);
-        if (owner.value.kind === "record") return err(collision);
-      }
-    }
-    const localHash = hashOfLocal(local);
-    if (localHash === serverHash) {
-      // Already the same here (an earlier sync wrote it, or both devices
-      // made the same change): only the revision is news.
-      records[id] = { rev: change.serverRev, hash: serverHash };
-      return ok(false);
-    }
-    const edited =
-      local.kind === "record"
-        ? known === undefined || known.hash !== local.hash
-        : local.kind === "deleted" &&
-          known !== undefined &&
-          known.hash !== DELETED_HASH;
-
-    let snapshotId: number | null = null;
-    let copyKey: string | null = null;
-    if (edited && collection === "documents" && local.kind === "record") {
-      const kept = await keepLocalProse(storage, local.record, change);
-      if (kept.isErr()) return err(kept.error);
-      snapshotId = kept.value;
-    } else if (
-      edited &&
-      collection === "treeRecords" &&
-      local.kind === "record"
-    ) {
-      const kept = await keepLocalTreeEdit(storage, local.record, change);
-      if (kept.isErr()) return err(kept.error);
-      copyKey = kept.value;
-    } else if (change.record === null) {
-      if (local.kind === "record") {
-        const deleted = await collectionOf(storage, collection).delete(key);
-        if (deleted.isErr()) return err(storageError(deleted.error));
-      }
-    } else {
-      const save = saveChecked(storage, collection, change.record);
-      if (save.isErr())
-        return err({ kind: "invalid_record", error: save.error });
-      const saved = await save.value;
-      if (saved.isErr()) return err(storageError(saved.error));
-    }
-    records[id] = { rev: change.serverRev, hash: serverHash };
-    if (edited) {
-      conflicts.push({
-        collection,
-        key,
-        serverRev: change.serverRev,
-        deleted: change.record === null,
-        snapshotId,
-        copyKey,
-      });
-    }
-    return ok(true);
-  };
-
-  let cursor = state.cursor;
-  /** Pulls every page after the cursor, adopting each change. */
-  const pullAll = async (): Promise<Result<void, SyncError>> => {
+    let held = -1;
+    let finished: number | null = null;
     for (;;) {
-      const page = await transport.pull({ since: cursor });
-      if (page.isErr()) return err(page.error);
-      for (const change of page.value.changes) {
-        const adopted = await adopt(change);
-        if (adopted.isErr()) return err(adopted.error);
-        if (adopted.value) pulled++;
-      }
-      cursor = Math.max(cursor, page.value.cursor);
-      const saved = persist(cursor);
-      if (saved.isErr()) return err(saved.error);
-      if (!page.value.more) return ok(undefined);
+      const status = yield* transport.send("status", request);
+      finished = status.finished;
+      if (finished !== null || status.held >= through) break;
+      // Neither a push that landed nor one from a copied profile.
+      if (status.held === held) return err({ kind: "busy" } as const);
+      held = status.held;
+      const entries = yield* nextEntries(storage, held, through);
+      const part = yield* packed(storage, entries);
+      const pushed = await push(
+        connection,
+        synced,
+        status.rev,
+        place,
+        part,
+        [],
+      );
+      if (pushed.isErr() && pushed.error.kind !== "refused")
+        return err(pushed.error);
     }
-  };
 
-  const firstPull = await pullAll();
-  if (firstPull.isErr()) return err(firstPull.error);
-
-  // Push.
-  const outgoing = await localChanges(storage, records);
-  if (outgoing.isErr()) return err(outgoing.error);
-  let refused = false;
-  for (const batch of batches(outgoing.value)) {
-    const response = await transport.push({
-      deviceId,
-      changes: batch.map(({ change }) => change),
-    });
-    if (response.isErr()) return err(response.error);
-    for (const [i, result] of response.value.results.entries()) {
-      const sent = batch[i];
-      if (sent === undefined) continue;
-      const id = recordId(result.collection, result.key);
-      if (result.status === "accepted") {
-        records[id] = { rev: result.serverRev, hash: sent.hash };
-        pushed++;
-      } else if (result.status === "conflict") {
-        // Another device pushed since the pull above; the pull below brings
-        // its revision, and `adopt` keeps this device's prose first.
-        refused = true;
-      } else {
-        rejected.push({
-          collection: result.collection,
-          key: result.key,
-          reason: result.reason,
+    const agreed = yield* stored(storage.sync.agreed());
+    if (finished === null) {
+      const records = sentRecords(
+        [...keyed(stateFrom(agreed)).values()].map((record) => ({
+          ...record,
+          deletedAt: 0,
+        })),
+      );
+      for (const batch of batches(records)) {
+        const sent = await transport.send("upload", {
+          world,
+          version,
+          records: batch,
         });
+        // A copied profile finished the same upload.
+        if (sent.isErr() && sent.error.kind === "refused") break;
+        if (sent.isErr()) return err(sent.error);
       }
     }
-    const saved = persist(cursor);
-    if (saved.isErr()) return err(saved.error);
-  }
-
-  if (refused) {
-    const secondPull = await pullAll();
-    if (secondPull.isErr()) return err(secondPull.error);
-  }
-
-  return ok({ pulled, pushed, conflicts, rejected });
+    const { rev, revisions } = yield* transport.send("finish", {
+      ...request,
+      last: through,
+      records: agreed.length,
+    });
+    const to = { ...state, agreed: rev, sent: through, upload: null };
+    yield* written(storage.sync.write({ from: state, to, revisions }));
+    return ok(to);
+  });
 }
 
-/**
- * Saves `local`'s content as a `sync_conflict` snapshot, then writes the
- * server's revision of the document (or deletes it). The snapshot and a
- * saved document are one write; a delete follows the snapshot.
- */
-async function keepLocalProse(
-  storage: StorageAdapter,
-  local: SyncedRecord,
-  change: ServerChange,
-): Promise<Result<number, SyncError>> {
-  const document = checkStoredRecord("documents", local);
-  if (document.isErr())
-    return err({ kind: "invalid_record", error: document.error });
-  const snapshot = {
-    kind: "saveSnapshot" as const,
-    snapshot: {
-      documentId: document.value.id,
-      reason: "sync_conflict" as const,
-      content: document.value.content,
-    },
-  };
-  if (change.record === null) {
-    const saved = await storage.batch([snapshot]);
-    if (saved.isErr()) return err(storageError(saved.error));
-    const deleted = await storage.documents.delete(change.key);
-    if (deleted.isErr()) return err(storageError(deleted.error));
-    return ok(saved.value[0]?.id ?? 0);
-  }
-  const server = checkStoredRecord("documents", change.record);
-  if (server.isErr())
-    return err({ kind: "invalid_record", error: server.error });
-  const saved = await storage.batch([
-    snapshot,
-    { kind: "saveDocument", record: server.value },
-  ]);
-  if (saved.isErr()) return err(storageError(saved.error));
-  return ok(saved.value[0]?.id ?? 0);
-}
-
-/**
- * Writes the server's revision of a story-tree record (or deletes it), and in
- * the same write a copy of the local edit it replaces. Resolves with the
- * copy's key, or null when the edit held no writing to keep.
- */
-async function keepLocalTreeEdit(
-  storage: StorageAdapter,
-  value: SyncedRecord,
-  change: ServerChange,
-): Promise<Result<string | null, SyncError>> {
-  const local = checkStoredRecord("treeRecords", value);
-  if (local.isErr()) return err({ kind: "invalid_record", error: local.error });
-  const server =
-    change.record === null
-      ? ok(null)
-      : checkStoredRecord("treeRecords", change.record);
-  if (server.isErr())
-    return err({ kind: "invalid_record", error: server.error });
-  const copy = await keptEdit(local.value, server.value);
-  const saved = await storage.batch([
-    ...(copy ? [{ kind: "saveTreeRecord" as const, record: copy }] : []),
-    server.value === null
-      ? { kind: "deleteTreeRecord", id: change.key }
-      : { kind: "saveTreeRecord", record: server.value },
-  ]);
-  return saved.isErr() ? err(storageError(saved.error)) : ok(copy?.id ?? null);
-}
-
-interface Outgoing {
-  readonly change: PushChange;
-  readonly hash: string;
-  readonly length: number;
-}
-
-/**
- * Every record saved or deleted here since it last synced. A delete of a
- * record the server never had is left out: after a pull, a key the server
- * holds has sync state, so one without it is news to nobody.
- */
-async function localChanges(
-  storage: StorageAdapter,
-  records: Readonly<Record<string, RecordSyncState>>,
-): Promise<Result<Outgoing[], SyncError>> {
-  const outgoing: Outgoing[] = [];
-  for (const collection of SYNCED_COLLECTIONS) {
-    const store = collectionOf(storage, collection);
-    const listed = await store.list();
-    if (listed.isErr()) return err(storageError(listed.error));
-    for (const record of listed.value) {
-      const key = keyOf(collection, record);
-      const known = records[recordId(collection, key)];
-      const hash = await hashRecord(record);
-      if (known?.hash === hash) continue;
-      const change: PushChange = {
-        collection,
-        key,
-        baseRev: known?.rev ?? 0,
-        record,
-        deletedAt: null,
-      };
-      outgoing.push({ change, hash, length: JSON.stringify(change).length });
-    }
-    const tombstones = await store.listTombstones();
-    if (tombstones.isErr()) return err(storageError(tombstones.error));
-    for (const { key, deletedAt } of tombstones.value) {
-      const known = records[recordId(collection, key)];
-      if (known === undefined || known.hash === DELETED_HASH) continue;
-      const change: PushChange = {
-        collection,
-        key,
-        baseRev: known.rev,
-        record: null,
-        deletedAt,
-      };
-      outgoing.push({
-        change,
-        hash: DELETED_HASH,
-        length: JSON.stringify(change).length,
-      });
-    }
-  }
-  return ok(outgoing);
-}
-
-function keyOf(collection: SyncedCollectionName, record: SyncedRecord): string {
-  const key: unknown = (record as unknown as Record<string, unknown>)[
-    SYNC_FIELDS[collection].key
-  ];
-  // `SyncedCollectionsAreSyncReady` (storage/types.ts) holds every synced
-  // record type to a string key field.
-  return String(key);
-}
-
-/** Splits pushes by count and size; an oversized record goes alone. */
-function batches(outgoing: readonly Outgoing[]): Outgoing[][] {
-  const out: Outgoing[][] = [];
-  let current: Outgoing[] = [];
-  let length = 0;
-  for (const item of outgoing) {
+function batches(records: readonly SentRecord[]): SentRecord[][] {
+  const made: SentRecord[][] = [];
+  let length = Number.POSITIVE_INFINITY;
+  for (const record of records) {
+    const size = record.json?.length ?? 0;
+    const open = made.at(-1);
     if (
-      current.length > 0 &&
-      (current.length >= MAX_PUSH_CHANGES ||
-        length + item.length > MAX_PUSH_LENGTH)
+      open &&
+      length + size <= UPLOAD_LENGTH &&
+      open.length < UPLOAD_RECORDS
     ) {
-      out.push(current);
-      current = [];
-      length = 0;
+      open.push(record);
+      length += size;
+    } else {
+      made.push([record]);
+      length = size;
     }
-    current.push(item);
-    length += item.length;
   }
-  if (current.length > 0) out.push(current);
-  return out;
+  return made;
+}
+
+/**
+ * Turns sync on for the world in `storage`, under the name `name`, and sends
+ * all of it. Called again after an error it finishes what it began; called
+ * for a world that already syncs it does nothing.
+ */
+export function turnOn(
+  connection: Connection & { readonly name: string },
+): ResultAsync<void, SyncError> {
+  const { storage, name } = connection;
+  return queued(connection, () =>
+    safeTry(async function* () {
+      yield* onMain(storage);
+      const state =
+        (yield* stored(storage.sync.state())) ??
+        (yield* written(storage.sync.begin(newChangeId(), name)));
+      if (state.upload) yield* upload(connection, state);
+      return ok(undefined);
+    }),
+  );
+}
+
+/** Where this device's log stands, if Main is open. */
+const onMain = (storage: StorageAdapter): ResultAsync<LogPlace, SyncError> =>
+  stored(storage.sync.place()).andThen((place) =>
+    place.version === MAIN
+      ? ok(place)
+      : err({ kind: "other_version" as const, version: place.version }),
+  );
+
+// ------------------------------------------------------------------ Receiving
+
+/** A revision from the server, unpacked. */
+interface Arrived {
+  readonly rev: number;
+  readonly part: ReceivedEntries;
+}
+
+/**
+ * One page of revisions after `after`. `held` joins the rows of a bundle
+ * that began on the page before.
+ */
+function pullPage(
+  { transport }: Connection,
+  world: string,
+  after: BundleCursor,
+  through: number | null,
+  joiner: ReturnType<typeof createJoiner<BundleRow>>,
+): ResultAsync<
+  { arrived: Arrived[]; after: BundleCursor; more: boolean },
+  SyncError
+> {
+  return safeTry(async function* () {
+    const { rows, more } = yield* transport.send("pull", {
+      world,
+      after,
+      through,
+    });
+    const arrived: Arrived[] = [];
+    for (const row of joiner.add(rows, more))
+      arrived.push({
+        rev: row.rev,
+        part: yield* decodeBundle(row.body, row),
+      });
+    const { rev, part } = rows.at(-1) ?? after;
+    return ok({ arrived, after: { rev, part }, more });
+  });
+}
+
+/** Before the first row of the revision after `rev`. */
+const afterRevision = (rev: number): BundleCursor => ({
+  rev: rev + 1,
+  part: -1,
+});
+
+function pullAll(
+  connection: Connection,
+  world: string,
+  rev: number,
+): ResultAsync<Arrived[], SyncError> {
+  return safeTry(async function* () {
+    const joiner = createJoiner<BundleRow>();
+    const all: Arrived[] = [];
+    let after = afterRevision(rev);
+    for (;;) {
+      const page = yield* pullPage(connection, world, after, null, joiner);
+      all.push(...page.arrived);
+      after = page.after;
+      if (!page.more) return ok(all);
+    }
+  });
+}
+
+/**
+ * How far this device's log is on the server, by what a pull brought; and
+ * whether another device has used this one's ID for an entry of its own.
+ */
+function recognise(
+  storage: StorageAdapter,
+  place: LogPlace,
+  sent: number,
+  arrived: readonly Arrived[],
+): ResultAsync<{ sent: number; copied: boolean }, SyncError> {
+  return safeTry(async function* () {
+    const ids = new Set(lineSpans(place).map(({ device }) => device));
+    let known = sent;
+    for (const { part } of arrived) {
+      if (!ids.has(part.device)) continue;
+      const own = yield* stored(
+        storage.history.log({ after: known, limit: part.entries.length }),
+      );
+      for (const entry of part.entries) {
+        const mine = own.find(({ seq }) => seq === entry.seq);
+        if (
+          entry.seq === known + 1 &&
+          mine?.device === entry.device &&
+          canonicalJson(mine) === canonicalJson(entry)
+        )
+          known += 1;
+        else if (entry.device === place.device)
+          return ok({ sent: known, copied: true });
+      }
+    }
+    return ok({ sent: known, copied: false });
+  });
+}
+
+/** Takes in everything `arrived`, or stops having changed nothing. */
+function takeIn(
+  { storage }: Connection,
+  state: SyncState,
+  arrived: readonly Arrived[],
+): ResultAsync<{ state: SyncState; received: number }, SyncError> {
+  return safeTry(async function* () {
+    if (arrived.length === 0) return ok({ state, received: 0 });
+    let place = yield* onMain(storage);
+    let known = yield* recognise(storage, place, state.sent, arrived);
+    if (known.copied) {
+      yield* written(
+        storage.sync.rename({
+          was: place.device,
+          device: newChangeId(),
+          after: known.sent,
+        }),
+      );
+      place = yield* onMain(storage);
+      known = yield* recognise(storage, place, state.sent, arrived);
+    }
+    const spans = lineSpans(place);
+    const isOwn = ({ device, seq }: HistoryEntry) =>
+      spans.some(
+        (span) =>
+          span.device === device &&
+          seq >= span.first &&
+          seq <= Math.min(span.last, known.sent),
+      );
+
+    let now = state;
+    // An earlier push of this device's landed, though its answer was lost.
+    const others = arrived.findIndex(({ part }) => !part.entries.every(isOwn));
+    const landed = others === -1 ? arrived : arrived.slice(0, others);
+    if (landed.length > 0) {
+      const parts = landed.map(({ part }) => part);
+      const to = {
+        ...now,
+        agreed: landed.at(-1)?.rev ?? now.agreed,
+        sent: parts.at(-1)?.entries.at(-1)?.seq ?? now.sent,
+      };
+      yield* written(
+        storage.sync.write({
+          from: now,
+          to,
+          agreed: yield* advance(storage, now.version, parts),
+          revisions: landed.map(({ rev, part }) => revisionOf(rev, part)),
+        }),
+      );
+      now = to;
+    }
+    if (others === -1) return ok({ state: now, received: 0 });
+
+    // Nothing here is unsent, so the records become the server's.
+    if (place.last > known.sent)
+      return err<never, SyncError>({ kind: "both_changed" });
+    const rest = arrived.slice(others);
+    const parts = rest.map(({ part }) => part);
+    const records = yield* advance(storage, now.version, parts);
+    yield* checkRecords(records);
+    const received = parts.map((part) => ({
+      ...part,
+      // This device's own are in its log already.
+      entries: part.entries.filter((entry) => !isOwn(entry)),
+      starts: part.starts.filter(({ seq }) =>
+        part.entries.some((entry) => entry.seq === seq && !isOwn(entry)),
+      ),
+    }));
+    const to = {
+      ...now,
+      agreed: rest.at(-1)?.rev ?? now.agreed,
+      sent: known.sent,
+    };
+    yield* written(
+      storage.sync.write({
+        from: now,
+        to,
+        agreed: records,
+        live: { last: place.last, records },
+        received,
+        revisions: rest.map(({ rev, part }) => revisionOf(rev, part)),
+      }),
+    );
+    return ok({
+      state: to,
+      received: received.reduce((sum, { entries }) => sum + entries.length, 0),
+    });
+  });
+}
+
+/**
+ * One sync: takes in what other devices sent, then sends what this one has
+ * written. It finishes a first upload that stopped halfway, too.
+ */
+export function syncWorld(
+  connection: Connection,
+): ResultAsync<SyncReport, SyncError> {
+  const { storage } = connection;
+  return queued(connection, () =>
+    safeTry(async function* () {
+      yield* onMain(storage);
+      const found = yield* stored(storage.sync.state());
+      if (found === null) return err<never, SyncError>({ kind: "not_syncing" });
+      let state = found.upload ? yield* upload(connection, found) : found;
+      const world = state.world as string;
+      const sentBefore = state.sent;
+      let received = 0;
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const arrived = yield* pullAll(connection, world, state.agreed);
+        const taken = await takeIn(connection, state, arrived);
+        // Something was written here while the pull ran.
+        if (taken.isErr() && taken.error.kind === "busy") {
+          state = (yield* stored(storage.sync.state())) ?? state;
+          continue;
+        }
+        if (taken.isErr()) return err(taken.error);
+        state = taken.value.state;
+        received += taken.value.received;
+
+        const pushed = await pushAll(connection, state);
+        if (pushed.isOk())
+          return ok({ received, sent: pushed.value.sent - sentBefore });
+        // Another device pushed since the pull, or this one's answer to an
+        // earlier push was lost. The next pull tells.
+        if (pushed.error.kind !== "refused") return err(pushed.error);
+        state = (yield* stored(storage.sync.state())) ?? state;
+      }
+      return err<never, SyncError>({ kind: "busy" });
+    }),
+  );
+}
+
+function pushAll(
+  connection: Connection,
+  start: SyncState,
+): ResultAsync<SyncState, SyncError> {
+  const { storage } = connection;
+  return safeTry(async function* () {
+    let state = start;
+    for (;;) {
+      const place = yield* onMain(storage);
+      const entries = yield* nextEntries(storage, state.sent);
+      if (entries.length === 0) return ok(state);
+      const part = yield* packed(storage, entries);
+      const records = yield* advance(storage, state.version, [part]);
+      const { rev } = yield* push(
+        connection,
+        { ...state, world: state.world as string },
+        state.agreed,
+        place,
+        part,
+        sentRecords(records),
+      );
+      const revision = revisionOf(rev, part);
+      const to = { ...state, agreed: rev, sent: revision.last };
+      yield* written(
+        storage.sync.write({
+          from: state,
+          to,
+          agreed: records,
+          revisions: [revision],
+        }),
+      );
+      state = to;
+    }
+  });
+}
+
+// ------------------------------------------------------------------ Opening
+
+/** The worlds this identity can open on this device. */
+export const listWorlds = (
+  transport: SyncTransport,
+): ResultAsync<readonly ListedWorld[], SyncError> =>
+  transport.send("list", {}).map(({ worlds }) => worlds);
+
+/**
+ * Fills `storage`, which must be as it was made, with the server's world
+ * `world`. The writer can write in it from then on; `fetchLog` brings the log
+ * from before.
+ */
+export function openWorld(
+  connection: Connection & { readonly world: string },
+): ResultAsync<void, SyncError> {
+  const { storage, transport, world } = connection;
+  return queued(connection, () =>
+    safeTry(async function* () {
+      const place = yield* onMain(storage);
+      const { rev, rows } = yield* currentRecords(connection, world);
+      // Asked after the records: what comes under this device's ID later than
+      // this is after `rev` too, and the next pull brings it.
+      const { held } = yield* transport.send("status", {
+        world,
+        device: place.device,
+      });
+      const records: HeldRecord[] = [];
+      for (const { collection, body } of rows) {
+        const name = LOGGED_COLLECTIONS.find((known) => known === collection);
+        if (!name) return err<never, SyncError>({ kind: "newer_app" });
+        const record = yield* parseRecord(body);
+        records.push({ collection: name, record });
+      }
+      yield* checkRecords(records);
+      yield* written(
+        storage.sync.open({
+          records: stateFrom(records),
+          state: {
+            token: null,
+            world,
+            version: MAIN,
+            agreed: rev,
+            sent: 0,
+            upload: null,
+            log: rev > 0 ? { next: 1, through: rev } : null,
+          },
+          // This browser had the world before, under this ID: its entries are
+          // on the server, and the numbers after them aren't free.
+          ...(held > 0 ? { device: newChangeId() } : {}),
+        }),
+        { kind: "not_empty" },
+      );
+      return ok(undefined);
+    }),
+  );
+}
+
+const parseRecord = Result.fromThrowable(
+  (body: string): JsonValue => JSON.parse(body),
+  (): SyncError => ({
+    kind: "protocol",
+    error: { path: "records", reason: "a record is not JSON" },
+  }),
+);
+
+/** Every record of the world, all as one revision left them. */
+function currentRecords(
+  { transport }: Connection,
+  world: string,
+): ResultAsync<{ rev: number; rows: RecordRow[] }, SyncError> {
+  return safeTry(async function* () {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const joiner = createJoiner<RecordRow>();
+      const rows: RecordRow[] = [];
+      let after: RecordCursor | null = null;
+      let rev: number | null = null;
+      for (;;) {
+        const page: {
+          rev: number;
+          rows: readonly RecordRow[];
+          more: boolean;
+        } = yield* transport.send("records", { world, version: MAIN, after });
+        rev ??= page.rev;
+        // Another device pushed meanwhile: these pages are of two worlds.
+        if (page.rev !== rev) break;
+        rows.push(...joiner.add(page.rows, page.more));
+        if (!page.more) return ok({ rev, rows });
+        const end = page.rows.at(-1);
+        if (end)
+          after = { collection: end.collection, key: end.key, part: end.part };
+      }
+    }
+    return err<never, SyncError>({ kind: "busy" });
+  });
+}
+
+/**
+ * Brings the log from before this device opened the world, oldest first, and
+ * keeps each page as it comes, so that it can stop anywhere and go on later.
+ * Resolves with whether all of it is here. `pages` stops it sooner: after that
+ * many have been stored. A bundle longer than a page counts once, when all of
+ * it has come, because nothing of it can be kept before.
+ */
+export function fetchLog(
+  connection: Connection,
+  pages = Number.POSITIVE_INFINITY,
+): ResultAsync<boolean, SyncError> {
+  const { storage } = connection;
+  return safeTry(async function* () {
+    let joiner = createJoiner<BundleRow>();
+    /** Null to start from what is stored. */
+    let after: BundleCursor | null = null;
+    for (let kept = 0; kept < pages; ) {
+      // Syncs can run between pages, so each starts from the stored state.
+      const state = yield* stored(storage.sync.state());
+      if (state === null || state.world === null)
+        return err<never, SyncError>({ kind: "not_syncing" });
+      if (state.log === null) return ok(true);
+      const { next, through } = state.log;
+      if (after === null) {
+        joiner = createJoiner<BundleRow>();
+        after = afterRevision(next - 1);
+      }
+      const pulled: {
+        arrived: Arrived[];
+        after: BundleCursor;
+        more: boolean;
+      } = yield* pullPage(connection, state.world, after, through, joiner);
+      after = pulled.after;
+      const { arrived, more } = pulled;
+      const last = arrived.at(-1)?.rev ?? next - 1;
+      if (arrived.length === 0 && more) continue;
+      const landed = yield* queued(connection, () =>
+        stored(storage.sync.state()).andThen((from) => {
+          // Another call has been here meanwhile.
+          if (from?.log?.next !== next) return ok(false);
+          return written(
+            storage.sync.write({
+              from,
+              to: { ...from, log: more ? { next: last + 1, through } : null },
+              received: arrived.map(({ part }) => part),
+              revisions: arrived.map(({ rev, part }) => revisionOf(rev, part)),
+            }),
+          ).map(() => true);
+        }),
+      );
+      if (!landed) after = null;
+      else if (!more) return ok(true);
+      else kept += 1;
+    }
+    return ok(false);
+  });
 }

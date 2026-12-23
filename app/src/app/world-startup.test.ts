@@ -6,6 +6,7 @@ import {
   openRevisionStorage,
   upgrade,
 } from "~/storage/indexeddb";
+import { WORLD_ID_PATTERN } from "~/storage/limits";
 import type { StorageFailure } from "~/storage/types";
 import {
   openWorldRegistry,
@@ -14,7 +15,6 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
-import { WORLD_ID_PATTERN } from "~/sync/protocol";
 import { createStorageConnection } from "~/workspace/connection";
 import { acquireWriterLock } from "~/workspace/writer-lock";
 import {

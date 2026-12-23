@@ -72,7 +72,6 @@ Wrap the storage: `recordedAs(storage, origin)` in `app/src/storage/origin.ts` g
 | `writer` | Typing, and commands such as `renameActor` or `acceptGeneration`, named by `label` | The request, when accepting its text |
 | `agent` | A run of a session, an accepted proposal, applied bookkeeping | The session, or for bookkeeping the receipt saved with it |
 | `generation` | Text a model wrote into a scene or a story tree | The request |
-| `device` | What a sync brought from another device | |
 | `app` | Repairs, migrations and anything unnamed | |
 
 An open document's save can hold several people's work. `document-session.ts` splits it: while a generation streams, its segment is recorded as the generation's and the rest as the writer's. Code that changes an open document for a command calls `mark()` first, so typing not yet saved stays separate.
@@ -81,11 +80,11 @@ A regeneration is one change, `generation:<new segment ID>`. It holds the new se
 
 ### Entries and changes
 
-An **entry** is one storage transaction. It is never edited or removed. `device` and `seq` name it for good, and it also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
+An **entry** is one storage transaction. It is never removed, and once another device could have it, it never changes. `device` and `seq` name it. Only an entry that sync hasn't sent yet can get a new name, when a copied browser profile turns out to use the same one ([sync](sync.md)). An entry also holds the time, the version of the world, the parts of each record that changed, and the keys of any requests or session records written with it.
 
 A **change** is every entry with the same change ID: one thing somebody did. An agent run is one change however many steps it takes, through failures, stops and resumes. Typing in one open document is one change until the writer pauses for a minute, five minutes pass, the document closes or someone else changes it.
 
-Entries are in the order that device committed them. Nothing orders the entries of two devices, so don't compare their `seq` or times.
+Entries are in the order that device committed them. Don't compare the `seq` or times of two devices' entries. In a world that syncs, the order of the whole log is the order of the server's revisions, which `storage.sync.revisions()` lists.
 
 `splitRecord` says what the parts are:
 
@@ -102,7 +101,7 @@ Stored requests and agent sessions are linked and never copied. A link must lead
 
 ### Reading it
 
-`storage.history` answers from indexes, without loading the whole log:
+`storage.history` answers from indexes, without loading the whole log. It lists what this device wrote. What sync brought from others is read with `storage.sync` until `worldcrafter-m2op`.
 
 - `changes({ document, block, before, limit })` lists changes, newest first, a page at a time.
 - `entries(change)` gives one change's entries.

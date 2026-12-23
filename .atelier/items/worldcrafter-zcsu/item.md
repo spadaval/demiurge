@@ -30,6 +30,8 @@ Sync works on https://demiurge.spadaval.com, and Sumeet has carried a world from
 - [ ] The CPU time and rows of real pushes and pulls are recorded and fit the plan the account is on.
 - [ ] A test world has synced between two real devices, then one of Sumeet's.
 - [ ] `docs/rebuild/sync.md` says how to turn sync off for everyone, and how to restore a world from the server's log. Both have been tried on the test world.
+- [ ] A revision on the server that a device's build refuses (a record `checkStoredRecord` rejects, seen in worldcrafter-jy7w's review) no longer stops that world syncing for good without a word: the device says which revision and why, and `docs/rebuild/sync.md` says how such a revision is repaired or passed over. Tried on the real database.
+- [ ] A script in `app/scripts/` rebuilds a world's records from the server's log and compares them with the server's `records` rows (decision 4), and has been run on the real database.
 
 ## Scope
 
