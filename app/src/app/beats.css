@@ -374,6 +374,15 @@ button.beat-ghost:hover:not(:disabled) {
     text-align: left;
   }
 
+  /* It stands between the date and the text, so they make room for it. */
+  .sheet[data-view="both"]:has(.beats-head > *) .sheet-head {
+    padding-bottom: 32px;
+  }
+
+  .sheet[data-view="both"]:has(.beats-head > .beat-problem) .sheet-head {
+    padding-bottom: 96px;
+  }
+
   .beats-action {
     margin-left: -8px;
   }

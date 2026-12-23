@@ -399,7 +399,7 @@ export function createGeneration(options: GenerationOptions): Generation {
     if (others > 0)
       notice.set({
         kind: "info",
-        text: `Accepted. ${others === 1 ? "The other version is" : `The other ${others} versions are`} under Alternatives in Outline.`,
+        text: `Accepted. ${others === 1 ? "The other version is" : `The other ${others} versions are`} under Earlier versions.`,
       });
   };
 
