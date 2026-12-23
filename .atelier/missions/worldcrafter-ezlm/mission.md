@@ -5,7 +5,7 @@ id: worldcrafter-ezlm
 title: Write on one device and carry on from another, with one history shared between them
 status: open
 labels: []
-lead: null
+lead: mcp:a74d37f6-8309-493e-a9ef-de12e71d1607
 planners:
 - b559b704-a472-454b-a6a6-832ffec633d0
 ready: null
