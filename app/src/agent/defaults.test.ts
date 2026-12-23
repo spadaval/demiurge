@@ -56,6 +56,22 @@ describe("agent defaults", () => {
     expect(store.get("p", "plan").maxSteps).toBe(30);
   });
 
+  test("drop an output limit saved before Demiurge stopped setting one", () => {
+    const kv = memory();
+    const store = createAgentDefaultsStore(kv, "w");
+    kv.setItem(
+      "worldcrafter:w:agent-defaults",
+      JSON.stringify({
+        p: {
+          plan: { sampler: { max_tokens: 800 } },
+          prose: { sampler: { max_tokens: 800, temperature: 0.3 } },
+        },
+      }),
+    );
+    expect(store.get("p", "plan")).not.toHaveProperty("sampler");
+    expect(store.get("p", "prose").sampler).toEqual({ temperature: 0.3 });
+  });
+
   test("read past what isn't in the right shape", () => {
     const kv = memory();
     kv.setItem(

@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
 import { useId } from "react";
+import { outputLimitProblem } from "~/llm/client";
 import type { JsonValue } from "~/llm/types";
 
 export interface SamplerDraft {
@@ -49,10 +50,8 @@ export function samplerText(
     return err("Additional parameters must be a JSON object.");
   if ("temperature" in extra)
     return err("Use the Temperature field for temperature.");
-  if ("max_tokens" in extra)
-    return err(
-      "Remove max_tokens. Demiurge doesn’t limit how much a model writes.",
-    );
+  const limit = outputLimitProblem(extra);
+  if (limit) return err(limit);
   return ok(
     JSON.stringify({
       ...extra,

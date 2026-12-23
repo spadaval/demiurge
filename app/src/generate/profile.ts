@@ -13,6 +13,7 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { withoutOutputLimit } from "~/llm/client";
 import type {
   BackendKind,
   BackendProfile,
@@ -66,13 +67,10 @@ export function parseProfile(value: unknown): BackendProfile | null {
     ...(model ? { model } : {}),
     // Read back from JSON, so every value is a JSON value. Profiles saved
     // before Demiurge stopped limiting output still hold a limit.
-    sampler: withoutLimit(sampler as Sampler),
+    sampler: withoutOutputLimit(sampler as Sampler),
     ...(proxied ? { proxied } : {}),
   };
 }
-
-const withoutLimit = ({ max_tokens: _, ...sampler }: Sampler): Sampler =>
-  sampler;
 
 const validLimit = (tokens: number) =>
   Number.isInteger(tokens) && tokens >= 1024 && tokens <= 10_000_000;
@@ -180,7 +178,7 @@ export function profileFromForm(
     baseUrl,
     ...(apiKey ? { apiKey } : {}),
     ...(model ? { model } : {}),
-    sampler: withoutLimit(sampler as Sampler),
+    sampler: withoutOutputLimit(sampler as Sampler),
     ...(form.proxied ? { proxied: true } : {}),
   });
 }

@@ -44,6 +44,18 @@ export function mergeSampler(...layers: Sampler[]): Sampler {
  */
 const OUTPUT_LIMIT = "max_tokens";
 
+/** `sampler`, saved when it could hold a limit, without one. */
+export const withoutOutputLimit = ({
+  [OUTPUT_LIMIT]: _,
+  ...sampler
+}: Sampler): Sampler => sampler;
+
+/** Why a sampler the writer typed can't be used, if it sets a limit. */
+export const outputLimitProblem = (sampler: object): string | undefined =>
+  OUTPUT_LIMIT in sampler
+    ? "Remove max_tokens. Demiurge doesn’t limit how much a model writes."
+    : undefined;
+
 /**
  * How much of a model's window the input leaves for the reply. It shapes
  * what is sent and is never sent itself.

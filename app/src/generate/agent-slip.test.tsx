@@ -373,6 +373,10 @@ describe("the next turn's prompt and model", () => {
     expect(view.querySelector("[role=alert]")?.textContent).toBe(
       "Name the model in its own field, not in the sampler.",
     );
+    type(samplerField(view), '{ "max_tokens": 500 }');
+    expect(view.querySelector("[role=alert]")?.textContent).toBe(
+      "Remove max_tokens. Demiurge doesn’t limit how much a model writes.",
+    );
     type(samplerField(view), '{ "stream": true }');
     expect(view.querySelector("[role=alert]")?.textContent).toContain(
       'can\'t set "stream"',

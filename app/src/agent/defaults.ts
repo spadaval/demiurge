@@ -11,6 +11,7 @@
  */
 
 import { err, ok, type Result } from "neverthrow";
+import { withoutOutputLimit } from "../llm/client";
 import type { Sampler } from "../llm/types";
 import type { KeyValueStore } from "../workspace/tabs";
 import { AGENT_ROLES, type AgentRole } from "./profiles";
@@ -78,12 +79,17 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** One role's stored defaults, keeping only the fields in the right shape. */
 function roleDefaults(value: unknown): RoleDefaults {
   if (!isObject(value)) return {};
-  const { systemPrompt, model, sampler, maxSteps } = value;
+  const { systemPrompt, model, maxSteps } = value;
+  // Read back from JSON, so every value is a JSON value.
+  const saved = isObject(value.sampler) ? (value.sampler as Sampler) : {};
+  const sampler = withoutOutputLimit(saved);
+  // A sampler that held only a limit was never saved, as far as Talk goes.
+  const onlyLimit =
+    Object.keys(sampler).length === 0 && Object.keys(saved).length > 0;
   return {
     ...(typeof systemPrompt === "string" ? { systemPrompt } : {}),
     ...(typeof model === "string" ? { model } : {}),
-    // Read back from JSON, so every value is a JSON value.
-    ...(isObject(sampler) ? { sampler: sampler as Sampler } : {}),
+    ...(isObject(value.sampler) && !onlyLimit ? { sampler } : {}),
     ...(isMaxSteps(maxSteps) ? { maxSteps } : {}),
   };
 }
