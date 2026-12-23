@@ -97,6 +97,19 @@ export function WritingTools({
           ]
         : [selection.kind, selection.blockIds, selection.collapsed]),
   );
+  // The selection toolbar's Rewrite. Left in the prose, the next words typed
+  // would replace the passage.
+  const requested = useStore(documentWork.requested);
+  const directed =
+    requested?.documentId === session.documentId &&
+    requested.tool === "writing" &&
+    requested.action === "direct";
+  const directionField = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!directed) return;
+    documentWork.requested.set(null);
+    requestAnimationFrame(() => directionField.current?.focus());
+  }, [directed, documentWork]);
   const observed = useRef({ active: false, key: selectionKey });
   useEffect(() => {
     const prior = observed.current;
@@ -269,6 +282,7 @@ export function WritingTools({
       <label className="field">
         Direction
         <textarea
+          ref={directionField}
           rows={2}
           value={direction}
           disabled={pending !== null}

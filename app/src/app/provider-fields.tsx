@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { BACKEND_KINDS, type ProfileForm } from "~/generate/profile";
 import { normalizeBaseUrl } from "~/llm/proxy";
 import type { BackendKind } from "~/llm/types";
+import { refused } from "./field-problem";
 import { Segmented } from "./segmented";
 
 export type ModelRow = { key: string; value: string };
@@ -86,13 +87,26 @@ export function ProviderFields({
   extraModels,
   setModels,
   change,
+  refusal,
 }: {
   form: ProfileForm;
   extraModels: readonly ModelRow[];
   setModels: (models: ModelRow[]) => void;
   change: (patch: Partial<ProfileForm>) => void;
+  refusal: { readonly field: "name" | "baseUrl"; readonly text: string } | null;
 }) {
   const id = useId();
+  const problem = (field: "name" | "baseUrl") =>
+    refusal?.field === field && (
+      <p id={`${id}-problem`} className="field-problem" role="alert">
+        {refusal.text}
+      </p>
+    );
+  const refusedFor = (field: "name" | "baseUrl") =>
+    refused(
+      `${id}-problem`,
+      refusal?.field === field ? refusal.text : undefined,
+    );
   const lastModel = useRef<HTMLInputElement>(null);
   const adding = useRef(false);
   useLayoutEffect(() => {
@@ -171,7 +185,9 @@ export function ProviderFields({
           onChange={(event) => change({ name: event.target.value })}
           autoComplete="off"
           placeholder="e.g. OpenRouter"
+          {...refusedFor("name")}
         />
+        {problem("name")}
       </div>
 
       <div className="field settings-wide">
@@ -190,7 +206,9 @@ export function ProviderFields({
           spellCheck={false}
           autoComplete="off"
           placeholder="http://localhost:8080/v1"
+          {...refusedFor("baseUrl")}
         />
+        {problem("baseUrl")}
         <span id={`${id}-model-base-url-hint`} className="field-hint">
           With the version path, such as /v1. A new address clears the key.
         </span>

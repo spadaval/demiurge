@@ -197,11 +197,13 @@ export function useObjectMenu(): (
       },
       SEPARATOR,
       ...open,
-      about !== null && {
-        label: "Discuss",
-        icon: MessageSquare,
-        run: () => openBeside(talkTab(about)),
-      },
+      // A page has it at its head already.
+      about !== null &&
+        at !== "page" && {
+          label: "Discuss",
+          icon: MessageSquare,
+          run: () => openBeside(talkTab(about)),
+        },
       SEPARATOR,
       rename && {
         label: "Rename",

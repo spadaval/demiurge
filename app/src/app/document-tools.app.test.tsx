@@ -22,6 +22,7 @@ import { createLayerSource } from "./layers";
 import { getPassagesController } from "./passages-controller";
 import { createAppRouter } from "./router";
 import { createAppServices } from "./services";
+import { OVERVIEW_TAB } from "./tab-routes";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -432,17 +433,17 @@ test("an alternative being written outlasts Escape, the close button, another to
   };
 
   await press(query(".prose"), { key: "Escape" });
-  await click("Outline", ".document-toolbar");
+  await click("Outline · Pending", ".document-toolbar");
   kept();
   await click("Close tools");
-  await click("Outline", ".document-toolbar");
+  await click("Outline · Pending", ".document-toolbar");
   kept();
   await click("Write", ".document-toolbar");
-  await click("Outline", ".document-toolbar");
+  await click("Outline · Pending", ".document-toolbar");
   kept();
 
   // Its page goes: Home still lists it, and it comes back as it was.
-  await act(async () => void workspace.commands.showTab("overview"));
+  await act(async () => void workspace.commands.showTab(OVERVIEW_TAB));
   await until(() => query(".passages-alt-editor") === null, "the page to go");
   expect(services.documentWork.pending()).toBe(true);
   await act(async () => void workspace.commands.openDocument("doc1"));
@@ -488,4 +489,35 @@ test("a passage's versions aren't let go over an alternative still being written
   await selectWord();
   await click("Branch selection", ".passages");
   await until(() => query(LABEL) !== null, "a new one");
+});
+
+test("a selection's action puts the caret where its work is typed, not back in the prose", async () => {
+  const focused = () => document.activeElement;
+  /** Selects it again; the same selection's toolbar stays put away. */
+  const reselect = async () => {
+    await act(async () => session().editor.tf.collapse());
+    await selectWord();
+  };
+  await selectWord();
+  await click("Rewrite", ".selection-toolbar");
+  await until(
+    () =>
+      focused()?.closest(".document-tool textarea, .document-tool input") !=
+      null,
+    "a field of the request",
+  );
+
+  await reselect();
+  await click("Cite", ".selection-toolbar");
+  await until(
+    () => focused()?.matches('.document-tool input[name="title"]') === true,
+    "the citation's title",
+  );
+
+  await reselect();
+  await click("Branch", ".selection-toolbar");
+  await until(
+    () => focused()?.closest(".passages-alt-editor") != null,
+    "the alternative",
+  );
 });

@@ -104,8 +104,11 @@ function Actions({
         <button
           type="button"
           className={save ? "button button-ghost settings-try" : "button"}
-          onClick={test}
-          disabled={testing}
+          // Not `disabled`, which would drop the focus it has.
+          aria-disabled={testing || undefined}
+          onClick={() => {
+            if (!testing) test();
+          }}
         >
           Test connection
         </button>
@@ -219,6 +222,8 @@ function ProviderEditor({
   useLayoutEffect(() => {
     const dialog = modal.current;
     if (visible) dialog?.showModal();
+    // Its first field, rather than its ✕.
+    if (visible) dialog?.querySelector<HTMLElement>("select")?.focus();
     return () => dialog?.close();
   }, [visible]);
   const [draft, setDraft] = useState<
@@ -264,13 +269,35 @@ function ProviderEditor({
     }));
     reset();
   };
+  /** What a field was refused for, said under it. */
+  const [refusal, setRefusal] = useState<{
+    readonly field: "name" | "baseUrl";
+    readonly text: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (refusal)
+      modal.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [refusal]);
+  /** The profile as typed; a field that stops it is marked. */
+  const typed = () => {
+    const result = profileFromForm(form, existing);
+    if (result.isErr())
+      setRefusal({
+        field: form.name.trim() ? "baseUrl" : "name",
+        text: result.error,
+      });
+    return result;
+  };
   function reset() {
     feedback.report();
+    setRefusal(null);
     setConfirm(false);
   }
   function save() {
-    const result = profileFromForm(form, existing);
-    if (result.isErr()) return feedback.report(result.error, true);
+    const result = typed();
+    if (result.isErr()) return feedback.report();
     const next = connection(result.value);
     const ids = extraModels.map(({ value }) => value.trim());
     if (ids.some((id) => !id))
@@ -327,6 +354,11 @@ function ProviderEditor({
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
+        if (hasUnsaved)
+          return feedback.report(
+            "Save what you changed, or press Cancel to drop it.",
+            true,
+          );
         close();
       }}
     >
@@ -355,6 +387,7 @@ function ProviderEditor({
             key={String(visible)}
             form={form}
             change={change}
+            refusal={refusal}
             extraModels={extraModels}
             setModels={(ids) => {
               setListDraft(ids);
@@ -373,7 +406,8 @@ function ProviderEditor({
           feedback={feedback}
           test={() => {
             reset();
-            void feedback.test(profileFromForm(form, existing));
+            const result = typed();
+            if (result.isOk()) void feedback.test(result);
           }}
           extra={
             <>

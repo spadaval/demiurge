@@ -74,6 +74,7 @@ import type { DraftKey } from "./draft-key";
 import { useRowDrag } from "./drag";
 import { describeCommandError } from "./environment";
 import { FindButton, FindControl } from "./find-dialog";
+import { keepFocus } from "./focus-keeper";
 import { FolderPage } from "./folder-page";
 import { useGenerateActions } from "./generation-ui";
 import { HistoryControl } from "./history-control";
@@ -142,6 +143,7 @@ export function Shell() {
   }, [href]);
   useEffect(() => sidebar.drawer.set(narrow ? false : null), [narrow, sidebar]);
   useUrlSync();
+  useEffect(keepFocus, []);
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggled = useRef(false);

@@ -650,6 +650,26 @@ let failed = false;
 /** Where every block of the prose is, and how it breaks. */
 const PROSE = `JSON.stringify([...document.querySelectorAll(".prose > *")].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }))`;
 
+/**
+ * What can be seen but not pressed, because something lies over its middle. A
+ * bar that stays put while the page scrolls under it may cover what it likes.
+ */
+const COVERED = `JSON.stringify([...document.querySelectorAll(".page :is(button, a[href], input, select, textarea, summary)")].flatMap((control) => {
+  if (!control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || control.disabled) return [];
+  const b = control.getClientRects()[0];
+  if (!b || b.width < 8 || b.height < 8) return [];
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  for (let up = control.parentElement; up; up = up.parentElement) {
+    const box = up.getBoundingClientRect();
+    if (getComputedStyle(up).overflow !== "visible" && (x < box.left || x > box.right || y < box.top || y > box.bottom)) return [];
+  }
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || hit.contains(control) && hit.matches("label") || control.contains(hit) || hit.closest("label")?.contains(control)) return [];
+  for (let up = hit; up && !up.contains(control); up = up.parentElement)
+    if (["sticky", "fixed"].includes(getComputedStyle(up).position)) return [];
+  return [(control.getAttribute("aria-label") || control.textContent || control.name || control.tagName).trim().slice(0, 40) + " under " + hit.tagName.toLowerCase() + "." + hit.className];
+}))`;
+
 async function take({ page }: Chrome, shot: Shot) {
   const query = shot.bare ?? (shot.empty ? "" : `demo${shot.query ?? ""}`);
   const url = `http://127.0.0.1:${server.port}/${query && `?${query}`}${shot.at && `#${shot.at}`}`;
@@ -706,6 +726,11 @@ async function take({ page }: Chrome, shot: Shot) {
   );
   if (typeof wide === "number" && wide > 0)
     throw new Error(`the page scrolls ${wide}px sideways`);
+  // What was opened over the page is meant to cover it.
+  if (!shot.act) {
+    const covered = await page.evaluate(COVERED);
+    if (covered !== "[]") throw new Error(`can't be pressed: ${covered}`);
+  }
   if (shot.still) {
     if (before === "[]") throw new Error("there is no prose to watch");
     const after = await page.evaluate(PROSE);

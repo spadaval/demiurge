@@ -240,6 +240,16 @@ export function Passages({
     );
   };
   const root = useRef<HTMLElement>(null);
+  /**
+   * Puts the caret in the open alternative. Left in the prose, the next words
+   * typed would replace the passage itself.
+   */
+  const focusOpen = () =>
+    requestAnimationFrame(() =>
+      root.current
+        ?.querySelector<HTMLElement>(".passages-alt-surface")
+        ?.focus(),
+    );
   /** The editor that had the focus is gone: back to the tool's button. */
   const settleFocus = () =>
     requestAnimationFrame(() => {
@@ -304,7 +314,8 @@ export function Passages({
     [state.beats],
   );
 
-  const branchSelection = () => startDraft({ kind: "selection" });
+  const branchSelection = () =>
+    startDraft({ kind: "selection" }).then(focusOpen);
   const branch = useRef({ now: branchSelection, onBranch });
   branch.current = { now: branchSelection, onBranch };
   useEffect(() => {
@@ -359,7 +370,8 @@ export function Passages({
       beatAnchoredBlocks(state, beat.id).length > 0 && {
         label: "Branch its prose",
         icon: Columns2,
-        run: () => void startDraft({ kind: "beat", beatId: beat.id }),
+        run: () =>
+          void startDraft({ kind: "beat", beatId: beat.id }).then(focusOpen),
       },
       SEPARATOR,
       {
@@ -406,6 +418,7 @@ export function Passages({
                   version,
                 ),
               );
+              focusOpen();
             },
           },
           SEPARATOR,
@@ -701,7 +714,7 @@ export function Passages({
                               void startDraft({
                                 kind: "branch",
                                 branchId: branch.id,
-                              }),
+                              }).then(focusOpen),
                           },
                           SEPARATOR,
                           {

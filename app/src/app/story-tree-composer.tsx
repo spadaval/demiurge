@@ -14,6 +14,7 @@ import {
   Square,
 } from "lucide-react";
 import { type KeyboardEvent, useDeferredValue, useMemo } from "react";
+import { labelOf } from "~/generate/profile";
 import { shortcutLabel } from "~/generate/shortcuts";
 import { branchesFrom } from "~/trees/path";
 import type { StoryTree, TreeNode } from "~/trees/records";
@@ -188,7 +189,7 @@ export function StoryTreeComposer({
             className="tree-model"
             title="The model that writes. Change it in Settings."
           >
-            {profile ? (profile.model ?? profile.name) : "Choose a model"}
+            {profile ? profile.model || labelOf(profile) : "Choose a model"}
           </Link>
         )}
       </ComposerBox>

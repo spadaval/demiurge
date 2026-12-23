@@ -1009,6 +1009,21 @@ test("a tree is renamed, removed and restored from the sidebar", async () => {
   expect((await stored("t")).removed).toBe(false);
 });
 
+test("a tree the app made, which has no name yet, is named from the sidebar", async () => {
+  const app = await open();
+  const id = await newTree(app);
+  await write(app, "A drowned bell tower", "The bells rang.");
+  const row = () =>
+    app.view.querySelector<HTMLAnchorElement>(
+      `#sidebar-trees a[href="/tree/${id}"]`,
+    );
+  await until(() => row() !== null, "its row");
+  await rowMenu(app.view, row()?.textContent ?? "", "Rename");
+  await nameRow(app.view, "Bells");
+  await until(() => row()?.textContent === "Bells", "the name");
+  expect((await stored(id)).title).toBe("Bells");
+});
+
 test("a read-only tab reads a tree and offers no change", async () => {
   await given(node("a", null), node("b", null));
   await lostEdit(nodeRecordId("t", "b"), { text: "Phone." });

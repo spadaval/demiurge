@@ -850,7 +850,7 @@ describe("Edits outside the manuscript autosave", () => {
       ) ?? null,
       "Working title",
     );
-    await blocked("alternative");
+    await blocked("document work");
     await click("Cancel", ".passages-alt-editor");
     await allowed();
   });

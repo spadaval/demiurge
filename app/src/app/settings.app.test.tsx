@@ -633,6 +633,29 @@ test("Cancel and Escape discard only the provider dialog draft", async () => {
   expect(services.models.providers.get().providers).toHaveLength(1);
 });
 
+test("a refused provider is marked at the field that stops it, and Escape keeps what was typed", async () => {
+  await render("/settings", { settings: withProfile() });
+  await click(query(".provider-list button"));
+  const dialog = () => query(".provider-dialog");
+  await type(field("Name", dialog()), "");
+  await click(button("Save", dialog()));
+  const name = field("Name", dialog());
+  expect(name?.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement === name).toBe(true);
+  const says = document.getElementById(
+    name?.getAttribute("aria-describedby") ?? "",
+  );
+  expect(says?.textContent).toBeTruthy();
+
+  await type(name, "Renamed");
+  expect(name?.getAttribute("aria-invalid")).toBeNull();
+  await act(async () => {
+    dialog()?.dispatchEvent(new Event("cancel", { cancelable: true }));
+  });
+  expect(field("Name", dialog())?.value).toBe("Renamed");
+  expect(dialog()?.textContent).toContain("Save what you changed");
+});
+
 test("Off survives reload, keeps overrides and allows removing an unused provider", async () => {
   const { settings, services } = await render("/settings", {
     settings: withProfile(),

@@ -241,7 +241,9 @@
   mask-image: linear-gradient(#000 40%, transparent 96%);
 }
 
+/* Over the picture, which its mask would otherwise put on top of it. */
 .home > .page-sheet {
+  position: relative;
   margin-top: -56px;
   padding-top: 0;
 }

@@ -280,6 +280,11 @@ export function SelectionToolbar({
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the selected words are what move it
   useLayoutEffect(() => measure.current(), [shown, passage, pressing, editor]);
+  // Drawn, it has a width, which decides how far right it can start.
+  const drawn = shown && !pressing && place !== null;
+  useLayoutEffect(() => {
+    if (drawn) measure.current();
+  }, [drawn]);
   // A resized sheet (a window, a split, a divider) rewraps the prose.
   useEffect(() => {
     const sheet = anchorRef.current?.parentElement;
@@ -310,7 +315,7 @@ export function SelectionToolbar({
   );
   return (
     <div className="inline-generate-anchor" ref={anchorRef}>
-      {shown && !pressing && place !== null && (
+      {drawn && (
         <div
           className="selection-toolbar"
           role="toolbar"
@@ -328,7 +333,7 @@ export function SelectionToolbar({
             const slot = writingSlot(documentWork, documentId);
             // Work under way keeps the action it was started with.
             if (!slot.pending()) updateWriting(slot, { job: "Rewrite" });
-            open("writing");
+            open("writing", "direct");
           })}
           {action("Branch", Columns2, () => open("outline", "branch"))}
           {action("Cite", BookMarked, () => open("links", "cite"))}

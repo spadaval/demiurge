@@ -930,7 +930,8 @@ export function createObjects(input: ObjectsInput) {
         const refused = await trees.rename(
           target.id,
           text,
-          over === null ? undefined : over || null,
+          // An unnamed tree keeps no title or an empty one; the store knows.
+          over || undefined,
         );
         return refused === null ? null : (changed(stored(target)) ?? refused);
       }

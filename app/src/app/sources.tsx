@@ -459,6 +459,7 @@ export function Sources({ session }: { session: DocumentSession }) {
   // The selection toolbar's Cite opens this panel and asks for it.
   const { documentWork } = useServices();
   const requested = useStore(documentWork.requested);
+  const form = useRef<HTMLFormElement>(null);
   const citeNow = useRef(openNewCitation);
   citeNow.current = openNewCitation;
   const asked =
@@ -470,6 +471,10 @@ export function Sources({ session }: { session: DocumentSession }) {
     documentWork.requested.set(null);
     // An unsaved citation is never replaced by a new one.
     if (draft === null) citeNow.current();
+    // Left in the prose, the next words typed would replace the passage.
+    requestAnimationFrame(() =>
+      form.current?.querySelector<HTMLElement>('input[name="title"]')?.focus(),
+    );
   }, [asked, documentWork, draft]);
 
   const [removed, setRemoved] = useState<Citation | null>(null);
@@ -888,6 +893,7 @@ export function Sources({ session }: { session: DocumentSession }) {
 
         {draft !== null && (
           <form
+            ref={form}
             className="tool-form"
             aria-label={draft.id === null ? "Add citation" : "Edit citation"}
             onSubmit={(event) => {

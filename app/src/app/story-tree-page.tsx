@@ -454,8 +454,11 @@ function Toolbar({
               className="button button-ghost button-small"
               aria-label="Regenerate"
               title="Regenerate: write another version now. This one is kept."
-              disabled={writing}
-              onClick={() => void trees.regenerate(tree.id, node.id)}
+              // Not `disabled`, which would drop the focus it has.
+              aria-disabled={writing || undefined}
+              onClick={() => {
+                if (!writing) void trees.regenerate(tree.id, node.id);
+              }}
             >
               <RefreshCw size={16} aria-hidden="true" />
               <span>Regenerate</span>
