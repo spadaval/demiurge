@@ -5,7 +5,7 @@ id: worldcrafter-cele
 title: Every change is recorded and any one can be undone, in one history that replaces Git
 status: open
 labels: []
-lead: null
+lead: mcp:launch:3227361d8fced228a9d007786d0efd976c6938679018995372f3e39e786c6735
 planners:
 - dfb4ff46-665c-48b4-90b6-a58dcbe4805c
 ready: null
