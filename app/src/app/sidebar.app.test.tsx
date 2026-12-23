@@ -9,7 +9,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { IDBFactory } from "fake-indexeddb";
 import { FormData as DOMFormData } from "happy-dom";
-import { okAsync } from "neverthrow";
+import { errAsync, okAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { draft } from "~/history/repository";
@@ -1042,6 +1042,94 @@ test("deleting a chapter keeps its scenes, and Undo brings back its place, its s
   expect(manuscript(view)).toEqual(before);
   expect(await chapter()).toEqual(was);
   expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("an Undo the storage refuses stays, says why and works the next time", async () => {
+  const real = createMemoryStorage();
+  let refuse = false;
+  const storage: StorageAdapter = {
+    ...real,
+    // The connection closes and opens again after a failure.
+    close: () => {},
+    batch: (writes, origin) => {
+      if (!refuse) return real.batch(writes, origin);
+      return errAsync({
+        kind: "failure",
+        operation: "save",
+        message: "disk",
+        cause: null,
+      });
+    },
+  };
+  const { services } = await renderWorld({ storage });
+  const { objects, bible } = services;
+  const run = (command: StoryCommand) =>
+    act(async () => void (await bible.execute(command))._unsafeUnwrap());
+  await run({ type: "addBook", id: "b", title: "One" });
+  await run({ type: "addChapter", id: "c", title: "Storm", bookId: "b" });
+  await run({ type: "updateChapter", id: "c", notes: "Only here" });
+  for (const id of ["Alpha", "Beta"])
+    await run({ type: "addScene", id, title: id, summary: "" });
+
+  await act(async () => {
+    await objects.remove({ kind: "chapter", id: "c" });
+    const asked = objects.question.get();
+    objects.question.set(null);
+    if (asked?.kind === "delete") asked.confirm();
+  });
+  await until(() => objects.undos.get().length === 1, "the deletion");
+  await act(
+    async () => void (await objects.step({ kind: "scene", id: "Beta" }, "up")),
+  );
+  await act(() => objects.undo());
+  refuse = true;
+  await act(() => objects.undo());
+  expect(document.querySelector(".toast")?.textContent).toContain("Not undone");
+  refuse = false;
+  await act(() => objects.undo());
+  const story = (await loadStory(storage))._unsafeUnwrap();
+  expect(story.chapters[0]?.notes).toBe("Only here");
+  expect(objects.undos.get()).toEqual([]);
+
+  // Two at once: the second waits for the first to be saved.
+  await act(async () => {
+    await services.trash.remove({ kind: "scene", id: "Alpha" }, "Alpha");
+  });
+  await run({ type: "addScene", id: "Gamma", title: "Gamma", summary: "" });
+  await act(
+    async () => void (await objects.step({ kind: "scene", id: "Gamma" }, "up")),
+  );
+  await act(() => Promise.all([objects.undo(), objects.undo()]));
+  expect(objects.undos.get()).toEqual([]);
+  expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("undoing a folder's move puts it back in its place, one move at a time", async () => {
+  const { services, storage } = await renderWorld();
+  const { objects, bible } = services;
+  for (const id of ["X", "Y", "Z"])
+    await act(async () => {
+      (
+        await bible.execute({ type: "addFolder", id, name: id, parentId: null })
+      )._unsafeUnwrap();
+    });
+  const folders = async () =>
+    (await loadStory(storage))
+      ._unsafeUnwrap()
+      .folders.filter(({ id }) => id.length === 1)
+      .map(({ id, parentId, order }) => ({ id, parentId, order }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  const before = await folders();
+  const x = { kind: "folder", id: "X" } as const;
+  await act(() => objects.file(x, "Z"));
+  await act(() => objects.undo());
+  expect(await folders()).toEqual(before);
+
+  await act(() => Promise.all([objects.file(x, "Y"), objects.file(x, "Z")]));
+  await act(() => objects.undo());
+  expect((await folders())[0]?.parentId).toBe("Y");
+  await act(() => objects.undo());
+  expect(await folders()).toEqual(before);
 });
 
 test("the change log says the writer made, moved, named and deleted each thing, and undid it", async () => {

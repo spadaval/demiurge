@@ -8,6 +8,8 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { errAsync } from "neverthrow";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ELEMENT_TO_NODE } from "slate-dom";
+import type { DocumentEditor } from "~/editor/document-editor";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
@@ -392,4 +394,98 @@ test("a removed alternative comes back with Undo, and leaving only the current v
     "the versions to go",
   );
   expect(query(".prose")?.textContent).toContain("Night fell.");
+});
+
+const typeIn = (selector: string, text: string) =>
+  act(async () => {
+    const field = query<HTMLInputElement>(selector);
+    if (!field) throw new Error(`no ${selector}`);
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+/** The editor drawn in an element. */
+const getEditor = (selector: string) => {
+  const element = query(selector);
+  const editor = element && ELEMENT_TO_NODE.get(element);
+  if (!editor) throw new Error(`no editor in ${selector}`);
+  return editor as unknown as DocumentEditor;
+};
+const LABEL = ".passages-alt-editor [aria-label='Alternative label']";
+
+test("an alternative being written outlasts Escape, the close button, another tool and its page", async () => {
+  await selectWord();
+  await click("Branch", ".selection-toolbar");
+  await until(() => query(LABEL) !== null, "the alternative");
+  expect(services.documentWork.pending()).toBe(false);
+  await typeIn(LABEL, "Colder");
+  const editor = getEditor(".passages-alt-surface");
+  await act(async () => editor.tf.insertText("waded", { at: [0, 0] }));
+  const words = () => query(".passages-alt-surface")?.textContent;
+  await until(() => words()?.includes("waded") === true, "the words");
+  const written = words();
+  const kept = () => {
+    expect(query<HTMLInputElement>(LABEL)?.value).toBe("Colder");
+    expect(words()).toBe(written);
+  };
+
+  await press(query(".prose"), { key: "Escape" });
+  await click("Outline", ".document-toolbar");
+  kept();
+  await click("Close tools");
+  await click("Outline", ".document-toolbar");
+  kept();
+  await click("Write", ".document-toolbar");
+  await click("Outline", ".document-toolbar");
+  kept();
+
+  // Its page goes: Home still lists it, and it comes back as it was.
+  await act(async () => void workspace.commands.showTab("overview"));
+  await until(() => query(".passages-alt-editor") === null, "the page to go");
+  expect(services.documentWork.pending()).toBe(true);
+  await act(async () => void workspace.commands.openDocument("doc1"));
+  await until(() => query(LABEL) !== null, "the alternative again");
+  kept();
+
+  await click("Save alternative", ".passages-alt-editor");
+  const branches = () => getPassagesController(session()).state.get().branches;
+  await until(() => branches().length === 1, "the branch");
+  expect(branches()[0]?.versions[1]?.label).toBe("Colder");
+  expect(services.documentWork.pending()).toBe(false);
+});
+
+test("a passage's versions aren't let go over an alternative still being written, and its words outlast them going elsewhere", async () => {
+  const controller = getPassagesController(session());
+  await act(async () => {
+    (await controller.branchBlocks(["p1"], { label: "First" }))._unsafeUnwrap();
+  });
+  await click("Outline", ".document-toolbar");
+  const actions = "Actions for Passage · 1 block";
+  const menu = () => query(`[aria-label="${actions}"]`);
+  await until(() => menu() !== null, "the branch");
+  await pickMenu(container, actions, "New alternative");
+  await until(() => query(LABEL) !== null, "the alternative");
+  await typeIn(LABEL, "Mine");
+
+  await pickMenu(container, actions, "Keep the current version only");
+  expect(query(".tool-confirm")).toBeNull();
+  expect(query(".tool-problem")?.textContent).toContain("Save or cancel");
+  await pickMenu(container, actions, "New alternative");
+  expect(query<HTMLInputElement>(LABEL)?.value).toBe("Mine");
+
+  const branch = controller.state.get().branches[0]?.id ?? "";
+  await act(async () => {
+    (await controller.removeBranch(branch))._unsafeUnwrap();
+  });
+  await until(() => menu() === null, "the branch to go");
+  expect(query<HTMLInputElement>(LABEL)?.value).toBe("Mine");
+  expect(query(".passages-alt-editor .tool-problem")?.textContent).toContain(
+    "gone",
+  );
+  await click("Cancel", ".passages-alt-editor");
+  await selectWord();
+  await click("Branch selection", ".passages");
+  await until(() => query(LABEL) !== null, "a new one");
 });

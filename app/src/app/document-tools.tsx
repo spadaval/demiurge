@@ -1,6 +1,7 @@
 import { BookMarked, ClipboardCheck, ListTree, PenLine, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DocumentSession } from "~/workspace/document-session";
+import { alternativeSlot } from "./alternative-work";
 import { Bookkeeping } from "./bookkeeping";
 import { useServices, useStore } from "./hooks";
 import { OnPageFrame } from "./page-frame";
@@ -60,7 +61,11 @@ export function DocumentTools({
   useEffect(() => {
     if (slipHere) setActive(null);
   }, [slipHere, setActive]);
-  const [visited, setVisited] = useState<number[]>([]);
+  // Whatever opened it, a panel stays once it has been: a form in it may be
+  // half filled in.
+  const [visited, setVisited] = useState<readonly number[]>([]);
+  if (active !== null && !visited.includes(active))
+    setVisited([...visited, active]);
   const close = () => {
     const button = bar.current?.querySelectorAll("button")[active ?? 0];
     const at = document.activeElement;
@@ -120,10 +125,7 @@ export function DocumentTools({
                 aria-controls={session ? id + i : undefined}
                 // The words selected in the prose stay the ones it works on.
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  setActive(i === active ? null : i);
-                  if (!visited.includes(i)) setVisited([...visited, i]);
-                }}
+                onClick={() => setActive(i === active ? null : i)}
               >
                 <Icon size={16} aria-hidden="true" />
                 <span className="document-tool-name">{title}</span>
@@ -150,6 +152,7 @@ export function DocumentTools({
             <Passages
               key="outline"
               session={session}
+              work={alternativeSlot(documentWork, session.documentId).state}
               branching={
                 requested?.documentId === session.documentId &&
                 requested.tool === "outline" &&
@@ -171,7 +174,7 @@ export function DocumentTools({
               className="document-tool"
               hidden={active !== i}
             >
-              {(visited.includes(i) || active === i) && tool}
+              {visited.includes(i) && tool}
             </div>
           ))}
       </aside>

@@ -104,6 +104,19 @@ export interface ObjectNotice {
   readonly error?: boolean;
 }
 
+/** Why an Undo didn't happen, and whether trying again could ever help. */
+export interface Refusal {
+  readonly text: string;
+  readonly final: boolean;
+}
+/** A story command's refusal stands; the storage's may pass. */
+const refusal = (error: StoryStoreError): Refusal => ({
+  text: describe(error),
+  final: "command" in error,
+});
+const passing = (text: string | null): Refusal | null =>
+  text === null ? null : { text, final: false };
+
 /** A change to what the world holds that can be taken back. */
 export interface Undoable {
   readonly id: string;
@@ -125,7 +138,7 @@ export interface Undoable {
   /** False once it was taken back some other way. */
   readonly still?: () => boolean;
   /** Puts it back; resolves to why it couldn't, or null. */
-  readonly undo: () => Promise<string | null>;
+  readonly undo: () => Promise<Refusal | null>;
 }
 /** More than anyone takes back by hand, so a long session doesn't pile up. */
 const KEPT_UNDOS = 50;
@@ -287,9 +300,19 @@ export function objectName(
 type Filed =
   | { readonly kind: "folder"; readonly id: string }
   | { readonly kind: "article"; readonly ref: Ref };
-const filing = (target: Filed, folderId: string | null): StoryCommand =>
+/** `order` is a folder's place among its new siblings, or else the last. */
+const filing = (
+  target: Filed,
+  folderId: string | null,
+  order?: number,
+): StoryCommand =>
   target.kind === "folder"
-    ? { type: "moveFolder", id: target.id, parentId: folderId }
+    ? {
+        type: "moveFolder",
+        id: target.id,
+        parentId: folderId,
+        ...(order === undefined ? {} : { order }),
+      }
     : { type: "fileArticle", ref: target.ref, folderId };
 /** The folder it is in, null at the top; undefined when it isn't there. */
 function filedIn(
@@ -586,8 +609,8 @@ export function createObjects(input: ObjectsInput) {
                 }),
               ),
             ).then((refused) =>
-              refused === MOVED_SINCE
-                ? "The manuscript has changed since."
+              refused?.text === MOVED_SINCE
+                ? { text: "The manuscript has changed since.", final: true }
                 : refused,
             ),
         });
@@ -604,7 +627,7 @@ export function createObjects(input: ObjectsInput) {
   const removeWith = <T>(
     command: StoryCommand,
     remember: (before: Story) => T | undefined,
-    undo: (was: T) => Promise<string | null>,
+    undo: (was: T) => Promise<Refusal | null>,
     text: string,
     target: ObjectTarget & { kind: "book" | "chapter" | "folder" },
   ) =>
@@ -637,9 +660,9 @@ export function createObjects(input: ObjectsInput) {
 
   const settled = async (
     work: ResultAsync<unknown, StoryStoreError>,
-  ): Promise<string | null> => {
+  ): Promise<Refusal | null> => {
     const result = await bible.edits.track(work);
-    if (result.isErr()) return describe(result.error);
+    if (result.isErr()) return refusal(result.error);
     await bible.refresh();
     return null;
   };
@@ -656,7 +679,7 @@ export function createObjects(input: ObjectsInput) {
             was,
           ),
         );
-        if (result.isErr()) return describe(result.error);
+        if (result.isErr()) return refusal(result.error);
         await bible.refresh();
         if (!result.value.whole)
           notice.set({
@@ -830,10 +853,12 @@ export function createObjects(input: ObjectsInput) {
         const now = story();
         return now === null || inTrash(canonicalStory(now), target);
       },
-      undo: async () => {
-        const back = await trash.restore(target);
-        return back.ok ? null : back.message;
-      },
+      // In turn, or the save of the Undo before it would have it refused.
+      undo: () =>
+        inTurn(async () => {
+          const back = await trash.restore(target);
+          return passing(back.ok ? null : back.message);
+        }),
     });
   });
 
@@ -896,7 +921,7 @@ export function createObjects(input: ObjectsInput) {
       );
       // The new name elsewhere is shown beside the one typed.
       if (refused !== null) await bible.refresh();
-      return refused;
+      return refused?.text ?? null;
     }
     const elsewhere = changed(stored(target));
     if (elsewhere !== null) return elsewhere;
@@ -979,9 +1004,17 @@ export function createObjects(input: ObjectsInput) {
       arrange({ kind: "scene", id }, (now) => placeScene(now, id, to)),
     /** Files a folder or article in a folder, or at the top for null. */
     file: (target: Filed, folderId: string | null) => {
-      const was = filedIn(story(), target);
-      return change(() => [filing(target, folderId)]).then((saved) => {
-        if (saved && was !== undefined) {
+      // Read in turn: another move of the same thing may still be saving.
+      let was: string | null | undefined;
+      let order: number | undefined;
+      return change((now) => {
+        was = filedIn(now, target);
+        if (target.kind === "folder")
+          order = now.folders.find((f) => f.id === target.id)?.order;
+        return [filing(target, folderId)];
+      }).then((saved) => {
+        const from = was;
+        if (saved && from !== undefined) {
           landed.set({ ...target });
           canUndo({
             target,
@@ -991,20 +1024,20 @@ export function createObjects(input: ObjectsInput) {
                 : name({ kind: "folder", id: folderId })
             }.`,
             brief: true,
-            // Filed somewhere else since, there is nothing here to undo.
-            still: () => {
-              const now = filedIn(story(), target);
-              return now === undefined || now === folderId;
-            },
             undo: () =>
-              inTurn(() =>
-                settled(
-                  executeStoryCommand(
-                    doing(filing(target, was).type),
-                    filing(target, was),
-                  ),
-                ),
-              ),
+              inTurn(async () => {
+                const now = filedIn(story(), target);
+                if (now !== folderId)
+                  return {
+                    text:
+                      now === undefined
+                        ? "It is no longer here."
+                        : "It was moved somewhere else since.",
+                    final: true,
+                  };
+                const back = filing(target, from, order);
+                return settled(executeStoryCommand(doing(back.type), back));
+              }),
           });
         }
         // A move shouldn't make the thing vanish into a folded folder.
@@ -1125,7 +1158,8 @@ export function createObjects(input: ObjectsInput) {
             canUndo({
               target,
               text: `Moved ${quoted(title)} to Trash.`,
-              undo: () => trees.restore(target.id),
+              undo: () =>
+                inTurn(async () => passing(await trees.restore(target.id))),
               still: () => gone(target),
             });
           return;
@@ -1156,11 +1190,26 @@ export function createObjects(input: ObjectsInput) {
         landed.set({ ...taken.target });
         return;
       }
-      // Its toast is the only way back to it, so it stays and says why.
-      if (undos.get().some((u) => u.id === taken.id && u.shown))
-        return editUndo(taken.id, { undoing: false, problem });
-      undos.set(undos.get().filter((u) => u.id !== taken.id));
-      fail(`Not undone. ${problem}`);
+      // It may be the only way back to what it holds, so it stays, in sight,
+      // and says why. One put away that can never work leaves the way free to
+      // those before it.
+      const stands = undos.get().some((u) => u.id === taken.id && u.shown);
+      if (problem.final && !stands) {
+        undos.set(undos.get().filter((u) => u.id !== taken.id));
+        fail(`Not undone. ${problem.text}`);
+        return;
+      }
+      undos.set(
+        undos
+          .get()
+          .map((u) =>
+            u.id === taken.id
+              ? { ...u, shown: true, undoing: false, problem: problem.text }
+              : u.shown
+                ? { ...u, shown: false }
+                : u,
+          ),
+      );
     },
     /** Puts its toast away. The keyboard's Undo still reaches it. */
     dismissUndo: (id: string) => editUndo(id, { shown: false }),

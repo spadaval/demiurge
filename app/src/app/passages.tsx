@@ -1,6 +1,6 @@
 /**
  * `<Passages session={session} />`: optional per-document beat outline and
- * passage alternatives (branching) in Night Edition apparatus grammar.
+ * passage alternatives (branching).
  *
  * Self-contained: requires only a `DocumentSession`, works for both scenes and
  * World Wiki articles, persists exclusively through `StorageAdapter.annotations`
@@ -46,8 +46,15 @@ import {
 import { createDocumentEditor } from "~/editor/document-editor";
 import type { DocumentSession } from "~/workspace/document-session";
 import { useReloadGuard } from "~/workspace/reload-guard";
+import { createStore, type WritableStore } from "~/workspace/store";
+import {
+  alternativeBranch,
+  type OpenAlternative,
+  openAlternative,
+} from "./alternative-work";
 import { Chevron } from "./chevron";
 import { dropIndex, useRowDrag } from "./drag";
+import { useStore } from "./hooks";
 import {
   MenuButton,
   type MenuItem,
@@ -56,7 +63,6 @@ import {
   useMenu,
 } from "./menu";
 import {
-  type AlternativeDraft,
   beatAnchoredBlocks,
   describeSelectionTarget,
   getPassagesController,
@@ -128,10 +134,13 @@ function useControllerState(controller: PassagesController): PassagesState {
  */
 export function Passages({
   session,
+  work,
   branching = false,
   onBranch,
 }: {
   readonly session: DocumentSession;
+  /** Where the alternative being written is kept; here, if nowhere else. */
+  readonly work?: WritableStore<OpenAlternative | null>;
   /** Asked for by the selection toolbar's Branch: branch what is selected. */
   readonly branching?: boolean;
   /** `branching` was taken up. */
@@ -144,11 +153,9 @@ export function Passages({
     () => new Set(),
   );
   const [editingBeatId, setEditingBeatId] = useState<string | null>(null);
-  const [editingVersion, setEditingVersion] = useState<{
-    readonly branchId: string;
-    readonly versionId: string;
-  } | null>(null);
-  const [draft, setDraft] = useState<AlternativeDraft | null>(null);
+  const [ownWork] = useState(() => createStore<OpenAlternative | null>(null));
+  const kept = work ?? ownWork;
+  const open = useStore(kept);
   const [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
     readonly text: string;
@@ -199,20 +206,38 @@ export function Passages({
     }
   };
 
+  /**
+   * Whether words not saved yet stand in the way, of anything or of what
+   * would remove `branchId`. One alternative is open at a time.
+   */
+  const writing = (branchId?: string): boolean => {
+    const now = kept.get();
+    if (
+      !now?.dirty ||
+      (branchId !== undefined && alternativeBranch(now) !== branchId)
+    )
+      return false;
+    setNotice("Save or cancel the alternative you’re writing first.");
+    return true;
+  };
+  /** Closes the open alternative of a branch that is about to go. */
+  const letGo = (branchId: string) => {
+    const now = kept.get();
+    if (now && alternativeBranch(now) === branchId) kept.set(null);
+  };
   /** Opens an alternative to write. It is made when it is saved. */
   const startDraft = async (target: RewriteTarget) => {
     setNotice(null);
-    // One at a time, and never over words not saved yet.
-    if (draft !== null) {
-      setNotice("Save or cancel the alternative you’re writing first.");
-      return;
-    }
+    if (writing()) return;
     const res = await controller.draftAlternative(target);
     if (res.isErr()) {
       setNotice(describePassageError(res.error));
       return;
     }
-    setDraft(res.value);
+    if (writing()) return;
+    kept.set(
+      openAlternative({ kind: "new", draft: res.value }, res.value.version),
+    );
   };
   const root = useRef<HTMLElement>(null);
   /** The editor that had the focus is gone: back to the tool's button. */
@@ -224,24 +249,55 @@ export function Passages({
         ?.querySelector<HTMLElement>('.document-toolbar [aria-expanded="true"]')
         ?.focus();
     });
-  const draftEditor = draft && (
+  const openBranch = open && alternativeBranch(open);
+  const itsBranch = state.branches.find((b) => b.id === openBranch);
+  const itsVersion =
+    open?.at.kind === "version"
+      ? itsBranch?.versions.find(
+          (v) => open.at.kind === "version" && v.id === open.at.versionId,
+        )
+      : undefined;
+  /** What it was for has gone. Its words stay, to be copied. */
+  const orphaned =
+    open !== null &&
+    state.status === "ready" &&
+    (open.at.kind === "version"
+      ? itsVersion === undefined
+      : openBranch !== null && itsBranch === undefined);
+  const editor = open && (
     <AlternativeEditor
-      version={draft.version}
+      key={open.at.kind === "version" ? open.at.versionId : "new"}
+      open={open}
+      problem={
+        orphaned
+          ? "The version this belongs to is gone. Copy your words, then branch the passage again."
+          : itsVersion !== undefined &&
+              JSON.stringify(itsVersion) !== JSON.stringify(open.opened)
+            ? "This reading changed in the manuscript. Copy any edits here, then reopen the version to edit the current text."
+            : null
+      }
+      onChange={(change) => {
+        const now = kept.get();
+        if (now?.opened === open.opened) kept.set({ ...now, ...change });
+      }}
       onCancel={() => {
-        setDraft(null);
+        kept.set(null);
         setNotice(null);
         settleFocus();
       }}
       onSave={async (input) => {
-        if (await runAction(() => controller.saveDraft(draft, input))) {
-          setDraft(null);
-          settleFocus();
-        }
+        const { at } = open;
+        const saved = await runAction(() =>
+          at.kind === "new"
+            ? controller.saveDraft(at.draft, input)
+            : controller.updateAlternative(at.branchId, at.versionId, input),
+        );
+        if (!saved) return;
+        if (kept.get()?.opened === open.opened) kept.set(null);
+        settleFocus();
       }}
     />
   );
-  const draftIn =
-    draft?.target.kind === "branch" ? draft.target.branchId : null;
 
   const beatNamesById = useMemo(
     () => new Map(state.beats.map((beat) => [beat.id, beat.name])),
@@ -271,7 +327,10 @@ export function Passages({
     version: BranchVersion,
     index: number,
   ) => {
-    if (editingVersion?.versionId === version.id) setEditingVersion(null);
+    if (open?.at.kind === "version" && open.at.versionId === version.id) {
+      if (writing()) return;
+      kept.set(null);
+    }
     if (
       await runAction(() => controller.deleteAlternative(branch.id, version.id))
     )
@@ -334,8 +393,20 @@ export function Passages({
           {
             label: "Edit",
             icon: Pencil,
-            run: () =>
-              setEditingVersion({ branchId: branch.id, versionId: version.id }),
+            run: () => {
+              if (writing()) return;
+              setNotice(null);
+              kept.set(
+                openAlternative(
+                  {
+                    kind: "version",
+                    branchId: branch.id,
+                    versionId: version.id,
+                  },
+                  version,
+                ),
+              );
+            },
           },
           SEPARATOR,
           {
@@ -601,9 +672,9 @@ export function Passages({
           )}
         </div>
 
-        {draftIn === null && draftEditor}
+        {(openBranch === null || orphaned) && editor}
         {branchesCount === 0
-          ? draft === null && (
+          ? open === null && (
               <p className="tool-empty">
                 No alternatives yet. Select prose to branch it.
               </p>
@@ -637,7 +708,10 @@ export function Passages({
                             label: "Keep the current version only",
                             icon: Check,
                             danger: true,
-                            run: () => setClosingBranch(branch.id),
+                            run: () => {
+                              if (!writing(branch.id))
+                                setClosingBranch(branch.id);
+                            },
                           },
                         ]}
                       />
@@ -654,8 +728,8 @@ export function Passages({
                           autoFocus
                           onClick={() => {
                             setClosingBranch(null);
-                            if (editingVersion?.branchId === branch.id)
-                              setEditingVersion(null);
+                            if (writing(branch.id)) return;
+                            letGo(branch.id);
                             void runAction(() =>
                               controller.removeBranch(branch.id),
                             );
@@ -678,8 +752,8 @@ export function Passages({
                     {branch.versions.map((version, index) => {
                       const isActive = branch.activeVersionId === version.id;
                       const isEditing =
-                        editingVersion?.branchId === branch.id &&
-                        editingVersion.versionId === version.id;
+                        open?.at.kind === "version" &&
+                        open.at.versionId === version.id;
                       return (
                         <li
                           key={version.id}
@@ -738,25 +812,7 @@ export function Passages({
                             </p>
                           )}
                           {isEditing && !version.isOriginal ? (
-                            <AlternativeEditor
-                              version={version}
-                              onCancel={() => {
-                                setEditingVersion(null);
-                                settleFocus();
-                              }}
-                              onSave={async (input) => {
-                                const ok = await runAction(() =>
-                                  controller.updateAlternative(
-                                    branch.id,
-                                    version.id,
-                                    input,
-                                  ),
-                                );
-                                if (!ok) return;
-                                setEditingVersion(null);
-                                settleFocus();
-                              }}
-                            />
+                            editor
                           ) : (
                             <div className="passages-excerpt">
                               <FormattedVersion version={version} />
@@ -766,7 +822,9 @@ export function Passages({
                       );
                     })}
                   </ul>
-                  {draftIn === branch.id && draftEditor}
+                  {open?.at.kind === "new" &&
+                    openBranch === branch.id &&
+                    editor}
                 </article>
               );
             })}
@@ -981,11 +1039,18 @@ const MARKS = [
  * touching the original version or losing any marks, links, or block types.
  */
 function AlternativeEditor({
-  version,
+  open: { opened, label, value, dirty },
+  problem,
+  onChange,
   onSave,
   onCancel,
 }: {
-  readonly version: BranchVersion;
+  readonly open: OpenAlternative;
+  /** Why it can't be saved any more. Its words are kept to be copied. */
+  readonly problem: string | null;
+  readonly onChange: (
+    change: Partial<Pick<OpenAlternative, "label" | "value" | "dirty">>,
+  ) => void;
   readonly onSave: (input: {
     readonly label: string;
     readonly blocks?: readonly TopBlock[];
@@ -993,13 +1058,9 @@ function AlternativeEditor({
   }) => Promise<void>;
   readonly onCancel: () => void;
 }) {
-  // A manuscript edit can refresh this version while its independent
-  // editor is open. Keep both texts until the writer can reconcile them.
-  const [opened] = useState(version);
-  const stale = opened !== version;
-  const [label, setLabel] = useState(opened.label);
-  const editor = useMemo(() => {
-    const initialValue: Value =
+  const [typed] = useState(value);
+  const { editor, original } = useMemo(() => {
+    const first: Value =
       "blocks" in opened
         ? (structuredClone(opened.blocks) as unknown as Value)
         : ([
@@ -1009,12 +1070,18 @@ function AlternativeEditor({
               children: structuredClone(opened.inlines),
             },
           ] as unknown as Value);
-    return createDocumentEditor(initialValue, { readOnly: false });
-  }, [opened]);
-
-  const original = useMemo(() => JSON.stringify(editor.children), [editor]);
-  useReloadGuard(() =>
-    label !== opened.label || JSON.stringify(editor.children) !== original
+    const make = (from: Value) =>
+      createDocumentEditor(from, { readOnly: false });
+    const fresh = make(first);
+    return {
+      editor: typed ? make(structuredClone(typed)) : fresh,
+      original: JSON.stringify(fresh.children),
+    };
+  }, [opened, typed]);
+  const changed = (name: string) =>
+    name !== opened.label || JSON.stringify(editor.children) !== original;
+  useReloadGuard(
+    dirty
       ? "Save or cancel the alternative in Outline before reloading."
       : null,
   );
@@ -1024,7 +1091,7 @@ function AlternativeEditor({
   };
 
   const handleSave = () => {
-    if (stale) return;
+    if (problem !== null) return;
     const validated = validateDocument(canonicalize(editor.children));
     if (validated.isErr()) return;
     if ("blocks" in opened) {
@@ -1046,7 +1113,12 @@ function AlternativeEditor({
       <input
         aria-label="Alternative label"
         value={label}
-        onChange={(event) => setLabel(event.target.value)}
+        onChange={(event) =>
+          onChange({
+            label: event.target.value,
+            dirty: changed(event.target.value),
+          })
+        }
       />
       <div className="passages-marks" role="toolbar" aria-label="Formatting">
         {MARKS.map(({ mark, label: name, icon: Icon }) => (
@@ -1064,18 +1136,22 @@ function AlternativeEditor({
         ))}
       </div>
 
-      <Plate editor={editor}>
+      <Plate
+        editor={editor}
+        onValueChange={({ value: next }) =>
+          onChange({ value: next, dirty: changed(label) })
+        }
+      >
         <PlateContent
           className="passages-alt-surface"
-          aria-label={`Edit ${version.label}`}
+          aria-label={`Edit ${opened.label}`}
           placeholder="Write this alternative…"
         />
       </Plate>
 
-      {stale && (
+      {problem !== null && (
         <p className="tool-problem" role="alert">
-          This reading changed in the manuscript. Copy any edits here, then
-          reopen the version to edit the current text.
+          {problem}
         </p>
       )}
       <div className="actions">
@@ -1083,7 +1159,7 @@ function AlternativeEditor({
           type="button"
           className="button button-primary button-small"
           onClick={handleSave}
-          disabled={stale}
+          disabled={problem !== null}
         >
           Save alternative
         </button>

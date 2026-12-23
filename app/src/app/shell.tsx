@@ -118,9 +118,9 @@ type Message =
 type SetMessage = Dispatch<SetStateAction<Message | null>>;
 
 /**
- * The workspace frame, to the Night Edition direction
+ * The workspace frame
  * (.impeccable/surfaces/writing-workspace.md) and DESIGN.md's Panes: a
- * 280px left rail beside the main area, which holds one or more panes side
+ * The sidebar beside the main area, which holds one or more panes side
  * by side. Each pane is a tab group: a tab strip, the
  * active sheet's controls and "Open to the side", the notices (in the focused
  * pane), and its page.

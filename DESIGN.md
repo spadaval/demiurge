@@ -337,6 +337,7 @@ Use these before writing a rule, and don't restyle one inside an area. If a shar
 
 - `.bare-field` is writing on the page: a title, a summary, notes. Its box shows only while it is in use, and its placeholder is its prompt.
 - `.field` is a setting: a label above, the control, and an optional `.field-hint` below.
+- `FieldProblem` goes right under a control whose value was refused, and `refused()` marks the control. Say it at the field, never at the end of the form.
 - `Segmented` picks one of a few choices that fit side by side.
 - Focus turns the border `accent`. Keep that one signal for every field.
 - **Names and titles** save on Enter or on leaving. An empty name keeps the old one, and Escape restores it. A refused name stays in its field with the reason. Use `InlineRename` for a row and `useTitleKeys` for a page.

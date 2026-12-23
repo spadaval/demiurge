@@ -130,7 +130,7 @@ interface CitationDraft {
 }
 
 /**
- * Compact Night Edition apparatus for a document sheet (scene or World Wiki
+ * Compact apparatus for a document sheet (scene or World Wiki
  * article): manual scene ↔ Wiki linking with live backlinks, prose-detected
  * link suggestions (matching article names and aliases), and passage-attached
  * citations persisted via `StorageAdapter.annotations`.
