@@ -40,3 +40,10 @@ The planner asked for the three-device property test early, because the rebase r
 ## 2026-12-23: reviewers
 
 Gemini 4 Neon ran out of quota opening worldcrafter-dpeh's round 1 and is out until about 2026-12-26 22:00. Codex is out of usage too: a GPT-6.1 Sol review never started, and five hours passed before the notice came. Sumeet said to use an Opus 5.6 reviewer for now. That is the implementers' lab, so until Gemini or Codex is back, Grok 4.6 is the only other lab and stays second reviewer on every item.
+
+## 2026-12-23: worldcrafter-dpeh merged at `c1369755`
+
+- One round. Opus 5.6 held the record and approved on two conditions, both holes in the random test. Grok 4.6 was second reviewer and found one of them first.
+- Closing the holes exposed two faults in the rule, which the implementer fixed after approval. Grok reviewed those changes alone and found nothing blocking. Decision 12 lists all four changes to the plan's rule.
+- Finding `1-lkfs.3` and Grok's remaining gap in the random run are Done when lines of worldcrafter-tpzx.
+- Runs on the merged code: 46,400 seeds and 11.8 million steps with nothing lost or misplaced, and the merge check passed. Everything is in memory on simulated devices. Storage, the app and real Cloudflare are unproven.
