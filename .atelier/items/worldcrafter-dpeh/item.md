@@ -121,3 +121,7 @@ The two checks the review asked for are in `trial.ts`, and they found two faults
 - The run in `bun run check` is now seeds 1 to 1000 at 80 steps, and takes about 5 seconds. It still misses rare faults that the long run finds, so run `bun scripts/combine-trial.ts <first seed> <seeds> <steps>` after any change to the rule.
 - The twenty earlier breaks of the rule are still each caught by a named test.
 - With master at `66e212cc` merged in, `cd app && TMPDIR=/var/tmp bun run check` passes: 5,182 tests, 0 failures.
+
+### Responses
+
+- 1-lkfs.1: fixed in efe55f3c3c29e4a9928c18414c8e40350aeaf84f
