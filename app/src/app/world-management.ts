@@ -8,6 +8,7 @@ import {
   type WorldRegistry,
   worldDatabaseName,
 } from "~/storage/world-registry";
+import { thisDevice } from "~/sync/state";
 import {
   acquireWriterLease,
   type LockRequester,
@@ -101,11 +102,15 @@ export function createWorldManagement(options: {
           records !== undefined ||
           latest.creation === "empty" ||
           latest.source === "legacy",
+        device: thisDevice,
       });
       if (opened.isErr()) return err(opened.error);
       try {
         if (records !== undefined) {
-          const restored = await opened.value.restore(records);
+          const restored = await opened.value.restore(records, undefined, {
+            who: "writer",
+            label: "importWorld",
+          });
           if (restored.isErr()) return err(restored.error);
         }
         return await registry.ready(row.id);

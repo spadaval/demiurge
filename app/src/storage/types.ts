@@ -1,4 +1,5 @@
 import type { ResultAsync } from "neverthrow";
+import type { ChangeOrigin, HistoryReader } from "./change-log";
 
 /**
  * Any value that survives a JSON round trip. Document content is stored as
@@ -296,12 +297,16 @@ export interface Snapshot extends SnapshotInfo {
  * leaving a tombstone, since the record may exist on another device. A
  * tombstoned key loads as `not_found` and is left out of every list. `save`
  * of a tombstoned key brings the record back and removes the tombstone.
+ *
+ * Each write is recorded in the change log in the same step
+ * (`StorageAdapter.history`). `origin` says who makes it and why, and is best
+ * given with `recordedAs`; a write without one is recorded as the app's.
  */
 export interface Collection<T> {
-  save(record: T): ResultAsync<void, StorageError>;
+  save(record: T, origin?: ChangeOrigin): ResultAsync<void, StorageError>;
   load(key: string): ResultAsync<T, StorageError>;
   list(): ResultAsync<T[], StorageError>;
-  delete(key: string): ResultAsync<void, StorageError>;
+  delete(key: string, origin?: ChangeOrigin): ResultAsync<void, StorageError>;
   /** Every deleted key not saved since, ascending by key. */
   listTombstones(): ResultAsync<Tombstone[], StorageError>;
 }
@@ -462,6 +467,7 @@ export interface StorageAdapter {
    */
   batch(
     writes: readonly BatchWrite[],
+    origin?: ChangeOrigin,
   ): ResultAsync<SnapshotInfo[], StorageError>;
   /**
    * Connected adapters retry the complete read/check/write operation once on
@@ -506,7 +512,14 @@ export interface StorageAdapter {
   restore(
     records: WorldRecords,
     options?: RestoreOptions,
+    origin?: ChangeOrigin,
   ): ResultAsync<void, RestoreError>;
+  /**
+   * The change log: every write above, recorded in the transaction that made
+   * it (`storage/change-log.ts`). Snapshots are history of their own and add
+   * no entry.
+   */
+  readonly history: HistoryReader;
   /** Releases the store. Later operations fail with a `StorageFailure`. */
   close(): void;
 }
