@@ -88,7 +88,8 @@ export function rebase(
     const earlier = new Map<RecordName, Held | undefined>();
     /** The same, as it was when a change deleted one: its undo goes back. */
     const deletions = new Map<string, Held | undefined>();
-    return (made: string, change: RecordChange) => {
+    const units = new Map<RecordName, Unit>();
+    const step = (made: string, change: RecordChange) => {
       const name = nameOf(change.collection, change.key);
       const before = side.get(name);
       const after = applyChange(before, change);
@@ -111,18 +112,39 @@ export function rebase(
         if (before && after === undefined) deletions.set(deletion, old);
       }
       put(side, name, after);
-      const about = unitOfConflict(change.collection, change.key);
-      if (about && after) ended.delete(name);
-      else if (about && placeOf(about, side) === null)
-        ended.set(name, readConflict(before)?.texts ?? []);
+    };
+    return ({
+      change: made,
+      records,
+    }: Pick<HistoryEntry, "change" | "records">) => {
+      const settled = records.flatMap(({ collection, key }) => {
+        const unit = unitOfConflict(collection, key);
+        const name = nameOf(collection, key);
+        return unit ? [{ unit, name, was: side.get(name) }] : [];
+      });
+      for (const change of records) step(made, change);
+      for (const { unit, name, was } of settled) {
+        units.set(name, unit);
+        if (side.has(name)) ended.delete(name);
+        else if (placeOf(unit, side) === null)
+          ended.set(name, readConflict(was)?.texts ?? []);
+      }
+      // A dismissed text that stands there again is not dismissed any more.
+      for (const [name, texts] of ended) {
+        const place = placeOf(units.get(name) as Unit, side);
+        if (place && texts.some((text) => sameText(text, place)))
+          ended.set(
+            name,
+            texts.filter((text) => !sameText(text, place)),
+          );
+      }
     };
   };
   const server = new Map(agreed);
   const local = new Map(agreed);
   const onServer = stepOn(server, deleted.server, ended.server);
   const onLocal = stepOn(local, deleted.local, ended.local);
-  for (const { change: made, records } of arrived)
-    for (const change of records) onServer(made, change);
+  for (const entry of arrived) onServer(entry);
   const memory = { ...deleted, outlived, ended };
   const contested = clustersChanged(agreed, server);
   // One made and deleted again since is as it was, but for what it said last.
@@ -135,10 +157,10 @@ export function rebase(
   const rebased = entries.map((entry, index): HistoryEntry => {
     const touched = new Set<string>();
     const records: RecordChange[] = [];
+    onLocal(entry);
     for (const change of entry.records) {
       const { collection, key } = change;
       const name = nameOf(collection, key);
-      onLocal(entry.change, change);
       const cluster = clusterOf(collection, key);
       if (contested.has(cluster)) {
         touched.add(cluster);
@@ -208,6 +230,8 @@ const undoneBy = (change: string) => /^(?:undo\/\d+\/)+(.+)$/.exec(change)?.[1];
  * state: for each entry, the records it should leave deleted. Nothing in the
  * log would tell another device that they were taken back. It would see a
  * record made anew and deleted again, and take the text for the last it said.
+ * What was listed against such an edit goes with it, or taking the listed text
+ * would look like dismissing it.
  */
 function idleEdits(
   agreed: World,
@@ -216,11 +240,18 @@ function idleEdits(
 ): Map<number, RecordName[]> {
   const idle = new Map<number, RecordName[]>();
   const local = new Map<RecordName, Held>();
+  /** The conflicts about each record that these entries wrote. */
+  const listed = new Map<RecordName, Set<RecordName>>();
   /** Since which entry each record has said something else. */
   const since = new Map<RecordName, number>();
   entries.forEach(({ change: made, records }, index) => {
     for (const change of records) {
       const name = nameOf(change.collection, change.key);
+      const unit = unitOfConflict(change.collection, change.key);
+      if (unit) {
+        const about = nameOf(unit.collection, unit.key);
+        listed.set(about, (listed.get(about) ?? new Set()).add(name));
+      }
       const was = agreed.get(name);
       if (was === undefined || server.has(name)) continue;
       const now = applyChange(local.get(name) ?? was, change);
@@ -233,7 +264,11 @@ function idleEdits(
       since.delete(name);
       if (now === undefined || from === undefined || isUndo(made)) continue;
       for (let at = from; at < index; at++)
-        idle.set(at, [...(idle.get(at) ?? []), name]);
+        idle.set(at, [
+          ...(idle.get(at) ?? []),
+          name,
+          ...(listed.get(name) ?? []),
+        ]);
     }
   });
   return idle;

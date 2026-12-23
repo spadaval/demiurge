@@ -833,7 +833,7 @@ export function mergeCluster(
     // it dismissed that text later, when it didn't stand there any more.
     const sideOf = (side: "server" | "local", world: World): Texts => {
       const last = placeOf(unit, memory[side]) ?? placeOf(unit, outlived);
-      const dismissed = ended[side].get(name) ?? [];
+      const dismissed = (gone ? ended[side].get(name) : null) ?? [];
       return {
         place:
           placeOf(unit, world) ??

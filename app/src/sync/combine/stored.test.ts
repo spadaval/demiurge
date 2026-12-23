@@ -785,7 +785,7 @@ describe.each([
       await agree(a, b, c);
       expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
     });
-    test("a text dismissed once its document was gone stays dismissed when a third keeps it", async () => {
+    test("a text dismissed once its document was gone is listed again when a third keeps it", async () => {
       const { a, b, join, agree } = await setUp(open);
       const c = await join();
       await b.save(block("b1", "B"));
@@ -800,8 +800,39 @@ describe.each([
       await a.save(block("b1", "A"));
       await a.sync();
       await agree(a, b, c);
+      // C dismissed it because the document was gone, and now it isn't.
       has(await a.says(), "A");
-      expect((await a.listed()).map(([at]) => at)).not.toContain(B1);
+      expect(await a.listed()).toContainEqual([B1, "B"]);
+    });
+    test.each([
+      "taken",
+      "standing again",
+    ])("a listed text that is %s before its document goes isn't dismissed", async (how) => {
+      const { a, b, join, agree } = await setUp(open);
+      const c = await join();
+      await a.save(block("b1", "A"));
+      await a.sync();
+      const edit = await b.save(block("b1", "B"));
+      await b.loses("before");
+      expect(await b.listed()).toEqual([[B1, "A"]]);
+      if (how === "taken") {
+        await a.save(withoutDocument);
+        await a.sync();
+        const [found] = await b.conflicts();
+        if (!found?.texts[0]) throw new Error("nothing is listed");
+        await value(settleConflict(b.storage, found, found.texts[0]));
+      } else {
+        await b.undo(edit);
+        const deletion = await b.save(withoutDocument);
+        await dismiss(b, "block:b1");
+        await b.undo(deletion);
+        await b.save(withoutDocument);
+      }
+      await b.sync();
+      await c.save(block("b1", "C"));
+      await c.save(withoutDocument);
+      await agree(c, a, b);
+      expect(await a.listed()).toContainEqual([B1, "A"]);
     });
     test("an edit and a deletion both undone leave what another device said last", async () => {
       const { a, b, join, agree } = await setUp(open);

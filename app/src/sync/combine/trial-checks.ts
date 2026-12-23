@@ -22,7 +22,6 @@ import { jsonOf } from "./loads";
 import { clusterOf, clustersChanged, placeOf } from "./merge";
 import { loadProblem } from "./trial-world";
 import {
-  applyChange,
   type Held,
   isObject,
   isTime,
@@ -99,6 +98,8 @@ interface Ended {
   readonly known: ReadonlySet<string>;
   /** What stood in place there from then on. */
   readonly place: Text | null;
+  /** Whether the record or passage it was about was already gone. */
+  readonly gone: boolean;
 }
 
 /** Texts a combination listed that its device had not listed before. */
@@ -109,6 +110,13 @@ interface Listed {
   readonly entry: string;
   /** Every entry its device had then. */
   readonly known: ReadonlySet<string>;
+}
+
+/** An entry as the server took it, and its records on either side of it. */
+interface Landed {
+  readonly entry: string;
+  readonly before: World;
+  readonly after: World;
 }
 
 // ------------------------------------------------------------------ Watching
@@ -227,6 +235,7 @@ export class Witness {
         this.ended.push({
           conflict,
           entry: nameOfEntry(entry),
+          gone: placeOf(conflict, next) === null,
           place: placeOf(conflict, new Map(held ? [[about, held]] : [])),
           known: earlier,
         });
@@ -354,7 +363,17 @@ export class Witness {
     }
     checkLog(this.first, this.states, final, log);
     checkTexts(final, this.replaced, this.authors, this.writes);
-    checkEnded(final, this.ended, this.writes, this.listed, log);
+    let world = this.states.get(this.first) as World;
+    const landed = log.map(({ entry }): Landed => {
+      const before = world;
+      world = replay(world, [entry]);
+      return {
+        entry: nameOfEntry(entry),
+        before,
+        after: world,
+      };
+    });
+    checkEnded(final, this.ended, this.writes, this.listed, landed);
   }
 }
 
@@ -369,9 +388,9 @@ function checkEnded(
   ended: readonly Ended[],
   wrote: ReadonlyMap<RecordName, readonly Wrote[]>,
   listed: readonly Listed[],
-  log: readonly { readonly entry: HistoryEntry }[],
+  landed: readonly Landed[],
 ): void {
-  for (const { conflict, entry: end, known, place } of ended) {
+  for (const { conflict, entry: end, known, place, gone } of ended) {
     const open = readConflict(final.get(conflictName(conflict)));
     const name = nameOf(conflict.collection, conflict.key);
     const says = (held: Held | undefined) =>
@@ -417,18 +436,21 @@ function checkEnded(
           !other.known.has(end) &&
           other.texts.some((one) => sameText(one, text)),
       );
+      const later = landed.filter(({ entry }) => !known.has(entry));
+      const back = later.filter(
+        ({ before, after }) =>
+          says(before.get(name)) === null && says(after.get(name)) !== null,
+      );
       // A deleted record that an edit elsewhere in it kept says again all it
       // said, which only the entry as it landed shows.
-      const kept = log.some(
-        ({ entry }) =>
-          !known.has(nameOfEntry(entry)) &&
-          entry.records.some((change) => {
-            if (nameOf(change.collection, change.key) !== name) return false;
-            const is = says(applyChange(undefined, change));
-            return change.before === null && is !== null && sameText(is, text);
-          }),
-      );
-      if (!again && !apart && !kept)
+      const kept = back.some(({ after }) => {
+        const is = says(after.get(name));
+        return is !== null && !("gone" in is) && sameText(is, text);
+      });
+      // One dismissed because the record was gone is listed again once another
+      // device keeps the record.
+      const anew = gone && back.length > 0;
+      if (!again && !apart && !kept && !anew)
         fail(`${canonicalJson(text)} of ${name} was settled, and is back`);
     }
   }
