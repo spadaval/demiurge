@@ -35,6 +35,7 @@ import {
   applyContainerCommand,
   type ContainerCommand,
   containerProblem,
+  passedMembership,
   preserveSiblingPlacement,
   sceneMembership,
   setLegacySceneChapter,
@@ -179,7 +180,11 @@ export type StoryCommand =
   | { type: "addScene"; id: string; title: string; summary: string }
   | { type: "updateScene"; id: string; title?: string; summary?: string }
   | { type: "removeScene"; id: string }
-  /** Moves the scene to `index` in the telling order. */
+  /**
+   * Moves the scene to `index` in the telling order. Without a book and
+   * chapter it stays in its own, unless it is all they hold: then it joins
+   * the scene it passed, and leaves them where they were.
+   */
   | {
       type: "moveScene";
       id: string;
@@ -1200,15 +1205,13 @@ function applyCanonicalCommand(
             "invalid_command",
             "An explicit move requires both bookId and chapterId (null clears either).",
           );
-        const membership =
+        const to =
           command.bookId === undefined
-            ? ok(scene)
-            : sceneMembership(
-                story,
-                scene,
-                command.bookId,
-                command.chapterId ?? null,
-              );
+            ? passedMembership(story, scene, index)
+            : { bookId: command.bookId, chapterId: command.chapterId ?? null };
+        const membership = to
+          ? sceneMembership(story, scene, to.bookId, to.chapterId)
+          : ok(scene);
         return membership
           .mapErr(
             (message): StoryError => ({
@@ -1331,6 +1334,8 @@ function applyCanonicalCommand(
     case "updateChapter":
     case "moveBook":
     case "moveChapter":
+    case "removeBook":
+    case "removeChapter":
       return applyContainerCommand(story, command)
         .mapErr(
           (message): StoryError => ({

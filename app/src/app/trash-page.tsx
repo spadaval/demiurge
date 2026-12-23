@@ -7,7 +7,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Trash2, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatRef } from "~/story/refs";
 import type { Story } from "~/story/story";
@@ -380,17 +380,6 @@ function TitleBlocker({
   );
 }
 
-function PlanBlocker({ sceneId }: { sceneId: string }) {
-  const { sidebar } = useServices();
-  const { planTarget } = useStore(sidebar);
-  if (planTarget?.kind !== "scene" || planTarget.id !== sceneId) return null;
-  return (
-    <p className="save-problem" role="alert">
-      Not moved. Save or cancel the scene’s plan in the sidebar first.
-    </p>
-  );
-}
-
 /**
  * The confirmation of a removal to Trash: cancellable, retried after a
  * refusal, with what blocks it settled in place. Focus stays on its button
@@ -399,17 +388,20 @@ function PlanBlocker({ sceneId }: { sceneId: string }) {
 export function TrashConfirm({
   target,
   name,
+  refused = null,
   onCancel,
   onRemoved,
 }: {
   target: TrashIdentity;
   name: string;
+  /** What already kept it from moving, when a menu tried first. */
+  refused?: RemovalProblem | null;
   onCancel(): void;
   onRemoved(): void;
 }) {
   const { trash, articles } = useServices();
   const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<RemovalProblem | null>(null);
+  const [problem, setProblem] = useState<RemovalProblem | null>(refused);
   const confirm = useRef<HTMLButtonElement>(null);
   const labelId = useId();
   useEffect(() => confirm.current?.focus(), []);
@@ -465,26 +457,19 @@ export function TrashConfirm({
       <div className="trash-confirm-actions">
         {problem?.blockers.map((blocker) => {
           const key = blockerKey(blocker);
-          switch (blocker.kind) {
-            case "summary":
-              return (
-                <SummaryBlocker
-                  key={key}
-                  subject={blocker.subject}
-                  onSettled={focusRetry}
-                />
-              );
-            case "title":
-              return (
-                <TitleBlocker
-                  key={key}
-                  draftKey={blocker.key}
-                  onSettled={focusRetry}
-                />
-              );
-            default:
-              return <PlanBlocker key={key} sceneId={target.id} />;
-          }
+          return blocker.kind === "summary" ? (
+            <SummaryBlocker
+              key={key}
+              subject={blocker.subject}
+              onSettled={focusRetry}
+            />
+          ) : (
+            <TitleBlocker
+              key={key}
+              draftKey={blocker.key}
+              onSettled={focusRetry}
+            />
+          );
         })}
         <button
           type="button"
@@ -516,63 +501,10 @@ export function TrashConfirm({
   );
 }
 
-/** Move to Trash for one identity: a quiet button, then its confirmation. */
-export function MoveToTrash({
-  target,
-  name,
-  children,
-}: {
-  target: TrashIdentity;
-  /** What the writer calls it, for the confirmation and the notice. */
-  name: string;
-  /** What it is, after "Move": "scene", "article", "draft". */
-  children?: ReactNode;
-}) {
-  const { workspace, trash } = useServices();
-  const notice = useStore(trash.notice);
-  const [step, setStep] = useState<"idle" | "confirm" | "done">("idle");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
-  useEffect(() => {
-    if (step === "idle" && refocus.current) {
-      refocus.current = false;
-      trigger.current?.focus();
-    }
-  }, [step]);
-  if (workspace.readOnly) return null;
-  if (step === "done" && notice && trashKey(notice.target) === trashKey(target))
-    return <output className="trash-moved">Moved to Trash.</output>;
-  if (step === "confirm")
-    return (
-      <TrashConfirm
-        target={target}
-        name={name}
-        onCancel={() => {
-          refocus.current = true;
-          setStep("idle");
-        }}
-        onRemoved={() => setStep("done")}
-      />
-    );
-  return (
-    <button
-      type="button"
-      className="button button-ghost button-small trash-action"
-      ref={trigger}
-      onClick={() => setStep("confirm")}
-    >
-      <Trash2 size={16} aria-hidden="true" />
-      Move {children ?? ""} to Trash
-    </button>
-  );
-}
-
 const blockerKey = (blocker: RemovalBlocker) =>
   blocker.kind === "summary"
     ? `summary:${formatRef(blocker.subject)}`
-    : blocker.kind === "title"
-      ? `title:${blocker.key}`
-      : "plan";
+    : `title:${blocker.key}`;
 
 /**
  * The last removal, under the focused pane's masthead, with Restore to

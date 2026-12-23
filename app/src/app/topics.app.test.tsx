@@ -251,7 +251,7 @@ async function raise(title: string) {
 
 /** Opens the World first-message composer from the sidebar. */
 async function startWorldTopic() {
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(
     () => text(".tab[data-active='true'] .tab-title") === "Discussions",
     "Discussions",
@@ -262,19 +262,19 @@ async function startWorldTopic() {
 test("Discussions counts raised conversations separately from retained contradictions", async () => {
   await raise("The log and the storm disagree");
   const router = await render("/topics");
-  const count = query<HTMLElement>(".rail-foot .foot-count");
-  expect(count?.textContent).toBe("· 1");
+  const count = query<HTMLElement>('.rail a[href="/talk"] .rail-count');
+  expect(count?.textContent).toBe("1");
   expect(count?.closest("a")?.getAttribute("aria-label")).toBe(
     "Discussions, 1 raised by model",
   );
   const kept = storyContradictions(fixture).length;
   expect(
-    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+    text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(kept));
   expect(queryAll(".topic-dot")).toHaveLength(1);
   await click(count);
   await until(() => router.state.location.pathname === "/talk");
-  await click(control("Settings", ".rail-foot"));
+  await click(query('.rail a[href="/settings"]'));
   await until(() => router.state.location.pathname === "/settings");
 });
 
@@ -367,7 +367,7 @@ test("new topic: write first, send, and the model's turn runs with tool calls, s
   ).toHaveLength(2);
 
   // The topic is listed on Discussions.
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(
     () => text(".topic-list").includes("Who lit the lamp on the storm night?"),
     "the topic on Discussions",
@@ -382,7 +382,7 @@ test("closing a subject tab keeps its draft in memory without saving a topic lin
   await click(query(".tab[data-active='true'] .tab-close"));
   expect(services.talk.drafts.get().size).toBe(1);
   expect((await listTopics(storage))._unsafeUnwrap()).toEqual([]);
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(() => query(".composer textarea") !== null);
   expect(query<HTMLTextAreaElement>(".composer textarea")?.value).toBe(
     "Never sent",
@@ -410,11 +410,11 @@ test("resolve and archive close a topic to turns; reopen brings the composer bac
   // A resolved topic leaves the inbox and is listed with the rest.
   const contradictions = storyContradictions(fixture).length;
   expect(services.talk.topics.get()[0]?.status).toBe("resolved");
-  expect(query(".rail-foot .foot-count")).toBeNull();
+  expect(query('.rail a[href="/talk"] .rail-count')).toBeNull();
   expect(
-    text('#sidebar-check a[href="/world?at=contradictions"] .inspect-count'),
+    text('#sidebar-plan a[href="/world?at=contradictions"] .rail-count'),
   ).toBe(String(contradictions));
-  await click(control("Discussions", ".rail-foot"));
+  await click(query('.rail a[href="/talk"]'));
   await until(() => query(".talk-page") !== null, "the discussions");
   // Out of the way, behind the filter.
   expect(query(".topic-row")).toBeNull();
@@ -446,7 +446,7 @@ test("old Inbox links reach raised discussions, and the sidebar the retained con
   expect(text(".topic-row-about")).toContain("raised by Planner");
   expect(text(".tab[data-active='true'] .tab-title")).toBe("Discussions");
   const continuity = query<HTMLAnchorElement>(
-    '#sidebar-check a[href="/world?at=contradictions"]',
+    '#sidebar-plan a[href="/world?at=contradictions"]',
   );
   expect(continuity?.textContent).toContain(
     String(storyContradictions(fixture).length),

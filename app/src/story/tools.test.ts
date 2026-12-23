@@ -116,6 +116,8 @@ describe("the registry", () => {
     setSceneViewpoint: true,
     setSceneDocument: true,
     setSceneChapter: true,
+    removeBook: true,
+    removeChapter: true,
     setSceneEvents: true,
     setScenePressures: true,
     setSceneLinks: true,

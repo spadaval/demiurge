@@ -1,4 +1,3 @@
-import { Trash2 } from "lucide-react";
 import { Plate } from "platejs/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bibleScene } from "~/layers/bible";
@@ -15,12 +14,11 @@ import { describeCommandError, describeSaveStatus } from "./environment";
 import { Sheet } from "./gloss";
 import { useServices, useStore, useWorkspace } from "./hooks";
 import { formatStoryTime } from "./manuscript";
-import { MenuButton, type MenuItem } from "./menu";
+import { MenuButton } from "./menu";
 import { useArticleOwner, useSessionName } from "./names";
 import { useObjectMenu } from "./object-menus";
 import { SceneCheckLink } from "./scene-check";
-import type { TrashIdentity } from "./trash";
-import { InTrash, TrashConfirm, useSuspended } from "./trash-page";
+import { InTrash, useSuspended } from "./trash-page";
 import { SceneWritingCount } from "./writing-count";
 
 export { HomePage } from "./world-home-page";
@@ -255,18 +253,14 @@ export function StoryTimeStamp({ active }: { active: string | null }) {
 
 /**
  * The "⋯" at the title: what can be done to the scene or the article this
- * document is, or Move to Trash for a loose draft, which has no other home
- * for it. The Scratchpad has none.
+ * document is, or to a loose draft. The Scratchpad has none.
  */
 function DocumentMenu({ documentId }: { documentId: string }) {
-  const { bible, articleDrafts, workspace, manuscript } = useServices();
+  const { bible, articleDrafts, manuscript } = useServices();
   const problem = useStore(bible.error);
   const reading = useStore(bible.state);
   const links = useStore(articleDrafts.links);
-  const documents = useStore(workspace.documents);
   const objectMenu = useObjectMenu();
-  const head = useRef<HTMLDivElement>(null);
-  const [removing, setRemoving] = useState(false);
   if (reading.kind !== "ready" || isScratchpadId(documentId)) return null;
   const story = reading.story;
   const scene = sceneOfDocument(story, documentId);
@@ -280,44 +274,17 @@ function DocumentMenu({ documentId }: { documentId: string }) {
     manuscript.pendingSceneId(documentId) === undefined &&
     !ownedDocuments(story).has(documentId);
   if (!scene && !article && !loose) return null;
-  const target: TrashIdentity = { kind: "document", id: documentId };
-  const name = documents.find((d) => d.id === documentId)?.title || "Untitled";
-  const items = (): readonly MenuItem[] =>
-    scene
-      ? objectMenu({ kind: "scene", id: scene.id }, { at: "page" })
-      : article
-        ? objectMenu({ kind: "article", ref: article.ref }, { at: "page" })
-        : [
-            {
-              label: "Move to Trash",
-              icon: Trash2,
-              danger: true,
-              run: () => setRemoving(true),
-            },
-          ];
+  const [label, target] = scene
+    ? ["Scene actions", { kind: "scene", id: scene.id } as const]
+    : article
+      ? ["Article actions", { kind: "article", ref: article.ref } as const]
+      : ["Draft actions", { kind: "draft", id: documentId } as const];
   return (
-    <div className="document-menu" ref={head}>
+    <div className="document-menu">
       <MenuButton
-        label={
-          scene
-            ? "Scene actions"
-            : article
-              ? "Article actions"
-              : "Draft actions"
-        }
-        items={items}
+        label={label}
+        items={() => objectMenu(target, { at: "page" })}
       />
-      {loose && removing && (
-        <TrashConfirm
-          target={target}
-          name={name}
-          onCancel={() => {
-            setRemoving(false);
-            head.current?.querySelector("button")?.focus();
-          }}
-          onRemoved={() => setRemoving(false)}
-        />
-      )}
     </div>
   );
 }

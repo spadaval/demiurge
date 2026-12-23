@@ -2,7 +2,6 @@ import {
   defaultParseSearch,
   Link,
   useNavigate,
-  useParams,
   useRouterState,
   useSearch,
 } from "@tanstack/react-router";
@@ -131,37 +130,27 @@ export function Shell() {
   const [message, setMessage] = useState<Message | null>(null);
   const { sidebar, appUpdate } = useServices();
   const departing = useStore(appUpdate.state).reloading;
-  const { collapsed, folderAction, planTarget } = useStore(sidebar);
+  const { collapsed } = useStore(sidebar);
   // Narrow screens only: the rail opens over the page.
-  const [railOpen, setRailOpen] = useState(false);
+  const railOpen = useStore(sidebar.drawer) === true;
+  const setRailOpen = sidebar.drawer.set;
   const narrow = useMediaQuery(DRAWER_QUERY);
-  const active = useActiveDocumentId();
   // Any navigation (a document, an inspector view or record) closes it.
   const href = useRouterState({ select: (router) => router.location.href });
   // biome-ignore lint/correctness/useExhaustiveDependencies: following a link closes the rail
-  useEffect(() => setRailOpen(false), [href]);
   useEffect(() => {
-    if (!narrow) setRailOpen(false);
-    else if (folderAction || planTarget) setRailOpen(true);
-  }, [folderAction, planTarget, narrow]);
+    if (sidebar.drawer.get()) sidebar.drawer.set(false);
+  }, [href]);
+  useEffect(() => sidebar.drawer.set(narrow ? false : null), [narrow, sidebar]);
   const { section, followSettingsLink } = useUrlSync();
   useSplitShortcut();
   /** `⌘B` and the toggles: collapse on a wide screen, the drawer on a narrow. */
   const toggleSidebar = () => {
-    if (narrow) setRailOpen((open) => !open);
+    if (narrow) setRailOpen(!railOpen);
     else sidebar.setCollapsed(!sidebar.get().collapsed);
   };
   useSidebarShortcut(toggleSidebar);
   const shown = narrow ? railOpen : !collapsed;
-  // A form mounted in a closed drawer cannot take keyboard focus until
-  // the drawer itself becomes visible. Also focus a resumed plan.
-  useEffect(() => {
-    if (shown && planTarget) {
-      document
-        .querySelector<HTMLInputElement>("#sidebar .manuscript-plan input")
-        ?.focus();
-    }
-  }, [shown, planTarget]);
   const railToggle = useRef<HTMLButtonElement>(null);
   const focusPage = useRef(false);
   const followRailLink = () => {
@@ -189,7 +178,7 @@ export function Shell() {
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [railOpen, narrow]);
+  }, [railOpen, narrow, setRailOpen]);
   return (
     <HistoryControl>
       <div
@@ -206,17 +195,20 @@ export function Shell() {
             onClick={toggleSidebar}
           />
         )}
-        <Rail
-          active={active}
-          onCollapse={toggleSidebar}
-          onNavigate={narrow ? followRailLink : undefined}
-        />
         <SettingsSectionContext value={section}>
           <Panes
             followSettingsLink={followSettingsLink}
             message={message}
             setMessage={setMessage}
-            closeDrawer={() => setRailOpen(false)}
+            closeDrawer={() => {
+              if (sidebar.drawer.get()) setRailOpen(false);
+            }}
+            rail={
+              <Rail
+                onCollapse={toggleSidebar}
+                onNavigate={narrow ? followRailLink : undefined}
+              />
+            }
             railToggle={
               <button
                 type="button"
@@ -263,9 +255,6 @@ function useSidebarShortcut(toggle: () => void) {
       document.removeEventListener("keydown", onKeyDown, { capture: true });
   }, []);
 }
-
-const useActiveDocumentId = () =>
-  useParams({ strict: false }).documentId ?? null;
 
 function SettingsSheet() {
   return <SettingsPage inView={useContext(SettingsSectionContext)} />;
@@ -388,7 +377,10 @@ function Panes({
   setMessage,
   railToggle,
   closeDrawer,
+  rail,
 }: {
+  /** Drawn in here so its rows can open to the side and open Find. */
+  rail: ReactNode;
   closeDrawer: () => void;
   followSettingsLink: (target: SettingsSection) => void;
   message: Message | null;
@@ -462,6 +454,7 @@ function Panes({
     <TabDrags value={tabDrags}>
       <BesideContext value={beside}>
         <FindControl key={workspace.worldId} closeDrawer={closeDrawer}>
+          {rail}
           <div
             className="panes"
             ref={main}

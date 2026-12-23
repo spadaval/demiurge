@@ -32,7 +32,7 @@ fields first created during the final read or version check. An unfinished,
 pending or failed title save refuses the whole file with instructions to
 reopen its page if closed, finish or retry saving, or discard the edit, and
 make a fresh explicit attempt. For a sidebar edit, reopen Manuscript if hidden,
-choose Save plan or Cancel, and wait for a submitted save to settle or retry
+press Enter to save the name or Escape to put it back, and wait for a submitted save to settle or retry
 its failure. Download never commits a title field.
 
 Drafts survive pane changes and tab closure in their existing owner stores.

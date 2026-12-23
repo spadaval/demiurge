@@ -10,6 +10,7 @@ import type { StorageAdapter } from "~/storage/types";
 import { openWorldRegistry } from "~/storage/world-registry";
 import { loadStory, saveStory } from "~/story/store";
 import { newStory } from "~/story/story";
+import { chooseMenuItem, menuLabels, openMenu, press } from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import type { Scheduler } from "~/workspace/document-session";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
@@ -221,7 +222,7 @@ async function seedScene(storage: StorageAdapter) {
 }
 
 const homeLink = (view: ParentNode) =>
-  view.querySelector('a.sidebar-home[href="/overview"]');
+  view.querySelector('.rail a[href="/overview"]');
 
 for (const path of ["/", "/overview"]) {
   test(`World home opens empty and demo worlds at ${path}, with the saved address`, async () => {
@@ -229,7 +230,7 @@ for (const path of ["/", "/overview"]) {
     expect(empty.view.querySelector(".home-title")?.textContent).toBe(
       "Untitled world",
     );
-    expect(homeLink(empty.view)?.getAttribute("data-current")).toBe("true");
+    expect(homeLink(empty.view)?.getAttribute("aria-current")).toBe("page");
     expect(
       empty.view.querySelector(".overview-tab, .tab-title")?.textContent,
     ).toBe("World home");
@@ -410,7 +411,7 @@ test("home and switcher rename publish the registry name everywhere, including t
   await type(field(f.view, "World name"), "The New Harbor");
   await save(f.view, "World name");
   await until(() => f.services.home.name.get() === "The New Harbor");
-  expect(f.view.querySelector(".world-switch")?.textContent).toContain(
+  expect(f.view.querySelector(".rail-world")?.textContent).toContain(
     "The New Harbor",
   );
   expect(f.view.querySelector(".tab-title")?.textContent).toBe(
@@ -419,19 +420,18 @@ test("home and switcher rename publish the registry name everywhere, including t
   expect(
     (await f.services.worldFile.export())._unsafeUnwrap().name,
   ).toStartWith("the-new-harbor-");
-  await act(async () => button(f.view, "The New HarborSwitch worlds").click());
+  await openMenu(f.view, "Switch worlds");
+  await until(() => menuLabels().length > 0);
+  await chooseMenuItem("Manage worlds…");
   const dialog = document.querySelector<HTMLDialogElement>(".world-dialog");
   if (!dialog) throw Error("Missing worlds dialog");
-  await until(() => !!dialog.querySelector(".world-row-actions button"));
-  await act(async () =>
-    dialog
-      .querySelector<HTMLButtonElement>(".world-row-actions button")
-      ?.click(),
-  );
-  const rename = dialog.querySelector<HTMLInputElement>(".world-inline input");
+  await until(() => !!dialog.querySelector("[data-world]"));
+  await openMenu(dialog, "Actions for The New Harbor");
+  await chooseMenuItem("Rename");
+  const rename = dialog.querySelector<HTMLInputElement>(".inline-rename");
   if (!rename) throw Error("Missing rename field");
   await type(rename, "Harbor at Dawn");
-  await act(async () => button(dialog, "Save name").click());
+  await press(rename, "Enter");
   await until(() => f.services.home.name.get() === "Harbor at Dawn");
   expect(field(f.view, "World name").value).toBe("Harbor at Dawn");
   expect(f.view.querySelector(".tab-title")?.textContent).toBe(
@@ -562,7 +562,7 @@ test("a rejected field stays visible after tab replacement and blocks departure 
     () => f.services.home.field("summary").state.get().problem !== null,
   );
   await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
-  expect(homeLink(f.view)?.hasAttribute("data-current")).toBe(false);
+  expect(homeLink(f.view)?.hasAttribute("aria-current")).toBe(false);
   await act(() => f.router.navigate({ to: "/overview" }));
   expect(field(f.view, "Summary").value).toBe("Keep my words");
   expect(f.view.querySelector(".home [role=alert]")?.textContent).toContain(
@@ -661,15 +661,15 @@ test("focused-pane home marking follows restored panes, Back and legacy inspecto
   );
   await until(() => f.workspace.tabs.get().panes.length === 2);
   await act(() => f.router.navigate({ to: "/world", search: { at: "cast" } }));
-  expect(homeLink(f.view)?.hasAttribute("data-current")).toBe(false);
+  expect(homeLink(f.view)?.hasAttribute("aria-current")).toBe(false);
   await act(async () => f.router.history.back());
   await until(
     () => f.view.querySelector('.pane[data-focused="true"] .home') !== null,
   );
-  expect(homeLink(f.view)?.getAttribute("data-current")).toBe("true");
+  expect(homeLink(f.view)?.getAttribute("aria-current")).toBe("page");
   const restored = await render({ storage: f.storage, tabs, path: "/" });
   expect(activeTab(restored.workspace.tabs.get())).toBe("sheet:overview");
-  expect(homeLink(restored.view)?.getAttribute("data-current")).toBe("true");
+  expect(homeLink(restored.view)?.getAttribute("aria-current")).toBe("page");
 });
 
 test("planned-only home and updated recent titles use current records without exposing prose", async () => {

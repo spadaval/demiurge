@@ -62,12 +62,12 @@ export function TabIcon({ tab }: { tab: string }) {
 }
 
 /** The open book and its north star. */
-export function Emblem() {
+export function Emblem({ size = 20 }: { size?: number }) {
   return (
     <svg
       className="emblem"
-      width="35"
-      height="35"
+      width={size}
+      height={size}
       viewBox="0 0 40 40"
       fill="none"
       stroke="currentColor"

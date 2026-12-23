@@ -63,7 +63,11 @@ import {
   type StoryChange,
   type StoryCommand,
 } from "./commands";
-import { containerPosition } from "./containers";
+import {
+  containerPosition,
+  type RemovedContainer,
+  restoreContainer,
+} from "./containers";
 import { CRAFT_FIELDS, TIME_FIELDS } from "./metadata";
 import {
   isScratchpadId,
@@ -864,13 +868,18 @@ function saveChanged(
   ).map(({ changes }) => executed(changes));
 }
 
-export type SceneDestination = { kind: "book" | "chapter"; id: string };
+/** Inside a book or chapter, at its end, or directly after another scene. */
+export type SceneDestination = {
+  kind: "book" | "chapter" | "after";
+  id: string;
+};
 
 /**
  * Adds a scene at the end of the telling order whose prose is `document`, a
  * new document: the scene takes the document's ID and title, and continues
  * the last scene's book and chapter. An explicit destination instead appends
- * within that current book or chapter, including its empty boundary. A book
+ * within that current book or chapter, including its empty boundary, or puts
+ * the scene directly after another, in its book and chapter. A book
  * destination creates a direct child. The document and the scene's records are
  * written in one batch, so either both are stored or neither is.
  */
@@ -894,7 +903,20 @@ export function addSceneWithDocument(
         let bookId = last?.bookId ?? null;
         let chapterId = last?.chapterId ?? null;
         let index = activeStory(story).scenes.length;
-        if (destination) {
+        if (destination?.kind === "after") {
+          const scenes = activeStory(story).scenes;
+          const at = scenes.findIndex((s) => s.id === destination.id);
+          const before = scenes[at];
+          if (!before)
+            return errAsync<StoryExecuted, StoryStoreError>({
+              kind: "invalid_command",
+              command: "addScene",
+              message: "The scene to add this after is unavailable.",
+            });
+          bookId = before.bookId ?? null;
+          chapterId = before.chapterId ?? null;
+          index = at + 1;
+        } else if (destination) {
           const container = (
             destination.kind === "book" ? story.books : story.chapters
           ).find((c) => c.id === destination.id);
@@ -958,6 +980,33 @@ export function addSceneWithDocument(
         );
       }),
     onThrow,
+  );
+}
+
+/**
+ * Undoes `removeBook` or `removeChapter`: the record comes back as it was,
+ * with what it held that hasn't been filed elsewhere. `whole` is false when
+ * its scenes have since moved apart, so it came back empty.
+ */
+export function restoreRemovedContainer(
+  storage: StorageAdapter,
+  removed: RemovedContainer,
+  now: number = Date.now(),
+) {
+  return transactStory<{ whole: boolean }, StoryStoreError>(
+    storage,
+    (story) =>
+      restoreContainer(story, removed).match(
+        ({ story, whole }) =>
+          okAsync({ story, alongside: [], value: { whole } }),
+        (message) =>
+          errAsync<never, StoryStoreError>({
+            kind: "invalid_command",
+            command: removed.kind === "book" ? "addBook" : "addChapter",
+            message,
+          }),
+      ),
+    now,
   );
 }
 

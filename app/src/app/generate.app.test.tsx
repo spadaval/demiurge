@@ -793,7 +793,7 @@ test("after the model is renamed and moved, earlier AI text still regenerates th
   await click(
     [
       ...(container?.querySelectorAll<HTMLAnchorElement>(".rail-foot a") ?? []),
-    ].find((link) => link.textContent === "Settings") ?? null,
+    ].find((link) => link.getAttribute("aria-label") === "Settings") ?? null,
   );
   await until(() => query(".settings-sheet") !== null, "the model settings");
   await click(query(".provider-list button"));

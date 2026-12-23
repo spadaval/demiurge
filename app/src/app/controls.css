@@ -464,6 +464,10 @@ summary::-webkit-details-marker {
   color: var(--ink-3);
 }
 
+.menu-blank {
+  flex: none;
+  width: 16px;
+}
 .menu-item > .menu-label {
   flex: 1;
   min-width: 0;
@@ -571,5 +575,11 @@ summary::-webkit-details-marker {
 
   .menu {
     font-size: var(--text-base);
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .menu-shortcut {
+    display: none;
   }
 }

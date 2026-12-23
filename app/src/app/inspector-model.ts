@@ -21,7 +21,7 @@ import {
 import { TOUCH_KINDS, type Touch, whatThisTouches } from "~/story/touches";
 import type { Position, TimeEvent } from "~/time/timeline";
 import { WORLD_FRAME } from "~/time/timeline";
-import { dropIndex } from "./drag";
+import { placeScene, step } from "./manuscript-moves";
 
 export const INSPECTOR_VIEWS = [
   { id: "cast", title: "Cast & motivations" },
@@ -304,13 +304,19 @@ export type SceneMove = {
 
 const sceneName = (scene: Scene) => `“${scene.title.trim() || "Untitled"}”`;
 
-const samePlace = (a: Scene, b: Scene) =>
-  a.bookId === b.bookId && a.chapterId === b.chapterId;
+/** The one command of a scene's move; null when it changes nothing. */
+const sceneMove = (
+  commands: readonly StoryCommand[] | null,
+  done: string,
+): SceneMove | null => {
+  const command = commands?.[0];
+  return command?.type === "moveScene" ? { command, done } : null;
+};
 
 /**
  * Moves a scene right before or after another, into that scene's book and
- * chapter. The membership is always said, so a move never carries a chapter
- * along with its only scene. Null when it is there already.
+ * chapter, as the sidebar does (`manuscript-moves.ts`). Null when it is there
+ * already.
  */
 export function moveSceneBeside(
   story: Story,
@@ -318,45 +324,38 @@ export function moveSceneBeside(
   target: string,
   after: boolean,
 ): SceneMove | null {
-  const from = story.scenes.findIndex((s) => s.id === id);
-  const to = story.scenes.findIndex((s) => s.id === target);
-  const scene = story.scenes[from];
-  const beside = story.scenes[to];
-  if (!scene || !beside || from === to) return null;
-  const index = dropIndex(from, to, after);
-  if (index === from && samePlace(scene, beside)) return null;
-  return {
-    command: {
-      type: "moveScene",
-      id,
-      index,
-      bookId: beside.bookId ?? null,
-      chapterId: beside.chapterId ?? null,
-    },
-    done: `Moved ${sceneName(scene)} ${after ? "after" : "before"} ${sceneName(beside)}.`,
-  };
+  const scene = story.scenes.find((s) => s.id === id);
+  const beside = story.scenes.find((s) => s.id === target);
+  if (!scene || !beside || scene === beside) return null;
+  return sceneMove(
+    placeScene(story, id, { beside: target, drop: after ? "after" : "before" }),
+    `Moved ${sceneName(scene)} ${after ? "after" : "before"} ${sceneName(beside)}.`,
+  );
 }
 
-/**
- * One step earlier or later. At the edge of its chapter a scene first joins
- * the next chapter over, where it stands, and only then passes its scenes.
- */
+/** One step earlier or later: the sidebar's Alt+↑/↓, and what it did. */
 export function stepScene(
   story: Story,
   id: string,
-  step: -1 | 1,
+  by: -1 | 1,
 ): SceneMove | null {
-  const from = story.scenes.findIndex((s) => s.id === id);
-  const scene = story.scenes[from];
-  const beside = story.scenes[from + step];
-  if (!scene || !beside) return null;
-  // Joining across the edge lands on this side of the neighbour.
-  return moveSceneBeside(
-    story,
-    id,
-    beside.id,
-    samePlace(scene, beside) ? step === 1 : step === -1,
+  const scene = story.scenes.find((s) => s.id === id);
+  if (!scene) return null;
+  const move = sceneMove(
+    step(story, { kind: "scene", id }, by === 1 ? "down" : "up"),
+    "",
   );
+  if (!move) return null;
+  const { bookId, chapterId, index } = move.command;
+  const crosses =
+    (chapterId ?? undefined) !== scene.chapterId ||
+    (bookId ?? undefined) !== scene.bookId;
+  const chapter = story.chapters.find((c) => c.id === chapterId);
+  const passed = story.scenes[index];
+  const where = crosses
+    ? `into ${chapter ? chapter.title.trim() || "an untitled chapter" : "no chapter"}`
+    : `${by === 1 ? "after" : "before"} ${passed ? sceneName(passed) : "the scenes around it"}`;
+  return { ...move, done: `Moved ${sceneName(scene)} ${where}.` };
 }
 
 export type ReaderQuestionRow = {

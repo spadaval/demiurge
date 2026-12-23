@@ -54,7 +54,6 @@ import type { DocumentWork } from "./document-work";
 import { type DraftKey, documentDraftKey } from "./draft-key";
 import { describeStorageError } from "./environment";
 import type { Generation } from "./generation";
-import type { SidebarStore } from "./sidebar";
 import type { AppTalk } from "./talk";
 import type { TitleDrafts } from "./title-drafts";
 
@@ -96,8 +95,7 @@ export type RemovalBlocker =
       readonly subject: ArticleSubject;
       readonly saving: boolean;
     }
-  | { readonly kind: "title"; readonly key: DraftKey }
-  | { readonly kind: "plan" };
+  | { readonly kind: "title"; readonly key: DraftKey };
 
 export interface RemovalProblem {
   readonly message: string;
@@ -315,7 +313,6 @@ export interface TrashInput {
   readonly titleDrafts: TitleDrafts;
   readonly generation: Generation;
   readonly talk: AppTalk;
-  readonly sidebar: SidebarStore;
 }
 
 /** A removal's hold on the editors and fields of what it removes. */
@@ -438,13 +435,6 @@ export function createTrash(input: TrashInput) {
     }
     for (const key of removalKeys(story, target))
       if (titleDrafts.of(key).hasPending()) found.push({ kind: "title", key });
-    const plan = input.sidebar.get().planTarget;
-    if (
-      target.kind === "scene" &&
-      plan?.kind === "scene" &&
-      plan.id === target.id
-    )
-      found.push({ kind: "plan" });
     return found;
   };
 
@@ -458,8 +448,6 @@ export function createTrash(input: TrashInput) {
           : "Save or discard its unfinished summary first.";
       case "title":
         return "Save or discard its edited title first.";
-      case "plan":
-        return "Save or cancel the scene's plan in the sidebar first.";
     }
   };
 

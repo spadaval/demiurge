@@ -6,14 +6,8 @@ import { ARTICLE_KINDS, flatFolders } from "./wiki-model";
 /** Default creation is one action; other kinds and explicit root stay reachable. */
 export function ArticleCreateActions({
   inside,
-  rail = false,
-  disabled = false,
-  onCreate,
 }: {
   inside?: string | undefined;
-  rail?: boolean;
-  disabled?: boolean;
-  onCreate?(): void;
 }) {
   const { articles, bible, workspace } = useServices();
   const creating = useStore(articles.creation);
@@ -28,8 +22,8 @@ export function ArticleCreateActions({
   if (workspace.readOnly) return null;
   // Disabling the focused button during a write strands keyboard users on
   // the page body if it fails. Keep the trigger focused but reject repeats.
-  const locked = disabled || creating.pending;
-  const className = rail ? "rail-action" : "button";
+  const locked = creating.pending;
+  const className = "button";
   const closeChoices = () => {
     setChoices(false);
     trigger.current?.focus();
@@ -39,7 +33,6 @@ export function ArticleCreateActions({
       <button
         type="button"
         className={className}
-        disabled={disabled}
         aria-disabled={creating.pending || undefined}
         aria-label={
           inside
@@ -48,7 +41,6 @@ export function ArticleCreateActions({
         }
         onClick={() => {
           if (locked) return;
-          onCreate?.();
           void articles.create({ inside });
         }}
       >
@@ -58,7 +50,6 @@ export function ArticleCreateActions({
         type="button"
         ref={trigger}
         className={className}
-        disabled={disabled}
         aria-disabled={creating.pending || undefined}
         aria-expanded={choices}
         onClick={() => {
@@ -95,7 +86,7 @@ export function ArticleCreateActions({
                   ? "Default folder for kind"
                   : "This folder"}
               </option>
-              <option value="top">Wiki root</option>
+              <option value="top">No folder</option>
               {state.kind === "ready" &&
                 flatFolders(wikiTree(state.story).folders).map(
                   ({ folder, path }) => (
@@ -115,7 +106,6 @@ export function ArticleCreateActions({
                 disabled={locked}
                 onClick={() => {
                   closeChoices();
-                  onCreate?.();
                   void articles.create({
                     inside,
                     kind,

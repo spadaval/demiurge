@@ -173,7 +173,7 @@ function WriterHistory({
         <div className="history-control">
           <button
             ref={trigger}
-            className="foot-row history-open"
+            className="rail-control history-open"
             type="button"
             onClick={() => {
               restoreFocus.current = true;

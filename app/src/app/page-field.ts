@@ -69,16 +69,16 @@ export type PageField = ReturnType<typeof createPageField>;
 /** The same explicit-save drafts block checkout, world departure and reload,
  * even after the sheet that owns them has closed. */
 export function pendingPageFields({
-  sidebar,
   folders,
   home,
   articles,
   manuscriptPages,
+  objects,
 }: Pick<
   AppServices,
-  "sidebar" | "folders" | "home" | "articles" | "manuscriptPages"
+  "folders" | "home" | "articles" | "manuscriptPages" | "objects"
 >) {
-  if (sidebar.get().planTarget) return "manuscript planning edits";
+  if (objects.renames.hasPending()) return "names in the sidebar";
   if (manuscriptPages.hasPending()) return "manuscript fields";
   if (articles.hasPending()) return "article fields";
   if (folders.hasPending()) return "folder fields";

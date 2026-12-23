@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import type { BackendProfile } from "~/llm/types";
 import { createMemoryStorage } from "~/storage/memory";
 import type { JsonValue, StorageAdapter } from "~/storage/types";
+import { menuLabels, nameRow, openMenu, railLines, rowMenu } from "~/test/rail";
 import { nodeRecordId, type StoryTree, treeRecordId } from "~/trees/records";
 import { loadTree, runTreeCommand, type TreeCommand } from "~/trees/store";
 import { createStorageConnection } from "~/workspace/connection";
@@ -344,7 +345,7 @@ test("a new tree is a focused box; a direction streams into a node and the box i
     ["user", "Who rings them?"],
   ]);
   // An untitled tree goes by what it was first asked for.
-  expect(app.view.querySelector(".tree-rows")?.textContent).toContain(
+  expect(app.view.querySelector("#sidebar-trees")?.textContent).toContain(
     "A drowned city.",
   );
 });
@@ -795,22 +796,17 @@ test("a tree is renamed, removed and restored from the sidebar", async () => {
   const rail = app.view.querySelector("#sidebar-trees") as Element;
   const row = () => rail.querySelector<HTMLAnchorElement>('a[href="/tree/t"]');
   expect(row()?.getAttribute("aria-current")).toBe("page");
-  await press(rail, "Edit story tree Salt");
-  await type(rail.querySelector("input"), "Bells");
-  await press(rail, "Save title");
+  await rowMenu(app.view, "Salt", "Rename");
+  await nameRow(app.view, "Bells");
   await until(() => row()?.textContent === "Bells", "the name");
   expect(page(app).querySelector("h1")?.textContent).toBe("Bells");
 
-  await press(rail, "Edit story tree Bells");
-  await press(rail, "Remove tree");
+  await rowMenu(app.view, "Bells", "Move to Trash");
   await until(() => row() === null, "the removal");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Restore story tree Bells",
-  );
   // Its page still reads, and only offers to bring it back.
   expect(reads(app)).toEqual([["Ask a", "Text a."]]);
   expect(box(app)).toBeNull();
-  await press(rail, "Restore story tree Bells");
+  await press(document.body, "Undo");
   await until(() => row() !== null && box(app) !== null, "the restore");
   expect((await stored("t")).removed).toBe(false);
 });
@@ -828,6 +824,8 @@ test("a read-only tab reads a tree and offers no change", async () => {
     ),
   ].map((b) => b.getAttribute("aria-label") ?? b.textContent);
   expect(names).toEqual([
+    // Its row's menu, which only opens it to the side.
+    "Actions for Salt",
     "Go to Ask b",
     "Previous beginning",
     "Next beginning",
@@ -837,13 +835,16 @@ test("a read-only tab reads a tree and offers no change", async () => {
   await press(page(app), "Actions for Ask a");
   expect(offered()).toEqual(["Show request"]);
   await take("Show request");
+
+  await openMenu(app.view, "Actions for Salt");
+  expect(menuLabels()).toEqual(["Open to the side"]);
   expect(page(app).querySelector("textarea")).toBeNull();
   await app.services.trees.send("t");
   await app.services.trees.retry("t", "a");
   expect(received).toHaveLength(0);
 });
 
-test("a second removed tree opens the fold the writer closed after the first", async () => {
+test("removed trees wait in Trash, each restored on its own", async () => {
   await given(node("a", null));
   (
     await runTreeCommand(storage, {
@@ -853,30 +854,27 @@ test("a second removed tree opens the fold the writer closed after the first", a
     })
   )._unsafeUnwrap();
   const app = await open("/tree/t");
-  const rail = app.view.querySelector("#sidebar-trees") as Element;
-  const fold = () => rail.querySelector<HTMLDetailsElement>(".tree-removed");
-  const remove = async (name: string) => {
-    await press(rail, `Edit story tree ${name}`);
-    await press(rail, "Remove tree");
+  for (const name of ["Salt", "Bells"]) {
+    await rowMenu(app.view, name, "Move to Trash");
     await until(
-      () => find(rail, `Restore story tree ${name}`) !== undefined,
+      () => !railLines(app.view, "Story trees").includes(name),
       "the removal",
     );
-    await until(
-      () => document.activeElement === find(rail, `Restore story tree ${name}`),
-      "the focus",
+  }
+  await act(async () =>
+    app.view.querySelector<HTMLElement>('.rail a[href="/trash"]')?.click(),
+  );
+  const removed = () =>
+    [...app.view.querySelectorAll(".trash-row .trash-title")].map(
+      (title) => title.textContent,
     );
-  };
-  await remove("Salt");
-  expect(fold()?.open).toBe(true);
-  await act(async () => {
-    const details = fold() as HTMLDetailsElement;
-    details.open = false;
-    details.dispatchEvent(new Event("toggle"));
-  });
-  expect(fold()?.open).toBe(false);
-  await remove("Bells");
-  expect(fold()?.open).toBe(true);
+  await until(() => removed().length === 2, "the Trash page");
+  await press(app.view, "Restore Salt");
+  await until(() => removed().length === 1, "the restore");
+  expect(removed()).toEqual(["Bells"]);
+  expect(railLines(app.view, "Story trees")).toEqual(["Salt"]);
+  expect((await stored("t")).removed).toBe(false);
+  expect((await stored("u")).removed).toBe(true);
 });
 
 test("leaving waits for writing and for words not sent, and closing the tab stops nothing", async () => {

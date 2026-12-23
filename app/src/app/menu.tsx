@@ -180,17 +180,21 @@ function Menu({
   onClose,
 }: Opened & { onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  /** The labels of the lists opened inside this one. */
-  const [path, setPath] = useState<readonly string[]>([]);
+  /** Which item each list inside this one was opened from: names repeat. */
+  const [path, setPath] = useState<readonly number[]>([]);
   const [place, setPlace] = useState({ x: at.x, y: at.y });
   const typed = useRef({ text: "", at: 0 });
 
   let shown = items;
+  let heading = "";
   for (const step of path) {
-    const next = shown.find((i) => i.kind === "more" && i.label === step);
+    const next = shown[step];
     shown = next?.kind === "more" ? next.items : [];
+    heading = next?.kind === "more" ? next.label : "";
   }
   const depth = path.length;
+  // Beside items with an icon, one without keeps its name in line.
+  const icons = shown.some((item) => "icon" in item && item.icon);
 
   useLayoutEffect(() => {
     void depth;
@@ -207,9 +211,11 @@ function Menu({
           ? above
           : Math.max(8, window.innerHeight - height - 8),
     });
-    menu
-      .querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled])')
-      ?.focus({ preventScroll: true });
+    const first = menu.querySelectorAll<HTMLElement>(
+      '[role^="menuitem"]:not([aria-disabled])',
+    );
+    // Inside a list, the first row is the way back.
+    (first[depth > 0 ? 1 : 0] ?? first[0])?.focus({ preventScroll: true });
   }, [at, top, depth]);
 
   useEffect(() => {
@@ -219,26 +225,31 @@ function Menu({
       onClose();
     };
     const gone = () => onClose();
+    // The row it belongs to moves away underneath it. A pane that scrolls
+    // elsewhere, as one does while its page loads, leaves it be.
+    const scrolled = (event: Event) => {
+      if (!opener || !(event.target instanceof Node)) return onClose();
+      if (event.target.contains(opener)) onClose();
+    };
     document.addEventListener("pointerdown", outside, true);
-    // The row it belongs to moves away underneath it.
-    document.addEventListener("scroll", outside, true);
+    document.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", gone);
     window.addEventListener("blur", gone);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("scroll", outside, true);
+      document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", gone);
       window.removeEventListener("blur", gone);
     };
-  }, [onClose]);
+  }, [onClose, opener]);
 
   const dismiss = () => {
     onClose();
     if (opener?.isConnected) opener.focus({ preventScroll: true });
   };
-  const choose = (item: MenuItem) => {
+  const choose = (item: MenuItem, index: number) => {
     if (!enabled(item)) return;
-    if (item.kind === "more") return setPath([...path, item.label]);
+    if (item.kind === "more") return setPath([...path, index]);
     if (item.kind === "separator" || item.kind === "heading") return;
     // Focus goes back first, so an action may move it on, as Rename does.
     dismiss();
@@ -303,7 +314,7 @@ function Menu({
       className="menu"
       role="menu"
       tabIndex={-1}
-      aria-label={path.at(-1) ?? label}
+      aria-label={heading || label}
       style={{ left: place.x, top: place.y }}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
@@ -321,7 +332,7 @@ function Menu({
             onClick={() => setPath(path.slice(0, -1))}
           >
             <ChevronLeft size={16} aria-hidden="true" />
-            <span className="menu-label">{path.at(-1)}</span>
+            <span className="menu-label">{heading}</span>
           </button>
           <div className="menu-separator" />
         </>
@@ -334,7 +345,8 @@ function Menu({
           );
         if (item.kind === "heading")
           return (
-            <div key={`heading-${item.label}`} className="menu-heading">
+            // biome-ignore lint/suspicious/noArrayIndexKey: two books can share a name, and the list never reorders while open
+            <div key={`heading-${i}`} className="menu-heading">
               {item.label}
             </div>
           );
@@ -342,7 +354,8 @@ function Menu({
         const choice = item.kind !== "more" && item.checked !== undefined;
         return (
           <button
-            key={item.label}
+            // biome-ignore lint/suspicious/noArrayIndexKey: two chapters can share a name, and the list never reorders while open
+            key={i}
             type="button"
             {...(choice
               ? { role: "menuitemradio", "aria-checked": item.checked }
@@ -356,9 +369,13 @@ function Menu({
               if (!item.disabled)
                 event.currentTarget.focus({ preventScroll: true });
             }}
-            onClick={() => choose(item)}
+            onClick={() => choose(item, i)}
           >
-            {Icon && <Icon size={16} aria-hidden="true" />}
+            {Icon ? (
+              <Icon size={16} aria-hidden="true" />
+            ) : (
+              icons && <span className="menu-blank" />
+            )}
             <span className="menu-label">{item.label}</span>
             {item.kind !== "more" && item.shortcut && (
               <span className="menu-shortcut" aria-hidden="true">
@@ -386,6 +403,7 @@ export function MenuButton({
   icon: Icon = Ellipsis,
   className = "icon-button",
   disabled = false,
+  tabIndex,
   children,
 }: {
   /** What the menu is for, read out and shown as a tooltip. */
@@ -394,6 +412,7 @@ export function MenuButton({
   icon?: Icon;
   className?: string;
   disabled?: boolean;
+  tabIndex?: number;
   /** Words beside the icon; without them it is an icon button. */
   children?: ReactNode;
 }) {
@@ -408,6 +427,7 @@ export function MenuButton({
         aria-haspopup="menu"
         aria-expanded={menu.isOpen}
         disabled={disabled}
+        tabIndex={tabIndex}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();

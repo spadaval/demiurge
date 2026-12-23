@@ -1,41 +1,66 @@
 /**
  * A name edited where it stands: Enter or leaving the field saves, Escape
- * puts it back. A refusal keeps the field open and says why.
+ * puts it back. A refusal keeps the field open and says why; only Enter or
+ * more typing tries again. Give it a
+ * `rename` when what is typed must outlast the field.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useReloadGuard } from "~/workspace/reload-guard";
+import { useStore } from "./hooks";
+import { createRename, type Rename } from "./renames";
 
 export function InlineRename({
   name,
   label,
+  placeholder,
+  rename,
   onSave,
   onClose,
 }: {
   name: string;
+  rename?: Rename;
   /** What is being named, for a screen reader: "Name of Chapter IV". */
   label: string;
+  /** What it is called while it has no name. */
+  placeholder?: string;
   /** Saves the trimmed name; resolves to a problem to show, or null. */
   onSave: (name: string) => Promise<string | null>;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(name);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [own] = useState(createRename);
+  const draft = rename ?? own;
+  const { to, saving, problem } = useStore(draft.state);
+  const text = to ?? name;
   const field = useRef<HTMLInputElement>(null);
-  // Enter saves and then the field goes, which blurs it: save only once.
-  const settled = useRef(false);
+  // Asked as the page is about to go; a save already running is waited for
+  // by whoever is asking.
+  const unfinished = useCallback(() => {
+    const now = draft.state.get();
+    const next = (now.to ?? "").trim();
+    return now.saving || next === "" || next === name
+      ? null
+      : "Finish renaming before leaving.";
+  }, [draft, name]);
+  useReloadGuard(unfinished);
   useEffect(() => {
     field.current?.focus();
     field.current?.select();
   }, []);
+  // Enter saves and then the field goes, which blurs it: by then there is
+  // nothing typed left to save.
   const save = async () => {
-    if (settled.current) return;
-    settled.current = true;
-    const next = text.trim();
-    if (next === "" || next === name) return onClose();
+    const now = draft.state.get();
+    if (now.saving) return;
+    const next = (now.to ?? "").trim();
+    if (next === "" || next === name) {
+      draft.discard();
+      return onClose();
+    }
+    draft.begin();
     const refused = await onSave(next);
-    if (refused === null) return onClose();
-    settled.current = false;
-    setProblem(refused);
-    field.current?.focus();
+    draft.settle(refused);
+    if (refused === null) onClose();
+    else field.current?.focus();
   };
   return (
     <>
@@ -45,12 +70,14 @@ export function InlineRename({
         aria-label={label}
         aria-invalid={problem !== null}
         title={problem ?? undefined}
+        placeholder={placeholder}
         value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setProblem(null);
+        readOnly={saving}
+        onChange={(event) => draft.type(event.target.value)}
+        // A refused name waits, with its reason, for Enter or new words.
+        onBlur={() => {
+          if (draft.state.get().problem === null) void save();
         }}
-        onBlur={() => void save()}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -60,7 +87,8 @@ export function InlineRename({
           }
           if (event.key === "Escape") {
             event.preventDefault();
-            settled.current = true;
+            if (draft.state.get().saving) return;
+            draft.discard();
             onClose();
           }
         }}

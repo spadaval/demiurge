@@ -26,6 +26,8 @@ import { importUrl } from "./import-mode";
 import type { LayerSource } from "./layers";
 import { createAppManuscript } from "./manuscript";
 import { createManuscriptPages } from "./manuscript-pages";
+import { createObjects } from "./objects";
+import { createRenames } from "./renames";
 import { createScratchpad } from "./scratchpad";
 import { createScratchpadProcess } from "./scratchpad-process";
 import { createSidebarStore } from "./sidebar";
@@ -139,11 +141,12 @@ export async function createAppServices(
   const sidebar = createSidebarStore(keyValue, workspace.worldId);
   const folders = createFolders(bible, workspace);
   const articles = createArticles(bible, workspace);
+  const renames = createRenames();
   const writing = createWriting({
     metadata: createWritingMetadata({
       titleDrafts,
       manuscriptPages,
-      sidebar,
+      renames,
       articles,
       folders,
     }),
@@ -153,11 +156,11 @@ export async function createAppServices(
     titleCheckpoint() {
       const scene = titleDrafts.checkpoint();
       const container = manuscriptPages.titleCheckpoint();
-      const plan = sidebar.planDrafts.checkpoint();
+      const row = renames.checkpoint();
       return (titles) =>
         titles.every(
           (title) =>
-            plan(title) &&
+            row(`${title.kind}:${title.id}`) &&
             (title.kind === "scene"
               ? scene(documentDraftKey(title.documentId))
               : container(title.kind, title.id)),
@@ -195,7 +198,6 @@ export async function createAppServices(
     titleDrafts,
     generation,
     talk,
-    sidebar,
   });
   documentWork.setBlocked((id) =>
     trash.suspended.get().has(documentDraftKey(id)),
@@ -293,6 +295,18 @@ export async function createAppServices(
     articleDrafts,
     scratchpad,
     trash,
+    objects: createObjects({
+      bible,
+      workspace,
+      manuscript,
+      manuscriptPages,
+      folders,
+      trash,
+      trees,
+      talk,
+      sidebar,
+      renames,
+    }),
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

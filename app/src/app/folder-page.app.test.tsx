@@ -7,6 +7,13 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { executeStoryCommand, loadStory } from "~/story/store";
+import {
+  chooseMenuItem,
+  foldRow,
+  menuLabels,
+  openMenu,
+  railRow,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -168,15 +175,6 @@ async function type(
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function choose(input: HTMLSelectElement, value: string) {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLSelectElement.prototype,
-      "value",
-    )?.set?.call(input, value);
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-}
 const page = () =>
   view.querySelector<HTMLElement>('[aria-label="Wiki folder"]') ?? view;
 /** Opens the menu a page's control names, and picks from it. */
@@ -217,11 +215,10 @@ test("a folder's direct contents use tree order, authored summaries and complete
   expect(page().textContent).toContain("A harbor in the rain");
   expect(page().textContent).not.toContain("PRIVATE NOTES");
   expect(page().textContent).not.toContain("Removed person");
-  const disclosure = control<HTMLButtonElement>(view, "Show contents of Maps");
   const route = f.router.state.location.href;
-  await act(async () => disclosure.click());
+  await foldRow(view, "Maps");
   expect(f.router.state.location.href).toBe(route);
-  expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+  expect(railRow(view, "Maps").getAttribute("aria-expanded")).toBe("false");
   await act(async () => children[0]?.click());
   expect(f.router.state.location.search).toEqual({ id: "lost:maps" });
   expect(activeTab(f.workspace.tabs.get())).toBe(folderTab("lost:maps"));
@@ -401,14 +398,14 @@ test("nested defaults inherit, clear and keep article creation at the chosen des
   await until(() => !f.services.folders.hasPending());
   // Saved, so nothing about it stays on the page.
   expect(page().querySelector("select")).toBeNull();
-  await pick("New in Maps", "New article");
+  await pick("New in Maps", "New object");
   expect(control<HTMLInputElement>(view, "Title").value).toBe(
     "Untitled object",
   );
   await act(() => f.router.navigate(tabRoute(folderTab("lost:maps"))));
   await chosen("Chosen by the folder above");
   await until(() => !f.services.folders.hasPending());
-  await pick("New in Maps", "New article");
+  await pick("New in Maps", "New place");
   const title = control<HTMLInputElement>(view, "Title");
   await type(title, "Coast");
   await act(async () =>
@@ -432,29 +429,32 @@ test("create a child folder directly, focus its title, then preserve destination
     .folders.find((f) => f.name === "Untitled folder");
   expect(child?.parentId).toBe(ID);
   expect(document.activeElement).toBe(control(page(), "Folder name"));
-  expect(
-    view.querySelector('.wiki-form [aria-label="Folder name"]'),
-  ).toBeNull();
+  expect(view.querySelector(".rail .inline-rename")).toBeNull();
   await type(control(page(), "Folder name"), "A new folder");
   await save("Folder name");
-  await act(async () =>
-    f.services.sidebar.requestFolderAction(child?.id ?? "", "move"),
+  await openMenu(page(), "Actions for A new folder");
+  await chooseMenuItem("Move to folder");
+  // It can't go inside itself.
+  expect(menuLabels()).not.toContain("A new folder");
+  // The other top-level Maps: names repeat, and the last is not the parent.
+  const places = [...document.querySelectorAll<HTMLElement>(".menu-item")];
+  expect(menuLabels()).toEqual([
+    "Move to folder",
+    "Maps",
+    "Maps / Maps",
+    "Maps",
+    "No folder",
+  ]);
+  await act(async () => places[3]?.click());
+  await until(
+    () => railRow(view, "A new folder").getAttribute("aria-level") === "2",
   );
-  const picker = control<HTMLSelectElement>(view, "Move A new folder to");
-  expect([...picker.options].map((o) => o.value)).not.toContain(
-    `folder:${child?.id}`,
-  );
-  await choose(picker, "folder:other");
-  await act(async () =>
-    button(view.querySelector(".wiki-form") ?? view, "Move").click(),
-  );
+  expect(
+    (await loadStory(f.storage))
+      ._unsafeUnwrap()
+      .folders.find((folder) => folder.id === child?.id)?.parentId,
+  ).toBe("other");
   expect(f.router.state.location.search).toEqual({ id: child?.id });
-  await act(async () =>
-    f.services.sidebar.requestFolderAction(child?.id ?? "", "reveal"),
-  );
-  expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
-    `folder:${child?.id}`,
-  );
   await type(control(page(), "Description"), "Unfinished before removal");
   await act(async () =>
     (
@@ -772,32 +772,34 @@ test("a modifier-click preserves a folder ID that looks like a JSON value", asyn
   expect(f.router.state.location.search).toEqual({ id: "true" });
 });
 
-test("local deletion waits for the folder draft and Cancel focuses its Wiki row", async () => {
+test("deletion waits for the folder's draft, and Cancel gives focus back to its menu", async () => {
   const f = await render();
   await type(control(page(), "Description"), "Keep my draft");
-  await act(async () => f.services.sidebar.requestFolderAction(ID, "delete"));
-  const confirm = control<HTMLButtonElement>(view, "Yes, delete folder Maps");
-  await act(async () => confirm.click());
-  expect(view.textContent).toContain("unfinished fields before deleting");
+  const askToDelete = async () => {
+    await openMenu(page(), "Actions for Maps");
+    await chooseMenuItem("Delete folder…");
+  };
+  await askToDelete();
+  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector(".toast")?.textContent).toContain(
+    "unfinished fields of “Maps” before deleting",
+  );
   expect(control<HTMLTextAreaElement>(page(), "Description").value).toBe(
     "Keep my draft",
   );
-  expect(
+  const kept = async () =>
     (await loadStory(f.storage))
       ._unsafeUnwrap()
-      .folders.some((f) => f.id === ID),
-  ).toBe(true);
-  await act(async () => {
-    confirm.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  });
-  expect(document.activeElement?.getAttribute("data-wiki-key")).toBe(
-    `folder:${ID}`,
+      .folders.some((f) => f.id === ID);
+  expect(await kept()).toBe(true);
+  await act(async () => button(page(), "Discard description").click());
+  await askToDelete();
+  const dialog = document.querySelector<HTMLElement>("dialog.question");
+  if (!dialog) throw Error("No question");
+  await act(async () => button(dialog, "Cancel").click());
+  expect(await kept()).toBe(true);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Actions for Maps",
   );
 });
 

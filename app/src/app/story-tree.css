@@ -423,37 +423,6 @@
   color: var(--ink-3);
 }
 
-/* ── Sidebar ──────────────────────────────────────────────────────────── */
-/* For story-tree-sidebar.tsx: the sidebar's own styles replace this block. */
-
-.tree-rows a > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tree-removed {
-  padding: 0 16px;
-  font-size: var(--text-sm);
-  color: var(--ink-3);
-}
-
-.tree-removed ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tree-removed li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: var(--control);
-  overflow-wrap: anywhere;
-}
-
 /* ── Touch and narrow panes ───────────────────────────────────────────── */
 
 @container pane (max-width: 540px) {

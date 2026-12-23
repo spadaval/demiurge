@@ -7,6 +7,19 @@ import { createMemoryStorage } from "~/storage/memory";
 import type { StorageAdapter } from "~/storage/types";
 import type { StoryCommand } from "~/story/commands";
 import { executeStoryCommand, loadStory, saveStory } from "~/story/store";
+import {
+  chooseMenuItem,
+  clickRow,
+  foldRow,
+  menuLabels,
+  nameRow,
+  openMenu,
+  press as pressKey,
+  railLines,
+  railRow,
+  railRows,
+  rowMenu,
+} from "~/test/rail";
 import { createStorageConnection } from "~/workspace/connection";
 import { activeTab, type KeyValueStore } from "~/workspace/tabs";
 import { createWorkspace } from "~/workspace/workspace";
@@ -186,15 +199,6 @@ async function type(
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function choose(input: HTMLSelectElement, value: string) {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      HTMLSelectElement.prototype,
-      "value",
-    )?.set?.call(input, value);
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-}
 const page = () => view.querySelector<HTMLElement>(".manuscript-page") ?? view;
 /** Opens the menu a page's control names, and picks from it. */
 async function pick(control: string, item: string) {
@@ -233,22 +237,24 @@ test("book pages use active manuscript order and numbering, including direct and
   expect(text.indexOf("Direct")).toBeLessThan(text.indexOf("Empty"));
   expect(view.querySelector(".tab .lucide-book-open")).not.toBeNull();
   const before = f.router.state.location.href;
-  const folds = [
-    ...view.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Show contents of Same"]',
-    ),
-  ];
-  await act(async () => folds[1]?.click());
+  // Three chapters share a name, and fold apart.
+  const same = () =>
+    railRows(view).filter((row) => row.getAttribute("aria-label") === "Same");
+  await act(async () =>
+    same()[1]?.querySelector<HTMLElement>(".rail-fold")?.click(),
+  );
   expect(f.router.state.location.href).toBe(before);
-  expect(folds.map((b) => b.getAttribute("aria-expanded"))).toEqual([
+  expect(same().map((row) => row.getAttribute("aria-expanded"))).toEqual([
     "true",
     "false",
     "true",
   ]);
-  const repeated = [
-    ...view.querySelectorAll<HTMLAnchorElement>(".container-title"),
-  ];
-  await act(async () => repeated[1]?.click());
+  await act(async () =>
+    railRows(view)
+      .find((row) => row.dataset.row === `chapter:${CHAPTER}`)
+      ?.querySelector("a")
+      ?.click(),
+  );
   expect(activeTab(f.workspace.tabs.get())).toBe(
     containerTab("chapter", CHAPTER),
   );
@@ -409,125 +415,131 @@ test("invalid, failed and pending field saves retain newer input after the last 
   expect(pendingPageFields(f.services)).toBeNull();
 });
 
-test("saving placement keeps a newer page title, and an explicit plan rename still works", async () => {
+test("moving and renaming from the page's own menu touch nothing else of the book", async () => {
   const f = await render();
-  const edit = async () => {
-    await act(async () =>
-      f.services.sidebar.requestPlan({ kind: "book", id: ID }),
-    );
-    const form = view.querySelector<HTMLElement>(".manuscript-plan");
-    if (!form) throw Error("Missing placement form");
-    return form;
-  };
-  const name = async () =>
-    (await loadStory(f.storage))._unsafeUnwrap().books.find((b) => b.id === ID)
-      ?.title;
-  const placement = await edit();
+  const book = async () =>
+    (await loadStory(f.storage))._unsafeUnwrap().books.find((b) => b.id === ID);
+  await type(control(page(), "Notes"), "Unfinished notes");
   await type(control(page(), "Book title"), "Keeper");
   await save("Book title");
-  expect(await name()).toBe("Keeper");
-  await act(async () => button(placement, "Save plan").click());
-  expect(await name()).toBe("Keeper");
-
-  const rename = await edit();
-  await type(control(rename, "Title"), "Harbour");
-  await act(async () => button(rename, "Save plan").click());
-  expect(await name()).toBe("Harbour");
+  expect((await book())?.title).toBe("Keeper");
+  await pressKey(railRow(view, "Keeper"), "F2");
+  await nameRow(view, "Harbour");
+  await until(
+    () => control<HTMLInputElement>(page(), "Book title").value === "Harbour",
+  );
+  expect((await book())?.title).toBe("Harbour");
+  expect(control<HTMLTextAreaElement>(page(), "Notes").value).toBe(
+    "Unfinished notes",
+  );
+  // A book with something unfinished on its page isn't deleted under it.
+  await openMenu(page(), "Actions for Harbour");
+  await chooseMenuItem("Delete book…");
+  expect(document.querySelector("dialog.question")).toBeNull();
+  expect(document.querySelector(".toast")?.textContent).toContain(
+    "Save or discard the unfinished fields of “Harbour”",
+  );
+  expect(await book()).toBeDefined();
 });
 
-test("a competing rename keeps both versions available until the writer chooses", async () => {
+test("leaving a sidebar name for the page saves it, and the title saved on the page then replaces it", async () => {
   const f = await render();
-  await act(async () =>
-    f.services.sidebar.requestPlan({ kind: "book", id: ID }),
-  );
-  const form = view.querySelector<HTMLElement>(".manuscript-plan");
-  if (!form) throw Error("Missing placement form");
-  await type(control(form, "Title"), "New plan title");
-  await type(control(page(), "Book title"), "New page title");
+  const title = async () =>
+    (await loadStory(f.storage))._unsafeUnwrap().books[0]?.title;
+  await pressKey(railRow(view, "Same"), "F2");
+  const field = view.querySelector<HTMLInputElement>(".rail .inline-rename");
+  if (!field) throw Error("No field");
+  await type(field, "Sidebar title");
+  const input = control<HTMLInputElement>(page(), "Book title");
+  await act(async () => input.focus());
+  await until(() => railLines(view)[0] === "Sidebar title");
+  expect(await title()).toBe("Sidebar title");
+  await type(input, "Page title");
   await save("Book title");
-  await act(async () => button(form, "Save plan").click());
-  expect(form.querySelector('[role="alert"]')?.textContent).toContain("title");
-  expect(control<HTMLInputElement>(form, "Title").value).toBe("New plan title");
-  expect((await loadStory(f.storage))._unsafeUnwrap().books[0]?.title).toBe(
-    "New page title",
-  );
-  await type(control(form, "Title"), "Reconciled title");
-  await act(async () => button(form, "Save plan").click());
-  expect((await loadStory(f.storage))._unsafeUnwrap().books[0]?.title).toBe(
-    "Reconciled title",
-  );
+  expect(await title()).toBe("Page title");
+  expect(railLines(view)[0]).toBe("Page title");
 });
 
-test("an unfinished placement survives closing its page and blocks checkout until cancellation", async () => {
+test("a half-typed sidebar name survives its page closing and blocks checkout until it is let go", async () => {
   const f = await render();
-  await act(async () =>
-    f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID }),
-  );
-  const form = view.querySelector<HTMLElement>(".manuscript-plan");
-  if (!form) throw Error("Missing plan");
-  await type(control(form, "Title"), "Keep this plan");
+  await pressKey(railRow(view, "Same"), "F2");
+  const field = () =>
+    view.querySelector<HTMLInputElement>(".rail .inline-rename");
+  const input = field();
+  if (!input) throw Error("No field");
+  // Only open, it holds nothing back.
+  expect(preventSwitch(f.services)).toBeNull();
+  await type(input, "Keep this name");
   await act(async () => f.router.navigate({ to: "/overview" }));
-  expect(preventSwitch(f.services)).toContain("manuscript planning edits");
-  expect(pendingPageFields(f.services)).toBe("manuscript planning edits");
-  await act(async () => button(form, "Cancel").click());
+  expect(field()?.value).toBe("Keep this name");
+  expect(preventSwitch(f.services)).toContain("names in the sidebar");
+  expect(pendingPageFields(f.services)).toBe("names in the sidebar");
+  await pressKey(field() as HTMLInputElement, "Escape");
   expect(preventSwitch(f.services)).toBeNull();
   expect(pendingPageFields(f.services)).toBeNull();
-});
 
-test("plan three empty chapters from a book, move one and start one existing scene exactly once", async () => {
-  const f = await render({ seed: false });
+  // Nor does a name whose book has gone, with no row left to settle it on.
+  await pressKey(railRow(view, "Same"), "F2");
+  await type(field() as HTMLInputElement, "Too late");
+  const story = (await loadStory(f.storage))._unsafeUnwrap();
   await act(async () => {
-    (
-      await f.services.bible.execute({ type: "addBook", id: ID, title: "Book" })
-    )._unsafeUnwrap();
+    (await saveStory(f.storage, { ...story, books: [] }))._unsafeUnwrap();
     await f.services.bible.refresh();
   });
+  expect(field()).toBeNull();
+  expect(preventSwitch(f.services)).toBeNull();
+});
+
+test("a new chapter opens to be named, moves from its page, and a planned scene there starts exactly once", async () => {
+  const f = await render({ seed: false });
+  const run = async (command: StoryCommand) =>
+    act(async () => {
+      (await f.services.bible.execute(command))._unsafeUnwrap();
+      await f.services.bible.refresh();
+    });
+  const stored = async () => (await loadStory(f.storage))._unsafeUnwrap();
+  await run({ type: "addBook", id: ID, title: "Book" });
   for (const title of ["One", "Two", "Three"]) {
     await act(async () =>
-      f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID }),
+      f.router.navigate({ to: "/book", search: { id: ID } }),
     );
-    const form = view.querySelector<HTMLElement>(".manuscript-plan");
-    if (!form) throw Error("No plan form");
-    expect(control<HTMLSelectElement>(form, "Book").value).toBe(ID);
-    await type(control(form, "Title"), title);
-    await act(async () => button(form, "Save plan").click());
+    await openMenu(page(), "New in Book");
+    await chooseMenuItem("New chapter");
+    await until(() => page().getAttribute("aria-label") === "Chapter page");
+    await type(control(page(), "Chapter title"), title);
+    await save("Chapter title");
   }
-  let story = (await loadStory(f.storage))._unsafeUnwrap();
-  expect(story.chapters).toHaveLength(3);
+  let story = await stored();
+  expect(railLines(view, "Manuscript")).toEqual([
+    "Book",
+    "  One",
+    "  Two",
+    "  Three",
+  ]);
+  expect(story.chapters.map((c) => [c.title, c.bookId]).sort()).toEqual([
+    ["One", ID],
+    ["Three", ID],
+    ["Two", ID],
+  ]);
   expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(0);
   const three = story.chapters.find((c) => c.title === "Three");
-  const two = story.chapters.find((c) => c.title === "Two");
-  if (!three || !two) throw Error("Missing chapters");
-  await act(async () =>
-    f.router.navigate({ to: "/chapter", search: { id: three.id } }),
-  );
-  await act(async () =>
-    f.services.sidebar.requestPlan({ kind: "chapter", id: three.id }),
-  );
-  const form = view.querySelector<HTMLElement>(".manuscript-plan");
-  if (!form) throw Error("No move form");
-  await choose(control(form, "Place"), `c:${two.id}`);
-  await act(async () => button(form, "Save plan").click());
-  await act(async () =>
-    f.services.sidebar.requestPlan({
-      kind: "scene",
-      bookId: ID,
-      chapterId: three.id,
-    }),
-  );
-  const sceneForm = view.querySelector<HTMLElement>(".manuscript-plan");
-  if (!sceneForm) throw Error("No scene form");
-  expect(control<HTMLSelectElement>(sceneForm, "Chapter").value).toBe(three.id);
-  await type(control(sceneForm, "Title"), "Middle plan");
-  await act(async () => button(sceneForm, "Save plan").click());
-  story = (await loadStory(f.storage))._unsafeUnwrap();
-  const sceneId = story.scenes[0]?.id;
-  expect(sceneId).toBeDefined();
-  expect(page().textContent).toContain("2.1Middle plan");
+  if (!three) throw Error("Missing chapter");
+  await openMenu(page(), "Actions for Three");
+  await chooseMenuItem("Move up");
+  await until(() => railLines(view, "Manuscript")[2] === "  Three");
+  await run({ type: "addScene", id: "middle", title: "Middle", summary: "" });
+  await run({
+    type: "moveScene",
+    id: "middle",
+    index: 0,
+    bookId: ID,
+    chapterId: three.id,
+  });
+  expect(page().textContent).toContain("2.1Middle");
   await act(async () => button(page(), "Start writing").click());
-  story = (await loadStory(f.storage))._unsafeUnwrap();
+  story = await stored();
   const documentId = story.scenes[0]?.documentId;
-  expect(story.scenes[0]?.id).toBe(sceneId);
+  expect(story.scenes.map((s) => s.id)).toEqual(["middle"]);
   expect(documentId).toBeDefined();
   expect((await f.storage.documents.list())._unsafeUnwrap()).toHaveLength(1);
   await act(async () =>
@@ -545,26 +557,28 @@ test("plan three empty chapters from a book, move one and start one existing sce
     seed: false,
     path: `/chapter?id=${encodeURIComponent(three.id)}`,
   });
-  expect(page().textContent).toContain("2.1Middle plan");
-  expect(
-    (await loadStory(f.storage))._unsafeUnwrap().scenes[0]?.documentId,
-  ).toBe(documentId);
+  expect(page().textContent).toContain("2.1Middle");
+  expect((await stored()).scenes[0]?.documentId).toBe(documentId);
 });
 
 test("missing containers and missing parents remain useful, and readers cannot write", async () => {
   const f = await render({ readOnly: true });
   expect(control<HTMLInputElement>(page(), "Book title").readOnly).toBe(true);
   expect(page().textContent).not.toContain("Start writing");
-  expect(page().querySelector(".section-title button")).toBeNull();
+  expect(page().textContent).not.toContain("New scene");
+  // All a reader can do with a book is take a copy.
+  await openMenu(page(), "Actions for");
+  expect(menuLabels()).toEqual(["Download manuscript…"]);
+  await pressKey(document.activeElement ?? view, "Escape");
   expect(page().textContent).not.toContain("SECRET");
   await f.services.manuscriptPages.save("book", ID, "title");
   await act(async () =>
     f.router.navigate({ to: "/chapter", search: { id: "missing" } }),
   );
   expect(view.textContent).toContain("This chapter is unavailable");
-  expect(view.querySelector(".tab-title")?.textContent).toContain(
-    "Missing chapter",
-  );
+  expect(
+    view.querySelector(".tab[data-active='true'] .tab-title")?.textContent,
+  ).toContain("Missing chapter");
   expect(
     f.workspace.session(containerTab("chapter", "missing")),
   ).toBeUndefined();
@@ -587,7 +601,7 @@ test("missing containers and missing parents remain useful, and readers cannot w
   expect(page().textContent).toContain("This chapter’s book is missing");
 });
 
-test("placement shows a missing parent and allows a direct move to No book", async () => {
+test("a chapter whose book is gone can be moved out of every book", async () => {
   const f = await render({ path: "/chapter?id=empty" });
   const original = (await loadStory(f.storage))._unsafeUnwrap();
   (
@@ -599,18 +613,10 @@ test("placement shows a missing parent and allows a direct move to No book", asy
     })
   )._unsafeUnwrap();
   await act(async () => f.services.bible.refresh());
-  await act(async () =>
-    f.services.sidebar.requestPlan({ kind: "chapter", id: "empty" }),
-  );
-  const form = view.querySelector<HTMLElement>(".manuscript-plan");
-  if (!form) throw Error("Missing form");
-  const book = control<HTMLSelectElement>(form, "Book");
-  expect(book.value).toBe("lost");
-  expect(book.selectedOptions[0]?.textContent).toBe("Unavailable book");
-  await choose(book, "");
-  await choose(control(form, "Place"), "end");
-  await act(async () => button(form, "Save plan").click());
-  expect(view.querySelector(".manuscript-plan")).toBeNull();
+  await openMenu(page(), "Actions for Empty");
+  await chooseMenuItem("Move to book");
+  expect(menuLabels()).toContain("Outside every book");
+  await chooseMenuItem("Outside every book");
   const story = (await loadStory(f.storage))._unsafeUnwrap();
   expect(story.chapters.find((c) => c.id === "empty")?.bookId).toBeUndefined();
   expect(story.scenes).toEqual(original.scenes);
@@ -672,42 +678,6 @@ test("the first failed story read offers a retry on the unavailable sheet", asyn
   fail = false;
   await act(async () => button(sheet, "Try again").click());
   await until(() => !!page().querySelector('[aria-label="book contents"]'));
-});
-
-test("desktop plans return focus to the page and resume the same draft after collapsing", async () => {
-  const { happyDOM } = window as unknown as {
-    happyDOM: { setViewport(size: { width: number; height: number }): void };
-  };
-  happyDOM.setViewport({ width: 1400, height: 900 });
-  const f = await render();
-  const trigger = control<HTMLButtonElement>(page(), "New in Same");
-  const plan = () =>
-    act(async () => {
-      trigger.focus();
-      f.services.sidebar.requestPlan({ kind: "chapter", bookId: ID });
-    });
-  await plan();
-  expect(view.querySelector(".workspace")?.hasAttribute("data-rail-open")).toBe(
-    false,
-  );
-  const title = view.querySelector<HTMLInputElement>(".manuscript-plan input");
-  if (!title) throw Error("Missing plan");
-  await type(title, "Keep me");
-  await act(async () => f.services.sidebar.setCollapsed(true));
-  await plan();
-  expect(f.services.sidebar.get().collapsed).toBe(false);
-  expect(document.activeElement).toBe(title);
-  expect(title.value).toBe("Keep me");
-  await act(async () =>
-    title.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      }),
-    ),
-  );
-  expect(document.activeElement).toBe(trigger);
 });
 
 test("conflicting assignments keep manuscript reading order visible on the page", async () => {
@@ -800,73 +770,36 @@ test("unavailable containers keep closed-tab drafts recoverable until explicit d
 });
 
 for (const width of [320, 860]) {
-  test(`book and chapter links close the drawer while disclosure and planning retain it at ${width}px`, async () => {
+  test(`book and chapter links close the drawer while folding and naming keep it open at ${width}px`, async () => {
     const { happyDOM } = window as unknown as {
       happyDOM: { setViewport(size: { width: number; height: number }): void };
     };
     happyDOM.setViewport({ width, height: 900 });
     try {
       const f = await render();
-      const plan = (kind: "chapter" | "scene") =>
-        act(async () => {
-          control(page(), "New in Same").focus();
-          f.services.sidebar.requestPlan({ kind, bookId: ID });
-        });
-      await plan("chapter");
-      const form = view.querySelector<HTMLElement>(".manuscript-plan");
-      if (!form) throw Error("Missing form");
-      expect(
-        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
-      ).toBe(true);
-      await type(control(form, "Title"), "Keep this pending plan");
-      expect(document.activeElement).toBe(control(form, "Title"));
-      const close = view.querySelector<HTMLButtonElement>(".drawer-shade");
-      if (!close) throw Error("Missing drawer");
-      await act(async () => close.click());
-      expect(
-        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
-      ).toBe(false);
-      await plan("scene");
-      expect(
-        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
-      ).toBe(true);
-      expect(document.activeElement).toBe(control(form, "Title"));
-      expect(control<HTMLSelectElement>(form, "Kind").value).toBe("chapter");
-      await plan("scene");
-      expect(control<HTMLInputElement>(form, "Title").value).toBe(
-        "Keep this pending plan",
-      );
-      const titleInput = control<HTMLInputElement>(form, "Title");
+      const open = () =>
+        view.querySelector(".workspace")?.hasAttribute("data-rail-open");
       await act(async () =>
-        titleInput.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Escape",
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
+        view.querySelector<HTMLButtonElement>(".rail-toggle")?.click(),
       );
-      expect(view.querySelector(".manuscript-plan")).toBeNull();
-      expect(document.activeElement?.getAttribute("data-container-tab")).toBe(
-        containerTab("book", ID),
+      expect(open()).toBe(true);
+      // Named where it stands, in the drawer.
+      await rowMenu(view, "Same", "New chapter");
+      await until(() => view.querySelector(".rail .inline-rename") !== null);
+      expect(open()).toBe(true);
+      await nameRow(view, "Afterword");
+      await until(() => railLines(view, "Manuscript").includes("  Afterword"));
+      expect(document.activeElement).toBe(railRow(view, "Afterword"));
+      await foldRow(view, "Empty");
+      expect(railRow(view, "Empty").getAttribute("aria-expanded")).toBe(
+        "false",
       );
-      const fold = view.querySelector<HTMLButtonElement>(
-        '[aria-label="Show contents of Empty"]',
-      );
-      if (!fold) throw Error("No disclosure");
-      await act(async () => fold.click());
-      expect(fold.getAttribute("aria-expanded")).toBe("false");
       expect(f.router.state.location.pathname).toBe("/book");
-      const link = [
-        ...view.querySelectorAll<HTMLAnchorElement>(".container-title"),
-      ].find((a) => a.textContent === "Empty");
-      if (!link) throw Error("No title link");
-      await act(async () => link.click());
+      expect(open()).toBe(true);
+      await clickRow(view, "Empty");
       expect(f.router.state.location.pathname).toBe("/chapter");
       expect(f.router.state.location.search).toEqual({ id: "empty" });
-      expect(
-        view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
-      ).toBe(false);
+      expect(open()).toBe(false);
     } finally {
       happyDOM.setViewport({ width: 1024, height: 900 });
     }
@@ -1005,14 +938,8 @@ for (const width of [320, 860]) {
       if (!toggle) throw Error("Missing drawer toggle");
       for (const expected of ["Disk full", "Open saved scene"]) {
         await act(async () => toggle.click());
-        const trigger = button(
-          view.querySelector(".rail") ?? view,
-          "New scene",
-        );
-        await act(async () => {
-          trigger.focus();
-          trigger.click();
-        });
+        await openMenu(view, "New in Manuscript");
+        await chooseMenuItem("New scene");
         await until(() => !f.services.manuscript.creation.get().pending);
         expect(view.querySelector("[data-rail-open]")).toBeNull();
         expect(
@@ -1040,9 +967,8 @@ for (const width of [320, 860]) {
       expect(
         view.querySelector(".workspace")?.hasAttribute("data-rail-open"),
       ).toBe(true);
-      await act(async () =>
-        button(view.querySelector(".rail") ?? view, "New scene").click(),
-      );
+      await openMenu(view, "New in Manuscript");
+      await chooseMenuItem("New scene");
       await until(
         () => !!view.querySelector('.document-head input[aria-label="Title"]'),
       );

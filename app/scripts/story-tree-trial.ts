@@ -50,7 +50,7 @@ function grown(count: number): Seed[] {
 // ----------------------------------------------------------- the browser
 
 const quoted = JSON.stringify;
-const box = (id: string) => `[role="treeitem"][data-id="${id}"]`;
+const box = (id: string) => `.story-tree [role="treeitem"][data-id="${id}"]`;
 /** A visible button by its label or words. */
 const button = (name: string) =>
   `[...document.querySelectorAll(".story-tree button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
@@ -62,9 +62,9 @@ const NOW = `(() => {
   const nodes = [...document.querySelectorAll(".tree-node")];
   const view = document.querySelector(".tree-map-view");
   return {
-    current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
+    current: document.querySelector('.story-tree [role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
     path: nodes.at(-1)?.dataset.node ?? null,
-    boxes: document.querySelectorAll('[role="treeitem"]').length,
+    boxes: document.querySelectorAll('.story-tree [role="treeitem"]').length,
     zoom: document.querySelector(".tree-map-scale")?.textContent,
     left: view?.scrollLeft, top: view?.scrollTop,
   };
@@ -263,7 +263,7 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await tap(button("Show the whole tree"));
     const inside = await page.evaluate(`(() => {
       const view = document.querySelector(".tree-map-view").getBoundingClientRect();
-      return [...document.querySelectorAll('[role="treeitem"]')].every((b) => {
+      return [...document.querySelectorAll('.story-tree [role="treeitem"]')].every((b) => {
         const at = b.getBoundingClientRect();
         return at.left >= view.left - 1 && at.right <= view.right + 1 && at.top >= view.top - 1 && at.bottom <= view.bottom + 1;
       });
@@ -455,7 +455,7 @@ async function time(origin: string): Promise<string[]> {
     const times = (await page.evaluate(`(async () => {
       ${TIMED}
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      const shown = () => document.querySelectorAll('[role="treeitem"]').length === 300;
+      const shown = () => document.querySelectorAll('.story-tree [role="treeitem"]').length === 300;
       const open = [];
       for (let i = 0; i < 7; i++) {
         location.hash = "#/trash";
@@ -495,13 +495,13 @@ async function time(origin: string): Promise<string[]> {
       const farPan = await pan();
       document.querySelector(".tree-map-scale").click();
       const fold = [], unfold = [];
-      const first = document.querySelector('[role="treeitem"][data-id="n0"]');
+      const first = document.querySelector('.story-tree [role="treeitem"][data-id="n0"]');
       for (let i = 0; i < 9; i++) {
         fold.push(await timed(() => first.querySelector("[data-fold]").click())); await wait(50);
         unfold.push(await timed(() => first.querySelector("[data-fold]").click())); await wait(50);
       }
       const level = (b) => Number(b.getAttribute("aria-level"));
-      [...document.querySelectorAll('[role="treeitem"]')].reduce((a, b) => level(b) > level(a) ? b : a).click();
+      [...document.querySelectorAll('.story-tree [role="treeitem"]')].reduce((a, b) => level(b) > level(a) ? b : a).click();
       await wait(200);
       const depth = document.querySelectorAll(".tree-node").length;
       const walk = [];
