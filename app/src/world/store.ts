@@ -194,7 +194,8 @@ export interface WorldStoreOptions {
 
 export type StoredFacts = { documentId: string; facts: EntryFacts };
 
-const serialised = createCommandQueue();
+/** Undo waits here too when it changes what these commands do (`undo/undo.ts`). */
+export const worldQueue = createCommandQueue();
 
 /**
  * Writes a document's title straight to storage, bypassing the document
@@ -662,7 +663,7 @@ export function createWorldStore(
           "The World Scratchpad cannot be a world entry.",
         ),
       );
-    return serialised(
+    return worldQueue(
       storage,
       () => run(command),
       (cause) =>

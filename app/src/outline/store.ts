@@ -71,7 +71,7 @@ export function runOutlineCommand(
   command: OutlineCommand,
   now: number = Date.now(),
 ): ResultAsync<Outline, OutlineStoreError> {
-  return serialised(
+  return outlineQueue(
     storage,
     () =>
       requireDocument(storage, command)
@@ -108,7 +108,8 @@ function noNewProblems(
   return added === undefined ? ok(after) : err(added);
 }
 
-const serialised = createCommandQueue();
+/** Undo waits here too when it changes what these commands do (`undo/undo.ts`). */
+export const outlineQueue = createCommandQueue();
 
 function requireDocument(
   storage: StorageAdapter,

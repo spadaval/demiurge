@@ -112,7 +112,7 @@ export function createDocumentWork(workspace: Workspace, version: string) {
           try {
             const loaded = await held.session;
             if (loaded.isErr() || loaded.value.readOnly) return;
-            return await run(loaded.value);
+            return await loaded.value.whenFree(() => run(loaded.value));
           } finally {
             // A failed sidecar write remains an affected operation until the
             // real session retries it, even with every view closed.

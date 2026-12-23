@@ -419,6 +419,35 @@ export function createMemoryStorage(): StorageAdapter {
             case "deleteTreeRecord":
               remove("treeRecords", treeRecordMap, write.id, now);
               break;
+            case "deleteDocument":
+              remove("documents", documentRecords, write.id, now);
+              break;
+            case "deleteAnnotation":
+              remove("annotations", annotationRecords, write.id, now);
+              break;
+            case "saveWorldEntry":
+              put(
+                "worldEntries",
+                worldEntryRecords,
+                write.record.documentId,
+                write.record,
+              );
+              break;
+            case "deleteWorldEntry":
+              remove("worldEntries", worldEntryRecords, write.id, now);
+              break;
+            case "saveOutline":
+              put("outlines", outlineRecords, write.record.id, write.record);
+              break;
+            case "deleteOutline":
+              remove("outlines", outlineRecords, write.id, now);
+              break;
+            case "saveTimeline":
+              put("timelines", timelineRecords, write.record.id, write.record);
+              break;
+            case "deleteTimeline":
+              remove("timelines", timelineRecords, write.id, now);
+              break;
           }
         };
         recorded(touchedBy(copies), origin, () => copies.forEach(apply));

@@ -34,6 +34,7 @@ import { createAppTrees } from "./story-trees";
 import { createAppTalk } from "./talk";
 import { createTitleDrafts } from "./title-drafts";
 import { createTrash } from "./trash";
+import { createAppUndo } from "./undo";
 import { createReviewWork, preventDeparture } from "./work-guards";
 import { createAppWorldStore, loadLegacyAliases } from "./world";
 import { createWorldFile } from "./world-file";
@@ -62,10 +63,10 @@ export async function createAppServices(
   input: AppServicesInput,
 ): Promise<AppServices> {
   const { workspace, keyValue } = input;
-  const world = createAppWorldStore(workspace);
   const bible = createBible(
     createConnectedStorage(workspace.connection, workspace.readOnly),
   );
+  const world = createAppWorldStore(workspace, bible.storage);
   if (!workspace.readOnly) {
     // Starter folders and legacy world entries become bible records once,
     // before the first read. A failure leaves the bible as it was: a story
@@ -202,6 +203,20 @@ export async function createAppServices(
     trash.suspended.get().has(documentDraftKey(id)),
   );
   registerTrashGuard(bible.storage, trash.prepare);
+  const undo = createAppUndo({
+    workspace,
+    bible,
+    trees,
+    talk,
+    manuscript,
+    generation,
+    documentWork,
+    articles,
+    articleDrafts,
+    titleDrafts,
+    sidebar,
+    trash,
+  });
   const appUpdate =
     input.appUpdate ??
     createAppUpdate({
@@ -294,6 +309,7 @@ export async function createAppServices(
     articleDrafts,
     scratchpad,
     trash,
+    undo,
     appUpdate,
   };
   appUpdate.addGuard(() => preventDeparture(services, "leaving this world"));

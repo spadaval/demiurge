@@ -371,7 +371,16 @@ export type BatchWrite =
   | { readonly kind: "saveAgentRecord"; readonly record: StoredAgentRecord }
   | { readonly kind: "saveTalkRecord"; readonly record: StoredTalkRecord }
   | { readonly kind: "saveTreeRecord"; readonly record: StoredTreeRecord }
-  | { readonly kind: "deleteTreeRecord"; readonly id: string };
+  | { readonly kind: "deleteTreeRecord"; readonly id: string }
+  // Undoing a change can take back any record it wrote (`undo/undo.ts`).
+  | { readonly kind: "deleteDocument"; readonly id: string }
+  | { readonly kind: "deleteAnnotation"; readonly id: string }
+  | { readonly kind: "saveWorldEntry"; readonly record: WorldEntry }
+  | { readonly kind: "deleteWorldEntry"; readonly id: string }
+  | { readonly kind: "saveOutline"; readonly record: StoredOutline }
+  | { readonly kind: "deleteOutline"; readonly id: string }
+  | { readonly kind: "saveTimeline"; readonly record: StoredTimeline }
+  | { readonly kind: "deleteTimeline"; readonly id: string };
 
 export interface RestoreOptions {
   /**
