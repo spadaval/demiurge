@@ -2,9 +2,10 @@
  * Tries a story tree's page in headless Chrome, against the built app and a
  * stub model on this machine, at 320, 860 and 1,400 pixels. happy-dom has no
  * layout, so this is what guards what the tests can't see: nothing scrolls
- * sideways or is cut off, targets are large enough to touch, the toolbar and
- * the box stay in view on a long piece, and the outline works under a mouse,
- * a finger and the keyboard. Then it times a 300-piece tree at 1,400 pixels
+ * sideways or is cut off, targets are large enough to touch, the toolbar
+ * stays in view on a long page, and the list of what happens next and the
+ * outline work under a mouse, a finger and the keyboard. Then it times a
+ * 300-page tree at 1,400 pixels
  * and fails when opening takes over a second or any other step over 100 ms,
  * the point where a delay starts to be felt.
  *
@@ -29,8 +30,14 @@ const stub = async (request: Request) => {
   if (!new URL(request.url).pathname.startsWith("/v1/")) return null;
   const say = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  const { messages } = (await request.json()) as {
+    messages: { content: string }[];
+  };
+  const reply = /^Suggest \d/.test(messages.at(-1)?.content ?? "")
+    ? "The harbour master cuts every bell rope before dawn and will not say who told him to.\nA second boat follows her out.\nThe tide drops an hour early."
+    : "Another telling, from the stub model.";
   return new Response(
-    `${say({ content: "Another telling, from the stub model." }, null)}${say({}, "stop")}data: [DONE]\n\n`,
+    `${say({ content: reply }, null)}${say({}, "stop")}data: [DONE]\n\n`,
     { headers: { "Content-Type": "text/event-stream" } },
   );
 };
@@ -40,6 +47,8 @@ const stub = async (request: Request) => {
 interface Seed {
   readonly id: string;
   readonly parent: string | null;
+  /** Nobody has written it yet. */
+  readonly idea?: boolean;
 }
 
 /** The same `count` nodes each run: long paths, with forks along them. */
@@ -76,8 +85,8 @@ const seeding = (tree: string, nodes: readonly Seed[]) => `(async () => {
   const tx = db.transaction("treeRecords", "readwrite");
   const save = (id, kind, data) => tx.objectStore("treeRecords").put({ id: ${JSON.stringify(tree)} + "/" + id, treeId: ${JSON.stringify(tree)}, kind, data: { version: 1, ...data }, updatedAt: 1 });
   save("tree", "tree", { id: ${JSON.stringify(tree)}, title: "Tree " + ${JSON.stringify(tree)}, createdAt: 1 });
-  ${JSON.stringify(nodes)}.forEach(({ id, parent }, i) =>
-    save("node/" + id, "node", { id, parent, direction: "What happens at bell " + i + ", and who hears it?", text: "Bell " + i + ". " + ${JSON.stringify(TEXT)}, createdAt: 2 + i }));
+  ${JSON.stringify(nodes)}.forEach(({ id, parent, idea }, i) =>
+    save("node/" + id, "node", { id, parent, direction: "What happens at bell " + i + ", and who hears it?", text: idea ? "" : "Bell " + i + ". " + ${JSON.stringify(TEXT)}, createdAt: 2 + i }));
   await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); });
   db.close();
   localStorage.setItem("worldcrafter:" + world + ":backend-profile", JSON.stringify({ name: "Stub", kind: "generic", baseUrl: location.origin + "/v1", model: "stub", sampler: {} }));
@@ -91,7 +100,7 @@ const row = (id: string) => `[role="treeitem"][data-id="${id}"]`;
 /** A visible button by its label or words. */
 const button = (name: string) =>
   `[...document.querySelectorAll(".story-tree-sheet button")].find((b) => b.offsetWidth > 0 && (b.getAttribute("aria-label") ?? b.textContent).trim().startsWith(${quoted(name)}))`;
-const SUBMIT = `document.querySelector(".tree-composer [type=submit]")`;
+const FIELD = `document.querySelector(".tree-add textarea")`;
 const NOW = `(() => ({
   current: document.querySelector('[role="treeitem"][aria-selected="true"]')?.dataset.id ?? null,
   piece: document.querySelector(".tree-piece")?.dataset.node ?? null,
@@ -127,7 +136,7 @@ async function start(
 
 // ------------------------------------------------------------- the trial
 
-/** a (b (d (f), e), c (g)) and z. */
+/** a (b (d (f), e, and the ideas x and y), c (g)) and z. */
 const SMALL: readonly Seed[] = [
   ["a", null],
   ["b", "a"],
@@ -136,8 +145,14 @@ const SMALL: readonly Seed[] = [
   ["e", "b"],
   ["f", "d"],
   ["g", "c"],
+  ["x", "b"],
+  ["y", "b"],
   ["z", null],
-].map(([id, parent]) => ({ id: id as string, parent: parent ?? null }));
+].map(([id, parent]) => ({
+  id: id as string,
+  parent: parent ?? null,
+  idea: id === "x" || id === "y",
+}));
 
 /** What is wrong with the page as it is laid out now. */
 const LAID_OUT = (touch: boolean) => `(() => {
@@ -146,20 +161,15 @@ const LAID_OUT = (touch: boolean) => `(() => {
   for (const part of document.querySelectorAll(".story-tree, .tree-toolbar, .tree-page, .tree-outline, .tree-outline-rows, .tree-foot, .tree-toast, .tree-dialog"))
     if (part.scrollWidth > part.clientWidth + 1) wrong.push(part.className + " scrolls sideways");
   const seen = (b) => b.checkVisibility({ visibilityProperty: true });
-  for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem])")) {
+  for (const b of document.querySelectorAll(".story-tree-sheet :is(button, summary, [role=treeitem], .tree-add textarea)")) {
     if (!seen(b)) continue;
     const at = b.getBoundingClientRect();
     const name = (b.getAttribute("aria-label") ?? b.title ?? b.textContent).trim() || b.textContent.trim() || b.className;
     if (at.left < -1 || at.right > innerWidth + 1) wrong.push(name + " is cut off");
     if (${touch} && at.height < 43.5) wrong.push(name + " is " + at.height + "px high");
   }
-  if (document.querySelector(".story-tree").dataset.view === "piece")
-    for (const kept of [".tree-toolbar", ".tree-composer-box"]) {
-      const part = document.querySelector(kept);
-      if (!part) continue;
-      const at = part.getBoundingClientRect();
-      if (at.top < 0 || at.bottom > innerHeight) wrong.push(kept + " is out of view");
-    }
+  const bar = document.querySelector(".tree-toolbar")?.getBoundingClientRect();
+  if (bar && (bar.top < 0 || bar.bottom > innerHeight)) wrong.push("the toolbar is out of view");
   return wrong;
 })()`;
 
@@ -180,19 +190,27 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
       problems.push(`${width}px, ${where}: ${wrong}`);
     await shot(page, `${width}-${where.replaceAll(" ", "-")}`);
   };
-  const tap = (element: string) => press(page, element, touch);
+  /** Presses it, scrolled to if it is further down the page. */
+  const tap = async (element: string) => {
+    await page.evaluate(
+      `(${element})?.scrollIntoView({ block: "nearest", behavior: "instant" })`,
+    );
+    await press(page, element, touch);
+  };
+  const toEnd = () =>
+    page.evaluate(`document.querySelector(".tree-page").scrollTop = 1e6`);
+  const count = async (what: string) =>
+    (await page.evaluate(
+      `document.querySelectorAll(${quoted(what)}).length`,
+    )) as number;
   const seen = async (element: string) =>
     (await page.evaluate(
       `(${element})?.checkVisibility({ visibilityProperty: true }) ?? false`,
     )) === true;
-  /** Where the outline and the piece take turns, shows the outline. */
+  /** Where the outline and the page take turns, shows the outline. */
   const toOutline = async () => {
     if (!(await seen(`document.querySelector(".tree-outline")`)))
-      await tap(button("Pieces"));
-  };
-  const toPiece = async () => {
-    if (!(await seen(`document.querySelector(".tree-composer")`)))
-      await tap(button("Pieces"));
+      await tap(button("Pages"));
   };
   const agree = async (id: string, how: string) => {
     const { current, piece } = await now();
@@ -205,32 +223,87 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
   const wrote = (count: number) =>
     until(
       `document.querySelectorAll('[role="treeitem"]').length === ${count} && !document.querySelector("[aria-busy]") && document.querySelector(".tree-text")?.textContent.includes("Another telling") === true`,
-      `${count} pieces, the last one written`,
+      `${count} rows, the last one written`,
     );
   try {
     await agree("z", "opening the tree");
-    await laidOut("piece");
+    await laidOut("page");
     await toOutline();
     await laidOut("outline");
     await tap(`document.querySelector(${quoted(row("b"))})`);
     await agree("b", "pressing a row");
     expect(
-      "pressing a row should show the piece",
+      "pressing a row should show the page",
       await seen(`document.querySelector(".tree-piece")`),
     );
 
     // One press writes another version, and the old one stays.
     await tap(button("Regenerate"));
-    await wrote(9);
+    await wrote(11);
     await laidOut("regenerated");
-    await tap(button("Previous version"));
     await tap(button("Previous version"));
     await agree("b", "going back a version");
 
-    // The prompt, changed where it stands.
-    await tap(button("Change what you asked"));
-    await laidOut("changing the prompt");
+    // The idea, changed where it stands.
+    await tap(button("Change the idea and write it"));
+    await laidOut("changing the idea");
     await key(page, "Escape");
+
+    // What happens next: ideas saved, changed, suggested and kept.
+    await toEnd();
+    await laidOut("what happens next");
+    await tap(FIELD);
+    await page.send("Input.insertText", {
+      text: "The bell itself is hollow, and somebody has been living in it since the flood",
+    });
+    await laidOut("typing an idea");
+    await key(page, "Enter");
+    await until(
+      `document.querySelectorAll(".tree-next [data-idea]").length === 3`,
+      "the saved idea",
+    );
+    expect(
+      "saving an idea should keep the field",
+      (await page.evaluate(
+        `document.activeElement === ${FIELD} && ${FIELD}.value === ""`,
+      )) === true,
+    );
+    await tap(button("Change the idea: The bell itself"));
+    await laidOut("changing a listed idea");
+    await key(page, "Escape");
+    await tap(button("Suggest"));
+    await until(
+      `document.querySelectorAll("[data-offered]").length === 3`,
+      "the suggestions",
+    );
+    await sleep(100);
+    expect(
+      "the suggestions should be in view",
+      (await page.evaluate(
+        `[...document.querySelectorAll("[data-offered]")].every((idea) => idea.getBoundingClientRect().bottom <= document.querySelector(".tree-page").getBoundingClientRect().bottom)`,
+      )) === true,
+    );
+    await laidOut("suggestions");
+    await tap(button("Keep: A second boat"));
+    await until(
+      `document.querySelectorAll(".tree-next [data-idea]").length === 4`,
+      "the kept idea",
+    );
+    expect(
+      "keeping one should leave the others",
+      (await count("[data-offered]")) === 2,
+    );
+
+    // An idea has a page of its own, to write or to type.
+    await tap(`document.querySelector(".tree-way-open")`);
+    await agree("x", "opening an idea");
+    await laidOut("an idea");
+    await tap(button("Follows"));
+    await agree("b", "going back to the page before");
+    expect(
+      "suggestions should go with the page",
+      (await count("[data-offered]")) === 0,
+    );
 
     // Editing, and leaving it, which saves.
     await tap(button("Edit"));
@@ -243,35 +316,35 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     );
 
     // Deleting, and the way back.
-    await tap(button("Delete"));
+    if (width === 320) await tap(button("More"));
+    await tap(
+      `[...document.querySelectorAll(".tree-toolbar button")].find((b) => b.offsetWidth > 0 && b.textContent.trim() === "Delete")`,
+    );
     await until(`!!document.querySelector(".tree-toast")`, "the toast");
     await laidOut("deleted");
     expect(
       "the toast should say what went",
       (await page.evaluate(
-        `document.querySelector(".tree-toast").textContent.includes("and 3 pieces after it")`,
+        `document.querySelector(".tree-toast").textContent.includes("and 7 pages after it")`,
       )) === true,
     );
     await tap(button("Undo"));
     await until(`!document.querySelector(".tree-toast")`, "the undo");
     await agree("b", "undoing");
 
-    // Going on, typed and not.
-    await toPiece();
-    await tap(`document.querySelector(".tree-composer textarea")`);
+    // An idea typed and written at once.
+    await toEnd();
+    await tap(FIELD);
     await page.send("Input.insertText", { text: "And then?" });
-    await tap(SUBMIT);
-    await wrote(10);
-    await tap(SUBMIT);
-    await wrote(11);
+    await tap(`document.querySelector(".tree-add .button-primary")`);
+    await wrote(14);
 
-    // The dialog.
-    await tap(
-      `document.querySelector(".tree-composer-bar .tree-tool:nth-child(2)")`,
-    );
-    await laidOut("instructions");
-    await tap(button("Next request"));
-    await laidOut("next request");
+    // The menu and its dialog.
+    await tap(button("More"));
+    await laidOut("the menu");
+    await tap(button("What was sent"));
+    await until(`!!document.querySelector(".context-viewer")`, "the request");
+    await laidOut("what was sent");
     await key(page, "Escape");
     await sleep(100);
     expect(
@@ -320,10 +393,8 @@ async function tryAt(origin: string, width: number): Promise<string[]> {
     await sleep(100);
     await laidOut("new start");
     expect(
-      "a new start should focus the box",
-      (await page.evaluate(
-        `document.activeElement?.matches(".tree-composer textarea") === true`,
-      )) === true,
+      "a new start should focus the field",
+      (await page.evaluate(`document.activeElement === ${FIELD}`)) === true,
     );
     return problems;
   } finally {
@@ -383,11 +454,11 @@ async function time(origin: string): Promise<string[]> {
       return { open: both(open), fold: both(fold), unfold: both(unfold), "go to the next row": both(walk) };
     })()`)) as { [step: string]: { median: number; worst: number } };
     await shot(page, "300-nodes-walked");
-    console.log("\n300 pieces (ms, from the action to the drawn frame):");
+    console.log("\n300 pages (ms, from the action to the drawn frame):");
     console.table(times);
     return Object.entries(times).flatMap(([step, { worst }]) =>
       worst > (step === "open" ? 1000 : 100)
-        ? [`300 pieces: ${step} took ${worst} ms`]
+        ? [`300 pages: ${step} took ${worst} ms`]
         : [],
     );
   } finally {

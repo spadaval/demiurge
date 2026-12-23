@@ -31,17 +31,17 @@ Open `http://localhost:4173`. Your worlds belong to that exact address, so keep 
 **Set up a model.**
 
 1. Open Settings, then Models, and add a provider. For LM Studio, start its server with CORS turned on, choose the Local preset, and change the Base URL to `http://localhost:1234/v1`. For a hosted model, choose its preset and paste a key.
-2. Under Model roles, give Writing that provider and model. Set its context window if the model's is small.
+2. Under Model roles, give Writing and Brainstorm a provider and model. Brainstorm only suggests ideas, so a cheap model will do. Set its context window if the model's is small.
 3. To use a ChatGPT or Grok subscription instead, run `bun run subscriptions openai` (or `xai`) in place of the `python3` line and open the address it prints. README.md has the details.
 
 **Try this.**
 
-1. Press New story tree in the sidebar and ask for something: a scene, a place, ten premises.
-2. Press Continue a few times, or say what happens next. Then open an earlier piece in the outline and take it another way.
-3. Move between pieces in the outline with the mouse and the arrow keys. On a phone or in a narrow pane, use the Pieces button.
-4. Press Regenerate, and move between the versions. Then press what you asked for, above the text, change it and press Enter.
-5. Delete a piece, press Undo, delete it again, reload, and restore it from Deleted at the foot of the outline.
-6. Rename a piece whose name doesn't help.
+1. Press New story tree in the sidebar. Type a few ideas for how it starts, with Enter after each, and press Write on one.
+2. At the end of the page, add what could happen next, or press Suggest and Keep the ones you like. Write one.
+3. Open an earlier page in the outline and write another of its ideas. Move with the mouse and the arrow keys. On a phone or in a narrow pane, use the Pages button.
+4. Press Regenerate, and move between the versions. Then press the idea above the text, change it and press Enter.
+5. Open an idea and type its page yourself.
+6. Delete a page, press Undo, delete it again, reload, and restore it from Deleted at the foot of the outline.
 
 **Compare with Vibe Tavern and LM Studio.**
 
@@ -52,8 +52,8 @@ Open `http://localhost:4173`. Your worlds belong to that exact address, so keep 
 
 **Decide.**
 
-- **The arrangement.** Rebuilt on 2026-12-22 after your first look (`worldcrafter-75dy`): an outline like a file tree, and one piece open at a time. The drawn map and the page that ran a whole path together are gone. Do you miss reading a branch from start to end in one go?
-- **Edited instructions.** They stay in this browser, apply to every tree of the world, and don't travel with backups or sync. Should they?
-- **What the tree is missing.** World access, suggested directions, starting without naming a world, and bringing ideas into the world are all still to come, and wait for your answer.
+- **The arrangement.** Rebuilt on 2026-12-22 after your first look (`worldcrafter-75dy`): an outline like a file tree, and one page open at a time. Then the box under the page became one list of what happens next (`worldcrafter-68vn`). The drawn map and the page that ran a whole path together are gone. Do you miss reading a branch from start to end in one go?
+- **Your own instructions.** Trees now send the Writing guidance from Settings, and the page's own Instructions are gone (`worldcrafter-68vn`). Do trees need guidance of their own?
+- **What the tree is missing.** World access, starting without naming a world, and bringing ideas into the world are all still to come, and wait for your answer.
 
 Nothing you do in a tree touches the manuscript or the World.

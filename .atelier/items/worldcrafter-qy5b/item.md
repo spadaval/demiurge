@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-qy5b
 title: Offer next directions in a story tree without getting in the way
-status: open
+status: dropped
 mission: worldcrafter-n5hu
 labels: []
 priority: high
@@ -35,3 +35,7 @@ When the writer is stuck, the tree offers several ways to go next. The text box 
 ## Scope
 
 In: suggestions with the Brainstorm model. Out: judging or ranking suggestions.
+
+## Report
+
+Dropped: Replaced by worldcrafter-68vn: Sumeet chose suggestions that go when the writer leaves the page, instead of ones stored with their node and put in the box.

@@ -41,6 +41,76 @@ export const DEFAULT_TREE_PROMPT = `You write with an author who is trying out i
 - Where the direction leaves a choice open, make one. Prefer a specific, unexpected detail to a familiar one.
 - If the direction is a question, answer it.`;
 
+/** How many ideas to ask for at once: enough to choose from at a glance. */
+const IDEAS = 5;
+/** Longer than any idea should be; a model that rambles is cut here. */
+const IDEA_LENGTH = 300;
+
+const SUGGEST_PROMPT = `You help an author who is stuck decide what happens next. You offer ideas for the next page. You never write the page.
+
+- Each idea is one sentence of at most 25 words that says what happens, concretely: who does what, what changes, what it costs.
+- Make the ideas differ in kind, not in detail: a different person acts, a different thing goes wrong, a different truth comes out.
+- Stay consistent with everything written so far.
+- Reply with the ideas alone, one on each line. No numbers, no headings, nothing before or after them.`;
+
+/**
+ * What to send to be given ideas for what follows `path`. It is laid out as a
+ * request for a page is, so it is cut the same way when it is too long.
+ */
+export const buildIdeasRequest = (input: {
+  readonly profile: BackendProfile;
+  readonly path: readonly PathNode[];
+  /** What the author already has here. */
+  readonly taken: readonly string[];
+  /** What was suggested here and not wanted. */
+  readonly passed: readonly string[];
+}): Result<TreeRequest, TreeRequestError> => {
+  const listed = (head: string, ideas: readonly string[]) =>
+    ideas.length > 0 && `${head}\n${ideas.map((i) => `- ${i}`).join("\n")}`;
+  return buildTreeRequest({
+    profile: input.profile,
+    prompt: SUGGEST_PROMPT,
+    path: input.path,
+    direction: [
+      input.path.length > 0
+        ? `Suggest ${IDEAS} different things that could happen next.`
+        : `Suggest ${IDEAS} different ideas a story could start from.`,
+      listed("I already have these, so suggest others:", input.taken),
+      listed(
+        "I passed over these. Suggest something of another kind:",
+        input.passed,
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  });
+};
+
+/**
+ * The ideas in a reply, however the model set them out. While it is still
+ * arriving, the last line may not be whole, so it waits.
+ */
+export function readIdeas(reply: string, whole: boolean): string[] {
+  const text = reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
+  const lines = (whole ? text : text.slice(0, text.lastIndexOf("\n") + 1))
+    .split("\n")
+    .map((line) => line.trim())
+    // JSON's own lines, a code fence, a heading or an introduction.
+    .filter((line) => /[\p{L}\p{N}]/u.test(line) && !/^(#|```)|:$/.test(line));
+  const marked = /^([-*•–]|\(?\d+[.):])\s+/;
+  // Among a list's own lines, one without its mark is talk around it.
+  const items = lines.filter((line) => marked.test(line));
+  const ideas = (items.length > 1 ? items : lines).map((line) =>
+    line
+      .replace(marked, "")
+      .replace(/\*\*|__/g, "")
+      .replace(/^["“[]+|["”\],]+$/g, "")
+      .trim()
+      .slice(0, IDEA_LENGTH),
+  );
+  return [...new Set(ideas)].filter(Boolean).slice(0, IDEAS * 2);
+}
+
 /** One node of the path, with its ID to say what was left out. */
 export type PathNode = NodeWriting & { readonly id: string };
 
