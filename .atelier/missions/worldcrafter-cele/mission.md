@@ -73,6 +73,27 @@ Sumeet set the direction on 2026-12-22: one fine-grained history, alternatives k
 
 Removing Git is approved. On 2026-12-23 Sumeet approved deleting each world's old Git history, Recovery list and document snapshots without converting them, as decision 7 now says. A world's current records and everything the log has recorded must survive. Ask Sumeet before any other deletion of writing or history, before spending on models or using credentials, and before widening the scope. Tests use simulated providers. No dev servers, watches or skipped checks.
 
+## Result
+
+All seven items are merged and live, and the lead ran the assembled build at master `0bfca293` on 2026-12-23: `cd app && bun run check` passed with 5,095 tests, `bun run build` passed, and all seven browser trials passed (`check:first-prose`, `check:regenerate`, `check:settings`, `check:story-trees`, `check:undo`, `check:history`, `check:versions`). worldcrafter-x81a was dropped: Sumeet chose to delete old Git history instead of converting it (decision 7).
+
+1. **Nothing escapes the log.** Met by worldcrafter-psh6, in `app/src/storage/change-log.test.ts` and the storage contract tests on memory and IndexedDB, which pass on the assembled build.
+2. **Undo keeps newer work.** Met by worldcrafter-cphx, in `app/src/undo/undo.test.ts`, `plan.test.ts` and `workspace.test.ts`. worldcrafter-m1ro later made undo keep a paragraph the writer has since made versions of, and list it.
+3. **It works in an open editor.** Met by worldcrafter-cphx. `bun run check:undo` shows it in Chrome at 320, 860 and 1,400 px.
+4. **Any paragraph explains itself.** Met by worldcrafter-m1ro (paragraph history with its request) and worldcrafter-yx9v (the mark on agent-edited paragraphs). `bun run check:history` passes.
+5. **Removing the old data harms nothing.** Met by worldcrafter-mnhn, in `app/src/storage/old-git-data.test.ts` and `versions-upgrade.test.ts`, on fixture worlds made at `DB_VERSION` 10, 11, 12 and 13. Versions only Git knew are gone, as decision 7 says. The replaced regeneration text is cleared from annotations but stays in the change log as the earlier value of that change.
+6. **Backups carry history.** Met by worldcrafter-0e3x, in `app/src/storage/world-file.test.ts`: format 8 carries every version and change, and formats 1 to 7 still open. Importing a file with history was not tried in Chrome. A backup doesn't carry the notice that names dropped versions.
+7. **It stays small and quick.** `bun run measure:history` on the assembled build: a simulated year adds 117.7 MB to the log, against 314 MB for the snapshots and Git objects it replaced. Saving a scene takes 0.7 ms longer at the median for 2,000 words and 1.2 ms for 10,000. The figures are in `docs/rebuild/history.md`.
+8. **Git is gone.** `app/package.json` names no Git library and `app/src/history/` is deleted. `gitObjects` is named only where the store is created for old upgrades and cleared.
+9. **The agent edits prose directly.** Met by worldcrafter-yx9v, in `app/src/agent/prose-tools.test.ts` and `app/src/undo/workspace.test.ts`: three scenes, no approval step, one Undo. Only simulated models were used.
+10. **Checks and docs.** `bun run check` passed on each item and on the assembled build, and the trials cover the three widths. PRODUCT.md, DESIGN.md and `docs/rebuild/` were updated by each item.
+
+**Review.** Gemini reviewed worldcrafter-psh6 with Grok and reviewed worldcrafter-cphx. Gemini's quota then ran out and Codex was out all week, so the other five items were reviewed by Grok 4.6 alone. worldcrafter-0e3x and worldcrafter-mnhn each had a second Grok thread reading only for data loss, which is two reads and not two labs.
+
+**Left for later:** worldcrafter-ulk3, worldcrafter-g3nh, worldcrafter-ouwz, worldcrafter-bmku and worldcrafter-o9xv.
+
+**Still for Sumeet to judge, and not proven:** as listed under Success criteria. No real model and no real world of Sumeet's has run on this build.
+
 ## Plan responses
 
 - 1-abf2.1: fixed in 4042c3f0c5667839a83b715156ea0764e4b56467
