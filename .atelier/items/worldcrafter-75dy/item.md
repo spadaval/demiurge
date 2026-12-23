@@ -64,3 +64,4 @@ A story tree now reads like a folder of files with one file open. What the audit
 ### Responses
 
 - 1-kso0.1: fixed in bdcddfa1e5468d8b918994cdaa5bd7314fafc9d2
+- 1-kso0.2: fixed in d7c4c90dda8283bd227729f8fb9c3e4fe5f89536
