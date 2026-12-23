@@ -56,6 +56,7 @@ Fix: when `recordAt` does not yield a `documentId` (it still handles annotations
 ## Finding 3: Useful: IndexedDB `recordAt` returns a corrupted record for a middle span after a second device rename
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 After two renames of a world (e.g. `was -> copy` at seq 2, then `copy -> third` at seq 4), `storage.history.recordAt({ device: "copy", seq: 4 }, "documents", "d")` returns `{ id: "d", updatedAt: 4, title: "", content: [] }` on IndexedDB while memory storage returns the full document `{ id: "d", updatedAt: 4, title: "d", content: [...] }`.
 
@@ -68,6 +69,7 @@ Reproduced directly comparing `createMemoryStorage()` and `openIndexedDbStorage(
 ## Finding 4: Useful: IndexedDB `sync.write` silently drops received entries when `changes` is empty
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 In `app/src/storage/indexeddb-sync.ts` (`receive`), `held` is mapped from `changes` and passed to `whenAll(held, abort, ...)`. Because `whenAll` in `app/src/storage/indexeddb-history.ts` is a no-op when `requests` is empty (`const last = requests.at(-1); if (last) ...`), passing a `ReceivedEntries` with `entries.length > 0` and `changes: []` skips validation, skips storing the entries, and never calls `done()` (also dropping any subsequent items in `received`), while still committing `to`, `revisions`, `agreed`, and `live`. `createMemoryStorage()` throws `entry <seq> has no change` and rolls back.
 
@@ -76,6 +78,7 @@ Reproduced directly against both adapters. Currently masked in `client.ts` becau
 ## Finding 5: Useful: `fetchLog` with a small `pages` cap stalls indefinitely on a multi-page bundle
 
 Recommendation: defer
+Dropped by mcp:a74d37f6-8309-493e-a9ef-de12e71d1607: Fixed in round 2 at 53ccf78a by the lead's ruling, and judged fixed by both round 2 reviewers
 
 In `app/src/sync/client.ts` (`fetchLog`, lines 815–862), the `for (let page = 0; page < pages; page += 1)` loop increments `page` on every `pullPage` call, even when `arrived.length === 0 && more` (a multi-part bundle still buffered in `joiner`). If a caller passes a `pages` cap smaller than the number of pages one bundle spans (e.g. `fetchLog(connection, 1)` on a bundle over ~500K chars compressed, such as a large `start` state), `fetchLog` returns `ok(false)` without advancing `state.log.next`, so calling it again repeats from the same cursor forever.
 

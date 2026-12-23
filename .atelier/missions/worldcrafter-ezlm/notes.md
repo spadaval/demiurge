@@ -22,3 +22,9 @@ The planner asked for the three-device property test early, because the rebase r
 - The second reviewer found that a revision a device's build refuses stops that world syncing for good. It can't happen before sync is live, so it is a line of worldcrafter-zcsu.
 - worldcrafter-cphx merged at `82a7066b` while round 2 was in review. `DB_VERSION` is still 11.
 
+## 2026-12-23: worldcrafter-jy7w merged at `b58d999c`
+
+- Two rounds, approved by Gemini 4 Neon, with Grok 4.6 as second reviewer on both. The first merge was refused by the type check: worldcrafter-cphx imported from `sync/state.ts`, which this item removed. Git saw no conflict. The fix was two import paths (`c6841ff5`), which I read and merged without another round.
+- Its deferred findings `1-cxvd.3` to `.5` were fixed in round 2 and are dropped. `2-4ut6.3` and the undo race are lines of worldcrafter-avfl.
+- `DB_VERSION` is 12 on master and on the live site.
+
