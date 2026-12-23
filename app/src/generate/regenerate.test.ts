@@ -589,6 +589,154 @@ describe.each([
     ).toBe(true);
   });
 
+  /** Every branch's scope is on the page, as a switch needs it to be. */
+  const anchored = () => {
+    const ids = live().map(({ id }) => id);
+    for (const branch of branches())
+      if (branch.kind === "blocks")
+        for (const id of branch.scope.blockIds) expect(ids).toContain(id);
+  };
+  const outerBranch = async () => {
+    const outer = (
+      await getPassagesController(session).branchBlocks(["p2", segment()], {
+        activate: false,
+      })
+    )._unsafeUnwrap();
+    return outer.branchId;
+  };
+
+  test.each([
+    ["stopped", (_: Reply) => generator.cancel()],
+    ["failed", (next: Reply) => next.fail()],
+    ["ended empty", (next: Reply) => next.end()],
+  ])("undoing what was typed during a regeneration that %s without text keeps the versions", async (_, stop) => {
+    await write("One.");
+    await again("Two.");
+    const outer = await outerBranch();
+    const { reply: next, ended } = await begin("");
+    const typed = (text: string) =>
+      session.editor.tf.insertText(text, { at: { path: [0, 0], offset: 0 } });
+    typed("A");
+    session.editor.tf.setSplittingOnce(true);
+    typed("B");
+    // One step is on each side of the history when it ends.
+    await undo();
+    stop(next);
+    (await ended)._unsafeUnwrap();
+    anchored();
+    await redo();
+    expect(page()).toStartWith("BAMara");
+    anchored();
+    await undo();
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    anchored();
+    await session.flush();
+    session.dispose();
+    await openIt();
+    anchored();
+    const inner = branches().find(({ id }) => id !== outer);
+    (
+      await getPassagesController(session).switchAlternative(
+        inner?.id as string,
+        inner?.versions[0]?.id as string,
+      )
+    )._unsafeUnwrap();
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+  });
+
+  test("undoing a switch made during a regeneration that came to nothing keeps the versions", async () => {
+    await write("One.");
+    await again("Two.");
+    const outer = await outerBranch();
+    const { ended } = await begin("");
+    // Another passage inside the outer one.
+    (
+      await getPassagesController(session).branchBlocks(["p2"], {
+        text: "Day broke.",
+        activate: true,
+      })
+    )._unsafeUnwrap();
+    generator.cancel();
+    (await ended)._unsafeUnwrap();
+    anchored();
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    anchored();
+    await redo();
+    expect(page()).toBe("Mara crossed the flats.|Day broke.|[Two.]");
+    anchored();
+    (
+      await getPassagesController(session).restoreOriginal(outer)
+    )._unsafeUnwrap();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+  });
+
+  test("taking back a regeneration closes the choice when only one version is left", async () => {
+    await write("One.");
+    await again("Two.");
+    await again("Three.");
+    const [branch] = branches();
+    (
+      await getPassagesController(session).deleteAlternative(
+        branch?.id as string,
+        branch?.versions[0]?.id as string,
+      )
+    )._unsafeUnwrap();
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    expect(versions()).toBe("");
+    await redo();
+    expect(versions()).toBe("Two., *Three.*");
+    await undo();
+    // The one discarded doesn't come back by undoing and redoing around it.
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+    await redo();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    expect(versions()).toBe("");
+    anchored();
+  });
+
+  test("a passage around AI text follows its versions, through undo and closing them", async () => {
+    await write("One.");
+    const outer = await outerBranch();
+    await again("Two.");
+    const inner = branches().find(({ id }) => id !== outer);
+    const controller = getPassagesController(session);
+    const show = async (index: number) =>
+      (
+        await controller.switchAlternative(
+          inner?.id as string,
+          inner?.versions[index]?.id as string,
+        )
+      )._unsafeUnwrap();
+    await show(0);
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+    anchored();
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[Two.]`);
+    anchored();
+    await redo();
+    anchored();
+    await show(1);
+    // The versions closed, undoing the switch still takes the passage along.
+    (await controller.removeBranch(inner?.id as string))._unsafeUnwrap();
+    await undo();
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+    anchored();
+    await redo();
+    anchored();
+    await session.flush();
+    session.dispose();
+    await openIt();
+    anchored();
+    (
+      await getPassagesController(session).restoreOriginal(outer)
+    )._unsafeUnwrap();
+    expect(page()).toBe(`${BEFORE}|[One.]`);
+  });
+
   test("nothing can swap or close the versions while one is being written", async () => {
     await write("One.");
     const { reply: next, ended } = await begin("Half");

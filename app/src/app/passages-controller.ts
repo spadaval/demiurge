@@ -589,6 +589,26 @@ function moveBlockBoundary(
   return next;
 }
 
+/** `scope` with `next` where it covers all of `previous`, a run of blocks. */
+function replaceRun(
+  scope: BlockBranchScope,
+  previous: readonly string[],
+  next: readonly string[],
+): BlockBranchScope {
+  const { blockIds } = scope;
+  const at = blockIds.indexOf(previous[0] ?? "");
+  if (at === -1 || !previous.every((id, i) => blockIds[at + i] === id))
+    return scope;
+  return {
+    ...scope,
+    blockIds: [
+      ...blockIds.slice(0, at),
+      ...next,
+      ...blockIds.slice(at + previous.length),
+    ],
+  };
+}
+
 /** Move the range only if every selected character remains in one
  * paragraph. A split through a word must not retarget it to a fragment. */
 function moveInlineBoundary(
@@ -1058,6 +1078,18 @@ function createPassagesController(
   }[];
   const scopeSnapshots = new WeakMap<object, ScopeSnapshot>();
 
+  // A regeneration that came to nothing leaves no undo step, but steps taken
+  // while it ran saved scopes that name its segment. That segment never
+  // returns, so its ID stands for the one that took its place again.
+  const withdrawn = new Map<string, string>();
+  const replayable = <T extends BranchScope>(scope: T): T =>
+    scope.kind === "blocks" && scope.blockIds.some((id) => withdrawn.has(id))
+      ? {
+          ...scope,
+          blockIds: scope.blockIds.map((id) => withdrawn.get(id) ?? id),
+        }
+      : scope;
+
   // A version deleted while it was on the page went by a switch, which is an
   // undo step. Undoing it shows that text again, so its choice comes back too.
   const discarded = new Map<string, PassageBranch>();
@@ -1125,7 +1157,7 @@ function createPassagesController(
           const entry = saved.find((item) => item.id === branch.id);
           if (!entry) return branch;
           if (branch.kind === "blocks" && entry.scope.kind === "blocks")
-            return { ...branch, scope: entry.scope };
+            return { ...branch, scope: replayable(entry.scope) };
           if (branch.kind === "inline" && entry.scope.kind === "inline") {
             if (entry.text !== undefined) tracked.set(branch.id, entry.text);
             return { ...branch, scope: entry.scope };
@@ -1220,11 +1252,12 @@ function createPassagesController(
             direction === "undo"
               ? transition.beforeVersionId
               : transition.afterVersionId;
-          const targetScope =
+          const savedScope =
             direction === "undo"
               ? transition.beforeScope
               : transition.afterScope;
-          if (!isBranchScope(targetScope)) return;
+          if (!isBranchScope(savedScope)) return;
+          const targetScope = replayable(savedScope);
           const label =
             direction === "undo"
               ? transition.beforeLabel
@@ -1241,12 +1274,20 @@ function createPassagesController(
               const adjacent = transition.neighbours?.find(
                 (n) => n.id === branch.id,
               );
-              if (!adjacent || branch.kind !== "inline") return branch;
+              if (!adjacent) return branch;
               const scope =
                 direction === "undo" ? adjacent.before : adjacent.after;
-              if (!isBranchScope(scope) || scope.kind !== "inline")
-                return branch;
-              return { ...branch, scope };
+              if (!isBranchScope(scope)) return branch;
+              // Theirs moves even if the switched branch was closed since.
+              if (branch.kind === "blocks" && scope.kind === "blocks") {
+                updated = true;
+                return { ...branch, scope: replayable(scope) };
+              }
+              if (branch.kind === "inline" && scope.kind === "inline") {
+                updated = true;
+                return { ...branch, scope };
+              }
+              return branch;
             }
             if (!branch.versions.some((v) => v.id === targetVersionId)) {
               return branch;
@@ -1808,6 +1849,20 @@ function createPassagesController(
         : {}),
     };
 
+    // Passages around this one go on holding what is there.
+    const neighbours = branchesData.branches.flatMap((b) => {
+      if (b.id === branch.id || b.kind !== "blocks") return [];
+      const after = replaceRun(b.scope, branch.scope.blockIds, insertedIds);
+      return after === b.scope ? [] : [{ id: b.id, before: b.scope, after }];
+    });
+    branchesData = {
+      ...branchesData,
+      branches: branchesData.branches.map((b) => {
+        const moved = neighbours.find(({ id }) => id === b.id);
+        return moved && b.kind === "blocks" ? { ...b, scope: moved.after } : b;
+      }),
+    };
+
     // Keep target version's stored blocks aligned with the live inserted IDs if
     // BlockIdPlugin minted fresh IDs due to a collision.
     const insertedLiveBlocks = readLiveBlocks(session).slice(
@@ -1822,6 +1877,7 @@ function createPassagesController(
     });
 
     tagLastUndoBatch(session.editor, {
+      neighbours,
       kind: "branch_switch",
       branchId: branch.id,
       beforeVersionId: branch.activeVersionId,
@@ -2858,7 +2914,7 @@ function createPassagesController(
       const versions = rest.some((v) => v.id === earlier.id)
         ? rest
         : [earlier, ...rest];
-      const closes = !known && versions.length === 1;
+      const closes = !hasOriginal(branch) && versions.length === 1;
       out = { version, branch: closes ? branch : null };
       set(
         others.flatMap((b): PassageBranch[] =>
@@ -2887,6 +2943,7 @@ function createPassagesController(
       const branch = mine();
       if (!out) return set(others);
       const { version, branch: closed } = out;
+      out = null;
       if (!branch) return set(closed ? [...others, closed] : others);
       set(
         others.map((b) =>
@@ -2965,6 +3022,7 @@ function createPassagesController(
         return takeRecords();
       },
       withdraw() {
+        withdrawn.set(resultId, segmentId);
         takeOut();
         return takeRecords();
       },
