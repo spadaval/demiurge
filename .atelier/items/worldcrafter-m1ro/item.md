@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-m1ro
 title: See how a scene, an article or a paragraph got here, and take any of it back
-status: building
+status: in_review
 mission: worldcrafter-cele
 labels: []
 priority: high
