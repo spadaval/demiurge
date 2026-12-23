@@ -17,6 +17,21 @@ created_at: 2026-12-23T03:00:49.248Z
 
 ## Goal
 
-## Ready for review
+When the agent changes something the writer doesn't like, one click takes it back, and everything written since stays. This is what lets the agent act without asking first.
+
+## Done when
+
+- [ ] Any recorded change can be undone, following decision 4. Parts that changed since stay as they are, and the result lists each one with its older text.
+- [ ] Tests cover later edits to other paragraphs and to the same one, moved and deleted neighbours, blocks and records the change created or deleted, a created record that later work refers to, and passage alternatives added since.
+- [ ] Undo is one atomic change of its own. Undoing it brings the first change back. Undoing the same change twice does nothing the second time and says so.
+- [ ] The story is always one the app can read afterwards, checked by the same rules as any story edit.
+- [ ] Undo in an open scene or article goes through its live session: unsaved typing is kept, the cursor stays put where its text survives, no reload is needed, and Ctrl+Z afterwards doesn't bring back or garble undone text.
+- [ ] After an agent run that changed something, one quiet line says what changed, such as "Changed 4 articles and 2 scenes", with **Show** and **Undo**. It is still there after a reload. Show lists each part before and after.
+- [ ] When some of it couldn't be undone, the line says what stayed and why, and each older text can be copied or put back.
+- [ ] A read-only tab offers Show and not Undo.
+- [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md and DESIGN.md describe it.
+- [ ] `cd app && bun run check` passes.
 
 ## Scope
+
+In: undoing one change, writing to an open document from outside its editor, and the line after an agent run. Out: browsing history, restoring a whole document or world, and agent edits to prose.

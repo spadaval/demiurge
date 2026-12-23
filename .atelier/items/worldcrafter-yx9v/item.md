@@ -2,14 +2,14 @@
 schema: atelier.item
 schema_version: 3
 id: worldcrafter-yx9v
-title: AI edit proposals by block ID
-status: draft
-mission: null
+title: The agent edits prose directly, and one Undo takes it back
+status: open
+mission: worldcrafter-cele
 labels:
 - ai
 - editor
 - feature
-priority: medium
+priority: high
 blocked_by: []
 implementers: []
 ready: null
@@ -20,21 +20,29 @@ created_at: 2026-10-17T07:07:33.752010096Z
 
 ## Goal
 
-The AI can propose edits to existing text through the `addressable` projection, as operations on block IDs
-(replace, insertAfter, delete). These show up as reviewable suggestions. Inside a block, a text diff keeps
-marks and links on the spans that didn't change.
+The writer says "make Mara colder through chapter 3" and the agent changes the prose. Today it can only talk about it: it can read scenes, but has no way to edit one.
+
+This was first planned as suggestions to accept or reject. Sumeet settled on 2026-12-22 that easy undo beats an approval step, so edits apply at once.
 
 ## Done when
 
-- [ ] Provisional: tests apply operations as suggestions, and accept and reject restore the expected trees with marks kept. Part of S6 and S7.
+- [ ] The agent can replace, insert and delete blocks in scenes and in articles that have prose, naming blocks by ID. Unchanged text inside a replaced block keeps its marks and links.
+- [ ] Edits apply without an accept step. One request is one change, and one Undo reverses it across every document it touched (worldcrafter-cphx).
+- [ ] Edited text is marked as AI-written in a way the writer can see and clear, and leads to the request behind it.
+- [ ] If the text changed since the agent read it, including unsaved typing in an open editor, that edit isn't applied. The agent is told, and can read again and retry.
+- [ ] An open document updates in place without losing typing, the cursor or a running generation.
+- [ ] Block IDs stay unique and passage alternatives, beats, citations and comments on untouched text stay attached.
+- [ ] Removed scenes, inactive alternatives and documents the writer excluded can't be read or edited.
+- [ ] The agent edits prose only when the writer asked for a change to the text. A scripted test shows that questions and planning requests leave prose alone.
+- [ ] A test asks for a change across three scenes with a simulated model, then undoes it after the writer has edited one of them.
+- [ ] Local Chromium trials pass at 320, 860 and 1,400 pixels with keyboard and simulated touch. PRODUCT.md, DESIGN.md and `docs/rebuild/story-agent.md` describe it.
+- [ ] `cd app && bun run check` passes.
 
-## Unknowns
+## Scope
 
-Suggestion rendering in Plate (the suggestion plugin, or a custom one).
+In: edits to prose that exists. Out: drafting a whole scene from its plan, and creating an article's document, which is worldcrafter-h0zg. The quality of a model's edits is for Sumeet to judge.
 
-## Design
-
-`docs/rebuild/data-model-boundaries.md` (Boundary 3, entry point 2).
+`docs/rebuild/data-model-boundaries.md` (Boundary 3, entry point 2) describes naming blocks by ID.
 
 ## Notes
 
@@ -45,3 +53,4 @@ Suggestion rendering in Plate (the suggestion plugin, or a custom one).
 - 2026-10-18 [note] From the efkh fifth review (2026-10-18): undoing a generation mid-stream records it as cancelled with no provenance, but redo brings the segment back with the text it showed, so AI text sits in the document with no record (regenerate fails with no_provenance); with replace placement the redo also removes the old segment again without archiving it. No content is lost, only metadata; reconcile provenance on redo with the other undo/provenance work.
 - 2026-10-29 [note] Moved out of the rebuild mission (worldcrafter-3otd) on 2026-10-29: it was planned for a manuscript-first app. Re-plan it under the story model (decision worldcrafter-ok5a, docs/rebuild/story-model.md) before scheduling it.
 - 2026-11-05 [note] 2026-11-05: correction to the 2026-10-29 note: decision worldcrafter-03rp ended the typed story model (decision worldcrafter-ok5a is superseded) and the Structure first mission (worldcrafter-z9qs). Don't re-plan this under docs/rebuild/story-model.md. It stays in the loose backlog, unlinked from that mission, and is re-planned only if the notes-first mission (worldcrafter-p3k7) shows the product needs an app.
+- 2026-12-22 [note] Rewritten around direct edits and undo in mission worldcrafter-cele. The review notes above still describe real traps; worldcrafter-2zwj owns the ones about regenerating and lost requests.
