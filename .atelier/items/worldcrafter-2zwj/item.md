@@ -41,6 +41,14 @@ In: AI segments in documents, and passage alternatives. Out: story trees, and ge
 
 Regenerating AI text in a scene no longer loses the text it replaces. Each result stays in the same place with the writer's edits, and two arrows in the caption ("Version 2 of 3") go between them.
 
+### After round 1: what the review found
+
+All three findings were real and are fixed in `08070f9f`. Each has tests on both storages that fail on the reviewed code.
+
+- **1-4erc.1 (the condition).** Undo steps save scopes as block IDs, and ones taken during an empty regeneration named its segment. The review proposed rewriting the saved typing scopes. A version switch made meanwhile saves scopes too, so the controller now remembers that the withdrawn ID stands for the one that took its place, and applies that wherever an undo step's scope is replayed. No other swap needs it: every other one is an undo step itself, or a write from outside, which clears the undo stack.
+- **1-4erc.2.** Taking back a regeneration closes the group when one version is left. Redo also no longer brings back versions the writer had discarded or closed before the undo.
+- **1-4erc.3.** A switch now moves the scope of any passage around it, and undo and redo move it back, even if the switched group was closed since. This holds for all passage alternatives, not only AI text.
+
 ### How it works
 
 - **A regeneration makes a passage alternative.** The earlier text and the new one are versions of one branch on that AI segment. Regenerating again, from any version, adds another. No new kind of record was needed, so the outline panel, history and sync already know it.
@@ -68,11 +76,11 @@ Regenerating AI text in a scene no longer loses the text it replaces. Each resul
 - `bun run check:regenerate` is new. It tries the built app in Chrome at 320, 860 and 1,400 px, with touch at the first two and a mouse at the third, and the keyboard at all three. It covers going back and forth, stopping, Ctrl+Z and redo, deleting midway, reloading, the manuscript download, accepting, and switching in the panel. I also looked at its screenshots.
 - `check:undo` still passes. It and the new trial now share `scripts/trial-world.ts`.
 - Old tests changed: three in `generate.test.ts` expected the archive, or no record for deleted text. A fourth, about a replacement deleted midway, is replaced by three cases in the new file.
-- The three parts of `bun run check` pass on the merged tree: the type check, Biome, and all tests (4,886 pass, 0 fail). I ran the test files split across several processes, not as one `bun test`, because the machine was shared.
+- With `master` at `bdbd8b38` merged in, `bun run check` passes as one command (4,906 pass, 0 fail), and so do `bun run build`, `check:regenerate` and `check:undo`.
 
-### Merged with `master` at `a740b716`
+### Merged with `master` at `a740b716`, then `bdbd8b38`
 
-There were no conflicts, and nothing here used the modules that moved.
+There were no conflicts either time.
 
 ### Left alone
 
