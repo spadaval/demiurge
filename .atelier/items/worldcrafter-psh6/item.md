@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: worldcrafter-psh6
 title: Record every change to a world, with who made it and why
-status: open
+status: building
 mission: worldcrafter-cele
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A08e0f173-53c1-45e5-b6b1-4f6f38943fe2%3Adelegate-task%3Aff7eceaf-daa1-4c05-a054-a84fcf62362f
 ready: null
 trivial: null
 caused_by: null
