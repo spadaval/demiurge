@@ -3,7 +3,7 @@
  * main page, plus the menus, dialogs and dark corners a page opens. It serves
  * `app/dist/` itself, so run `bun run build` first.
  *
- *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene] [--theme light|dark]
+ *   bun scripts/shots.ts <folder> [--size 1440x900] [--only home,scene]
  *
  * Each page is loaded fresh, so a shot never depends on the one before it.
  * It exits non-zero when a page scrolls sideways or throws.
@@ -19,7 +19,6 @@ const { values, positionals } = parseArgs({
   options: {
     size: { type: "string", default: "1440x900" },
     only: { type: "string" },
-    theme: { type: "string" },
   },
 });
 const folder = positionals[0];
@@ -426,26 +425,43 @@ async function take({ page }: Chrome, shot: Shot) {
   );
 }
 
-/** One Chrome working through its share of the shots. */
-async function worker(queue: Shot[]) {
+const PATIENCE = 20_000;
+
+/** Chrome, set to the size asked for. */
+async function browser(): Promise<Chrome> {
   const chrome = await openChrome("about:blank", `${width},${height}`);
+  await chrome.page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  return chrome;
+}
+
+/** One Chrome working through its share; a stuck page gets a new one. */
+async function worker(queue: Shot[]) {
+  let chrome = await browser();
   try {
-    await chrome.page.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
-    if (values.theme)
-      await chrome.page.send("Emulation.setEmulatedMedia", {
-        features: [{ name: "prefers-color-scheme", value: values.theme }],
-      });
     for (let shot = queue.shift(); shot; shot = queue.shift()) {
+      let late: Timer | undefined;
+      const stuck = new Promise<"stuck">((resolve) => {
+        late = setTimeout(() => resolve("stuck"), PATIENCE);
+      });
       try {
-        await take(chrome, shot);
+        const work = take(chrome, shot);
+        work.catch(() => {});
+        if ((await Promise.race([work, stuck])) === "stuck") {
+          failed = true;
+          console.error(`${shot.name}: stuck for ${PATIENCE / 1000}s`);
+          await chrome.close();
+          chrome = await browser();
+        }
       } catch (cause) {
         failed = true;
         console.error(`${shot.name}: ${String(cause).slice(0, 300)}`);
+      } finally {
+        clearTimeout(late);
       }
     }
   } finally {
