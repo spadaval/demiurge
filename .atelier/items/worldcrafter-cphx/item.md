@@ -7,8 +7,7 @@ status: open
 mission: worldcrafter-cele
 labels: []
 priority: high
-blocked_by:
-- worldcrafter-psh6
+blocked_by: []
 implementers: []
 ready: null
 trivial: null
