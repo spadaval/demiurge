@@ -383,8 +383,12 @@ function createSession(
   let live: LiveGeneration | null = null;
   /** What the next saves write, oldest first; a failed save leaves it here. */
   const steps: SaveStep[] = [];
-  /** The first step while it is being written: it can take in no more. */
-  let writingStep: SaveStep | null = null;
+  /**
+   * How many of them, from the first, the save under way writes. Its content
+   * is settled, so those can take in no more: what they took in would be
+   * dropped here and saved later as the writer's typing.
+   */
+  let settling = 0;
   /** The document as the newest step has it. */
   let taken = {
     children: editor.children as readonly unknown[],
@@ -402,7 +406,7 @@ function createSession(
     const last = steps.at(-1);
     const joins =
       last !== undefined &&
-      last !== writingStep &&
+      steps.length > settling &&
       last.origin === origin &&
       last.live === live;
     if (joins) steps.pop();
@@ -483,9 +487,9 @@ function createSession(
     status.set({ kind: "saving" });
     for (let left = steps.length; left > 0; left--) {
       const step = steps[0] as SaveStep;
-      writingStep = step;
+      settling = left;
       const wrote = await writeStep(step, left === 1 ? content.value : null);
-      writingStep = null;
+      settling = 0;
       if (wrote.isErr()) {
         const result: SaveStatus = { kind: "failed", error: wrote.error };
         status.set(result);
