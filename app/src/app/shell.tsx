@@ -193,6 +193,7 @@ export function Shell() {
           <PageArea
             message={message}
             setMessage={setMessage}
+            railBeside={!narrow && !collapsed}
             railToggle={
               <button
                 type="button"
@@ -326,10 +327,13 @@ function PageArea({
   message,
   setMessage,
   railToggle,
+  railBeside,
 }: {
   message: Message | null;
   setMessage: SetMessage;
   railToggle: ReactNode;
+  /** The sidebar stands beside the page, with a Find of its own. */
+  railBeside: boolean;
 }) {
   const workspace = useWorkspace();
   const tab = activeTab(useStore(workspace.tabs));
@@ -369,7 +373,7 @@ function PageArea({
           {documentId && (
             <GenerationShortcuts active={documentId} onInfo={info} />
           )}
-          <FindButton />
+          {!railBeside && <FindButton />}
           <PaneMenu />
         </div>
       </header>

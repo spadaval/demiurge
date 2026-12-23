@@ -212,7 +212,7 @@ export function Beats({
               ".beat-controls:not(:has(.beat-progress))",
             )?.offsetHeight ?? 0)
           : 0;
-      const now = card.offsetHeight - (beside ? waiting : 0);
+      const now = card.offsetHeight - waiting;
       if (item.id !== active || !resting.current.has(item.id))
         resting.current.set(item.id, now);
       const quiet = resting.current.get(item.id) ?? now;
@@ -256,7 +256,7 @@ export function Beats({
           ? Math.max(quiet, slotted?.offsetHeight ?? 0) + PARAGRAPH_GAP
           : now +
             (slotted?.offsetHeight ?? 0) +
-            (first === undefined ? 16 : PARAGRAPH_GAP);
+            (first === undefined ? 16 : PARAGRAPH_GAP + 8);
         room.set(key, Math.max(0, taken + lower + height - over));
         if (slotted) tops.set(`ghost:${item.id}`, beside ? top : top + now);
       }
